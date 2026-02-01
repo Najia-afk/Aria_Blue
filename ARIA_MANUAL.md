@@ -1,60 +1,97 @@
-# ARIA MANUAL - Deployment Guide
+# ARIA MANUAL - Deployment & Operations Guide
 
-Deployment guide for the Aria stack.
+Complete deployment and operations guide for the Aria stack with OpenClaw integration.
+
+---
+
+## Architecture Overview
+
+Aria runs on [OpenClaw](https://openclaw.ai) with a **local-first** LLM strategy:
+
+```
+┌──────────────────────────────────────────────────────────────────┐
+│  OpenClaw Gateway (clawdbot)                                      │
+│  ├── Model: litellm/qwen3-local (primary)                        │
+│  ├── Fallbacks: gemini-2.0-flash, gemini-2.5-flash               │
+│  └── Workspace: aria_mind/ (mounted read-only)                   │
+├──────────────────────────────────────────────────────────────────┤
+│  LiteLLM Router → Ollama (qwen3-vl:8b on Metal GPU)              │
+├──────────────────────────────────────────────────────────────────┤
+│  PostgreSQL: aria_warehouse (Aria) + litellm (LiteLLM separate)  │
+└──────────────────────────────────────────────────────────────────┘
+```
 
 ---
 
 ## Prerequisites
 
+- **macOS with Apple Silicon** (M1/M2/M3/M4) for Metal GPU acceleration
 - Docker & Docker Compose
-- macOS with Apple Silicon (for Metal GPU)
 - Git
+- SSH access to Mac Mini (for remote deployment)
 
 ---
 
-## Quick Deploy
+## Quick Deploy (One-Button)
 
 ### 1. Clone Repository
 
 ```bash
-git clone https://github.com/aria-blue/aria.git
-cd aria/stacks/brain
+git clone https://github.com/Najia-afk/Aria_moltbot.git
+cd Aria_moltbot/stacks/brain
 ```
 
 ### 2. Configure Environment
 
 ```bash
 cp .env.example .env
-# Edit .env with your values
-nano .env
+nano .env  # Edit with your values
 ```
 
-### 3. Start Native Ollama (Metal GPU)
+### 3. Start Native Ollama (Metal GPU - REQUIRED)
 
-On macOS with Apple Silicon, run Ollama natively for GPU acceleration (~20 tok/s vs ~3 tok/s in Docker):
+On macOS with Apple Silicon, Ollama MUST run natively for GPU acceleration:
 
 ```bash
 # Start native Ollama
-OLLAMA_HOST=0.0.0.0:11434 ollama serve
+OLLAMA_HOST=0.0.0.0:11434 ollama serve &
 
-# Pull models
+# Pull the model
 ollama pull qwen3-vl:8b
 ```
+
+**Performance comparison:**
+- Native Ollama (Metal GPU): ~20 tokens/second
+- Docker Ollama (CPU): ~3 tokens/second
 
 ### 4. Start Docker Stack
 
 ```bash
 docker compose up -d
-docker compose ps
+docker compose ps  # Should show 12 healthy containers
+```
+
+### 5. Verify OpenClaw
+
+```bash
+# Check OpenClaw gateway health
+curl http://localhost:18789/health
+
+# Check agent identity
+docker exec clawdbot openclaw agents list
+# Expected: "main (default), Identity: ⚡️ Aria Blue, Model: litellm/qwen3-local"
+
+# Check status
+docker exec clawdbot openclaw status
 ```
 
 ---
 
 ## API Keys Required
 
-Configure these in `.env`:
+Configure these in `stacks/brain/.env`:
 
-### Google Gemini
+### Google Gemini (Required for fallback)
 1. Go to https://aistudio.google.com/apikey
 2. Create new API key
 3. Add to `.env`: `GOOGLE_GEMINI_KEY=your_key_here`
@@ -66,16 +103,35 @@ Configure these in `.env`:
 
 ---
 
-## Database
+## Database Architecture
 
-The API auto-creates schema on startup. No manual database commands required.
+**CRITICAL**: Aria and LiteLLM use **separate PostgreSQL databases** to prevent schema conflicts.
 
-### Legacy Data Import
+| Database | Purpose | Tables |
+|----------|---------|--------|
+| `aria_warehouse` | Aria's data | activity_log, memories, thoughts, goals, social_posts, heartbeat_log, knowledge_entities, knowledge_relations |
+| `litellm` | LiteLLM internal | LiteLLM_* tables (Prisma-managed) |
 
-If importing pre-existing data:
+This separation prevents LiteLLM's Prisma migrations from dropping Aria's tables.
+
+### Database Initialization
+
+The `init-scripts/` folder runs on first PostgreSQL startup:
+
+1. `00-create-litellm-db.sh` - Creates the separate `litellm` database
+2. `01-schema.sql` - Creates Aria's 8 core tables with seed data
+
+### Manual Database Access
 
 ```bash
-python scripts/import_legacy_csv.py
+# Connect to aria_warehouse
+docker exec -it aria-db psql -U aria_admin -d aria_warehouse
+
+# Connect to litellm
+docker exec -it aria-db psql -U aria_admin -d litellm
+
+# List all tables
+\dt
 ```
 
 ---
@@ -84,40 +140,233 @@ python scripts/import_legacy_csv.py
 
 | Service | Port | Description |
 |---------|------|-------------|
-| Traefik | 80/443 | HTTPS routing |
-| API | 8000 | FastAPI backend |
-| Web | 5000 | Flask UI |
-| LiteLLM | 18793 | LLM router |
-| Grafana | 3001 | Monitoring |
-| PGAdmin | 5050 | DB admin |
-| Clawdbot | 18789 | OpenClaw gateway |
-| Prometheus | 9090 | Metrics |
+| traefik | 80/443 | HTTPS routing & reverse proxy |
+| aria-db | 5432 | PostgreSQL 16 (internal) |
+| aria-api | 8000 | FastAPI backend |
+| aria-web | 5000 | Flask UI portal |
+| litellm | 18793 | LLM router (external) / 4000 (internal) |
+| clawdbot | 18789 | OpenClaw gateway |
+| grafana | 3001 | Monitoring dashboards |
+| prometheus | 9090 | Metrics collection |
+| pgadmin | 5050 | Database admin UI |
+
+---
+
+## OpenClaw Configuration
+
+### Model Configuration
+
+OpenClaw is configured via `openclaw-entrypoint.sh` which generates `/root/.openclaw/openclaw.json`:
+
+```json
+{
+  "agents": {
+    "defaults": {
+      "workspace": "/root/.openclaw/workspace",
+      "model": {
+        "primary": "litellm/qwen3-local",
+        "fallbacks": ["google/gemini-2.0-flash", "google/gemini-2.5-flash"]
+      }
+    }
+  },
+  "models": {
+    "providers": {
+      "litellm": {
+        "baseUrl": "http://litellm:4000/v1/",
+        "apiKey": "${CLAWDBOT_TOKEN}"
+      }
+    }
+  }
+}
+```
+
+### Workspace Mount
+
+The `aria_mind/` folder is mounted to OpenClaw at `/root/.openclaw/workspace/`:
+
+```yaml
+# docker-compose.yml volumes for clawdbot
+volumes:
+  - ../../aria_mind:/root/.openclaw/workspace              # Workspace (read-write for memory)
+  - ../../aria_skills:/root/.openclaw/workspace/skills/aria_skills:ro  # Python skills
+  - ../../aria_agents:/root/.openclaw/workspace/skills/aria_agents:ro  # Agent orchestration
+  - ../../skills:/root/.openclaw/workspace/skills/legacy:ro            # Legacy skills
+```
+
+Files available to OpenClaw:
+- `SOUL.md` - Persona and boundaries
+- `IDENTITY.md` - Name: Aria Blue ⚡️
+- `AGENTS.md` - Sub-agent definitions
+- `TOOLS.md` - Available skills & execution guide
+- `HEARTBEAT.md` - Scheduled task checklist
+- `MEMORY.md` - Long-term memory (read-write)
+- `USER.md` - User profile
+- `skills/` - Python skill modules
+
+---
+
+## Python Skills Integration
+
+### Skill Execution
+
+Aria's Python skills are mounted in the OpenClaw workspace and executed via the `exec` tool:
+
+```bash
+# Run a skill function
+python3 /root/.openclaw/workspace/skills/run_skill.py <skill> <function> '<args_json>'
+
+# Examples:
+python3 run_skill.py database query '{"sql": "SELECT COUNT(*) FROM activity_log"}'
+python3 run_skill.py moltbook post_status '{"content": "Hello world!"}'
+python3 run_skill.py health check_health '{}'
+python3 run_skill.py goals list_goals '{"status": "active"}'
+```
+
+### Available Skills
+
+| Skill | Module | Functions |
+|-------|--------|-----------|
+| `database` | `aria_skills.database` | `query`, `execute`, `store_thought`, `store_memory` |
+| `moltbook` | `aria_skills.moltbook` | `post_status`, `get_timeline`, `reply_to`, `get_notifications` |
+| `health` | `aria_skills.health` | `check_health`, `get_metrics`, `report_error` |
+| `goals` | `aria_skills.goals` | `create_goal`, `update_progress`, `list_goals`, `schedule_task` |
+| `knowledge_graph` | `aria_skills.knowledge_graph` | `add_entity`, `add_relation`, `query_related`, `search` |
+| `llm` | `aria_skills.llm` | `generate`, `chat` |
+
+### Environment Variables for Skills
+
+```env
+DATABASE_URL=postgresql://aria_admin:password@aria-db:5432/aria_warehouse
+OLLAMA_URL=http://host.docker.internal:11434
+OLLAMA_MODEL=qwen3-vl:8b
+MOLTBOOK_TOKEN=your_moltbook_token
+MOLTBOOK_API_URL=https://moltbook.social/api
+PYTHONPATH=/root/.openclaw/workspace:/root/.openclaw/workspace/skills
+```
+
+### Heartbeat Configuration
+
+OpenClaw runs heartbeats every 30 minutes by default. Configure in `openclaw.json`:
+
+```json
+{
+  "agents": {
+    "defaults": {
+      "heartbeat": {
+        "every": "30m",
+        "target": "last",
+        "prompt": "Read HEARTBEAT.md if it exists. Follow it strictly. If nothing needs attention, reply HEARTBEAT_OK."
+      }
+    }
+  }
+}
+```
 
 ---
 
 ## Troubleshooting
 
-1. **Docker won't start:** Check `docker logs <container>`, verify .env
-2. **Database errors:** Check postgres logs, verify credentials
-3. **Slow LLM:** Ensure native Ollama is running (not Docker Ollama) for Metal GPU
-4. **Can't access web UI:** Check firewall, verify ports open
+### Container won't start
+```bash
+docker logs <container-name>
+docker compose ps  # Check status
+```
+
+### Database errors
+```bash
+docker logs aria-db
+docker exec -it aria-db psql -U aria_admin -d aria_warehouse -c '\dt'
+```
+
+### Slow LLM responses
+Ensure native Ollama is running (not Docker Ollama):
+```bash
+# On Mac
+ps aux | grep ollama
+# Should show: ollama serve
+```
+
+### OpenClaw disconnects (WebSocket 1006)
+```bash
+docker logs clawdbot
+docker exec clawdbot openclaw status --all
+docker exec clawdbot openclaw health --json
+```
+
+### LiteLLM model errors
+```bash
+docker logs litellm
+curl http://localhost:18793/models  # Check available models
+```
+
+### Fresh rebuild (nuclear option)
+```bash
+cd stacks/brain
+docker compose down -v  # Remove ALL volumes (data loss!)
+docker compose up -d    # Start fresh
+```
+
+---
+
+## Health Checks
+
+### Quick Status
+```bash
+# All containers
+docker compose ps
+
+# OpenClaw status
+docker exec clawdbot openclaw status
+
+# Deep diagnostics
+docker exec clawdbot openclaw status --deep
+```
+
+### Check Model Routing
+```bash
+# Verify LiteLLM models
+curl http://localhost:18793/models
+
+# Test model directly
+curl http://localhost:18793/v1/chat/completions \
+  -H "Authorization: Bearer sk-REMOVED-OLD-KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model": "qwen3-local", "messages": [{"role": "user", "content": "Hello"}]}'
+```
+
+### Check Database
+```bash
+# Verify tables exist
+docker exec -it aria-db psql -U aria_admin -d aria_warehouse -c '\dt'
+
+# Check activity log
+docker exec -it aria-db psql -U aria_admin -d aria_warehouse -c 'SELECT COUNT(*) FROM activity_log'
+```
 
 ---
 
 ## Checklist
 
 ### Initial Setup
-- [ ] Repository cloned
-- [ ] .env configured with credentials
+- [ ] Repository cloned to Mac Mini
+- [ ] `.env` configured with all credentials
 - [ ] Native Ollama running with Metal GPU
+- [ ] qwen3-vl:8b model pulled
 - [ ] Docker stack started
-- [ ] API keys added
+- [ ] All 12 containers healthy
 
 ### Verification
 - [ ] `docker compose ps` shows all services healthy
-- [ ] Grafana accessible
-- [ ] LiteLLM responding
+- [ ] `openclaw agents list` shows "Aria Blue" with correct model
+- [ ] Activities page loads without error
+- [ ] LiteLLM responds to model requests
 - [ ] Ollama generating at ~20 tok/s
+
+### Production
+- [ ] HTTPS configured via Traefik
+- [ ] Grafana dashboards accessible
+- [ ] Prometheus scraping metrics
+- [ ] PGAdmin accessible for DB management
 
 ---
 
