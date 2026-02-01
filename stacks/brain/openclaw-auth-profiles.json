@@ -1,0 +1,9 @@
+{
+  "profiles": {
+    "openai:litellm": {
+      "provider": "openai",
+      "apiKey": "sk-REMOVED-OLD-KEY",
+      "baseUrl": "http://litellm:4000/v1"
+    }
+  }
+}
