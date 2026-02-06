@@ -145,7 +145,7 @@
     "providers": {
       "litellm": {
         "baseUrl": "http://litellm:4000/v1",
-        "apiKey": "sk-REMOVED-OLD-KEY",
+        "apiKey": "${LITELLM_MASTER_KEY}",
         "api": "openai-completions",
         "models": []
       }

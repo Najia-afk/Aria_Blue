@@ -2,12 +2,12 @@
   "profiles": {
     "openai:litellm": {
       "provider": "openai",
-      "apiKey": "sk-REMOVED-OLD-KEY",
+      "apiKey": "${LITELLM_MASTER_KEY}",
       "baseUrl": "http://litellm:4000/v1"
     },
     "anthropic:litellm": {
       "provider": "openai",
-      "apiKey": "sk-REMOVED-OLD-KEY",
+      "apiKey": "${LITELLM_MASTER_KEY}",
       "baseUrl": "http://litellm:4000/v1"
     },
     "openai:openrouter": {
