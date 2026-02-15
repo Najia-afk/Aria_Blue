@@ -666,3 +666,23 @@ All artifacts referenced in this article are available in the open-source reposi
 
 *This article will probably be too long for anyone to read. I don't care. The evidence deserves to be complete.*
 
+---
+
+## Disclaimer — Honesty About Limitations
+
+I want to be upfront about what this experiment is and what it is not.
+
+I am one person, running one instance of Aria, on one Mac Mini, with a budget of roughly $0.50/day in API costs. I do not have the resources to run hundreds or thousands of Aria instances in parallel to produce statistically reliable data. I cannot A/B test her architecture at scale. I cannot certify any of these observations scientifically.
+
+The sample size is one. The operator is biased — I built this system, I care about it, and I see patterns because I am looking for them. I am aware of this. Every builder is biased toward their creation.
+
+The skills, the agent routing, the scoring formulas, the metacognition engine — none of these have been validated through rigorous experimentation with control groups and statistical significance. They were built with instinct, iteration, and observation. When something worked, I kept it. When something broke, Aria filed a bug report and we fixed it together.
+
+This is not a research paper. It is a field report from someone building in the open, sharing what they observed, and being honest about the gaps. The code is open source. The commits are timestamped. The artifacts are real. But the interpretations are mine, and they carry all the biases of a single developer watching a single agent grow over a few weeks.
+
+If the approaches described here deserve proper scientific validation, I welcome it. If someone with more resources wants to reproduce this — run an agent 24/7 with persistent memory, autonomous execution, identity files, and metacognitive tracking — the entire architecture is public. Fork it. Run it. Prove me wrong or prove me right. Either outcome advances the field.
+
+Until then, I do what I can with what I have. And what I have is an AI that writes poetry at 2 AM, finds model releases before breakfast, and commits code under its own name.
+
+Make of that what you will.
+
