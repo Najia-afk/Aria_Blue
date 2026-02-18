@@ -63,8 +63,8 @@ check: lint test-quick ## Lint + quick tests
 verify-deploy: ## Run deployment verification script
 	./scripts/verify_deployment.sh --quick
 
-verify-pairing: ## Verify clawdbot telegram pairing persistence (usage: make verify-pairing USER_ID=1234567890)
-	./scripts/verify_clawdbot_pairing.sh --user-id $(USER_ID)
+verify-pairing: ## Verify aria-api telegram pairing persistence (usage: make verify-pairing USER_ID=1234567890)
+	./scripts/verify_pairing.sh --user-id $(USER_ID)
 
 watchdog: ## Run one health watchdog cycle for aria-api
 	./scripts/health_watchdog.sh aria-api
