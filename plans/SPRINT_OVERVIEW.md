@@ -96,11 +96,55 @@ Lean integration audit of the `aria_mind/prototypes/` folder.
 
 ---
 
+## Epic E11 — MCP Hybrid Integration (2026-02-21)
+
+Add MCP (Model Context Protocol) as a hybrid layer. Keep existing in-process skill
+execution untouched. Add MCP client (consume external servers) + MCP server (expose
+Aria's skills).
+
+**Design doc:** `aria_souvenirs/aria_v2_210226/plans/MCP_HYBRID_ARCHITECTURE.md`
+
+### Sprint Status Board — E11
+
+| # | Ticket | Title | Points | Phase | Status |
+|---|--------|-------|--------|-------|--------|
+| 1 | S-60 | MCP Client Adapter — Core | 5 | P0 | ✅ DONE |
+| 2 | S-61 | MCP Client — ToolRegistry Integration | 3 | P0 | 🔲 NOT STARTED |
+| 3 | S-62 | MCP Server Adapter — Expose Skills | 5 | P1 | 🔲 NOT STARTED |
+| 4 | S-63 | MCP Config (YAML + EngineConfig + .env) | 2 | P0 | 🔲 NOT STARTED |
+| 5 | S-64 | MCP Client — Lifecycle & Error Handling | 3 | P1 | 🔲 NOT STARTED |
+| 6 | S-65 | MCP Integration Tests | 3 | P2 | 🔲 NOT STARTED |
+| 7 | S-66 | Documentation Update | 2 | P2 | 🔲 NOT STARTED |
+
+**Total: 23 points**
+
+### Dependency Graph — E11
+
+```
+S-60 (client core)  ──┬──→ S-61 (registry integration) ──→ S-64 (lifecycle)
+                      │
+S-63 (config) ────────┘
+                      
+S-62 (server adapter) ── independent of client path
+
+S-65 (tests) ─── after S-60, S-61, S-62, S-63, S-64
+S-66 (docs)  ─── after all others
+```
+
+Phase 0 (P0): S-60, S-61, S-63 (foundation — 10 pts)
+Phase 1 (P1): S-62, S-64 (production features — 8 pts)
+Phase 2 (P2): S-65, S-66 (quality & docs — 5 pts)
+
+---
+
 ## Velocity Tracking
 
 | Metric | Value |
 |--------|-------|
-| Sprint start | 2026-02-19 |
-| Points planned | 38 |
-| Points completed | 34 |
-| Velocity | 34 pts / 1 session |
+| Sprint start (E10) | 2026-02-19 |
+| Points planned (E10) | 38 |
+| Points completed (E10) | 34 |
+| Velocity (E10) | 34 pts / 1 session |
+| Sprint start (E11) | 2026-02-21 |
+| Points planned (E11) | 23 |
+| Points completed (E11) | 0 |
