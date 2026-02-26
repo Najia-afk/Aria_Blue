@@ -50,7 +50,7 @@ restart: ## Restart API container
 # Development
 # ============================================================================
 
-.PHONY: lint format check verify-deploy verify-pairing watchdog hooks security-scan audit-deps
+.PHONY: lint format check verify-deploy verify-pairing watchdog hooks security-scan audit-deps guardrail
 
 lint: security-scan ## Run linting + security scans
 	ruff check aria_skills/ aria_agents/ aria_models/ src/
@@ -74,6 +74,9 @@ verify-deploy: ## Run deployment verification script
 
 verify-pairing: ## Verify aria-api telegram pairing persistence (usage: make verify-pairing USER_ID=1234567890)
 	./scripts/verify_pairing.sh --user-id $(USER_ID)
+
+guardrail: ## Fail-fast check for Mac/Web->Docker API path auth & CSRF regressions
+	python scripts/guardrail_web_api_path.py
 
 watchdog: ## Run one health watchdog cycle for aria-api
 	./scripts/health_watchdog.sh aria-api
