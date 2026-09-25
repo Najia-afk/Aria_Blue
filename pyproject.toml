@@ -27,7 +27,9 @@ dependencies = [
     "structlog>=24.0,<25.0",
     # SECURITY: pinned to 1.82.0 — versions 1.82.7 & 1.82.8 contain supply-chain malware (2026-03-24)
     "litellm==1.82.0",
-    "apscheduler>=4.0.0,<5.0.0",
+    # APScheduler 4.x has no stable PyPI release (alphas only); scheduler.py
+    # falls back to a 3.x-compatible shim, so pin to the installable 3.x line.
+    "apscheduler>=3.10.0,<4.0.0",
     "aiohttp>=3.9,<4.0",
     "sqlalchemy[asyncio]>=2.0.30,<3.0",
     "prometheus-client>=0.21.0,<1.0",

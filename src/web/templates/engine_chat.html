@@ -8,6 +8,7 @@
 .chat-container {
     display: flex;
     height: calc(100vh - 64px);
+    height: calc(100dvh - 64px);
     overflow: hidden;
 }
 
@@ -496,6 +497,7 @@
 /* ── Input Area ──────────────────────────────────────────────── */
 .chat-input-area {
     padding: 16px 20px;
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
     border-top: 1px solid var(--border-color, #2a2a3e);
     background: var(--bg-secondary, #1a1a2e);
     flex-shrink: 0;
@@ -1003,7 +1005,7 @@
 @media (max-width: 768px) {
     .chat-container { flex-direction: column; }
     .chat-messages { padding: 12px; }
-    .chat-input-area { padding: 12px; }
+    .chat-input-area { padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
     .message-avatar { width: 28px; height: 28px; font-size: 12px; }
 
     .chat-sidebar {
@@ -1014,6 +1016,7 @@
         z-index: 100;
         box-shadow: 4px 0 20px rgba(0,0,0,0.4);
         transition: transform 0.3s ease;
+        padding-bottom: env(safe-area-inset-bottom);
     }
     .chat-sidebar.collapsed {
         transform: translateX(-100%);
@@ -1021,6 +1024,10 @@
         width: 300px;
         min-width: 300px;
     }
+
+    .chat-header { padding: 10px 12px; }
+    /* iOS Safari auto-zooms on focus of inputs with font-size < 16px */
+    .chat-input-wrapper textarea, .chat-input-wrapper input, .sidebar-search { font-size: 16px; }
 }
 </style>
 {% endblock %}
