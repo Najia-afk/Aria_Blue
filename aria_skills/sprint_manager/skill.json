@@ -8,12 +8,71 @@
   "focus_affinity": ["orchestrator"],
   "dependencies": ["api_client"],
   "tools": [
-    {"name": "sprint_plan", "description": "Plan a new sprint by selecting goals from backlog"},
-    {"name": "sprint_status", "description": "Get compact sprint status (token-efficient)"},
-    {"name": "sprint_move_goal", "description": "Move a goal to a different board column"},
-    {"name": "sprint_report", "description": "Generate sprint progress report"},
-    {"name": "sprint_prioritize", "description": "Reorder goals by priority within a column"},
-    {"name": "sprint_create", "description": "Create a new sprint with optional start/end dates and capacity"},
-    {"name": "sprint_review", "description": "Generate full retrospective review for a sprint (completed, carried-over, blocked, action items)"}
+    {
+      "name": "sprint_plan",
+      "description": "Plan a new sprint by selecting goals from backlog",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sprint_name": {"type": "string"},
+          "goal_ids": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["sprint_name", "goal_ids"]
+      }
+    },
+    {
+      "name": "sprint_status",
+      "description": "Get compact sprint status (token-efficient)",
+      "parameters": {"type": "object", "properties": {"sprint": {"type": "string"}}}
+    },
+    {
+      "name": "sprint_move_goal",
+      "description": "Move a goal to a different board column",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "goal_id": {"type": "string"},
+          "column": {"type": "string", "enum": ["todo", "doing", "done", "on_hold"]},
+          "position": {"type": "integer", "minimum": 0}
+        },
+        "required": ["goal_id", "column"]
+      }
+    },
+    {
+      "name": "sprint_report",
+      "description": "Generate sprint progress report",
+      "parameters": {"type": "object", "properties": {"sprint": {"type": "string"}}}
+    },
+    {
+      "name": "sprint_prioritize",
+      "description": "Reorder goals by priority within a column",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "column": {"type": "string", "enum": ["todo", "doing", "done", "on_hold"]},
+          "goal_ids_ordered": {"type": "array", "items": {"type": "string"}}
+        },
+        "required": ["column", "goal_ids_ordered"]
+      }
+    },
+    {
+      "name": "sprint_create",
+      "description": "Create a new sprint with optional start/end dates and capacity",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "sprint_name": {"type": "string"},
+          "start_date": {"type": "string"},
+          "end_date": {"type": "string"},
+          "capacity": {"type": "integer", "minimum": 0}
+        },
+        "required": ["sprint_name"]
+      }
+    },
+    {
+      "name": "sprint_review",
+      "description": "Generate full retrospective review for a sprint (completed, carried-over, blocked, action items)",
+      "parameters": {"type": "object", "properties": {"sprint": {"type": "string"}}}
+    }
   ]
 }

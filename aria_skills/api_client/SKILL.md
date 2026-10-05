@@ -32,6 +32,7 @@ exec python3 /app/skills/run_skill.py api_client <function> '{"param": "value"}'
 
 ### Goals
 - `get_goals` - Get goals (limit: int, status: str)
+- `get_goal` - Get one goal (goal_id: str, obtained from get_goals)
 - `create_goal` - Create goal (title: str, description: str, priority: int, due_date: str)
 - `update_goal` - Update goal (goal_id: str, status: str, progress: int)
 - `delete_goal` - Delete goal (goal_id: str)

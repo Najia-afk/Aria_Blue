@@ -1,3 +1,22 @@
+# Autonomous Check Runtime
+
+The engine's nightly check uses the `pytest_runner` skill directly with the
+isolated `tests/unit` suite. It does not run live API integration tests or rely
+on model availability. The image installs the `checks` dependency group, and
+Compose mounts tests and project metadata read-only beneath `/app`.
+
+After changes to runner dependencies or mounts, rebuild and recreate the engine:
+
+```sh
+docker compose -f stacks/brain/docker-compose.yml up -d --build aria-engine
+```
+
+Skill code is mounted at both `/aria_skills` and `/app/aria_skills` to prevent
+the baked image from shadowing updated handlers. Reload the API after tool
+manifest changes so its in-memory registry and YAML-backed cron configuration
+are refreshed. Nonzero pytest exits and missing or uncollected tests are job
+failures; test counts are derived from JUnit XML rather than agent claims.
+
 # Aria Blue — Deployment & Operations Guide
 
 > **Version**: 3.0.0 (aria_engine v3, multi-agent + artifact API)
@@ -675,7 +694,7 @@ docker exec -it aria-db psql -U ${DB_USER:-admin} -d aria_warehouse -c 'SELECT C
 ## Architecture After Migration
 
 ```
-Mac Mini (192.168.1.53)
+Mac Mini
 ├── docker compose stack (16 services):
 │   ├── aria-db (PostgreSQL 16 + pgvector — pgvector/pgvector:pg16)
 │   ├── litellm (LLM model router)

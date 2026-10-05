@@ -59,32 +59,31 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "type": {
+          "name": {
             "type": "string",
-            "description": "Job type (research, code, analysis, etc.)"
+            "description": "Unique job name"
           },
-          "prompt": {
+          "schedule": {
             "type": "string",
-            "description": "Job description/prompt"
+            "description": "Cron expression or interval such as every 30 minutes"
           },
-          "priority": {
+          "action": {
             "type": "string",
-            "enum": [
-              "low",
-              "medium",
-              "high",
-              "critical"
-            ],
-            "description": "Job priority"
+            "description": "Action to execute"
           },
-          "context": {
+          "params": {
             "type": "object",
-            "description": "Additional context for the job"
+            "description": "Arguments for the action"
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether the job is enabled (default: true)"
           }
         },
         "required": [
-          "type",
-          "prompt"
+          "name",
+          "schedule",
+          "action"
         ]
       }
     },
@@ -95,7 +94,7 @@
         "type": "object",
         "properties": {
           "job_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Job ID"
           }
         },
@@ -111,7 +110,7 @@
         "type": "object",
         "properties": {
           "job_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Job ID to delete"
           }
         },
@@ -127,7 +126,7 @@
         "type": "object",
         "properties": {
           "job_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Job ID to enable"
           }
         },
@@ -143,7 +142,7 @@
         "type": "object",
         "properties": {
           "job_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Job ID to disable"
           }
         },

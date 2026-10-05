@@ -205,7 +205,10 @@ jobs:
 
   - name: nightly_tests
     cron: "0 0 3 * * *"
-    text: "Run tests directly in isolated shell: exec /bin/sh -lc 'cd /app && python3 -m pytest tests/ -q --tb=short --maxfail=1 || true'. Log condensed summary to activity_log via api_client and add cron execution activity action='cron_execution' with details {'job':'nightly_tests','estimated_tokens':120}."
+    payload_type: skill
+    text: 'pytest_runner.run_tests {"path":"tests/unit","verbose":false}'
+    max_duration_seconds: 360
+    retry_count: 0
     agent: aria
     session: isolated
     delivery: none
@@ -237,16 +240,24 @@ jobs:
     best_effort_deliver: true
     text: >-
       MEMORY_CONSOLIDATION CONTRACT (weekly deep clean):
-      1. Compress activities older than 7d into weekly summaries:
-         GET /activities?limit=200, group by day, summarize each day into 1 paragraph, store in aria_memories/knowledge/.
-      2. Archive stale plans older than 30d: move to aria_memories/archive/.
-      3. Deduplicate semantic_memories with cosine similarity >0.95: POST /api/admin/maintenance {"operation":"vacuum","tables":["semantic_memories"]}.
-      4. Compact surface memory files older than 48h into medium summaries.
-      5. Check consolidation health: load last 3 consolidation files from aria_memories/knowledge/consolidations/.
+      Use only the exact tool names and schemas supplied for this session.
+      Budget: one pass, at most 12 tool calls, no sub-agents, no repeated failed reads.
+      1. Read at most 200 activities via api_client__get_activities. Filter by their actual timestamps
+        for entries older than 7d. Summarize only available data into a weekly consolidation artifact.
+        Write via api_client__write_artifact with category="knowledge" and an explicit filename
+        under consolidations/. Do not claim full historical coverage from this bounded page.
+      2. List artifacts once per relevant category before reading them. Use only returned filenames;
+        never guess dated paths. If an artifact is absent, skip it and report the missing input.
+      3. Do not call admin maintenance for semantic deduplication: ANALYZE/VACUUM does not
+        deduplicate memories. Report deduplication as unsupported rather than claiming completion.
+      4. For available surface entries older than 48h, use memory_compression__compress_memories
+        with a bounded list. Preserve originals; do not move or delete files in this job.
+      5. Check consolidation health using up to 3 existing artifacts returned by listing knowledge/consolidations.
          If all 3 have identical lessons (e.g. same "High activity in reflection" message), flag as
          "consolidation stale — no new patterns being learned" in the output.
-      Execute all steps directly — do NOT queue for consent. Only permanent data deletion requires human consent.
-      Outputs = execute consolidation + create_activity(memory_consolidation) + create_activity(cron_execution).
+      Missing inputs or unsupported operations must be reported as skipped, not completed.
+      Outputs = summary artifact + create_activity(memory_consolidation) + create_activity(cron_execution),
+      with success=false if required summary generation fails and explicit completed/skipped steps.
 
   - name: db_maintenance
     cron: "0 0 4 * * *"

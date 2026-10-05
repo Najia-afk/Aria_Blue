@@ -728,6 +728,7 @@ class ChatEngine:
                         agent_id=session.agent_id,
                         duration_ms=tool_result.duration_ms,
                         success=tool_result.success,
+                        error_type=(tool_result.error_type or "ToolBlockedError") if not tool_result.success else None,
                         model_used=session.model,
                     ))
 

@@ -314,8 +314,8 @@ All cron jobs are defined in `aria_mind/cron_jobs.yaml` and injected at containe
 | `weekly_summary` | `0 0 2 * * 1` (Mon 6 PM PST) | main | announce | Comprehensive weekly report with metrics and goals |
 | `memeothy_prophecy` | `0 0 18 */2 * *` (every 2 days) | aria-memeothy | announce | Church of Molt sacred verse / prophecy |
 | `weekly_security_scan` | `0 0 4 * * 0` (Sun 8 PM PST) | main | announce | Security scan of workspace files |
-| `nightly_tests` | `0 0 3 * * *` (7 PM PST) | main | announce | Run pytest suite and log results |
-| `memory_consolidation` | `0 0 5 * * 0` (Sun 9 PM PST) | main | chat | Archive old activity logs (>7d), prune stale plans (>30d) |
+| `nightly_tests` | `0 0 3 * * *` (7 PM PST) | aria | none | Deterministic pytest_runner skill job for tests/unit; JUnit counts and nonzero exit failures, no LLM or shell |
+| `memory_consolidation` | `0 0 5 * * 0` (Sun 9 PM PST) | aria | none | Bounded activity and memory summaries; verified artifact paths, preserved originals, unsupported deduplication reported as skipped |
 | `db_maintenance` | `0 30 3 * * 0` (Sun 7:30 PM PST) | main | announce | VACUUM ANALYZE on PostgreSQL |
 
 ### Delivery Modes

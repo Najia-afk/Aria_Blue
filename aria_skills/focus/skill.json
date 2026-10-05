@@ -1,5 +1,5 @@
 {
-  "name": "focus",
+  "name": "aria-focus",
   "version": "1.0.0",
   "description": "Focus profile introspection and self-activation. Aria can list focus modes, inspect token budgets and delegation levels, and switch her own focus_type mid-session with minimal token cost.",
   "status": "active",

@@ -76,6 +76,7 @@ services:
       TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:-}
       PYTHONPATH: /
       PYTHONUNBUFFERED: "1"
+      ARIA_TEST_ROOT: /app
     volumes:
       - ../../aria_memories:/app/aria_memories
       - ../../aria_mind:/aria_mind:ro
@@ -86,6 +87,12 @@ services:
       # Shadow baked /app/aria_engine with bind mount for live code updates
       - ../../aria_engine:/app/aria_engine:ro
       - ../../aria_skills:/aria_skills:ro
+      - ../../aria_skills:/app/aria_skills:ro
+      - ../../aria_agents:/app/aria_agents:ro
+      - ../../aria_mind:/app/aria_mind:ro
+      - ../../tests:/app/tests:ro
+      - ../../pyproject.toml:/app/pyproject.toml:ro
+      - ../../src/api:/app/src/api:ro
       - ../../aria_agents:/aria_agents:ro
       # db.models needed by agent_pool, routing, heartbeat
       - ../../src/api/db:/db:ro

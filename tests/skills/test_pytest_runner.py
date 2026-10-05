@@ -11,6 +11,7 @@ Covers:
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 import pytest
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -21,6 +22,14 @@ from aria_skills.pytest_runner import (
     _sanitize_param,
     ALLOWED_TEST_DIRS,
 )
+
+
+def _subprocess_result(proc, xml):
+    async def create(*args, **kwargs):
+        report = next(arg.split("=", 1)[1] for arg in args if arg.startswith("--junitxml="))
+        Path(report).write_text(xml)
+        return proc
+    return create
 
 
 # ---------------------------------------------------------------------------
@@ -119,7 +128,9 @@ async def test_run_tests_success():
         b""
     ))
 
-    with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
+    with patch("asyncio.create_subprocess_exec", side_effect=_subprocess_result(
+        mock_proc, '<testsuites><testsuite><testcase name="one"/></testsuite></testsuites>'
+    )):
         result = await skill.run_tests(path="tests/")
     assert result.success
     assert result.data["success"] is True
@@ -137,9 +148,11 @@ async def test_run_tests_failure():
         b""
     ))
 
-    with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
+    with patch("asyncio.create_subprocess_exec", side_effect=_subprocess_result(
+        mock_proc, '<testsuites><testsuite><testcase name="one"><failure/></testcase></testsuite></testsuites>'
+    )):
         result = await skill.run_tests(path="tests/")
-    assert result.success  # Skill call succeeds, test run reports failure
+    assert not result.success
     assert result.data["success"] is False
     assert result.data["failed"] >= 1
 
@@ -173,3 +186,31 @@ async def test_get_last_result_none():
     await skill.initialize()
     result = await skill.get_last_result()
     assert not result.success
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("exit_code", [0, 4, 5])
+async def test_no_tests_is_not_success(exit_code):
+    skill = PytestSkill(SkillConfig(name="pytest_runner"))
+    await skill.initialize()
+    proc = AsyncMock(returncode=exit_code)
+    proc.communicate.return_value = (b"no tests ran", b"missing tests")
+    with patch("asyncio.create_subprocess_exec", return_value=proc):
+        result = await skill.run_tests()
+    assert not result.success
+    assert result.data["return_code"] == exit_code
+    assert result.data["stderr"] == "missing tests"
+
+
+@pytest.mark.asyncio
+async def test_timeout_terminates_subprocess():
+    skill = PytestSkill(SkillConfig(name="pytest_runner"))
+    await skill.initialize()
+    proc = MagicMock(returncode=None)
+    proc.communicate = AsyncMock(side_effect=asyncio.TimeoutError)
+    proc.wait = AsyncMock()
+    with patch("asyncio.create_subprocess_exec", return_value=proc):
+        result = await skill.run_tests()
+    assert not result.success
+    proc.kill.assert_called_once()
+    proc.wait.assert_awaited_once()

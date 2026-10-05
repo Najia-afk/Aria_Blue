@@ -13,6 +13,7 @@ Handles:
 - Timeout enforcement and error handling
 """
 import asyncio
+import difflib
 import inspect
 import json
 import logging
@@ -47,6 +48,7 @@ class ToolResult:
     content: str
     success: bool = True
     duration_ms: int = 0
+    error_type: str | None = None
 
 
 class ToolRegistry:
@@ -252,6 +254,11 @@ class ToolRegistry:
         except Exception:
             pass
 
+    @staticmethod
+    def _qualified_name(skill_name: str, function_name: str) -> str:
+        prefix = f"{skill_name}__"
+        return function_name if function_name.startswith(prefix) else prefix + function_name
+
     def discover_from_skills(self, skill_registry) -> int:
         """
         Auto-discover tools from the skill registry.
@@ -284,11 +291,11 @@ class ToolRegistry:
                 # Register each tool from manifest
                 tools = manifest.get("tools", [])
                 for tool_def in tools:
-                    tool_name = f"{skill_dir.name}__{tool_def['name']}"
+                    tool_name = self._qualified_name(skill_dir.name, tool_def["name"])
                     self._tools[tool_name] = ToolDefinition(
                         name=tool_name,
                         description=tool_def.get("description", ""),
-                        parameters=tool_def.get("parameters", {"type": "object", "properties": {}}),
+                        parameters=tool_def.get("parameters") or tool_def.get("input_schema", {"type": "object", "properties": {}}),
                         skill_name=skill_dir.name,
                         function_name=tool_def["name"],
                         _handler=getattr(skill, tool_def["name"], None),
@@ -347,7 +354,7 @@ class ToolRegistry:
                 tools = manifest.get("tools", [])
                 registered = 0
                 for tool_def in tools:
-                    tool_name = f"{skill_dir.name}__{tool_def['name']}"
+                    tool_name = self._qualified_name(skill_dir.name, tool_def["name"])
                     if tool_name in self._tools:
                         continue  # Already registered by discover_from_skills
 
@@ -746,12 +753,26 @@ class ToolRegistry:
         start = time.monotonic()
 
         tool = self._tools.get(function_name)
+        if tool is None and "__" in function_name:
+            skill_name, remainder = function_name.split("__", 1)
+            prefix = f"{skill_name}__"
+            while remainder.startswith(prefix):
+                remainder = remainder[len(prefix):]
+            canonical_name = prefix + remainder
+            tool = self._tools.get(canonical_name)
+            if tool is not None:
+                function_name = canonical_name
         if not tool:
             return ToolResult(
                 tool_call_id=tool_call_id,
                 name=function_name,
-                content=json.dumps({"error": f"Unknown tool: {function_name}"}),
+                content=json.dumps({
+                    "error": f"Unknown tool: {function_name}",
+                    "available_matches": difflib.get_close_matches(function_name, self._tools, n=3),
+                    "instruction": "Use only the exact tool names and arguments in the supplied tool definitions.",
+                }),
                 success=False,
+                error_type="UnknownToolError",
             )
 
         if not tool._handler:
@@ -763,6 +784,7 @@ class ToolRegistry:
                     name=function_name,
                     content=json.dumps({"error": f"No handler for tool: {function_name}"}),
                     success=False,
+                    error_type="HandlerNotFoundError",
                 )
 
         # Lazy-initialize skill instance on first use
@@ -818,9 +840,11 @@ class ToolRegistry:
                     }),
                     success=False,
                     duration_ms=elapsed_ms,
+                    error_type="ConsentRequired",
                 )
 
         try:
+            inspect.signature(tool._handler).bind(**args)
             # Execute with timeout
             if asyncio.iscoroutinefunction(tool._handler):
                 result = await asyncio.wait_for(
@@ -863,6 +887,7 @@ class ToolRegistry:
                 content=content,
                 success=bool(skill_success),
                 duration_ms=elapsed_ms,
+                error_type=None if skill_success else "SkillExecutionError",
             )
 
             # ARIA-REV-115: Cache successful results for idempotency
@@ -882,6 +907,7 @@ class ToolRegistry:
                 content=json.dumps({"error": f"Tool timed out after {self._timeout}s"}),
                 success=False,
                 duration_ms=elapsed_ms,
+                error_type="TimeoutError",
             )
         except Exception as e:
             elapsed_ms = int((time.monotonic() - start) * 1000)
@@ -892,6 +918,7 @@ class ToolRegistry:
                 content=json.dumps({"error": str(e)}),
                 success=False,
                 duration_ms=elapsed_ms,
+                error_type=type(e).__name__,
             )
 
     def list_tools(self) -> list[dict[str, str]]:

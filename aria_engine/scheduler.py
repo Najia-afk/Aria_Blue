@@ -11,6 +11,7 @@ Features:
 - Dynamic job management (add/remove/update at runtime)
 """
 import asyncio
+import json
 import logging
 import os
 import time
@@ -604,6 +605,11 @@ class EngineScheduler:
                     tokens = dispatch_result.get("total_tokens", 0)
                     cost = dispatch_result.get("cost_usd", 0)
                     details = f"model={model}, tokens={tokens}, cost=${cost}" if model else "OK"
+                    if payload_type != "prompt":
+                        data = dispatch_result.get("data", dispatch_result)
+                        if isinstance(data, dict):
+                            data = {key: value for key, value in data.items() if key not in {"output", "stderr"}}
+                        details = json.dumps(data, default=str)[:2000]
                     heartbeat_job_name = resolve_cron_job_display_name(job_name, job_id)
                     await self._write_heartbeat_log(
                         job_name=heartbeat_job_name,
@@ -683,10 +689,9 @@ class EngineScheduler:
 
         if payload_type != "prompt":
             # skill / pipeline payloads are not session-based
-            await self._dispatch_non_prompt(job_id, payload_type, payload)
-            return {}
+            return await self._dispatch_non_prompt(job_id, payload_type, payload)
 
-        async with aiohttp.ClientSession() as http:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, connect=30)) as http:
             display_job_name = resolve_cron_job_display_name(job_name, job_id)
             job_key = canonical_session_job_key(job_id, job_name)
             # S-103: Build auth headers for API calls
@@ -785,36 +790,8 @@ class EngineScheduler:
                             f"Job {job_id} message failed: HTTP {msg_resp.status} — {body}"
                         )
                     result = await msg_resp.json()
-            except Exception:
-                # Clean up the empty session so it doesn't become a ghost
-                try:
-                    async with http.delete(
-                        f"{_API_BASE}/api/engine/chat/sessions/{session_id}",
-                        headers=_headers,
-                    ) as cleanup_resp:
-                        if cleanup_resp.status >= 400:
-                            cleanup_body = await cleanup_resp.text()
-                            METRICS.scheduler_session_close_failures_total.labels(
-                                job_id=job_id,
-                                phase="cleanup",
-                            ).inc()
-                            logger.warning(
-                                "Job %s: cleanup session %s returned HTTP %s: %s",
-                                job_id, session_id, cleanup_resp.status, cleanup_body,
-                            )
-                    logger.info(
-                        "Job %s: cleaned up empty session %s after failure",
-                        job_id, session_id,
-                    )
-                except Exception as cleanup_err:
-                    METRICS.scheduler_session_close_failures_total.labels(
-                        job_id=job_id,
-                        phase="cleanup",
-                    ).inc()
-                    logger.warning(
-                        "Job %s: failed to cleanup session %s: %s",
-                        job_id, session_id, cleanup_err,
-                    )
+            except (Exception, asyncio.CancelledError):
+                logger.warning("Job %s: retained failed session %s for diagnosis", job_id, session_id)
                 raise
 
             logger.info(
@@ -902,7 +879,7 @@ class EngineScheduler:
 
     async def _dispatch_non_prompt(
         self, job_id: str, payload_type: str, payload: str,
-    ) -> None:
+    ) -> dict:
         """Handle skill/pipeline payloads that don't need a chat session."""
         if payload_type == "skill":
             import json as _json
@@ -913,22 +890,33 @@ class EngineScheduler:
             skill_name, func_name = skill_func.rsplit(".", 1)
             args = _json.loads(args_str)
 
-            if self._agent_pool is None:
-                raise SchedulerError("AgentPool not available for skill dispatch")
-            skill = self._agent_pool.get_skill(skill_name)
-            if skill is None:
-                raise SchedulerError(f"Skill {skill_name!r} not found")
-            func = getattr(skill, func_name, None)
-            if func is None:
-                raise SchedulerError(
-                    f"Function {func_name!r} not found on skill {skill_name!r}"
-                )
-            await func(**args)
+            skill = self._agent_pool.get_skill(skill_name) if self._agent_pool else None
+            if skill is not None:
+                handler = getattr(skill, func_name, None)
+                if handler is None:
+                    raise SchedulerError(f"Function {func_name!r} not found on skill {skill_name!r}")
+                result = await handler(**args)
+                if not getattr(result, "success", True):
+                    raise SchedulerError(getattr(result, "error", None) or f"Skill job {job_id} failed")
+                return result.to_dict() if hasattr(result, "to_dict") else {"data": getattr(result, "data", result)}
+            from aria_engine.tool_registry import ToolRegistry
+            registry = getattr(self, "_tool_registry", None)
+            if registry is None:
+                registry = ToolRegistry()
+                registry.discover_from_manifests()
+                self._tool_registry = registry
+            result = await registry.execute(str(uuid4()), f"{skill_name}__{func_name}", args)
+            if not result.success:
+                raise SchedulerError(result.content)
+            return _json.loads(result.content)
 
         elif payload_type == "pipeline":
             from aria_skills.pipeline_executor import PipelineExecutor
             executor = PipelineExecutor()
-            await executor.run(payload)
+            result = await executor.run(payload)
+            if not getattr(result, "success", True):
+                raise SchedulerError(getattr(result, "error", None) or f"Pipeline job {job_id} failed")
+            return {"data": getattr(result, "data", result)}
 
         else:
             raise SchedulerError(f"Unknown payload_type: {payload_type!r}")
@@ -952,7 +940,7 @@ class EngineScheduler:
             values["last_run_at"] = last_run_at
         if last_duration_ms is not None:
             values["last_duration_ms"] = last_duration_ms
-        if last_error is not None:
+        if last_error is not None or status == "success":
             values["last_error"] = last_error
         if increment_success:
             values["run_count"] = EngineCronJob.run_count + 1

@@ -19,7 +19,7 @@ COPY scripts/ ./scripts/
 COPY src/ ./src/
 
 # Install Python dependencies (non-editable for production)
-RUN pip install --no-cache-dir .
+RUN pip install --no-cache-dir ".[checks]"
 
 # Stage 2: Runtime — lean production image
 FROM python:3.13-slim

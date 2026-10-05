@@ -193,7 +193,14 @@ class PromptAssembler:
 
         # ── Section 6: Available Tools ────────────────────────────────────
         if include_tools and tools:
-            tools_text = "## Available Tools\n"
+            tools_text = (
+                "## Available Tools\n"
+                "These definitions are authoritative for this session. Use their exact names and parameter schemas, "
+                "not names inferred from older documentation or past messages. "
+                "Use only identifiers and artifact filenames returned by tools; do not guess dated filenames. "
+                "List or search once when an input is unknown. If it is absent, report it as missing rather than "
+                "retrying guessed paths. A failed tool or test is not successful work.\n"
+            )
             tools_text += "You can call the following tools when needed:\n\n"
             for tool in tools:
                 func = tool.get("function", {})

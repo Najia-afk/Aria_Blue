@@ -72,17 +72,20 @@ def _estimate_max_duration(name: str) -> int:
 def _transform_job(job: Dict[str, Any]) -> Dict[str, Any]:
     """Transform a YAML job dict into column values for EngineCronJob."""
     name = job["name"]
+    payload_type = job.get("payload_type", "prompt")
+    if payload_type not in {"prompt", "skill", "pipeline"}:
+        raise ValueError(f"Unsupported payload_type for job {name}: {payload_type}")
     return {
         "id": name,
         "name": name.replace("_", " ").title(),
         "schedule": _parse_schedule(job),
         "agent_id": job.get("agent", "aria"),
         "enabled": job.get("enabled", True),
-        "payload_type": "prompt",
+        "payload_type": payload_type,
         "payload": job.get("text", ""),
         "session_mode": job.get("session", "isolated"),
         "max_duration_seconds": int(job.get("max_duration_seconds", _estimate_max_duration(name))),
-        "retry_count": 1 if job.get("enabled", True) else 0,
+        "retry_count": int(job.get("retry_count", 1 if job.get("enabled", True) else 0)),
     }
 
 
@@ -136,6 +139,8 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
                     if existing_row.schedule != job_data["schedule"]:
                         changed = True
                     if existing_row.payload != job_data["payload"]:
+                        changed = True
+                    if existing_row.payload_type != job_data["payload_type"]:
                         changed = True
                     if existing_row.agent_id != job_data["agent_id"]:
                         changed = True

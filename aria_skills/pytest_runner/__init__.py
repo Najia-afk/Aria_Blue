@@ -8,10 +8,14 @@ S-105: Input validation and sanitization for command injection prevention.
 from __future__ import annotations
 
 import asyncio
+import os
 import re
 import subprocess
 import sys
+import tempfile
+import xml.etree.ElementTree as ET
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
@@ -66,6 +70,9 @@ class PytestSkill(BaseSkill):
         """Initialize pytest runner."""
         self._test_dir = self.config.config.get("test_dir", "tests")
         self._timeout = self.config.config.get("timeout", 300)
+        self._working_dir = Path(self.config.config.get(
+            "working_dir", os.getenv("ARIA_TEST_ROOT", str(Path(__file__).resolve().parents[2]))
+        ))
         self._status = SkillStatus.AVAILABLE
         self.logger.info("Pytest runner initialized")
         return True
@@ -125,44 +132,53 @@ class PytestSkill(BaseSkill):
         # Add summary flags
         cmd.append("--tb=short")
         
+        proc = None
         try:
-            proc = await asyncio.create_subprocess_exec(
-                *cmd,
-                stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.PIPE,
-            )
-            
-            stdout, stderr = await asyncio.wait_for(
-                proc.communicate(),
-                timeout=self._timeout,
-            )
-            
-            output = stdout.decode()
-            
-            # Parse results
-            passed = output.count(" passed")
-            failed = output.count(" failed")
-            skipped = output.count(" skipped")
-            errors = output.count(" error")
-            
-            self._last_result = {
-                "path": path or self._test_dir,
-                "return_code": proc.returncode,
-                "passed": passed,
-                "failed": failed,
-                "skipped": skipped,
-                "errors": errors,
-                "success": proc.returncode == 0,
-                "output": output[-5000:],  # Last 5000 chars
-                "run_at": datetime.now(timezone.utc).isoformat(),
-            }
-            
-            return SkillResult.ok(self._last_result)
-            
-        except asyncio.TimeoutError:
+            with tempfile.TemporaryDirectory(prefix="aria-pytest-") as report_dir:
+                report_path = Path(report_dir) / "results.xml"
+                cmd.append(f"--junitxml={report_path}")
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    cwd=self._working_dir,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                )
+                stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=self._timeout)
+                counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
+                if report_path.exists():
+                    for case in ET.parse(report_path).getroot().iter("testcase"):
+                        if case.find("failure") is not None:
+                            counts["failed"] += 1
+                        elif case.find("error") is not None:
+                            counts["errors"] += 1
+                        elif case.find("skipped") is not None:
+                            counts["skipped"] += 1
+                        else:
+                            counts["passed"] += 1
+                succeeded = proc.returncode == 0 and counts["passed"] > 0
+                self._last_result = {
+                    "path": test_path,
+                    "return_code": proc.returncode,
+                    **counts,
+                    "success": succeeded,
+                    "output": stdout.decode(errors="replace")[-5000:],
+                    "stderr": stderr.decode(errors="replace")[-5000:],
+                    "run_at": datetime.now(timezone.utc).isoformat(),
+                }
+                return SkillResult(
+                    success=succeeded,
+                    data=self._last_result,
+                    error=None if succeeded else f"Pytest did not pass (exit code {proc.returncode})",
+                )
+        except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+            if proc is not None and proc.returncode is None:
+                proc.kill()
+                await proc.wait()
+            if isinstance(exc, asyncio.CancelledError):
+                raise
             return SkillResult.fail(f"Test run timed out after {self._timeout}s")
-        except Exception as e:
-            return SkillResult.fail(f"Test run failed: {e}")
+        except Exception as exc:
+            return SkillResult.fail(f"Test run failed: {exc}")
     
     async def get_last_result(self) -> SkillResult:
         """Get results of last test run."""

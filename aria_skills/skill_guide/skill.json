@@ -1,5 +1,5 @@
 {
-  "name": "skill_guide",
+  "name": "aria-skill-guide",
   "version": "1.0.0",
   "description": "Read skill documentation (SKILL.md) on demand. Lets Aria learn how to use any skill before calling its tools.",
   "author": "Aria Team",

@@ -237,6 +237,15 @@
       }
     },
     {
+      "name": "get_goal",
+      "description": "Get a single goal by its existing ID. Use IDs returned by get_goals, not guessed titles.",
+      "parameters": {
+        "type": "object",
+        "properties": {"goal_id": {"type": "string", "description": "Existing goal ID"}},
+        "required": ["goal_id"]
+      }
+    },
+    {
       "name": "create_goal",
       "description": "Create a new goal.",
       "parameters": {

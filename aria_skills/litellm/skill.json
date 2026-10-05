@@ -61,7 +61,8 @@
           }
         },
         "required": [
-          "messages"
+          "messages",
+          "model"
         ]
       }
     }

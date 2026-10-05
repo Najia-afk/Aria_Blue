@@ -35,10 +35,26 @@ def test_build_thinking_params_claude():
     assert params == {}
 
 
-def test_build_thinking_params_qwen():
-    """Qwen models registered in YAML get enable_thinking flag."""
-    params = build_thinking_params("qwen3.5_mlx", enable=True)
+@pytest.fixture
+def thinking_config():
+    with patch("aria_models.loader.get_thinking_config", return_value={
+        "extra_body": {"enable_thinking": True},
+    }) as config:
+        yield config
+
+
+def test_build_thinking_params_registered_model(thinking_config):
+    """Registered models use the catalog's thinking parameters."""
+    params = build_thinking_params("test-reasoning-model", enable=True)
     assert params["extra_body"]["enable_thinking"] is True
+    thinking_config.assert_called_once_with("test-reasoning-model")
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+def test_build_thinking_params_preserves_catalog_policy(enabled):
+    configured = {"extra_body": {"enable_thinking": enabled}}
+    with patch("aria_models.loader.get_thinking_config", return_value=configured):
+        assert build_thinking_params("test-reasoning-model", enable=True) == configured
 
 
 def test_build_thinking_params_deepseek():
@@ -158,10 +174,10 @@ async def test_get_current_model(switcher):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_set_thinking_mode_enable(switcher):
+async def test_set_thinking_mode_enable(switcher, thinking_config):
     """Enabling thinking mode stores the flag and returns params."""
     switcher._status = SkillStatus.AVAILABLE
-    switcher._current_model = "qwen3.5_mlx"  # Must be in YAML with thinking_params
+    switcher._current_model = "test-reasoning-model"
     result = await switcher.set_thinking_mode(enabled=True)
     assert result.success is True
     assert result.data["thinking_enabled"] is True
@@ -180,11 +196,11 @@ async def test_set_thinking_mode_disable(switcher):
 
 
 @pytest.mark.asyncio
-async def test_get_thinking_mode(switcher):
+async def test_get_thinking_mode(switcher, thinking_config):
     """get_thinking_mode reflects current state."""
     switcher._status = SkillStatus.AVAILABLE
     switcher._thinking_enabled = True
-    switcher._current_model = "qwen3.5_mlx"  # Must be in YAML with thinking_params
+    switcher._current_model = "test-reasoning-model"
     result = await switcher.get_thinking_mode()
     assert result.success is True
     assert result.data["thinking_enabled"] is True
