@@ -29,6 +29,8 @@ http:
       entryPoints:
         - web
       service: api@internal
+      middlewares:
+        - operator-session
 
     ws-http:
       rule: "PathPrefix(`/ws`)"
@@ -37,6 +39,7 @@ http:
         - web
       service: aria-api
       middlewares:
+        - operator-session
         - secure-headers-ws
 
     api-http:
@@ -44,10 +47,8 @@ http:
       priority: 100
       entryPoints:
         - web
-      service: aria-api
+      service: portal
       middlewares:
-        - api-auth-inject
-        - api-strip
         - secure-headers
 
     grafana-http:
@@ -121,6 +122,8 @@ http:
       entryPoints:
         - websecure
       service: api@internal
+      middlewares:
+        - operator-session
       tls: {}
 
     ws:
@@ -130,6 +133,7 @@ http:
         - websecure
       service: aria-api
       middlewares:
+        - operator-session
         - secure-headers-ws
       tls: {}
 
@@ -138,10 +142,8 @@ http:
       priority: 100
       entryPoints:
         - websecure
-      service: aria-api
+      service: portal
       middlewares:
-        - api-auth-inject
-        - api-strip
         - secure-headers
       tls: {}
 
@@ -203,6 +205,13 @@ http:
       tls: {}
 
   middlewares:
+    operator-session:
+      forwardAuth:
+        address: "http://aria-web:${WEB_INTERNAL_PORT}/auth/check"
+        trustForwardHeader: false
+        authRequestHeaders:
+          - Cookie
+          - X-API-Key
     api-auth-inject:
       headers:
         customRequestHeaders:

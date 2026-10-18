@@ -3,9 +3,15 @@
 # Flask app with GraphQL, Grid, Search for Aria activities and records
 # =============================================================================
 
-from flask import Flask, render_template, make_response, request, Response, send_from_directory, jsonify, redirect
+from flask import Flask, render_template, make_response, request, Response, send_from_directory, jsonify, redirect, session, url_for
 from flask_wtf.csrf import CSRFProtect
+from werkzeug.middleware.proxy_fix import ProxyFix
+from datetime import timedelta
+from pathlib import Path
+import hashlib
+import hmac
 import os
+import secrets
 import time
 import logging
 import requests as http_requests
@@ -14,8 +20,10 @@ _logger = logging.getLogger("aria.web")
 
 def create_app():
     app = Flask(__name__,
+                root_path=str(Path(__file__).resolve().parent),
                 template_folder='templates',
                 static_folder='static')
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=0, x_proto=1, x_host=0, x_port=0, x_prefix=0)
     
     app.config['SECRET_KEY'] = os.environ['SECRET_KEY']
 
@@ -28,6 +36,7 @@ def create_app():
     app.config['SESSION_COOKIE_SECURE'] = _is_production
     app.config['SESSION_COOKIE_HTTPONLY'] = True
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
+    app.permanent_session_lifetime = timedelta(hours=8)
 
     # S-17: CSRF protection
     csrf = CSRFProtect(app)
@@ -50,6 +59,63 @@ def create_app():
 
     # Computed once at startup — used as ?v= cache-buster for static assets
     _build_ts = int(time.time())
+
+    def operator_session_valid():
+        if not _admin_key:
+            return False
+        expected = hmac.new(app.config['SECRET_KEY'].encode(), _admin_key.encode(), hashlib.sha256).hexdigest()
+        return secrets.compare_digest(str(session.get('operator_auth', '')), expected)
+
+    def explicit_key_valid():
+        provided = request.headers.get('X-API-Key', '')
+        return bool(provided and any(key and secrets.compare_digest(provided, key) for key in (_api_key, _admin_key)))
+
+    @app.before_request
+    def require_operator():
+        if request.endpoint in {'login', 'auth_check', 'healthz', 'static', 'favicon_ico'}:
+            return None
+        if explicit_key_valid() or operator_session_valid():
+            origin = request.headers.get('Origin')
+            if (not explicit_key_valid() and request.method not in {'GET', 'HEAD', 'OPTIONS'}
+                    and origin and origin.rstrip('/') != request.host_url.rstrip('/')):
+                return jsonify({'error': 'cross_origin_request_rejected'}), 403
+            return None
+        if request.path.startswith('/api/') or request.path == '/api':
+            return jsonify({'error': 'operator_authentication_required'}), 401
+        return redirect(url_for('login', next=request.full_path.rstrip('?')))
+
+    @app.route('/healthz')
+    def healthz():
+        return jsonify({'status': 'healthy'})
+
+    @app.route('/auth/check')
+    def auth_check():
+        if operator_session_valid() or explicit_key_valid():
+            return '', 200
+        return jsonify({'error': 'operator_authentication_required'}), 401
+
+    @app.route('/login', methods=['GET', 'POST'])
+    def login():
+        error = None
+        code = 200
+        if request.method == 'POST':
+            provided = request.form.get('operator_key', '')
+            if _admin_key and secrets.compare_digest(provided, _admin_key):
+                session.clear()
+                session.permanent = True
+                session['operator_auth'] = hmac.new(app.config['SECRET_KEY'].encode(), _admin_key.encode(), hashlib.sha256).hexdigest()
+                destination = request.form.get('next', '/')
+                if not destination.startswith('/') or destination.startswith('//') or '\\' in destination:
+                    destination = '/'
+                return redirect(destination)
+            error = 'Sign-in failed.'
+            code = 401
+        return render_template('login.html', error=error, next_path=request.args.get('next', '/')), code
+
+    @app.route('/logout', methods=['POST'])
+    def logout():
+        session.clear()
+        return redirect(url_for('login'))
 
     @app.context_processor
     def inject_config():
@@ -95,8 +161,8 @@ def create_app():
                 k: v for k, v in request.headers
                 if k.lower() not in ('host', 'transfer-encoding')
             }
-            if 'X-API-Key' not in upstream_headers:
-                if path.startswith('admin/') and _admin_key:
+            if not request.headers.get('X-API-Key'):
+                if (path.startswith('admin/services/') or path in {'maintenance', 'table-stats'}) and _admin_key:
                     upstream_headers['X-API-Key'] = _admin_key
                 elif _api_key:
                     upstream_headers['X-API-Key'] = _api_key
