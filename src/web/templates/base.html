@@ -479,11 +479,6 @@
                         </div>
                     </div>
 
-                    <form method="post" action="{{ url_for('logout') }}">
-                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                        <button class="btn btn-secondary btn-sm" type="submit">Sign Out</button>
-                    </form>
-
                     <div class="api-status" id="api-status" role="status" aria-live="polite">
                         <span class="status-dot" aria-hidden="true"></span>
                         <span>Loading...</span>
