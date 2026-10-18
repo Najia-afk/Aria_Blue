@@ -888,9 +888,10 @@ These repairs are not a claim that all review findings are closed:
 3. **Free-tier quota is still an external limit.** The replacement is catalog-listed
    but its probe was rate/quota limited. No paid fallback or larger local model was
    silently enabled, and provider availability is not certified.
-4. **Legacy vector repair requires a separately validated migration.** Zero vectors,
-   duplicate history, and unknown encoder versions were preserved. No destructive
-   cleanup or unverified bulk repair was attempted.
+4. **The legacy zero-vector cohort is repaired.** The follow-up below records
+  3,375 audited replacements and zero remaining zero vectors. Duplicate history
+  and source text remain intact; unknown provenance of other legacy vectors is
+  not silently relabeled.
 5. **Consolidation recovery needs longitudinal confirmation.** Authenticated inputs
    and thought-envelope handling are repaired; a future scheduled synthesis must
    still be checked for useful facts, persistence, and retrieval. The workflow was
@@ -931,3 +932,33 @@ and JavaScript syntax checks, alias contracts, browser filtering, and preview re
 passed. Headless browser checks confirmed bounded pages and viewport-contained
 previews at mobile and desktop settings. This delivers a readable index, not the
 remaining claim/evidence schema, semantic migration, or publishing workflow.
+
+### Completed Zero-Vector Repair
+
+All **3,375 historical zero vectors** were replaced with validated learned
+768-dimensional embeddings. A final read-only inventory found **zero remaining
+zero vectors**. Every repaired row was checked against its preimage: source-content
+SHA-256 hashes and original non-representation metadata were preserved, and every
+replacement had finite, nonzero norm and recorded encoder/input provenance.
+
+Before applying changes, a fresh 257 MB database dump was saved under
+`~/aria_vault/backups/vector_repair_20261018_220355/database/`; gzip integrity and
+SHA-256 checks passed. The operation started with a nonwriting inventory and a
+five-row canary, then processed at most 100 rows per batch. There were no errors
+or concurrent-update conflicts. Private preimage audits were flushed before each
+conditional row update and copied to the vault after each batch. All 36 container
+audit files matched their vault copies, retaining 3,375 unique preimages.
+
+The repair function remains dry-run by default, requires an audit path to write,
+rejects invalid replacements, and skips rows changed concurrently. It is not
+scheduled automatically. No memory row, source artifact, original text, identity
+file, or session was deleted. Encoded input follows the existing batch limit of
+6,000 characters; this repair does not substitute for the separate long-document
+chunking roadmap.
+
+Completion checks passed **306 host unit/neighbor/library checks** and **16 offline
+API-image contracts**, including the retained dry-run, audit, invalid-vector, and
+concurrency regressions. Architecture validation reported zero errors and 206
+non-blocking warnings. Production remained healthy throughout the bounded batches.
+This closes the legacy zero-vector repair, not the separate publishing/PR or
+longitudinal consolidation-evaluation work.

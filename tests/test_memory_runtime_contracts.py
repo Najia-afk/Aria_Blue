@@ -10,6 +10,85 @@ from aria_engine.memory_cache import MemoryCacheManager
 from routers import memories
 
 
+def repair_session(rows):
+    selection = MagicMock()
+    selection.scalars.return_value.all.return_value = rows
+    updated = SimpleNamespace(rowcount=1)
+    database = SimpleNamespace(execute=AsyncMock(side_effect=[selection, updated]), commit=AsyncMock(), rollback=AsyncMock())
+    context = MagicMock()
+    context.__aenter__ = AsyncMock(return_value=database)
+    context.__aexit__ = AsyncMock(return_value=False)
+    return database, lambda: context
+
+
+@pytest.mark.asyncio
+async def test_zero_vector_repair_defaults_to_nonwriting_inventory(monkeypatch):
+    from aria_engine import memory_file_ingest as ingest
+
+    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", metadata_json={"original_id": "event-one"}, embedding=[0.0] * 768)
+    database, factory = repair_session([row])
+    embedding = AsyncMock()
+    monkeypatch.setattr(ingest, "_generate_embedding_batch", embedding)
+    stats = await ingest.repair_zero_embeddings(factory, limit=1)
+    assert stats["dry_run"] and stats["candidates"] == 1
+    assert stats["repaired"] == 0
+    embedding.assert_not_awaited()
+    database.commit.assert_not_awaited()
+    assert database.execute.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_zero_vector_repair_requires_audit_and_preserves_content(monkeypatch, tmp_path):
+    import json
+    from aria_engine import memory_file_ingest as ingest
+
+    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", metadata_json={"original_id": "event-one"}, embedding=[0.0] * 768)
+    database, factory = repair_session([row])
+    monkeypatch.setattr(ingest, "_generate_embedding_batch", AsyncMock(return_value=[1.0] + [0.0] * 767))
+    with pytest.raises(ValueError, match="audit"):
+        await ingest.repair_zero_embeddings(factory, limit=1, dry_run=False)
+    audit = tmp_path / "repair.jsonl"
+    stats = await ingest.repair_zero_embeddings(factory, limit=1, dry_run=False, audit_path=audit)
+    assert stats["repaired"] == 1 and stats["errors"] == 0
+    saved = json.loads(audit.read_text().splitlines()[0])
+    assert saved["id"] == row.id
+    assert saved["embedding"] == [0.0] * 768
+    assert saved["metadata"] == row.metadata_json
+    assert row.content == "Original durable observation"
+    assert audit.stat().st_mode & 0o077 == 0
+    database.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("vector", [[0.0] * 768, [1.0] * 4, [float("nan")] * 768])
+async def test_zero_vector_repair_rejects_invalid_embeddings(monkeypatch, tmp_path, vector):
+    from aria_engine import memory_file_ingest as ingest
+
+    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", metadata_json={}, embedding=[0.0] * 768)
+    database, factory = repair_session([row])
+    monkeypatch.setattr(ingest, "_generate_embedding_batch", AsyncMock(return_value=vector))
+    stats = await ingest.repair_zero_embeddings(factory, limit=1, dry_run=False, audit_path=tmp_path / "repair.jsonl")
+    assert stats["repaired"] == 0 and stats["errors"] == 1
+    database.commit.assert_not_awaited()
+    assert database.execute.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_zero_vector_repair_skips_concurrently_changed_rows(monkeypatch, tmp_path):
+    from aria_engine import memory_file_ingest as ingest
+
+    row = SimpleNamespace(id="controlled-memory", content="Original observation", source="seed_thoughts", metadata_json={}, embedding=[0.0] * 768)
+    database, factory = repair_session([row])
+    selection = MagicMock()
+    selection.scalars.return_value.all.return_value = [row]
+    database.execute.side_effect = [selection, SimpleNamespace(rowcount=0)]
+    monkeypatch.setattr(ingest, "_generate_embedding_batch", AsyncMock(return_value=[1.0] + [0.0] * 767))
+    stats = await ingest.repair_zero_embeddings(factory, limit=1, dry_run=False, audit_path=tmp_path / "repair.jsonl")
+    assert stats["repaired"] == 0 and stats["skipped"] == 1
+    database.commit.assert_not_awaited()
+    database.rollback.assert_awaited_once()
+
+
 def test_memory_library_aliases_reuse_read_only_handlers():
     from routers import admin
 

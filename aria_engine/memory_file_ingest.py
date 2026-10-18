@@ -25,16 +25,18 @@ only re-embeds files that actually changed.
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
+import math
 import os
 import re
 import asyncio
-from datetime import date
+from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
 import httpx
-from sqlalchemy import select
+from sqlalchemy import func, select, update
 
 logger = logging.getLogger("aria.memory_file_ingest")
 
@@ -142,6 +144,91 @@ async def _generate_embedding_batch(text: str) -> list[float]:
             if attempt < BATCH_EMBED_RETRIES:
                 await asyncio.sleep(1.5 * (attempt + 1))
     raise last_exc or RuntimeError("embedding failed with no exception captured")
+
+
+async def repair_zero_embeddings(
+    session_factory,
+    limit: int = 25,
+    dry_run: bool = True,
+    audit_path: Path | None = None,
+) -> dict[str, Any]:
+    """Repair a bounded legacy zero-vector cohort without altering source text."""
+    from db.models import SemanticMemory
+    from aria_models.loader import get_embedding_model
+
+    if not 1 <= limit <= 100:
+        raise ValueError("limit must be between 1 and 100")
+    if not dry_run and audit_path is None:
+        raise ValueError("an audit path is required for writes")
+    stats = {"dry_run": dry_run, "candidates": 0, "repaired": 0, "skipped": 0, "errors": 0, "by_source": {}}
+    async with session_factory() as database:
+        result = await database.execute(
+            select(SemanticMemory)
+            .where(func.vector_norm(SemanticMemory.embedding) == 0)
+            .where(SemanticMemory.content != "")
+            .order_by(SemanticMemory.created_at, SemanticMemory.id)
+            .limit(limit)
+        )
+        rows = result.scalars().all()
+        stats["candidates"] = len(rows)
+        for row in rows:
+            source = row.source or "unknown"
+            stats["by_source"][source] = stats["by_source"].get(source, 0) + 1
+        if dry_run:
+            return stats
+        embeddings: dict[str, list[float]] = {}
+        descriptor = os.open(Path(audit_path), os.O_WRONLY | os.O_APPEND | os.O_CREAT, 0o600)
+        with os.fdopen(descriptor, "a", encoding="utf-8") as audit:
+            for row in rows:
+                try:
+                    embedded_text = row.content[:MAX_CHARS]
+                    digest = _content_hash(embedded_text)
+                    vector = embeddings.get(digest)
+                    if vector is None:
+                        vector = await _generate_embedding_batch(embedded_text)
+                        if (not isinstance(vector, list) or len(vector) != 768
+                                or not all(isinstance(value, (int, float)) and not isinstance(value, bool)
+                                           and math.isfinite(value) for value in vector)
+                                or not any(value != 0 for value in vector)):
+                            raise ValueError("invalid replacement embedding")
+                        embeddings[digest] = vector
+                    original_metadata = row.metadata_json or {}
+                    audit.write(json.dumps({
+                        "id": str(row.id), "embedding": [float(value) for value in row.embedding],
+                        "metadata": original_metadata, "content_hash": _content_hash(row.content),
+                    }) + "\n")
+                    audit.flush()
+                    os.fsync(audit.fileno())
+                    metadata = {
+                        **original_metadata, "embedding_model": get_embedding_model(),
+                        "embedding_dimensions": len(vector), "is_fallback_embedding": False,
+                        "embedding_input_hash": digest,
+                        "embedding_repaired_at": datetime.now(timezone.utc).isoformat(),
+                        "embedding_repair_audit": Path(audit_path).name,
+                    }
+                    changed = await database.execute(
+                        update(SemanticMemory)
+                        .where(SemanticMemory.id == row.id)
+                        .where(func.vector_norm(SemanticMemory.embedding) == 0)
+                        .where(SemanticMemory.content == row.content)
+                        .where(SemanticMemory.metadata_json == original_metadata)
+                        .values(embedding=vector, metadata_json=metadata)
+                    )
+                    if changed.rowcount == 1:
+                        await database.commit()
+                        stats["repaired"] += 1
+                    else:
+                        await database.rollback()
+                        stats["skipped"] += 1
+                except Exception as error:
+                    await database.rollback()
+                    stats["errors"] += 1
+                    logger.warning("Zero-vector repair stopped after %s", type(error).__name__)
+                    break
+    if stats["repaired"]:
+        from aria_engine.memory_cache import get_memory_cache
+        get_memory_cache().invalidate_semantic()
+    return stats
 
 
 async def ingest_markdown_memories(session_factory) -> dict[str, Any]:
