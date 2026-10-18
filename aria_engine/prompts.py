@@ -297,8 +297,8 @@ class PromptAssembler:
                 from db.models import Goal
                 goal_result = await db.execute(
                     select(Goal.title)
-                    .where(Goal.status == "active")
-                    .order_by(Goal.priority.desc())
+                    .where(Goal.status.in_(["active", "doing", "in_progress"]))
+                    .order_by(Goal.priority.asc())
                     .limit(10)
                 )
                 goals = [row[0] for row in goal_result.fetchall() if row[0]]

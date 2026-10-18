@@ -160,3 +160,32 @@ async def test_heartbeat_does_not_invent_goal_progress_without_verification(monk
     )
     await Heartbeat._check_goals(heartbeat)
     assert all(call.kwargs.get("progress", 40) <= 40 for call in client.update_goal.await_args_list)
+
+
+@pytest.mark.asyncio
+async def test_prompt_loads_live_goal_states_in_priority_order(monkeypatch):
+    import sqlalchemy
+    import db.models as models
+    from aria_engine.prompts import PromptAssembler
+
+    goal = SimpleNamespace(title=MagicMock(), status=MagicMock(), priority=MagicMock())
+    monkeypatch.setattr(models, "Goal", goal)
+    query = MagicMock()
+    query.where.return_value = query
+    query.order_by.return_value = query
+    query.limit.return_value = query
+    monkeypatch.setattr(sqlalchemy, "select", MagicMock(return_value=query))
+    agent_result = MagicMock()
+    agent_result.scalar_one_or_none.return_value = None
+    goals_result = MagicMock()
+    goals_result.fetchall.return_value = [("Verified current goal",)]
+    database = SimpleNamespace(execute=AsyncMock(side_effect=[agent_result, goals_result]))
+    context = MagicMock()
+    context.__aenter__ = AsyncMock(return_value=database)
+    context.__aexit__ = AsyncMock(return_value=False)
+    assembler = PromptAssembler(SimpleNamespace())
+    assembler.assemble = MagicMock(return_value="assembled")
+    await assembler.assemble_for_session("aria", lambda: context)
+    goal.status.in_.assert_called_once_with(["active", "doing", "in_progress"])
+    goal.priority.asc.assert_called_once()
+    assert assembler.assemble.call_args.kwargs["goals"] == ["Verified current goal"]
