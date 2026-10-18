@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import math
+import struct
 import threading
 import time
 from collections import OrderedDict, deque
@@ -106,12 +108,12 @@ class MemoryCacheManager:
     Three-tier cache for Aria's memory pipeline.
 
     Tier 1 — Embeddings:
-        Key: sha256(text[:512])  →  list[float]
+        Key: sha256(complete text)  →  list[float]
         TTL: 1800s (30 min) — embeddings don't change for the same text.
         Max: 2000 entries
 
     Tier 2 — Semantic search results:
-        Key: sha256(embedding[:8])  →  list[dict] (scored memories)
+        Key: sha256(complete embedding + query parameters)  →  list[dict]
         TTL: 120s (2 min) — balance freshness with latency savings.
         Max: 500 entries
 
@@ -147,8 +149,7 @@ class MemoryCacheManager:
 
     @staticmethod
     def _embedding_key(text: str) -> str:
-        normalized = text.strip().lower()[:512]
-        return f"emb:{hashlib.sha256(normalized.encode()).hexdigest()[:24]}"
+        return f"emb:v2:{hashlib.sha256(text.encode('utf-8')).hexdigest()}"
 
     def get_embedding(self, text: str) -> Optional[list[float]]:
         result = self._embeddings.get(self._embedding_key(text))
@@ -192,9 +193,9 @@ class MemoryCacheManager:
 
     @staticmethod
     def _semantic_key(embedding: list[float], limit: int = 5, min_sim: float = 0.3) -> str:
-        sig = ",".join(f"{v:.6f}" for v in embedding[:8])
-        raw = f"{sig}|{limit}|{min_sim}"
-        return f"sem:{hashlib.sha256(raw.encode()).hexdigest()[:24]}"
+        payload = struct.pack(f"!{len(embedding)}d", *embedding)
+        payload += struct.pack("!qd", limit, min_sim)
+        return f"sem:v2:{hashlib.sha256(payload).hexdigest()}"
 
     def get_semantic_results(
         self, embedding: list[float], limit: int = 5, min_sim: float = 0.3
@@ -432,8 +433,11 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
         stmt = (
             select(SemanticMemory.content, SemanticMemory.category,
                    SemanticMemory.importance, distance_col)
+            .where(SemanticMemory.category != "sentiment_reference")
+            .where(SemanticMemory.metadata_json["is_reference"].astext.is_distinct_from("true"))
+            .where(SemanticMemory.metadata_json["is_fallback_embedding"].astext.is_distinct_from("true"))
             .order_by("distance")
-            .limit(SEMANTIC_MEMORY_LIMIT)
+            .limit(SEMANTIC_MEMORY_LIMIT * 4)
         )
         rows = (await db.execute(stmt)).all()
 
@@ -443,11 +447,17 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
             )
             return None
 
-        relevant = [
-            (content, category, importance, 1 - (distance or 1.0))
-            for content, category, importance, distance in rows
-            if 1 - (distance or 1.0) >= SEMANTIC_MEMORY_MIN_SIMILARITY
-        ]
+        relevant = []
+        seen_content: set[str] = set()
+        for content, category, importance, distance in rows:
+            if (distance is None or not math.isfinite(distance)
+                    or 1 - distance < SEMANTIC_MEMORY_MIN_SIMILARITY
+                    or content in seen_content):
+                continue
+            seen_content.add(content)
+            relevant.append((content, category, importance, 1 - distance))
+            if len(relevant) == SEMANTIC_MEMORY_LIMIT:
+                break
 
         if not relevant:
             _mcache.put_semantic_results(

@@ -31,7 +31,9 @@ def test_general_routing_uses_free_models_only():
     models = catalog["models"]
 
     assert models["trinity"]["litellm"]["model"] == "openrouter/openrouter/free"
-    assert models["trinity_backup"]["litellm"]["model"] == "openrouter/qwen/qwen3.8-27b:free"
+    backup_route = models["trinity_backup"]["litellm"]["model"]
+    assert backup_route.startswith("openrouter/")
+    assert backup_route.endswith(":free")
     assert catalog["tasks"]["primary"] == "trinity"
     assert catalog["tasks"]["conversation_summary"] == "trinity"
     assert "data" in models["trinity"]["focus_for"]

@@ -591,7 +591,7 @@ class Heartbeat:
                 return
 
             current_progress = int(float(goal.get("progress", 0) or 0))
-            next_progress = min(100, current_progress + progress_step)
+            next_progress = current_progress
 
             # --- Atomic goal transition: rollback on partial failure ---
             prev_column = str(goal.get("board_column") or goal.get("column") or "backlog")
@@ -636,7 +636,7 @@ class Heartbeat:
                         max_steps=5,
                     )
                     # PEVR success → bigger progress boost
-                    if pevr_result.get("overall_success"):
+                    if pevr_result.get("overall_success") and pevr_result.get("verified") is True:
                         next_progress = min(100, current_progress + progress_step * 2)
                         await api.update_goal(goal_id=goal_ref, progress=next_progress)
                         self.logger.info(
@@ -645,13 +645,13 @@ class Heartbeat:
                     else:
                         self.logger.info(
                             f"🧠 PEVR goal work partial: {pevr_result.get('successes', 0)} succeeded, "
-                            f"{pevr_result.get('failures', 0)} failed. Keeping standard increment."
+                            f"{pevr_result.get('failures', 0)} failed. Keeping verified progress unchanged."
                         )
                 except Exception as pevr_err:
                     self.logger.debug(f"PEVR goal work skipped, using standard: {pevr_err}")
             # ── End SP7-06 ──────────────────────────────────────────────
 
-            if next_progress >= 100:
+            if next_progress >= 100 and pevr_result and pevr_result.get("verified") is True:
                 try:
                     await api.update_goal(goal_id=goal_ref, status="completed", progress=100)
                     await api.move_goal(goal_id=goal_ref, board_column="done", position=0)
@@ -901,7 +901,7 @@ class Heartbeat:
                     if thought_result.success:
                         thoughts = thought_result.data
                         if isinstance(thoughts, dict):
-                            thoughts = thoughts.get("thoughts", [])
+                            thoughts = thoughts.get("items", thoughts.get("thoughts", []))
                         for t in (thoughts or []):
                             if not isinstance(t, dict):
                                 continue

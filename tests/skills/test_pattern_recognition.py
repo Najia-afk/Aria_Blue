@@ -109,6 +109,39 @@ def test_frequency_tracker_emerging():
     assert any(e["topic"] == "ai_ml" for e in emerging)
 
 
+def test_frequency_tracker_is_idempotent_and_expires_old_evidence():
+    tracker = FrequencyTracker(window_days=30)
+    now = datetime.now(timezone.utc)
+    recent = TopicMention(topic="security", timestamp=now, memory_id="same-event")
+    old = TopicMention(topic="security", timestamp=now - timedelta(days=31), memory_id="old-event")
+    for _ in range(10):
+        tracker.add_mentions([recent, recent, old])
+    assert len(tracker.topic_history["security"]) == 1
+    assert tracker.get_frequency("security") == pytest.approx(1 / 30)
+
+
+@pytest.mark.asyncio
+async def test_repeated_analysis_does_not_inflate_topic_confidence():
+    now = datetime.now(timezone.utc)
+    memories = [MemoryItem(id="single", content="quantum", category="general", timestamp=now)]
+    memories += [MemoryItem(id=f"neutral-{index}", content="ordinary observation", category="general", timestamp=now) for index in range(9)]
+    recognizer = PatternRecognizer(window_days=30)
+    for _ in range(10):
+        result = await recognizer.analyze(memories)
+    assert not any(pattern.type == PatternType.TOPIC_RECURRENCE and pattern.subject == "quantum_mechanics" for pattern in result.patterns_found)
+    assert len(recognizer.frequency_tracker.topic_history["quantum_mechanics"]) == 1
+
+
+@pytest.mark.asyncio
+async def test_derived_patterns_and_reference_examples_are_not_observations():
+    now = datetime.now(timezone.utc)
+    memories = [MemoryItem(id=f"derived-{index}", content="quantum quantum", category="pattern_detection", timestamp=now) for index in range(20)]
+    memories += [MemoryItem(id=f"reference-{index}", content="quantum", category="sentiment_reference", timestamp=now) for index in range(20)]
+    result = await PatternRecognizer().analyze(memories)
+    assert result.total_memories_analyzed == 0
+    assert result.patterns_found == []
+
+
 # ---------------------------------------------------------------------------
 # PatternRecognizer (full pipeline)
 # ---------------------------------------------------------------------------

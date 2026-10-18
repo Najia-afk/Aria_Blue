@@ -334,6 +334,8 @@ services:
     environment:
       # Ensure bind-mounted /app/<pkg> always shadows pip-installed site-packages
       PYTHONPATH: /app
+      ARIA_API_URL: http://aria-api:${API_INTERNAL_PORT:-8000}/api
+      ARIA_API_KEY: ${ARIA_API_KEY:-}
       # Database
       DATABASE_URL: postgresql://${DB_USER:-admin}:${DB_PASSWORD:-admin}@aria-db:${DB_INTERNAL_PORT:-5432}/${DB_NAME:-aria_warehouse}
       # Local LLM (Ollama - native on host)

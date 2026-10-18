@@ -30,7 +30,7 @@ if HAS_PYDANTIC:
     class EngineConfig(BaseSettings):
         """Runtime configuration for Aria Engine (validated via Pydantic)."""
 
-        model_config = {"env_prefix": "", "extra": "ignore"}
+        model_config = {"env_prefix": "", "extra": "ignore", "hide_input_in_errors": True}
 
         # Database
         database_url: str = Field(
@@ -88,8 +88,8 @@ if HAS_PYDANTIC:
         def validate_database_url(cls, v: str) -> str:
             if "admin:admin" in v and os.environ.get("ARIA_ENV", "dev") == "production":
                 raise ValueError("Default database credentials detected in production!")
-            if not v.startswith(("postgresql://", "postgresql+asyncpg://", "sqlite://")):
-                raise ValueError(f"Invalid database URL scheme: {v}")
+            if not v.startswith(("postgresql://", "postgresql+asyncpg://", "postgresql+psycopg://", "sqlite://")):
+                raise ValueError("Invalid database URL scheme")
             return v
 
         @field_validator("default_temperature")

@@ -1,6 +1,6 @@
 # AUTO-GENERATED from aria_models/models.yaml
-# Generated: 2026-09-27T15:34:29Z
-# Source SHA-256: 05adaa520d048852a548084bd0a47ba5df044948c28a44f67ce852ba5262d485
+# Generated: 2026-10-18T20:20:37Z
+# Source SHA-256: 94ba55c3702f77d18167cd1daa4c5652c80387b8376dcdc2dd6bb363029ec439
 # Do not hand-edit model_list — edit models.yaml and re-run:
 #   python scripts/generate_litellm_config.py
 
@@ -45,10 +45,10 @@ model_list:
 
   - model_name: trinity_backup
     litellm_params:
-      model: "openrouter/qwen/qwen3.8-27b:free"
+      model: "openrouter/nvidia/nemotron-3.5-lightning:free"
       api_key: os.environ/OPEN_ROUTER_KEY
     model_info:
-      max_tokens: 262144
+      max_tokens: 1000000
       input_cost_per_token: 0
       output_cost_per_token: 0
 

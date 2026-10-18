@@ -184,8 +184,9 @@ models:
   # Static free fallback if the dynamic router request itself fails.
   trinity_backup:
     provider: litellm
-    name: Qwen 3.8 27B (OpenRouter FREE, backup)
-    alias: Qwen 3.8 27B (OpenRouter FREE, backup)
+    name: Nemotron 3.5 Lightning (OpenRouter FREE, backup)
+    alias: Nemotron 3.5 Lightning (OpenRouter FREE, backup)
+    _note: 'Catalog verified 2026-10-18; shares the primary free-tier quota. Probe was quota-limited.'
     tier: free
     priority: 3
     fallback_order: 3
@@ -194,12 +195,12 @@ models:
     tool_calling: true
     input: [text]
     cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
-    contextWindow: 262144
+    contextWindow: 1000000
     safe_prompt_tokens: 120000
     maxTokens: 8192
     routeSkill: litellm
     litellm:
-      model: openrouter/qwen/qwen3.8-27b:free
+      model: openrouter/nvidia/nemotron-3.5-lightning:free
       api_key: os.environ/OPEN_ROUTER_KEY
     provider_label: openrouter
     retry_policy:

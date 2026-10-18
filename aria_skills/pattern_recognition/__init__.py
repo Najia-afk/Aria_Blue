@@ -19,6 +19,7 @@ Pipeline:
 All DB access via api_client → FastAPI → PostgreSQL.
 """
 
+import hashlib
 import json
 import os
 import re
@@ -160,12 +161,13 @@ class TopicExtractor:
     def extract(self, memories: list[MemoryItem]) -> list[TopicMention]:
         mentions: list[TopicMention] = []
         for mem in memories:
+            memory_id = mem.id or hashlib.sha256(mem.content.encode("utf-8")).hexdigest()
             # 1. Category-based
             cat_topic = self.CATEGORY_MAP.get(mem.category)
             if cat_topic:
                 mentions.append(TopicMention(
                     topic=cat_topic, timestamp=mem.timestamp,
-                    memory_id=mem.id, category=mem.category))
+                    memory_id=memory_id, category=mem.category))
 
             # 2. Keyword-based
             lower = mem.content.lower()
@@ -173,7 +175,7 @@ class TopicExtractor:
                 if any(kw in lower for kw in kws):
                     mentions.append(TopicMention(
                         topic=topic, timestamp=mem.timestamp,
-                        memory_id=mem.id, category=mem.category))
+                        memory_id=memory_id, category=mem.category))
 
             # 3. Entity extraction
             for match in self.ENTITY_RE.finditer(mem.content):
@@ -181,12 +183,12 @@ class TopicExtractor:
                 if len(entity) > 3 and entity not in self.FILTER_ENTITIES:
                     mentions.append(TopicMention(
                         topic=entity.lower().replace(" ", "_"),
-                        timestamp=mem.timestamp, memory_id=mem.id, category=mem.category))
+                        timestamp=mem.timestamp, memory_id=memory_id, category=mem.category))
 
             for tech in self.TECH_RE.findall(mem.content):
                 mentions.append(TopicMention(
                     topic=tech.lower(), timestamp=mem.timestamp,
-                    memory_id=mem.id, category=mem.category))
+                    memory_id=memory_id, category=mem.category))
 
         # Filter out noise topics
         mentions = [m for m in mentions if m.topic not in self.NOISE_TOPICS]
@@ -205,8 +207,19 @@ class FrequencyTracker:
         self.topic_history: dict[str, list[TopicMention]] = defaultdict(list)
 
     def add_mentions(self, mentions: list[TopicMention]) -> None:
-        for m in mentions:
-            self.topic_history[m.topic].append(m)
+        cutoff = datetime.now(timezone.utc) - timedelta(days=self.window_days)
+        for topic in list(self.topic_history):
+            retained = [mention for mention in self.topic_history[topic] if mention.timestamp >= cutoff]
+            if retained:
+                self.topic_history[topic] = retained
+            else:
+                del self.topic_history[topic]
+        seen = {(mention.topic, mention.memory_id) for history in self.topic_history.values() for mention in history}
+        for mention in mentions:
+            identity = (mention.topic, mention.memory_id)
+            if mention.timestamp >= cutoff and identity not in seen:
+                self.topic_history[mention.topic].append(mention)
+                seen.add(identity)
 
     def get_frequency(self, topic: str, window_days: int | None = None) -> float:
         window = window_days or self.window_days
@@ -284,6 +297,9 @@ class PatternRecognizer:
 
     async def analyze(self, memories: list[MemoryItem],
                       min_confidence: float = 0.3) -> PatternDetectionResult:
+        memories = [memory for memory in memories
+                if memory.category not in {"pattern_detection", "sentiment_reference"}
+                and not memory.metadata.get("is_reference")]
         if len(memories) < 10:
             return PatternDetectionResult(
                 patterns_found=[], total_memories_analyzed=len(memories),

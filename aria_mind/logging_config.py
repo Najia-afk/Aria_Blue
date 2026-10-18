@@ -1,6 +1,7 @@
 """Structured logging configuration for Aria."""
 import logging
 import contextvars
+import re
 import uuid
 
 try:
@@ -12,6 +13,16 @@ except ImportError:
 correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
     "correlation_id", default=""
 )
+
+
+class CredentialRedactingFormatter(logging.Formatter):
+    """Keep credential-bearing transport URLs out of rendered logs."""
+
+    def format(self, record: logging.LogRecord) -> str:
+        rendered = super().format(record)
+        rendered = re.sub(r"(https?://api\.telegram\.org/bot)[^/\s]+", r"\1[REDACTED]", rendered)
+        return re.sub(r"(postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:)[^@\s]+@", r"\1[REDACTED]@", rendered)
+
 
 def new_correlation_id() -> str:
     """Generate a new correlation ID."""
@@ -36,6 +47,12 @@ def configure_logging(level: int = logging.INFO):
         datefmt="%Y-%m-%d %H:%M:%S",
         force=True,
     )
+    for handler in logging.root.handlers:
+        handler.setFormatter(CredentialRedactingFormatter(
+            "%(asctime)s [%(name)s] %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S",
+        ))
+    logging.getLogger("httpx").setLevel(logging.WARNING)
+    logging.getLogger("httpcore").setLevel(logging.WARNING)
 
     if not HAS_STRUCTLOG:
         return
