@@ -225,6 +225,7 @@ async def list_mind_files():
 
 
 @files_router.get("/admin/files/memories")
+@files_router.get("/files/memories")
 async def list_memories_files():
     """List all files under /aria_memories (read-only)."""
     return _list_tree(_get_root_path("memories"))
@@ -249,6 +250,7 @@ async def read_mind_file(path: str):
 
 
 @files_router.get("/admin/files/memories/{path:path}")
+@files_router.get("/files/memories/{path:path}")
 async def read_memories_file(path: str):
     """Read a text file from /aria_memories."""
     return _read_root_file("memories", path)

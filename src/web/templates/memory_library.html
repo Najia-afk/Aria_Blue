@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Memory Library - Aria Blue{% endblock %}
+{% block extra_css %}
+<style>
+.library-header,.library-controls,.library-pagination{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.library-header{justify-content:space-between;margin-bottom:20px}.library-header h1{font-size:28px;margin:0}
+.library-controls{padding-bottom:16px;border-bottom:1px solid var(--border-subtle)}
+.library-controls input,.library-controls select{min-width:0;font-size:16px;padding:10px;background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border-subtle);border-radius:6px}.library-controls input{flex:1 1 240px}
+.library-table{overflow-x:auto;margin:16px 0}.library-table table{width:100%;border-collapse:collapse}
+.library-table th,.library-table td{padding:12px 8px;border-bottom:1px solid var(--border-subtle);text-align:left}
+.library-table td:first-child{overflow-wrap:anywhere;max-width:400px}.library-pagination{justify-content:space-between}
+#artifact-dialog{width:min(900px,92vw);max-height:85dvh;margin:auto;padding:24px;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border-subtle);border-radius:8px}
+#artifact-dialog::backdrop{background:rgba(0,0,0,.6)}#artifact-title{overflow-wrap:anywhere;font-size:18px}
+#artifact-content{white-space:pre-wrap;overflow-wrap:anywhere;max-height:60dvh;overflow:auto;font-size:14px}
+#library-status{color:var(--text-secondary)}
+</style>
+{% endblock %}
+{% block content %}
+<section>
+  <div class="library-header"><h1>Memory Library</h1><a class="btn btn-secondary" href="/memory-search">Semantic Search</a></div>
+  <div class="library-controls">
+    <input id="library-search" type="search" placeholder="Search artifacts" aria-label="Search artifacts">
+    <select id="library-collection" aria-label="Collection"><option value="">All Collections</option></select>
+    <button id="library-refresh" class="btn btn-secondary" type="button">Refresh</button>
+  </div>
+  <p id="library-status" role="status" aria-live="polite">Loading artifacts...</p>
+  <div class="library-table"><table><thead><tr><th>Artifact</th><th>Collection</th><th>Modified</th><th>Size</th><th></th></tr></thead><tbody id="library-rows"></tbody></table></div>
+  <div class="library-pagination"><button id="library-previous" class="btn btn-secondary" type="button">Previous</button><span id="library-page"></span><button id="library-next" class="btn btn-secondary" type="button">Next</button></div>
+</section>
+<dialog id="artifact-dialog" aria-labelledby="artifact-title"><h2 id="artifact-title"></h2><pre id="artifact-content"></pre><form method="dialog"><button class="btn btn-secondary" type="submit">Close</button></form></dialog>
+{% endblock %}
+{% block extra_js %}
+<script>
+const libraryState = {files: [], page: 0, pageSize: 40};
+const libraryApi = {{ api_base_url|tojson }};
+const libraryStatus = document.getElementById('library-status');
+function renderLibrary() {
+    const query = document.getElementById('library-search').value.trim().toLowerCase();
+    const collection = document.getElementById('library-collection').value;
+    const files = libraryState.files.filter(file => (!query || file.path.toLowerCase().includes(query)) && (!collection || file.collection === collection));
+    const pages = Math.max(1, Math.ceil(files.length / libraryState.pageSize));
+    libraryState.page = Math.max(0, Math.min(libraryState.page, pages - 1));
+    const body = document.getElementById('library-rows');
+    body.replaceChildren();
+    files.slice(libraryState.page * libraryState.pageSize, (libraryState.page + 1) * libraryState.pageSize).forEach(file => {
+        const row = document.createElement('tr');
+        [file.path.split('/').pop(), file.collection, new Date(file.mtime * 1000).toLocaleString(), `${Math.max(1, Math.ceil(file.size / 1024))} KB`].forEach(value => {
+            const cell = document.createElement('td'); cell.textContent = value; row.appendChild(cell);
+        });
+        const action = document.createElement('td');
+        const button = document.createElement('button');
+        button.type = 'button'; button.className = 'btn btn-secondary btn-sm'; button.textContent = 'Open';
+        button.addEventListener('click', () => openLibraryArtifact(file));
+        action.appendChild(button); row.appendChild(action); body.appendChild(row);
+    });
+    libraryStatus.textContent = `${files.length} artifacts`;
+    document.getElementById('library-page').textContent = `${libraryState.page + 1} / ${pages}`;
+    document.getElementById('library-previous').disabled = libraryState.page === 0;
+    document.getElementById('library-next').disabled = libraryState.page + 1 >= pages;
+}
+async function loadLibrary() {
+    libraryStatus.textContent = 'Loading artifacts...';
+    try {
+        const response = await fetch(`${libraryApi}/files/memories`);
+        if (!response.ok) throw new Error('Memory library is unavailable.');
+        const files = await response.json();
+        libraryState.files = files.filter(file => file.type === 'file').map(file => ({...file, collection: file.path.includes('/') ? file.path.split('/')[0] : 'root'})).sort((first, second) => second.mtime - first.mtime || first.path.localeCompare(second.path));
+        const select = document.getElementById('library-collection'); const selected = select.value;
+        select.replaceChildren(new Option('All Collections', ''));
+        [...new Set(libraryState.files.map(file => file.collection))].sort().forEach(collection => select.add(new Option(collection, collection)));
+        select.value = selected; libraryState.page = 0; renderLibrary();
+    } catch (error) { libraryStatus.textContent = error.message; }
+}
+async function openLibraryArtifact(file) {
+    document.getElementById('artifact-title').textContent = file.path;
+    const content = document.getElementById('artifact-content'); content.textContent = 'Loading...';
+    document.getElementById('artifact-dialog').showModal();
+    try {
+        const response = await fetch(`${libraryApi}/files/memories/${encodeURIComponent(file.path)}`);
+        if (!response.ok) throw new Error('Artifact is unavailable.');
+        const artifact = await response.json();
+        content.textContent = artifact.content;
+    } catch (error) { content.textContent = error.message; }
+}
+document.getElementById('library-search').addEventListener('input', () => { libraryState.page = 0; renderLibrary(); });
+document.getElementById('library-collection').addEventListener('change', () => { libraryState.page = 0; renderLibrary(); });
+document.getElementById('library-refresh').addEventListener('click', loadLibrary);
+document.getElementById('library-previous').addEventListener('click', () => { libraryState.page--; renderLibrary(); });
+document.getElementById('library-next').addEventListener('click', () => { libraryState.page++; renderLibrary(); });
+loadLibrary();
+</script>
+{% endblock %}

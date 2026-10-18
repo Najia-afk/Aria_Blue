@@ -895,7 +895,7 @@ These repairs are not a claim that all review findings are closed:
    and thought-envelope handling are repaired; a future scheduled synthesis must
    still be checked for useful facts, persistence, and retrieval. The workflow was
    not forced to invent lessons or claim success prematurely.
-6. **Memory library, claim/evidence schema, graph lineage, full-file souvenir
+6. **Claim/evidence schema, graph lineage, full-file souvenir
   chunking, and held-out evaluations remain roadmap work.**
    The sampling repair improves the explorer but is not the complete graph roadmap.
   The goal-state prompt mismatch has a separate focused fix: new prompt assembly
@@ -916,3 +916,18 @@ contracts. After an idle-scheduler check, only the API was reloaded and became
 healthy. A read-only production check confirmed that both current active goals
 appear in the assembled prompt; no chat session or database write was created by
 that check. Dashboard and routing files were not changed by this completion batch.
+
+### Memory Library Follow-Up
+
+The read-only Memory Library is now available at `/memory-library` and linked from
+the Memory menu. It lists artifacts newest-first, filters filenames and collections,
+paginates 40 rows at a time, and previews text without executing generated content.
+It reuses the existing file handlers through equivalent `/files/memories` aliases;
+legacy routes and access behavior are unchanged. No memory files were moved or
+rewritten by this feature.
+
+The live listing contained 2,752 artifacts. Read-only preview checks, rendered-page
+and JavaScript syntax checks, alias contracts, browser filtering, and preview reads
+passed. Headless browser checks confirmed bounded pages and viewport-contained
+previews at mobile and desktop settings. This delivers a readable index, not the
+remaining claim/evidence schema, semantic migration, or publishing workflow.

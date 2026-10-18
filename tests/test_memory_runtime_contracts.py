@@ -10,6 +10,15 @@ from aria_engine.memory_cache import MemoryCacheManager
 from routers import memories
 
 
+def test_memory_library_aliases_reuse_read_only_handlers():
+    from routers import admin
+
+    routes = {route.path: route for route in admin.files_router.routes}
+    assert routes["/files/memories"].endpoint is routes["/admin/files/memories"].endpoint
+    assert routes["/files/memories/{path:path}"].endpoint is routes["/admin/files/memories/{path:path}"].endpoint
+    assert routes["/files/memories"].methods == {"GET"}
+
+
 def test_validated_engine_config_accepts_deployed_driver_without_leaking_secrets():
     from aria_engine.config import EngineConfig, HAS_PYDANTIC
 

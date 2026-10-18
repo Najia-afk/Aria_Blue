@@ -176,6 +176,10 @@ def create_app():
     def memories():
         return render_template('memories.html')
 
+    @app.route('/memory-library')
+    def memory_library():
+        return render_template('memory_library.html')
+
     @app.route('/memory-graph')
     def memory_graph():
         return render_template('memory_graph.html')
