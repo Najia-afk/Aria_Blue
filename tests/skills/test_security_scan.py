@@ -168,3 +168,25 @@ async def test_security_score_decreases_with_vulns():
     result = await skill.scan_code(code=code, language="python")
     assert result.success
     assert result.data["security_score"] < 100
+
+
+@pytest.mark.asyncio
+async def test_scan_directory_totals_findings_across_files(tmp_path):
+    (tmp_path / "pkg").mkdir()
+    (tmp_path / "pkg" / "bad.py").write_text("import os\nresult = eval(user_input)\n")
+    (tmp_path / "pkg" / "clean.py").write_text("x = 1\n")
+    (tmp_path / "notes.txt").write_text("eval(anything)\n")
+    (tmp_path / "__pycache__").mkdir()
+    (tmp_path / "__pycache__" / "cached.py").write_text("eval(x)\n")
+    skill = SecurityScanSkill(SkillConfig(name="security_scan"))
+    await skill.initialize()
+
+    result = await skill.scan_directory(str(tmp_path))
+
+    assert result.success
+    assert result.data["files_scanned"] == 2
+    assert result.data["findings_total"] >= 1
+    assert [f["file"] for f in result.data["files_with_findings"]] == [str(tmp_path / "pkg" / "bad.py")]
+
+    missing = await skill.scan_directory(str(tmp_path / "nope"))
+    assert not missing.success

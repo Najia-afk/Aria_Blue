@@ -52,6 +52,8 @@ Tickets with their own file are in [sprint/](sprint/). Tickets marked "board onl
 | S-137 | Agent and prompt model names resolve through `models.yaml` (2026-12-14) | P1 | 2 | ✅ Done | board only |
 | S-138 | Moltbook posting restored through an isolated publisher agent (2026-12-14) | P1 | 5 | ✅ Done | board only |
 | S-139 | X skill with a monthly budget; waits for API keys (2026-12-14) | P2 | 3 | 🟡 Built, not configured | board only |
+| S-140 | Scheduled jobs run as the agent that owns the work; delegation reaches real agents (2026-12-14) | P1 | 5 | ✅ Done | board only |
+| S-141 | Local models limited to embeddings and sentiment; `ollama` skill default fixed (2026-12-14) | P2 | 2 | ✅ Done | board only |
 
 Reviews: tickets S-100 to S-102 were reviewed by an SRE persona and a Product Owner persona before implementation (both held them; the gaps they named were closed, see each ticket's "Review gates"). Tickets S-103 to S-109 were reviewed by a security/reliability persona and a product/Aria-advocate persona: [REVIEW-1](sprint/REVIEW-1-security-reliability.md), [REVIEW-2](sprint/REVIEW-2-product-aria.md). Their required changes were applied when the tickets were implemented. The complete change set then went through a bug review and a security review before deployment; their findings are S-125, S-126 and S-127.
 
@@ -223,6 +225,16 @@ Full-width chat below 768 px, model selector kept inside the header, no shadow f
 **Fix:** `isolated: true` in `AGENTS.md` gives an agent exactly its declared skills (`ToolRegistry.build_agent_skill_map`); skills marked `"exclusive": true` (`moltbook`, `x`) are held by isolated agents only. `creator` drafts (`moltbook_draft`, `moltbook_reply_draft`), `publisher` checks, sends and verifies, then writes a digest (`moltbook_feedback`). `POST /social` labels a row `moltbook` or `x` only with a real platform id. `aria_skills/outbound_guard.py` refuses credentials, private addresses and host paths.
 
 **Verification (live):** post `346db215…` verified and in the public feed; only `publisher` holds `moltbook` and `x`; job `social_publish` succeeded in 128 s. Tests: `tests/unit/test_isolated_agent_and_drafts.py`, `tests/skills/test_moltbook.py`.
+
+## S-140 · Orchestrator and specialists
+**Problem:** all scheduled jobs ran as `aria`; delegation created `sub-<focus>` sessions holding only core tools; several job texts named tools that did not exist (`security_scan scan_directory`, `api_client__post`, a roundtable command), so the runs reported success without doing the work.
+
+**Fix:** `aria_mind/cron_jobs.yaml` assigns each job to its owning agent and names registered tools only. `aria_skills/agent_manager`: `spawn_focused_agent` maps the focus (or an explicit `agent`) to `devops`, `analyst`, `creator` or `memory`, refuses isolated agents, and sets a `tool_budget` that `ChatEngine._turn_budget` enforces. New tools `security_scan__scan_directory` and `agent_manager__start_roundtable`. Work-cycle step 6 delegates the action.
+
+**Verification:** `tests/unit/test_cron_jobs_agents_hold_their_tools.py` (one case per enabled job), `tests/unit/test_delegated_turn_budget.py`, `tests/skills/test_agent_manager.py`, `tests/skills/test_security_scan.py`; five jobs and one full delegated work cycle run live.
+
+## S-141 · Local models
+`TOOLS.md` and `ARIA.md` no longer steer work to local models. `aria_models.loader.get_ollama_model_name` gives the `ollama` skill a model Ollama serves; `OLLAMA_MODEL` is removed from compose and `.env.example`.
 
 ## S-139 · X within a budget
 `aria_skills/x`: official API v2 with OAuth 1.0a signing (checked against X's documented example), a monthly ledger released pro rata, links refused unless explicitly allowed and capped at two a week. Not configured: `x__get_status` answers so and the job stops. `tests/skills/test_x.py`.

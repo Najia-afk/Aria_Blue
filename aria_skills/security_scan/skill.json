@@ -53,6 +53,33 @@
       }
     },
     {
+      "name": "scan_directory",
+      "description": "Scan every matching file under a directory and return totals by severity and the files with findings. Code is mounted at /aria_skills, /aria_engine, /aria_mind and /app (the API).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "directory": {
+            "type": "string",
+            "description": "Directory to walk, e.g. /aria_skills"
+          },
+          "extensions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "File suffixes to scan (default: [\".py\"])"
+          },
+          "max_files": {
+            "type": "integer",
+            "description": "Upper bound on files scanned (default 400)"
+          }
+        },
+        "required": [
+          "directory"
+        ]
+      }
+    },
+    {
       "name": "scan_config",
       "description": "Scan configuration for security misconfigurations.",
       "parameters": {

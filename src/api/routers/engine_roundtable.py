@@ -42,7 +42,7 @@ ws_router = APIRouter(tags=["Engine Roundtable WebSocket"])
 
 class StartRoundtableRequest(BaseModel):
     """Request body for starting a new roundtable discussion."""
-    topic: str = Field(..., min_length=2, max_length=2000, description="Discussion topic")
+    topic: str = Field(..., min_length=2, max_length=4000, description="Discussion topic")
     agent_ids: list[str] = Field(
         ..., min_length=2, max_length=10,
         description="Agent IDs to participate (min 2)"

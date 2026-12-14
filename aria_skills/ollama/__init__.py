@@ -17,8 +17,8 @@ except ImportError:
 
 # Load default Ollama model name from models.yaml (single source of truth)
 try:
-    from aria_models.loader import get_task_model
-    _DEFAULT_OLLAMA_MODEL = get_task_model("ollama_default")
+    from aria_models.loader import get_ollama_model_name
+    _DEFAULT_OLLAMA_MODEL = get_ollama_model_name()
 except Exception:
     _DEFAULT_OLLAMA_MODEL = ""
 
@@ -52,7 +52,7 @@ class OllamaSkill(BaseSkill):
         
         self._host = self.config.config.get(
             "host", 
-            os.environ.get("OLLAMA_HOST", "http://localhost:11434")
+            os.environ.get("OLLAMA_HOST") or os.environ.get("OLLAMA_URL") or "http://localhost:11434"
         ).rstrip("/")
         
         self._model = self.config.config.get("model", _DEFAULT_OLLAMA_MODEL)

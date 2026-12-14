@@ -226,6 +226,68 @@ class SecurityScanSkill(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"File scan failed: {str(e)}")
     
+    async def scan_directory(
+        self,
+        directory: str,
+        extensions: list[str] | None = None,
+        max_files: int = 400,
+    ) -> SkillResult:
+        """
+        Scan every matching file under a directory and return one summary.
+
+        Args:
+            directory: Directory to walk
+            extensions: File suffixes to scan (default: [".py"])
+            max_files: Upper bound on files scanned in one call
+
+        Returns:
+            SkillResult with totals by severity and the files with findings
+        """
+        root = Path(directory)
+        if not root.is_dir():
+            return SkillResult.fail(f"Directory not found: {directory}")
+        suffixes = {e if e.startswith(".") else f".{e}" for e in (extensions or [".py"])}
+        skipped_dirs = {"__pycache__", ".git", "node_modules", ".venv", "venv"}
+        candidates = sorted(
+            p for p in root.rglob("*")
+            if p.is_file() and p.suffix in suffixes and not skipped_dirs & set(p.parts)
+        )
+        limit = max(1, min(int(max_files or 400), 2000))
+        totals: dict[str, int] = {}
+        files_with_findings: list[dict] = []
+        unreadable = 0
+        for path in candidates[:limit]:
+            result = await self.scan_file(str(path))
+            if not result.success:
+                unreadable += 1
+                continue
+            data = result.data
+            if not data["vulnerabilities_found"]:
+                continue
+            for severity, count in data["by_severity"].items():
+                totals[severity] = totals.get(severity, 0) + count
+            files_with_findings.append({
+                "file": str(path),
+                "findings": data["vulnerabilities_found"],
+                "by_severity": data["by_severity"],
+                "worst": [
+                    {"severity": v["severity"], "title": v["title"], "line": v["line"]}
+                    for v in data["vulnerabilities"][:3]
+                ],
+            })
+        files_with_findings.sort(key=lambda f: f["findings"], reverse=True)
+        return SkillResult.ok({
+            "directory": str(root),
+            "files_scanned": min(len(candidates), limit) - unreadable,
+            "files_matching": len(candidates),
+            "truncated": len(candidates) > limit,
+            "unreadable": unreadable,
+            "findings_total": sum(totals.values()),
+            "by_severity": totals,
+            "files_with_findings": files_with_findings[:25],
+            "scanned_at": datetime.now(timezone.utc).isoformat(),
+        })
+
     async def scan_config(self, config: dict, config_type: str = "generic") -> SkillResult:
         """
         Scan configuration for security issues.

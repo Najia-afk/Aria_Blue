@@ -345,7 +345,10 @@ timeout: 300s
 
 ## Coordination Rules (Extended)
 
-1. **aria** coordinates all sub-agents
+1. **aria** coordinates all sub-agents and does no specialist work herself: she chooses the
+   goal, delegates the action with `agent_manager__spawn_focused_agent` (`agent`: `devops`,
+   `analyst`, `creator` or `memory`), checks what came back and records progress. Scheduled
+   jobs run as the agent that owns the work, never as `aria` by default.
 2. Max 5 concurrent sub-agents
 3. Each agent has its own context window
 4. Shared memory via PostgreSQL

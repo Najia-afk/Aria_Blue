@@ -296,6 +296,16 @@ def get_task_model(task: str, catalog: dict[str, Any] | None = None) -> str:
     return tasks.get(task, "")
 
 
+def get_ollama_model_name(task: str = "ollama_default", catalog: dict[str, Any] | None = None) -> str:
+    """Name to pass to the Ollama server for a task, e.g. ``qwen2.5:0.5b``.
+
+    Empty when the task's model is not served by Ollama.
+    """
+    entry = get_model_entry(get_task_model(task, catalog), catalog) or {}
+    model = str((entry.get("litellm") or {}).get("model", ""))
+    return model.split("/", 1)[1] if model.startswith("ollama/") else ""
+
+
 def get_primary_model(catalog: dict[str, Any] | None = None) -> str:
     """Return the primary model key (bare name, e.g. 'kimi')."""
     return get_task_model("primary", catalog)

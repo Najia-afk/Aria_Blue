@@ -83,17 +83,31 @@
     },
     {
       "name": "spawn_focused_agent",
-      "description": "Spawn a sub-agent with scoped context, send it a task, and return its response. Set persistent=true to keep the session open for follow-ups via send_to_agent, or persistent=false (default) for one-shot ephemeral tasks.",
+      "description": "Delegate one task to a specialist agent (devops: code, tests, security; analyst: data and analysis; creator: writing and research; memory: knowledge) and return its response. The task text must be self-contained. Set persistent=true to keep the session open for follow-ups via send_to_agent, or persistent=false (default) for one-shot ephemeral tasks.",
       "input_schema": {
         "type": "object",
         "properties": {
           "task": { "type": "string", "description": "Task description for the sub-agent" },
-          "focus": { "type": "string", "description": "Focus area (research, devsecops, creative, etc.)" },
-          "tools": { "type": "array", "items": { "type": "string" }, "description": "List of allowed tool/skill names" },
+          "focus": { "type": "string", "description": "Focus area (devsecops, data, creative, research, memory, ...)" },
+          "agent": { "type": "string", "enum": ["devops", "analyst", "creator", "memory"], "description": "Specialist that runs the task with its own skills and prompt files. Chosen from the focus when omitted." },
+          "tools": { "type": "array", "items": { "type": "string" }, "description": "Tool/skill names the task is expected to need (a hint)" },
           "model": { "type": "string", "description": "Optional LLM model ID (defaults to system model)" },
           "persistent": { "type": "boolean", "description": "If true, session stays open for follow-ups. If false (default), session auto-closes after response.", "default": false }
         },
-        "required": ["task", "focus", "tools"]
+        "required": ["task", "focus"]
+      }
+    },
+    {
+      "name": "start_roundtable",
+      "description": "Run a discussion between 2 to 4 specialist agents (devops, analyst, creator, memory) on a topic and return the synthesis. Participants have no tools and see only the topic: write the facts they need into it (up to 4000 characters), or they will invent them. Takes several minutes.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "topic": { "type": "string", "description": "What the agents discuss" },
+          "agent_ids": { "type": "array", "items": { "type": "string", "enum": ["devops", "analyst", "creator", "memory"] }, "description": "2 to 4 agents" },
+          "rounds": { "type": "integer", "description": "Rounds, 1 to 3 (default 2)" }
+        },
+        "required": ["topic", "agent_ids"]
       }
     },
     {

@@ -67,6 +67,9 @@ Execution budget:
 - Max 10 tool calls.
 - No repeated discovery calls (`read_artifact` / `list_artifacts`).
 - No sub-agents for control-plane steps (goal fetch/update/log/artifact).
+- The one action is done by the specialist that owns it: delegate it with
+  `agent_manager__spawn_focused_agent` (`agent`: `devops`, `analyst`, `creator` or `memory`), at most
+  one delegation per cycle, then check the result yourself. At L1, or if the call fails, do it directly.
 
 ### BANNED Actions in work_cycle
 

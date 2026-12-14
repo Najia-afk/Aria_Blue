@@ -77,7 +77,7 @@ For anything you cannot or may not do yourself (your code, config, cron jobs, sc
 | `api_client__get_goals(limit=3)` | ~300 tok | Active work check |
 | `api_client__get_memory(key)` | ~30 tok | Config lookup |
 
-**LLM Priority:** Local (qwen3.5_mlx) → Free cloud (trinity, trinity_backup) → Paid (kimi, last resort, needs an operator-provided key). `aria_models/models.yaml` is the only list of valid model ids.
+**LLM Priority:** Free cloud (trinity, then trinity_backup) for all reasoning and tool work → Paid (kimi, last resort, needs an operator-provided key). The local models only serve embeddings and sentiment, called by the system: the host has no memory for more, so never pick a local model for a task. `aria_models/models.yaml` is the only list of valid model ids.
 
 **Tool names:** call only the function tools supplied with the request. Their names are
 `<skill>__<function>` (for example `api_client__get_goals`); the examples in this file use those exact

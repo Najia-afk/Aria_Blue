@@ -43,6 +43,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Moltbook: the verification question is answered by the agent instead of a parser, a post is reported as published only once Moltbook confirms, and `POST /social` stores a `moltbook` or `x` row only with the platform's id.
 - New `x` skill (official API v2) with a monthly budget enforced in code (`X_MONTHLY_BUDGET_USD`, default 5). Inactive until API keys are provided.
 - Agent models in `AGENTS.md` and prompt documents name only ids present in `models.yaml`; a test enforces it.
+- Scheduled jobs run as the agent that owns the work (`devops`, `memory`, `creator`, `publisher`); `aria` keeps orchestration. A test fails if a job names a tool that does not exist or that its agent does not hold.
+- `agent_manager__spawn_focused_agent` runs the task as a declared agent (`devops`, `analyst`, `creator`, `memory`) with a bounded tool loop; new `agent_manager__start_roundtable` and `security_scan__scan_directory`.
+- Local models are used for embeddings and sentiment only; the `ollama` skill default resolves through `models.yaml`; `OLLAMA_MODEL` is no longer read.
 
 ---
 

@@ -8,8 +8,8 @@ import os
 def _load_default_models() -> tuple[str, str]:
     """Load default model names from models catalog with safe fallbacks."""
     try:
-        from aria_models.loader import get_task_model
-        return get_task_model("moonshot_default"), get_task_model("ollama_default")
+        from aria_models.loader import get_ollama_model_name, get_task_model
+        return get_task_model("moonshot_default"), get_ollama_model_name()
     except Exception:
         return "", ""
 
@@ -93,7 +93,7 @@ SKILL_REGISTRY = {
         "LLMSkill",
         lambda: {
             "host": os.environ.get("OLLAMA_URL", "http://host.docker.internal:11434"),
-            "model": os.environ.get("OLLAMA_MODEL", _DEFAULT_OLLAMA_MODEL),
+            "model": _DEFAULT_OLLAMA_MODEL,
         },
     ),
     "moonshot": (

@@ -96,7 +96,7 @@ models:
     alias: Qwen2.5 0.5B (Sentiment)
     _note: 'Retained for explicit/manual Ollama use; sentiment routing uses MLX.'
     tier: local
-    tasks: []
+    tasks: [ollama_default]
     reasoning: false
     input: [text]
     cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
@@ -142,7 +142,7 @@ models:
     tier: free
     priority: 2
     fallback_order: 2
-    tasks: [openrouter_default, primary, ollama_default, local_fast, focus_classify, reflection, planning, pevr, summarization, memory_compression, conversation_summary, token_counting]
+    tasks: [openrouter_default, primary, local_fast, focus_classify, reflection, planning, pevr, summarization, memory_compression, conversation_summary, token_counting]
     tags: {default: 1, creative_writing: 1}
     focus_for: [orchestrator, creative, social, journalist, devsecops, data, trader]
     reasoning: true

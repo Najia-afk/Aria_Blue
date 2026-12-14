@@ -157,3 +157,12 @@ def test_agent_models_exist_in_models_yaml():
     named = re.findall(r"^(?:model|fallback):\s*([^\s#]+)", text, re.MULTILINE)
     assert named, "AGENTS.md no longer declares agent models"
     assert not sorted(set(named) - valid)
+
+
+def test_ollama_default_names_a_model_ollama_serves():
+    """The ollama skill's default must be an Ollama model name, resolved through models.yaml."""
+    from aria_models.loader import get_model_entry, get_ollama_model_name, get_task_model
+
+    name = get_ollama_model_name()
+    entry = get_model_entry(get_task_model("ollama_default"))
+    assert name and entry["litellm"]["model"] == f"ollama/{name}"

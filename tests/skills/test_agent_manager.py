@@ -304,3 +304,40 @@ async def test_send_to_agent_short_circuits_when_circuit_open(mock_api):
         if args and isinstance(args[0], str) and "/engine/chat/sessions/" in args[0]
     ]
     assert engine_calls == []
+
+
+@pytest.mark.asyncio
+async def test_delegation_runs_as_the_declared_agent_that_owns_the_focus(mock_api):
+    skill = AgentManagerSkill(SkillConfig(name="agent_manager"))
+    skill._api = mock_api
+    mock_api.post = AsyncMock(side_effect=[
+        SkillResult.ok({"id": "sess-1"}),
+        SkillResult.ok({"content": "done", "model": "trinity"}),
+    ])
+    mock_api.delete = AsyncMock(return_value=SkillResult.ok({}))
+
+    result = await skill.spawn_focused_agent(task="Run the unit tests", focus="devsecops")
+
+    assert result.success and result.data["agent_id"] == "devops"
+    session_body = mock_api.post.call_args_list[0].kwargs["data"]
+    assert session_body["agent_id"] == "devops"
+    # the delegate is bounded by the engine and told when to stop
+    assert session_body["metadata"]["tool_budget"] == {"max_iterations": 10, "max_seconds": 150}
+    message = mock_api.post.call_args_list[1].kwargs["data"]
+    assert message["enable_tools"] is True
+    assert "BLOCKED" in message["content"] and message["content"].endswith("Run the unit tests")
+
+
+@pytest.mark.asyncio
+async def test_delegation_to_the_isolated_publisher_is_refused(mock_api):
+    skill = AgentManagerSkill(SkillConfig(name="agent_manager"))
+    skill._api = mock_api
+    mock_api.post = AsyncMock()
+
+    spawned = await skill.spawn_focused_agent(task="Post this", focus="social", agent="publisher")
+    table = await skill.start_roundtable("topic", ["devops", "publisher"])
+
+    assert not spawned.success and "devops, analyst, creator, memory" in spawned.error
+    assert not table.success
+    started = [c.args[0] for c in mock_api.post.call_args_list if c.args and c.args[0].startswith("/engine/")]
+    assert started == []

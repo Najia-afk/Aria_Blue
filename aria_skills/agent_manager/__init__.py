@@ -367,20 +367,47 @@ class AgentManagerSkill(BaseSkill):
             self._log_usage("get_agent_health", False, error=str(e))
             return SkillResult.fail(f"Health check failed: {e}")
 
+    # A delegated task runs as the declared agent that owns the focus, so it gets
+    # that agent's prompt files and skills. Isolated agents are never a target.
+    DELEGATE_AGENTS = ("devops", "analyst", "creator", "memory")
+    ROUNDTABLE_TOPIC_MAX = 4000
+    # The engine stops the delegate's tool loop at these bounds, below the caller's timeout.
+    DELEGATE_BUDGET = {"max_iterations": 10, "max_seconds": 150}
+    DELEGATE_RULES = (
+        "You are doing ONE delegated task for the orchestrator. Budget: at most 10 tool calls "
+        "and about two minutes. If a tool answers human_consent_required, or the task needs "
+        "something your tools cannot do (changing source code, restarting a service, bypassing "
+        "a guard), stop at once and answer 'BLOCKED: <reason>'. Do not look for another way, "
+        "do not submit proposals and do not create or update goals: the orchestrator does that. "
+        "Answer with what you produced: the path returned by the write call and the evidence.\n\n"
+        "TASK: "
+    )
+    FOCUS_TO_AGENT = {
+        "devsecops": "devops", "devops": "devops", "security": "devops", "code": "devops", "testing": "devops",
+        "data": "analyst", "trader": "analyst", "analysis": "analyst", "analyst": "analyst",
+        "creative": "creator", "social": "creator", "journalist": "creator", "research": "creator",
+        "writing": "creator", "creator": "creator",
+        "memory": "memory",
+    }
+
     async def spawn_focused_agent(
         self,
         task: str,
         focus: str,
-        tools: list[str],
+        tools: list[str] | None = None,
         model: str | None = None,
         persistent: bool = False,
+        agent: str | None = None,
     ) -> SkillResult:
-        """Spawn a sub-agent, send the task, and return its response.
+        """Give a task to a specialist agent and return its response.
 
         Args:
             task: Task description for the sub-agent
             focus: Focus area (e.g. "research", "devsecops", "creative")
-            tools: List of tool/skill names the sub-agent is allowed to use
+            tools: Tool/skill names the task is expected to need (a hint; the
+                agent's own skill list decides what it can call)
+            agent: Declared agent to run the task: devops, analyst, creator or
+                memory. Chosen from the focus when omitted.
             model: Optional LLM model ID from models.yaml to use.
                 If None, the system default model is used.
             persistent: If False (default), the session is closed after the
@@ -405,6 +432,15 @@ class AgentManagerSkill(BaseSkill):
             if not valid:
                 return SkillResult.fail(f"Unknown or disabled model: {model}")
 
+        tools = list(tools or [])
+        focus = (focus or "").strip()
+        target = (agent or "").strip().lower() or self.FOCUS_TO_AGENT.get(focus.lower())
+        if agent and target not in self.DELEGATE_AGENTS:
+            return SkillResult.fail(
+                f"Cannot delegate to '{agent}'. Choose one of: {', '.join(self.DELEGATE_AGENTS)}."
+            )
+        agent_id = target or f"sub-{focus}"
+
         session_id = None
         try:
             # Derive human-readable identity from focus
@@ -421,7 +457,7 @@ class AgentManagerSkill(BaseSkill):
 
             # 1. Create the scoped session (engine table so messages work)
             body = {
-                "agent_id": f"sub-{focus}",
+                "agent_id": agent_id,
                 "session_type": "scoped",
                 "title": f"Agent: {focus} \u2014 {task[:80]}",
                 "metadata": {
@@ -430,16 +466,17 @@ class AgentManagerSkill(BaseSkill):
                     "display_name": display_name,
                     "badge": badge,
                     "tools_allowed": tools,
-                    "constraints": [f"Use ONLY these tools: {', '.join(tools)}"],
+                    "constraints": [f"Use ONLY these tools: {', '.join(tools)}"] if tools else [],
                     "parent_id": "agent_manager",
                     "persistent": persistent,
+                    "tool_budget": dict(self.DELEGATE_BUDGET),
                 },
             }
             if model:
                 body["model"] = model
             result = await self._api.post("/engine/chat/sessions", data=body)
-            if not result or not result.success:
-                raise Exception(result.error if result else "No response from API")
+            if result is None or not result.success:
+                raise Exception(getattr(result, "error", None) or "No response from API")
             session_id = (result.data or {}).get("id")
             if not session_id:
                 raise Exception("Session created but no id returned")
@@ -456,14 +493,14 @@ class AgentManagerSkill(BaseSkill):
             msg_result = await self._api.post(
                 f"/engine/chat/sessions/{session_id}/messages",
                 data={
-                    "content": task,
+                    "content": self.DELEGATE_RULES + task,
                     "enable_thinking": False,
-                    "enable_tools": bool(tools),
+                    "enable_tools": bool(tools) or bool(target),
                 },
-                timeout=180,
+                timeout=240,
             )
-            if not msg_result or not msg_result.success:
-                err = msg_result.error if msg_result else "No response"
+            if msg_result is None or not msg_result.success:
+                err = getattr(msg_result, "error", None) or "No response"
                 raise Exception(f"Task send failed: {err}")
 
             response_data = msg_result.data or {}
@@ -499,6 +536,7 @@ class AgentManagerSkill(BaseSkill):
             # 4. Return the full result so the parent can read & decide
             return SkillResult.ok({
                 "session_id": session_id,
+                "agent_id": agent_id,
                 "focus": focus,
                 "display_name": display_name,
                 "badge": badge,
@@ -522,6 +560,49 @@ class AgentManagerSkill(BaseSkill):
                 except Exception:
                     pass
             return SkillResult.fail(f"Focused agent failed: {e}")
+
+    @log_latency
+    async def start_roundtable(self, topic: str, agent_ids: list[str], rounds: int = 2) -> SkillResult:
+        """Run a roundtable between declared agents and return its synthesis.
+
+        Args:
+            topic: What the agents discuss
+            agent_ids: 2 to 4 of devops, analyst, creator, memory
+            rounds: Number of rounds, 1 to 3 (default 2)
+        """
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        ids = [str(a).strip().lower() for a in (agent_ids or []) if str(a).strip()]
+        refused = [a for a in ids if a not in self.DELEGATE_AGENTS]
+        if refused or not 2 <= len(set(ids)) <= 4:
+            return SkillResult.fail(
+                f"agent_ids must be 2 to 4 of: {', '.join(self.DELEGATE_AGENTS)}"
+                + (f" (not allowed: {', '.join(refused)})" if refused else "")
+            )
+        rounds = max(1, min(int(rounds or 2), 3))
+        if len(topic or "") > self.ROUNDTABLE_TOPIC_MAX:
+            return SkillResult.fail(
+                f"Topic is {len(topic)} characters; the limit is {self.ROUNDTABLE_TOPIC_MAX}. Shorten the facts."
+            )
+        result = await self._api.post(
+            "/engine/roundtable",
+            data={
+                "topic": topic,
+                "agent_ids": sorted(set(ids)),
+                "rounds": rounds,
+                "synthesizer_id": "aria",
+                "agent_timeout": 120,
+                "total_timeout": 540,
+            },
+            timeout=570,
+        )
+        if result is None or not result.success:
+            return SkillResult.fail(f"Roundtable failed: {getattr(result, 'error', None) or 'no response'}")
+        data = result.data or {}
+        return SkillResult.ok({
+            key: data.get(key)
+            for key in ("session_id", "topic", "participants", "rounds", "turn_count", "synthesis", "total_duration_ms")
+        })
 
     # ── Follow-up messaging ──────────────────────────────────────
 

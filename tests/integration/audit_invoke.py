@@ -24,8 +24,8 @@ from aria_skills.base import SkillConfig, SkillResult, SkillStatus
 
 # Load ollama default model from models.yaml
 try:
-    from aria_models.loader import get_task_model
-    _DEFAULT_OLLAMA_MODEL = get_task_model("ollama_default")
+    from aria_models.loader import get_ollama_model_name
+    _DEFAULT_OLLAMA_MODEL = get_ollama_model_name()
 except Exception:
     _DEFAULT_OLLAMA_MODEL = ""
 

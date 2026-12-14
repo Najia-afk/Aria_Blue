@@ -105,6 +105,25 @@ class ChatEngine:
     # Maximum tool call iterations to prevent infinite loops
     MAX_TOOL_ITERATIONS = 50
 
+    def _turn_budget(self, session: Any) -> tuple[int, float | None]:
+        """Tool-loop bound for this turn: (max iterations, monotonic deadline or None).
+
+        A delegated session carries ``tool_budget`` in its metadata so a specialist
+        cannot outlast the orchestrator that is waiting for it.
+        """
+        budget = (getattr(session, "metadata_json", None) or {}).get("tool_budget")
+        if not isinstance(budget, dict):
+            return self.MAX_TOOL_ITERATIONS, None
+        try:
+            iterations = int(budget.get("max_iterations") or self.MAX_TOOL_ITERATIONS)
+            seconds = float(budget.get("max_seconds") or 0)
+        except (TypeError, ValueError):
+            return self.MAX_TOOL_ITERATIONS, None
+        return (
+            max(1, min(iterations, self.MAX_TOOL_ITERATIONS)),
+            time.monotonic() + seconds if seconds > 0 else None,
+        )
+
     # Per-tool consecutive failure cap — after this many failures of the
     # *same* tool in one turn, we inject a rejection so the LLM stops retrying.
     MAX_PER_TOOL_FAILURES = 3
@@ -432,7 +451,13 @@ class ChatEngine:
                 "edges": [],
             }
 
-            for iteration in range(self.MAX_TOOL_ITERATIONS):
+            max_iterations, turn_deadline = self._turn_budget(session)
+            budget_exhausted = False
+
+            for iteration in range(max_iterations):
+                if turn_deadline is not None and time.monotonic() > turn_deadline:
+                    budget_exhausted = True
+                    break
                 active_tools = tools_for_llm
                 if delegation_blocked_reason:
                     active_tools = self._filter_tools_for_turn(
@@ -756,6 +781,16 @@ class ChatEngine:
 
             # ── 4b. If loop exhausted (hit MAX_TOOL_ITERATIONS) or final
             #        content is empty, force one plain summary call ─────────
+            if not final_content and iteration + 1 >= max_iterations < self.MAX_TOOL_ITERATIONS:
+                budget_exhausted = True
+            if budget_exhausted:
+                messages.append({
+                    "role": "system",
+                    "content": (
+                        "The budget for this delegated task is used. Answer now, without tools: "
+                        "what you produced (returned paths, tool output) and what is not done."
+                    ),
+                })
             if (
                 delegation_blocked_reason is not None
                 or not final_content

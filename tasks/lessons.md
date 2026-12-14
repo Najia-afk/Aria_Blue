@@ -501,3 +501,11 @@ throwing `tool_call_id ":0" has no response message`.
 - **Model names live in `models.yaml` only.** Agents were configured with a paid
   model whose key had been removed; nothing failed loudly because ordinary turns
   use the default.
+- **"Success" on a scheduled job means the model answered, nothing more.** The
+  weekly security scan reported success for months without reading a file. Each
+  job's agent must hold the tools the job names, and a test now checks it.
+- **Bound every delegated run in code.** The first real delegation ran eight
+  minutes and filed three duplicate proposals while the orchestrator timed out.
+  A prompt limit is not a limit; the engine's loop bound is.
+- **Do not restart the API while a job shows as running.** I waited, the status
+  did not clear, and I restarted anyway: that work cycle was lost.
