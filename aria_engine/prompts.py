@@ -70,7 +70,8 @@ class PromptAssembler:
     def __init__(self, config: EngineConfig):
         self.config = config
         self._soul_cache: dict[str, str] = {}
-        self._soul_cache_time: float = 0.0
+        # Per file: one shared timestamp kept every file but the first stale forever.
+        self._soul_cache_times: dict[str, float] = {}
         self._prompt_cache: dict[str, AssembledPrompt] = {}
         self._prompt_cache_times: dict[str, float] = {}
 
@@ -323,7 +324,7 @@ class PromptAssembler:
         now = time.monotonic()
 
         # Check cache
-        if filename in self._soul_cache and (now - self._soul_cache_time) < self.CACHE_TTL:
+        if filename in self._soul_cache and (now - self._soul_cache_times.get(filename, 0.0)) < self.CACHE_TTL:
             return self._soul_cache.get(filename)
 
         # Try soul/ directory first
@@ -342,7 +343,7 @@ class PromptAssembler:
         try:
             content = file_path.read_text(encoding="utf-8")
             self._soul_cache[filename] = content
-            self._soul_cache_time = now
+            self._soul_cache_times[filename] = now
             logger.debug("Loaded soul file: %s (%d chars)", filename, len(content))
             return content
         except Exception as e:
@@ -375,7 +376,7 @@ class PromptAssembler:
     def clear_cache(self) -> None:
         """Clear all caches (useful when soul files change)."""
         self._soul_cache.clear()
-        self._soul_cache_time = 0.0
+        self._soul_cache_times.clear()
         self._prompt_cache.clear()
         self._prompt_cache_times.clear()
         logger.info("Prompt cache cleared")

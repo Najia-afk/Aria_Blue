@@ -162,11 +162,17 @@ class EngineAgent:
         effective_temp = max(0.0, min(1.0, base_temp + temp_delta))
 
         # Apply focus model override — only if caller doesn't force a model
-        effective_model = (
-            kwargs.get("model")
-            or (fp.get("model_override") if fp else None)
-            or self.model
-        )
+        focus_model = fp.get("model_override") if fp else None
+        if focus_model:
+            from aria_models.loader import get_model_entry
+            # A profile may outlive the model it names; models.yaml decides.
+            if get_model_entry(focus_model) is None:
+                logger.warning(
+                    "Agent %s: focus %r model_override %r is not in models.yaml; using %s",
+                    self.agent_id, self.focus_type, focus_model, self.model,
+                )
+                focus_model = None
+        effective_model = kwargs.get("model") or focus_model or self.model
 
         try:
             response = await self._llm_gateway.complete(
@@ -244,7 +250,9 @@ class EngineAgent:
                 self.focus_type,
                 exc,
             )
-            self._focus_profile = None
+            # Keep the previous overlay unless it belongs to another focus.
+            if (self._focus_profile or {}).get("focus_id") != self.focus_type:
+                self._focus_profile = None
 
     def clear_context(self) -> None:
         """Clear the agent's conversation context."""
@@ -336,8 +344,9 @@ class AgentPool:
             )
             rows = result.scalars().all()
 
-        # Clear previous state so removed agents don't linger
-        self._agents.clear()
+        # Build aside and swap at the end: loading focus profiles awaits, and a
+        # concurrent request must never see a half-filled pool.
+        loaded: dict[str, EngineAgent] = {}
 
         for row in rows:
             is_enabled = row.enabled
@@ -371,7 +380,12 @@ class AgentPool:
                 metadata=row.metadata_json or {},
             )
             agent._llm_gateway = self._llm_gateway
-            self._agents[row.agent_id] = agent
+            await agent.load_focus_profile(self._db_engine)
+            loaded[row.agent_id] = agent
+
+        # Replace previous state so removed agents don't linger
+        self._agents.clear()
+        self._agents.update(loaded)
 
         logger.info("Loaded %d agents from database", len(self._agents))
 
@@ -491,6 +505,7 @@ class AgentPool:
             status="idle",
         )
         agent._llm_gateway = self._llm_gateway
+        await agent.load_focus_profile(self._db_engine)
         self._agents[agent_id] = agent
 
         logger.info("Spawned agent: %s (model=%s)", agent_id, agent.model)
@@ -692,6 +707,8 @@ class AgentPool:
                 .where(EngineAgentState.agent_id == agent_id)
                 .values(**update_vals)
             )
+        if focus_type is not None:
+            await agent.load_focus_profile(self._db_engine)
         return agent
 
     def get_status(self) -> dict[str, Any]:

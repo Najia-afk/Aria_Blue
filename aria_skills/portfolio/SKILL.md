@@ -10,8 +10,8 @@ Portfolio and position management. Open/close positions, track unrealized P&L, v
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py portfolio <function> '<json_args>'
+```tool
+portfolio__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,41 +19,41 @@ exec python3 /app/skills/run_skill.py portfolio <function> '<json_args>'
 ### open_position
 Open a new trading position.
 
-```bash
-exec python3 /app/skills/run_skill.py portfolio open_position '{"symbol": "BTC/USDT", "side": "long", "amount": 0.1}'
+```tool
+# (no registered tool "portfolio__open_position" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### close_position
 Close an existing position.
 
-```bash
-exec python3 /app/skills/run_skill.py portfolio close_position '{"position_id": "abc", "reason": "take profit"}'
+```tool
+# (no registered tool "portfolio__close_position" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### get_positions
 Get all open positions with unrealized P&L.
 
-```bash
-exec python3 /app/skills/run_skill.py portfolio get_positions '{}'
+```tool
+# (no registered tool "portfolio__get_positions" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### get_trade_history
 Get trade history.
 
-```bash
-exec python3 /app/skills/run_skill.py portfolio get_trade_history '{}'
+```tool
+# (no registered tool "portfolio__get_trade_history" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### get_performance_metrics
 Calculate portfolio performance metrics.
 
-```bash
-exec python3 /app/skills/run_skill.py portfolio get_performance_metrics '{}'
+```tool
+# (no registered tool "portfolio__get_performance_metrics" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### check_risk_limits
 Check if portfolio respects risk limits.
 
-```bash
-exec python3 /app/skills/run_skill.py portfolio check_risk_limits '{}'
+```tool
+# (no registered tool "portfolio__check_risk_limits" - callable names are in `tools` returned by skill_guide__read)
 ```

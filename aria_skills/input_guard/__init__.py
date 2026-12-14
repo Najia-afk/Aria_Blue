@@ -130,8 +130,10 @@ class InputGuardSkill(BaseSkill):
             # Truncate input preview for safety
             preview = input_preview[:500] if input_preview else ""
             
-            async with httpx.AsyncClient(timeout=5.0) as client:
-                await client.post(
+            api_key = os.environ.get("ARIA_API_KEY", "")
+            headers = {"X-API-Key": api_key} if api_key else {}
+            async with httpx.AsyncClient(timeout=5.0, headers=headers) as client:
+                resp = await client.post(
                     f"{self._api_base_url}/api/security-events",
                     json={
                         "threat_level": threat_level,
@@ -144,6 +146,8 @@ class InputGuardSkill(BaseSkill):
                         "details": details or {},
                     }
                 )
+                # A 4xx/5xx answer means the event was not stored: log it below.
+                resp.raise_for_status()
         except Exception as e:
             self.logger.warning(f"Failed to log security event: {e}")
     
@@ -182,16 +186,23 @@ class InputGuardSkill(BaseSkill):
             self._log_usage("analyze_input", True)
             
             # Log to database if threat detected
-            if result.threat_level.value != "NONE" and result.detections:
+            if result.threat_level.value.lower() != "none" and result.detections:
+                # Detections are dicts ({"pattern", "description", ...}) from
+                # aria_mind.security; tolerate plain strings as well.
+                labels = [
+                    f"{d.get('pattern', '')} {d.get('description', '')}".lower()
+                    if isinstance(d, dict) else str(d).lower()
+                    for d in result.detections
+                ]
                 # Determine threat type from detections
                 threat_type = "prompt_injection"
-                if any("sql" in d.lower() for d in result.detections):
+                if any("sql" in label for label in labels):
                     threat_type = "sql_injection"
-                elif any("path" in d.lower() for d in result.detections):
+                elif any("path" in label for label in labels):
                     threat_type = "path_traversal"
-                elif any("command" in d.lower() for d in result.detections):
+                elif any("command" in label for label in labels):
                     threat_type = "command_injection"
-                elif any("xss" in d.lower() for d in result.detections):
+                elif any("xss" in label for label in labels):
                     threat_type = "xss"
                 
                 # Fire and forget - don't block on logging

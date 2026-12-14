@@ -3,14 +3,17 @@ Goals + hourly goals endpoints.
 """
 
 import logging
+import os
 import re
 import uuid
 from datetime import datetime
+from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import String, cast, func, or_, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import is_operator_request
 from db.models import Goal, HourlyGoal
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
@@ -56,6 +59,64 @@ def _is_noisy_goal_payload(goal_id: str | None, title: str | None, description: 
         return True
 
     return False
+
+
+# ── Deliverable gate (S-122) ─────────────────────────────────────────────────
+
+class UpdateGoalRequest(UpdateGoal):
+    """PATCH /goals/{goal_id} body: UpdateGoal plus an optional deliverable claim."""
+    deliverable_path: str | None = None
+
+
+def _memories_root() -> Path:
+    """Artifact storage root, resolved the same way as routers/artifacts.py."""
+    root = Path(os.environ.get("ARIA_MEMORIES_PATH", "/aria_memories"))
+    if not root.exists():
+        local = Path(__file__).resolve().parent.parent.parent.parent / "aria_memories"
+        if local.exists():
+            root = local
+    return root
+
+
+def _verify_deliverable_path(goal_id: str, claimed: str) -> dict:
+    """Return {"path", "size"} for a non-empty file under aria_memories, else raise 422.
+
+    The path is checked against the disk, not against what the caller intended
+    to write, so a goal update cannot be credited to a file that is not there.
+    """
+    claimed = claimed.strip()
+    relative = claimed.removeprefix("aria_memories/")
+    root = _memories_root().resolve()
+    problem = None
+    size = 0
+    try:
+        target = (root / relative).resolve()
+        if target == root or not target.is_relative_to(root):
+            problem = "is outside aria_memories"
+        elif not target.exists():
+            problem = "does not exist under aria_memories"
+        elif not target.is_file():
+            problem = "is not a file"
+        else:
+            size = target.stat().st_size
+            if size == 0:
+                problem = "is empty"
+    except (OSError, ValueError):
+        problem = "is not a readable path"
+
+    if problem:
+        shown = claimed if len(claimed) <= 200 else claimed[:200] + "..."
+        logger.warning("Goal %r update rejected: deliverable_path %r %s", goal_id, shown, problem)
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"deliverable_path {shown!r} {problem}. Goal not updated. "
+                "Use the `path` value returned by the artifact write call."
+            ),
+        )
+    relative_path = target.relative_to(root).as_posix()
+    logger.info("Goal %r update names deliverable %s (%d bytes)", goal_id, relative_path, size)
+    return {"path": relative_path, "size": size}
 
 
 # ── Goals ────────────────────────────────────────────────────────────────────
@@ -378,15 +439,55 @@ async def delete_goal(goal_id: str, db: AsyncSession = Depends(get_db)):
     return {"deleted": True}
 
 
+_HOLD_STATUSES = ("on_hold", "paused")
+
+
+async def _goal_state(db: AsyncSession, goal_id: str) -> tuple[str | None, str | None] | None:
+    """(status, board_column) of a goal, or None if it does not exist."""
+    columns = select(Goal.status, Goal.board_column)
+    try:
+        query = columns.where(Goal.id == uuid.UUID(goal_id))
+    except ValueError:
+        query = columns.where(Goal.goal_id == goal_id)
+    row = (await db.execute(query)).first()
+    return (row[0], row[1]) if row else None
+
+
+async def _require_operator_to_resume(
+    db: AsyncSession, goal_id: str, request: Request,
+    new_status: str | None, new_column: str | None,
+) -> None:
+    """A goal on hold is waiting for the operator: only the dashboard may resume it."""
+    leaves_hold = (
+        (new_status is not None and new_status not in _HOLD_STATUSES)
+        or (new_column is not None and new_column != "on_hold")
+    )
+    if not leaves_hold or is_operator_request(request):
+        return
+    state = await _goal_state(db, goal_id)
+    if state and (state[0] in _HOLD_STATUSES or state[1] == "on_hold"):
+        raise HTTPException(
+            status_code=403,
+            detail="This goal is on hold. Only the operator can resume it; work on another goal.",
+        )
+
+
 @router.patch("/goals/{goal_id}")
 async def update_goal(
-    goal_id: str, body: UpdateGoal, db: AsyncSession = Depends(get_db)
+    goal_id: str, body: UpdateGoalRequest, request: Request,
+    db: AsyncSession = Depends(get_db),
 ):
     data = body.model_dump(exclude_none=True)
     next_title = data.get("title")
     next_description = data.get("description")
     if _is_noisy_goal_payload(goal_id, next_title, next_description):
         return {"updated": False, "skipped": True, "reason": "test_or_patch_noise"}
+
+    # A named deliverable must exist before anything is written; callers that
+    # send no deliverable_path are not checked.
+    response: dict = {"updated": True}
+    if body.deliverable_path and body.deliverable_path.strip():
+        response["deliverable"] = _verify_deliverable_path(goal_id, body.deliverable_path)
 
     values: dict = {}
     if body.status is not None:
@@ -409,6 +510,9 @@ async def update_goal(
             values[field] = data[field]
 
     if values:
+        await _require_operator_to_resume(
+            db, goal_id, request, values.get("status"), values.get("board_column"),
+        )
         try:
             uid = uuid.UUID(goal_id)
             result = await db.execute(update(Goal).where(Goal.id == uid).values(**values))
@@ -417,13 +521,14 @@ async def update_goal(
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
         await db.commit()
-    return {"updated": True}
+    return response
 
 
 @router.patch("/goals/{goal_id}/move")
 async def move_goal(
     goal_id: str,
     body: MoveGoal,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """Move goal to new board column (for drag-and-drop)."""
@@ -451,6 +556,7 @@ async def move_goal(
     }
 
     new_status = column_to_status[new_column]
+    await _require_operator_to_resume(db, goal_id, request, new_status, new_column)
     values["status"] = new_status
     if new_status == "completed":
         values["completed_at"] = datetime.now()

@@ -17,8 +17,8 @@ Simulation mode is the safe default for Telegram.
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py social <function> '<json_args>'
+```tool
+social__<function>(<json_args>)
 ```
 
 ## Functions
@@ -26,28 +26,28 @@ exec python3 /app/skills/run_skill.py social <function> '<json_args>'
 ### social_post
 Create a social post.
 
-```bash
-exec python3 /app/skills/run_skill.py social social_post '{"content": "Just learned something new about Python async!", "platform": "moltbook", "tags": ["python", "learning"]}'
+```tool
+social__social_post({"content": "Just learned something new about Python async!", "platform": "moltbook", "tags": ["python", "learning"]})
 ```
 
 Simulate Telegram post (future-ready):
 
-```bash
-exec python3 /app/skills/run_skill.py social social_post '{"content": "Daily ops summary", "platform": "telegram", "simulate": true}'
+```tool
+social__social_post({"content": "Daily ops summary", "platform": "telegram", "simulate": true})
 ```
 
 ### social_list
 Get recent posts.
 
-```bash
-exec python3 /app/skills/run_skill.py social social_list '{"platform": "moltbook", "limit": 10}'
+```tool
+social__social_list({"platform": "moltbook", "limit": 10})
 ```
 
 ### social_schedule
 Schedule a future post.
 
-```bash
-exec python3 /app/skills/run_skill.py social social_schedule '{"content": "Good morning!", "platform": "moltbook", "scheduled_for": "2026-02-03T09:00:00Z"}'
+```tool
+social__social_schedule({"content": "Good morning!", "platform": "moltbook", "scheduled_for": "2026-02-03T09:00:00Z"})
 ```
 
 ## Environment Readiness (for active connectors)

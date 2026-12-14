@@ -467,6 +467,11 @@ function boardInit() {
     loadGoalChart().catch(e => console.error('chart:', e));
     loadArchive().catch(e => console.error('archive:', e));
     setInterval(() => loadGoalChart().catch(e => console.error('chart refresh:', e)), 60000);
+    // Keep the board current without manual reloads; never re-render under a drag or an open dialog.
+    setInterval(() => {
+        if (document.hidden || document.querySelector('.goal-card.dragging, .modal-overlay.active')) return;
+        loadBoard().catch(e => console.error('board refresh:', e));
+    }, 30000);
 }
 
 if (document.readyState === 'loading') {

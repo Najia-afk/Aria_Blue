@@ -10,6 +10,8 @@ import logging
 import os
 from datetime import datetime, timezone
 from pathlib import Path
+from stat import S_ISLNK, S_ISREG
+from urllib.parse import unquote
 
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
@@ -34,10 +36,112 @@ ALLOWED_CATEGORIES = frozenset({
 })
 
 
+# Operator-controlled files, as paths relative to the storage root. The cron
+# contracts load memory/HEARTBEAT.md as Aria's operating rules
+# (aria_mind/cron_jobs.yaml: "category=memory, filename=HEARTBEAT.md"), and the
+# read route falls back to the root-level HEARTBEAT.md when that copy is absent.
+# The artifact API serves these read-only: write and delete answer 403 and
+# changes go through the operator. Add a file here only when something loads it
+# as instructions; this set is the single place the rule lives.
+PROTECTED_ARTIFACTS = frozenset({
+    "memory/HEARTBEAT.md",
+    "HEARTBEAT.md",
+})
+
+
+def _storage_root() -> Path:
+    """Resolved storage root.
+
+    Reads the module-level ARIA_MEMORIES_PATH on every call, so tests point the
+    router at a temporary directory by patching that one name.
+    """
+    return ARIA_MEMORIES_PATH.resolve()
+
+
 def _validate_path_segment(segment: str) -> None:
-    """Guard against path traversal attacks."""
-    if ".." in segment or segment.startswith("/") or segment.startswith("\\"):
-        raise HTTPException(status_code=400, detail=f"Invalid path segment: {segment}")
+    """Guard against path traversal attacks.
+
+    Refuses absolute paths, NUL bytes and ``.``/``..`` components, both as
+    received and after percent-decoding (``%2e%2e``, ``%252e%252e``).
+    """
+    decoded = segment
+    while (once := unquote(decoded)) != decoded:
+        decoded = once
+    for value in (segment, decoded):
+        if (
+            ".." in value
+            or "\x00" in value
+            or value.startswith(("/", "\\"))
+            or "." in value.replace("\\", "/").split("/")
+        ):
+            raise HTTPException(status_code=400, detail=f"Invalid path segment: {segment}")
+
+
+def _is_inside_root(path: Path, root: Path | None = None) -> bool:
+    """True when ``path``, with symlinks resolved, is the storage root or below it."""
+    try:
+        return path.resolve().is_relative_to(root or _storage_root())
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _refuse_if_protected(path: Path) -> None:
+    """Raise 403 when ``path`` (already known to be inside the root) is operator-controlled."""
+    root = _storage_root()
+    resolved = path.resolve()
+    relative = resolved.relative_to(root).as_posix()
+    for protected in PROTECTED_ARTIFACTS:
+        guarded = root / protected
+        # Compare by name (the host volume is case-insensitive) and by identity
+        # (hard links and any other alias of the same file).
+        same = relative.casefold() == protected.casefold()
+        if not same:
+            try:
+                same = guarded.exists() and resolved.exists() and os.path.samefile(guarded, resolved)
+            except OSError:
+                same = False
+        if same:
+            raise HTTPException(
+                status_code=403,
+                detail=(
+                    f"'{protected}' is operator-controlled: you can read it, but the artifact API "
+                    "will not write or delete it. Do not retry. Write the change you want as a "
+                    "proposal instead (a new artifact, for example category='plans') for the "
+                    "operator to review."
+                ),
+            )
+
+
+def _canonical_artifact_parts(category: str, subfolder: str | None, filename: str) -> list[str]:
+    """Path of an artifact below its category, as one canonical list of segments.
+
+    Callers split the same path between ``subfolder`` and ``filename`` in
+    different ways, which used to create ``logs/EXP-038/EXP-038/`` and
+    ``logs/logs/`` trees. Whatever the split, the same file gets the same path:
+    a leading ``aria_memories/`` and a leading ``<category>/`` are dropped from
+    both arguments, and directories that end ``subfolder`` and start
+    ``filename`` are written once. A repeated directory is kept only when it is
+    spelled out inside a single argument.
+    """
+    def _directories(parts: list[str]) -> list[str]:
+        if parts and parts[0] == "aria_memories":
+            parts = parts[1:]
+        if parts and parts[0] == category:
+            parts = parts[1:]
+        return parts
+
+    file_parts = [p for p in filename.split("/") if p]
+    if not file_parts or filename.endswith("/"):
+        raise HTTPException(status_code=400, detail=f"filename must name a file: {filename!r}")
+    sub_dirs = _directories([p for p in (subfolder or "").split("/") if p])
+    file_dirs = _directories(file_parts[:-1])
+
+    overlap = 0
+    for size in range(min(len(sub_dirs), len(file_dirs)), 0, -1):
+        if sub_dirs[-size:] == file_dirs[:size]:
+            overlap = size
+            break
+    return sub_dirs + file_dirs[overlap:] + [file_parts[-1]]
 
 
 # ── Write Artifact ───────────────────────────────────────────────────────────
@@ -51,7 +155,12 @@ class ArtifactWriteRequest(BaseModel):
 
 @router.post("/artifacts")
 async def write_artifact(body: ArtifactWriteRequest):
-    """Write a file artifact to aria_memories/<category>/<subfolder>/<filename>."""
+    """Write a file artifact to aria_memories/<category>/<subfolder>/<filename>.
+
+    The returned ``path`` (relative to aria_memories/) and ``filename``
+    (relative to the category) are canonical: however the caller splits the
+    path between ``subfolder`` and ``filename``, the file lands in one place.
+    """
     if body.category not in ALLOWED_CATEGORIES:
         raise HTTPException(
             status_code=400,
@@ -62,9 +171,9 @@ async def write_artifact(body: ArtifactWriteRequest):
     if body.subfolder:
         _validate_path_segment(body.subfolder)
 
-    folder = ARIA_MEMORIES_PATH / body.category
-    if body.subfolder:
-        folder = folder / body.subfolder
+    parts = _canonical_artifact_parts(body.category, body.subfolder, body.filename)
+    filepath = ARIA_MEMORIES_PATH / body.category / Path(*parts)
+    folder = filepath.parent
 
     try:
         # Ensure base path exists and is writable.
@@ -75,7 +184,24 @@ async def write_artifact(body: ArtifactWriteRequest):
                 detail=f"Storage path not configured: {ARIA_MEMORIES_PATH}",
             )
 
-        # Create parent directories for category/subfolder.
+        # Guards run before anything is created: the resolved target (symlinks
+        # followed) must stay inside aria_memories/ and must not be protected.
+        if not _is_inside_root(filepath):
+            raise HTTPException(status_code=400, detail="Path escapes storage root")
+        _refuse_if_protected(filepath)
+
+        # Validate JSON payloads when filename ends with .json
+        if parts[-1].lower().endswith(".json"):
+            try:
+                json.loads(body.content)
+            except json.JSONDecodeError as exc:
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"Invalid JSON content for '{body.filename}': {exc.msg}",
+                )
+
+        # Create every parent directory (category, subfolder and any
+        # directories carried in the filename).
         logger.debug("Creating folder: %s", folder)
         try:
             folder.mkdir(parents=True, exist_ok=True)
@@ -94,51 +220,102 @@ async def write_artifact(body: ArtifactWriteRequest):
                 detail=f"Failed to create storage folder: {folder.relative_to(ARIA_MEMORIES_PATH)}",
             )
 
-        filepath = folder / body.filename
         logger.debug("Writing to filepath: %s", filepath)
-
-        # Guard: resolved path must stay inside aria_memories/
-        resolved = filepath.resolve()
-        if not str(resolved).startswith(str(ARIA_MEMORIES_PATH.resolve())):
-            raise HTTPException(status_code=400, detail="Path escapes storage root")
-
-        # LLMs sometimes pass nested paths as filename (e.g. "sub/dir/file.md").
-        # Ensure ALL parent directories exist, not just the category folder.
-        try:
-            filepath.parent.mkdir(parents=True, exist_ok=True)
-        except (OSError, PermissionError) as e:
-            logger.error("Failed to create parent dirs %s: %s", filepath.parent, e)
-            raise HTTPException(
-                status_code=500,
-                detail=f"Cannot create directories for: {body.filename}",
-            )
-
-        # Validate JSON payloads when filename ends with .json
-        if body.filename.lower().endswith(".json"):
-            try:
-                json.loads(body.content)
-            except json.JSONDecodeError as exc:
-                raise HTTPException(
-                    status_code=400,
-                    detail=f"Invalid JSON content for '{body.filename}': {exc.msg}",
-                )
-
         with open(filepath, "w", encoding="utf-8") as f:
             f.write(body.content)
 
-        rel_path = str(filepath.relative_to(ARIA_MEMORIES_PATH))
-        return {
+        rel_path = filepath.relative_to(ARIA_MEMORIES_PATH).as_posix()
+        result = {
             "success": True,
             "path": rel_path,
             "size": len(body.content),
             "category": body.category,
-            "filename": body.filename,
+            "filename": "/".join(parts),
         }
+        requested = Path(body.category, body.subfolder or "", body.filename).as_posix()
+        if requested != rel_path:
+            # Tell the caller the file is not where a plain join would put it.
+            result["normalized_from"] = requested
+        return result
     except HTTPException:
         raise
     except Exception as e:
         logger.warning("Artifact write failed: %s", e)
         raise HTTPException(status_code=500, detail=f"Failed to write artifact: {e}")
+
+
+def _resolve_artifact_miss(category: str, filename: str) -> Path:
+    """Resolve the two path mistakes LLM callers make most; otherwise raise 404.
+
+    1. Storage-root prefix: "aria_memories/logs/x.json" -> "logs/x.json".
+    2. Bare basename of a nested file (the ``name`` field of the listing):
+       accepted only when exactly one file in the category has that name.
+
+    Only files that resolve inside the storage root are ever returned.
+    """
+    _validate_path_segment(filename)
+    root = _storage_root()
+    folder = ARIA_MEMORIES_PATH / category
+
+    stripped = filename.removeprefix("aria_memories/")
+    if stripped != filename:
+        for candidate in (ARIA_MEMORIES_PATH / stripped, folder / stripped):
+            if candidate.is_file() and _is_inside_root(candidate, root):
+                return candidate
+
+    basename = Path(filename).name
+    if (
+        basename
+        and not any(ch in basename for ch in "*?[")
+        and folder.is_dir()
+        and _is_inside_root(folder, root)
+    ):
+        matches = [
+            p for p in folder.rglob(basename)
+            if p.is_file() and _is_inside_root(p, root)
+        ]
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            options = ", ".join(sorted(p.relative_to(folder).as_posix() for p in matches)[:5])
+            raise HTTPException(
+                status_code=404,
+                detail=(
+                    f"Artifact not found: {category}/{filename}. "
+                    f"Several files share that name; use one of: {options}"
+                ),
+            )
+    raise HTTPException(status_code=404, detail=f"Artifact not found: {category}/{filename}")
+
+
+def _list_matches(folder: Path, pattern: str) -> list[tuple[Path, os.stat_result]]:
+    """Regular files below ``folder`` that match ``pattern`` and live inside the storage root.
+
+    A symlink (file or directory) whose target leaves the root is skipped, so a
+    listing can never name, size or date anything outside aria_memories/.
+    """
+    root = _storage_root()
+    dir_inside: dict[Path, bool] = {}
+    matched: list[tuple[Path, os.stat_result]] = []
+    for f in folder.rglob(pattern):
+        if f.name == ".gitkeep":
+            continue
+        inside = dir_inside.get(f.parent)
+        if inside is None:
+            inside = dir_inside[f.parent] = _is_inside_root(f.parent, root)
+        if not inside:
+            continue
+        try:
+            info = f.lstat()
+            if S_ISLNK(info.st_mode):
+                if not _is_inside_root(f, root):
+                    continue
+                info = f.stat()
+        except OSError:
+            continue
+        if S_ISREG(info.st_mode):
+            matched.append((f, info))
+    return matched
 
 
 # ── Read Artifact ────────────────────────────────────────────────────────────
@@ -148,25 +325,34 @@ async def read_artifact(category: str, filename: str):
     """Read a file artifact from aria_memories/<category>/<filename>.
 
     Falls back to aria_memories/<filename> (root level) so that root files
-    like HEARTBEAT.md are reachable via any category prefix.
+    like HEARTBEAT.md are reachable via any category prefix, then to
+    _resolve_artifact_miss. When the file was found anywhere other than the
+    requested path, the response carries ``resolved_from`` (the requested path).
     """
     _validate_path_segment(category)
+    _validate_path_segment(filename)
 
+    requested = f"{category}/{filename}"
+    resolved_from = None
     filepath = ARIA_MEMORIES_PATH / category / filename
     if not filepath.exists():
+        resolved_from = requested
         # Root-level fallback — e.g. /aria_memories/HEARTBEAT.md
         root_filepath = ARIA_MEMORIES_PATH / filename
         if root_filepath.exists() and root_filepath.is_file():
             filepath = root_filepath
         else:
-            raise HTTPException(status_code=404, detail=f"Artifact not found: {category}/{filename}")
+            filepath = _resolve_artifact_miss(category, filename)
+    # Symlinks are followed by the read below, so the resolved target decides.
+    if not _is_inside_root(filepath):
+        raise HTTPException(status_code=404, detail=f"Artifact not found: {requested}")
     if not filepath.is_file():
         raise HTTPException(status_code=400, detail="Not a file")
 
     try:
         content = filepath.read_text(encoding="utf-8")
         stat = filepath.stat()
-        return {
+        result = {
             "success": True,
             "content": content,
             "filename": filepath.name,
@@ -175,6 +361,9 @@ async def read_artifact(category: str, filename: str):
             "size": stat.st_size,
             "modified": datetime.fromtimestamp(stat.st_mtime, tz=timezone.utc).isoformat(),
         }
+        if resolved_from:
+            result["resolved_from"] = resolved_from
+        return result
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="File is not valid UTF-8 text")
     except Exception as e:
@@ -189,39 +378,55 @@ async def list_artifacts(
     category: str | None = None,
     pattern: str = "*",
     limit: int = 100,
+    sort: str = "name",
 ):
     """
     List artifacts. If category provided, list files in that category.
     Otherwise, list all categories with file counts.
+
+    ``sort=newest`` orders by modification time (newest first) before the
+    limit is applied; the default ``name`` keeps the historical path order.
+    Each file carries ``filename`` — its path relative to the category, the
+    exact value GET /artifacts/{category}/{filename} expects.
     """
     if category:
         _validate_path_segment(category)
+        pattern = pattern or "*"
+        _validate_path_segment(pattern)
         folder = ARIA_MEMORIES_PATH / category
         if not folder.exists():
-            return {"category": category, "files": [], "count": 0}
+            return {"category": category, "files": [], "count": 0, "total": 0}
+        if not _is_inside_root(folder):
+            raise HTTPException(status_code=400, detail=f"Invalid path segment: {category}")
+
+        try:
+            matched = _list_matches(folder, pattern)
+        except (ValueError, NotImplementedError) as exc:
+            raise HTTPException(status_code=400, detail=f"Invalid pattern '{pattern}': {exc}")
+        if sort == "newest":
+            matched.sort(key=lambda m: (m[1].st_mtime, m[0]), reverse=True)
+        else:
+            matched.sort(key=lambda m: m[0])
 
         files = []
-        for f in sorted(folder.rglob(pattern)):
-            if f.is_file() and f.name != ".gitkeep":
-                stat = f.stat()
-                files.append({
-                    "name": f.name,
-                    "path": str(f.relative_to(ARIA_MEMORIES_PATH)),
-                    "size": stat.st_size,
-                    "modified": datetime.fromtimestamp(
-                        stat.st_mtime, tz=timezone.utc
-                    ).isoformat(),
-                })
-                if len(files) >= limit:
-                    break
+        for f, info in matched[:max(limit, 1)]:
+            files.append({
+                "name": f.name,
+                "filename": f.relative_to(folder).as_posix(),
+                "path": str(f.relative_to(ARIA_MEMORIES_PATH)),
+                "size": info.st_size,
+                "modified": datetime.fromtimestamp(
+                    info.st_mtime, tz=timezone.utc
+                ).isoformat(),
+            })
 
-        return {"category": category, "files": files, "count": len(files)}
+        return {"category": category, "files": files, "count": len(files), "total": len(matched)}
 
     # List all categories with counts
     categories = []
     for d in sorted(ARIA_MEMORIES_PATH.iterdir()):
         if d.is_dir() and d.name in ALLOWED_CATEGORIES:
-            file_count = sum(1 for f in d.rglob("*") if f.is_file() and f.name != ".gitkeep")
+            file_count = len(_list_matches(d, "*")) if _is_inside_root(d) else 0
             categories.append({
                 "name": d.name,
                 "file_count": file_count,
@@ -233,10 +438,20 @@ async def list_artifacts(
 
 @router.delete("/artifacts/{category}/{filename:path}")
 async def delete_artifact(category: str, filename: str):
-    """Delete a file artifact from aria_memories."""
+    """Delete a file artifact from aria_memories.
+
+    The path is taken exactly as given (no rescue of near misses): a delete
+    must never land on a file the caller did not name.
+    """
     _validate_path_segment(category)
+    _validate_path_segment(filename)
+    if not filename.strip("/"):
+        raise HTTPException(status_code=400, detail="filename must name a file")
 
     filepath = ARIA_MEMORIES_PATH / category / filename
+    if not _is_inside_root(filepath):
+        raise HTTPException(status_code=400, detail="Path escapes storage root")
+    _refuse_if_protected(filepath)
     if not filepath.exists():
         raise HTTPException(status_code=404, detail=f"Artifact not found: {category}/{filename}")
     if not filepath.is_file():

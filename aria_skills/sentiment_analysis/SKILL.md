@@ -39,16 +39,16 @@ are injected into the context dict for downstream agent use.
 
 ```bash
 # Analyze a single message
-exec python3 /app/skills/run_skill.py sentiment_analysis analyze_message '{"text": "This is really frustrating, nothing works!"}'
+sentiment_analysis__analyze_message({"text": "This is really frustrating, nothing works!"})
 
 # Analyze full conversation trajectory
-exec python3 /app/skills/run_skill.py sentiment_analysis analyze_conversation '{"messages": [{"role": "user", "content": "help me"}, {"role": "assistant", "content": "sure!"}]}'
+sentiment_analysis__analyze_conversation({"messages": [{"role": "user", "content": "help me"}, {"role": "assistant", "content": "sure!"}]})
 
 # Get tone recommendation for response tuning
-exec python3 /app/skills/run_skill.py sentiment_analysis get_tone_recommendation '{"text": "I keep getting errors"}'
+sentiment_analysis__get_tone_recommendation({"text": "I keep getting errors"})
 
 # View sentiment history
-exec python3 /app/skills/run_skill.py sentiment_analysis get_sentiment_history '{"limit": 20}'
+sentiment_analysis__get_sentiment_history({"limit": 20})
 ```
 
 ## Functions

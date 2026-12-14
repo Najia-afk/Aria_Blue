@@ -18,10 +18,12 @@ from __future__ import annotations
 import os
 from typing import Any
 
+from aria_skills.api_client import get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
 from aria_skills.registry import SkillRegistry
 
-ARIA_API_BASE = os.environ.get("ARIA_API_URL", "http://aria-api:8000/api")
+# The orchestrator agent registered in aria_engine.agent_state.
+DEFAULT_AGENT_ID = "aria"
 LEVEL_NAMES = {1: "L1-Orchestrator", 2: "L2-Specialist", 3: "L3-Ephemeral"}
 
 
@@ -34,41 +36,30 @@ class FocusSkill(BaseSkill):
 
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        self._http = None
+        self._api = None
 
     @property
     def name(self) -> str:
         return "focus"
 
     async def initialize(self) -> bool:
-        try:
-            import httpx
-            self._http = httpx.AsyncClient(
-                base_url=ARIA_API_BASE,
-                timeout=15.0,
-            )
-            self._status = SkillStatus.AVAILABLE
-            return True
-        except ImportError:
-            self.logger.error("httpx not installed — focus skill unavailable")
-            self._status = SkillStatus.UNAVAILABLE
-            return False
+        # Shared authenticated client (sends X-API-Key); a private httpx client got 401.
+        self._api = await get_api_client()
+        self._status = SkillStatus.AVAILABLE
+        return True
 
     async def shutdown(self) -> None:
-        if self._http:
-            await self._http.aclose()
+        self._api = None  # shared singleton, not ours to close
 
     async def health_check(self) -> SkillStatus:
-        """Check if the API is reachable."""
-        try:
-            if self._http is None:
-                return SkillStatus.UNAVAILABLE
-            resp = await self._http.get("/engine/focus")
-            if resp.status_code < 500:
-                return SkillStatus.AVAILABLE
+        """Available only if the focus API actually answers."""
+        if self._api is None:
             return SkillStatus.UNAVAILABLE
-        except Exception:
-            return SkillStatus.UNAVAILABLE
+        resp = await self._api.get("/engine/focus")
+        return SkillStatus.AVAILABLE if resp.success else SkillStatus.UNAVAILABLE
+
+    def _target(self, agent_id: str | None) -> str:
+        return agent_id or os.environ.get("ARIA_AGENT_ID") or DEFAULT_AGENT_ID
 
     # ─────────────────────────── DISPATCH ────────────────────────────────────
 
@@ -95,9 +86,10 @@ class FocusSkill(BaseSkill):
         List enabled focus profiles — compact output.
         Token cost target: <= 80 tokens.
         """
-        resp = await self._http.get("/engine/focus")
-        resp.raise_for_status()
-        raw = resp.json()
+        resp = await self._api.get("/engine/focus")
+        if not resp.success:
+            return SkillResult.fail(f"Focus list unavailable: {resp.error}")
+        raw = resp.data
         profiles = raw.get("profiles", raw) if isinstance(raw, dict) else raw
 
         compact = [
@@ -120,13 +112,13 @@ class FocusSkill(BaseSkill):
         Full profile details — addon body omitted (applied invisibly by process()).
         Token cost target: <= 250 tokens.
         """
-        resp = await self._http.get(f"/engine/focus/{focus_id}")
-        if resp.status_code == 404:
-            return SkillResult(success=False, data=None,
-                               error=f"Focus '{focus_id}' not found. "
-                                     "Use focus__list to see available profiles.")
-        resp.raise_for_status()
-        profile = resp.json()
+        resp = await self._api.get(f"/engine/focus/{focus_id}")
+        if not resp.success or not isinstance(resp.data, dict):
+            return SkillResult.fail(
+                f"Focus '{focus_id}' unavailable ({resp.error}). "
+                "Use focus__list to see available profiles."
+            )
+        profile = resp.data
 
         # Strip addon body — saves ~1500 tokens; agent receives it via process()
         summary = {k: v for k, v in profile.items() if k != "system_prompt_addon"}
@@ -142,29 +134,27 @@ class FocusSkill(BaseSkill):
         **_: Any,
     ) -> SkillResult:
         """
-        Switch focus_type for an agent (default: ARIA_AGENT_ID env var or 'aria-main').
+        Switch focus_type for an agent (default: ARIA_AGENT_ID env var or 'aria').
 
         1. Validates profile exists + is enabled.
         2. PATCHes the agent record via REST API.
-        3. Returns confirmation.
+        3. Returns confirmation only if the API reports the new focus.
 
-        Cache refresh: S73's process() stale-cache guard detects the focus_type
-        change on the very next LLM call and clears _focus_profile automatically.
-        No explicit cache-bust endpoint needed.
+        The engine re-reads the agent's focus when it builds each turn's prompt
+        (aria_engine/focus_overlay.py), so the switch applies on the next message.
 
         Token cost target: <= 50 tokens output.
         """
-        target = agent_id or os.environ.get("ARIA_AGENT_ID", "aria-main")
+        target = self._target(agent_id)
 
         # Step 1: verify profile
-        check = await self._http.get(f"/engine/focus/{focus_id}")
-        if check.status_code == 404:
-            return SkillResult(
-                success=False, data=None,
-                error=f"Focus profile '{focus_id}' not found. "
-                      "Use focus__list to see available profiles.",
+        check = await self._api.get(f"/engine/focus/{focus_id}")
+        if not check.success or not isinstance(check.data, dict):
+            return SkillResult.fail(
+                f"Focus profile '{focus_id}' unavailable ({check.error}). "
+                "Use focus__list to see available profiles."
             )
-        profile = check.json()
+        profile = check.data
         if not profile.get("enabled", True):
             return SkillResult(
                 success=False, data=None,
@@ -172,14 +162,17 @@ class FocusSkill(BaseSkill):
             )
 
         # Step 2: PATCH agent
-        patch = await self._http.patch(
+        patch = await self._api.patch(
             f"/engine/agents/{target}",
-            json={"focus_type": focus_id},
+            data={"focus_type": focus_id},
         )
-        if patch.status_code == 404:
-            return SkillResult(success=False, data=None,
-                               error=f"Agent '{target}' not found.")
-        patch.raise_for_status()
+        if not patch.success:
+            return SkillResult.fail(f"Could not switch agent '{target}': {patch.error}")
+        confirmed = patch.data.get("focus_type") if isinstance(patch.data, dict) else None
+        if confirmed != focus_id:
+            return SkillResult.fail(
+                f"Focus switch not confirmed for '{target}' (API reports {confirmed!r})."
+            )
 
         return SkillResult(
             success=True,
@@ -203,13 +196,11 @@ class FocusSkill(BaseSkill):
         Return current focus_type and status for an agent.
         Token cost target: <= 30 tokens output.
         """
-        target = agent_id or os.environ.get("ARIA_AGENT_ID", "aria-main")
-        resp = await self._http.get(f"/engine/agents/{target}")
-        if resp.status_code == 404:
-            return SkillResult(success=False, data=None,
-                               error=f"Agent '{target}' not found.")
-        resp.raise_for_status()
-        agent = resp.json()
+        target = self._target(agent_id)
+        resp = await self._api.get(f"/engine/agents/{target}")
+        if not resp.success or not isinstance(resp.data, dict):
+            return SkillResult.fail(f"Agent '{target}' status unavailable: {resp.error}")
+        agent = resp.data
         return SkillResult(
             success=True,
             data={

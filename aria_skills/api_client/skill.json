@@ -296,6 +296,18 @@
           "priority": {
             "type": "integer",
             "description": "New priority level"
+          },
+          "title": {
+            "type": "string",
+            "description": "New title"
+          },
+          "description": {
+            "type": "string",
+            "description": "Full replacement description, including the 'Acceptance criteria:' checklist and the 'Stalled cycles: N' line"
+          },
+          "deliverable_path": {
+            "type": "string",
+            "description": "The path value returned by write_artifact for the file that is the evidence. The API rejects the update if that file does not exist."
           }
         },
         "required": ["goal_id"]
@@ -699,17 +711,21 @@
     },
     {
       "name": "read_artifact",
-      "description": "Read a file artifact from aria_memories/<category>/<filename>. Use this to read back any saved file.",
+      "description": "Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames.",
       "parameters": {
         "type": "object",
         "properties": {
           "category": {
             "type": "string",
-            "description": "Category folder (e.g. 'memory', 'plans', 'research')"
+            "description": "Category folder (e.g. 'memory', 'plans', 'research', 'logs')"
           },
           "filename": {
             "type": "string",
-            "description": "The filename to read (can include subfolder path like 'sub/file.md')"
+            "description": "Path relative to the category, exactly as returned in `filename` by list_artifacts (may include subfolders, e.g. 'sub/file.md')"
+          },
+          "subfolder": {
+            "type": "string",
+            "description": "Optional subfolder within the category, if filename is only the file's base name"
           }
         },
         "required": ["category", "filename"]
@@ -717,21 +733,26 @@
     },
     {
       "name": "list_artifacts",
-      "description": "List file artifacts in aria_memories/. Optionally filter by category and filename pattern.",
+      "description": "List file artifacts in one category of aria_memories/, newest first. Each file has `filename` (pass it to read_artifact with the same category) and the response has `total` (all matches before the limit). Without a category, returns the categories and their file counts.",
       "parameters": {
         "type": "object",
         "properties": {
           "category": {
             "type": "string",
-            "description": "Filter by category folder (e.g. 'memory', 'plans')"
+            "description": "Category folder to list (e.g. 'memory', 'plans', 'logs')"
           },
           "pattern": {
             "type": "string",
-            "description": "Filter by filename pattern (e.g. 'diary_*', '*.md')"
+            "description": "Filter by filename pattern (e.g. 'work_cycle_*.json', '*.md')"
           },
           "limit": {
             "type": "integer",
             "description": "Maximum number of results (default: 50)"
+          },
+          "sort": {
+            "type": "string",
+            "enum": ["newest", "name"],
+            "description": "Order applied before the limit: 'newest' (default, by modification time) or 'name'"
           }
         }
       }
@@ -752,6 +773,41 @@
           }
         },
         "required": ["category", "filename"]
+      }
+    },
+    {
+      "name": "list_source",
+      "description": "Read-only. List ONE directory of your own source code (non-recursive). Pass a repository-relative directory such as 'aria_skills/focus'; omit path (or pass '') to get the readable roots: aria_skills, aria_engine, aria_agents, aria_models, aria_mind, src/api. Returns {path, entries: [{name, type: 'dir'|'file'|'symlink', size (bytes, files only), path}], count, truncated, hidden}. Pass an entry's 'path' unchanged to list_source (dir) or read_source (file). Secrets, hidden files, caches and aria_memories are never listed ('hidden' counts them); for aria_memories use list_artifacts. Call this before read_source instead of guessing a file name.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repository-relative directory using forward slashes, e.g. 'aria_skills/focus'. No leading '/', no '..'. Empty or omitted lists the readable roots."
+          }
+        }
+      }
+    },
+    {
+      "name": "read_source",
+      "description": "Read-only. Read a UTF-8 text file of your own source code as numbered lines. Pass the repository-relative path exactly as list_source returned it, e.g. 'aria_skills/focus/__init__.py'. Returns {path, size, total_lines, start_line, end_line, returned_lines, truncated, next_start_line, redacted_lines, content}. 'content' is the requested lines, each prefixed with its 1-based line number and a tab (the prefix is not part of the file). If truncated is true, call again with start_line=next_start_line. Limits: 800 lines per call, files up to 1 MB, text only. It cannot write, edit or run anything: quote the exact lines and line numbers you read when you write a proposal or a fix spec.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Repository-relative file path using forward slashes, e.g. 'aria_skills/focus/__init__.py'. No leading '/', no '..'."
+          },
+          "start_line": {
+            "type": "integer",
+            "description": "1-based first line to return (default: 1)"
+          },
+          "max_lines": {
+            "type": "integer",
+            "description": "Number of lines to return (default: 400, maximum: 800)"
+          }
+        },
+        "required": ["path"]
       }
     },
     {

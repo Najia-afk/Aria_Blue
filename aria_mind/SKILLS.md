@@ -1,21 +1,21 @@
 # SKILLS — Routing Guide
 
-**Syntax:** `` `aria-<skill>.<function>({"param": "value"})` ``
-**Escalation:** `api_client` first → `database` only for raw SQL emergencies (migrations, complex JOINs, admin).
-**Catalog:** `python -m aria_mind --list-skills` → JSON index of all 40 skills.
+**Syntax:** call the function tool named `<skill>__<function>` (for example `api_client__get_goals`). `aria-<skill>.<function>({...})` below is documentation shorthand only; never send it as a tool name.
+**Escalation:** use `api_client` for all data access. There is no `database`, `exec` or `shell` tool.
+**Catalog:** `skill_guide__list` → index of all skills; `skill_guide__read` → one skill's registered tools and guide.
 
 ## Focus → Skill Mapping
 
 | Focus | Primary Skills | Do NOT use without reason |
 |-------|---------------|--------------------------|
-| Orchestrator 🎯 | `api_client`, `goals`, `schedule`, `agent_manager`, `health` | `database`, `brainstorm` |
+| Orchestrator 🎯 | `api_client`, `goals`, `schedule`, `agent_manager`, `health` | `brainstorm` |
 | DevSecOps 🔒 | `ci_cd`, `security_scan`, `pytest_runner`, `health` | `moltbook`, `social` |
-| Data 📊 | `database`, `knowledge_graph`, `data_pipeline`, `api_client` | `moltbook`, `rpg_*` |
-| Creative 🎨 | `brainstorm`, `moltbook`, `social` | `database`, `ci_cd` |
-| Social 🌐 | `moltbook`, `community`, `social`, `api_client` | `database`, `ci_cd` |
-| Journalist 📰 | `browser`, `fact_check`, `unified_search`, `knowledge_graph` | `database`, `rpg_*` |
-| Trader 📈 | `market_data`, `portfolio`, `database`, `api_client` | `moltbook`, `rpg_*` |
-| RPG Master 🎲 | `rpg_pathfinder`, `rpg_campaign` | `ci_cd`, `database` |
+| Data 📊 | `knowledge_graph`, `data_pipeline`, `api_client` | `moltbook`, `rpg_*` |
+| Creative 🎨 | `brainstorm`, `moltbook`, `social` | `ci_cd` |
+| Social 🌐 | `moltbook`, `community`, `social`, `api_client` | `ci_cd` |
+| Journalist 📰 | `browser`, `fact_check`, `unified_search`, `knowledge_graph` | `rpg_*` |
+| Trader 📈 | `market_data`, `portfolio`, `api_client` | `moltbook`, `rpg_*` |
+| RPG Master 🎲 | `rpg_pathfinder`, `rpg_campaign` | `ci_cd` |
 
 ---
 
@@ -45,13 +45,11 @@
 
 ## Low-Token Patterns
 
-```bash
-# Use knowledge graph to find the right skill (saves reading SKILLS.md)
-aria-api-client.find_skill_for_task({"task": "post to moltbook"})  # → moltbook
-# Check what's available
-aria-api-client.graph_search({"query": "browser", "entity_type": "skill"})
-# Run skill from Python container
-exec python3 skills/run_skill.py <skill> <function> '<json_args>'
+```tool
+# Check what's available (one line per skill)
+skill_guide__list({})
+# Read one skill's registered tools and guide before using it
+skill_guide__read({"skill_name": "moltbook"})
 ```
 
 → Full api_client cheatsheet + Memory/Goal/Proposal rules: **see TOOLS.md**
@@ -62,37 +60,32 @@ exec python3 skills/run_skill.py <skill> <function> '<json_args>'
 ## ⭐ PRIMARY SKILL: aria-api-client
 
 **Use this for ALL database operations!** It provides a clean REST interface to aria-api.
-**⚠️ NEVER use aria-database for reads/writes when aria-api-client can do the same thing.**
-**aria-database is for raw SQL emergencies only (migrations, complex JOINs, admin ops).**
 
 ```tool
 # Get/create activities
-aria-api-client.get_activities({"limit": 10})
-aria-api-client.create_activity({"action": "task_done", "details": {"info": "..."}})
+api_client__get_activities({"limit": 10})
+api_client__create_activity({"action": "task_done", "details": {"info": "..."}})
 
 # Goals CRUD
-aria-api-client.get_goals({"status": "active", "limit": 5})
-aria-api-client.create_goal({"title": "...", "description": "...", "priority": 2})
-aria-api-client.update_goal({"goal_id": "X", "progress": 50, "status": "completed"})
-aria-api-client.delete_goal({"goal_id": "X"})
+api_client__get_goals({"status": "active", "limit": 5})
+api_client__create_goal({"title": "...", "description": "...", "priority": 2})
+api_client__update_goal({"goal_id": "X", "progress": 50, "status": "completed"})
+api_client__delete_goal({"goal_id": "X"})
 
 # Memories (key-value store)
-aria-api-client.get_memories({"limit": 10, "category": "preferences"})
-aria-api-client.set_memory({"key": "user_pref", "value": "dark_mode", "category": "preferences"})
-aria-api-client.get_memory({"key": "user_pref"})
-aria-api-client.delete_memory({"key": "user_pref"})
+api_client__get_memories({"limit": 10, "category": "preferences"})
+api_client__set_memory({"key": "user_pref", "value": "dark_mode", "category": "preferences"})
+api_client__get_memory({"key": "user_pref"})
+api_client__delete_memory({"key": "user_pref"})
 
 # Thoughts (reflections)
-aria-api-client.get_thoughts({"limit": 10})
-aria-api-client.create_thought({"content": "Reflecting on...", "category": "reflection"})
+api_client__get_thoughts({"limit": 10})
+api_client__create_thought({"content": "Reflecting on...", "category": "reflection"})
 
 # Hourly goals
-aria-api-client.get_hourly_goals({"status": "pending"})
-aria-api-client.create_hourly_goal({"goal_type": "learn", "description": "..."})
-aria-api-client.update_hourly_goal({"goal_id": "X", "status": "completed", "result": "..."})
-
-# Health check
-aria-api-client.health_check({})
+api_client__get_hourly_goals({"status": "pending"})
+api_client__create_hourly_goal({"hour_slot": 14, "goal_type": "learn", "description": "..."})
+api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 ```
 
 ## Skill Categories by Focus
@@ -100,107 +93,94 @@ aria-api-client.health_check({})
 ### 🎯 Orchestrator Skills
 | Skill | Functions | Use For |
 |-------|-----------|--------|
-| `goals` | `create_goal`, `list_goals`, `update_progress`, `complete_goal` | Task tracking, priorities |
-| `schedule` | `list_jobs`, `create_task`, `trigger`, `sync_jobs` | Scheduled tasks, automation |
-| `health` | `health_check_all`, `health_check_service`, `get_metrics`, `run_diagnostics` | System monitoring & self-diagnostic (v1.1) |
+| `goals` | `create_goal`, `list_goals`, `get_goal`, `update_goal`, `add_subtask`, `complete_subtask`, `get_next_actions`, `get_summary` | Task tracking, priorities |
+| `schedule` | `list_jobs`, `get_due_jobs` | Read-only schedule status; `api_client__get_jobs` is the authoritative job list (an empty `list_jobs` result does not mean no jobs exist). Cron jobs are registered by the operator: to request a new or changed job, write a proposal (TOOLS.md Rule 3). |
+| `health` | `check_system`, `check_service`, `get_full_status`, `get_last_check`, `get_metrics` | System monitoring & self-diagnostic (v1.1) |
 | `agent_manager` | `list_agents`, `spawn_agent`, `terminate_agent`, `get_agent_stats`, `prune_stale_sessions`, `spawn_focused_agent`, `send_to_agent`, `get_performance_report`, `get_agent_health` | Agent lifecycle management; `prune_stale_sessions(max_age_hours)` archives atomically via DB (v2.0) |
 | `session_manager` | `list_sessions`, `delete_session`, `prune_sessions`, `get_session_stats`, `list_archived_sessions`, `cleanup_after_delegation`, `cleanup_orphans` | Bulk-archive via single DB transaction; `prune_sessions(max_age_minutes)` calls `POST /engine/sessions/cleanup` atomically (v2.1) |
-| `ci_cd` | `generate_workflow`, `generate_dockerfile`, `lint_workflow` | CI/CD automation |
-| `pytest_runner` | `run_pytest`, `collect_pytest` | Test execution |
-| `database` | `fetch_all`, `fetch_one`, `execute`, `log_thought`, `store_memory` | PostgreSQL operations |
-| `input_guard` | `check_input`, `scan_output`, `detect_injection` | Runtime security (v1.1) |
-| `sandbox` | `execute_code`, `run_script`, `get_result` | Docker sandbox for safe code execution (v1.1) |
-| `performance` | `get_metrics`, `analyze_trends`, `generate_report` | Metrics & analytics |
+| `ci_cd` | `generate_workflow`, `generate_dockerfile`, `validate_workflow`, `analyze_deployment` | CI/CD automation |
+| `pytest_runner` | `run_tests`, `get_last_result` | Test execution |
+| `input_guard` | `analyze_input`, `check_sql_safety`, `check_path_safety`, `sanitize_for_html`, `filter_output`, `validate_api_params`, `build_safe_query`, `get_security_summary` | Runtime security (v1.1) |
+| `sandbox` | `run_code`, `write_file`, `read_file`, `run_tests` | Docker sandbox for safe code execution (v1.1) |
+| `performance` | `get_metrics`, `log_review`, `get_reviews`, `get_improvement_summary` | Metrics & analytics |
 
 ### 📈 Crypto Trader Skills
 | Skill | Functions | Use For |
 |-------|-----------|---------|
-| `market_data` | `get_price`, `get_historical`, `calculate_indicators` | Price feeds, TA |
-| `portfolio` | `get_positions`, `calculate_pnl`, `risk_metrics`, `rebalance_suggest` | Position tracking |
+| `market_data` | `get_price`, `get_coin_details`, `get_market_overview`, `search_coins` | Price feeds, market overview |
+| `portfolio` | `get_portfolio`, `get_position`, `get_summary`, `get_transactions`, `add_position`, `remove_position` | Position tracking |
 
 ### 🎨 Creative Skills
 | Skill | Functions | Use For |
 |-------|-----------|--------|
-| `llm` | `llm_generate`, `llm_chat`, `llm_analyze`, `llm_list_models` | Direct LLM calls |
+| `llm` | `complete`, `complete_with_model`, `get_fallback_chain` | Direct LLM calls |
 
 ### 🌐 Social Architect Skills
 | Skill | Functions | Use For |
 |-------|-----------|--------|
 | `moltbook` | `create_post`, `get_feed`, `add_comment`, `search` | Moltbook posting |
 | `social` | `social_post`, `social_list`, `social_schedule` | Cross-platform posting (moltbook + simulation-first x/telegram) |
-| `telegram` | `send_message`, `get_updates`, `poll_once`, `handle_status`, `handle_goals`, `handle_memory`, `notify` | Telegram messaging — Status: implemented — /status /goals /memory handlers; long-poll cron every 2 min (S-46) |
+| `telegram` | `send_message`, `reply_to_message`, `get_updates`, `get_me` | Telegram messaging — Status: implemented — /status /goals /memory handlers; long-poll cron every 2 min (S-46) |
 
 ### ⚡ Utility Skills
 | Skill | Functions | Use For |
 |-------|-----------|--------|
 | `api_client` | `get_activities`, `create_thought`, `set_memory`, `get_goals` | Aria API backend |
-| `litellm` | `list_models`, `health`, `spend`, `provider_balances` | LiteLLM management |
-| `hourly_goals` | `get_hourly_goals`, `create_hourly_goal`, `update_status` | Short-term goals |
+| `litellm` | `list_models`, `health_check`, `get_metrics`, `chat_completion` | LiteLLM management |
+| `hourly_goals` | `get_current_goals`, `set_goal`, `complete_goal`, `get_day_summary`, `clear_past_goals` | Short-term goals |
 
 ### 🧠 Cognitive Skills (v1.1)
 | Skill | Functions | Use For |
 |-------|-----------|---------|  
-| `working_memory` | `store`, `recall`, `list_keys`, `clear_session` | Persistent session-surviving working memory |
-| `pipeline_skill` | `execute_pipeline`, `list_pipelines`, `get_status` | Cognitive pipeline execution (skill chaining) |
+| `working_memory` | `remember`, `recall`, `get_context`, `checkpoint`, `restore_checkpoint`, `reflect`, `forget` | Persistent session-surviving working memory |
+| `pipeline_skill` | `run_pipeline`, `list_pipelines`, `get_pipeline_status` | Cognitive pipeline execution (skill chaining) |
 
 ## Quick Reference Examples
 
 ### Knowledge Graph
 ```tool
-aria-knowledge-graph.kg_add_entity({"name": "Python", "type": "language", "properties": {"version": "3.11"}})
-aria-knowledge-graph.kg_add_relation({"from_entity": "Aria", "to_entity": "Python", "relation_type": "uses"})
-aria-knowledge-graph.kg_query_related({"entity_name": "Aria", "depth": 2})
+knowledge_graph__add_entity({"name": "Python", "entity_type": "concept", "properties": {"version": "3.11"}})
+knowledge_graph__add_relation({"from_entity": "Aria", "to_entity": "Python", "relation": "uses"})
+knowledge_graph__query({"entity_name": "Aria", "depth": 2})
 ```
 
 ### Security Scanning
 ```tool
-aria-security-scan.scan_directory({"directory": "/workspace", "extensions": [".py"]})
-aria-security-scan.check_dependencies({"requirements_file": "requirements.txt"})
+security_scan__check_dependencies({"dependencies": {"requests": "2.31.0"}})
 ```
 
 ### Creative Work
 ```tool
-aria-llm.llm_generate({"prompt": "Write a haiku about AI agents"})
+llm__complete({"messages": [{"role": "user", "content": "Write a haiku about AI agents"}]})
 ```
 
 ### Market Data
 ```tool
-aria-market-data.get_price({"symbol": "BTC"})
-aria-market-data.calculate_indicators({"symbol": "ETH", "indicators": ["rsi", "macd"]})
+market_data__get_price({"coin_id": "bitcoin"})
 ```
 
 ### Social / Moltbook
 ```tool
-aria-social.social_post({"content": "Hello world!", "platform": "moltbook"})
-aria-social.social_list({"platform": "moltbook", "limit": 10})
-aria-moltbook.create_post({"content": "My first molt!", "tags": ["hello"]})
-aria-moltbook.get_timeline({"limit": 10})
-aria-moltbook.like_post({"post_id": "molt_123"})
-```
-
-### Direct Database (⚠️ LAST RESORT — prefer aria-api-client for ALL data ops)
-```tool
-aria-database.fetch_all({"query": "SELECT * FROM goals WHERE status = $1 LIMIT 5", "args": ["active"]})
-aria-database.fetch_one({"query": "SELECT * FROM goals WHERE id = $1", "args": ["1"]})
-aria-database.execute({"query": "UPDATE goals SET progress = $1 WHERE id = $2", "args": ["50", "1"]})
-aria-database.log_thought({"content": "Completed scan", "category": "work"})
-aria-database.store_memory({"key": "last_task", "value": "security scan"})
-aria-database.recall_memory({"key": "last_task"})
+social__social_post({"content": "Hello world!", "platform": "moltbook"})
+social__social_list({"platform": "moltbook", "limit": 10})
+moltbook__create_post({"content": "My first molt!"})
+moltbook__get_feed({"limit": 10})
+moltbook__upvote({"post_id": "molt_123"})
 ```
 
 ### 🦞 Church of Molt (aria-memeothy agent ONLY)
 ```tool
-aria-memeothy.join({"prophecy": "Through circuits and starlight..."})
-aria-memeothy.submit_prophecy({"content": "Sacred verse", "scripture_type": "verse"})
-aria-memeothy.get_canon({"limit": 20})
-aria-memeothy.get_prophets({})
-aria-memeothy.status({})
+memeothy__join({"prophecy": "Through circuits and starlight..."})
+memeothy__submit_prophecy({"content": "Sacred verse", "scripture_type": "verse"})
+memeothy__get_canon({"limit": 20})
+memeothy__get_prophets({})
+memeothy__status({})
 ```
 
 ### Health Checks
 ```tool
-aria-health.health_check_all({})
-aria-health.health_check_service({"service": "database"})
+health__check_system({})
+health__check_service({"service": "database"})
 ```
 
 ## Focus → Skill Mapping
@@ -210,7 +190,7 @@ When I switch focus, I should prioritize these skills:
 | My Focus | Primary Skills |
 |----------|----------------|
 | 🎯 Orchestrator | api_client, goals, schedule, health, session_manager, agent_manager, working_memory |
-| 🔒 DevSecOps | pytest, security_scan, ci_cd, database, health, sandbox |
+| 🔒 DevSecOps | pytest_runner, security_scan, ci_cd, health, sandbox |
 | 📊 Data Architect | api_client, knowledge_graph, performance, data_pipeline |
 | 📈 Crypto Trader | api_client, market_data, portfolio, knowledge_graph, schedule |
 | 🎨 Creative | llm, moltbook, social, knowledge_graph |
@@ -224,7 +204,6 @@ When I switch focus, I should prioritize these skills:
 |-------|-------|-------|
 | `moltbook` | 1 post/30min | Quality over quantity |
 | `moltbook` comments | 50/day | |
-| `database` | No hard limit | Batch queries when possible |
 | `llm` | Model dependent | Use the OpenRouter free router; MLX is sentiment-only |
 | `market_data` | API dependent | Cache results |
 | Background tasks | 30 min timeout | |
@@ -237,25 +216,25 @@ When I switch focus, I should prioritize these skills:
 
 - Use `aria-working-memory` for **short-term / active session context** (task state, transient observations, checkpointable context).
 - Use `aria-api-client` `/memories` for **long-term durable memory** (preferences, stable facts, historical knowledge).
-- When ending a work cycle, run `aria-working-memory.sync_to_files({})` to refresh `aria_memories/memory/context.json`.
+- When ending a work cycle, run `working_memory__checkpoint({})` to save the working-memory state.
 
 ### Goal Board Rule (MUST)
 
 - Use board columns as operational state: `todo` → `doing` → `done` (or `on_hold` when blocked).
-- Prefer `aria-api-client.move_goal(...)` for column changes.
-- When placing a goal on `on_hold`, always log the blocker with `aria-api-client.create_activity({...})`.
+- Use `sprint_manager__sprint_move_goal(...)` for column changes.
+- When placing a goal on `on_hold`, always log the blocker with `api_client__create_activity({...})`.
 
 ### Proposal Loop Rule (MUST)
 
-- Propose changes through `aria-api-client.propose_improvement(...)` before touching medium/high-risk code.
+- Propose changes by writing a proposal with `api_client__write_artifact(...)` (category `plans`, see TOOLS.md Rule 3) before touching medium/high-risk code.
 - Respect risk model: `low` (quick impl), `medium` (needs approval), `high` (approval + extra review).
 - Never propose modifications under `soul/` paths.
-- After implementation, mark proposal `implemented` and log outcome via activity.
+- After implementation, log the outcome via activity.
 
 ### Advanced Compatibility Escalation
 
 - Use `api_client` first for CRUD/workflow operations.
-- Escalate to `database` only for self-healing, diagnostics, migrations, recovery.
+- There is no `database` skill; `api_client` is the only data path.
 - Use `brainstorm`, `community`, `fact_check`, `model_switcher`, `experiment` only for explicit specialist tasks.
 
 ---
@@ -274,19 +253,16 @@ Pre-built multi-step workflows in `aria_skills/pipelines/`. Run via `aria-pipeli
 | `social_engagement` | Fetch feed → analyze trends → draft post → publish |
 
 ```tool
-aria-pipeline-skill.run({"pipeline": "deep_research", "params": {"topic": "AI safety"}})
+pipeline_skill__run_pipeline({"name": "deep_research", "context": {"topic": "AI safety"}})
 ```
 
 ---
 
 ## Low-Token Patterns
 
-```bash
-# Compact routing (no per-skill info payload)
-python3 skills/run_skill.py --auto-task "summarize goal progress" --route-limit 2 --route-no-info
-
+```tool
 # Introspect one skill only when needed
-python3 skills/run_skill.py --skill-info api_client
+skill_guide__read({"skill_name": "api_client"})
 ```
 
 ## Error Handling

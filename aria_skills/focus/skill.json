@@ -38,7 +38,7 @@
           },
           "agent_id": {
             "type": "string",
-            "description": "Agent to update (default: current agent / aria-main)"
+            "description": "Agent to update (default: current agent / aria)"
           }
         },
         "required": ["focus_id"]

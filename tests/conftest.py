@@ -16,6 +16,11 @@ from unittest.mock import AsyncMock, MagicMock
 import httpx
 import pytest
 
+# Tests import API modules. Without a DATABASE_URL, src/api/config.py loads the
+# production stacks/brain/.env (credentials, ARIA_ENV=production) into this process.
+# Port 1 is never a database, so nothing can connect by accident.
+os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
+
 # ── Environment Detection ─────────────────────────────────────────────────────
 
 def _detect_api_base() -> str:

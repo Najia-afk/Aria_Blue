@@ -321,3 +321,76 @@ async def test_unavailable_skill_returns_fail(input_guard_skill):
     result = await input_guard_skill.analyze_input("test")
     assert result.success is False
     assert "not available" in result.error.lower()
+
+
+@pytest.mark.asyncio
+async def test_analyze_input_reports_block_for_real_detection_shape(input_guard_skill):
+    """E12-S109: aria_mind.security returns dict detections and lowercase levels."""
+    import asyncio
+    from unittest.mock import AsyncMock
+
+    await input_guard_skill.initialize()
+    input_guard_skill._log_security_event = AsyncMock()
+    input_guard_skill._gateway._next_result = _FakeCheckResult(
+        allowed=False,
+        threat_level="high",
+        detections=[{
+            "pattern": "sql_injection_union",
+            "severity": "high",
+            "description": "SQL UNION injection",
+            "matches": 1,
+        }],
+        rejection_message="Blocked",
+    )
+    result = await input_guard_skill.analyze_input("'; DROP TABLE users; --")
+    await asyncio.sleep(0)
+
+    assert result.success is True
+    assert result.data["allowed"] is False
+    assert result.data["threat_level"] == "high"
+    input_guard_skill._log_security_event.assert_awaited_once()
+    kwargs = input_guard_skill._log_security_event.await_args.kwargs
+    assert kwargs["threat_type"] == "sql_injection"
+    assert kwargs["blocked"] is True
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, warnings", [(201, 0), (400, 1), (401, 1)])
+async def test_security_event_write_logs_a_rejected_response(
+    input_guard_skill, monkeypatch, caplog, status, warnings,
+):
+    """E12-S109: a non-2xx answer to the security-event POST must show in the log."""
+    import logging
+    import httpx
+
+    await input_guard_skill.initialize()
+    input_guard_skill._enable_logging = True
+    monkeypatch.setenv("ARIA_API_KEY", "test-key")
+    seen = {}
+
+    class _Client:
+        def __init__(self, **kwargs):
+            seen["headers"] = kwargs.get("headers")
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def post(self, url, json=None):
+            seen["url"] = url
+            return httpx.Response(status, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx, "AsyncClient", _Client)
+    with caplog.at_level(logging.WARNING, logger="aria.skills.input_guard"):
+        await input_guard_skill._log_security_event(
+            threat_level="high", threat_type="sql_injection", threat_patterns=[],
+            input_preview="x", source="user", user_id=None, blocked=True,
+        )
+
+    assert seen["url"].endswith("/api/security-events")
+    assert seen["headers"] == {"X-API-Key": "test-key"}
+    rejected = [r.getMessage() for r in caplog.records if "Failed to log security event" in r.getMessage()]
+    assert len(rejected) == warnings
+    assert all(str(status) in message for message in rejected)

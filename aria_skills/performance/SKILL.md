@@ -10,8 +10,8 @@ Log and query Aria's performance reviews, self-assessments, and improvement trac
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py performance <function> '<json_args>'
+```tool
+performance__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,22 +19,22 @@ exec python3 /app/skills/run_skill.py performance <function> '<json_args>'
 ### perf_log
 Log a performance review entry.
 
-```bash
-exec python3 /app/skills/run_skill.py performance perf_log '{"period": "daily", "score": 85, "summary": "Completed 5 tasks, helped with code reviews", "strengths": ["fast responses", "code quality"], "improvements": ["context retention"]}'
+```tool
+# (no registered tool "performance__perf_log" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### perf_list
 Get performance history.
 
-```bash
-exec python3 /app/skills/run_skill.py performance perf_list '{"period": "daily", "limit": 10}'
+```tool
+# (no registered tool "performance__perf_list" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### perf_stats
 Get performance trends and statistics.
 
-```bash
-exec python3 /app/skills/run_skill.py performance perf_stats '{"days": 30}'
+```tool
+# (no registered tool "performance__perf_stats" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## API Endpoint

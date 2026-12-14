@@ -10,8 +10,8 @@ Manage user goals, habits, and progress tracking. Create goals with milestones, 
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py goals <function> '<json_args>'
+```tool
+goals__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,8 +19,8 @@ exec python3 /app/skills/run_skill.py goals <function> '<json_args>'
 ### list
 List goals with optional filtering.
 
-```bash
-exec python3 /app/skills/run_skill.py goals list '{"status": "active"}'
+```tool
+# (no registered tool "goals__list" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 **Filter options:**
@@ -30,29 +30,29 @@ exec python3 /app/skills/run_skill.py goals list '{"status": "active"}'
 ### create
 Create a new goal.
 
-```bash
-exec python3 /app/skills/run_skill.py goals create '{"title": "Learn Italian", "category": "learning", "description": "Reach B1 level in Italian", "target_date": "2025-12-31", "milestones": ["Complete A1", "Complete A2", "Complete B1"]}'
+```tool
+# (no registered tool "goals__create" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### update
 Update goal progress or details.
 
-```bash
-exec python3 /app/skills/run_skill.py goals update '{"goal_id": 1, "progress": 50, "note": "Completed A1 level!"}'
+```tool
+# (no registered tool "goals__update" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### complete_milestone
 Mark a milestone as completed.
 
-```bash
-exec python3 /app/skills/run_skill.py goals complete_milestone '{"goal_id": 1, "milestone_index": 0}'
+```tool
+# (no registered tool "goals__complete_milestone" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### get_reminders
 Get goals with upcoming deadlines or check-in reminders.
 
-```bash
-exec python3 /app/skills/run_skill.py goals get_reminders '{"days_ahead": 7}'
+```tool
+# (no registered tool "goals__get_reminders" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## Goal Categories

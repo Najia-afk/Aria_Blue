@@ -16,7 +16,7 @@ import os
 import secrets
 import logging
 
-from fastapi import Depends, HTTPException, Security
+from fastapi import Depends, HTTPException, Request, Security
 from fastapi.security import APIKeyHeader
 
 _logger = logging.getLogger("aria.auth")
@@ -83,6 +83,19 @@ async def require_admin_key(api_key: str = Security(API_KEY_HEADER)) -> str:
     if not api_key or not secrets.compare_digest(api_key, ARIA_ADMIN_KEY):
         raise HTTPException(status_code=403, detail="Admin access required")
     return api_key
+
+
+def is_operator_request(request: Request) -> bool:
+    """True when the request comes from the operator's dashboard.
+
+    aria-web adds the admin key as X-Operator-Key on goal mutations; the agent's
+    tools only hold the API key. In production nobody is the operator unless an
+    admin key is configured.
+    """
+    if not ARIA_ADMIN_KEY:
+        return not _IS_PRODUCTION
+    presented = request.headers.get("X-Operator-Key", "")
+    return bool(presented) and secrets.compare_digest(presented, ARIA_ADMIN_KEY)
 
 
 async def validate_ws_api_key(api_key: str | None) -> bool:

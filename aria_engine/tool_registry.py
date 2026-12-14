@@ -51,6 +51,24 @@ class ToolResult:
     error_type: str | None = None
 
 
+def _encode_tool_payload(payload: Any) -> str:
+    """JSON-encode a tool result; a value JSON cannot represent becomes its string form."""
+    try:
+        return json.dumps(payload, default=str)
+    except (TypeError, ValueError):
+        # Unsupported dict keys or a circular reference: default= is not consulted.
+        if not isinstance(payload, dict):
+            return json.dumps(str(payload))
+        safe: dict[str, Any] = {}
+        for key, value in payload.items():
+            try:
+                json.dumps(value, default=str)
+            except (TypeError, ValueError):
+                value = str(value)
+            safe[str(key)] = value
+        return json.dumps(safe, default=str)
+
+
 class ToolRegistry:
     """
     Discovers and manages tools from aria_skills.
@@ -76,24 +94,6 @@ class ToolRegistry:
         # ARIA-REV-115: Idempotency cache for tool calls (prevents double-execution on retry)
         self._executed_cache: dict[str, ToolResult] = {}
         self._executed_cache_max = 200
-
-    @staticmethod
-    def _has_explicit_consent(args: dict[str, Any]) -> bool:
-        """Check whether the tool arguments include explicit human consent."""
-        consent_keys = (
-            "consent",
-            "consent_granted",
-            "human_approved",
-            "approval_granted",
-            "approved_by_user",
-        )
-        for key in consent_keys:
-            value = args.get(key)
-            if value is True:
-                return True
-            if isinstance(value, str) and value.strip().lower() in {"true", "yes", "approved", "consented"}:
-                return True
-        return False
 
     @staticmethod
     def _is_high_impact(function_name: str) -> tuple[bool, str]:
@@ -823,7 +823,8 @@ class ToolRegistry:
         # Consent checkpoint (small central guardrail)
         if self._consent_mode == "enforced":
             requires_consent, reason = self._is_high_impact(function_name)
-            if requires_consent and not self._has_explicit_consent(args):
+            # Consent cannot come from tool arguments: the model writes those.
+            if requires_consent:
                 await self._queue_pending_consent_action(function_name, args, reason)
                 elapsed_ms = int((time.monotonic() - start) * 1000)
                 return ToolResult(
@@ -833,9 +834,10 @@ class ToolRegistry:
                         "error": "human_consent_required",
                         "reason": reason,
                         "message": (
-                            "High-impact action blocked until explicit human consent is provided. "
-                            "Allowed alternatives: write proposal, run sandbox tests, write memory, "
-                            "or produce a draft plan."
+                            "High-impact action blocked: only the human operator can perform it, "
+                            "and no argument or memory entry grants consent. It has been queued for "
+                            "the operator; do not retry it. Allowed alternatives: write proposal, "
+                            "run sandbox tests, write memory, or produce a draft plan."
                         ),
                     }),
                     success=False,
@@ -862,7 +864,7 @@ class ToolRegistry:
 
             # Format result
             if hasattr(result, "to_dict"):
-                content = json.dumps(result.to_dict())
+                content = _encode_tool_payload(result.to_dict())
             elif hasattr(result, "data"):
                 # Preserve error message from SkillResult.fail()
                 payload: dict[str, Any] = {
@@ -872,9 +874,9 @@ class ToolRegistry:
                 error_msg = getattr(result, "error", None)
                 if error_msg:
                     payload["error"] = str(error_msg)
-                content = json.dumps(payload)
+                content = _encode_tool_payload(payload)
             elif isinstance(result, (dict, list)):
-                content = json.dumps(result)
+                content = _encode_tool_payload(result)
             else:
                 content = str(result)
 

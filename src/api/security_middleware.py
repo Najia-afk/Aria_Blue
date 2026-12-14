@@ -74,6 +74,12 @@ INJECTION_PATTERNS = [
 # metadata should be inspected here.
 JSON_SCAN_FIELD_ALLOWLISTS: dict[str, frozenset[str]] = {
     "/artifacts": frozenset({"filename", "category", "subfolder"}),
+    # Goal titles and descriptions are prose (acceptance criteria, blocker notes);
+    # words like "update", "guidance" or "content=" tripped the patterns.
+    "/goals": frozenset({
+        "goal_id", "status", "board_column", "sprint", "assigned_to",
+        "deliverable_path", "due_date",
+    }),
 }
 
 # Endpoints that should be exempt from body scanning

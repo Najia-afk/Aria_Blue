@@ -43,8 +43,8 @@ Each model has an independent circuit breaker:
 ## Usage
 
 ```python
-# Via run_skill.py
-python3 aria_mind/skills/run_skill.py llm complete '{"messages": [{"role": "user", "content": "Hello"}]}'
+# Registered tool call
+llm__complete({"messages": [{"role": "user", "content": "Hello"}]})
 
 # Via api_client (preferred)
 aria-llm.complete({"messages": [{"role": "user", "content": "Summarise this text"}]})

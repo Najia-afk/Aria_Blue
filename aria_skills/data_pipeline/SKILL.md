@@ -10,8 +10,8 @@ Data pipeline management and ETL. Define pipelines, validate data, infer schemas
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py data_pipeline <function> '<json_args>'
+```tool
+data_pipeline__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,34 +19,34 @@ exec python3 /app/skills/run_skill.py data_pipeline <function> '<json_args>'
 ### define_pipeline
 Define a new data pipeline.
 
-```bash
-exec python3 /app/skills/run_skill.py data_pipeline define_pipeline '{"name": "etl_daily", "steps": [{"type": "extract"}]}'
+```tool
+data_pipeline__define_pipeline({"name": "etl_daily", "steps": [{"type": "extract"}]})
 ```
 
 ### validate_data
 Validate data against a schema.
 
-```bash
-exec python3 /app/skills/run_skill.py data_pipeline validate_data '{"data": [...], "schema": {...}}'
+```tool
+data_pipeline__validate_data({"data": [...], "schema": {...}})
 ```
 
 ### infer_schema
 Infer schema from data samples.
 
-```bash
-exec python3 /app/skills/run_skill.py data_pipeline infer_schema '{"data": [...]}'
+```tool
+data_pipeline__infer_schema({"data": [...]})
 ```
 
 ### transform_data
 Apply transformations to data.
 
-```bash
-exec python3 /app/skills/run_skill.py data_pipeline transform_data '{"data": [...], "transforms": [...]}'
+```tool
+data_pipeline__transform_data({"data": [...], "transformations": [...]})
 ```
 
 ### data_quality_check
 Run data quality checks.
 
-```bash
-exec python3 /app/skills/run_skill.py data_pipeline data_quality_check '{"data": [...]}'
+```tool
+data_pipeline__data_quality_check({"data": [...]})
 ```

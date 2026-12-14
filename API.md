@@ -30,7 +30,8 @@ Key endpoints:
 | `/engine/cron` | Cron job management — CRUD + trigger + history |
 | `/engine/agents` | Engine agent state + performance metrics |
 | `/engine/roundtable` | Multi-agent roundtable discussions + swarm decisions |
-| `/artifacts` | File artifact CRUD in aria_memories/ |
+| `/artifacts` | File artifact CRUD in aria_memories/ (paths contained to that root; `memory/HEARTBEAT.md` is read-only) |
+| `/source` | Read-only listing and reading of Aria's own source (`/source/tree`, `/source/file`), allowlisted roots |
 | `/rpg/campaigns` | RPG campaign dashboard, sessions, knowledge graph |
 
 **Totals:** 34 router files, 240+ REST endpoints, 2 WebSocket endpoints, 1 GraphQL endpoint.

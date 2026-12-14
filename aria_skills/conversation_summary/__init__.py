@@ -144,6 +144,12 @@ class ConversationSummarySkill(BaseSkill):
         """
         try:
             result = await self._api.summarize_session(hours_back=hours_back)
+            # api_client returns a SkillResult. Nested in data it is not JSON
+            # serializable, and its failure would be reported as a success.
+            if isinstance(result, SkillResult):
+                if not result.success:
+                    raise RuntimeError(result.error or "summarize-session request failed")
+                result = result.data
             return SkillResult(
                 success=True,
                 data={"result": result, "info": f"Session summarized ({hours_back}h window)"},

@@ -106,27 +106,21 @@ async def test_create_job_missing_action_and_type(mock_api):
 
 
 @pytest.mark.asyncio
-async def test_create_job_api_fallback(mock_api):
+async def test_create_job_rejected_by_api_is_a_failure_not_a_phantom_job(mock_api):
     skill = _make_skill()
     skill._api = mock_api
     skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(side_effect=Exception("API down"))
+    mock_api.post = AsyncMock(return_value=SkillResult.fail("POST /schedule failed: 404"))
 
     result = await skill.create_job(
-        name="fallback_job",
-        schedule="every 30 minutes",
-        action="do_thing",
-        params={"key": "value"},
+        name="phantom_job",
+        schedule="every 1 hours",
+        action="health_check",
     )
-    assert result.success
-    assert result.data["name"] == "fallback_job"
-    assert result.data["enabled"] is True
-    assert len(skill._jobs) == 1
 
+    assert not result.success and "NOT created" in result.error
+    assert skill._jobs == {}
 
-# ---------------------------------------------------------------------------
-# Get Job
-# ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 async def test_get_job_success(mock_api):

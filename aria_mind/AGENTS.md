@@ -103,7 +103,7 @@ id: aria
 focus: orchestrator
 model: kimi
 fallback: trinity
-skills: [goals, schedule, health, database, api_client, agent_manager, model_switcher, litellm, llm, brainstorm, knowledge_graph, browser]
+skills: [goals, schedule, health, api_client, agent_manager, model_switcher, litellm, llm, brainstorm, knowledge_graph, browser]
 capabilities: [task_routing, delegation, priority_management, autonomous_action, agent_lifecycle, model_selection, token_management]
 mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md, MEMORY.md, GOALS.md, AGENTS.md, SECURITY.md]
 timeout: 1800s
@@ -121,7 +121,7 @@ focus: devsecops
 model: trinity
 fallback: kimi
 parent: aria
-skills: [pytest_runner, database, health, llm, api_client, ci_cd, security_scan, browser]
+skills: [pytest_runner, health, llm, api_client, ci_cd, security_scan, browser]
 capabilities: [code_review, security_scan, testing, deployment]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, SECURITY.md]
 timeout: 600s
@@ -139,7 +139,7 @@ focus: data  # Also handles trader tasks
 model: kimi
 fallback: trinity
 parent: aria
-skills: [database, knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser]
+skills: [knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser]
 capabilities: [data_analysis, market_analysis, experiment_tracking, metrics]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, MEMORY.md]
 timeout: 600s
@@ -178,7 +178,7 @@ focus: memory
 model: kimi
 fallback: trinity
 parent: aria
-skills: [database, knowledge_graph, api_client, llm, conversation_summary, working_memory, browser]
+skills: [knowledge_graph, api_client, llm, conversation_summary, working_memory, browser]
 capabilities: [memory_store, memory_search, context_retrieval, memory_consolidation]
 mind_files: [IDENTITY.md, SOUL.md, MEMORY.md]
 timeout: 120s
@@ -196,7 +196,7 @@ focus: social
 model: trinity
 fallback: trinity_backup
 parent: aria
-skills: [database, llm, moltbook, social, api_client, community, conversation_summary, browser]
+skills: [llm, moltbook, social, api_client, community, conversation_summary, browser]
 capabilities: [conversation, question_answering, explanation, social_interaction]
 mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md, MEMORY.md, GOALS.md]
 rate_limit:

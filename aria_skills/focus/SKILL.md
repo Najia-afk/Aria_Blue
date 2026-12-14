@@ -103,7 +103,7 @@ Controls how many subagents can be spawned:
 
 **Input:**
 - `focus_id` (string, required): Focus profile ID to activate
-- `agent_id` (string, optional): Agent to update (default: current agent / `aria-main`)
+- `agent_id` (string, optional): Agent to update (default: current agent / `aria`)
 
 **Output:** Confirmation with new token budget and delegation level.
 
@@ -116,7 +116,7 @@ Controls how many subagents can be spawned:
 ```json
 {
   "status": "success",
-  "agent_id": "aria-main",
+  "agent_id": "aria",
   "focus_id": "creative",
   "new_token_budget": 40000,
   "new_delegation_level": 2,
@@ -137,7 +137,7 @@ Controls how many subagents can be spawned:
 **Example:**
 ```json
 {
-  "agent_id": "aria-main",
+  "agent_id": "aria",
   "current_focus": "orchestrator",
   "delegation_level": 3,
   "token_budget": 50000,

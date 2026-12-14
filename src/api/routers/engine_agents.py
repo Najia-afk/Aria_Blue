@@ -110,12 +110,20 @@ def get_pool() -> AgentPool:
     return _fallback_pool
 
 
-@router.get("", response_model=AgentPoolStatus)
-async def list_agents(pool: AgentPool = Depends(get_pool)) -> AgentPoolStatus:
-    """List all agents with their current status."""
-    # Ensure agents are loaded (idempotent if already loaded)
+async def get_loaded_pool(pool: AgentPool = Depends(get_pool)) -> AgentPool:
+    """Agent pool with agents loaded.
+
+    The API-only fallback pool starts empty after every restart; without this,
+    single-agent GET/PATCH answered 404 until someone listed the agents.
+    """
     if not pool._agents:
         await pool.load_agents()
+    return pool
+
+
+@router.get("", response_model=AgentPoolStatus)
+async def list_agents(pool: AgentPool = Depends(get_loaded_pool)) -> AgentPoolStatus:
+    """List all agents with their current status."""
     status = pool.get_status()
     return AgentPoolStatus(**status)
 
@@ -123,7 +131,7 @@ async def list_agents(pool: AgentPool = Depends(get_pool)) -> AgentPoolStatus:
 @router.get("/{agent_id}", response_model=AgentSummary)
 async def get_agent(
     agent_id: str,
-    pool: AgentPool = Depends(get_pool),
+    pool: AgentPool = Depends(get_loaded_pool),
 ) -> AgentSummary:
     """Get details for a single agent."""
     agent = pool.get_agent(agent_id)
@@ -136,7 +144,7 @@ async def get_agent(
 async def update_agent(
     agent_id: str,
     body: AgentUpdate,
-    pool: AgentPool = Depends(get_pool),
+    pool: AgentPool = Depends(get_loaded_pool),
 ) -> AgentSummary:
     """Patch config fields on a live agent (model, prompt, focus, temperature, skills)."""
     try:
@@ -156,7 +164,7 @@ async def update_agent(
 @router.post("/delegate", response_model=DelegateResponse)
 async def delegate_task(
     req: DelegateRequest,
-    pool: AgentPool = Depends(get_pool),
+    pool: AgentPool = Depends(get_loaded_pool),
 ) -> DelegateResponse:
     """Delegate a task to a specific agent (S-11).
 

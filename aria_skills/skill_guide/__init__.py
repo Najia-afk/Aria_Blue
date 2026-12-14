@@ -13,6 +13,23 @@ from aria_skills.registry import SkillRegistry
 # Resolve the aria_skills root once.
 _SKILLS_ROOT = Path(__file__).resolve().parent.parent
 
+_LIST_HINT = "Call skill_guide__list and pass a `skill_name` value."
+_TOOLS_NOTE = (
+    "`tools` lists every callable tool of this skill, exactly as registered. "
+    "Call only these names; a function named in the guide text but absent from `tools` does not exist."
+)
+
+
+def _registered_tool_names(skill_dir: Path) -> list[str]:
+    """Tool names as the engine registers them from skill.json: <skill>__<function>."""
+    try:
+        manifest = json.loads((skill_dir / "skill.json").read_text(encoding="utf-8"))
+    except (json.JSONDecodeError, OSError):
+        return []
+    prefix = f"{skill_dir.name}__"
+    names = [tool.get("name", "") for tool in manifest.get("tools", []) if isinstance(tool, dict)]
+    return [name if name.startswith(prefix) else prefix + name for name in names if name]
+
 
 @SkillRegistry.register
 class SkillGuideSkill(BaseSkill):
@@ -36,19 +53,24 @@ class SkillGuideSkill(BaseSkill):
 
     async def skill_guide__read(self, skill_name: str) -> SkillResult:
         """Read a skill's SKILL.md documentation."""
+        # Accept manifest-style names ("aria-api-client") as well as directory
+        # names ("api_client"): skill_guide__list and the prompts use the former.
+        normalized = skill_name.strip().lower().replace("-", "_")
         # Sanitise: only allow simple snake_case names (no path traversal)
-        safe = "".join(c for c in skill_name if c.isalnum() or c == "_")
-        if safe != skill_name or not safe:
+        safe = "".join(c for c in normalized if c.isalnum() or c == "_")
+        if safe == normalized and safe.startswith("aria_") and not (_SKILLS_ROOT / safe).is_dir():
+            safe = normalized = safe[len("aria_"):]
+        if safe != normalized or not safe:
             return SkillResult(
                 success=False,
-                data={"error": f"Invalid skill name: {skill_name!r}"},
+                data={"error": f"Invalid skill name: {skill_name!r}. {_LIST_HINT}"},
             )
 
         skill_dir = _SKILLS_ROOT / safe
         if not skill_dir.is_dir():
             return SkillResult(
                 success=False,
-                data={"error": f"Skill '{safe}' not found in aria_skills/"},
+                data={"error": f"Skill '{safe}' not found in aria_skills/. {_LIST_HINT}"},
             )
 
         md_path = skill_dir / "SKILL.md"
@@ -68,7 +90,12 @@ class SkillGuideSkill(BaseSkill):
 
         return SkillResult(
             success=True,
-            data={"skill": safe, "content": content},
+            data={
+                "skill": safe,
+                "tools": _registered_tool_names(skill_dir),
+                "tools_note": _TOOLS_NOTE,
+                "content": content,
+            },
         )
 
     async def skill_guide__list(self) -> SkillResult:
@@ -85,6 +112,7 @@ class SkillGuideSkill(BaseSkill):
             except (json.JSONDecodeError, OSError):
                 continue
             skills.append({
+                "skill_name": skill_dir.name,
                 "name": manifest.get("name", skill_dir.name),
                 "layer": manifest.get("layer", "?"),
                 "status": manifest.get("status", "unknown"),

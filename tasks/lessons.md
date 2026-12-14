@@ -439,3 +439,37 @@ throwing `tool_call_id ":0" has no response message`.
 - **Aria must know her own token count.** No self-awareness = no self-regulation.
   The token monitor pattern (soft warn at 80%, hard stop at 95%) should be
   standard across all long-running contexts.
+
+## 2026-12-13 — Recovery sprint
+
+- A successful local dump is not NAS delivery. Check launchd's own result,
+  remote hashes, unmount and a disposable offline restore separately.
+- The daily job covers databases, not the ignored memory tree or Git history.
+  Keep those snapshots separate. Never promote a generated deployment script
+  whose health checks are constants, or infer a failed index from one search.
+- **A cron counter is not a log line.** `aria_engine.cron_jobs.fail_count` showed
+  two-thirds of runs failing for months while every dashboard looked fine. The
+  cause was one missing field (`"type": "function"` on tool calls) that only
+  strict providers reject. Read the provider's error text before theorising:
+  a first fix (history cleanup) was deployed on a guess and changed nothing.
+- **When a search returns nothing, check the response key before the index.**
+  `memories` vs `results` cost about 660 work cycles.
+- **Saving is deploying.** Source is bind-mounted; an OOM restart at any moment
+  loads whatever is on disk. Keep every save importable; deploy with
+  `docker restart`, never a bare `docker compose up -d`.
+- **No test containers beside production.** The Docker VM has 2 GiB;
+  `docker compose run` got `aria-api` OOM-killed. Use the host venv.
+- **Restarting `aria-engine` resets interval timers.** Three restarts in a row
+  meant no work cycle for 37 minutes; an API restart at 05:03 UTC failed the
+  weekly memory consolidation. Batch restarts and check the cron schedule first.
+- **Tests must not see production config.** `src/api/config.py` loads
+  `stacks/brain/.env` when `DATABASE_URL` is unset; `tests/conftest.py` now sets a
+  dummy one.
+- **Parallel sub-agents need file ownership and a no-`git checkout` rule.** One
+  reverted `DEPLOYMENT.md` anyway; diff the tree against expectations before commit.
+- **What the prompt teaches is what the model does.** Documents showed a
+  non-callable shorthand and a status (`in_progress`) no goal has; Aria wrote
+  calls as text and created a new goal every cycle. Name the exact tool and argument.
+- **Guardrails assume one path.** The consent gate was sound and still bypassable
+  three ways (arguments, `../` in ids, sandbox to socket proxy). Review the
+  network map and the generic client, not only the gate.

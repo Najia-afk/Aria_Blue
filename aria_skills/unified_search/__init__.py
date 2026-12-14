@@ -152,7 +152,10 @@ class SemanticBackend:
                 return []
 
             items = result.data if isinstance(result.data, list) else (
-                result.data.get("results", result.data.get("items", []))
+                # GET /memories/search answers {"memories": [...], "query": ...}
+                result.data.get("memories")
+                or result.data.get("results")
+                or result.data.get("items", [])
                 if isinstance(result.data, dict) else [])
 
             results: list[SearchResult] = []

@@ -10,8 +10,8 @@ Cryptocurrency market data and analysis. Get prices, OHLCV data, technical indic
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py market_data <function> '<json_args>'
+```tool
+market_data__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,41 +19,41 @@ exec python3 /app/skills/run_skill.py market_data <function> '<json_args>'
 ### get_price
 Get current price for a trading pair.
 
-```bash
-exec python3 /app/skills/run_skill.py market_data get_price '{"symbol": "BTC/USDT"}'
+```tool
+market_data__get_price({"coin_id": "bitcoin"})
 ```
 
 ### get_ohlcv
 Get OHLCV candlestick data.
 
-```bash
-exec python3 /app/skills/run_skill.py market_data get_ohlcv '{"symbol": "BTC/USDT"}'
+```tool
+# (no registered tool "market_data__get_ohlcv" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### calculate_indicators
 Calculate technical indicators.
 
-```bash
-exec python3 /app/skills/run_skill.py market_data calculate_indicators '{"symbol": "BTC/USDT", "indicators": ["rsi", "macd"]}'
+```tool
+# (no registered tool "market_data__calculate_indicators" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### analyze_sentiment
 Analyze market sentiment for a symbol.
 
-```bash
-exec python3 /app/skills/run_skill.py market_data analyze_sentiment '{"symbol": "BTC"}'
+```tool
+# (no registered tool "market_data__analyze_sentiment" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### set_alert
 Set a price alert.
 
-```bash
-exec python3 /app/skills/run_skill.py market_data set_alert '{"symbol": "BTC/USDT", "price": 50000, "direction": "above"}'
+```tool
+# (no registered tool "market_data__set_alert" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### get_market_overview
 Get overall market overview.
 
-```bash
-exec python3 /app/skills/run_skill.py market_data get_market_overview '{}'
+```tool
+market_data__get_market_overview({})
 ```

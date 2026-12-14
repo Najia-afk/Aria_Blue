@@ -10,8 +10,8 @@ Centralized HTTP client for all aria-api interactions. Skills should use this in
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py api_client <function> '{"param": "value"}'
+```tool
+api_client__<function>({"param": "value"})
 ```
 
 ## Functions
@@ -81,16 +81,16 @@ exec python3 /app/skills/run_skill.py api_client <function> '{"param": "value"}'
 
 ## Examples
 
-```bash
+```tool
 # Get recent activities
-exec python3 /app/skills/run_skill.py api_client get_activities '{"limit": 10}'
+api_client__get_activities({"limit": 10})
 
 # Create a thought
-exec python3 /app/skills/run_skill.py api_client create_thought '{"content": "This is my thought", "category": "reflection"}'
+api_client__create_thought({"content": "This is my thought", "category": "reflection"})
 
 # Set a memory
-exec python3 /app/skills/run_skill.py api_client set_memory '{"key": "user_preference", "value": "dark_mode", "category": "settings"}'
+api_client__set_memory({"key": "user_preference", "value": "dark_mode", "category": "settings"})
 
 # Create a goal
-exec python3 /app/skills/run_skill.py api_client create_goal '{"title": "Learn Rust", "priority": 2}'
+api_client__create_goal({"title": "Learn Rust", "priority": 2})
 ```

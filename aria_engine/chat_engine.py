@@ -621,6 +621,7 @@ class ChatEngine:
                                 )
                             }),
                             success=False,
+                            error_type="DelegationBlocked",
                         )
 
                     # ── Per-tool failure cap ──────────────────────────────
@@ -639,6 +640,7 @@ class ChatEngine:
                                 "alternative approach or inform the user."
                             }),
                             success=False,
+                            error_type="FailureCapExceeded",
                         )
                     # Capability enforcement: reject tools outside agent's skills
                     elif allowed_skills:
@@ -656,6 +658,7 @@ class ChatEngine:
                                     f"does not have access to skill '{skill_part}'"
                                 }),
                                 success=False,
+                                error_type="CapabilityDenied",
                             )
                         else:
                             tool_result = await self.tools.execute(
@@ -728,7 +731,7 @@ class ChatEngine:
                         agent_id=session.agent_id,
                         duration_ms=tool_result.duration_ms,
                         success=tool_result.success,
-                        error_type=(tool_result.error_type or "ToolBlockedError") if not tool_result.success else None,
+                        error_type=(tool_result.error_type or "UnclassifiedToolError") if not tool_result.success else None,
                         model_used=session.model,
                     ))
 
@@ -934,8 +937,15 @@ class ChatEngine:
         messages: list[dict[str, str]] = []
 
         # System prompt
-        if session.system_prompt:
-            messages.append({"role": "system", "content": session.system_prompt})
+        # Active focus (persona) of the session's agent, re-read every turn so a
+        # focus switch takes effect on the next message.
+        from aria_engine.focus_overlay import apply_focus_addon, resolve_focus_addon
+        system_prompt = apply_focus_addon(
+            session.system_prompt or "",
+            await resolve_focus_addon(db, session.agent_id),
+        )
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
 
         # ── Semantic memory injection (shared with streaming path) ────────
         try:
@@ -1016,54 +1026,11 @@ class ChatEngine:
                     continue  # Skip orphan / corrupt tool messages
             messages.append(entry)
 
-        # ── Post-process: fix tool-call ordering anomalies ────────────────
-        # DB may store tool results BEFORE the assistant message that triggered
-        # them (race in persistence timing).  We re-order so each assistant
-        # with tool_calls is immediately followed by its tool results, and any
-        # orphaned tool/assistant messages are dropped.
-
-        # 1. Build a set of all tool_call_ids declared by assistant messages
-        declared_tc_ids: set[str] = set()
-        for m in messages:
-            if m.get("tool_calls"):
-                for tc in m["tool_calls"]:
-                    declared_tc_ids.add(tc.get("id", ""))
-
-        # 2. Separate tool messages into a map keyed by tool_call_id
-        tool_msgs_by_id: dict[str, dict] = {}
-        non_tool_msgs: list[dict[str, Any]] = []
-        for m in messages:
-            if m.get("role") == "tool" and m.get("tool_call_id"):
-                tc_id = m["tool_call_id"]
-                if tc_id in declared_tc_ids:
-                    tool_msgs_by_id[tc_id] = m
-                # else: orphan tool message — drop silently
-            else:
-                non_tool_msgs.append(m)
-
-        # 3. Rebuild: after each assistant with tool_calls, inject its tool results
-        cleaned: list[dict[str, Any]] = []
-        for m in non_tool_msgs:
-            if m.get("tool_calls"):
-                # Check which tool results exist for this assistant
-                owned_ids = [tc.get("id", "") for tc in m["tool_calls"]]
-                existing = [tool_msgs_by_id[tid] for tid in owned_ids if tid in tool_msgs_by_id]
-                if existing:
-                    cleaned.append(m)
-                    cleaned.extend(existing)
-                else:
-                    # No tool results found — strip tool_calls, drop if empty
-                    stripped = {k: v for k, v in m.items() if k != "tool_calls"}
-                    if stripped.get("role") == "assistant" and not stripped.get("content"):
-                        continue
-                    cleaned.append(stripped)
-            else:
-                # Drop empty assistant messages (no content, no tool_calls)
-                # — these are often artifacts from failed LLM calls.
-                if m.get("role") == "assistant" and not m.get("content") and not m.get("tool_calls"):
-                    continue
-                cleaned.append(m)
-        messages = cleaned
+        # Pair each tool call with its result, per exchange: the DB can hold a result
+        # before the assistant message that requested it, the final row of a turn
+        # repeats its intermediate calls, and call ids repeat across turns.
+        from aria_engine.transcript import normalize_tool_transcript
+        messages = normalize_tool_transcript(messages)
 
         # NOTE: user message is already persisted (flush) before _build_context
         # is called, so the DB query above includes it — do NOT append again.
@@ -1108,7 +1075,8 @@ class ChatEngine:
                 soft_threshold=_compression_threshold,
             )
 
-        return messages
+        # Last step: eviction and compression above can separate tool calls from results.
+        return normalize_tool_transcript(messages)
 
     # ── Slash commands & auto-escalation ──────────────────────────────
 

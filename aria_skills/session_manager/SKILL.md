@@ -35,8 +35,8 @@ aria-api (FastAPI)
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py session_manager <function> '<json_args>'
+```tool
+session_manager__<function>(<json_args>)
 ```
 
 ## Functions
@@ -44,12 +44,12 @@ exec python3 /app/skills/run_skill.py session_manager <function> '<json_args>'
 ### list_sessions
 List all active sessions from the filesystem. Scans all agent dirs by default.
 
-```bash
+```tool
 # All agents
-exec python3 /app/skills/run_skill.py session_manager list_sessions '{}'
+session_manager__list_sessions({})
 
 # Specific agent
-exec python3 /app/skills/run_skill.py session_manager list_sessions '{"agent": "main"}'
+session_manager__list_sessions({"agent": "main"})
 ```
 
 **Returns:**
@@ -71,8 +71,8 @@ exec python3 /app/skills/run_skill.py session_manager list_sessions '{"agent": "
 ### delete_session
 Two-layer delete: removes from filesystem + marks ended in PG.
 
-```bash
-exec python3 /app/skills/run_skill.py session_manager delete_session '{"session_id": "abc123"}'
+```tool
+session_manager__delete_session({"session_id": "abc123"})
 ```
 
 **What happens:**
@@ -94,12 +94,12 @@ exec python3 /app/skills/run_skill.py session_manager delete_session '{"session_
 ### prune_sessions
 Prune stale sessions older than a threshold. Each pruned session gets the full two-layer delete.
 
-```bash
+```tool
 # Dry run — preview what would be deleted
-exec python3 /app/skills/run_skill.py session_manager prune_sessions '{"max_age_minutes": 60, "dry_run": true}'
+session_manager__prune_sessions({"max_age_minutes": 60, "dry_run": true})
 
 # Actually prune
-exec python3 /app/skills/run_skill.py session_manager prune_sessions '{"max_age_minutes": 60}'
+session_manager__prune_sessions({"max_age_minutes": 60})
 ```
 
 **Returns:**
@@ -118,8 +118,8 @@ exec python3 /app/skills/run_skill.py session_manager prune_sessions '{"max_age_
 ### get_session_stats
 Get summary statistics about current sessions.
 
-```bash
-exec python3 /app/skills/run_skill.py session_manager get_session_stats '{}'
+```tool
+session_manager__get_session_stats({})
 ```
 
 **Returns:**
@@ -136,8 +136,8 @@ exec python3 /app/skills/run_skill.py session_manager get_session_stats '{}'
 ### cleanup_after_delegation
 Clean up a session after a sub-agent delegation completes. Wrapper around delete_session.
 
-```bash
-exec python3 /app/skills/run_skill.py session_manager cleanup_after_delegation '{"session_id": "delegation-xyz"}'
+```tool
+session_manager__cleanup_after_delegation({"session_id": "delegation-xyz"})
 ```
 
 ## Automatic Cleanup Rules

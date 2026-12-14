@@ -41,8 +41,8 @@ Works closely with `rpg_pathfinder` — this skill manages **campaign state** wh
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign <tool> '<json_args>'
+```tool
+rpg_campaign__<tool>(<json_args>)
 ```
 
 ## Tools — Campaign Lifecycle
@@ -50,22 +50,22 @@ exec python3 /app/skills/run_skill.py rpg_campaign <tool> '<json_args>'
 ### create_campaign
 Create a new Pathfinder 2e campaign with world state, NPC roster, and session tracking.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign create_campaign '{"campaign_id": "crimson_throne", "title": "Curse of the Crimson Throne", "setting": "Golarion", "starting_level": 1}'
+```tool
+rpg_campaign__create_campaign({"campaign_id": "crimson_throne", "title": "Curse of the Crimson Throne", "setting": "Golarion", "starting_level": 1})
 ```
 
 ### load_campaign
 Load an existing campaign as the active campaign.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign load_campaign '{"campaign_id": "crimson_throne"}'
+```tool
+rpg_campaign__load_campaign({"campaign_id": "crimson_throne"})
 ```
 
 ### list_campaigns
 List all available RPG campaigns.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign list_campaigns '{}'
+```tool
+rpg_campaign__list_campaigns({})
 ```
 
 ## Tools — Party Management
@@ -73,15 +73,15 @@ exec python3 /app/skills/run_skill.py rpg_campaign list_campaigns '{}'
 ### add_to_party
 Add a character sheet to the active campaign's party.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign add_to_party '{"character_file": "shiva_kael_stormwind"}'
+```tool
+rpg_campaign__add_to_party({"character_file": "shiva_kael_stormwind"})
 ```
 
 ### get_party_status
 Get full HP, AC, conditions, and level for all party members.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign get_party_status '{}'
+```tool
+rpg_campaign__get_party_status({})
 ```
 
 ## Tools — Session Management
@@ -89,15 +89,15 @@ exec python3 /app/skills/run_skill.py rpg_campaign get_party_status '{}'
 ### start_session
 Start a new numbered game session.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign start_session '{"recap": "Last time, the party cleared the goblin caves..."}'
+```tool
+rpg_campaign__start_session({"recap": "Last time, the party cleared the goblin caves..."})
 ```
 
 ### log_event
 Log a narrative, combat, social, exploration, loot, or milestone event to the session.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign log_event '{"event": "Party negotiated safe passage with the troll chief", "event_type": "social"}'
+```tool
+rpg_campaign__log_event({"event": "Party negotiated safe passage with the troll chief", "event_type": "social"})
 ```
 
 Event types: `narrative`, `combat`, `social`, `exploration`, `loot`, `milestone`
@@ -105,15 +105,15 @@ Event types: `narrative`, `combat`, `social`, `exploration`, `loot`, `milestone`
 ### end_session
 End the current game session and save notes.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign end_session '{"notes": "Party reached level 2, cliffhanger at the dungeon entrance"}'
+```tool
+rpg_campaign__end_session({"notes": "Party reached level 2, cliffhanger at the dungeon entrance"})
 ```
 
 ### save_session_transcript
 Save a formatted session transcript to `aria_memories/rpg/sessions/`.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign save_session_transcript '{"title": "crimson_throne_s01", "content": "# Session 1\n...", "player_name": "Kael Stormwind", "companion_name": "Seraphina Dawnblade", "dm_name": "Aria"}'
+```tool
+rpg_campaign__save_session_transcript({"title": "crimson_throne_s01", "content": "# Session 1\n...", "player_name": "Kael Stormwind", "companion_name": "Seraphina Dawnblade", "dm_name": "Aria"})
 ```
 
 ## Tools — World State
@@ -121,22 +121,22 @@ exec python3 /app/skills/run_skill.py rpg_campaign save_session_transcript '{"ti
 ### update_location
 Move the party to a new location, adding it to known locations if new.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign update_location '{"location": "Sandpoint", "description": "A quiet coastal town on the Lost Coast"}'
+```tool
+rpg_campaign__update_location({"location": "Sandpoint", "description": "A quiet coastal town on the Lost Coast"})
 ```
 
 ### advance_time
 Advance the in-game Golarion calendar by N days.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign advance_time '{"days": 3, "event": "Party rested and resupplied in town"}'
+```tool
+rpg_campaign__advance_time({"days": 3, "event": "Party rested and resupplied in town"})
 ```
 
 ### get_world_state
 Get the full world state: location, calendar, factions, events.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign get_world_state '{}'
+```tool
+rpg_campaign__get_world_state({})
 ```
 
 ## Tools — NPCs
@@ -144,8 +144,8 @@ exec python3 /app/skills/run_skill.py rpg_campaign get_world_state '{}'
 ### add_npc
 Add a named NPC to the campaign roster with role and optional stats.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign add_npc '{"npc_name": "Ameiko Kaijitsu", "role": "friendly", "description": "Owner of the Rusty Dragon Inn", "location": "Sandpoint"}'
+```tool
+rpg_campaign__add_npc({"npc_name": "Ameiko Kaijitsu", "role": "friendly", "description": "Owner of the Rusty Dragon Inn", "location": "Sandpoint"})
 ```
 
 Roles: `friendly`, `neutral`, `hostile`, `boss`
@@ -153,8 +153,8 @@ Roles: `friendly`, `neutral`, `hostile`, `boss`
 ### list_npcs
 List NPCs in the active campaign, optionally filtered by role.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign list_npcs '{"role_filter": "hostile"}'
+```tool
+rpg_campaign__list_npcs({"role_filter": "hostile"})
 ```
 
 ## Tools — Encounters
@@ -162,8 +162,8 @@ exec python3 /app/skills/run_skill.py rpg_campaign list_npcs '{"role_filter": "h
 ### create_encounter
 Create a pre-built encounter with enemies, environment, loot, and XP.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign create_encounter '{"encounter_id": "goblin_ambush", "title": "Goblin Ambush", "threat_level": "moderate", "enemies": [{"name": "Goblin Warrior", "level": 1, "hp": 15, "ac": 16}], "xp_reward": 80}'
+```tool
+rpg_campaign__create_encounter({"encounter_id": "goblin_ambush", "title": "Goblin Ambush", "threat_level": "moderate", "enemies": [{"name": "Goblin Warrior", "level": 1, "hp": 15, "ac": 16}], "xp_reward": 80})
 ```
 
 Threat levels: `trivial`, `low`, `moderate`, `severe`, `extreme`
@@ -171,8 +171,8 @@ Threat levels: `trivial`, `low`, `moderate`, `severe`, `extreme`
 ### list_encounters
 List encounters for the active campaign.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign list_encounters '{"status_filter": "prepared"}'
+```tool
+rpg_campaign__list_encounters({"status_filter": "prepared"})
 ```
 
 Status filters: `prepared`, `active`, `completed`
@@ -182,29 +182,29 @@ Status filters: `prepared`, `active`, `completed`
 ### generate_quest
 Generate a reusable quest template YAML with encounters, NPCs, boss, loot, and DM instructions.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign generate_quest '{"quest_id": "goblin_warrens", "title": "The Goblin Warrens", "hook": "Goblins raided the village granary", "setting_location": "Sandpoint", "target_level_start": 1, "target_level_end": 2, "tone": "heroic", "party_characters": ["shiva_kael_stormwind"], "encounter_sequence": [{"id": "ambush_01", "title": "Goblin Patrol", "type": "combat", "threat_level": "low"}], "boss": {"id": "boss_warchief", "title": "Warchief Grukk", "type": "boss", "threat_level": "severe"}}'
+```tool
+rpg_campaign__generate_quest({"quest_id": "goblin_warrens", "title": "The Goblin Warrens", "hook": "Goblins raided the village granary", "setting_location": "Sandpoint", "target_level_start": 1, "target_level_end": 2, "tone": "heroic", "party_characters": ["shiva_kael_stormwind"], "encounter_sequence": [{"id": "ambush_01", "title": "Goblin Patrol", "type": "combat", "threat_level": "low"}], "boss": {"id": "boss_warchief", "title": "Warchief Grukk", "type": "boss", "threat_level": "severe"}})
 ```
 
 ### load_quest
 Load a quest template and get a full DM briefing.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign load_quest '{"quest_id": "goblin_warrens"}'
+```tool
+rpg_campaign__load_quest({"quest_id": "goblin_warrens"})
 ```
 
 ### list_quests
 List all quest templates for the active campaign.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign list_quests '{}'
+```tool
+rpg_campaign__list_quests({})
 ```
 
 ### complete_encounter_in_quest
 Mark an encounter as completed in a quest and track progress.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_campaign complete_encounter_in_quest '{"quest_id": "goblin_warrens", "encounter_id": "ambush_01", "xp_awarded": 60, "loot_found": ["short sword", "10 gp"], "notes": "Party used stealth to ambush the goblins"}'
+```tool
+rpg_campaign__complete_encounter_in_quest({"quest_id": "goblin_warrens", "encounter_id": "ambush_01", "xp_awarded": 60, "loot_found": ["short sword", "10 gp"], "notes": "Party used stealth to ambush the goblins"})
 ```
 
 ## Campaign Data Format

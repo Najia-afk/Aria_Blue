@@ -10,8 +10,8 @@ Manage LiteLLM proxy, query available models, track API spend and provider balan
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py litellm <function> '<json_args>'
+```tool
+litellm__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,36 +19,36 @@ exec python3 /app/skills/run_skill.py litellm <function> '<json_args>'
 ### litellm_models
 List all available models.
 
-```bash
-exec python3 /app/skills/run_skill.py litellm litellm_models '{}'
+```tool
+# (no registered tool "litellm__litellm_models" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### litellm_health
 Check proxy health.
 
-```bash
-exec python3 /app/skills/run_skill.py litellm litellm_health '{}'
+```tool
+# (no registered tool "litellm__litellm_health" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### litellm_spend
 Get spend logs.
 
-```bash
-exec python3 /app/skills/run_skill.py litellm litellm_spend '{"limit": 20}'
+```tool
+# (no registered tool "litellm__litellm_spend" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### litellm_global_spend
 Get total spend summary.
 
-```bash
-exec python3 /app/skills/run_skill.py litellm litellm_global_spend '{}'
+```tool
+# (no registered tool "litellm__litellm_global_spend" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### provider_balances
 Get wallet balances from Kimi and OpenRouter.
 
-```bash
-exec python3 /app/skills/run_skill.py litellm provider_balances '{}'
+```tool
+# (no registered tool "litellm__provider_balances" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 Returns:

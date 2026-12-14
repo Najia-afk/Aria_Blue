@@ -10,8 +10,8 @@ Manage hourly goals for focused, short-term work. Links to main goals for progre
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py hourly_goals <function> '<json_args>'
+```tool
+hourly_goals__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,22 +19,22 @@ exec python3 /app/skills/run_skill.py hourly_goals <function> '<json_args>'
 ### hourly_create
 Create an hourly goal.
 
-```bash
-exec python3 /app/skills/run_skill.py hourly_goals hourly_create '{"title": "Review PR #123", "priority": "high"}'
+```tool
+# (no registered tool "hourly_goals__hourly_create" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### hourly_list
 List hourly goals.
 
-```bash
-exec python3 /app/skills/run_skill.py hourly_goals hourly_list '{"status": "pending"}'
+```tool
+# (no registered tool "hourly_goals__hourly_list" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### hourly_update
 Update goal status.
 
-```bash
-exec python3 /app/skills/run_skill.py hourly_goals hourly_update '{"goal_id": 5, "status": "completed", "notes": "Merged successfully"}'
+```tool
+# (no registered tool "hourly_goals__hourly_update" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## API Endpoints

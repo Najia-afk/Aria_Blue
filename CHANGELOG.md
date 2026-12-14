@@ -6,6 +6,39 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [Unreleased] — aria_v3_131226 Sprint 11 (2026-12-13)
+
+**Theme:** Recovery (NAS backups), then everything two months of unattended running exposed. Details, evidence and tickets: `aria_souvenirs/aria_v3_131226/`.
+
+### Fixed
+- **NAS backups had stopped on 2026-09-26** while the job reported success. Local snapshot (03:15) and NAS delivery (04:00) are now separate launchd agents; delivery is SHA-256 verified and failure exits non-zero; local runs rotate after 7 days only once verified on the NAS. `aria_memories/` is included.
+- **About two-thirds of scheduled runs failed at the model call:** tool calls were sent without `"type": "function"`, which strict providers reject. The gateway now adds it to every outbound tool call.
+- **Semantic search always returned zero results** (`memories` vs `results` response key) in `unified_search` and `cognition.py`; archive search called a route that does not exist.
+- **Persona (focus) switching never took effect:** unauthenticated skill client, non-existent default agent, overlay never loaded into any prompt, agent routes 404 after an API restart.
+- Tool call/result pairing in replayed history (duplicates, pairs split by eviction, ids reused across turns).
+- `input_guard` crash on detection; `conversation_summary` result not serializable; `schedule.create_job` reporting rejected jobs as created.
+- Prompt file cache refreshed only the first file; goal prose rejected by the request body scanner; agent pool visible half-loaded during reload.
+
+### Security
+- Consent can no longer be supplied in tool arguments.
+- API client refuses dot segments in paths (a goal id could reach other routers).
+- Artifact routes are contained to `aria_memories`; `memory/HEARTBEAT.md` is not writable through the artifact API.
+- Sandbox removed from the backend network; Docker socket proxy on a network shared with the API only; browser skill refuses internal addresses.
+- Only the dashboard (admin key added by the web proxy) can take a goal off hold.
+- TLS 1.3 minimum; Traefik 3.1.7 → 3.8.2; browserless 2.42.0 → 2.66.0; running third-party images pinned by digest.
+
+### Added
+- Read-only source access for Aria: `api_client__list_source`, `api_client__read_source` (`/source/tree`, `/source/file`).
+- Per-iteration activity boundaries in chat messages; thinking panels and tool cards render separately and in order.
+- Guardrail labels in skill telemetry (`ConsentRequired`, `CapabilityDenied`, `FailureCapExceeded`, `DelegationBlocked`, `UnclassifiedToolError`) and `guardrail_blocks` in `/skills/stats`.
+- Optional `deliverable_path` check on goal updates; sprint board auto-refresh.
+
+### Changed
+- Work-cycle contract: progress is counted against acceptance criteria, operator-blocked goals are parked and never re-created, explicit goal selection, no unverified "deployed" claims in public posts.
+- `TOOLS.md`, `SKILLS.md`, `AGENTS.md` and 28 `SKILL.md` files name only registered tools, in callable form; a test enforces it.
+
+---
+
 ## [Unreleased] — aria_v3_250926 Sprint 8/9/10 wrap-up (2026-09-25)
 
 **Theme:** Full-day production recovery + hardening pass, closed out with a live UI/UX audit, model-routing resilience fix, and a curated-memory (souvenirs) semantic search feature.

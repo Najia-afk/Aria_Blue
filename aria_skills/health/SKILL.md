@@ -10,8 +10,8 @@ System health monitoring for Aria services. Check connectivity to database, LLM,
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py health <function> '<json_args>'
+```tool
+health__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,8 +19,8 @@ exec python3 /app/skills/run_skill.py health <function> '<json_args>'
 ### check_all
 Run health checks on all services and return summary.
 
-```bash
-exec python3 /app/skills/run_skill.py health check_all '{}'
+```tool
+# (no registered tool "health__check_all" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 **Returns:**
@@ -38,8 +38,8 @@ exec python3 /app/skills/run_skill.py health check_all '{}'
 ### check_service
 Check a specific service.
 
-```bash
-exec python3 /app/skills/run_skill.py health check_service '{"service": "database"}'
+```tool
+health__check_service({"service": "database"})
 ```
 
 **Available services:**
@@ -58,8 +58,8 @@ exec python3 /app/skills/run_skill.py health check_service '{"service": "databas
 ### get_metrics
 Get system resource usage.
 
-```bash
-exec python3 /app/skills/run_skill.py health get_metrics '{}'
+```tool
+health__get_metrics({})
 ```
 
 ## API Endpoints

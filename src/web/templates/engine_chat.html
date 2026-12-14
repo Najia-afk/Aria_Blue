@@ -1791,6 +1791,8 @@
     let streamingMessageId = '';
     let streamContent = '';
     let streamThinking = '';
+    let streamThinkingPanels = [];   // ids of this message's thinking panels, in order
+    let streamThinkingPanelId = '';  // panel receiving thinking tokens ('' = open a new one)
     let autoScroll = true;
     let allSessions = [];
     let sidebarVisible = true;
@@ -2641,6 +2643,8 @@
                 if (streamingMessageEl) {
                     const body = streamingMessageEl.querySelector('.message-body');
                     window._toolVisualizer.createToolCard(body, _tc);
+                    // Thinking that follows a tool card belongs to a new block below it
+                    streamThinkingPanelId = '';
                 }
                 window._execGraph.addToolCall(_tc);
                 graphPath.addFromToolCall(_tc.name);
@@ -2660,6 +2664,15 @@
                 break;
             }
             case 'iteration_start':
+                // Each LLM iteration gets its own thinking block, and text streamed
+                // ahead of a tool call is not part of the final answer.
+                if (streamingMessageEl) {
+                    streamThinkingPanelId = '';
+                    if (streamContent) {
+                        streamContent = '';
+                        renderStreamContent();
+                    }
+                }
                 window._execGraph.addLLMCall(msg.iteration || 1);
                 break;
             case 'stream_end':
@@ -2685,6 +2698,8 @@
         isStreaming = true;
         streamContent = '';
         streamThinking = '';
+        streamThinkingPanels = [];
+        streamThinkingPanelId = '';
         streamingMessageId = 'msg-' + Date.now();
         const _emptyEl = document.getElementById('chatEmpty');
         if (_emptyEl) _emptyEl.style.display = 'none';
@@ -2692,12 +2707,6 @@
         const container = document.getElementById('chatMessages');
         const msgEl = createMessageElement('assistant', '', { id: streamingMessageId });
         msgEl.classList.add('streaming');
-
-        // Insert thinking panel (hidden until thinking tokens arrive)
-        const thinkingPanel = window._thinkingDisplay.createPanel(streamingMessageId, '', false);
-        thinkingPanel.style.display = 'none';
-        const body = msgEl.querySelector('.message-body');
-        body.insertBefore(thinkingPanel, body.querySelector('.message-content'));
 
         // Add streaming indicator
         const indicator = document.createElement('div');
@@ -2721,12 +2730,19 @@
     }
 
     function appendStreamThinking(text) {
-        if (!streamingMessageEl || !streamingMessageId) return;
-        const panel = document.getElementById(`thinking-${streamingMessageId}`);
-        if (panel && panel.style.display === 'none') {
-            panel.style.display = '';
+        if (!streamingMessageEl || !streamingMessageId || !text) return;
+        if (!streamThinkingPanelId) {
+            // Panels are created on demand, after the tool cards already shown, so
+            // thinking blocks and tool cards stay in the order they happened.
+            streamThinkingPanelId = `${streamingMessageId}-t${streamThinkingPanels.length + 1}`;
+            streamThinkingPanels.push(streamThinkingPanelId);
+            const body = streamingMessageEl.querySelector('.message-body');
+            body.insertBefore(
+                window._thinkingDisplay.createPanel(streamThinkingPanelId, '', false),
+                body.querySelector('.message-content')
+            );
         }
-        window._thinkingDisplay.appendThinking(streamingMessageId, text);
+        window._thinkingDisplay.appendThinking(streamThinkingPanelId, text);
         if (autoScroll) scrollToBottom();
     }
 
@@ -2746,21 +2762,20 @@
     function finalizeStreamingMessage(msg) {
         isStreaming = false;
 
-        // Backend detected the whole response was a stray JSON envelope
-        // (rare free-tier model quirk) — swap in the clean text before the
-        // final render instead of leaving the raw JSON on screen forever.
-        if (msg && msg.corrected_content) {
+        // Backend stored a different answer than the text just streamed (stray
+        // JSON envelope, non-streaming fallback, tool loop that ended without an
+        // answer) — swap it in before the final render; it may be empty.
+        if (msg && typeof msg.corrected_content === 'string') {
             streamContent = msg.corrected_content;
         }
 
         // Update graph path with conversation content
         if (streamContent) graphPath.addFromContent(streamContent);
 
-        // Finalize thinking display
-        if (streamingMessageId) {
-            const responseTokens = msg?.tokens_output || 0;
-            window._thinkingDisplay.finalize(streamingMessageId, responseTokens);
-        }
+        // Finalize thinking display (the thinking/response ratio only makes
+        // sense when the message has a single thinking block)
+        const responseTokens = streamThinkingPanels.length === 1 ? (msg?.tokens_output || 0) : 0;
+        streamThinkingPanels.forEach(id => window._thinkingDisplay.finalize(id, responseTokens));
 
         if (streamingMessageEl) {
             streamingMessageEl.classList.remove('streaming');
@@ -2866,24 +2881,23 @@
                 ? `Aria · ${currentAgentId}`
                 : 'Aria');
 
-        let thinkingHTML = '';
-        if (opts.thinking) {
-            const tokenCount = (opts.thinking || '').split(/\s+/).length;
-            thinkingHTML = `
+        const thinkingPanelHTML = (text) => {
+            const tokenCount = text.split(/\s+/).length;
+            return `
                 <div class="thinking-panel">
                     <button class="thinking-toggle" onclick="this.classList.toggle('expanded')">
                         <span class="chevron">▶</span>
                         <span class="thinking-label">Show Thinking</span>
                         <span class="thinking-token-count">${tokenCount} tokens</span>
                     </button>
-                    <div class="thinking-content">${escapeHtml(opts.thinking)}</div>
+                    <div class="thinking-content">${escapeHtml(text)}</div>
                 </div>
             `;
-        }
+        };
 
-        let toolCallsHTML = '';
+        let toolCardsHTML = [];
         if (opts.tool_calls && opts.tool_calls.length) {
-            toolCallsHTML = opts.tool_calls.map(tc => {
+            toolCardsHTML = opts.tool_calls.map(tc => {
                 const paramsStr = escapeHtml(
                     typeof tc.function?.arguments === 'string'
                         ? tc.function.arguments
@@ -2899,12 +2913,18 @@
                             <div class="tool-call-result">${escapeHtml(prettyResult)}</div>
                         </div>`;
                 }
+                // A call is only "complete" when its result is known
+                const statusHTML = tc._result == null
+                    ? '<span class="tool-call-status pending">no result</span>'
+                    : tc._failed
+                        ? '<span class="tool-call-status error">✗ error</span>'
+                        : '<span class="tool-call-status complete">✓ complete</span>';
                 return `
                 <div class="tool-call-card" onclick="this.classList.toggle('expanded')">
                     <div class="tool-call-header">
                         <span class="tool-icon">🔧</span>
                         <span class="tool-name">${escapeHtml(tc.function?.name || tc.name || 'tool')}</span>
-                        <span class="tool-call-status complete">✓ complete</span>
+                        ${statusHTML}
                     </div>
                     <div class="tool-call-body">
                         <div class="tool-section">
@@ -2914,8 +2934,22 @@
                         ${resultHTML}
                     </div>
                 </div>`;
-            }).join('');
+            });
         }
+
+        // One block per thinking step and per tool call, in the order they
+        // happened. Messages saved without step boundaries cannot be ordered:
+        // they keep the grouped layout (thinking first, then the tool cards).
+        const thinkingPoints = Array.from(opts.thinking || '');
+        const steps = validActivitySteps(opts.activitySteps, thinkingPoints.length, toolCardsHTML.length);
+        const activityHTML = steps
+            ? steps.map((step, i) => {
+                const text = thinkingPoints.slice(i ? steps[i - 1].end : 0, step.end).join('');
+                const lastCall = i + 1 < steps.length ? steps[i + 1].first_call : toolCardsHTML.length;
+                return (text ? thinkingPanelHTML(text) : '')
+                    + toolCardsHTML.slice(step.first_call, lastCall).join('');
+            }).join('')
+            : (opts.thinking ? thinkingPanelHTML(opts.thinking) : '') + toolCardsHTML.join('');
 
         const renderedContent = content ? marked.parse(content) : '';
         const time = new Date().toLocaleTimeString();
@@ -2939,8 +2973,7 @@
                     ${modelBadgeHTML}
                     <span class="message-time">${time}</span>
                 </div>
-                ${thinkingHTML}
-                ${toolCallsHTML}
+                ${activityHTML}
                 ${contextNoticeHTML}
                 <div class="message-content">${renderedContent}</div>
             </div>
@@ -2952,6 +2985,25 @@
         });
 
         return msg;
+    }
+
+    // Step boundaries stored with a streamed turn (metadata.activity_steps):
+    // step i owns thinking code points [previous end, end) and the tool calls
+    // from first_call up to the next step's first_call. Returns null unless
+    // they describe exactly this thinking text and these tool calls.
+    function validActivitySteps(steps, thinkingLength, toolCallCount) {
+        if (!Array.isArray(steps) || !steps.length) return null;
+        let end = 0;
+        let firstCall = 0;
+        for (const step of steps) {
+            if (!step || !Number.isInteger(step.end) || !Number.isInteger(step.first_call)) return null;
+            if (step.end < end || step.first_call < firstCall) return null;
+            end = step.end;
+            firstCall = step.first_call;
+        }
+        return steps[0].first_call === 0 && end === thinkingLength && firstCall <= toolCallCount
+            ? steps
+            : null;
     }
 
     function addCopyButton(preEl) {
@@ -3076,15 +3128,10 @@
                     if (_e) _e.style.display = 'none';
                 }
 
-                // Build a map of tool_call_id → result content so cards can show results
-                const toolResultMap = {};
-                messages.forEach(m => {
-                    if (m.role === 'tool' && m.tool_call_id) {
-                        toolResultMap[m.tool_call_id] = typeof m.content === 'string'
-                            ? m.content
-                            : JSON.stringify(m.content || '');
-                    }
-                });
+                // tool_call_id → result content so cards can show results. Ids are only
+                // unique within one exchange, so the map is rebuilt for every exchange.
+                let toolResultMap = new Map();
+                const contentText = c => typeof c === 'string' ? c : JSON.stringify(c || '');
 
                 // Merge consecutive assistant messages (multi-iteration LLM loops)
                 // into a single rendered message to match streaming behavior.
@@ -3094,70 +3141,93 @@
                 const seenToolCallIds = new Set();
                 for (let i = 0; i < messages.length; i++) {
                     const m = messages[i];
-                    if (m.role === 'tool') continue;  // skip tool results — shown inside cards
+                    if (m.role === 'tool') {
+                        // tool results are shown inside their cards
+                        if (m.tool_call_id) toolResultMap.set(m.tool_call_id, contentText(m.content));
+                        continue;
+                    }
                     if (m.role === 'assistant') {
-                        const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
-                        // Deduplicate tool_calls by id
-                        const dedupedTcs = (m.tool_calls || []).filter(tc => {
+                        const content = contentText(m.content);
+                        // The row that closes a turn repeats every call of the turn with
+                        // its result, in execution order: pair them by position.
+                        const turnCalls = Array.isArray(m.tool_calls) && Array.isArray(m.tool_results)
+                            && m.tool_calls.length === m.tool_results.length
+                            ? m.tool_calls.map((tc, k) => {
+                                const result = m.tool_results[k] || {};
+                                return {
+                                    ...tc,
+                                    _result: result.content == null ? null : contentText(result.content),
+                                    _failed: result.success === false,
+                                };
+                            })
+                            : null;
+                        const closesTurn = !!(turnCalls || m.metadata?.exec_trace || m.metadata?.turn_state);
+                        // Deduplicate tool_calls by id (calls without an id are always distinct)
+                        const dedupedTcs = turnCalls ? [] : (m.tool_calls || []).filter(tc => {
+                            if (!tc.id) return true;
                             if (seenToolCallIds.has(tc.id)) return false;
                             seenToolCallIds.add(tc.id);
                             return true;
                         });
                         // Merge into previous assistant if it exists (consecutive assistant msgs)
-                        const prev = mergedMessages.length ? mergedMessages[mergedMessages.length - 1] : null;
-                        if (prev && prev.role === 'assistant') {
-                            // Merge content (keep non-empty, prefer the one with actual response)
-                            if (content && content.length > (prev._content || '').length) {
-                                prev._content = content;
-                            }
-                            // Merge thinking (keep longest)
-                            if (m.thinking && (!prev.thinking || m.thinking.length > prev.thinking.length)) {
-                                prev.thinking = m.thinking;
-                            }
-                            // Merge tool_calls (deduplicated)
-                            if (dedupedTcs.length) {
-                                prev._toolCalls = (prev._toolCalls || []).concat(dedupedTcs);
-                            }
-                            // Keep model from whichever has it
-                            if (m.model) prev.model = m.model;
-                            const contextNotice = extractContextNotice(m);
-                            if (contextNotice) {
-                                prev._contextNotice = contextNotice;
-                            }
-                            // Keep exec_trace from metadata (usually on final assistant msg)
-                            if (m.metadata && m.metadata.exec_trace) {
-                                prev._execTrace = m.metadata.exec_trace;
-                            }
-                        } else {
+                        let prev = mergedMessages.length ? mergedMessages[mergedMessages.length - 1] : null;
+                        if (!prev || prev.role !== 'assistant' || prev._closed) {
                             // Start new merged entry
-                            if (!content && !dedupedTcs.length) continue;  // skip empty
-                            mergedMessages.push({
-                                role: 'assistant',
-                                _content: content,
-                                thinking: m.thinking,
-                                _toolCalls: dedupedTcs,
-                                model: m.model,
-                                _contextNotice: extractContextNotice(m),
-                                _execTrace: m.metadata?.exec_trace || null,
-                            });
+                            if (!content && !dedupedTcs.length && !turnCalls?.length && !m.thinking) continue;  // skip empty
+                            prev = { role: 'assistant', _content: '', _toolCalls: [], _results: toolResultMap, _execTrace: null };
+                            mergedMessages.push(prev);
+                        }
+                        // Answer: the closing row is authoritative (even when empty),
+                        // otherwise the latest text wins
+                        if (content || closesTurn) prev._content = content;
+                        if (Array.isArray(m.metadata?.activity_steps)) {
+                            // Step boundaries refer to this row's own thinking
+                            prev._steps = m.metadata.activity_steps;
+                            prev.thinking = m.thinking || '';
+                        } else if (m.thinking && (!prev.thinking || m.thinking.length > prev.thinking.length)) {
+                            // Merge thinking (keep longest)
+                            prev.thinking = m.thinking;
+                        }
+                        // Merge tool_calls (deduplicated)
+                        if (turnCalls) {
+                            prev._toolCalls = turnCalls;
+                        } else if (dedupedTcs.length) {
+                            prev._toolCalls = prev._toolCalls.concat(dedupedTcs);
+                        }
+                        // Keep model from whichever has it
+                        if (m.model) prev.model = m.model;
+                        const contextNotice = extractContextNotice(m);
+                        if (contextNotice) {
+                            prev._contextNotice = contextNotice;
+                        }
+                        // Keep exec_trace from metadata (usually on final assistant msg)
+                        if (m.metadata && m.metadata.exec_trace) {
+                            prev._execTrace = m.metadata.exec_trace;
+                        }
+                        if (closesTurn) {
+                            prev._closed = true;
+                            seenToolCallIds.clear();
+                            toolResultMap = new Map();
                         }
                     } else {
-                        // user or system — reset tool dedup for next exchange
+                        // user or system — reset tool dedup and results for next exchange
                         seenToolCallIds.clear();
-                        const content = typeof m.content === 'string' ? m.content : JSON.stringify(m.content || '');
+                        toolResultMap = new Map();
+                        const content = contentText(m.content);
                         mergedMessages.push({ role: m.role, _content: content, model: m.model });
                     }
                 }
 
                 mergedMessages.forEach(m => {
                     const toolCallsWithResults = m._toolCalls && m._toolCalls.length
-                        ? m._toolCalls.map(tc => ({
+                        ? m._toolCalls.map(tc => '_result' in tc ? tc : ({
                             ...tc,
-                            _result: toolResultMap[tc.id] ?? null
+                            _result: m._results.get(tc.id) ?? null
                           }))
                         : undefined;
                     addMessage(m.role, m._content || '', {
                         thinking: m.thinking,
+                        activitySteps: m._steps,
                         tool_calls: toolCallsWithResults,
                         model: m.model,
                         context_notice: m._contextNotice,

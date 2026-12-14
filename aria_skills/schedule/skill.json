@@ -1,7 +1,7 @@
 {
   "name": "aria-schedule",
   "version": "1.0.0",
-  "description": "Manage Aria's scheduled jobs, tasks, and background operations.",
+  "description": "Read Aria's scheduled jobs (read-only). Cron jobs are registered by the operator.",
   "author": "Aria Team",
   "layer": 4,
   "status": "active",
@@ -14,7 +14,7 @@
   "tools": [
     {
       "name": "list_jobs",
-      "description": "List all scheduled jobs.",
+      "description": "List scheduled jobs (read-only). Cron jobs are registered by the operator: there is no tool to create, update, enable, disable or delete a job. To request a new or changed job, write a proposal.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -31,124 +31,6 @@
       "parameters": {
         "type": "object",
         "properties": {}
-      }
-    },
-    {
-      "name": "mark_job_run",
-      "description": "Mark a job as having been run / manually trigger execution.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "job_id": {
-            "type": "string",
-            "description": "Job ID to mark as run"
-          },
-          "success": {
-            "type": "boolean",
-            "description": "Whether the run was successful (default: true)"
-          }
-        },
-        "required": [
-          "job_id"
-        ]
-      }
-    },
-    {
-      "name": "create_job",
-      "description": "Create a new scheduled job.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "name": {
-            "type": "string",
-            "description": "Unique job name"
-          },
-          "schedule": {
-            "type": "string",
-            "description": "Cron expression or interval such as every 30 minutes"
-          },
-          "action": {
-            "type": "string",
-            "description": "Action to execute"
-          },
-          "params": {
-            "type": "object",
-            "description": "Arguments for the action"
-          },
-          "enabled": {
-            "type": "boolean",
-            "description": "Whether the job is enabled (default: true)"
-          }
-        },
-        "required": [
-          "name",
-          "schedule",
-          "action"
-        ]
-      }
-    },
-    {
-      "name": "get_job",
-      "description": "Get details of a specific scheduled job.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "job_id": {
-            "type": "string",
-            "description": "Job ID"
-          }
-        },
-        "required": [
-          "job_id"
-        ]
-      }
-    },
-    {
-      "name": "delete_job",
-      "description": "Delete a scheduled job.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "job_id": {
-            "type": "string",
-            "description": "Job ID to delete"
-          }
-        },
-        "required": [
-          "job_id"
-        ]
-      }
-    },
-    {
-      "name": "enable_job",
-      "description": "Enable a paused scheduled job.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "job_id": {
-            "type": "string",
-            "description": "Job ID to enable"
-          }
-        },
-        "required": [
-          "job_id"
-        ]
-      }
-    },
-    {
-      "name": "disable_job",
-      "description": "Disable/pause a scheduled job.",
-      "parameters": {
-        "type": "object",
-        "properties": {
-          "job_id": {
-            "type": "string",
-            "description": "Job ID to disable"
-          }
-        },
-        "required": [
-          "job_id"
-        ]
       }
     }
   ],

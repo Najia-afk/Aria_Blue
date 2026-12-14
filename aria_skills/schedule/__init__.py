@@ -99,9 +99,13 @@ class ScheduleSkill(BaseSkill):
             api_data = result.data
             return SkillResult.ok(api_data if api_data else job)
         except Exception as e:
-            self.logger.warning(f"API create_job failed, using fallback: {e}")
-            self._jobs[job_id] = job
-            return SkillResult.ok(job)
+            # No in-memory fallback: a job the scheduler API did not store never runs,
+            # and reporting it as created produced phantom registrations.
+            self.logger.warning(f"API create_job failed: {e}")
+            return SkillResult.fail(
+                f"Job '{name}' was NOT created: the scheduler API rejected it ({e}). "
+                "Cron jobs are registered by the operator; write a proposal instead."
+            )
     
     @logged_method()
     async def get_job(self, job_id: str) -> SkillResult:

@@ -10,8 +10,8 @@ CI/CD pipeline management. Generate GitHub Actions workflows, validate configs, 
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py ci_cd <function> '<json_args>'
+```tool
+ci_cd__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,27 +19,27 @@ exec python3 /app/skills/run_skill.py ci_cd <function> '<json_args>'
 ### generate_workflow
 Generate a GitHub Actions workflow file.
 
-```bash
-exec python3 /app/skills/run_skill.py ci_cd generate_workflow '{"name": "deploy", "triggers": ["push"]}'
+```tool
+ci_cd__generate_workflow({"workflow_type": "deploy"})
 ```
 
 ### validate_workflow
 Validate a GitHub Actions workflow file.
 
-```bash
-exec python3 /app/skills/run_skill.py ci_cd validate_workflow '{"workflow_yaml": "..."}'
+```tool
+ci_cd__validate_workflow({"workflow_path": ".github/workflows/ci.yml"})
 ```
 
 ### generate_dockerfile
 Generate a secure Dockerfile.
 
-```bash
-exec python3 /app/skills/run_skill.py ci_cd generate_dockerfile '{"base_image": "python:3.12-slim"}'
+```tool
+ci_cd__generate_dockerfile({"base_image": "python:3.12-slim"})
 ```
 
 ### analyze_deployment
 Analyze a docker-compose deployment configuration.
 
-```bash
-exec python3 /app/skills/run_skill.py ci_cd analyze_deployment '{"compose_path": "docker-compose.yml"}'
+```tool
+ci_cd__analyze_deployment({"compose_file": "docker-compose.yml"})
 ```

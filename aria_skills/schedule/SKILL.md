@@ -8,10 +8,15 @@ metadata: {"aria": {"emoji": "📅", "requires": {"env": ["DATABASE_URL"]}}}
 
 Manage scheduled jobs, background tasks, and complex pending operations.
 
+> **Read-only for Aria.** The registered tools are `schedule__list_jobs` and `schedule__get_due_jobs`.
+> Cron jobs are registered by the operator: there is no tool to create, update, enable, disable
+> or delete a job. To request a new or changed job, write a proposal
+> (`api_client__write_artifact`, category `plans`) and stop; do not retry.
+
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py schedule <function> '<json_args>'
+```tool
+schedule__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,50 +24,50 @@ exec python3 /app/skills/run_skill.py schedule <function> '<json_args>'
 ### schedule_list
 List scheduled jobs.
 
-```bash
-exec python3 /app/skills/run_skill.py schedule schedule_list '{"status": "active"}'
+```tool
+# (no registered tool "schedule__schedule_list" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### schedule_tick
 Get current tick status.
 
-```bash
-exec python3 /app/skills/run_skill.py schedule schedule_tick '{}'
+```tool
+# (no registered tool "schedule__schedule_tick" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### schedule_trigger
 Manually trigger schedule.
 
-```bash
-exec python3 /app/skills/run_skill.py schedule schedule_trigger '{"force": true}'
+```tool
+# (no registered tool "schedule__schedule_trigger" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### schedule_sync
 Sync jobs from aria.
 
-```bash
-exec python3 /app/skills/run_skill.py schedule schedule_sync '{}'
+```tool
+# (no registered tool "schedule__schedule_sync" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### task_create
 Create a pending complex task.
 
-```bash
-exec python3 /app/skills/run_skill.py schedule task_create '{"type": "research", "prompt": "Research latest Python 3.13 features", "priority": "medium"}'
+```tool
+# (no registered tool "schedule__task_create" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### task_list
 List pending tasks.
 
-```bash
-exec python3 /app/skills/run_skill.py schedule task_list '{"status": "pending"}'
+```tool
+# (no registered tool "schedule__task_list" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### task_update
 Update task status.
 
-```bash
-exec python3 /app/skills/run_skill.py schedule task_update '{"task_id": 5, "status": "completed", "result": "Completed research..."}'
+```tool
+# (no registered tool "schedule__task_update" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## API Endpoints

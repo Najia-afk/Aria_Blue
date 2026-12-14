@@ -35,8 +35,8 @@ All game state is persisted to `aria_memories/rpg/`.
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder <tool> '<json_args>'
+```tool
+rpg_pathfinder__<tool>(<json_args>)
 ```
 
 ## Tools
@@ -44,24 +44,24 @@ exec python3 /app/skills/run_skill.py rpg_pathfinder <tool> '<json_args>'
 ### roll
 Roll dice using standard Pathfinder notation (e.g., `1d20+12`, `2d6+4`). Returns individual rolls, total, and natural 20/1 detection.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder roll '{"expression": "1d20+7", "reason": "Perception check"}'
+```tool
+rpg_pathfinder__roll({"expression": "1d20+7", "reason": "Perception check"})
 ```
 
 ### check
 Make a Pathfinder 2e check (d20 + modifier vs DC) with full degree of success calculation: critical success, success, failure, critical failure.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder check '{"modifier": 12, "dc": 20, "reason": "Athletics to Grapple"}'
+```tool
+rpg_pathfinder__check({"modifier": 12, "dc": 20, "reason": "Athletics to Grapple"})
 ```
 
 ### attack
 Resolve an attack roll with MAP (Multiple Attack Penalty), damage, and critical hit detection.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder attack '{"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 1}'
+```tool
+rpg_pathfinder__attack({"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 1})
 # Second attack with MAP
-exec python3 /app/skills/run_skill.py rpg_pathfinder attack '{"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 2, "agile": false}'
+rpg_pathfinder__attack({"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 2, "agile": false})
 ```
 
 **MAP table:**
@@ -74,86 +74,86 @@ exec python3 /app/skills/run_skill.py rpg_pathfinder attack '{"attack_bonus": 14
 ### saving_throw
 Resolve a saving throw (Fortitude, Reflex, or Will) against a DC.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder saving_throw '{"save_bonus": 10, "dc": 22, "save_type": "reflex", "reason": "Fireball"}'
+```tool
+rpg_pathfinder__saving_throw({"save_bonus": 10, "dc": 22, "save_type": "reflex", "reason": "Fireball"})
 ```
 
 ### cast_spell
 Resolve a spell cast with optional save, damage, or healing components.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder cast_spell '{"spell_name": "Heal", "spell_level": 1, "healing_expression": "1d8+8"}'
-exec python3 /app/skills/run_skill.py rpg_pathfinder cast_spell '{"spell_name": "Fireball", "spell_level": 3, "spell_dc": 23, "damage_expression": "6d6", "save_type": "reflex", "target_save_bonus": 12}'
+```tool
+rpg_pathfinder__cast_spell({"spell_name": "Heal", "spell_level": 1, "healing_expression": "1d8+8"})
+rpg_pathfinder__cast_spell({"spell_name": "Fireball", "spell_level": 3, "spell_dc": 23, "damage_expression": "6d6", "save_type": "reflex", "target_save_bonus": 12})
 ```
 
 ### load_character_sheet
 Load and display a character sheet from `aria_memories/rpg/characters/`.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder load_character_sheet '{"character_file": "shiva_kael_stormwind"}'
+```tool
+rpg_pathfinder__load_character_sheet({"character_file": "shiva_kael_stormwind"})
 ```
 
 ### list_characters
 List all available player character sheets.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder list_characters '{}'
+```tool
+rpg_pathfinder__list_characters({})
 ```
 
 ### update_hp
 Update a character's HP. Positive for healing, negative for damage.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder update_hp '{"character_file": "shiva_kael_stormwind", "hp_change": -12, "reason": "Goblin crit"}'
+```tool
+rpg_pathfinder__update_hp({"character_file": "shiva_kael_stormwind", "hp_change": -12, "reason": "Goblin crit"})
 ```
 
 ### add_condition
 Add a Pathfinder 2e condition to a character.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder add_condition '{"character_file": "shiva_kael_stormwind", "condition": "frightened", "value": 2}'
+```tool
+rpg_pathfinder__add_condition({"character_file": "shiva_kael_stormwind", "condition": "frightened", "value": 2})
 ```
 
 ### remove_condition
 Remove a condition from a character.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder remove_condition '{"character_file": "shiva_kael_stormwind", "condition": "frightened"}'
+```tool
+rpg_pathfinder__remove_condition({"character_file": "shiva_kael_stormwind", "condition": "frightened"})
 ```
 
 ### roll_initiative
 Roll initiative for all combatants and establish turn order.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder roll_initiative '{"combatants": [{"name": "Kael", "modifier": 7, "is_player": true}, {"name": "Goblin Warrior", "modifier": 3}]}'
+```tool
+rpg_pathfinder__roll_initiative({"combatants": [{"name": "Kael", "modifier": 7, "is_player": true}, {"name": "Goblin Warrior", "modifier": 3}]})
 ```
 
 ### next_turn
 Advance to the next combatant's turn in initiative order.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder next_turn '{}'
+```tool
+rpg_pathfinder__next_turn({})
 ```
 
 ### end_encounter
 End the current encounter and clear initiative.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder end_encounter '{}'
+```tool
+rpg_pathfinder__end_encounter({})
 ```
 
 ### award_xp
 Award XP to a character and check for level up (1000 XP per level).
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder award_xp '{"character_file": "shiva_kael_stormwind", "xp": 120, "reason": "Defeated goblin patrol"}'
+```tool
+rpg_pathfinder__award_xp({"character_file": "shiva_kael_stormwind", "xp": 120, "reason": "Defeated goblin patrol"})
 ```
 
 ### lookup_condition
 Look up a Pathfinder 2e condition's rules text.
 
-```bash
-exec python3 /app/skills/run_skill.py rpg_pathfinder lookup_condition '{"condition": "frightened"}'
+```tool
+rpg_pathfinder__lookup_condition({"condition": "frightened"})
 ```
 
 ## Pathfinder 2e Rules Reference

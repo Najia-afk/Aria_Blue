@@ -49,3 +49,23 @@ def test_embedded_json_inside_prose_is_not_touched():
 
 def test_empty_string_passes_through_unchanged():
     assert unwrap_json_message_envelope("") == ""
+
+
+def test_outbound_tool_calls_always_carry_type_function():
+    """Strict providers drop a tool call without "type" and then reject its result."""
+    from aria_engine.llm_gateway import LLMGateway
+
+    stored = [
+        {"role": "user", "content": "q"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "call-1", "function": {"name": "t", "arguments": "{}"}},
+            {"id": "call-2", "type": "function", "function": {"name": "t", "arguments": "{}"}},
+        ]},
+        {"role": "tool", "tool_call_id": "call-1", "content": "r1"},
+        {"role": "tool", "tool_call_id": "call-2", "content": "r2"},
+    ]
+
+    sent = LLMGateway._normalize_messages_for_provider(stored, enable_thinking=False)
+
+    assert [call["type"] for call in sent[1]["tool_calls"]] == ["function", "function"]
+    assert "type" not in stored[1]["tool_calls"][0]  # caller's history is not mutated

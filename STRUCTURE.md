@@ -643,6 +643,8 @@ The `aria_engine` package is the async runtime that powers Aria's LLM interactio
 | `streaming.py` | Server-Sent Events (SSE) streaming for real-time chat output |
 | `thinking.py` | Extracts and formats `<think>` reasoning blocks from LLM responses |
 | `context_manager.py` | Context window management — tracks token budgets and truncates history |
+| `transcript.py` | Pairs tool calls with their results per exchange so replayed history is accepted by every provider |
+| `focus_overlay.py` | Reads the session agent's active focus profile on every turn and appends it to the system prompt |
 
 ### Multi-Agent Orchestration
 

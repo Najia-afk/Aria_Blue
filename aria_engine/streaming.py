@@ -704,6 +704,11 @@ class StreamManager:
             total_tool_failures = 0
             max_total_tool_failures = 8
             intermediate_assistant_count = 0
+            # S-102: per-iteration boundaries so the UI can replay reasoning and
+            # tool cards in order. Step i owns thinking[previous end:end] and the
+            # tool calls from first_call up to the next step's first_call.
+            activity_steps: list[dict[str, int]] = []
+            iteration_stream_content = ""
             # Execution trace for UI graph reconstruction
             _exec_trace: dict[str, Any] = {
                 "iterations": 0,
@@ -921,6 +926,13 @@ class StreamManager:
                         "message": f"LLM error: {e}",
                     })
                     break
+                finally:
+                    # Recorded even when the stream fails part-way, so reasoning
+                    # already shown to the client keeps its position.
+                    activity_steps.append({
+                        "end": len(accumulator.thinking),
+                        "first_call": len(accumulator.tool_calls),
+                    })
 
                 # Provider streaming usage is often unavailable; estimate so
                 # telemetry/session totals are not reported as zero.
@@ -966,7 +978,10 @@ class StreamManager:
                         if not llm_response.tool_calls:
                             # No tool calls after all — use the response content
                             accumulator.content = llm_response.content
-                            accumulator.thinking = llm_response.thinking or accumulator.thinking
+                            if llm_response.thinking:
+                                # Replaced reasoning no longer matches the streamed boundaries
+                                activity_steps.clear()
+                                accumulator.thinking = llm_response.thinking
                             break
 
                         resolved_tool_calls = llm_response.tool_calls
@@ -1062,6 +1077,7 @@ class StreamManager:
                                     )
                                 }),
                                 success=False,
+                                error_type="DelegationBlocked",
                             )
                         elif tool_failure_counts.get(fn_name, 0) >= max_per_tool_failures:
                             logger.warning(
@@ -1078,6 +1094,7 @@ class StreamManager:
                                     "use an alternative or inform the user."
                                 }),
                                 success=False,
+                                error_type="FailureCapExceeded",
                             )
                         elif allowed_skills:
                             # Capability enforcement: reject tools outside agent's skills
@@ -1095,6 +1112,7 @@ class StreamManager:
                                         f"does not have access to skill '{skill_part}'"
                                     }),
                                     success=False,
+                                    error_type="CapabilityDenied",
                                 )
                             else:
                                 tool_result = await self.tools.execute(
@@ -1171,6 +1189,7 @@ class StreamManager:
                             agent_id=session.agent_id,
                             duration_ms=tool_result.duration_ms,
                             success=tool_result.success,
+                            error_type=(tool_result.error_type or "UnclassifiedToolError") if not tool_result.success else None,
                             model_used=accumulator.model,
                         ), name=f"telemetry-stream-skill-{fn_name}")
 
@@ -1293,7 +1312,9 @@ class StreamManager:
                     )
                     if summary_response.content:
                         accumulator.content = summary_response.content
-                    accumulator.thinking = summary_response.thinking or accumulator.thinking
+                    if summary_response.thinking:
+                        activity_steps.clear()
+                        accumulator.thinking = summary_response.thinking
                     accumulator.finish_reason = summary_response.finish_reason or accumulator.finish_reason
                     accumulator.input_tokens += int(summary_response.input_tokens or 0)
                     accumulator.output_tokens += int(summary_response.output_tokens or 0)
@@ -1343,6 +1364,12 @@ class StreamManager:
                 "current": turn_state.current,
                 "history": turn_state.history,
             })
+            if (
+                activity_steps
+                and (accumulator.thinking or accumulator.tool_calls)
+                and activity_steps[-1]["end"] == len(accumulator.thinking)
+            ):
+                _trace_meta["activity_steps"] = activity_steps
 
             assistant_msg_id = uuid.uuid4()
             # Some free-tier models leak a stray {"message": "..."} JSON
@@ -1355,7 +1382,6 @@ class StreamManager:
                 accumulator.content if accumulator.tool_calls
                 else unwrap_json_message_envelope(accumulator.content)
             )
-            _content_was_corrected = _clean_content != accumulator.content
             accumulator.content = _clean_content
             assistant_msg = EngineChatMessage(
                 id=assistant_msg_id,
@@ -1442,10 +1468,15 @@ class StreamManager:
                 "cost": accumulator.cost_usd,
                 "repair_applied": promise_repair_triggered,
                 "usage_estimated": True,
-                # Only set when the streamed text needed the JSON-envelope fix
-                # (see unwrap_json_message_envelope) — tells the frontend to
-                # replace the just-streamed bubble text with the clean version.
-                "corrected_content": accumulator.content if _content_was_corrected else None,
+                # Only set when the stored answer differs from the text streamed in
+                # the last iteration (JSON-envelope fix, non-streaming fallback or
+                # summary, tool loop ended without an answer) — tells the frontend
+                # to replace the bubble text with the stored version.
+                "corrected_content": (
+                    accumulator.content
+                    if accumulator.content != iteration_stream_content
+                    else None
+                ),
                 "context_compacted": bool(context_compaction_meta),
                 "context_notice": (
                     context_compaction_meta.get("notice")
@@ -1611,8 +1642,15 @@ class StreamManager:
 
         messages: list[dict[str, Any]] = []
 
-        if session.system_prompt:
-            messages.append({"role": "system", "content": session.system_prompt})
+        # Active focus (persona) of the session's agent, re-read every turn so a
+        # focus switch takes effect on the next message.
+        from aria_engine.focus_overlay import apply_focus_addon, resolve_focus_addon
+        system_prompt = apply_focus_addon(
+            session.system_prompt or "",
+            await resolve_focus_addon(db, session.agent_id),
+        )
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
 
         # ── ARIA-REV-001: Inject semantic memory into context ────────────
         # Shared retrieval function — same cache for REST + WS paths.
@@ -1686,75 +1724,11 @@ class StreamManager:
                     continue  # Skip orphan / corrupt tool messages
             messages.append(entry)
 
-        # ── Post-process: fix tool-call ordering anomalies ────────────────
-        # DB may store tool results BEFORE the assistant message that triggered
-        # them (race in persistence timing).  We re-order so each assistant
-        # with tool_calls is immediately followed by its tool results, and any
-        # orphaned tool/assistant messages are dropped.
-
-        # 1. Build a set of all tool_call_ids declared by assistant messages
-        declared_tc_ids: set[str] = set()
-        for m in messages:
-            if m.get("tool_calls"):
-                for tc in m["tool_calls"]:
-                    declared_tc_ids.add(tc.get("id", ""))
-
-        # 2. Separate tool messages into a map keyed by tool_call_id
-        tool_msgs_by_id: dict[str, dict] = {}
-        non_tool_msgs: list[dict[str, Any]] = []
-        for m in messages:
-            if m.get("role") == "tool" and m.get("tool_call_id"):
-                tc_id = m["tool_call_id"]
-                if tc_id in declared_tc_ids:
-                    tool_msgs_by_id[tc_id] = m
-                # else: orphan tool message — drop silently
-            else:
-                non_tool_msgs.append(m)
-
-        # 3. Rebuild: after each assistant with tool_calls, inject its tool results
-        cleaned: list[dict[str, Any]] = []
-        for m in non_tool_msgs:
-            if m.get("tool_calls"):
-                # Check which tool results exist for this assistant
-                owned_ids = [tc.get("id", "") for tc in m["tool_calls"]]
-                existing = [tool_msgs_by_id[tid] for tid in owned_ids if tid in tool_msgs_by_id]
-                found_ids = {tr["tool_call_id"] for tr in existing}
-
-                if len(existing) == len(owned_ids):
-                    # All tool results present — safe to include as-is
-                    cleaned.append(m)
-                    cleaned.extend(existing)
-                elif existing:
-                    # Partial match: strip tool_calls that have no result to avoid
-                    # provider rejecting the message (e.g. Kimi BadRequestError)
-                    surviving_calls = [
-                        tc for tc in m["tool_calls"]
-                        if tc.get("id", "") in found_ids
-                    ]
-                    entry = dict(m)
-                    entry["tool_calls"] = surviving_calls
-                    cleaned.append(entry)
-                    cleaned.extend(existing)
-                    logger.debug(
-                        "Context repair: kept %d/%d tool_calls for assistant message "
-                        "(evicted: %s)",
-                        len(surviving_calls),
-                        len(owned_ids),
-                        [tid for tid in owned_ids if tid not in found_ids],
-                    )
-                else:
-                    # No tool results found — strip tool_calls, drop if empty
-                    stripped = {k: v for k, v in m.items() if k != "tool_calls"}
-                    if stripped.get("role") == "assistant" and not stripped.get("content"):
-                        continue
-                    cleaned.append(stripped)
-            else:
-                # Drop empty assistant messages (no content, no tool_calls)
-                # — these are often artifacts from failed LLM calls.
-                if m.get("role") == "assistant" and not m.get("content") and not m.get("tool_calls"):
-                    continue
-                cleaned.append(m)
-        messages = cleaned
+        # Pair each tool call with its result, per exchange: the DB can hold a result
+        # before the assistant message that requested it, the final row of a turn
+        # repeats its intermediate calls, and call ids repeat across turns.
+        from aria_engine.transcript import normalize_tool_transcript
+        messages = normalize_tool_transcript(messages)
 
         # NOTE: user message is already persisted (flush) before _build_context
         # is called, so the DB query above includes it — do NOT append again.
@@ -1802,7 +1776,8 @@ class StreamManager:
                 soft_threshold=_compression_threshold,
             )
 
-        return messages
+        # Last step: eviction and compression above can separate tool calls from results.
+        return normalize_tool_transcript(messages)
 
     # ── ARIA-REV-001: Semantic Memory Retrieval ─────────────────────────────
     SEMANTIC_MEMORY_LIMIT = 5

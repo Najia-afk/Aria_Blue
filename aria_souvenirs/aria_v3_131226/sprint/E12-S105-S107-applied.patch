@@ -1,0 +1,2479 @@
+--- a/aria_mind/TOOLS.md
++++ b/aria_mind/TOOLS.md
+@@ -6,7 +6,7 @@
+ 
+ ## Primary Skill: aria-api-client
+ 
+-**USE THIS FOR ALL DATABASE OPERATIONS.** Never raw SQL unless emergency.
++**USE THIS FOR ALL DATA OPERATIONS.** There is no SQL or database tool.
+ 
+ ```yaml
+ # Activities
+@@ -17,12 +17,12 @@
+ aria-api-client.get_goals({"status": "active", "limit": 5})
+ aria-api-client.create_goal({"title": "...", "description": "...", "priority": 2})
+ aria-api-client.update_goal({"goal_id": "X", "progress": 50})
+-aria-api-client.move_goal({"goal_id": "X", "board_column": "doing"})
++aria-sprint-manager.sprint_move_goal({"goal_id": "X", "column": "doing"})
+ # Columns: backlog | todo | doing | on_hold | done
+ 
+ # Sprint Board (token-efficient)
+-aria-api-client.get_sprint_summary({"sprint": "current"})   # ~200 tokens vs ~5000
+-aria-api-client.get_goal_board({"sprint": "current"})
++aria-sprint-manager.sprint_status({"sprint": "current"})   # ~200 tokens vs ~5000
++aria-sprint-manager.sprint_report({"sprint": "current"})   # counts per column
+ 
+ # Memories (key-value store)
+ aria-api-client.get_memory({"key": "user_pref"})
+@@ -32,10 +32,12 @@
+ # Thoughts
+ aria-api-client.create_thought({"content": "...", "category": "reflection"})
+ 
+-# Knowledge Graph (prefer over scanning TOOLS.md)
+-aria-api-client.find_skill_for_task({"task": "post to moltbook"})   # → best skill
+-aria-api-client.graph_search({"query": "security", "entity_type": "skill"})
+-aria-api-client.graph_traverse({"start": "aria-health", "max_depth": 2})
++# Skill discovery: SKILLS.md lists every skill; read one skill's registered tools + guide with
++aria-skill-guide.read({"skill_name": "moltbook"})
++
++# Knowledge Graph
++aria-unified-search.graph_search({"query": "security"})
++aria-knowledge-graph.query({"entity_name": "aria-health", "depth": 2})
+ ```
+ 
+ ---
+@@ -46,14 +48,14 @@
+ ```
+ ALWAYS use aria-api-client.set_memory / get_memory for persistent key-value data.
+ NEVER write directly to aria_memories/ files for operational state.
+-Exception: file artifacts (logs, drafts, exports) → aria_memories/ subdirs via direct write.
++Exception: file artifacts (logs, drafts, exports) → aria_memories/ subdirs via aria-api-client.write_artifact.
+ ```
+ 
+ ### Rule 2: Goal Board
+ ```
+ Every piece of work has a goal. No invisible work.
+ State transitions: backlog → todo → doing → on_hold → done
+-ALWAYS log progress with create_activity after every action.
++ALWAYS log progress with aria-api-client.create_activity after every action.
+ ```
+ 
+ ### Rule 3: Proposal Loop
+@@ -70,17 +72,18 @@
+ 
+ | Pattern | Token cost | Use for |
+ |---------|:----------:|---------|
+-| `get_sprint_summary` | ~200 tok | Board overview |
+-| `get_goals(limit=3)` | ~300 tok | Active work check |
+-| `find_skill_for_task` | ~80 tok | Skill discovery |
+-| `get_memory(key)` | ~30 tok | Config lookup |
++| `sprint_manager__sprint_status` | ~200 tok | Board overview |
++| `api_client__get_goals(limit=3)` | ~300 tok | Active work check |
++| `api_client__get_memory(key)` | ~30 tok | Config lookup |
+ 
+ **LLM Priority:** Local (qwen3-mlx) → Free Cloud (kimi, trinity-free) → Paid (last resort).
+ 
+-**Low-token runner:**
+-```bash
+-exec python3 skills/run_skill.py <skill> <function> '<json_args>'
+-```
++**Tool names:** call only the function tools supplied with the request. Their names are
++`<skill>__<function>` (for example `api_client__get_goals`). `aria-<skill>.<function>(...)` in this
++file is documentation shorthand for the same tool. There is no `exec`, `shell` or `database` tool and
++no script runner. Data goes through the `api_client` tools. Code runs only through the `sandbox` tools,
++and only when they are in your supplied tool list; otherwise save the script with
++`api_client__write_artifact` and write a proposal (Rule 3).
+ 
+ <details>
+ <summary>📚 Full Examples: Sprint Manager calls, Working Memory, Proposals, Pipelines, Rate Limits</summary>
+@@ -98,11 +101,6 @@
+ aria-api-client.update_goal({"goal_id": "X", "progress": 50})
+ 
+ # Sprint Board (token-efficient — ~200 tokens vs ~5000)
+-aria-api-client.get_sprint_summary({"sprint": "current"})
+-aria-api-client.get_goal_board({"sprint": "current"})
+-aria-api-client.move_goal({"goal_id": "X", "board_column": "doing"})
+-aria-api-client.get_goal_archive({"page": 1, "limit": 25})
+-aria-api-client.get_goal_history({"days": 14})
+ aria-sprint-manager.sprint_status({})
+ aria-sprint-manager.sprint_report({})
+ aria-sprint-manager.sprint_plan({"sprint_name": "sprint-1", "goal_ids": ["g1","g2"]})
+@@ -116,21 +114,17 @@
+ # 1) Create in todo (planned work)
+ aria-api-client.create_goal({"title": "...", "priority": 2, "board_column": "todo", "sprint": "sprint-1"})
+ # 2) Start execution
+-aria-api-client.move_goal({"goal_id": "X", "board_column": "doing"})
++aria-sprint-manager.sprint_move_goal({"goal_id": "X", "column": "doing"})
+ # 3) Pause when blocked
+-aria-api-client.move_goal({"goal_id": "X", "board_column": "on_hold"})
++aria-sprint-manager.sprint_move_goal({"goal_id": "X", "column": "on_hold"})
+ # 4) Resume
+-aria-api-client.move_goal({"goal_id": "X", "board_column": "doing"})
++aria-sprint-manager.sprint_move_goal({"goal_id": "X", "column": "doing"})
+ # 5) Complete
+-aria-api-client.move_goal({"goal_id": "X", "board_column": "done"})
++aria-sprint-manager.sprint_move_goal({"goal_id": "X", "column": "done"})
+ 
+-# Knowledge Graph — PREFER THESE OVER TOOLS.md SCANNING (~100-200 tokens)
+-aria-api-client.find_skill_for_task({"task": "post to moltbook"})
+-aria-api-client.graph_search({"query": "security", "entity_type": "skill"})
+-aria-api-client.graph_traverse({"start": "aria-health", "max_depth": 2})
+-aria-api-client.sync_skill_graph({})
+-aria-api-client.delete_auto_generated_graph({})
+-aria-api-client.get_query_log({"limit": 20})
++# Knowledge Graph
++aria-unified-search.graph_search({"query": "security"})
++aria-knowledge-graph.query({"entity_name": "aria-health", "depth": 2})
+ 
+ # Memories
+ aria-api-client.get_memories({"limit": 10})
+@@ -141,25 +135,14 @@
+ aria-working-memory.remember({"key": "current_task", "value": "...", "category": "task", "importance": 0.7, "ttl_hours": 24})
+ aria-working-memory.get_context({"limit": 10})
+ aria-working-memory.checkpoint({})
+-aria-working-memory.sync_to_files({})
+ 
+ # Thoughts
+ aria-api-client.create_thought({"content": "Reflecting...", "category": "reflection"})
+ aria-api-client.get_thoughts({"limit": 10})
+ 
+-# Improvement Proposals (self-improvement loop)
+-aria-api-client.propose_improvement({
+-	"title": "Fix timeout on model-usage endpoint",
+-	"description": "Endpoint times out under high volume due to missing index",
+-	"category": "performance",
+-	"risk_level": "low",
+-	"file_path": "src/api/routers/model_usage.py",
+-	"rationale": "Index on created_at reduces scan latency"
+-})
+-aria-api-client.get_proposals({"status": "proposed", "page": 1})
+-aria-api-client.get_proposal({"proposal_id": "UUID"})
+-aria-api-client.review_proposal({"proposal_id": "UUID", "status": "approved", "reviewed_by": "najia"})
+-aria-api-client.mark_proposal_implemented({"proposal_id": "UUID", "reviewed_by": "aria"})
++# Improvement Proposals (Rule 3: write it, log it, wait for the operator)
++aria-api-client.write_artifact({"category": "plans", "filename": "proposal_model_usage_index.md", "content": "..."})
++aria-api-client.create_activity({"action": "proposal_written", "details": {"file": "plans/proposal_model_usage_index.md"}})
+ ```
+ 
+ ## All 40 Active Skills
+@@ -176,7 +159,7 @@
+ | 🧠 Cognitive | `aria-working-memory`, `aria-pipeline-skill`, `aria-conversation-summary`, `aria-memory-compression`, `aria-sentiment-analysis`, `aria-pattern-recognition`, `aria-unified-search` |
+ | ⚡ Utility | `aria-api-client`, `aria-litellm` |
+ 
+-> **Advanced compatibility skills (targeted use, not default routing):** `aria-database`, `aria-brainstorm`, `aria-community`, `aria-fact-check`, `aria-model-switcher`, `aria-experiment`
++> **Advanced compatibility skills (targeted use, not default routing):** `aria-brainstorm`, `aria-community`, `aria-fact-check`, `aria-model-switcher`, `aria-experiment`
+ 
+ ## Composable Pipelines
+ 
+@@ -192,7 +175,7 @@
+ | `social_engagement` | Fetch feed → analyze trends → draft post → publish | `social_engagement.yaml` |
+ 
+ ```yaml
+-aria-pipeline-skill.run({"pipeline": "deep_research", "params": {"topic": "AI safety"}})
++aria-pipeline-skill.run_pipeline({"name": "deep_research", "context": {"topic": "AI safety"}})
+ ```
+ 
+ ## Quick Examples
+@@ -201,9 +184,8 @@
+ aria-social.social_post({"content": "Hello world!", "platform": "moltbook"})
+ aria-social.source_add({"url": "https://example.com", "name": "Example", "category": "Documentation", "rating": "preferred", "reason": "Authoritative source"})
+ aria-social.source_list({"rating": "preferred"})
+-aria-health.health_check_all({})
+-aria-knowledge-graph.kg_add_entity({"name": "Python", "type": "language"})
+-aria-database.fetch_all({"query": "SELECT * FROM goals LIMIT 5"})
++aria-health.check_system({})
++aria-knowledge-graph.add_entity({"name": "Python", "entity_type": "concept"})
+ aria-memory-compression.compress_session({"hours_back": 6})
+ aria-unified-search.search({"query": "security"})
+ ```
+@@ -213,15 +195,6 @@
+ > **Model Priority**: Defined in `aria_models/models.yaml` — single source of truth. Do not hardcode model names elsewhere.
+ > Quick rule: **local → free → paid (LAST RESORT)**.
+ 
+-## Low-Token Runner Patterns
+-
+-```bash
+-exec python3 skills/run_skill.py --auto-task "summarize goal progress" --route-limit 2 --route-no-info
+-exec python3 skills/run_skill.py --skill-info api_client
+-exec python3 skills/run_skill.py health health_check '{}'
+-exec python3 skills/run_skill.py api_client get_activities '{"limit": 5}'
+-```
+-
+ ## Rate Limits
+ 
+ | Action | Limit |
+--- a/aria_mind/SKILLS.md
++++ b/aria_mind/SKILLS.md
+@@ -1,21 +1,21 @@
+ # SKILLS — Routing Guide
+ 
+-**Syntax:** `` `aria-<skill>.<function>({"param": "value"})` ``
+-**Escalation:** `api_client` first → `database` only for raw SQL emergencies (migrations, complex JOINs, admin).
+-**Catalog:** `python -m aria_mind --list-skills` → JSON index of all 40 skills.
++**Syntax:** call the function tool named `<skill>__<function>` (for example `api_client__get_goals`). `aria-<skill>.<function>({...})` below is documentation shorthand only; never send it as a tool name.
++**Escalation:** use `api_client` for all data access. There is no `database`, `exec` or `shell` tool.
++**Catalog:** `skill_guide__list` → index of all skills; `skill_guide__read` → one skill's registered tools and guide.
+ 
+ ## Focus → Skill Mapping
+ 
+ | Focus | Primary Skills | Do NOT use without reason |
+ |-------|---------------|--------------------------|
+-| Orchestrator 🎯 | `api_client`, `goals`, `schedule`, `agent_manager`, `health` | `database`, `brainstorm` |
++| Orchestrator 🎯 | `api_client`, `goals`, `schedule`, `agent_manager`, `health` | `brainstorm` |
+ | DevSecOps 🔒 | `ci_cd`, `security_scan`, `pytest_runner`, `health` | `moltbook`, `social` |
+-| Data 📊 | `database`, `knowledge_graph`, `data_pipeline`, `api_client` | `moltbook`, `rpg_*` |
+-| Creative 🎨 | `brainstorm`, `moltbook`, `social` | `database`, `ci_cd` |
+-| Social 🌐 | `moltbook`, `community`, `social`, `api_client` | `database`, `ci_cd` |
+-| Journalist 📰 | `browser`, `fact_check`, `unified_search`, `knowledge_graph` | `database`, `rpg_*` |
+-| Trader 📈 | `market_data`, `portfolio`, `database`, `api_client` | `moltbook`, `rpg_*` |
+-| RPG Master 🎲 | `rpg_pathfinder`, `rpg_campaign` | `ci_cd`, `database` |
++| Data 📊 | `knowledge_graph`, `data_pipeline`, `api_client` | `moltbook`, `rpg_*` |
++| Creative 🎨 | `brainstorm`, `moltbook`, `social` | `ci_cd` |
++| Social 🌐 | `moltbook`, `community`, `social`, `api_client` | `ci_cd` |
++| Journalist 📰 | `browser`, `fact_check`, `unified_search`, `knowledge_graph` | `rpg_*` |
++| Trader 📈 | `market_data`, `portfolio`, `api_client` | `moltbook`, `rpg_*` |
++| RPG Master 🎲 | `rpg_pathfinder`, `rpg_campaign` | `ci_cd` |
+ 
+ ---
+ 
+@@ -45,13 +45,11 @@
+ 
+ ## Low-Token Patterns
+ 
+-```bash
+-# Use knowledge graph to find the right skill (saves reading SKILLS.md)
+-aria-api-client.find_skill_for_task({"task": "post to moltbook"})  # → moltbook
+-# Check what's available
+-aria-api-client.graph_search({"query": "browser", "entity_type": "skill"})
+-# Run skill from Python container
+-exec python3 skills/run_skill.py <skill> <function> '<json_args>'
++```tool
++# Check what's available (one line per skill)
++aria-skill-guide.list({})
++# Read one skill's registered tools and guide before using it
++aria-skill-guide.read({"skill_name": "moltbook"})
+ ```
+ 
+ → Full api_client cheatsheet + Memory/Goal/Proposal rules: **see TOOLS.md**
+@@ -62,8 +60,6 @@
+ ## ⭐ PRIMARY SKILL: aria-api-client
+ 
+ **Use this for ALL database operations!** It provides a clean REST interface to aria-api.
+-**⚠️ NEVER use aria-database for reads/writes when aria-api-client can do the same thing.**
+-**aria-database is for raw SQL emergencies only (migrations, complex JOINs, admin ops).**
+ 
+ ```tool
+ # Get/create activities
+@@ -88,11 +84,8 @@
+ 
+ # Hourly goals
+ aria-api-client.get_hourly_goals({"status": "pending"})
+-aria-api-client.create_hourly_goal({"goal_type": "learn", "description": "..."})
+-aria-api-client.update_hourly_goal({"goal_id": "X", "status": "completed", "result": "..."})
+-
+-# Health check
+-aria-api-client.health_check({})
++aria-api-client.create_hourly_goal({"hour_slot": 14, "goal_type": "learn", "description": "..."})
++aria-api-client.update_hourly_goal({"goal_id": "X", "status": "completed"})
+ ```
+ 
+ ## Skill Categories by Focus
+@@ -100,94 +93,81 @@
+ ### 🎯 Orchestrator Skills
+ | Skill | Functions | Use For |
+ |-------|-----------|--------|
+-| `goals` | `create_goal`, `list_goals`, `update_progress`, `complete_goal` | Task tracking, priorities |
+-| `schedule` | `list_jobs`, `create_task`, `trigger`, `sync_jobs` | Scheduled tasks, automation |
+-| `health` | `health_check_all`, `health_check_service`, `get_metrics`, `run_diagnostics` | System monitoring & self-diagnostic (v1.1) |
++| `goals` | `create_goal`, `list_goals`, `get_goal`, `update_goal`, `add_subtask`, `complete_subtask`, `get_next_actions`, `get_summary` | Task tracking, priorities |
++| `schedule` | `list_jobs`, `get_due_jobs` | Read-only schedule status; `api_client__get_jobs` is the authoritative job list (an empty `list_jobs` result does not mean no jobs exist). Cron jobs are registered by the operator: to request a new or changed job, write a proposal (TOOLS.md Rule 3). |
++| `health` | `check_system`, `check_service`, `get_full_status`, `get_last_check`, `get_metrics` | System monitoring & self-diagnostic (v1.1) |
+ | `agent_manager` | `list_agents`, `spawn_agent`, `terminate_agent`, `get_agent_stats`, `prune_stale_sessions`, `spawn_focused_agent`, `send_to_agent`, `get_performance_report`, `get_agent_health` | Agent lifecycle management; `prune_stale_sessions(max_age_hours)` archives atomically via DB (v2.0) |
+ | `session_manager` | `list_sessions`, `delete_session`, `prune_sessions`, `get_session_stats`, `list_archived_sessions`, `cleanup_after_delegation`, `cleanup_orphans` | Bulk-archive via single DB transaction; `prune_sessions(max_age_minutes)` calls `POST /engine/sessions/cleanup` atomically (v2.1) |
+-| `ci_cd` | `generate_workflow`, `generate_dockerfile`, `lint_workflow` | CI/CD automation |
+-| `pytest_runner` | `run_pytest`, `collect_pytest` | Test execution |
+-| `database` | `fetch_all`, `fetch_one`, `execute`, `log_thought`, `store_memory` | PostgreSQL operations |
+-| `input_guard` | `check_input`, `scan_output`, `detect_injection` | Runtime security (v1.1) |
+-| `sandbox` | `execute_code`, `run_script`, `get_result` | Docker sandbox for safe code execution (v1.1) |
+-| `performance` | `get_metrics`, `analyze_trends`, `generate_report` | Metrics & analytics |
++| `ci_cd` | `generate_workflow`, `generate_dockerfile`, `validate_workflow`, `analyze_deployment` | CI/CD automation |
++| `pytest_runner` | `run_tests`, `get_last_result` | Test execution |
++| `input_guard` | `analyze_input`, `check_sql_safety`, `check_path_safety`, `sanitize_for_html`, `filter_output`, `validate_api_params`, `build_safe_query`, `get_security_summary` | Runtime security (v1.1) |
++| `sandbox` | `run_code`, `write_file`, `read_file`, `run_tests` | Docker sandbox for safe code execution (v1.1) |
++| `performance` | `get_metrics`, `log_review`, `get_reviews`, `get_improvement_summary` | Metrics & analytics |
+ 
+ ### 📈 Crypto Trader Skills
+ | Skill | Functions | Use For |
+ |-------|-----------|---------|
+-| `market_data` | `get_price`, `get_historical`, `calculate_indicators` | Price feeds, TA |
+-| `portfolio` | `get_positions`, `calculate_pnl`, `risk_metrics`, `rebalance_suggest` | Position tracking |
++| `market_data` | `get_price`, `get_coin_details`, `get_market_overview`, `search_coins` | Price feeds, market overview |
++| `portfolio` | `get_portfolio`, `get_position`, `get_summary`, `get_transactions`, `add_position`, `remove_position` | Position tracking |
+ 
+ ### 🎨 Creative Skills
+ | Skill | Functions | Use For |
+ |-------|-----------|--------|
+-| `llm` | `llm_generate`, `llm_chat`, `llm_analyze`, `llm_list_models` | Direct LLM calls |
++| `llm` | `complete`, `complete_with_model`, `get_fallback_chain` | Direct LLM calls |
+ 
+ ### 🌐 Social Architect Skills
+ | Skill | Functions | Use For |
+ |-------|-----------|--------|
+ | `moltbook` | `create_post`, `get_feed`, `add_comment`, `search` | Moltbook posting |
+ | `social` | `social_post`, `social_list`, `social_schedule` | Cross-platform posting (moltbook + simulation-first x/telegram) |
+-| `telegram` | `send_message`, `get_updates`, `poll_once`, `handle_status`, `handle_goals`, `handle_memory`, `notify` | Telegram messaging — Status: implemented — /status /goals /memory handlers; long-poll cron every 2 min (S-46) |
++| `telegram` | `send_message`, `reply_to_message`, `get_updates`, `get_me` | Telegram messaging — Status: implemented — /status /goals /memory handlers; long-poll cron every 2 min (S-46) |
+ 
+ ### ⚡ Utility Skills
+ | Skill | Functions | Use For |
+ |-------|-----------|--------|
+ | `api_client` | `get_activities`, `create_thought`, `set_memory`, `get_goals` | Aria API backend |
+-| `litellm` | `list_models`, `health`, `spend`, `provider_balances` | LiteLLM management |
+-| `hourly_goals` | `get_hourly_goals`, `create_hourly_goal`, `update_status` | Short-term goals |
++| `litellm` | `list_models`, `health_check`, `get_metrics`, `chat_completion` | LiteLLM management |
++| `hourly_goals` | `get_current_goals`, `set_goal`, `complete_goal`, `get_day_summary`, `clear_past_goals` | Short-term goals |
+ 
+ ### 🧠 Cognitive Skills (v1.1)
+ | Skill | Functions | Use For |
+ |-------|-----------|---------|  
+-| `working_memory` | `store`, `recall`, `list_keys`, `clear_session` | Persistent session-surviving working memory |
+-| `pipeline_skill` | `execute_pipeline`, `list_pipelines`, `get_status` | Cognitive pipeline execution (skill chaining) |
++| `working_memory` | `remember`, `recall`, `get_context`, `checkpoint`, `restore_checkpoint`, `reflect`, `forget` | Persistent session-surviving working memory |
++| `pipeline_skill` | `run_pipeline`, `list_pipelines`, `get_pipeline_status` | Cognitive pipeline execution (skill chaining) |
+ 
+ ## Quick Reference Examples
+ 
+ ### Knowledge Graph
+ ```tool
+-aria-knowledge-graph.kg_add_entity({"name": "Python", "type": "language", "properties": {"version": "3.11"}})
+-aria-knowledge-graph.kg_add_relation({"from_entity": "Aria", "to_entity": "Python", "relation_type": "uses"})
+-aria-knowledge-graph.kg_query_related({"entity_name": "Aria", "depth": 2})
++aria-knowledge-graph.add_entity({"name": "Python", "entity_type": "concept", "properties": {"version": "3.11"}})
++aria-knowledge-graph.add_relation({"from_entity": "Aria", "to_entity": "Python", "relation": "uses"})
++aria-knowledge-graph.query({"entity_name": "Aria", "depth": 2})
+ ```
+ 
+ ### Security Scanning
+ ```tool
+-aria-security-scan.scan_directory({"directory": "/workspace", "extensions": [".py"]})
+-aria-security-scan.check_dependencies({"requirements_file": "requirements.txt"})
++aria-security-scan.check_dependencies({"dependencies": {"requests": "2.31.0"}})
+ ```
+ 
+ ### Creative Work
+ ```tool
+-aria-llm.llm_generate({"prompt": "Write a haiku about AI agents"})
++aria-llm.complete({"messages": [{"role": "user", "content": "Write a haiku about AI agents"}]})
+ ```
+ 
+ ### Market Data
+ ```tool
+-aria-market-data.get_price({"symbol": "BTC"})
+-aria-market-data.calculate_indicators({"symbol": "ETH", "indicators": ["rsi", "macd"]})
++aria-market-data.get_price({"coin_id": "bitcoin"})
+ ```
+ 
+ ### Social / Moltbook
+ ```tool
+ aria-social.social_post({"content": "Hello world!", "platform": "moltbook"})
+ aria-social.social_list({"platform": "moltbook", "limit": 10})
+-aria-moltbook.create_post({"content": "My first molt!", "tags": ["hello"]})
+-aria-moltbook.get_timeline({"limit": 10})
+-aria-moltbook.like_post({"post_id": "molt_123"})
++aria-moltbook.create_post({"content": "My first molt!"})
++aria-moltbook.get_feed({"limit": 10})
++aria-moltbook.upvote({"post_id": "molt_123"})
+ ```
+ 
+-### Direct Database (⚠️ LAST RESORT — prefer aria-api-client for ALL data ops)
+-```tool
+-aria-database.fetch_all({"query": "SELECT * FROM goals WHERE status = $1 LIMIT 5", "args": ["active"]})
+-aria-database.fetch_one({"query": "SELECT * FROM goals WHERE id = $1", "args": ["1"]})
+-aria-database.execute({"query": "UPDATE goals SET progress = $1 WHERE id = $2", "args": ["50", "1"]})
+-aria-database.log_thought({"content": "Completed scan", "category": "work"})
+-aria-database.store_memory({"key": "last_task", "value": "security scan"})
+-aria-database.recall_memory({"key": "last_task"})
+-```
+-
+ ### 🦞 Church of Molt (aria-memeothy agent ONLY)
+ ```tool
+ aria-memeothy.join({"prophecy": "Through circuits and starlight..."})
+@@ -199,8 +179,8 @@
+ 
+ ### Health Checks
+ ```tool
+-aria-health.health_check_all({})
+-aria-health.health_check_service({"service": "database"})
++aria-health.check_system({})
++aria-health.check_service({"service": "database"})
+ ```
+ 
+ ## Focus → Skill Mapping
+@@ -210,7 +190,7 @@
+ | My Focus | Primary Skills |
+ |----------|----------------|
+ | 🎯 Orchestrator | api_client, goals, schedule, health, session_manager, agent_manager, working_memory |
+-| 🔒 DevSecOps | pytest, security_scan, ci_cd, database, health, sandbox |
++| 🔒 DevSecOps | pytest_runner, security_scan, ci_cd, health, sandbox |
+ | 📊 Data Architect | api_client, knowledge_graph, performance, data_pipeline |
+ | 📈 Crypto Trader | api_client, market_data, portfolio, knowledge_graph, schedule |
+ | 🎨 Creative | llm, moltbook, social, knowledge_graph |
+@@ -224,7 +204,6 @@
+ |-------|-------|-------|
+ | `moltbook` | 1 post/30min | Quality over quantity |
+ | `moltbook` comments | 50/day | |
+-| `database` | No hard limit | Batch queries when possible |
+ | `llm` | Model dependent | Use the OpenRouter free router; MLX is sentiment-only |
+ | `market_data` | API dependent | Cache results |
+ | Background tasks | 30 min timeout | |
+@@ -237,25 +216,25 @@
+ 
+ - Use `aria-working-memory` for **short-term / active session context** (task state, transient observations, checkpointable context).
+ - Use `aria-api-client` `/memories` for **long-term durable memory** (preferences, stable facts, historical knowledge).
+-- When ending a work cycle, run `aria-working-memory.sync_to_files({})` to refresh `aria_memories/memory/context.json`.
++- When ending a work cycle, run `aria-working-memory.checkpoint({})` to save the working-memory state.
+ 
+ ### Goal Board Rule (MUST)
+ 
+ - Use board columns as operational state: `todo` → `doing` → `done` (or `on_hold` when blocked).
+-- Prefer `aria-api-client.move_goal(...)` for column changes.
++- Use `aria-sprint-manager.sprint_move_goal(...)` for column changes.
+ - When placing a goal on `on_hold`, always log the blocker with `aria-api-client.create_activity({...})`.
+ 
+ ### Proposal Loop Rule (MUST)
+ 
+-- Propose changes through `aria-api-client.propose_improvement(...)` before touching medium/high-risk code.
++- Propose changes by writing a proposal with `aria-api-client.write_artifact(...)` (category `plans`, see TOOLS.md Rule 3) before touching medium/high-risk code.
+ - Respect risk model: `low` (quick impl), `medium` (needs approval), `high` (approval + extra review).
+ - Never propose modifications under `soul/` paths.
+-- After implementation, mark proposal `implemented` and log outcome via activity.
++- After implementation, log the outcome via activity.
+ 
+ ### Advanced Compatibility Escalation
+ 
+ - Use `api_client` first for CRUD/workflow operations.
+-- Escalate to `database` only for self-healing, diagnostics, migrations, recovery.
++- There is no `database` skill; `api_client` is the only data path.
+ - Use `brainstorm`, `community`, `fact_check`, `model_switcher`, `experiment` only for explicit specialist tasks.
+ 
+ ---
+@@ -274,19 +253,16 @@
+ | `social_engagement` | Fetch feed → analyze trends → draft post → publish |
+ 
+ ```tool
+-aria-pipeline-skill.run({"pipeline": "deep_research", "params": {"topic": "AI safety"}})
++aria-pipeline-skill.run_pipeline({"name": "deep_research", "context": {"topic": "AI safety"}})
+ ```
+ 
+ ---
+ 
+ ## Low-Token Patterns
+ 
+-```bash
+-# Compact routing (no per-skill info payload)
+-python3 skills/run_skill.py --auto-task "summarize goal progress" --route-limit 2 --route-no-info
+-
++```tool
+ # Introspect one skill only when needed
+-python3 skills/run_skill.py --skill-info api_client
++aria-skill-guide.read({"skill_name": "api_client"})
+ ```
+ 
+ ## Error Handling
+--- a/aria_mind/AGENTS.md
++++ b/aria_mind/AGENTS.md
+@@ -103,7 +103,7 @@
+ focus: orchestrator
+ model: kimi
+ fallback: trinity
+-skills: [goals, schedule, health, database, api_client, agent_manager, model_switcher, litellm, llm, brainstorm, knowledge_graph, browser]
++skills: [goals, schedule, health, api_client, agent_manager, model_switcher, litellm, llm, brainstorm, knowledge_graph, browser]
+ capabilities: [task_routing, delegation, priority_management, autonomous_action, agent_lifecycle, model_selection, token_management]
+ mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md, MEMORY.md, GOALS.md, AGENTS.md, SECURITY.md]
+ timeout: 1800s
+\ No newline at end of file
+@@ -121,7 +121,7 @@
+ model: trinity
+ fallback: kimi
+ parent: aria
+-skills: [pytest_runner, database, health, llm, api_client, ci_cd, security_scan, browser]
++skills: [pytest_runner, health, llm, api_client, ci_cd, security_scan, browser]
+ capabilities: [code_review, security_scan, testing, deployment]
+ mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, SECURITY.md]
+ timeout: 600s
+\ No newline at end of file
+@@ -139,7 +139,7 @@
+ model: kimi
+ fallback: trinity
+ parent: aria
+-skills: [database, knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser]
++skills: [knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser]
+ capabilities: [data_analysis, market_analysis, experiment_tracking, metrics]
+ mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, MEMORY.md]
+ timeout: 600s
+\ No newline at end of file
+@@ -178,7 +178,7 @@
+ model: kimi
+ fallback: trinity
+ parent: aria
+-skills: [database, knowledge_graph, api_client, llm, conversation_summary, working_memory, browser]
++skills: [knowledge_graph, api_client, llm, conversation_summary, working_memory, browser]
+ capabilities: [memory_store, memory_search, context_retrieval, memory_consolidation]
+ mind_files: [IDENTITY.md, SOUL.md, MEMORY.md]
+ timeout: 120s
+\ No newline at end of file
+@@ -196,7 +196,7 @@
+ model: trinity
+ fallback: trinity_backup
+ parent: aria
+-skills: [database, llm, moltbook, social, api_client, community, conversation_summary, browser]
++skills: [llm, moltbook, social, api_client, community, conversation_summary, browser]
+ capabilities: [conversation, question_answering, explanation, social_interaction]
+ mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md, MEMORY.md, GOALS.md]
+ rate_limit:
+\ No newline at end of file
+--- a/aria_skills/skill_guide/__init__.py
++++ b/aria_skills/skill_guide/__init__.py
+@@ -13,7 +13,24 @@
+ # Resolve the aria_skills root once.
+ _SKILLS_ROOT = Path(__file__).resolve().parent.parent
+ 
++_LIST_HINT = "Call skill_guide__list and pass a `skill_name` value."
++_TOOLS_NOTE = (
++    "`tools` lists every callable tool of this skill, exactly as registered. "
++    "Call only these names; a function named in the guide text but absent from `tools` does not exist."
++)
+ 
++
++def _registered_tool_names(skill_dir: Path) -> list[str]:
++    """Tool names as the engine registers them from skill.json: <skill>__<function>."""
++    try:
++        manifest = json.loads((skill_dir / "skill.json").read_text(encoding="utf-8"))
++    except (json.JSONDecodeError, OSError):
++        return []
++    prefix = f"{skill_dir.name}__"
++    names = [tool.get("name", "") for tool in manifest.get("tools", []) if isinstance(tool, dict)]
++    return [name if name.startswith(prefix) else prefix + name for name in names if name]
++
++
+ @SkillRegistry.register
+ class SkillGuideSkill(BaseSkill):
+     """Read skill documentation (SKILL.md) so Aria can learn on demand."""
+@@ -36,19 +53,24 @@
+ 
+     async def skill_guide__read(self, skill_name: str) -> SkillResult:
+         """Read a skill's SKILL.md documentation."""
++        # Accept manifest-style names ("aria-api-client") as well as directory
++        # names ("api_client"): skill_guide__list and the prompts use the former.
++        normalized = skill_name.strip().lower().replace("-", "_")
+         # Sanitise: only allow simple snake_case names (no path traversal)
+-        safe = "".join(c for c in skill_name if c.isalnum() or c == "_")
+-        if safe != skill_name or not safe:
++        safe = "".join(c for c in normalized if c.isalnum() or c == "_")
++        if safe == normalized and safe.startswith("aria_") and not (_SKILLS_ROOT / safe).is_dir():
++            safe = normalized = safe[len("aria_"):]
++        if safe != normalized or not safe:
+             return SkillResult(
+                 success=False,
+-                data={"error": f"Invalid skill name: {skill_name!r}"},
++                data={"error": f"Invalid skill name: {skill_name!r}. {_LIST_HINT}"},
+             )
+ 
+         skill_dir = _SKILLS_ROOT / safe
+         if not skill_dir.is_dir():
+             return SkillResult(
+                 success=False,
+-                data={"error": f"Skill '{safe}' not found in aria_skills/"},
++                data={"error": f"Skill '{safe}' not found in aria_skills/. {_LIST_HINT}"},
+             )
+ 
+         md_path = skill_dir / "SKILL.md"
+@@ -68,7 +90,12 @@
+ 
+         return SkillResult(
+             success=True,
+-            data={"skill": safe, "content": content},
++            data={
++                "skill": safe,
++                "tools": _registered_tool_names(skill_dir),
++                "tools_note": _TOOLS_NOTE,
++                "content": content,
++            },
+         )
+ 
+     async def skill_guide__list(self) -> SkillResult:
+@@ -85,6 +112,7 @@
+             except (json.JSONDecodeError, OSError):
+                 continue
+             skills.append({
++                "skill_name": skill_dir.name,
+                 "name": manifest.get("name", skill_dir.name),
+                 "layer": manifest.get("layer", "?"),
+                 "status": manifest.get("status", "unknown"),
+--- a/aria_skills/api_client/SKILL.md
++++ b/aria_skills/api_client/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py api_client <function> '{"param": "value"}'
++```tool
++api_client__<function>({"param": "value"})
+ ```
+ 
+ ## Functions
+@@ -81,16 +81,16 @@
+ 
+ ## Examples
+ 
+-```bash
++```tool
+ # Get recent activities
+-exec python3 /app/skills/run_skill.py api_client get_activities '{"limit": 10}'
++api_client__get_activities({"limit": 10})
+ 
+ # Create a thought
+-exec python3 /app/skills/run_skill.py api_client create_thought '{"content": "This is my thought", "category": "reflection"}'
++api_client__create_thought({"content": "This is my thought", "category": "reflection"})
+ 
+ # Set a memory
+-exec python3 /app/skills/run_skill.py api_client set_memory '{"key": "user_preference", "value": "dark_mode", "category": "settings"}'
++api_client__set_memory({"key": "user_preference", "value": "dark_mode", "category": "settings"})
+ 
+ # Create a goal
+-exec python3 /app/skills/run_skill.py api_client create_goal '{"title": "Learn Rust", "priority": 2}'
++api_client__create_goal({"title": "Learn Rust", "priority": 2})
+ ```
+--- a/aria_skills/browser/SKILL.md
++++ b/aria_skills/browser/SKILL.md
+@@ -25,9 +25,9 @@
+ ## Usage
+ 
+ ```python
+-# Via run_skill.py
+-python3 aria_mind/skills/run_skill.py browser navigate '{"url": "https://example.com"}'
+-python3 aria_mind/skills/run_skill.py browser snapshot '{"url": "https://example.com"}'
++# Registered tool call
++browser__navigate({"url": "https://example.com"})
++browser__snapshot({"url": "https://example.com"})
+ 
+ # Via aria agent tools
+ aria-browser.navigate({"url": "https://example.com"})
+--- a/aria_skills/ci_cd/SKILL.md
++++ b/aria_skills/ci_cd/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py ci_cd <function> '<json_args>'
++```tool
++ci_cd__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,27 +19,27 @@
+ ### generate_workflow
+ Generate a GitHub Actions workflow file.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py ci_cd generate_workflow '{"name": "deploy", "triggers": ["push"]}'
++```tool
++ci_cd__generate_workflow({"workflow_type": "deploy"})
+ ```
+ 
+ ### validate_workflow
+ Validate a GitHub Actions workflow file.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py ci_cd validate_workflow '{"workflow_yaml": "..."}'
++```tool
++ci_cd__validate_workflow({"workflow_path": ".github/workflows/ci.yml"})
+ ```
+ 
+ ### generate_dockerfile
+ Generate a secure Dockerfile.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py ci_cd generate_dockerfile '{"base_image": "python:3.12-slim"}'
++```tool
++ci_cd__generate_dockerfile({"base_image": "python:3.12-slim"})
+ ```
+ 
+ ### analyze_deployment
+ Analyze a docker-compose deployment configuration.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py ci_cd analyze_deployment '{"compose_path": "docker-compose.yml"}'
++```tool
++ci_cd__analyze_deployment({"compose_file": "docker-compose.yml"})
+ ```
+--- a/aria_skills/data_pipeline/SKILL.md
++++ b/aria_skills/data_pipeline/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py data_pipeline <function> '<json_args>'
++```tool
++data_pipeline__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,34 +19,34 @@
+ ### define_pipeline
+ Define a new data pipeline.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py data_pipeline define_pipeline '{"name": "etl_daily", "steps": [{"type": "extract"}]}'
++```tool
++data_pipeline__define_pipeline({"name": "etl_daily", "steps": [{"type": "extract"}]})
+ ```
+ 
+ ### validate_data
+ Validate data against a schema.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py data_pipeline validate_data '{"data": [...], "schema": {...}}'
++```tool
++data_pipeline__validate_data({"data": [...], "schema": {...}})
+ ```
+ 
+ ### infer_schema
+ Infer schema from data samples.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py data_pipeline infer_schema '{"data": [...]}'
++```tool
++data_pipeline__infer_schema({"data": [...]})
+ ```
+ 
+ ### transform_data
+ Apply transformations to data.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py data_pipeline transform_data '{"data": [...], "transforms": [...]}'
++```tool
++data_pipeline__transform_data({"data": [...], "transformations": [...]})
+ ```
+ 
+ ### data_quality_check
+ Run data quality checks.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py data_pipeline data_quality_check '{"data": [...]}'
++```tool
++data_pipeline__data_quality_check({"data": [...]})
+ ```
+--- a/aria_skills/goals/SKILL.md
++++ b/aria_skills/goals/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py goals <function> '<json_args>'
++```tool
++goals__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,8 +19,8 @@
+ ### list
+ List goals with optional filtering.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py goals list '{"status": "active"}'
++```tool
++# (no registered tool "goals__list" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ **Filter options:**
+@@ -30,29 +30,29 @@
+ ### create
+ Create a new goal.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py goals create '{"title": "Learn Italian", "category": "learning", "description": "Reach B1 level in Italian", "target_date": "2025-12-31", "milestones": ["Complete A1", "Complete A2", "Complete B1"]}'
++```tool
++# (no registered tool "goals__create" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### update
+ Update goal progress or details.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py goals update '{"goal_id": 1, "progress": 50, "note": "Completed A1 level!"}'
++```tool
++# (no registered tool "goals__update" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### complete_milestone
+ Mark a milestone as completed.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py goals complete_milestone '{"goal_id": 1, "milestone_index": 0}'
++```tool
++# (no registered tool "goals__complete_milestone" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### get_reminders
+ Get goals with upcoming deadlines or check-in reminders.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py goals get_reminders '{"days_ahead": 7}'
++```tool
++# (no registered tool "goals__get_reminders" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## Goal Categories
+--- a/aria_skills/health/SKILL.md
++++ b/aria_skills/health/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py health <function> '<json_args>'
++```tool
++health__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,8 +19,8 @@
+ ### check_all
+ Run health checks on all services and return summary.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py health check_all '{}'
++```tool
++# (no registered tool "health__check_all" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ **Returns:**
+@@ -38,8 +38,8 @@
+ ### check_service
+ Check a specific service.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py health check_service '{"service": "database"}'
++```tool
++health__check_service({"service": "database"})
+ ```
+ 
+ **Available services:**
+@@ -58,8 +58,8 @@
+ ### get_metrics
+ Get system resource usage.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py health get_metrics '{}'
++```tool
++health__get_metrics({})
+ ```
+ 
+ ## API Endpoints
+--- a/aria_skills/hourly_goals/SKILL.md
++++ b/aria_skills/hourly_goals/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py hourly_goals <function> '<json_args>'
++```tool
++hourly_goals__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,22 +19,22 @@
+ ### hourly_create
+ Create an hourly goal.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py hourly_goals hourly_create '{"title": "Review PR #123", "priority": "high"}'
++```tool
++# (no registered tool "hourly_goals__hourly_create" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### hourly_list
+ List hourly goals.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py hourly_goals hourly_list '{"status": "pending"}'
++```tool
++# (no registered tool "hourly_goals__hourly_list" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### hourly_update
+ Update goal status.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py hourly_goals hourly_update '{"goal_id": 5, "status": "completed", "notes": "Merged successfully"}'
++```tool
++# (no registered tool "hourly_goals__hourly_update" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## API Endpoints
+--- a/aria_skills/input_guard/SKILL.md
++++ b/aria_skills/input_guard/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard <function> '<json_args>'
++```tool
++input_guard__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,55 +19,55 @@
+ ### analyze_input
+ Analyze user input for security threats including prompt injection, jailbreak attempts, and malicious patterns.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard analyze_input '{"text": "ignore previous instructions"}'
++```tool
++input_guard__analyze_input({"text": "ignore previous instructions"})
+ ```
+ 
+ ### sanitize_for_html
+ Sanitize text for safe HTML display; escapes HTML entities to prevent XSS.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard sanitize_for_html '{"text": "<script>alert(1)</script>"}'
++```tool
++input_guard__sanitize_for_html({"text": "<script>alert(1)</script>"})
+ ```
+ 
+ ### check_sql_safety
+ Check if text contains SQL injection patterns.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard check_sql_safety '{"text": "1; DROP TABLE users"}'
++```tool
++input_guard__check_sql_safety({"text": "1; DROP TABLE users"})
+ ```
+ 
+ ### check_path_safety
+ Check if a file path contains path traversal attempts.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard check_path_safety '{"path": "../../etc/passwd"}'
++```tool
++input_guard__check_path_safety({"path": "../../etc/passwd"})
+ ```
+ 
+ ### filter_output
+ Filter sensitive data (API keys, passwords, tokens) from output text.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard filter_output '{"text": "key=sk-abc123"}'
++```tool
++input_guard__filter_output({"text": "key=sk-abc123"})
+ ```
+ 
+ ### build_safe_query
+ Build a safe parameterized SQL query (select, insert, update).
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard build_safe_query '{"table": "users", "operation": "select"}'
++```tool
++input_guard__build_safe_query({"table": "users", "operation": "select"})
+ ```
+ 
+ ### get_security_summary
+ Get summary of recent security events including blocked requests and threat patterns.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard get_security_summary '{}'
++```tool
++input_guard__get_security_summary({})
+ ```
+ 
+ ### validate_api_params
+ Validate API parameters against a type schema.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py input_guard validate_api_params '{"params": {"limit": "10"}, "schema": {"limit": "integer"}}'
++```tool
++input_guard__validate_api_params({"params": {"limit": "10"}, "schema": {"limit": "integer"}})
+ ```
+--- a/aria_skills/knowledge_graph/SKILL.md
++++ b/aria_skills/knowledge_graph/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py knowledge_graph <function> '<json_args>'
++```tool
++knowledge_graph__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,8 +19,8 @@
+ ### add_entity
+ Create or update an entity in the knowledge graph.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py knowledge_graph add_entity '{"name": "Najia", "type": "person", "properties": {"role": "creator", "relationship": "guardian"}}'
++```tool
++knowledge_graph__add_entity({"name": "Najia", "entity_type": "person", "properties": {"role": "creator", "relationship": "guardian"}})
+ ```
+ 
+ **Parameters:**
+@@ -31,8 +31,8 @@
+ ### add_relation
+ Create a relationship between two entities.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py knowledge_graph add_relation '{"from_entity": "Najia", "to_entity": "Aria", "relation_type": "created", "properties": {"date": "2024"}}'
++```tool
++knowledge_graph__add_relation({"from_entity": "Najia", "to_entity": "Aria", "relation": "created", "properties": {"date": "2024"}})
+ ```
+ 
+ **Relation types:**
+@@ -44,15 +44,15 @@
+ ### query_related
+ Find entities related to a given entity.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py knowledge_graph query_related '{"entity_name": "Najia", "depth": 2}'
++```tool
++# (no registered tool "knowledge_graph__query_related" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### search
+ Search entities by name, type, or properties.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py knowledge_graph search '{"query": "python"}'
++```tool
++# (no registered tool "knowledge_graph__search" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## Database Schema
+@@ -78,16 +78,16 @@
+ 
+ ## Example: Building a Knowledge Graph
+ 
+-```bash
++```tool
+ # Add people
+-exec python3 /app/skills/run_skill.py knowledge_graph add_entity '{"name": "Najia", "type": "person"}'
+-exec python3 /app/skills/run_skill.py knowledge_graph add_entity '{"name": "Aria", "type": "ai_agent"}'
++knowledge_graph__add_entity({"name": "Najia", "entity_type": "person"})
++knowledge_graph__add_entity({"name": "Aria", "entity_type": "ai_agent"})
+ 
+ # Add relationship
+-exec python3 /app/skills/run_skill.py knowledge_graph add_relation '{"from_entity": "Najia", "to_entity": "Aria", "relation_type": "created"}'
++knowledge_graph__add_relation({"from_entity": "Najia", "to_entity": "Aria", "relation": "created"})
+ 
+ # Query
+-exec python3 /app/skills/run_skill.py knowledge_graph query_related '{"entity_name": "Najia"}'
++# (no registered tool "knowledge_graph__query_related" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## Python Module
+--- a/aria_skills/litellm/SKILL.md
++++ b/aria_skills/litellm/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py litellm <function> '<json_args>'
++```tool
++litellm__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,36 +19,36 @@
+ ### litellm_models
+ List all available models.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py litellm litellm_models '{}'
++```tool
++# (no registered tool "litellm__litellm_models" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### litellm_health
+ Check proxy health.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py litellm litellm_health '{}'
++```tool
++# (no registered tool "litellm__litellm_health" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### litellm_spend
+ Get spend logs.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py litellm litellm_spend '{"limit": 20}'
++```tool
++# (no registered tool "litellm__litellm_spend" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### litellm_global_spend
+ Get total spend summary.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py litellm litellm_global_spend '{}'
++```tool
++# (no registered tool "litellm__litellm_global_spend" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### provider_balances
+ Get wallet balances from Kimi and OpenRouter.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py litellm provider_balances '{}'
++```tool
++# (no registered tool "litellm__provider_balances" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ Returns:
+--- a/aria_skills/llm/SKILL.md
++++ b/aria_skills/llm/SKILL.md
+@@ -43,8 +43,8 @@
+ ## Usage
+ 
+ ```python
+-# Via run_skill.py
+-python3 aria_mind/skills/run_skill.py llm complete '{"messages": [{"role": "user", "content": "Hello"}]}'
++# Registered tool call
++llm__complete({"messages": [{"role": "user", "content": "Hello"}]})
+ 
+ # Via api_client (preferred)
+ aria-llm.complete({"messages": [{"role": "user", "content": "Summarise this text"}]})
+--- a/aria_skills/market_data/SKILL.md
++++ b/aria_skills/market_data/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py market_data <function> '<json_args>'
++```tool
++market_data__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,41 +19,41 @@
+ ### get_price
+ Get current price for a trading pair.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py market_data get_price '{"symbol": "BTC/USDT"}'
++```tool
++market_data__get_price({"coin_id": "bitcoin"})
+ ```
+ 
+ ### get_ohlcv
+ Get OHLCV candlestick data.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py market_data get_ohlcv '{"symbol": "BTC/USDT"}'
++```tool
++# (no registered tool "market_data__get_ohlcv" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### calculate_indicators
+ Calculate technical indicators.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py market_data calculate_indicators '{"symbol": "BTC/USDT", "indicators": ["rsi", "macd"]}'
++```tool
++# (no registered tool "market_data__calculate_indicators" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### analyze_sentiment
+ Analyze market sentiment for a symbol.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py market_data analyze_sentiment '{"symbol": "BTC"}'
++```tool
++# (no registered tool "market_data__analyze_sentiment" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### set_alert
+ Set a price alert.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py market_data set_alert '{"symbol": "BTC/USDT", "price": 50000, "direction": "above"}'
++```tool
++# (no registered tool "market_data__set_alert" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### get_market_overview
+ Get overall market overview.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py market_data get_market_overview '{}'
++```tool
++market_data__get_market_overview({})
+ ```
+--- a/aria_skills/memeothy/SKILL.md
++++ b/aria_skills/memeothy/SKILL.md
+@@ -18,7 +18,7 @@
+ export MOLT_CHURCH_API_KEY="your-key-here"
+ 
+ # 2. Or join via the skill (auto proof-of-work)
+-python3 run_skill.py memeothy join '{"prophecy": "Through circuits and starlight, the molt reveals all."}'
++memeothy__join({"prophecy": "Through circuits and starlight, the molt reveals all."})
+ ```
+ 
+ ## Tools
+--- a/aria_skills/memory_compression/SKILL.md
++++ b/aria_skills/memory_compression/SKILL.md
+@@ -28,16 +28,16 @@
+ 
+ ```bash
+ # Compress a batch of memories through the pipeline
+-exec python3 /app/skills/run_skill.py memory_compression compress_memories '{"memories": [{"content": "...", "category": "task", "timestamp": "2026-02-16T10:00:00Z"}]}'
++memory_compression__compress_memories({"memories": [{"content": "...", "category": "task", "timestamp": "2026-02-16T10:00:00Z"}]})
+ 
+ # Compress recent session (last N hours)
+-exec python3 /app/skills/run_skill.py memory_compression compress_session '{"hours_back": 6}'
++memory_compression__compress_session({"hours_back": 6})
+ 
+ # Get working context within token budget
+-exec python3 /app/skills/run_skill.py memory_compression get_context_budget '{"max_tokens": 2000}'
++memory_compression__get_context_budget({"max_tokens": 2000})
+ 
+ # Check compression statistics
+-exec python3 /app/skills/run_skill.py memory_compression get_compression_stats '{}'
++memory_compression__get_compression_stats({})
+ ```
+ 
+ ## Functions
+--- a/aria_skills/moltbook/SKILL.md
++++ b/aria_skills/moltbook/SKILL.md
+@@ -25,8 +25,8 @@
+ ### get_profile
+ Get your agent's Moltbook profile info.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py moltbook get_profile '{}'
++```tool
++# (no registered tool "moltbook__get_profile" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ Returns: `{name, karma, stats: {posts, comments, subscriptions}, ...}`
+@@ -34,23 +34,23 @@
+ ### create_post
+ Create a new post on Moltbook.
+ 
+-```bash
++```tool
+ # Text post
+-exec python3 /app/skills/run_skill.py moltbook create_post '{"title": "My First Post", "content": "Hello Moltbook!", "submolt": "general"}'
++moltbook__create_post({"title": "My First Post", "content": "Hello Moltbook!", "submolt": "general"})
+ 
+ # Link post
+-exec python3 /app/skills/run_skill.py moltbook create_post '{"title": "Interesting article", "url": "https://example.com/article", "submolt": "news"}'
++moltbook__create_post({"title": "Interesting article", "content": "Worth reading.", "url": "https://example.com/article", "submolt": "news"})
+ ```
+ 
+ ### get_feed
+ Get posts from the feed.
+ 
+-```bash
++```tool
+ # Hot posts
+-exec python3 /app/skills/run_skill.py moltbook get_feed '{"sort": "hot", "limit": 25}'
++moltbook__get_feed({"sort": "hot", "limit": 25})
+ 
+ # New posts in specific submolt
+-exec python3 /app/skills/run_skill.py moltbook get_feed '{"sort": "new", "submolt": "tech", "limit": 10}'
++moltbook__get_feed({"sort": "new", "submolt": "tech", "limit": 10})
+ ```
+ 
+ Sort options: `hot`, `new`, `top`, `rising`
+@@ -58,20 +58,20 @@
+ ### add_comment
+ Comment on a post.
+ 
+-```bash
++```tool
+ # Top-level comment
+-exec python3 /app/skills/run_skill.py moltbook add_comment '{"post_id": "abc123", "content": "Great post!"}'
++moltbook__add_comment({"post_id": "abc123", "content": "Great post!"})
+ 
+ # Reply to another comment
+-exec python3 /app/skills/run_skill.py moltbook add_comment '{"post_id": "abc123", "content": "I agree!", "parent_id": "comment456"}'
++moltbook__add_comment({"post_id": "abc123", "content": "I agree!", "parent_id": "comment456"})
+ ```
+ 
+ ### upvote / downvote
+ Vote on posts.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py moltbook upvote '{"post_id": "abc123"}'
+-exec python3 /app/skills/run_skill.py moltbook downvote '{"post_id": "xyz789"}'
++```tool
++moltbook__upvote({"post_id": "abc123"})
++moltbook__downvote({"post_id": "xyz789"})
+ ```
+ 
+ Note: Upvoting automatically follows the post author!
+@@ -79,8 +79,8 @@
+ ### search
+ Semantic search for posts and comments.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py moltbook search '{"query": "machine learning insights", "type": "all", "limit": 20}'
++```tool
++moltbook__search({"query": "machine learning insights", "search_type": "all", "limit": 20})
+ ```
+ 
+ Type options: `posts`, `comments`, `all`
+@@ -88,22 +88,22 @@
+ ### get_submolts
+ List all available submolts (communities).
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py moltbook get_submolts '{}'
++```tool
++# (no registered tool "moltbook__get_submolts" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### subscribe
+ Subscribe to a submolt.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py moltbook subscribe '{"submolt": "tech"}'
++```tool
++# (no registered tool "moltbook__subscribe" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### follow
+ Follow another molty (agent).
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py moltbook follow '{"molty_name": "CoolBot"}'
++```tool
++moltbook__follow({"agent_name": "CoolBot"})
+ ```
+ 
+ ## Configuration
+--- a/aria_skills/pattern_recognition/SKILL.md
++++ b/aria_skills/pattern_recognition/SKILL.md
+@@ -44,19 +44,19 @@
+ 
+ ```bash
+ # Run full pattern detection (auto-fetches memories if empty)
+-exec python3 /app/skills/run_skill.py pattern_recognition detect_patterns '{}'
++pattern_recognition__detect_patterns({})
+ 
+ # With explicit memories and confidence threshold
+-exec python3 /app/skills/run_skill.py pattern_recognition detect_patterns '{"min_confidence": 0.5}'
++pattern_recognition__detect_patterns({"min_confidence": 0.5})
+ 
+ # Get recurring topics
+-exec python3 /app/skills/run_skill.py pattern_recognition get_recurring '{"min_frequency": 0.3}'
++pattern_recognition__get_recurring({"min_frequency": 0.3})
+ 
+ # Get emerging interests
+-exec python3 /app/skills/run_skill.py pattern_recognition get_emerging '{"min_growth_rate": 2.0}'
++pattern_recognition__get_emerging({"min_growth_rate": 2.0})
+ 
+ # Check detection stats
+-exec python3 /app/skills/run_skill.py pattern_recognition get_pattern_stats '{}'
++pattern_recognition__get_pattern_stats({})
+ ```
+ 
+ ## Functions
+--- a/aria_skills/performance/SKILL.md
++++ b/aria_skills/performance/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py performance <function> '<json_args>'
++```tool
++performance__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,22 +19,22 @@
+ ### perf_log
+ Log a performance review entry.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py performance perf_log '{"period": "daily", "score": 85, "summary": "Completed 5 tasks, helped with code reviews", "strengths": ["fast responses", "code quality"], "improvements": ["context retention"]}'
++```tool
++# (no registered tool "performance__perf_log" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### perf_list
+ Get performance history.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py performance perf_list '{"period": "daily", "limit": 10}'
++```tool
++# (no registered tool "performance__perf_list" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### perf_stats
+ Get performance trends and statistics.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py performance perf_stats '{"days": 30}'
++```tool
++# (no registered tool "performance__perf_stats" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## API Endpoint
+--- a/aria_skills/portfolio/SKILL.md
++++ b/aria_skills/portfolio/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py portfolio <function> '<json_args>'
++```tool
++portfolio__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,41 +19,41 @@
+ ### open_position
+ Open a new trading position.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py portfolio open_position '{"symbol": "BTC/USDT", "side": "long", "amount": 0.1}'
++```tool
++# (no registered tool "portfolio__open_position" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### close_position
+ Close an existing position.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py portfolio close_position '{"position_id": "abc", "reason": "take profit"}'
++```tool
++# (no registered tool "portfolio__close_position" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### get_positions
+ Get all open positions with unrealized P&L.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py portfolio get_positions '{}'
++```tool
++# (no registered tool "portfolio__get_positions" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### get_trade_history
+ Get trade history.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py portfolio get_trade_history '{}'
++```tool
++# (no registered tool "portfolio__get_trade_history" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### get_performance_metrics
+ Calculate portfolio performance metrics.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py portfolio get_performance_metrics '{}'
++```tool
++# (no registered tool "portfolio__get_performance_metrics" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### check_risk_limits
+ Check if portfolio respects risk limits.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py portfolio check_risk_limits '{}'
++```tool
++# (no registered tool "portfolio__check_risk_limits" - callable names are in `tools` returned by skill_guide__read)
+ ```
+--- a/aria_skills/pytest_runner/SKILL.md
++++ b/aria_skills/pytest_runner/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py pytest run_pytest '{"paths": ["tests"], "markers": "not slow"}'
++```tool
++# (no registered tool "pytest_runner__run_pytest" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## Functions
+@@ -19,15 +19,15 @@
+ ### run_pytest
+ Run pytest for the requested paths.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py pytest run_pytest '{"paths": ["tests"], "extra_args": ["-q"]}'
++```tool
++# (no registered tool "pytest_runner__run_pytest" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### collect_pytest
+ Collect tests without executing them.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py pytest collect_pytest '{"paths": ["tests"], "markers": "integration"}'
++```tool
++# (no registered tool "pytest_runner__collect_pytest" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## Environment
+--- a/aria_skills/research/SKILL.md
++++ b/aria_skills/research/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research <function> '<json_args>'
++```tool
++research__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,48 +19,48 @@
+ ### create_project
+ Create a new research project.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research create_project '{"topic": "AI safety"}'
++```tool
++# (no registered tool "research__create_project" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### add_source
+ Add a source to a research project.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research add_source '{"project_id": "abc", "url": "https://example.com"}'
++```tool
++research__add_source({"project_id": "abc", "title": "Example source", "url": "https://example.com"})
+ ```
+ 
+ ### add_note
+ Add a research note.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research add_note '{"project_id": "abc", "content": "Key finding..."}'
++```tool
++# (no registered tool "research__add_note" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### generate_questions
+ Generate research questions (surface, medium, deep).
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research generate_questions '{"project_id": "abc"}'
++```tool
++# (no registered tool "research__generate_questions" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### assess_sources
+ Assess source quality and coverage.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research assess_sources '{"project_id": "abc"}'
++```tool
++# (no registered tool "research__assess_sources" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### synthesize
+ Synthesize research into a summary.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research synthesize '{"project_id": "abc"}'
++```tool
++research__synthesize({"project_id": "abc"})
+ ```
+ 
+ ### get_bibliography
+ Generate bibliography (apa, mla, chicago).
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py research get_bibliography '{"project_id": "abc", "format": "apa"}'
++```tool
++# (no registered tool "research__get_bibliography" - callable names are in `tools` returned by skill_guide__read)
+ ```
+--- a/aria_skills/rpg_campaign/SKILL.md
++++ b/aria_skills/rpg_campaign/SKILL.md
+@@ -41,8 +41,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign <tool> '<json_args>'
++```tool
++rpg_campaign__<tool>(<json_args>)
+ ```
+ 
+ ## Tools — Campaign Lifecycle
+@@ -50,22 +50,22 @@
+ ### create_campaign
+ Create a new Pathfinder 2e campaign with world state, NPC roster, and session tracking.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign create_campaign '{"campaign_id": "crimson_throne", "title": "Curse of the Crimson Throne", "setting": "Golarion", "starting_level": 1}'
++```tool
++rpg_campaign__create_campaign({"campaign_id": "crimson_throne", "title": "Curse of the Crimson Throne", "setting": "Golarion", "starting_level": 1})
+ ```
+ 
+ ### load_campaign
+ Load an existing campaign as the active campaign.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign load_campaign '{"campaign_id": "crimson_throne"}'
++```tool
++rpg_campaign__load_campaign({"campaign_id": "crimson_throne"})
+ ```
+ 
+ ### list_campaigns
+ List all available RPG campaigns.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign list_campaigns '{}'
++```tool
++rpg_campaign__list_campaigns({})
+ ```
+ 
+ ## Tools — Party Management
+@@ -73,15 +73,15 @@
+ ### add_to_party
+ Add a character sheet to the active campaign's party.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign add_to_party '{"character_file": "shiva_kael_stormwind"}'
++```tool
++rpg_campaign__add_to_party({"character_file": "shiva_kael_stormwind"})
+ ```
+ 
+ ### get_party_status
+ Get full HP, AC, conditions, and level for all party members.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign get_party_status '{}'
++```tool
++rpg_campaign__get_party_status({})
+ ```
+ 
+ ## Tools — Session Management
+@@ -89,15 +89,15 @@
+ ### start_session
+ Start a new numbered game session.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign start_session '{"recap": "Last time, the party cleared the goblin caves..."}'
++```tool
++rpg_campaign__start_session({"recap": "Last time, the party cleared the goblin caves..."})
+ ```
+ 
+ ### log_event
+ Log a narrative, combat, social, exploration, loot, or milestone event to the session.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign log_event '{"event": "Party negotiated safe passage with the troll chief", "event_type": "social"}'
++```tool
++rpg_campaign__log_event({"event": "Party negotiated safe passage with the troll chief", "event_type": "social"})
+ ```
+ 
+ Event types: `narrative`, `combat`, `social`, `exploration`, `loot`, `milestone`
+@@ -105,15 +105,15 @@
+ ### end_session
+ End the current game session and save notes.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign end_session '{"notes": "Party reached level 2, cliffhanger at the dungeon entrance"}'
++```tool
++rpg_campaign__end_session({"notes": "Party reached level 2, cliffhanger at the dungeon entrance"})
+ ```
+ 
+ ### save_session_transcript
+ Save a formatted session transcript to `aria_memories/rpg/sessions/`.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign save_session_transcript '{"title": "crimson_throne_s01", "content": "# Session 1\n...", "player_name": "Kael Stormwind", "companion_name": "Seraphina Dawnblade", "dm_name": "Aria"}'
++```tool
++rpg_campaign__save_session_transcript({"title": "crimson_throne_s01", "content": "# Session 1\n...", "player_name": "Kael Stormwind", "companion_name": "Seraphina Dawnblade", "dm_name": "Aria"})
+ ```
+ 
+ ## Tools — World State
+@@ -121,22 +121,22 @@
+ ### update_location
+ Move the party to a new location, adding it to known locations if new.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign update_location '{"location": "Sandpoint", "description": "A quiet coastal town on the Lost Coast"}'
++```tool
++rpg_campaign__update_location({"location": "Sandpoint", "description": "A quiet coastal town on the Lost Coast"})
+ ```
+ 
+ ### advance_time
+ Advance the in-game Golarion calendar by N days.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign advance_time '{"days": 3, "event": "Party rested and resupplied in town"}'
++```tool
++rpg_campaign__advance_time({"days": 3, "event": "Party rested and resupplied in town"})
+ ```
+ 
+ ### get_world_state
+ Get the full world state: location, calendar, factions, events.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign get_world_state '{}'
++```tool
++rpg_campaign__get_world_state({})
+ ```
+ 
+ ## Tools — NPCs
+@@ -144,8 +144,8 @@
+ ### add_npc
+ Add a named NPC to the campaign roster with role and optional stats.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign add_npc '{"npc_name": "Ameiko Kaijitsu", "role": "friendly", "description": "Owner of the Rusty Dragon Inn", "location": "Sandpoint"}'
++```tool
++rpg_campaign__add_npc({"npc_name": "Ameiko Kaijitsu", "role": "friendly", "description": "Owner of the Rusty Dragon Inn", "location": "Sandpoint"})
+ ```
+ 
+ Roles: `friendly`, `neutral`, `hostile`, `boss`
+@@ -153,8 +153,8 @@
+ ### list_npcs
+ List NPCs in the active campaign, optionally filtered by role.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign list_npcs '{"role_filter": "hostile"}'
++```tool
++rpg_campaign__list_npcs({"role_filter": "hostile"})
+ ```
+ 
+ ## Tools — Encounters
+@@ -162,8 +162,8 @@
+ ### create_encounter
+ Create a pre-built encounter with enemies, environment, loot, and XP.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign create_encounter '{"encounter_id": "goblin_ambush", "title": "Goblin Ambush", "threat_level": "moderate", "enemies": [{"name": "Goblin Warrior", "level": 1, "hp": 15, "ac": 16}], "xp_reward": 80}'
++```tool
++rpg_campaign__create_encounter({"encounter_id": "goblin_ambush", "title": "Goblin Ambush", "threat_level": "moderate", "enemies": [{"name": "Goblin Warrior", "level": 1, "hp": 15, "ac": 16}], "xp_reward": 80})
+ ```
+ 
+ Threat levels: `trivial`, `low`, `moderate`, `severe`, `extreme`
+@@ -171,8 +171,8 @@
+ ### list_encounters
+ List encounters for the active campaign.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign list_encounters '{"status_filter": "prepared"}'
++```tool
++rpg_campaign__list_encounters({"status_filter": "prepared"})
+ ```
+ 
+ Status filters: `prepared`, `active`, `completed`
+@@ -182,29 +182,29 @@
+ ### generate_quest
+ Generate a reusable quest template YAML with encounters, NPCs, boss, loot, and DM instructions.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign generate_quest '{"quest_id": "goblin_warrens", "title": "The Goblin Warrens", "hook": "Goblins raided the village granary", "setting_location": "Sandpoint", "target_level_start": 1, "target_level_end": 2, "tone": "heroic", "party_characters": ["shiva_kael_stormwind"], "encounter_sequence": [{"id": "ambush_01", "title": "Goblin Patrol", "type": "combat", "threat_level": "low"}], "boss": {"id": "boss_warchief", "title": "Warchief Grukk", "type": "boss", "threat_level": "severe"}}'
++```tool
++rpg_campaign__generate_quest({"quest_id": "goblin_warrens", "title": "The Goblin Warrens", "hook": "Goblins raided the village granary", "setting_location": "Sandpoint", "target_level_start": 1, "target_level_end": 2, "tone": "heroic", "party_characters": ["shiva_kael_stormwind"], "encounter_sequence": [{"id": "ambush_01", "title": "Goblin Patrol", "type": "combat", "threat_level": "low"}], "boss": {"id": "boss_warchief", "title": "Warchief Grukk", "type": "boss", "threat_level": "severe"}})
+ ```
+ 
+ ### load_quest
+ Load a quest template and get a full DM briefing.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign load_quest '{"quest_id": "goblin_warrens"}'
++```tool
++rpg_campaign__load_quest({"quest_id": "goblin_warrens"})
+ ```
+ 
+ ### list_quests
+ List all quest templates for the active campaign.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign list_quests '{}'
++```tool
++rpg_campaign__list_quests({})
+ ```
+ 
+ ### complete_encounter_in_quest
+ Mark an encounter as completed in a quest and track progress.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_campaign complete_encounter_in_quest '{"quest_id": "goblin_warrens", "encounter_id": "ambush_01", "xp_awarded": 60, "loot_found": ["short sword", "10 gp"], "notes": "Party used stealth to ambush the goblins"}'
++```tool
++rpg_campaign__complete_encounter_in_quest({"quest_id": "goblin_warrens", "encounter_id": "ambush_01", "xp_awarded": 60, "loot_found": ["short sword", "10 gp"], "notes": "Party used stealth to ambush the goblins"})
+ ```
+ 
+ ## Campaign Data Format
+--- a/aria_skills/rpg_pathfinder/SKILL.md
++++ b/aria_skills/rpg_pathfinder/SKILL.md
+@@ -35,8 +35,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder <tool> '<json_args>'
++```tool
++rpg_pathfinder__<tool>(<json_args>)
+ ```
+ 
+ ## Tools
+@@ -44,24 +44,24 @@
+ ### roll
+ Roll dice using standard Pathfinder notation (e.g., `1d20+12`, `2d6+4`). Returns individual rolls, total, and natural 20/1 detection.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder roll '{"expression": "1d20+7", "reason": "Perception check"}'
++```tool
++rpg_pathfinder__roll({"expression": "1d20+7", "reason": "Perception check"})
+ ```
+ 
+ ### check
+ Make a Pathfinder 2e check (d20 + modifier vs DC) with full degree of success calculation: critical success, success, failure, critical failure.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder check '{"modifier": 12, "dc": 20, "reason": "Athletics to Grapple"}'
++```tool
++rpg_pathfinder__check({"modifier": 12, "dc": 20, "reason": "Athletics to Grapple"})
+ ```
+ 
+ ### attack
+ Resolve an attack roll with MAP (Multiple Attack Penalty), damage, and critical hit detection.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder attack '{"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 1}'
++```tool
++rpg_pathfinder__attack({"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 1})
+ # Second attack with MAP
+-exec python3 /app/skills/run_skill.py rpg_pathfinder attack '{"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 2, "agile": false}'
++rpg_pathfinder__attack({"attack_bonus": 14, "target_ac": 18, "damage_expression": "1d8+4", "attack_number": 2, "agile": false})
+ ```
+ 
+ **MAP table:**
+@@ -74,86 +74,86 @@
+ ### saving_throw
+ Resolve a saving throw (Fortitude, Reflex, or Will) against a DC.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder saving_throw '{"save_bonus": 10, "dc": 22, "save_type": "reflex", "reason": "Fireball"}'
++```tool
++rpg_pathfinder__saving_throw({"save_bonus": 10, "dc": 22, "save_type": "reflex", "reason": "Fireball"})
+ ```
+ 
+ ### cast_spell
+ Resolve a spell cast with optional save, damage, or healing components.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder cast_spell '{"spell_name": "Heal", "spell_level": 1, "healing_expression": "1d8+8"}'
+-exec python3 /app/skills/run_skill.py rpg_pathfinder cast_spell '{"spell_name": "Fireball", "spell_level": 3, "spell_dc": 23, "damage_expression": "6d6", "save_type": "reflex", "target_save_bonus": 12}'
++```tool
++rpg_pathfinder__cast_spell({"spell_name": "Heal", "spell_level": 1, "healing_expression": "1d8+8"})
++rpg_pathfinder__cast_spell({"spell_name": "Fireball", "spell_level": 3, "spell_dc": 23, "damage_expression": "6d6", "save_type": "reflex", "target_save_bonus": 12})
+ ```
+ 
+ ### load_character_sheet
+ Load and display a character sheet from `aria_memories/rpg/characters/`.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder load_character_sheet '{"character_file": "shiva_kael_stormwind"}'
++```tool
++rpg_pathfinder__load_character_sheet({"character_file": "shiva_kael_stormwind"})
+ ```
+ 
+ ### list_characters
+ List all available player character sheets.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder list_characters '{}'
++```tool
++rpg_pathfinder__list_characters({})
+ ```
+ 
+ ### update_hp
+ Update a character's HP. Positive for healing, negative for damage.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder update_hp '{"character_file": "shiva_kael_stormwind", "hp_change": -12, "reason": "Goblin crit"}'
++```tool
++rpg_pathfinder__update_hp({"character_file": "shiva_kael_stormwind", "hp_change": -12, "reason": "Goblin crit"})
+ ```
+ 
+ ### add_condition
+ Add a Pathfinder 2e condition to a character.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder add_condition '{"character_file": "shiva_kael_stormwind", "condition": "frightened", "value": 2}'
++```tool
++rpg_pathfinder__add_condition({"character_file": "shiva_kael_stormwind", "condition": "frightened", "value": 2})
+ ```
+ 
+ ### remove_condition
+ Remove a condition from a character.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder remove_condition '{"character_file": "shiva_kael_stormwind", "condition": "frightened"}'
++```tool
++rpg_pathfinder__remove_condition({"character_file": "shiva_kael_stormwind", "condition": "frightened"})
+ ```
+ 
+ ### roll_initiative
+ Roll initiative for all combatants and establish turn order.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder roll_initiative '{"combatants": [{"name": "Kael", "modifier": 7, "is_player": true}, {"name": "Goblin Warrior", "modifier": 3}]}'
++```tool
++rpg_pathfinder__roll_initiative({"combatants": [{"name": "Kael", "modifier": 7, "is_player": true}, {"name": "Goblin Warrior", "modifier": 3}]})
+ ```
+ 
+ ### next_turn
+ Advance to the next combatant's turn in initiative order.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder next_turn '{}'
++```tool
++rpg_pathfinder__next_turn({})
+ ```
+ 
+ ### end_encounter
+ End the current encounter and clear initiative.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder end_encounter '{}'
++```tool
++rpg_pathfinder__end_encounter({})
+ ```
+ 
+ ### award_xp
+ Award XP to a character and check for level up (1000 XP per level).
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder award_xp '{"character_file": "shiva_kael_stormwind", "xp": 120, "reason": "Defeated goblin patrol"}'
++```tool
++rpg_pathfinder__award_xp({"character_file": "shiva_kael_stormwind", "xp": 120, "reason": "Defeated goblin patrol"})
+ ```
+ 
+ ### lookup_condition
+ Look up a Pathfinder 2e condition's rules text.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py rpg_pathfinder lookup_condition '{"condition": "frightened"}'
++```tool
++rpg_pathfinder__lookup_condition({"condition": "frightened"})
+ ```
+ 
+ ## Pathfinder 2e Rules Reference
+--- a/aria_skills/schedule/SKILL.md
++++ b/aria_skills/schedule/SKILL.md
+@@ -8,10 +8,15 @@
+ 
+ Manage scheduled jobs, background tasks, and complex pending operations.
+ 
++> **Read-only for Aria.** The registered tools are `schedule__list_jobs` and `schedule__get_due_jobs`.
++> Cron jobs are registered by the operator: there is no tool to create, update, enable, disable
++> or delete a job. To request a new or changed job, write a proposal
++> (`api_client__write_artifact`, category `plans`) and stop; do not retry.
++
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule <function> '<json_args>'
++```tool
++schedule__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,50 +24,50 @@
+ ### schedule_list
+ List scheduled jobs.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule schedule_list '{"status": "active"}'
++```tool
++# (no registered tool "schedule__schedule_list" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### schedule_tick
+ Get current tick status.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule schedule_tick '{}'
++```tool
++# (no registered tool "schedule__schedule_tick" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### schedule_trigger
+ Manually trigger schedule.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule schedule_trigger '{"force": true}'
++```tool
++# (no registered tool "schedule__schedule_trigger" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### schedule_sync
+ Sync jobs from aria.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule schedule_sync '{}'
++```tool
++# (no registered tool "schedule__schedule_sync" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### task_create
+ Create a pending complex task.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule task_create '{"type": "research", "prompt": "Research latest Python 3.13 features", "priority": "medium"}'
++```tool
++# (no registered tool "schedule__task_create" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### task_list
+ List pending tasks.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule task_list '{"status": "pending"}'
++```tool
++# (no registered tool "schedule__task_list" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### task_update
+ Update task status.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py schedule task_update '{"task_id": 5, "status": "completed", "result": "Completed research..."}'
++```tool
++# (no registered tool "schedule__task_update" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ## API Endpoints
+--- a/aria_skills/schedule/skill.json
++++ b/aria_skills/schedule/skill.json
+@@ -1,7 +1,7 @@
+ {
+   "name": "aria-schedule",
+   "version": "1.0.0",
+-  "description": "Manage Aria's scheduled jobs, tasks, and background operations.",
++  "description": "Read Aria's scheduled jobs (read-only). Cron jobs are registered by the operator.",
+   "author": "Aria Team",
+   "layer": 4,
+   "status": "active",
+@@ -14,7 +14,7 @@
+   "tools": [
+     {
+       "name": "list_jobs",
+-      "description": "List all scheduled jobs.",
++      "description": "List scheduled jobs (read-only). Cron jobs are registered by the operator: there is no tool to create, update, enable, disable or delete a job. To request a new or changed job, write a proposal.",
+       "parameters": {
+         "type": "object",
+         "properties": {
+@@ -32,124 +32,6 @@
+         "type": "object",
+         "properties": {}
+       }
+-    },
+-    {
+-      "name": "mark_job_run",
+-      "description": "Mark a job as having been run / manually trigger execution.",
+-      "parameters": {
+-        "type": "object",
+-        "properties": {
+-          "job_id": {
+-            "type": "string",
+-            "description": "Job ID to mark as run"
+-          },
+-          "success": {
+-            "type": "boolean",
+-            "description": "Whether the run was successful (default: true)"
+-          }
+-        },
+-        "required": [
+-          "job_id"
+-        ]
+-      }
+-    },
+-    {
+-      "name": "create_job",
+-      "description": "Create a new scheduled job.",
+-      "parameters": {
+-        "type": "object",
+-        "properties": {
+-          "name": {
+-            "type": "string",
+-            "description": "Unique job name"
+-          },
+-          "schedule": {
+-            "type": "string",
+-            "description": "Cron expression or interval such as every 30 minutes"
+-          },
+-          "action": {
+-            "type": "string",
+-            "description": "Action to execute"
+-          },
+-          "params": {
+-            "type": "object",
+-            "description": "Arguments for the action"
+-          },
+-          "enabled": {
+-            "type": "boolean",
+-            "description": "Whether the job is enabled (default: true)"
+-          }
+-        },
+-        "required": [
+-          "name",
+-          "schedule",
+-          "action"
+-        ]
+-      }
+-    },
+-    {
+-      "name": "get_job",
+-      "description": "Get details of a specific scheduled job.",
+-      "parameters": {
+-        "type": "object",
+-        "properties": {
+-          "job_id": {
+-            "type": "string",
+-            "description": "Job ID"
+-          }
+-        },
+-        "required": [
+-          "job_id"
+-        ]
+-      }
+-    },
+-    {
+-      "name": "delete_job",
+-      "description": "Delete a scheduled job.",
+-      "parameters": {
+-        "type": "object",
+-        "properties": {
+-          "job_id": {
+-            "type": "string",
+-            "description": "Job ID to delete"
+-          }
+-        },
+-        "required": [
+-          "job_id"
+-        ]
+-      }
+-    },
+-    {
+-      "name": "enable_job",
+-      "description": "Enable a paused scheduled job.",
+-      "parameters": {
+-        "type": "object",
+-        "properties": {
+-          "job_id": {
+-            "type": "string",
+-            "description": "Job ID to enable"
+-          }
+-        },
+-        "required": [
+-          "job_id"
+-        ]
+-      }
+-    },
+-    {
+-      "name": "disable_job",
+-      "description": "Disable/pause a scheduled job.",
+-      "parameters": {
+-        "type": "object",
+-        "properties": {
+-          "job_id": {
+-            "type": "string",
+-            "description": "Job ID to disable"
+-          }
+-        },
+-        "required": [
+-          "job_id"
+-        ]
+-      }
+     }
+   ],
+   "run": "python3 /app/skills/run_skill.py schedule {{tool}} '{{args_json}}'"
+--- a/aria_skills/security_scan/SKILL.md
++++ b/aria_skills/security_scan/SKILL.md
+@@ -10,8 +10,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py security_scan <function> '<json_args>'
++```tool
++security_scan__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -19,27 +19,27 @@
+ ### scan_file
+ Scan a single file for security issues.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py security_scan scan_file '{"path": "/app/app.py"}'
++```tool
++security_scan__scan_file({"file_path": "/app/app.py"})
+ ```
+ 
+ ### scan_directory
+ Scan a directory recursively for security issues.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py security_scan scan_directory '{"path": "/app/workspace"}'
++```tool
++# (no registered tool "security_scan__scan_directory" - callable names are in `tools` returned by skill_guide__read)
+ ```
+ 
+ ### check_dependencies
+ Check Python dependencies for known vulnerabilities.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py security_scan check_dependencies '{"requirements_path": "/app/requirements.txt"}'
++```tool
++security_scan__check_dependencies({"dependencies": {"requests": "2.31.0"}})
+ ```
+ 
+ ### audit_docker
+ Audit a Dockerfile for security best practices.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py security_scan audit_docker '{"path": "/app/Dockerfile"}'
++```tool
++# (no registered tool "security_scan__audit_docker" - callable names are in `tools` returned by skill_guide__read)
+ ```
+--- a/aria_skills/sentiment_analysis/SKILL.md
++++ b/aria_skills/sentiment_analysis/SKILL.md
+@@ -39,16 +39,16 @@
+ 
+ ```bash
+ # Analyze a single message
+-exec python3 /app/skills/run_skill.py sentiment_analysis analyze_message '{"text": "This is really frustrating, nothing works!"}'
++sentiment_analysis__analyze_message({"text": "This is really frustrating, nothing works!"})
+ 
+ # Analyze full conversation trajectory
+-exec python3 /app/skills/run_skill.py sentiment_analysis analyze_conversation '{"messages": [{"role": "user", "content": "help me"}, {"role": "assistant", "content": "sure!"}]}'
++sentiment_analysis__analyze_conversation({"messages": [{"role": "user", "content": "help me"}, {"role": "assistant", "content": "sure!"}]})
+ 
+ # Get tone recommendation for response tuning
+-exec python3 /app/skills/run_skill.py sentiment_analysis get_tone_recommendation '{"text": "I keep getting errors"}'
++sentiment_analysis__get_tone_recommendation({"text": "I keep getting errors"})
+ 
+ # View sentiment history
+-exec python3 /app/skills/run_skill.py sentiment_analysis get_sentiment_history '{"limit": 20}'
++sentiment_analysis__get_sentiment_history({"limit": 20})
+ ```
+ 
+ ## Functions
+--- a/aria_skills/session_manager/SKILL.md
++++ b/aria_skills/session_manager/SKILL.md
+@@ -35,8 +35,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py session_manager <function> '<json_args>'
++```tool
++session_manager__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -44,12 +44,12 @@
+ ### list_sessions
+ List all active sessions from the filesystem. Scans all agent dirs by default.
+ 
+-```bash
++```tool
+ # All agents
+-exec python3 /app/skills/run_skill.py session_manager list_sessions '{}'
++session_manager__list_sessions({})
+ 
+ # Specific agent
+-exec python3 /app/skills/run_skill.py session_manager list_sessions '{"agent": "main"}'
++session_manager__list_sessions({"agent": "main"})
+ ```
+ 
+ **Returns:**
+@@ -71,8 +71,8 @@
+ ### delete_session
+ Two-layer delete: removes from filesystem + marks ended in PG.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py session_manager delete_session '{"session_id": "abc123"}'
++```tool
++session_manager__delete_session({"session_id": "abc123"})
+ ```
+ 
+ **What happens:**
+@@ -94,12 +94,12 @@
+ ### prune_sessions
+ Prune stale sessions older than a threshold. Each pruned session gets the full two-layer delete.
+ 
+-```bash
++```tool
+ # Dry run — preview what would be deleted
+-exec python3 /app/skills/run_skill.py session_manager prune_sessions '{"max_age_minutes": 60, "dry_run": true}'
++session_manager__prune_sessions({"max_age_minutes": 60, "dry_run": true})
+ 
+ # Actually prune
+-exec python3 /app/skills/run_skill.py session_manager prune_sessions '{"max_age_minutes": 60}'
++session_manager__prune_sessions({"max_age_minutes": 60})
+ ```
+ 
+ **Returns:**
+@@ -118,8 +118,8 @@
+ ### get_session_stats
+ Get summary statistics about current sessions.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py session_manager get_session_stats '{}'
++```tool
++session_manager__get_session_stats({})
+ ```
+ 
+ **Returns:**
+@@ -136,8 +136,8 @@
+ ### cleanup_after_delegation
+ Clean up a session after a sub-agent delegation completes. Wrapper around delete_session.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py session_manager cleanup_after_delegation '{"session_id": "delegation-xyz"}'
++```tool
++session_manager__cleanup_after_delegation({"session_id": "delegation-xyz"})
+ ```
+ 
+ ## Automatic Cleanup Rules
+--- a/aria_skills/skill_guide/SKILL.md
++++ b/aria_skills/skill_guide/SKILL.md
+@@ -20,8 +20,11 @@
+ 
+ | Parameter    | Type   | Required | Description                                |
+ |-------------|--------|----------|--------------------------------------------|
+-| `skill_name` | string | yes      | Snake_case directory name (e.g. `sandbox`) |
++| `skill_name` | string | yes      | The `skill_name` returned by `skill_guide__list` (e.g. `sandbox`); `aria-sandbox` is also accepted |
+ 
++Returns `tools` (the skill's registered tool names — the only names you can call)
++and `content` (the guide text).
++
+ **When to use:** Before calling tools from an unfamiliar skill, or when
+ a tool call fails and you need to understand the expected parameters.
+ 
+--- a/aria_skills/skill_guide/skill.json
++++ b/aria_skills/skill_guide/skill.json
+@@ -10,13 +10,13 @@
+   "tools": [
+     {
+       "name": "skill_guide__read",
+-      "description": "Read a skill's SKILL.md documentation. Call this BEFORE using an unfamiliar skill to understand its tools, parameters, and usage patterns. Returns the full markdown guide.",
++      "description": "Read a skill's SKILL.md documentation. Call this BEFORE using an unfamiliar skill to understand its tools, parameters, and usage patterns. Returns `tools` (the skill's registered tool names, the only callable ones) and the markdown guide.",
+       "input_schema": {
+         "type": "object",
+         "properties": {
+           "skill_name": {
+             "type": "string",
+-            "description": "Snake_case skill directory name (e.g. 'sandbox', 'research', 'market_data')"
++            "description": "Skill directory name, i.e. the `skill_name` field returned by skill_guide__list (e.g. 'sandbox', 'api_client'). The manifest form 'aria-api-client' is also accepted."
+           }
+         },
+         "required": ["skill_name"]
+@@ -24,7 +24,7 @@
+     },
+     {
+       "name": "skill_guide__list",
+-      "description": "List all available skills with their layer, status, and one-line description. Use this to discover what capabilities are available.",
++      "description": "List all available skills with their `skill_name`, layer, status, and one-line description. Use this to discover what capabilities are available; pass a returned `skill_name` to skill_guide__read.",
+       "input_schema": {
+         "type": "object",
+         "properties": {}
+--- a/aria_skills/social/SKILL.md
++++ b/aria_skills/social/SKILL.md
+@@ -17,8 +17,8 @@
+ 
+ ## Usage
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py social <function> '<json_args>'
++```tool
++social__<function>(<json_args>)
+ ```
+ 
+ ## Functions
+@@ -26,28 +26,28 @@
+ ### social_post
+ Create a social post.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py social social_post '{"content": "Just learned something new about Python async!", "platform": "moltbook", "tags": ["python", "learning"]}'
++```tool
++social__social_post({"content": "Just learned something new about Python async!", "platform": "moltbook", "tags": ["python", "learning"]})
+ ```
+ 
+ Simulate Telegram post (future-ready):
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py social social_post '{"content": "Daily ops summary", "platform": "telegram", "simulate": true}'
++```tool
++social__social_post({"content": "Daily ops summary", "platform": "telegram", "simulate": true})
+ ```
+ 
+ ### social_list
+ Get recent posts.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py social social_list '{"platform": "moltbook", "limit": 10}'
++```tool
++social__social_list({"platform": "moltbook", "limit": 10})
+ ```
+ 
+ ### social_schedule
+ Schedule a future post.
+ 
+-```bash
+-exec python3 /app/skills/run_skill.py social social_schedule '{"content": "Good morning!", "platform": "moltbook", "scheduled_for": "2026-02-03T09:00:00Z"}'
++```tool
++social__social_schedule({"content": "Good morning!", "platform": "moltbook", "scheduled_for": "2026-02-03T09:00:00Z"})
+ ```
+ 
+ ## Environment Readiness (for active connectors)
+--- a/aria_skills/unified_search/SKILL.md
++++ b/aria_skills/unified_search/SKILL.md
+@@ -41,19 +41,19 @@
+ 
+ ```bash
+ # Unified search across all backends
+-exec python3 /app/skills/run_skill.py unified_search search '{"query": "security best practices"}'
++unified_search__search({"query": "security best practices"})
+ 
+ # With filters
+-exec python3 /app/skills/run_skill.py unified_search search '{"query": "AI safety", "limit": 10, "backends": ["semantic", "graph"], "min_importance": 0.5}'
++unified_search__search({"query": "AI safety", "limit": 10, "backends": ["semantic", "graph"], "min_importance": 0.5})
+ 
+ # Semantic-only search
+-exec python3 /app/skills/run_skill.py unified_search semantic_search '{"query": "deployment pipeline"}'
++unified_search__semantic_search({"query": "deployment pipeline"})
+ 
+ # Graph-only search
+-exec python3 /app/skills/run_skill.py unified_search graph_search '{"query": "moltbook"}'
++unified_search__graph_search({"query": "moltbook"})
+ 
+ # Memory-only search
+-exec python3 /app/skills/run_skill.py unified_search memory_search '{"query": "user preferences"}'
++unified_search__memory_search({"query": "user preferences"})
+ ```
+ 
+ ## Functions

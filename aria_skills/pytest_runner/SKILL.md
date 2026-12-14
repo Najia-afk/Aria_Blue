@@ -10,8 +10,8 @@ Run pytest in the aria workspace and return stdout/stderr with exit codes.
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py pytest run_pytest '{"paths": ["tests"], "markers": "not slow"}'
+```tool
+# (no registered tool "pytest_runner__run_pytest" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## Functions
@@ -19,15 +19,15 @@ exec python3 /app/skills/run_skill.py pytest run_pytest '{"paths": ["tests"], "m
 ### run_pytest
 Run pytest for the requested paths.
 
-```bash
-exec python3 /app/skills/run_skill.py pytest run_pytest '{"paths": ["tests"], "extra_args": ["-q"]}'
+```tool
+# (no registered tool "pytest_runner__run_pytest" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### collect_pytest
 Collect tests without executing them.
 
-```bash
-exec python3 /app/skills/run_skill.py pytest collect_pytest '{"paths": ["tests"], "markers": "integration"}'
+```tool
+# (no registered tool "pytest_runner__collect_pytest" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## Environment

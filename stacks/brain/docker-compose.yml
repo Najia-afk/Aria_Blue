@@ -1,7 +1,7 @@
 services:
   # PostgreSQL Database (pgvector enabled for semantic memory)
   aria-db:
-    image: pgvector/pgvector:0.8.2-pg17
+    image: pgvector/pgvector:0.8.2-pg17@sha256:494dff7e67e7bc2c826b94c331364978d145ebb86fd338154138b084223b7f67
     container_name: aria-db
     restart: unless-stopped
     environment:
@@ -26,7 +26,8 @@ services:
 
   # Headless Chrome for browser automation (S-50: upgraded browserless v1→v2)
   aria-browser:
-    image: ghcr.io/browserless/chromium:v2.42.0
+    # 2026-12-13: Chrome 145 -> 159; rollback = ghcr.io/browserless/chromium:v2.42.0@sha256:71ae7fa09bd1bf78efaa2803d75c837ab5a56e0d7637695bff3077d87248e642
+    image: ghcr.io/browserless/chromium:v2.66.0@sha256:8682b53d1709109055daa0a9f55e3d9253210c902749d696469ed90fcf357429
     container_name: aria-browser
     restart: unless-stopped
     environment:
@@ -111,6 +112,7 @@ services:
       start_period: 30s
     networks:
       - backend
+      - sandbox-net  # the sandbox is no longer on backend
     labels:
       - "com.aria.service=engine"
     mem_limit: ${ENGINE_MEM_LIMIT:-512m}
@@ -144,7 +146,7 @@ services:
 
   # Self-signed TLS cert generator (runs once if missing)
   certs-init:
-    image: alpine:3.20.6
+    image: alpine:3.20.6@sha256:de4fe7064d8f98419ea6b49190df1abbf43450c1702eeb864fe9ced453c1cc5f
     container_name: aria-certs-init
     restart: "no"
     environment:
@@ -167,7 +169,8 @@ services:
   # Traefik reverse proxy (HTTPS)
   # Token injection via envsubst at startup - NO HARDCODED SECRETS
   traefik:
-    image: traefik:v3.1.7
+    # 2026-12-13: v3.1.7 was end-of-life; rollback = traefik:v3.1.7@sha256:74d72c7a1345984f186bddbabcc462b2128d0d8054177dc84afaeac4db1f0f56
+    image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
     container_name: traefik
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/traefik-entrypoint.sh"]
@@ -226,7 +229,7 @@ services:
   litellm:
     # Aria v3 freeze: pinned to stable release v1.81.12 (2026-02-21)
     # SECURITY: DO NOT upgrade past v1.81.12 — PyPI litellm 1.82.7/1.82.8 compromised (2026-03-24)
-    image: ghcr.io/berriai/litellm:main-v1.81.12-stable
+    image: ghcr.io/berriai/litellm:main-v1.81.12-stable@sha256:bbe33922e37bb76a065f85b847cb34744e98b408df66c6c4b4425e48b9e8c573
     container_name: litellm
     restart: unless-stopped
     environment:
@@ -585,6 +588,7 @@ services:
       - backend
       - data
       - sandbox-net
+      - docker-api  # docker-socket-proxy (admin container control)
     healthcheck:
       test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:'+str($${API_INTERNAL_PORT})+'/health')\" || exit 1"]
       interval: 10s
@@ -606,7 +610,7 @@ services:
   # macOS/Linux default: /var/run/docker.sock
   # Windows (Docker Desktop): //var/run/docker.sock
   docker-socket-proxy:
-    image: tecnativa/docker-socket-proxy:0.2.0
+    image: tecnativa/docker-socket-proxy:0.2.0@sha256:083bd0ed8783e366d745f332f0e4489816dd35d984bef8f16e6d89484a22c082
     container_name: docker-socket-proxy
     restart: unless-stopped
     environment:
@@ -628,7 +632,9 @@ services:
       timeout: 5s
       retries: 3
     networks:
-      - backend
+      # Shared with aria-api only (admin container control). Unauthenticated: must
+      # never be reachable from the sandbox, the browser or any other service.
+      - docker-api
     mem_limit: 64m
     cpus: 0.25
 
@@ -676,8 +682,9 @@ services:
           cpus: "1.0"
           memory: 512M
     networks:
+      # Only the internal sandbox network. On "backend" the code Aria submits could
+      # reach docker-socket-proxy (container env = every key), the database and LiteLLM.
       - sandbox-net
-      - backend
     mem_limit: 512m
     cpus: 1.0
 
@@ -699,5 +706,9 @@ networks:
     driver: bridge
   # S-102: Isolated network for sandbox — no access to other services
   sandbox-net:
+    driver: bridge
+    internal: true
+  # docker-socket-proxy <-> aria-api only
+  docker-api:
     driver: bridge
     internal: true

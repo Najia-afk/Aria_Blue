@@ -192,3 +192,40 @@ async def test_close_without_litellm_client():
     mock_llm._client = None
     await skill.close()
     assert skill._litellm is None
+
+
+# ---------------------------------------------------------------------------
+# Tests — E12-S120: api_client returns a SkillResult, not a plain dict
+# ---------------------------------------------------------------------------
+
+@pytest.mark.asyncio
+async def test_summarize_session_result_survives_tool_encoding():
+    """The production path: api_client SkillResult -> skill -> ToolRegistry JSON."""
+    from aria_engine.tool_registry import ToolRegistry
+
+    skill, mock_api, _ = await _make_skill()
+    mock_api.summarize_session.return_value = SkillResult.ok({"summary": "Worked on CI tests"})
+    registry = ToolRegistry()
+    registry.register_tool(
+        "conversation_summary__summarize_session", "summarize", {}, skill.summarize_session,
+    )
+
+    tool_result = await registry.execute(
+        "call", "conversation_summary__summarize_session", {"hours_back": 12},
+    )
+
+    assert tool_result.success and tool_result.error_type is None
+    assert json.loads(tool_result.content)["data"]["result"] == {"summary": "Worked on CI tests"}
+
+
+@pytest.mark.asyncio
+async def test_summarize_session_reports_failure_of_the_api_call():
+    """A failed api_client result must not be reported as a successful summary."""
+    skill, mock_api, _ = await _make_skill()
+    mock_api.summarize_session.return_value = SkillResult.fail("Failed to summarize session: 500")
+
+    result = await skill.summarize_session()
+
+    assert result.success is False
+    assert "Failed to summarize session: 500" in (result.error or "")
+    json.dumps(result.data)

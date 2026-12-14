@@ -95,6 +95,11 @@ def create_app():
                 k: v for k, v in request.headers
                 if k.lower() not in ('host', 'transfer-encoding')
             }
+            # Goal changes made from the dashboard are the operator's: the API lets only
+            # the operator resume an on-hold goal. Never forward a client-supplied value.
+            upstream_headers = {k: v for k, v in upstream_headers.items() if k.lower() != 'x-operator-key'}
+            if _admin_key and request.method != 'GET' and path.startswith('goals'):
+                upstream_headers['X-Operator-Key'] = _admin_key
             if 'X-API-Key' not in upstream_headers:
                 if path.startswith('admin/') and _admin_key:
                     upstream_headers['X-API-Key'] = _admin_key

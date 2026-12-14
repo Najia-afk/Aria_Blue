@@ -10,8 +10,8 @@ Security scanning and vulnerability detection. Scan files/directories for securi
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py security_scan <function> '<json_args>'
+```tool
+security_scan__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,27 +19,27 @@ exec python3 /app/skills/run_skill.py security_scan <function> '<json_args>'
 ### scan_file
 Scan a single file for security issues.
 
-```bash
-exec python3 /app/skills/run_skill.py security_scan scan_file '{"path": "/app/app.py"}'
+```tool
+security_scan__scan_file({"file_path": "/app/app.py"})
 ```
 
 ### scan_directory
 Scan a directory recursively for security issues.
 
-```bash
-exec python3 /app/skills/run_skill.py security_scan scan_directory '{"path": "/app/workspace"}'
+```tool
+# (no registered tool "security_scan__scan_directory" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### check_dependencies
 Check Python dependencies for known vulnerabilities.
 
-```bash
-exec python3 /app/skills/run_skill.py security_scan check_dependencies '{"requirements_path": "/app/requirements.txt"}'
+```tool
+security_scan__check_dependencies({"dependencies": {"requests": "2.31.0"}})
 ```
 
 ### audit_docker
 Audit a Dockerfile for security best practices.
 
-```bash
-exec python3 /app/skills/run_skill.py security_scan audit_docker '{"path": "/app/Dockerfile"}'
+```tool
+# (no registered tool "security_scan__audit_docker" - callable names are in `tools` returned by skill_guide__read)
 ```

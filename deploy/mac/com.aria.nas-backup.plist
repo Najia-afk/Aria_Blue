@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Copies completed local snapshots to the NAS at 04:00 and rotates the Mac copies.
+  It runs through an SSH login to this same Mac on purpose: macOS denies shells started
+  by launchd access to network volumes, while SSH logins have Full Disk Access
+  (System Settings > General > Sharing > Remote Login > "Allow full disk access for remote users").
+  Requires: a passphrase-less key authorized in ~/.ssh/authorized_keys and localhost in known_hosts.
+  Before installing, replace REPLACE_WITH_LOGIN_KEY below with that key's file name.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.aria.nas-backup</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/ssh</string>
+        <string>-o</string><string>BatchMode=yes</string>
+        <string>-o</string><string>IdentitiesOnly=yes</string>
+        <string>-o</string><string>StrictHostKeyChecking=yes</string>
+        <string>-o</string><string>ConnectTimeout=10</string>
+        <string>-o</string><string>ServerAliveInterval=30</string>
+        <string>-i</string><string>/Users/najia/.ssh/REPLACE_WITH_LOGIN_KEY</string>
+        <string>najia@localhost</string>
+        <string>/bin/bash /Users/najia/aria/scripts/aria_backup.sh --nas-only</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key><integer>4</integer>
+        <key>Minute</key><integer>0</integer>
+    </dict>
+    <key>StandardOutPath</key><string>/Users/najia/aria_vault/backups/nas.out.log</string>
+    <key>StandardErrorPath</key><string>/Users/najia/aria_vault/backups/nas.err.log</string>
+</dict>
+</plist>

@@ -25,9 +25,9 @@ Headless browser access via the `aria-browser` (browserless/chromium) service. N
 ## Usage
 
 ```python
-# Via run_skill.py
-python3 aria_mind/skills/run_skill.py browser navigate '{"url": "https://example.com"}'
-python3 aria_mind/skills/run_skill.py browser snapshot '{"url": "https://example.com"}'
+# Registered tool call
+browser__navigate({"url": "https://example.com"})
+browser__snapshot({"url": "https://example.com"})
 
 # Via aria agent tools
 aria-browser.navigate({"url": "https://example.com"})

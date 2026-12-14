@@ -357,6 +357,12 @@ class LLMGateway:
             entry: dict[str, Any] = dict(message)
             if entry.get("role") == "assistant" and entry.get("tool_calls"):
                 entry.setdefault("content", "")
+                # Strict providers ignore a tool call without "type" and then reject the
+                # tool result that follows ("No function call found for function call output").
+                entry["tool_calls"] = [
+                    call if not isinstance(call, dict) or call.get("type") else {**call, "type": "function"}
+                    for call in entry["tool_calls"]
+                ]
                 if enable_thinking and "reasoning_content" not in entry:
                     entry["reasoning_content"] = entry.get("thinking") or "[reasoning_unavailable]"
 
@@ -498,6 +504,7 @@ class LLMGateway:
                     tool_calls = [
                         {
                             "id": tc.id,
+                            "type": "function",
                             "function": {
                                 "name": tc.function.name,
                                 "arguments": tc.function.arguments,

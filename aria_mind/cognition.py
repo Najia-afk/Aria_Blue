@@ -271,7 +271,12 @@ class Cognition:
                     if sem_result.success and sem_result.data:
                         memories = sem_result.data
                         if isinstance(memories, dict):
-                            memories = memories.get("results", memories.get("items", []))
+                            # GET /memories/search answers {"memories": [...], "query": ...}
+                            memories = (
+                                memories.get("memories")
+                                or memories.get("results")
+                                or memories.get("items", [])
+                            )
                         if isinstance(memories, list) and memories:
                             # Tag each memory with retrieval metadata for quality tracking (SP7-08)
                             for mem in memories:

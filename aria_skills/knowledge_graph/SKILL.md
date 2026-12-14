@@ -10,8 +10,8 @@ Build and query Aria's knowledge graph. Store entities (people, places, concepts
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py knowledge_graph <function> '<json_args>'
+```tool
+knowledge_graph__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,8 +19,8 @@ exec python3 /app/skills/run_skill.py knowledge_graph <function> '<json_args>'
 ### add_entity
 Create or update an entity in the knowledge graph.
 
-```bash
-exec python3 /app/skills/run_skill.py knowledge_graph add_entity '{"name": "Najia", "type": "person", "properties": {"role": "creator", "relationship": "guardian"}}'
+```tool
+knowledge_graph__add_entity({"name": "Najia", "entity_type": "person", "properties": {"role": "creator", "relationship": "guardian"}})
 ```
 
 **Parameters:**
@@ -31,8 +31,8 @@ exec python3 /app/skills/run_skill.py knowledge_graph add_entity '{"name": "Naji
 ### add_relation
 Create a relationship between two entities.
 
-```bash
-exec python3 /app/skills/run_skill.py knowledge_graph add_relation '{"from_entity": "Najia", "to_entity": "Aria", "relation_type": "created", "properties": {"date": "2024"}}'
+```tool
+knowledge_graph__add_relation({"from_entity": "Najia", "to_entity": "Aria", "relation": "created", "properties": {"date": "2024"}})
 ```
 
 **Relation types:**
@@ -44,15 +44,15 @@ exec python3 /app/skills/run_skill.py knowledge_graph add_relation '{"from_entit
 ### query_related
 Find entities related to a given entity.
 
-```bash
-exec python3 /app/skills/run_skill.py knowledge_graph query_related '{"entity_name": "Najia", "depth": 2}'
+```tool
+# (no registered tool "knowledge_graph__query_related" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### search
 Search entities by name, type, or properties.
 
-```bash
-exec python3 /app/skills/run_skill.py knowledge_graph search '{"query": "python"}'
+```tool
+# (no registered tool "knowledge_graph__search" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## Database Schema
@@ -78,16 +78,16 @@ exec python3 /app/skills/run_skill.py knowledge_graph search '{"query": "python"
 
 ## Example: Building a Knowledge Graph
 
-```bash
+```tool
 # Add people
-exec python3 /app/skills/run_skill.py knowledge_graph add_entity '{"name": "Najia", "type": "person"}'
-exec python3 /app/skills/run_skill.py knowledge_graph add_entity '{"name": "Aria", "type": "ai_agent"}'
+knowledge_graph__add_entity({"name": "Najia", "entity_type": "person"})
+knowledge_graph__add_entity({"name": "Aria", "entity_type": "ai_agent"})
 
 # Add relationship
-exec python3 /app/skills/run_skill.py knowledge_graph add_relation '{"from_entity": "Najia", "to_entity": "Aria", "relation_type": "created"}'
+knowledge_graph__add_relation({"from_entity": "Najia", "to_entity": "Aria", "relation": "created"})
 
 # Query
-exec python3 /app/skills/run_skill.py knowledge_graph query_related '{"entity_name": "Najia"}'
+# (no registered tool "knowledge_graph__query_related" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## Python Module

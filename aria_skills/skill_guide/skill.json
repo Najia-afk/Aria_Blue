@@ -10,13 +10,13 @@
   "tools": [
     {
       "name": "skill_guide__read",
-      "description": "Read a skill's SKILL.md documentation. Call this BEFORE using an unfamiliar skill to understand its tools, parameters, and usage patterns. Returns the full markdown guide.",
+      "description": "Read a skill's SKILL.md documentation. Call this BEFORE using an unfamiliar skill to understand its tools, parameters, and usage patterns. Returns `tools` (the skill's registered tool names, the only callable ones) and the markdown guide.",
       "input_schema": {
         "type": "object",
         "properties": {
           "skill_name": {
             "type": "string",
-            "description": "Snake_case skill directory name (e.g. 'sandbox', 'research', 'market_data')"
+            "description": "Skill directory name, i.e. the `skill_name` field returned by skill_guide__list (e.g. 'sandbox', 'api_client'). The manifest form 'aria-api-client' is also accepted."
           }
         },
         "required": ["skill_name"]
@@ -24,7 +24,7 @@
     },
     {
       "name": "skill_guide__list",
-      "description": "List all available skills with their layer, status, and one-line description. Use this to discover what capabilities are available.",
+      "description": "List all available skills with their `skill_name`, layer, status, and one-line description. Use this to discover what capabilities are available; pass a returned `skill_name` to skill_guide__read.",
       "input_schema": {
         "type": "object",
         "properties": {}

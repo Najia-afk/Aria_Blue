@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+from urllib.parse import unquote
 import time
 from typing import Any
 from datetime import datetime
@@ -383,7 +384,7 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("PATCH", f"/goals/{goal_id}", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to update goal: {e}")
+            return SkillResult.fail(self._artifact_error("update goal", e))
     
     async def delete_goal(self, goal_id: str) -> SkillResult:
         """Delete a goal."""
@@ -1285,6 +1286,11 @@ class AriaAPIClient(BaseSkill):
         if not self._client:
             raise RuntimeError("API client is not initialized")
 
+        # Tool arguments are model-written and are interpolated into paths; httpx
+        # collapses "../", which would let one tool reach another router.
+        if ".." in unquote(path.split("?", 1)[0]).split("/"):
+            raise ValueError(f"Unsafe API path (dot segment): {path!r}")
+
         if self._is_circuit_open():
             raise RuntimeError("API circuit breaker is open")
 
@@ -1372,6 +1378,60 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"DELETE {path} failed: {e}")
+
+    # ── Source Read Access (E12-S124) — read-only, GET only ─────────
+
+    @staticmethod
+    def _source_error(action: str, path: str, exc: Exception) -> str:
+        """Turn a /source failure into a message that says what to do next."""
+        response = getattr(exc, "response", None)
+        if response is None:
+            return (
+                f"{action} could not reach the source API ({exc}). "
+                "Retry once later; do not guess file contents in the meantime."
+            )
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            detail = None
+        if isinstance(detail, str) and detail:
+            if response.status_code == 404 and detail == "Not Found":
+                # FastAPI's answer for an unknown route: the running API predates /source.
+                return (
+                    f"{action} failed (404): the source API is not available on the running aria-api "
+                    "(it needs an operator restart). This says nothing about whether the file exists; "
+                    "report it, do not retry and do not guess file contents."
+                )
+            if response.status_code in (401, 503):
+                detail += " This is an operator-side configuration problem; report it and do not retry."
+            return f"{action} failed ({response.status_code}): {detail}"
+        return (
+            f"{action} failed ({response.status_code}) for '{path}'. Check the arguments "
+            "(path is a relative string, start_line and max_lines are integers) and call "
+            "list_source on the parent directory; do not guess file contents."
+        )
+
+    async def list_source(self, path: str = "") -> SkillResult:
+        """List one directory of Aria's own source code (read-only, non-recursive)."""
+        try:
+            resp = await self._request_with_retry("GET", "/source/tree", params={"path": path or ""})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(self._source_error("list_source", path, e))
+
+    async def read_source(self, path: str, start_line: int = 1, max_lines: int = 400) -> SkillResult:
+        """Read numbered lines of one text file of Aria's own source code (read-only)."""
+        try:
+            params = {"path": path or "", "start_line": int(start_line), "max_lines": int(max_lines)}
+        except (TypeError, ValueError):
+            return SkillResult.fail(
+                "read_source: start_line and max_lines must be integers, e.g. start_line=1, max_lines=400."
+            )
+        try:
+            resp = await self._request_with_retry("GET", "/source/file", params=params)
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(self._source_error("read_source", path, e))
 
     # ── Batch Operations (S-167) ────────────────────────────────────
 
@@ -1534,7 +1594,7 @@ class AriaAPIClient(BaseSkill):
             if session_type:
                 params["session_type"] = session_type
             resp = await self._request_with_retry(
-                "GET", "/memories/archive-search", params=params)
+                "GET", "/archive-search", params=params)
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to search archived conversations: {e}")
@@ -1772,6 +1832,28 @@ class AriaAPIClient(BaseSkill):
 
     # ── File Artifacts (aria_memories) ──────────────────────────────────────
 
+    @staticmethod
+    def _artifact_error(action: str, exc: Exception, hint: str = "") -> str:
+        """Failure text for an artifact call, including the API's ``detail``.
+
+        str(httpx.HTTPStatusError) names only the status and the URL, so the
+        reason the API gave (and the next step) would never reach the caller.
+        ``hint`` is appended to a 404 that does not already list alternatives.
+        """
+        response = getattr(exc, "response", None)
+        detail = None
+        if response is not None:
+            try:
+                detail = response.json().get("detail")
+            except Exception:
+                detail = None
+        if not (isinstance(detail, str) and detail):
+            return f"Failed to {action}: {exc}"
+        message = f"Failed to {action} ({response.status_code}): {detail}"
+        if hint and response.status_code == 404 and "use one of" not in detail:
+            message = f"{message.rstrip('.')}. {hint}"
+        return message
+
     async def write_artifact(
         self,
         content: str,
@@ -1779,7 +1861,10 @@ class AriaAPIClient(BaseSkill):
         category: str = "memory",
         subfolder: str | None = None,
     ) -> SkillResult:
-        """Write a file artifact (diary, plan, research, draft, etc.) to persistent storage in aria_memories/."""
+        """Write a file artifact (diary, plan, research, draft, etc.) to persistent storage in aria_memories/.
+
+        The returned ``path`` and ``filename`` are canonical; log and re-read those, not the arguments.
+        """
         try:
             data: dict = {"content": content, "filename": filename, "category": category}
             if subfolder:
@@ -1787,15 +1872,31 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("POST", "/artifacts", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to write artifact: {e}")
+            return SkillResult.fail(self._artifact_error("write artifact", e))
 
-    async def read_artifact(self, category: str, filename: str) -> SkillResult:
-        """Read a file artifact from aria_memories/<category>/<filename>."""
+    async def read_artifact(
+        self, category: str, filename: str, subfolder: str | None = None
+    ) -> SkillResult:
+        """Read a file artifact from aria_memories/<category>/[<subfolder>/]<filename>."""
         try:
+            if subfolder:
+                filename = f"{subfolder.strip('/')}/{filename.lstrip('/')}"
             resp = await self._request_with_retry("GET", f"/artifacts/{category}/{filename}")
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to read artifact: {e}")
+            # Search hint: the file's base name up to its date stamp, so a guessed
+            # date or time does not hide the files that do exist.
+            import re
+            stem = str(filename).rsplit("/", 1)[-1].rsplit(".", 1)[0]
+            prefix = re.split(r"[_-]?\d{4}[-_]?\d{2}", stem, maxsplit=1)[0]
+            if len(prefix) < 3:
+                prefix = stem
+            hint = (
+                f"Call api_client__list_artifacts(category='{category}', pattern='*{prefix}*') "
+                "and pass a returned `filename` to api_client__read_artifact unchanged. "
+                "Do not guess filenames."
+            )
+            return SkillResult.fail(self._artifact_error("read artifact", e, hint))
 
     async def read_artifact_by_path(self, path: str) -> SkillResult:
         """Read an artifact using canonical list_artifacts path, e.g. memory/logs/file.json.
@@ -1820,10 +1921,11 @@ class AriaAPIClient(BaseSkill):
         category: str | None = None,
         pattern: str | None = None,
         limit: int = 50,
+        sort: str = "newest",
     ) -> SkillResult:
-        """List file artifacts in aria_memories/. Optionally filter by category and filename pattern."""
+        """List file artifacts in aria_memories/, newest first by default."""
         try:
-            params: dict = {"limit": limit}
+            params: dict = {"limit": limit, "sort": sort}
             if category:
                 params["category"] = category
             if pattern:
@@ -1831,7 +1933,7 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("GET", "/artifacts", params=params)
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to list artifacts: {e}")
+            return SkillResult.fail(self._artifact_error("list artifacts", e))
 
     async def delete_artifact(self, category: str, filename: str) -> SkillResult:
         """Delete a file artifact from aria_memories/<category>/<filename>."""
@@ -1839,7 +1941,7 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("DELETE", f"/artifacts/{category}/{filename}")
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to delete artifact: {e}")
+            return SkillResult.fail(self._artifact_error("delete artifact", e))
 
     # ========================================
     # Convenience Aliases & CRUD Shortcuts (S-112)

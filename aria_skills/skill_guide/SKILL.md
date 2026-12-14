@@ -20,7 +20,10 @@ Read a skill's documentation.
 
 | Parameter    | Type   | Required | Description                                |
 |-------------|--------|----------|--------------------------------------------|
-| `skill_name` | string | yes      | Snake_case directory name (e.g. `sandbox`) |
+| `skill_name` | string | yes      | The `skill_name` returned by `skill_guide__list` (e.g. `sandbox`); `aria-sandbox` is also accepted |
+
+Returns `tools` (the skill's registered tool names — the only names you can call)
+and `content` (the guide text).
 
 **When to use:** Before calling tools from an unfamiliar skill, or when
 a tool call fails and you need to understand the expected parameters.

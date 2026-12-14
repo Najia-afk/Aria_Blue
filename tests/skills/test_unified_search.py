@@ -97,6 +97,19 @@ async def test_semantic_backend(mock_api_client):
 
 
 @pytest.mark.asyncio
+async def test_semantic_backend_reads_the_real_api_shape(mock_api_client):
+    # Shape returned by GET /memories/search (src/api/routers/memories.py).
+    mock_api_client.search_memories_semantic = AsyncMock(return_value=SkillResult.ok({
+        "memories": [{"content": "nas backup fixed", "similarity": 0.91, "category": "ops"}],
+        "query": "backup",
+    }))
+
+    results = await SemanticBackend(mock_api_client).search("backup")
+
+    assert [(r.content, r.score, r.source) for r in results] == [("nas backup fixed", 0.91, "semantic")]
+
+
+@pytest.mark.asyncio
 async def test_graph_backend(mock_api_client):
     mock_api_client.graph_search = AsyncMock(return_value=SkillResult.ok({
         "results": [{"name": "Entity A", "description": "Test entity", "id": "e1"}]

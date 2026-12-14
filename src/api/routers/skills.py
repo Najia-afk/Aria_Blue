@@ -31,6 +31,18 @@ from deps import get_db
 from schemas.requests import CreateSkillInvocation
 
 router = APIRouter(tags=["Skills"])
+
+# Engine guardrail decisions (aria_engine/tool_registry.py, chat_engine.py,
+# streaming.py). The tool was deliberately not run; this is not a skill error.
+# "UnclassifiedToolError" (a failure that reached telemetry with no label) is
+# deliberately absent: an unlabelled failure counts as a skill error.
+GUARDRAIL_ERROR_TYPES = (
+    "ConsentRequired",
+    "CapabilityDenied",
+    "FailureCapExceeded",
+    "DelegationBlocked",
+    "ToolBlockedError",  # legacy rows written before the three labels above existed
+)
 logger = logging.getLogger("aria.api.skills")
 
 _SKILL_SUPPORT_DIRS = {"_template", "__pycache__", "pipelines"}
@@ -415,6 +427,7 @@ async def skill_stats(hours: int = 24, db: AsyncSession = Depends(get_db)):
             func.avg(SkillInvocation.duration_ms).label("avg_duration_ms"),
             func.sum(case((SkillInvocation.success == True, 1), else_=0)).label("successes"),
             func.sum(case((SkillInvocation.success == False, 1), else_=0)).label("failures"),
+            func.sum(case(((SkillInvocation.success == False) & SkillInvocation.error_type.in_(GUARDRAIL_ERROR_TYPES), 1), else_=0)).label("guardrail_blocks"),
             func.sum(SkillInvocation.tokens_used).label("total_tokens"),
         )
         .where(SkillInvocation.created_at >= cutoff)
@@ -435,6 +448,8 @@ async def skill_stats(hours: int = 24, db: AsyncSession = Depends(get_db)):
             "successes": row.successes or 0,
             "failures": row.failures or 0,
             "error_rate": round((row.failures or 0) / total, 3),
+            "guardrail_blocks": row.guardrail_blocks or 0,
+            "skill_error_rate": round(((row.failures or 0) - (row.guardrail_blocks or 0)) / total, 3),
             "total_tokens": total_tokens,
         })
     return {"stats": stats, "hours": hours}

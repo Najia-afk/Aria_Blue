@@ -10,8 +10,8 @@ Research and information gathering. Create projects, add sources, take notes, ge
 
 ## Usage
 
-```bash
-exec python3 /app/skills/run_skill.py research <function> '<json_args>'
+```tool
+research__<function>(<json_args>)
 ```
 
 ## Functions
@@ -19,48 +19,48 @@ exec python3 /app/skills/run_skill.py research <function> '<json_args>'
 ### create_project
 Create a new research project.
 
-```bash
-exec python3 /app/skills/run_skill.py research create_project '{"topic": "AI safety"}'
+```tool
+# (no registered tool "research__create_project" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### add_source
 Add a source to a research project.
 
-```bash
-exec python3 /app/skills/run_skill.py research add_source '{"project_id": "abc", "url": "https://example.com"}'
+```tool
+research__add_source({"project_id": "abc", "title": "Example source", "url": "https://example.com"})
 ```
 
 ### add_note
 Add a research note.
 
-```bash
-exec python3 /app/skills/run_skill.py research add_note '{"project_id": "abc", "content": "Key finding..."}'
+```tool
+# (no registered tool "research__add_note" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### generate_questions
 Generate research questions (surface, medium, deep).
 
-```bash
-exec python3 /app/skills/run_skill.py research generate_questions '{"project_id": "abc"}'
+```tool
+# (no registered tool "research__generate_questions" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### assess_sources
 Assess source quality and coverage.
 
-```bash
-exec python3 /app/skills/run_skill.py research assess_sources '{"project_id": "abc"}'
+```tool
+# (no registered tool "research__assess_sources" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ### synthesize
 Synthesize research into a summary.
 
-```bash
-exec python3 /app/skills/run_skill.py research synthesize '{"project_id": "abc"}'
+```tool
+research__synthesize({"project_id": "abc"})
 ```
 
 ### get_bibliography
 Generate bibliography (apa, mla, chicago).
 
-```bash
-exec python3 /app/skills/run_skill.py research get_bibliography '{"project_id": "abc", "format": "apa"}'
+```tool
+# (no registered tool "research__get_bibliography" - callable names are in `tools` returned by skill_guide__read)
 ```

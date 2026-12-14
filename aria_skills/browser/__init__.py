@@ -14,15 +14,55 @@ Endpoints used:
 The browser URL is resolved from env:
   BROWSERLESS_URL > config.browser_url > http://aria-browser:${BROWSERLESS_INTERNAL_PORT:-3000}
 """
+import asyncio
 import base64
+import ipaddress
 import os
 import logging
 import re
+import socket
 from typing import Any
 from urllib.parse import urlparse
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
+
+_INTERNAL_SUFFIXES = (".internal", ".local", ".localhost", ".lan", ".home.arpa")
+
+
+async def internal_url_reason(url: str) -> str | None:
+    """Why *url* must not be fetched, or None if it is a public web address.
+
+    The headless browser runs on the internal Docker network. Without this check
+    the model could use it to read internal services (other containers, the host,
+    the LAN) that its tools are not allowed to reach.
+    """
+    try:
+        parts = urlparse(url)
+        host = (parts.hostname or "").lower().rstrip(".")
+    except ValueError:
+        return "Invalid URL"
+    if parts.scheme not in ("http", "https") or not host:
+        return "Only http(s) URLs with a host name can be browsed"
+    refusal = (
+        f"Refusing to browse '{host}': it is an internal address. "
+        "The browser is for public web pages; use your API tools for Aria's own data."
+    )
+    # Single-label names are Docker service names (aria-api, docker-socket-proxy, ...).
+    if "." not in host or host == "localhost" or host.endswith(_INTERNAL_SUFFIXES):
+        return refusal
+    try:
+        addresses = [ipaddress.ip_address(host)]
+    except ValueError:
+        try:
+            infos = await asyncio.get_running_loop().getaddrinfo(host, None)
+        except OSError:
+            return None  # does not resolve here; the browser reports that itself
+        addresses = [ipaddress.ip_address(info[4][0]) for info in infos]
+    if any(not address.is_global for address in addresses):
+        return refusal
+    return None
+
 
 try:
     import httpx
@@ -194,6 +234,8 @@ class BrowserSkill(BaseSkill):
         Uses the browserless /content endpoint which renders the page with
         headless Chrome and returns the resulting HTML.
         """
+        if blocked := await internal_url_reason(url):
+            return SkillResult.fail(blocked)
         if not self._client:
             return SkillResult.fail("Browser skill not initialized")
 
@@ -242,6 +284,8 @@ class BrowserSkill(BaseSkill):
         Extracts title, headings, links, meta, and visible text using the
         browserless /scrape endpoint with default selectors.
         """
+        if blocked := await internal_url_reason(url):
+            return SkillResult.fail(blocked)
         if not self._client:
             return SkillResult.fail("Browser skill not initialized")
 
@@ -334,6 +378,8 @@ class BrowserSkill(BaseSkill):
         Returns base64-encoded image data. The frontend or other skills
         can decode and display/save it.
         """
+        if blocked := await internal_url_reason(url):
+            return SkillResult.fail(blocked)
         if not self._client:
             return SkillResult.fail("Browser skill not initialized")
 
@@ -380,6 +426,8 @@ class BrowserSkill(BaseSkill):
             elements: List of dicts with 'selector' key, e.g.
                       [{"selector": "h1"}, {"selector": ".price"}]
         """
+        if blocked := await internal_url_reason(url):
+            return SkillResult.fail(blocked)
         if not self._client:
             return SkillResult.fail("Browser skill not initialized")
 

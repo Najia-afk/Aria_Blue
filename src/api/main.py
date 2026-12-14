@@ -593,6 +593,7 @@ try:
     from .routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
     from .routers.engine_chat import register_engine_chat, configure_engine
     from .routers.artifacts import router as artifacts_router
+    from .routers.source import router as source_code_router
     from .routers.rpg import router as rpg_router
     from .routers.telegram import router as telegram_router
 except ImportError:
@@ -629,6 +630,7 @@ except ImportError:
     from routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
     from routers.engine_chat import register_engine_chat, configure_engine
     from routers.artifacts import router as artifacts_router
+    from routers.source import router as source_code_router
     from routers.rpg import router as rpg_router
     from routers.telegram import router as telegram_router
 
@@ -667,6 +669,7 @@ app.include_router(engine_agents_router, dependencies=_api_deps)
 app.include_router(engine_focus_router, dependencies=_api_deps)
 app.include_router(agents_crud_router, dependencies=_api_deps)
 app.include_router(artifacts_router, dependencies=_api_deps)
+app.include_router(source_code_router, dependencies=_api_deps)  # E12-S124: read-only source access
 app.include_router(rpg_router, dependencies=_api_deps)
 # Telegram webhook: no API key (Telegram calls /webhook directly, validated by TELEGRAM_WEBHOOK_SECRET)
 # Admin endpoints /register-webhook, /webhook-info protected by the secret + token

@@ -1,0 +1,146 @@
+"""E12-S105: the prompt documents may only advertise tools and skills that are registered.
+
+aria_mind/TOOLS.md, SKILLS.md and AGENTS.md are loaded into agent system prompts
+(aria_engine/prompts.py). A name they teach that is not in a skill.json manifest is a
+guaranteed "Unknown tool" failure at runtime, so every advertised name is checked
+against the registry built from the manifests.
+"""
+from __future__ import annotations
+
+import fnmatch
+import re
+from functools import lru_cache
+from pathlib import Path
+
+import pytest
+
+from aria_engine.tool_registry import ToolRegistry
+
+ROOT = Path(__file__).resolve().parents[2]
+DOCS = ("TOOLS.md", "SKILLS.md", "AGENTS.md")
+
+# `aria-api-client.get_goals(...)` documentation shorthand for api_client__get_goals
+_SHORTHAND = re.compile(r"aria-([a-z0-9]+(?:-[a-z0-9]+)*)\.([a-z_][a-z0-9_]*)")
+# Native tool names: <skill>__<function>
+_NATIVE = re.compile(r"(?<![A-Za-z0-9_])[a-z][a-z0-9_]*?__[a-z][a-z0-9_]*")
+# `aria-working-memory` (a skill named in backticks, no function part)
+_SKILL_TOKEN = re.compile(r"`aria-([a-z0-9]+(?:-[a-z0-9]+)*)`")
+_AGENT_SKILLS = re.compile(r"^skills:\s*\[([^\]]*)\]", re.MULTILINE)
+_BACKTICKED = re.compile(r"`([^`]+)`")
+_IDENT = re.compile(r"[a-z][a-z0-9_]*")
+_SKILL_NAME = re.compile(r"[a-z][a-z0-9_]*\*?")
+# Table columns that list skill names
+_SKILL_COLUMNS = {"skill", "skills", "primary skills", "do not use without reason"}
+
+
+@lru_cache(maxsize=1)
+def _registered() -> tuple[frozenset[str], frozenset[str]]:
+    registry = ToolRegistry()
+    registry.discover_from_manifests(ROOT / "aria_skills")
+    tools = frozenset(registry._tools)
+    skills = frozenset(tool.skill_name for tool in registry._tools.values())
+    return tools, skills
+
+
+def _tables(text: str):
+    """Yield (header_cells, row_cells) for every markdown table row."""
+    def cells_of(line: str) -> list[str] | None:
+        stripped = line.strip()
+        if not stripped.startswith("|"):
+            return None
+        return [cell.strip() for cell in stripped.strip("|").split("|")]
+
+    def is_separator(cells: list[str] | None) -> bool:
+        return bool(cells) and all(cell and set(cell) <= set("-: ") for cell in cells)
+
+    rows = [cells_of(line) for line in text.splitlines()] + [None]
+    header: list[str] | None = None
+    for cells, following in zip(rows, rows[1:]):
+        if cells is None:
+            header = None
+        elif is_separator(following):
+            header = [re.sub(r"[^a-z ]", "", cell.lower()).strip() for cell in cells]
+        elif header is not None and not is_separator(cells):
+            yield header, cells
+
+
+def advertised_names(text: str) -> tuple[set[str], set[str]]:
+    """Return (tool names, skill names) a prompt document advertises."""
+    tools = {f"{skill.replace('-', '_')}__{fn}" for skill, fn in _SHORTHAND.findall(text)}
+    tools |= set(_NATIVE.findall(text))
+    skills = {name.replace("-", "_") for name in _SKILL_TOKEN.findall(text)}
+    for listed in _AGENT_SKILLS.findall(text):
+        skills |= {name.strip() for name in listed.split(",") if name.strip()}
+
+    for header, cells in _tables(text):
+        row = dict(zip(header, cells))
+        row_skill = next(iter(_BACKTICKED.findall(row.get("skill", ""))), None)
+        if "functions" in row and row_skill:
+            # Catalog row: | `skill` | `fn_a`, `fn_b` | notes with `fn_c(arg)` |
+            for token in _BACKTICKED.findall(row["functions"]):
+                match = _IDENT.match(token)
+                if match:
+                    tools.add(f"{row_skill}__{match.group()}")
+            for column, cell in row.items():
+                if column not in ("skill", "functions"):
+                    for name in re.findall(r"`([a-z][a-z0-9_]*)\(", cell):
+                        tools.add(f"{row_skill}__{name}")
+        for column in _SKILL_COLUMNS & set(row):
+            cell = row[column]
+            tokens = _BACKTICKED.findall(cell) or re.sub(r"\([^)]*\)", "", cell).split(",")
+            for token in tokens:
+                token = token.strip()
+                if "." in token or "__" in token:
+                    continue  # a tool name, already collected above
+                if token.startswith("aria-"):
+                    token = token[len("aria-"):]
+                token = token.replace("-", "_")
+                if _SKILL_NAME.fullmatch(token):
+                    skills.add(token)
+    return tools, skills
+
+
+def unregistered(text: str) -> tuple[list[str], list[str]]:
+    """Return advertised (tools, skills) that are not registered."""
+    registered_tools, registered_skills = _registered()
+    tools, skills = advertised_names(text)
+    return (
+        sorted(tools - registered_tools),
+        sorted(s for s in skills if not fnmatch.filter(registered_skills, s)),
+    )
+
+
+@pytest.mark.parametrize("name", DOCS)
+def test_prompt_document_advertises_only_registered_tools_and_skills(name):
+    text = (ROOT / "aria_mind" / name).read_text(encoding="utf-8")
+    tools, skills = advertised_names(text)
+    assert tools and skills, f"{name}: the parser found nothing to check"
+
+    missing_tools, missing_skills = unregistered(text)
+    assert not missing_tools, f"{name} advertises unregistered tools: {missing_tools}"
+    assert not missing_skills, f"{name} advertises skills with no registered tool: {missing_skills}"
+    assert "run_skill.py" not in text, f"{name} documents the retired run_skill.py runner"
+    assert "aria-database" not in text, f"{name} documents the removed database skill"
+
+
+def test_guard_detects_each_way_a_stale_name_can_be_advertised():
+    stale = "\n".join([
+        'aria-database.fetch_all({"query": "SELECT 1"})',
+        "Call `schedule__sync_jobs` then `api_client__get_goals`.",
+        "| Skill | Functions | Use For |",
+        "|-------|-----------|---------|",
+        "| `sandbox` | `run_code`, `execute_code` | `get_result(id)` returns output |",
+        "| Focus | Primary Skills |",
+        "|-------|----------------|",
+        "| DevSecOps | pytest, health, rpg_* |",
+        "skills: [goals, database]",
+        "Use `aria-no-such-skill` and `aria-working-memory`.",
+    ])
+    missing_tools, missing_skills = unregistered(stale)
+    assert missing_tools == [
+        "database__fetch_all",
+        "sandbox__execute_code",
+        "sandbox__get_result",
+        "schedule__sync_jobs",
+    ]
+    assert missing_skills == ["database", "no_such_skill", "pytest"]
