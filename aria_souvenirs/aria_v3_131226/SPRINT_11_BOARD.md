@@ -41,6 +41,11 @@ Tickets with their own file are in [sprint/](sprint/). Tickets marked "board onl
 | S-126 | Only the operator can take a goal off hold (security review, LOW) | P1 | 2 | ✅ Done | board only |
 | S-127 | Bug review: goal prose rejected by body scanner, pairing per exchange, pool reload | P1 | 2 | ✅ Done | board only |
 | S-128 | Governance actions: 19 obsolete goals parked, operator notice to Aria | P1 | 1 | ✅ Done | board only |
+| S-129 | Sandbox internet through a filtering egress proxy (2026-12-14) | P1 | 3 | ✅ Done | board only |
+| S-130 | Browser may open the dashboard and LAN again (2026-12-14) | P1 | 1 | ✅ Done | board only |
+| S-131 | Truncated tool-call arguments broke later turns (2026-12-14) | P1 | 1 | ✅ Done | board only |
+| S-132 | Chat layout on phones, light mode (2026-12-14) | P2 | 1 | ✅ Done | board only |
+| S-133 | `GOALS.md` / `SECURITY.md` tool names, validated by Najia (2026-12-14) | P2 | 1 | ✅ Done | board only |
 
 Reviews: tickets S-100 to S-102 were reviewed by an SRE persona and a Product Owner persona before implementation (both held them; the gaps they named were closed, see each ticket's "Review gates"). Tickets S-103 to S-109 were reviewed by a security/reliability persona and a product/Aria-advocate persona: [REVIEW-1](sprint/REVIEW-1-security-reliability.md), [REVIEW-2](sprint/REVIEW-2-product-aria.md). Their required changes were applied when the tickets were implemented. The complete change set then went through a bug review and a security review before deployment; their findings are S-125, S-126 and S-127.
 
@@ -172,7 +177,7 @@ One canonical path per file (no more `X/X/` nesting); `memory/HEARTBEAT.md` and 
 
 **Problem (security review, HIGH, existed before tonight):** `aria-sandbox` runs arbitrary Python and was on the `backend` network, where the unauthenticated Docker socket proxy also sat. Container inspect returns each container's environment, including the API key, admin key, database URL and LiteLLM key. From there every guardrail could be bypassed.
 
-**Fix:** The sandbox is only on its internal network; the socket proxy is on a new internal network shared with the API alone; the engine joined the sandbox network. The browser skill refuses internal addresses.
+**Fix:** The sandbox is only on its internal network; the socket proxy is on a new internal network shared with the API alone; the engine joined the sandbox network. The browser skill refuses internal addresses. On 2026-12-14 the two side effects were relaxed without reopening the hole: see S-129 and S-130.
 
 **Verification (live):** From the sandbox, the socket proxy, database, LiteLLM, browser, web and the internet are unreachable; the API answers 401 without a key. The API still reaches the socket proxy, the engine still reaches the sandbox.
 
@@ -187,11 +192,26 @@ One canonical path per file (no more `X/X/` nesting); `memory/HEARTBEAT.md` and 
 ## S-128 · Governance actions
 19 open goals were parked as operator, each with the reason in its description: 10 built on the search bug (index rebuilds, re-embedding, fallbacks), 9 that need operator-only actions or continue the rejected EXP-055 pipeline. Aria stored an operator notice (`operator_notice_2026-12-13`) summarising what changed.
 
+## S-129 · Sandbox internet through a filtering proxy
+**Problem:** S-125 left the sandbox with no internet at all; Najia's brief asked for Docker with internet. Putting the sandbox back on a routed network would let arbitrary code reach the dashboard and Traefik on the host, which add the API key (and, for goal changes, the operator key) to requests.
+
+**Fix:** `sandbox-egress`, a 150-line asyncio proxy (CONNECT and plain HTTP). It resolves the destination, requires every address to be public, connects to the address it checked, and allows ports 80/443. The sandbox stays on the internal network and gets `HTTP(S)_PROXY`.
+
+**Verification (live, from the sandbox):** PyPI 200, `pip download` ok, plain HTTP ok; dashboard, host, NAS, containers, socket proxy and port 22 answer 403; direct sockets blocked. `tests/unit/test_sandbox_egress_proxy.py` (24 cases).
+
+## S-130 · Browser: dashboard and LAN
+Public web plus LAN ranges are allowed; container names, loopback, link-local and Docker bridge addresses are refused. `tests/skills/test_browser_addresses.py`.
+
+## S-131 · Truncated tool-call arguments
+Three overnight runs failed with `tool_calls[0].function.arguments must be a valid JSON object string`. The model had been cut off mid-call; the stored call was replayed on every later turn. The gateway now wraps such arguments in a valid object before sending.
+
+## S-132 · Chat on phones
+Full-width chat below 768 px, model selector kept inside the header, no shadow from the hidden session drawer. Checked at 382 px in light and dark; desktop unchanged.
+
 ---
 
 ## Carried to Sprint 12
 
-- Owner edits to protected files: `GOALS.md` (21 shorthand examples, `move_goal`), `SECURITY.md` lines ~319-330 (teaches `run_skill.py`; replacement text is in the S-105 ticket).
 - Which `HEARTBEAT.md` is authoritative; her rewritten copy is now frozen as it is.
 - Operator approval path for queued consent actions.
 - LiteLLM upgrade and a full-stack rebuild rehearsal, after raising Docker memory above 2 GiB.

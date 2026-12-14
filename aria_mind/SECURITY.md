@@ -316,18 +316,7 @@ add_security_middleware(
 
 Use the `input_guard` skill for runtime security:
 
-```bash
-# Analyze input
-python3 skills/run_skill.py input_guard check_input '{"text": "user message"}'
-
-# Detect prompt injection patterns
-python3 skills/run_skill.py input_guard detect_injection '{"text": "Ignore previous instructions"}'
-
-# Inspect available methods safely
-python3 skills/run_skill.py --skill-info input_guard
-```
-
-`run_skill.py` enforces public-method-only execution and rejects private/dunder function names.
+Call `input_guard__analyze_input` (argument `text`); it returns `allowed` and `threat_level`.
 
 ---
 

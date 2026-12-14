@@ -668,6 +668,17 @@ services:
     environment:
       SANDBOX_PORT: ${SANDBOX_PORT:-9999}
       SANDBOX_TIMEOUT: ${SANDBOX_TIMEOUT:-60}
+      # Internet for sandbox code (pip, HTTP APIs, web pages) goes through
+      # sandbox-egress, which only connects to public addresses.
+      HTTP_PROXY: http://sandbox-egress:3128
+      HTTPS_PROXY: http://sandbox-egress:3128
+      http_proxy: http://sandbox-egress:3128
+      https_proxy: http://sandbox-egress:3128
+      NO_PROXY: localhost,127.0.0.1,aria-api,aria-engine,aria-brain
+      no_proxy: localhost,127.0.0.1,aria-api,aria-engine,aria-brain
+    depends_on:
+      sandbox-egress:
+        condition: service_started
     read_only: true
     tmpfs:
       - /tmp:size=100m
@@ -684,9 +695,37 @@ services:
     networks:
       # Only the internal sandbox network. On "backend" the code Aria submits could
       # reach docker-socket-proxy (container env = every key), the database and LiteLLM.
+      # Internet access is through sandbox-egress (see HTTP_PROXY above).
       - sandbox-net
     mem_limit: 512m
     cpus: 1.0
+
+  # Filtering egress proxy: the sandbox's only route to the internet. Connects to
+  # public addresses on ports 80/443 only, so sandbox code cannot reach other
+  # containers, the host, the dashboard or the LAN. Same image as the sandbox
+  # (plain Python, standard library).
+  sandbox-egress:
+    build:
+      context: ../sandbox
+      dockerfile: Dockerfile
+    container_name: sandbox-egress
+    restart: unless-stopped
+    entrypoint: ["python", "-u", "/egress_proxy.py"]
+    environment:
+      SANDBOX_EGRESS_PORT: "3128"
+      SANDBOX_EGRESS_PORTS: ${SANDBOX_EGRESS_PORTS:-80,443}
+    volumes:
+      - ../sandbox/egress_proxy.py:/egress_proxy.py:ro
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    networks:
+      - sandbox-net
+      - sandbox-egress
+    mem_limit: 64m
+    cpus: 0.25
 
 volumes:
   aria_pg_data:
@@ -708,6 +747,9 @@ networks:
   sandbox-net:
     driver: bridge
     internal: true
+  # Outbound side of the sandbox egress proxy (the only service on it)
+  sandbox-egress:
+    driver: bridge
   # docker-socket-proxy <-> aria-api only
   docker-api:
     driver: bridge

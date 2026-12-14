@@ -704,6 +704,9 @@ Do **not** run a bare `docker compose up -d`: `aria-db`, `litellm` and `certs-in
 before their images were pinned by digest and would be recreated. Name the services and add
 `--no-deps`. Do not start extra containers beside production for tests (`docker compose run`):
 the Docker VM has 2 GiB and `aria-api` was OOM-killed that way; run tests with the host venv.
+The sandbox reaches the internet only through `sandbox-egress` (public addresses, ports 80/443;
+extend with `SANDBOX_EGRESS_PORTS`). Never attach `aria-sandbox` to a routed network: code running
+there could reach the dashboard and Traefik, which add API keys to requests.
 Restarting `aria-engine` restarts every interval timer (the 15-minute work cycle fires 15 minutes
 after the restart).
 

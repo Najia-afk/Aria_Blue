@@ -6,7 +6,7 @@
 - **[SOUVENIR_131226.md](SOUVENIR_131226.md)** — Recovery and hardening after two months unattended: NAS backups that had silently stopped, the missing field behind two-thirds of failed scheduled runs, the search bug behind 660 wasted work cycles, persona switching, guardrail holes, the work-cycle contract, chat display, image freeze.
 
 ### Sprint Record
-- **[SPRINT_11_BOARD.md](SPRINT_11_BOARD.md)** — Sprint 11: 27 tickets done, 1 partly done (image freeze), 1 held.
+- **[SPRINT_11_BOARD.md](SPRINT_11_BOARD.md)** — Sprint 11: 32 tickets done (5 of them in the follow-up of 2026-12-14), 1 partly done (image freeze), 1 held.
 
 ### Tickets, reviews and analysis ([sprint/](sprint/))
 - **[ARIA-WORK-REVIEW-2026-12-13.md](sprint/ARIA-WORK-REVIEW-2026-12-13.md)** — What Aria did between 2026-10-18 and 2026-12-13, initiative by initiative, with verdicts and governance findings.
@@ -56,9 +56,14 @@
 | S-126 | Operator-only resume of on-hold goals | ✅ Done |
 | S-127 | Bug-review findings | ✅ Done |
 | S-128 | Parked obsolete goals, operator notice | ✅ Done |
+| S-129 | Sandbox internet through a filtering egress proxy | ✅ Done |
+| S-130 | Browser may open the dashboard and LAN | ✅ Done |
+| S-131 | Truncated tool-call arguments | ✅ Done |
+| S-132 | Chat layout on phones | ✅ Done |
+| S-133 | `GOALS.md` / `SECURITY.md` tool names | ✅ Done |
 
 ### Verification at commit time
-- Host test suite: 1,045 passed (`tests/unit`, `tests/skills`, streaming, chat DOM, backup). Architecture check: 0 errors.
+- Host test suite: 1,045 passed at the first commit, 1,074 after the follow-up (`tests/unit`, `tests/skills`, streaming, chat DOM, backup). Architecture check: 0 errors.
 - Production: all ten containers healthy; the checks listed in SOUVENIR were run against the live system.
 
 ### Branch
@@ -73,4 +78,4 @@
 - **Web:** `src/web/app.py`, `templates/engine_chat.html`, `templates/sprint_board.html`
 - **Stack:** `stacks/brain/docker-compose.yml`, `traefik-dynamic.template.yaml`, `locks/`
 - **Docs:** `DEPLOYMENT.md`, `CHANGELOG.md`, `STRUCTURE.md`, `API.md`, `tasks/lessons.md`
-- **Not modified:** `.env`, `aria_mind/soul/`, `SOUL.md`, `IDENTITY.md`, `GOALS.md`, `SECURITY.md`
+- **Not modified:** `.env`, `aria_mind/soul/`, `SOUL.md`, `IDENTITY.md`. `GOALS.md` and `SECURITY.md` were edited on 2026-12-14 after Najia's validation (tool names only).

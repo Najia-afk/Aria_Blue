@@ -473,3 +473,10 @@ throwing `tool_call_id ":0" has no response message`.
 - **Guardrails assume one path.** The consent gate was sound and still bypassable
   three ways (arguments, `../` in ids, sandbox to socket proxy). Review the
   network map and the generic client, not only the gate.
+- **Isolation is not all-or-nothing.** Cutting the sandbox off the network also
+  cut its internet, which the owner had asked for. A filtering egress proxy
+  (public addresses only) and an allowlist for the browser kept both the use
+  and the boundary. Ask what a capability is used for before removing it.
+- **A stored message is replayed forever.** Anything malformed the model emits
+  once (truncated arguments, a missing field) fails every later turn. Repair at
+  the single point where messages leave for the provider.

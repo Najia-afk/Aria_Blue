@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Tool call/result pairing in replayed history (duplicates, pairs split by eviction, ids reused across turns).
 - `input_guard` crash on detection; `conversation_summary` result not serializable; `schedule.create_job` reporting rejected jobs as created.
 - Prompt file cache refreshed only the first file; goal prose rejected by the request body scanner; agent pool visible half-loaded during reload.
+- Tool calls cut off mid-JSON were replayed and rejected on every later turn; chat layout on phones (wasted margins, clipped model selector).
 
 ### Security
 - Consent can no longer be supplied in tool arguments.
@@ -25,6 +26,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Artifact routes are contained to `aria_memories`; `memory/HEARTBEAT.md` is not writable through the artifact API.
 - Sandbox removed from the backend network; Docker socket proxy on a network shared with the API only; browser skill refuses internal addresses.
 - Only the dashboard (admin key added by the web proxy) can take a goal off hold.
+- Sandbox internet goes through `sandbox-egress`, a proxy that connects to public addresses only; the browser may open the dashboard and LAN but not container addresses.
 - TLS 1.3 minimum; Traefik 3.1.7 → 3.8.2; browserless 2.42.0 → 2.66.0; running third-party images pinned by digest.
 
 ### Added

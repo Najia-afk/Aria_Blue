@@ -69,3 +69,28 @@ def test_outbound_tool_calls_always_carry_type_function():
 
     assert [call["type"] for call in sent[1]["tool_calls"]] == ["function", "function"]
     assert "type" not in stored[1]["tool_calls"][0]  # caller's history is not mutated
+
+
+def test_truncated_tool_arguments_are_made_valid_before_replay():
+    """One call cut off mid-JSON made providers reject every later turn of the session."""
+    import json
+
+    from aria_engine.llm_gateway import LLMGateway
+
+    stored = [
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"id": "a", "type": "function", "function": {"name": "t", "arguments": '{"goal_id": "goal-1", "descr'}},
+            {"id": "b", "type": "function", "function": {"name": "t", "arguments": '{"ok": true}'}},
+            {"id": "c", "type": "function", "function": {"name": "t", "arguments": {"already": "a dict"}}},
+            {"id": "d", "type": "function", "function": {"name": "t", "arguments": "[1, 2]"}},
+        ]},
+    ]
+
+    sent = LLMGateway._normalize_messages_for_provider(stored, enable_thinking=False)[0]["tool_calls"]
+
+    parsed = [json.loads(call["function"]["arguments"]) for call in sent]
+    assert all(isinstance(arguments, dict) for arguments in parsed)
+    assert parsed[0] == {"_unparseable_arguments": '{"goal_id": "goal-1", "descr'}
+    assert parsed[1] == {"ok": True} and sent[1] is stored[0]["tool_calls"][1]
+    assert parsed[2] == {"already": "a dict"}
+    assert stored[0]["tool_calls"][0]["function"]["arguments"] == '{"goal_id": "goal-1", "descr'

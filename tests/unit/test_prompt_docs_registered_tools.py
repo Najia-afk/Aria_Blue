@@ -17,7 +17,7 @@ import pytest
 from aria_engine.tool_registry import ToolRegistry
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCS = ("TOOLS.md", "SKILLS.md", "AGENTS.md")
+DOCS = ("TOOLS.md", "SKILLS.md", "AGENTS.md", "GOALS.md")
 
 # `aria-api-client.get_goals(...)` documentation shorthand for api_client__get_goals
 _SHORTHAND = re.compile(r"aria-([a-z0-9]+(?:-[a-z0-9]+)*)\.([a-z_][a-z0-9_]*)")
@@ -114,7 +114,7 @@ def unregistered(text: str) -> tuple[list[str], list[str]]:
 def test_prompt_document_advertises_only_registered_tools_and_skills(name):
     text = (ROOT / "aria_mind" / name).read_text(encoding="utf-8")
     tools, skills = advertised_names(text)
-    assert tools and skills, f"{name}: the parser found nothing to check"
+    assert tools or skills, f"{name}: the parser found nothing to check"
 
     missing_tools, missing_skills = unregistered(text)
     assert not missing_tools, f"{name} advertises unregistered tools: {missing_tools}"

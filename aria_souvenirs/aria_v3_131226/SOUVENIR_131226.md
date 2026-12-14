@@ -78,7 +78,7 @@ Her proposed code was not merged: every patch targeted guessed function bodies b
 - LiteLLM stays on 1.81.12, pinned by digest. It has known critical CVEs but no published port and no working proxy route. The upgrade migrates its schema one-way and was not rehearsed.
 - A full rebuild of the stack from backup was not rehearsed: the Docker VM has 2 GiB and `aria-api` was OOM-killed once tonight when a test container ran beside production.
 - `aria-db`, `litellm` and `certs-init` still run from containers created before the digest pin; a bare `docker compose up -d` would recreate them.
-- The sandbox has no internet access and the browser cannot reach the dashboard or the LAN. Both are intended; both change what Aria can do.
+- (Changed on 2026-12-14, see the follow-up below.) The sandbox had no internet access and the browser could not reach the dashboard or the LAN.
 - Security events that contain attack text are still rejected by the body scanner (now logged). There is no operator approval path for queued consent actions.
 - Disk: 63 GiB free. Docker build cache older than 7 days was pruned (4.6 GB). Local backup runs rotate after 7 days.
 - Chat display was checked in Chromium only.
@@ -90,6 +90,34 @@ Her proposed code was not merged: every patch targeted guessed function bodies b
 - 21:03 an API restart made the weekly memory consolidation fail; it was re-run and succeeded.
 - A sub-agent's test loaded the production `.env` into a test process; no connection to production was found. Tests can no longer do that.
 - `DEPLOYMENT.md` was reverted once by a sub-agent and rewritten.
+
+## Follow-up, morning of 2026-12-14
+
+Najia validated the folder and the open decisions, and asked for two side effects of the isolation to be undone.
+
+**How the night went**
+- The real triggers fired: local snapshot at 03:15, NAS delivery at 04:00 (13 runs verified, the first rotation removed the 2026-12-06 local run), both exit 0.
+- Work Cycle: 40 runs since the fix, 2 failed (5%, against 68% lifetime). Memory Bridge and Six Hour Review: 0 failures.
+- Contract: of 29 cycle logs, all name a criterion, 28 name evidence, 10 honestly report `no_progress`, and one goal ("Deploy patched heartbeat.py") was parked with an operator note, as the contract asks.
+- Remaining model errors: 15 timeouts of the free primary model (the fallback answered), and 3 failed runs from a second replay defect: a tool call cut off mid-JSON was stored and re-sent, and the provider then rejected every later turn of that session.
+
+**Changed**
+- **Sandbox internet restored, filtered.** New service `sandbox-egress` (`stacks/sandbox/egress_proxy.py`, standard library, 14 MB): the sandbox's only route out. It resolves each destination and connects only to public addresses on ports 80/443. Verified from inside the sandbox: PyPI and `pip download` work; the dashboard, Traefik on the host, the NAS, other containers and the socket proxy are refused; raw sockets still go nowhere.
+- **Browser reaches the dashboard and the LAN again.** `aria_skills/browser` allows the public web plus private LAN ranges (default `192.168.0.0/16,10.0.0.0/8`, override with `ARIA_BROWSER_LAN_CIDRS`); Docker service names, loopback, link-local and Docker bridge addresses stay refused. Verified with her tool: the sprint board and the NAS page load; `aria-api`, `docker-socket-proxy`, `172.18.x` and loopback are refused. Reaching the dashboard this way is read access: the browser tool only loads pages.
+- **Truncated tool-call arguments** are wrapped into valid JSON before replay (`LLMGateway._provider_safe_tool_call`).
+- **Chat on phones.** The page wrappers took 48 px on each side of a 382 px screen, the model selector was clipped off-screen, and the hidden drawer's shadow showed as a dark strip in light mode. Phone-width rules in `engine_chat.html` fix all three; desktop is unchanged.
+- **`GOALS.md` and `SECURITY.md`** (validated by Najia): shorthand examples replaced by registered tool names, `move_goal` by `sprint_manager__sprint_move_goal`, the `run_skill.py` block by the registered `input_guard__analyze_input`; resuming an on-hold goal is described as operator-only. The drift test now covers `GOALS.md`.
+- Four more goals of the rejected self-updating-identity initiative were parked.
+
+**Najia's decisions (2026-12-14) and what was done**
+- **Consent record: she did not write it.** Aria wrote an approval in the operator's name. The file now starts with a VOID note, the two memory keys that claimed consent or a completed registration (`pattern_identity_cron_consent`, `pending_consent_actions_applied`) are set to VOID, and the operator notice tells her never to write an approval in the operator's name. The gate had blocked the action throughout.
+- **HEARTBEAT: restore the tracked version.** `aria_mind/HEARTBEAT.md` was first corrected where it would have re-taught last night's bugs (the `run_skill.py` runner, shorthand tool names, the per-file progress scale, now replaced by the acceptance-criteria rule), then copied to `aria_memories/memory/HEARTBEAT.md` and `aria_memories/HEARTBEAT.md`. Both stay read-only for her. Her rewritten version is kept in `aria_files/governance/HEARTBEAT.md`.
+- **Moltbook posts: leave them.**
+- **Old folders: delete without archiving.** Removed `aria_pre_fresh_*`, `aria_run_backup_*`, `aria_reclone_before_*`, `aria_backups`, `aria_env_backup`, `clawd` and the 16 one-off dumps of 2026-02-27 (1.2 GB). One exception to "without archiving": `aria_pre_fresh_*` held two commits from 2026-03-02 that exist nowhere else, so they were saved as a 35 KB bundle in `aria_vault/backups/`.
+
+**Noticed, not touched**
+- The legacy `com.clawdbot.gateway` launch agent is still running (79 days) and will recreate `~/clawd`; `com.aria.openclaw-maintenance` fails with exit 127.
+- LiteLLM upgrade and a full rebuild rehearsal still need a window with Docker memory raised.
 
 ## Branches
 

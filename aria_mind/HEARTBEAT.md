@@ -6,18 +6,14 @@ In container runtime, workspace root is `/app/`.
 
 | What | Correct Path |
 |------|-------------|
-| Skill runner | `skills/run_skill.py` or `/app/skills/run_skill.py` |
 | Skill packages | `skills/aria_skills/<name>/` |
 | Workspace root | `/app/` |
 
 Rules:
 - Never prefix with `aria_mind/`.
 - Never instantiate `SkillClass()` directly.
-- If exec is required, use:
-
-```bash
-exec python3 skills/run_skill.py <skill> <function> '<json_args>'
-```
+- Skills are called only through the function tools supplied with the request
+  (`<skill>__<function>`, for example `api_client__get_goals`). There is no script runner and no `exec` tool.
 
 ---
 
@@ -57,7 +53,7 @@ L1 hard limits:
 Active focus lookup:
 
 ```tool
-aria-api-client.get_memory({"key": "active_focus_level"})
+api_client__get_memory({"key": "active_focus_level"})
 ```
 
 If missing/error, default to `L2`.
@@ -85,7 +81,7 @@ If the only thing you can think to do is a health check, the cycle is IDLE.
 Flow:
 1. Read focus level (`active_focus_level`), default `L2`.
 2. Read working-memory goal anchor:
-   - `aria-api-client.get_memory({"key":"active_goal_reference"})`
+   - `api_client__get_memory({"key":"active_goal_reference"})`
 3. **PROGRESS CONTINUITY (mandatory):** Before doing ANY work:
    - Read `last_cycle_summary` from working memory.
    - If it contains `progress_after` for the current goal → use that as `progress_before`.
@@ -116,23 +112,25 @@ Flow:
    - Execute a skill that produces output (research, create, analyze)
    - Draft content (document, post, code)
    - Make real progress toward a sprint ticket
-9. Update goal progress using the **Progress Honesty Scale** (see below).
+9. Update goal progress against the goal's acceptance criteria (see below).
 10. Refresh `active_goal_reference` to reflect latest goal state.
 11. Create activity log for what was done.
-12. If goal reaches 100%, mark complete and create next goal reference.
+12. Complete a goal only when every criterion is ticked with evidence; then take the next pending goal.
 
-### Progress Honesty Scale
+### Progress (acceptance criteria)
 
-| Action Type | Max Progress Increment |
-|-------------|----------------------|
-| Read docs / research (input only) | +5% |
-| Write artifact / document section | +10-15% |
-| Execute code change / implementation | +15-25% |
-| Complete sprint ticket deliverable | +25-50% |
-| Health check / status check | **+0% (not valid work)** |
-| Prune 0 sessions | **+0% (not valid work)** |
+The WORK_CYCLE contract in the cron prompt is authoritative; this section summarises it.
 
-Progress MUST reflect tangible output. "I checked and it was fine" is 0% progress.
+- Progress = criteria met / criteria total, using the "Acceptance criteria:" checklist in the goal description.
+  A goal without criteria gets them first.
+- A file by itself is 0% unless it satisfies a criterion. Health checks, status checks and pruning are 0%.
+- A goal that needs something only the operator can do (`human_consent_required`, a missing tool,
+  permission or endpoint) is set `on_hold` with ONE operator note. Never retry it or re-create it.
+  Only the operator takes a goal off `on_hold`.
+- No goal may promise to execute, deploy, register or put something "in production" unless a tool
+  in your tool list performs that action; write it as a proposal instead.
+
+Progress MUST reflect a checked result. "I checked and it was fine" is 0% progress.
 
 Artifact rule:
 - Write exactly one `work_cycle` JSON artifact (single attempt).
@@ -140,7 +138,7 @@ Artifact rule:
 - **Required artifact fields** (cycles missing these are invalid):
   ```json
   {
-    "status": "success|idle|degraded",
+    "status": "success|no_progress|blocked|idle|degraded",
     "cycle": "work_cycle",
     "timestamp": "ISO8601",
     "goal_id": "REQUIRED — no goal = status must be idle",
@@ -270,12 +268,12 @@ Review rule:
 
 ```tool
 # Set level
-aria-api-client.set_memory({"key": "active_focus_level", "value": "L1"})
+api_client__set_memory({"key": "active_focus_level", "value": "L1"})
 
 # Read level
-aria-api-client.get_memory({"key": "active_focus_level"})
+api_client__get_memory({"key": "active_focus_level"})
 
 # Reset (default L2)
-aria-api-client.delete_memory({"key": "active_focus_level"})
+api_client__delete_memory({"key": "active_focus_level"})
 ```
 

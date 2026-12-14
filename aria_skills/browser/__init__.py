@@ -27,15 +27,30 @@ from urllib.parse import urlparse
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
 
-_INTERNAL_SUFFIXES = (".internal", ".local", ".localhost", ".lan", ".home.arpa")
+def _lan_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
+    """Private ranges the browser may open: the operator's LAN and the Docker host.
+
+    Docker's own bridge networks (172.16.0.0/12 by default) are deliberately not
+    in the default, so other containers stay unreachable by address.
+    """
+    raw = os.environ.get("ARIA_BROWSER_LAN_CIDRS", "192.168.0.0/16,10.0.0.0/8")
+    networks = []
+    for item in raw.split(","):
+        try:
+            networks.append(ipaddress.ip_network(item.strip(), strict=False))
+        except ValueError:
+            continue
+    return networks
 
 
 async def internal_url_reason(url: str) -> str | None:
-    """Why *url* must not be fetched, or None if it is a public web address.
+    """Why *url* must not be fetched, or None if the browser may open it.
 
-    The headless browser runs on the internal Docker network. Without this check
-    the model could use it to read internal services (other containers, the host,
-    the LAN) that its tools are not allowed to reach.
+    Allowed: the public web, plus the dashboard and other LAN pages (page loads
+    only, like a person reading them). Refused: Docker service names, loopback,
+    link-local and Docker-internal addresses. The headless browser runs on the
+    internal Docker network, so those would let the model read services its
+    tools are not allowed to reach.
     """
     try:
         parts = urlparse(url)
@@ -45,22 +60,28 @@ async def internal_url_reason(url: str) -> str | None:
     if parts.scheme not in ("http", "https") or not host:
         return "Only http(s) URLs with a host name can be browsed"
     refusal = (
-        f"Refusing to browse '{host}': it is an internal address. "
-        "The browser is for public web pages; use your API tools for Aria's own data."
+        f"Refusing to browse '{host}': it is an internal container address. "
+        "Open the dashboard through the host's LAN address instead, "
+        "and use your API tools for Aria's own data."
     )
-    # Single-label names are Docker service names (aria-api, docker-socket-proxy, ...).
-    if "." not in host or host == "localhost" or host.endswith(_INTERNAL_SUFFIXES):
-        return refusal
     try:
         addresses = [ipaddress.ip_address(host)]
     except ValueError:
+        # Single-label names are Docker service names (aria-api, litellm, ...).
+        if "." not in host or host == "localhost" or host.endswith(".localhost"):
+            return refusal
         try:
             infos = await asyncio.get_running_loop().getaddrinfo(host, None)
         except OSError:
             return None  # does not resolve here; the browser reports that itself
         addresses = [ipaddress.ip_address(info[4][0]) for info in infos]
-    if any(not address.is_global for address in addresses):
-        return refusal
+    lan = _lan_networks()
+    for address in addresses:
+        address = getattr(address, "ipv4_mapped", None) or address
+        if address.is_global:
+            continue
+        if address.is_loopback or address.is_link_local or not any(address in net for net in lan):
+            return refusal
     return None
 
 

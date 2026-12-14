@@ -1025,7 +1025,18 @@
         min-width: 300px;
     }
 
-    .chat-header { padding: 10px 12px; }
+    .chat-header { padding: 10px 12px; gap: 8px; }
+    /* Phones: use the full width. The page wrappers took 48px on each side. */
+    main:has(.chat-container) { padding: 0; }
+    .container:has(> .chat-container) { padding: 0; }
+    /* The hidden drawer's shadow reached into view: a dark strip in light mode. */
+    .chat-sidebar.collapsed { box-shadow: none; }
+    /* Keep the model selector inside the header instead of clipped off-screen. */
+    .chat-header-left { flex: 1 1 auto; min-width: 0; }
+    .chat-header h2 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .chat-status span:not(.dot) { display: none; }
+    .chat-header > div:last-child { flex: 0 1 46%; min-width: 0; }
+    #modelSelector { width: 100%; min-width: 0; }
     /* iOS Safari auto-zooms on focus of inputs with font-size < 16px */
     .chat-input-wrapper textarea, .chat-input-wrapper input, .sidebar-search { font-size: 16px; }
 }

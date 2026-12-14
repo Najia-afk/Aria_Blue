@@ -328,6 +328,31 @@ class LLMGateway:
         return self._cb.is_open()
 
     @staticmethod
+    def _provider_safe_tool_call(call: Any) -> Any:
+        """A stored tool call in the shape strict providers require.
+
+        Adds the missing "type", and wraps arguments that are not a JSON object
+        (a model cut off mid-call leaves truncated JSON): providers reject the
+        whole request for one such call, which failed every later turn of the session.
+        """
+        if not isinstance(call, dict):
+            return call
+        safe = call if call.get("type") else {**call, "type": "function"}
+        function = safe.get("function")
+        if isinstance(function, dict):
+            arguments = function.get("arguments")
+            try:
+                valid = isinstance(arguments, str) and isinstance(json.loads(arguments), dict)
+            except ValueError:
+                valid = False
+            if not valid:
+                repaired = json.dumps(arguments) if isinstance(arguments, dict) else json.dumps(
+                    {"_unparseable_arguments": str(arguments)[:500]}
+                )
+                safe = {**safe, "function": {**function, "arguments": repaired}}
+        return safe
+
+    @staticmethod
     def _normalize_messages_for_provider(
         messages: list[dict[str, Any]],
         *,
@@ -360,8 +385,7 @@ class LLMGateway:
                 # Strict providers ignore a tool call without "type" and then reject the
                 # tool result that follows ("No function call found for function call output").
                 entry["tool_calls"] = [
-                    call if not isinstance(call, dict) or call.get("type") else {**call, "type": "function"}
-                    for call in entry["tool_calls"]
+                    LLMGateway._provider_safe_tool_call(call) for call in entry["tool_calls"]
                 ]
                 if enable_thinking and "reasoning_content" not in entry:
                     entry["reasoning_content"] = entry.get("thinking") or "[reasoning_unavailable]"
