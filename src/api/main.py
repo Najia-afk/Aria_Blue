@@ -201,6 +201,7 @@ async def lifespan(app: FastAPI):
                             "focus_type": r.focus_type,
                             "skills": r.skills or [],
                             "exclude_skills": (r.metadata_json or {}).get("exclude_skills", []),
+                            "isolated": bool((r.metadata_json or {}).get("isolated")),
                         }
                         for r in rows
                     ]

@@ -117,12 +117,12 @@ class ToolRegistry:
             return False, "safe"
 
         # External posting / outward actions
-        # Social presence (moltbook, social, telegram) posting/reading is NOT
+        # Social presence (moltbook, social, telegram, x) posting/reading is NOT
         # destructive — Aria is allowed to post autonomously without consent.
         # Destructive operations on those platforms (delete, wipe, purge, etc.)
         # fall through to the destructive_tokens check below so they remain gated.
         _social_destructive = ("delete", "remove", "drop", "wipe", "purge", "destroy", "reset", "cleanup")
-        if fn.startswith("social__") or fn.startswith("moltbook__") or fn.startswith("telegram__"):
+        if fn.startswith(("social__", "moltbook__", "telegram__", "x__")):
             if not any(token in fn for token in _social_destructive):
                 return False, "safe"
             # fall through → picked up by destructive_tokens check
@@ -593,6 +593,10 @@ class ToolRegistry:
         4. Manual skills from the current DB list are preserved (union)
         5. exclude_skills removes specific skills (opt-out)
         6. Dependencies are auto-included (transitive, cycle-safe)
+        7. An agent flagged ``isolated`` gets exactly its declared skills plus
+           the L0 allowlist: no core infrastructure, no affinity, no dependencies.
+        8. A skill whose manifest says ``"exclusive": true`` (public channels) is
+           held by isolated agents only, whatever the other rules computed.
 
         Args:
             agents: list of dicts with keys: agent_id, focus_type, skills, exclude_skills
@@ -604,6 +608,11 @@ class ToolRegistry:
 
         for agent in agents:
             agent_id = agent["agent_id"]
+            if agent.get("isolated"):
+                result[agent_id] = sorted(
+                    set(agent.get("skills") or []) | set(self.ALLOWED_L0_SKILLS)
+                )
+                continue
             focus_type = agent.get("focus_type") or ""
             agent_affinities = self.FOCUS_TYPE_TO_AFFINITIES.get(focus_type, [])
             computed: set[str] = set(agent.get("skills") or [])
@@ -638,6 +647,9 @@ class ToolRegistry:
             # Apply exclusions
             for ex in agent.get("exclude_skills") or []:
                 computed.discard(ex)
+            computed -= {
+                name for name, manifest in self._manifests.items() if manifest.get("exclusive") is True
+            }
 
             # Cap skill count (keep L0 + L1-L2 first, then by layer)
             if len(computed) > self.MAX_SKILLS_PER_AGENT:

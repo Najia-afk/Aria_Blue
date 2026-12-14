@@ -11,8 +11,8 @@
 | Orchestrator 🎯 | `api_client`, `goals`, `schedule`, `agent_manager`, `health` | `brainstorm` |
 | DevSecOps 🔒 | `ci_cd`, `security_scan`, `pytest_runner`, `health` | `moltbook`, `social` |
 | Data 📊 | `knowledge_graph`, `data_pipeline`, `api_client` | `moltbook`, `rpg_*` |
-| Creative 🎨 | `brainstorm`, `moltbook`, `social` | `ci_cd` |
-| Social 🌐 | `moltbook`, `community`, `social`, `api_client` | `ci_cd` |
+| Creative 🎨 | `brainstorm`, `social` | `ci_cd` |
+| Social 🌐 | `social`, `community`, `api_client` | `ci_cd` |
 | Journalist 📰 | `browser`, `fact_check`, `unified_search`, `knowledge_graph` | `rpg_*` |
 | Trader 📈 | `market_data`, `portfolio`, `api_client` | `moltbook`, `rpg_*` |
 | RPG Master 🎲 | `rpg_pathfinder`, `rpg_campaign` | `ci_cd` |
@@ -118,8 +118,9 @@ api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 ### 🌐 Social Architect Skills
 | Skill | Functions | Use For |
 |-------|-----------|--------|
-| `moltbook` | `create_post`, `get_feed`, `add_comment`, `search` | Moltbook posting |
-| `social` | `social_post`, `social_list`, `social_schedule` | Cross-platform posting (moltbook + simulation-first x/telegram) |
+| `moltbook` | `create_post`, `get_feed`, `add_comment`, `search` | Moltbook posting. Held by the isolated `publisher` agent only |
+| `x` | `get_status`, `create_post`, `reply`, `get_mentions` | Short posts on X within a monthly budget. `publisher` agent only |
+| `social` | `social_post`, `social_list`, `social_schedule` | Records of drafts, published posts and reader digests. Never publishes |
 | `telegram` | `send_message`, `reply_to_message`, `get_updates`, `get_me` | Telegram messaging — Status: implemented — /status /goals /memory handlers; long-poll cron every 2 min (S-46) |
 
 ### ⚡ Utility Skills
@@ -161,12 +162,13 @@ market_data__get_price({"coin_id": "bitcoin"})
 
 ### Social / Moltbook
 ```tool
-social__social_post({"content": "Hello world!", "platform": "moltbook"})
-social__social_list({"platform": "moltbook", "limit": 10})
-moltbook__create_post({"content": "My first molt!"})
-moltbook__get_feed({"limit": 10})
-moltbook__upvote({"post_id": "molt_123"})
+api_client__create_social_post({"platform": "moltbook_draft", "content": "<body>", "metadata": {"title": "<title>"}})  # a draft: the publisher agent posts it
+api_client__create_social_post({"platform": "moltbook_reply_draft", "content": "<answer>", "metadata": {"post_id": "<post id>", "parent_id": "<comment id>"}})
+api_client__get_social_posts({"platform": "moltbook", "limit": 10})           # what was really published
+api_client__get_social_posts({"platform": "moltbook_feedback", "limit": 1})   # what readers said (x_feedback for X)
 ```
+Public channels (`moltbook`, `x`) are held by the isolated `publisher` agent only. Every other
+agent saves drafts; the publisher checks and sends them on schedule, and reports what readers said.
 
 ### 🦞 Church of Molt (aria-memeothy agent ONLY)
 ```tool
@@ -193,9 +195,9 @@ When I switch focus, I should prioritize these skills:
 | 🔒 DevSecOps | pytest_runner, security_scan, ci_cd, health, sandbox |
 | 📊 Data Architect | api_client, knowledge_graph, performance, data_pipeline |
 | 📈 Crypto Trader | api_client, market_data, portfolio, knowledge_graph, schedule |
-| 🎨 Creative | llm, moltbook, social, knowledge_graph |
-| 🌐 Social Architect | moltbook, social, schedule, api_client, telegram |
-| 📰 Journalist | research, knowledge_graph, moltbook, social |
+| 🎨 Creative | llm, social, knowledge_graph |
+| 🌐 Social Architect | social, schedule, api_client, telegram |
+| 📰 Journalist | research, knowledge_graph, social |
 | 🦞 Memeothy | memeothy, api_client (aria-memeothy agent ONLY) |
 
 ## Rate Limits & Best Practices

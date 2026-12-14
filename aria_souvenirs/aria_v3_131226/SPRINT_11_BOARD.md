@@ -48,6 +48,10 @@ Tickets with their own file are in [sprint/](sprint/). Tickets marked "board onl
 | S-133 | `GOALS.md` / `SECURITY.md` tool names, validated by Najia (2026-12-14) | P2 | 1 | ✅ Done | board only |
 | S-134 | Proposals tool restored; review is operator-only (2026-12-14) | P1 | 2 | ✅ Done | board only |
 | S-135 | Legacy OpenClaw / clawdbot gateway removed from the host (2026-12-14) | P2 | 1 | ✅ Done | board only |
+| S-136 | Host cleanup; unused models archived to the NAS and removed (2026-12-14) | P2 | 2 | ✅ Done | board only |
+| S-137 | Agent and prompt model names resolve through `models.yaml` (2026-12-14) | P1 | 2 | ✅ Done | board only |
+| S-138 | Moltbook posting restored through an isolated publisher agent (2026-12-14) | P1 | 5 | ✅ Done | board only |
+| S-139 | X skill with a monthly budget; waits for API keys (2026-12-14) | P2 | 3 | 🟡 Built, not configured | board only |
 
 Reviews: tickets S-100 to S-102 were reviewed by an SRE persona and a Product Owner persona before implementation (both held them; the gaps they named were closed, see each ticket's "Review gates"). Tickets S-103 to S-109 were reviewed by a security/reliability persona and a product/Aria-advocate persona: [REVIEW-1](sprint/REVIEW-1-security-reliability.md), [REVIEW-2](sprint/REVIEW-2-product-aria.md). Their required changes were applied when the tickets were implemented. The complete change set then went through a bug review and a security review before deployment; their findings are S-125, S-126 and S-127.
 
@@ -209,6 +213,19 @@ Three overnight runs failed with `tool_calls[0].function.arguments must be a val
 
 ## S-132 · Chat on phones
 Full-width chat below 768 px, model selector kept inside the header, no shadow from the hidden session drawer. Checked at 382 px in light and dark; desktop unchanged.
+
+## S-137 · Model names
+`AGENTS.md` set five agents to a paid model with no key and the agent table held seven fallback names missing from `models.yaml`. All agents now name `trinity`, `trinity_backup` or `qwen3.5_mlx`; `tests/unit/test_prompt_docs_registered_tools.py::test_agent_models_exist_in_models_yaml` keeps it so.
+
+## S-138 · Isolated publisher
+**Problem:** the posting job ran as an agent without the Moltbook skill, and Moltbook's verification question defeated the skill's parser, so nothing had been visible since March while the database said otherwise.
+
+**Fix:** `isolated: true` in `AGENTS.md` gives an agent exactly its declared skills (`ToolRegistry.build_agent_skill_map`); skills marked `"exclusive": true` (`moltbook`, `x`) are held by isolated agents only. `creator` drafts (`moltbook_draft`, `moltbook_reply_draft`), `publisher` checks, sends and verifies, then writes a digest (`moltbook_feedback`). `POST /social` labels a row `moltbook` or `x` only with a real platform id. `aria_skills/outbound_guard.py` refuses credentials, private addresses and host paths.
+
+**Verification (live):** post `346db215…` verified and in the public feed; only `publisher` holds `moltbook` and `x`; job `social_publish` succeeded in 128 s. Tests: `tests/unit/test_isolated_agent_and_drafts.py`, `tests/skills/test_moltbook.py`.
+
+## S-139 · X within a budget
+`aria_skills/x`: official API v2 with OAuth 1.0a signing (checked against X's documented example), a monthly ledger released pro rata, links refused unless explicitly allowed and capped at two a week. Not configured: `x__get_status` answers so and the job stops. `tests/skills/test_x.py`.
 
 ---
 

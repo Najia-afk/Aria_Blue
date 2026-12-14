@@ -476,7 +476,7 @@
     },
     {
       "name": "create_social_post",
-      "description": "Create a social post.",
+      "description": "Save a social post record in Aria's own database. This never publishes anything. Writers save drafts with platform moltbook_draft; a moltbook row without a real Moltbook post id is stored as a draft.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -486,7 +486,7 @@
           },
           "platform": {
             "type": "string",
-            "description": "Platform (default: moltbook)"
+            "description": "moltbook_draft for a draft the publisher agent will post; moltbook_reply_draft for an answer to a reader comment (metadata: post_id, parent_id); moltbook_feedback and x_feedback rows are reader-reply digests written by the publisher"
           },
           "visibility": {
             "type": "string",

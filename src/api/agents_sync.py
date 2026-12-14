@@ -117,6 +117,7 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
             "timeout_seconds": timeout_seconds,
             "rate_limit": rate_limit if isinstance(rate_limit, dict) else {},
             "mind_files": mind_files,
+            "isolated": data.get("isolated") is True,
         })
 
     return agents
@@ -176,15 +177,19 @@ async def sync_agents_from_markdown(
                 existing.model = agent["model"]
                 existing.fallback_model = agent["fallback_model"]
                 existing.focus_type = agent["focus_type"]
-                if not auto_wire:
+                if not auto_wire or agent["isolated"]:
                     existing.skills = agent["skills"]
                 existing.capabilities = agent["capabilities"]
                 existing.timeout_seconds = agent["timeout_seconds"]
                 existing.rate_limit = agent["rate_limit"]
                 # Persist mind_files in metadata_json
-                meta = existing.metadata_json or {}
+                meta = dict(existing.metadata_json or {})
                 if agent.get("mind_files"):
                     meta["mind_files"] = agent["mind_files"]
+                if agent["isolated"]:
+                    meta["isolated"] = True
+                else:
+                    meta.pop("isolated", None)
                 existing.metadata_json = meta
                 existing.updated_at = now
                 updated += 1
@@ -202,7 +207,10 @@ async def sync_agents_from_markdown(
                     enabled=True,
                     timeout_seconds=agent["timeout_seconds"],
                     rate_limit=agent["rate_limit"],
-                    metadata_json={"mind_files": agent.get("mind_files", [])} if agent.get("mind_files") else {},
+                    metadata_json={
+                        **({"mind_files": agent["mind_files"]} if agent.get("mind_files") else {}),
+                        **({"isolated": True} if agent["isolated"] else {}),
+                    },
                 )
                 db.add(row)
                 inserted += 1

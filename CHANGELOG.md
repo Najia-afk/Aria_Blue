@@ -39,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - Work-cycle contract: progress is counted against acceptance criteria, operator-blocked goals are parked and never re-created, explicit goal selection, no unverified "deployed" claims in public posts.
 - `TOOLS.md`, `SKILLS.md`, `AGENTS.md` and 28 `SKILL.md` files name only registered tools, in callable form; a test enforces it.
+- Public channels: a `publisher` agent declared `isolated` in `AGENTS.md` holds exactly `moltbook`, `social` and `x`; those two skills are exclusive to isolated agents. `creator` writes drafts and answers, `publisher` checks, sends and reports what readers said. The main agent neither writes nor posts.
+- Moltbook: the verification question is answered by the agent instead of a parser, a post is reported as published only once Moltbook confirms, and `POST /social` stores a `moltbook` or `x` row only with the platform's id.
+- New `x` skill (official API v2) with a monthly budget enforced in code (`X_MONTHLY_BUDGET_USD`, default 5). Inactive until API keys are provided.
+- Agent models in `AGENTS.md` and prompt documents name only ids present in `models.yaml`; a test enforces it.
 
 ---
 

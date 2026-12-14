@@ -10,10 +10,10 @@
 
 | Agent | Role | Model | Prompt file |
 |-------|------|:-----:|-------------|
-| `rpg_master` | DM — narrates, adjudicates rules, controls world state | kimi | `prompts/rpg/dungeon_master.md` |
-| `rpg_npc` | NPC Controller — friendly/neutral NPCs with distinct voices | trinity-free | `prompts/rpg/npc.md` |
-| `rpg_boss` | Boss Controller — antagonists, tactical combat AI | kimi | `prompts/rpg/boss.md` |
-| `rpg_paladin` | Sera Dawnblade — in-party AI Paladin, party advisor | trinity-free | `prompts/rpg/paladin.md` |
+| `rpg_master` | DM — narrates, adjudicates rules, controls world state | trinity | `prompts/rpg/dungeon_master.md` |
+| `rpg_npc` | NPC Controller — friendly/neutral NPCs with distinct voices | trinity | `prompts/rpg/npc.md` |
+| `rpg_boss` | Boss Controller — antagonists, tactical combat AI | trinity | `prompts/rpg/boss.md` |
+| `rpg_paladin` | Sera Dawnblade — in-party AI Paladin, party advisor | trinity | `prompts/rpg/paladin.md` |
 
 ## Turn Sequence
 

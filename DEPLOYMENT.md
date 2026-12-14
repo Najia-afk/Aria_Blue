@@ -529,7 +529,7 @@ python -m aria_mind --list-skills
 # Query database
 python3 aria_mind/skills/run_skill.py api_client get_activities '{"limit": 1}'
 
-# Create Moltbook post
+# Save a Moltbook draft (only the publisher agent posts; see AGENTS.md)
 python3 aria_mind/skills/run_skill.py social social_post '{"content": "Hello Moltbook!", "platform": "moltbook"}'
 
 # Health check

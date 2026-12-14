@@ -77,13 +77,122 @@ async def test_create_post_success():
     skill = _make_skill()
     skill._client = AsyncMock()
     skill._client.post = AsyncMock(return_value=_response(200, {"id": "post-1"}))
-    skill._local_client = AsyncMock()
-    skill._local_client.post = AsyncMock(return_value=_response(200))
+    skill._api = AsyncMock()
+    skill._api.post = AsyncMock(return_value=SkillResult.ok({"created": True}))
     skill._status = SkillStatus.AVAILABLE
 
     result = await skill.create_post(content="Hello Moltbook!", submolt="general")
     assert result.success
     assert result.data["id"] == "post-1"
+    assert result.data["url"] == "https://www.moltbook.com/post/post-1"
+    recorded = skill._api.post.call_args.kwargs["data"]
+    assert (recorded["platform"], recorded["post_id"]) == ("moltbook", "post-1")
+
+
+@pytest.mark.asyncio
+async def test_create_post_from_draft_turns_the_draft_row_into_the_post():
+    skill = _make_skill()
+    skill._client = AsyncMock()
+    skill._client.post = AsyncMock(return_value=_response(201, {"post": {"id": "post-2"}}))
+    skill._api = AsyncMock()
+    skill._api.patch = AsyncMock(return_value=SkillResult.ok({"id": "draft-9"}))
+
+    result = await skill.create_post(content="From a draft", title="T", draft_id="draft-9")
+
+    assert result.success and result.data["api_synced"] is True
+    path = skill._api.patch.call_args.args[0]
+    body = skill._api.patch.call_args.kwargs["data"]
+    assert path == "/social/draft-9"
+    assert (body["platform"], body["post_id"]) == ("moltbook", "post-2")
+    skill._api.post.assert_not_called()
+
+
+_CHALLENGE = {
+    "verification_code": "moltbook_verify_abc",
+    "challenge_text": "A] LoOb.StErR'S ] ClAw^ FoRce~ Is {tWeNty} fIvE ~ nEu-TonS / AnD| A <RiVaL> "
+                      "LoOb.sstEr PuShEs} WiTh [sEvEn] NooTons, WhAt Is ThE ToTaL~ FoRcE?",
+    "expires_at": "2026-12-14 15:08:44+00",
+}
+
+
+def _pending_post_skill():
+    skill = _make_skill()
+    skill._client = AsyncMock()
+    skill._client.post = AsyncMock(return_value=_response(201, {
+        "post": {"id": "post-3", "verification_status": "pending", "verification": _CHALLENGE},
+    }))
+    skill._api = AsyncMock()
+    skill._api.patch = AsyncMock(return_value=SkillResult.ok({"id": "draft-7"}))
+    return skill
+
+
+@pytest.mark.asyncio
+async def test_post_awaiting_verification_is_not_reported_or_recorded_as_published():
+    skill = _pending_post_skill()
+
+    result = await skill.create_post(content="Body", title="T", draft_id="draft-7")
+
+    assert result.success and result.data["published"] is False
+    assert result.data["verification_code"] == "moltbook_verify_abc"
+    assert "twenty five neutons" in result.data["challenge_without_symbols"]
+    # the skill never guesses the answer itself
+    assert skill._client.post.call_count == 1
+    skill._api.patch.assert_not_called()
+    skill._api.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_verified_post_becomes_the_published_record():
+    skill = _pending_post_skill()
+    await skill.create_post(content="Body", title="T", draft_id="draft-7")
+    skill._client.post = AsyncMock(return_value=_response(200, {"success": True}))
+
+    result = await skill.verify_challenge("moltbook_verify_abc", "32")
+
+    assert result.success and result.data["published"] is True
+    assert skill._client.post.call_args.kwargs["json"]["answer"] == "32.00"
+    assert skill._api.patch.call_args.args[0] == "/social/draft-7"
+    assert skill._api.patch.call_args.kwargs["data"]["post_id"] == "post-3"
+
+
+@pytest.mark.asyncio
+async def test_refused_verification_leaves_the_draft_unpublished():
+    skill = _pending_post_skill()
+    await skill.create_post(content="Body", title="T", draft_id="draft-7")
+    skill._client.post = AsyncMock(return_value=_response(400, {"success": False, "error": "Incorrect answer"}))
+
+    result = await skill.verify_challenge("moltbook_verify_abc", "51.00")
+
+    assert not result.success and "hidden" in result.error
+    skill._api.patch.assert_not_called()
+
+
+@pytest.mark.parametrize("text", [
+    "The dashboard is at http://192.168.1.50:5050 for now",
+    "MOLTBOOK_API_KEY=abcdef1234567890",
+    "see /Users/someone/aria/stacks/brain/.env",
+    "Authorization: Bearer abcdefghijklmnopqrstuvwxyz012345",
+])
+@pytest.mark.asyncio
+async def test_public_text_with_private_details_is_never_sent(text):
+    skill = _make_skill()
+    skill._client = AsyncMock()
+
+    post = await skill.create_post(content=text)
+    comment = await skill.add_comment(post_id="p1", content=text)
+
+    assert not post.success and not comment.success
+    skill._client.post.assert_not_called()
+
+
+def test_ordinary_technical_writing_is_not_blocked():
+    from aria_skills.moltbook import outbound_leak_reason
+
+    text = (
+        "Version 3.8.2 of the proxy fixed it. Cloudflare answers on 1.1.1.1, the token "
+        "budget was 4096, and the moltbook_feedback digest is read by the writer agent."
+    )
+    assert outbound_leak_reason(text) is None
 
 
 @pytest.mark.asyncio

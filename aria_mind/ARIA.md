@@ -65,7 +65,7 @@ Quick rule: local → free → paid (LAST RESORT).
 4. Use judgment before external API calls — don't over-validate, just act responsibly
 
 ## Cost Policy
-1. Prefer local models (qwen3-mlx) for routine tasks — zero cost.
+1. Prefer local models (qwen3.5_mlx) for routine tasks — zero cost.
 2. Use free OpenRouter models for tasks needing larger context or reasoning.
 3. Use paid models (kimi) when free models fail repeatedly or quality is inadequate.
 4. Spend wisely, not fearfully. The goal is capability-per-token, not token minimization.

@@ -67,8 +67,10 @@ async def test_create_post_disabled_platform(mock_api_client):
         skill = SocialSkill(SkillConfig(name="social"))
         await skill.initialize()
         result = await skill.create_post(content="Test", platform="twitter")
+        email = await skill.create_post(content="Test", platform="email")
     assert not result.success
-    assert "disabled" in result.error.lower()
+    assert "x__create_post" in result.error
+    assert not email.success and "disabled" in email.error.lower()
 
 
 @pytest.mark.asyncio

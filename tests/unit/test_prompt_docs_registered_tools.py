@@ -144,3 +144,16 @@ def test_guard_detects_each_way_a_stale_name_can_be_advertised():
         "schedule__sync_jobs",
     ]
     assert missing_skills == ["database", "no_such_skill", "pytest"]
+
+
+def test_agent_models_exist_in_models_yaml():
+    """AGENTS.md is synced into aria_engine.agent_state; a model id that is not in
+    models.yaml reaches the provider verbatim and fails on every delegated call."""
+    import yaml
+
+    catalog = yaml.safe_load((ROOT / "aria_models" / "models.yaml").read_text(encoding="utf-8"))
+    valid = set(catalog["models"])
+    text = (ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8")
+    named = re.findall(r"^(?:model|fallback):\s*([^\s#]+)", text, re.MULTILINE)
+    assert named, "AGENTS.md no longer declares agent models"
+    assert not sorted(set(named) - valid)

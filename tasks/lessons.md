@@ -487,3 +487,17 @@ throwing `tool_call_id ":0" has no response message`.
 - **Look for a second runtime.** The OpenClaw gateway ran beside Aria for months,
   firing a heartbeat every minute. `launchctl list` and `crontab -l` belong in
   every host review.
+- **A record is not a publication.** For nine months rows labelled `moltbook` were
+  written to Aria's own database and logged as published. The API now refuses the
+  label without the id the platform returned. When an agent reports an outside
+  action, the proof is the outside system's answer, checked from outside.
+- **Read the whole response of an external API.** Moltbook had been returning a
+  verification question since March; the skill parsed it badly and said nothing.
+  "Post created" with `verification_status: pending` is not a post.
+- **The agent that reads strangers holds nothing else.** The publisher has only
+  the public-channel tools, so text from the internet cannot reach goals, memory
+  or the sandbox. The price is that it knows nothing, so it must never write
+  answers itself: the first test produced three empty corporate replies.
+- **Model names live in `models.yaml` only.** Agents were configured with a paid
+  model whose key had been removed; nothing failed loudly because ordinary turns
+  use the default.

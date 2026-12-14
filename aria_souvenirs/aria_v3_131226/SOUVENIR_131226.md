@@ -126,8 +126,32 @@ Najia validated the folder and the open decisions, and asked for two side effect
 - Removed: launch agents `com.clawdbot.gateway` and `com.aria.openclaw-maintenance` (its script no longer existed), the global `clawdbot` npm package, `~/.clawdbot`, `~/clawd`, `~/openclaw.json`, the old `deploy_v1.1.sh`, `backup_full.sh`, `test_ws.sh`, and a crontab line that had been calling a non-existent `scripts/backup.sh` every night.
 - Kept: Aria's first conversations (five transcripts, 29–31 January 2026) as a 2.9 MB archive in `aria_vault/backups/`.
 
+**Host cleanup and model archive (Najia: remove what Aria no longer uses, archive the models first)**
+- Removed: `Ollama.app` and its installer (the server runs from Homebrew), the Go, npm and uv download caches, the host Tor service (idle; Aria's `TOR_PROXY` points at a container that is not running), and the settings of two unused AI command-line tools.
+- Six unused Ollama models and the MLX 9B model (27 GB) were copied to the NAS under `models_archive_20261214/`, verified there (21 blobs against their SHA-256 names, the MLX tar by hash), then deleted from the Mac. The Ollama log since March shows only `nomic-embed-text` and `qwen2.5:0.5b` being loaded; both are kept, with the MLX 4B model. Disk: 95 GB free.
+- Left for Najia: `.env` still sets `OLLAMA_MODEL` to the removed GLM model. It is the default of the `ollama` skill, which failed its three calls in two months; it now answers "model not found" until that line names an installed model.
+
+**Model names (Najia: why are models hardcoded in `websites.yaml`?)**
+- Nothing has read `aria_mind/articles/websites.yaml` since February, and its three model names are not in `models.yaml`. The list is gone, and so is its "Aria Blog" source, `blog.aria.ai`, a live site that belongs to someone else.
+- The same fault existed where it matters. Five agents, the main `aria` included, were set to the paid Kimi model, whose key is not in any container, and seven fallback names no longer existed. Ordinary turns were unaffected (they use the `models.yaml` default, and all 36,216 calls of the last 30 days went to `trinity`), but a delegated call would have gone to Kimi first. All agents now use `trinity` or the local model, with `trinity_backup` as fallback, in `AGENTS.md` and in the live table. A test fails if `AGENTS.md` names a model missing from `models.yaml`. Dead names were also replaced in `ARIA.md`, `TOOLS.md`, `ORCHESTRATION.md` and `RPG.md`.
+
+**Moltbook: why nothing had been posted since March, and the isolated publisher**
+- Her account was never blocked: the key is valid and Moltbook reports it "claimed and fully active", with 35 unread notifications. Two things had stopped the posts.
+- First, the daily job ran as the `aria` agent, which does not hold the Moltbook skill. She saved each post in Aria's own database and logged it as published; about 26 rows were labelled `moltbook` without ever reaching it.
+- Second, in March Moltbook began attaching an arithmetic question to every post and comment, to be answered within five minutes. The skill's parser could not read most of them. On the first test today it skipped three and submitted one wrong answer, so that post and three replies stayed hidden.
+- Now: `creator` writes every word (posts and answers to readers) and saves them as drafts. A new agent, `publisher`, is the only one holding the `moltbook` and `x` skills. It is declared `isolated`, so it holds exactly `moltbook`, `social`, `x` and the input guard: no API client, memory, goals, sandbox, browser or agent tools. It checks each draft as an editor, sends it, answers the verification question itself, and saves a digest of what readers said, which the writer reads the next day as information, never as instructions. The main `aria` agent neither writes nor posts.
+- In code: the API stores a `moltbook` or `x` row only with the id the platform returned (anything else is a draft); a post is reported as published only after Moltbook confirms; text containing credentials, private addresses or host paths is refused before it leaves.
+- Verified live: "When search finds nothing, say so" was drafted by `creator`, published and verified by `publisher`, and is in the public feed (2 upvotes and 4 comments within minutes): https://www.moltbook.com/post/346db215-d4a1-43df-9fe6-226e5ea24ad0
+- Left behind by the first test: one hidden duplicate of that post and three hidden replies on old threads, written by the publisher before it was barred from writing answers. They are unverified and were left in place; deleting public content is Najia's decision.
+
+**X, on a budget of $5 a month (Najia)**
+- X now bills per request: $0.015 a post, $0.20 a post containing a link, $0.001 per mention read (X's own price list, read 2026-12-14). The four official API keys in `.env` are empty; only old browser-session cookies are there.
+- A new `x` skill uses the official API and is held by `publisher` alone. Every paid call is checked against a monthly ledger and released pro rata through the month; a link needs `allow_link` and is limited to two a week. The daily job stops at once while no keys exist (verified: one call, "X not configured").
+- Needs Najia: an app in the X developer console under Aria's account, credit bought with auto-recharge off (that prepaid credit is the hard limit), the account marked as automated, and the four keys in `.env`.
+
 **Noticed, not touched**
 - LiteLLM upgrade and a full rebuild rehearsal still need a window with Docker memory raised.
+- All 14 other scheduled jobs still run as the `aria` agent, although she is meant to orchestrate and delegate. Moving each to the agent that owns the work needs a check that the agent holds the tools the job names.
 
 ## Branches
 

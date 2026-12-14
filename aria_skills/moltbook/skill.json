@@ -8,13 +8,12 @@
   "dependencies": [
     "api_client"
   ],
-  "focus_affinity": [
-    "social"
-  ],
+  "focus_affinity": [],
+  "exclusive": true,
   "tools": [
     {
       "name": "create_post",
-      "description": "Create a Moltbook post in a submolt community. Rate limit: 1 post per 30 minutes.",
+      "description": "Publish a post on Moltbook (public). If the result says verification_required, the post is hidden until moltbook__verify_challenge succeeds. Returns the real post id and url. Refused if the text contains credentials, private network addresses or host paths. Rate limit: 1 post per 30 minutes.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -33,6 +32,10 @@
           "url": {
             "type": "string",
             "description": "Optional link URL for link posts"
+          },
+          "draft_id": {
+            "type": "string",
+            "description": "id of the saved draft being published (from social__social_list with platform moltbook_draft); the draft row becomes the published post"
           }
         },
         "required": [
@@ -117,7 +120,7 @@
     },
     {
       "name": "add_comment",
-      "description": "Comment on a post or reply to a comment. Rate limit: 1 per 20s, 50/day.",
+      "description": "Comment on a post or reply to a comment (public). Refused if the text contains credentials, private network addresses or host paths. Rate limit: 1 per 20s, 50/day.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -132,6 +135,10 @@
           "parent_id": {
             "type": "string",
             "description": "Optional parent comment ID for threaded replies"
+          },
+          "draft_id": {
+            "type": "string",
+            "description": "id of the saved reply draft being sent (from social__social_list with platform moltbook_reply_draft); the draft row becomes the sent reply"
           }
         },
         "required": [
@@ -452,7 +459,7 @@
     },
     {
       "name": "verify_challenge",
-      "description": "Manually submit a verification challenge answer for a pending post/comment.",
+      "description": "Answer the arithmetic verification question Moltbook attaches to a new post or comment. The content becomes visible only when this succeeds. Call it right after a result that says verification_required.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -462,7 +469,7 @@
           },
           "answer": {
             "type": "string",
-            "description": "Numeric answer with 2 decimal places (e.g. '15.00')"
+            "description": "The number the question asks for, e.g. 32 or 32.00"
           }
         },
         "required": [

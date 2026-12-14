@@ -27,6 +27,15 @@ logger = logging.getLogger("aria.api.social")
 _DEFAULT_MOLTBOOK_API = "https://www.moltbook.com/api/v1"
 
 
+def effective_platform(platform: str | None, post_id: str | None) -> str:
+    """A row may be labelled ``moltbook``, ``moltbook_reply`` or ``x`` only when it
+    carries the id the platform returned. Without one nothing was published, so the row is a draft."""
+    name = (platform or "moltbook").strip().lower()
+    if name in {"moltbook", "moltbook_reply", "x"} and not (post_id or "").strip():
+        return f"{name}_draft"
+    return name
+
+
 def _is_test_social_payload(platform: str | None, content: str | None, metadata: dict | None) -> bool:
     markers = ["live test", "test post", "moltbook test", "goal_test", "[test]"]
     parts = [platform or "", content or ""]
@@ -153,10 +162,11 @@ async def create_social_post(body: CreateSocialPost, db: AsyncSession = Depends(
     if _is_test_social_payload(platform, content, metadata):
         return {"created": False, "skipped": True, "reason": "test_payload"}
 
+    platform = effective_platform(platform, body.post_id)
     post = SocialPost(
         id=uuid.uuid4(),
         platform=platform,
-        post_id=body.post_id,
+        post_id=(body.post_id or "").strip() or None,
         content=content,
         visibility=body.visibility,
         reply_to=body.reply_to,
@@ -165,7 +175,12 @@ async def create_social_post(body: CreateSocialPost, db: AsyncSession = Depends(
     )
     db.add(post)
     await db.commit()
-    return {"id": str(post.id), "created": True}
+    return {
+        "id": str(post.id),
+        "created": True,
+        "platform": platform,
+        "published": not platform.endswith("_draft") and bool(post.post_id),
+    }
 
 
 @router.post("/social/cleanup")
@@ -381,8 +396,12 @@ async def update_social_post(post_id: str, body: UpdateSocialPost, db: AsyncSess
     if not row:
         raise HTTPException(status_code=404, detail="Social post not found")
     updates = body.model_dump(exclude_unset=True)
+    updates.pop("posted", None)
+    if "metadata" in updates:
+        row.metadata_json = {**(row.metadata_json or {}), **(updates.pop("metadata") or {})}
     for key, value in updates.items():
         setattr(row, key, value)
+    row.platform = effective_platform(row.platform, row.post_id)
     await db.commit()
     await db.refresh(row)
     return row.to_dict()

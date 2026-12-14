@@ -208,7 +208,8 @@ def check_skill_coupling():
                 if match:
                     imported = match.group(1)
                     if imported not in (skill_dir, "base", "api_client", "registry",
-                                        "pipeline", "pipeline_executor", "pipeline_skill", "catalog"):
+                                        "pipeline", "pipeline_executor", "pipeline_skill", "catalog",
+                                        "outbound_guard"):
                         file_rel = pyfile.relative_to(WORKSPACE).as_posix()
                         violations.append(f"  🟡 [COUPLING] {file_rel}:{i}: '{skill_dir}' imports '{imported}'")
         except (OSError, UnicodeDecodeError):

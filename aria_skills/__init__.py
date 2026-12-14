@@ -70,6 +70,7 @@ from aria_skills.pipeline_skill import PipelineSkill
 from aria_skills.agent_manager import AgentManagerSkill
 from aria_skills.sandbox import SandboxSkill
 from aria_skills.telegram import TelegramSkill
+from aria_skills.x import XSkill
 from aria_skills.working_memory import WorkingMemorySkill
 
 # Advanced Memory Skills (v2.0)
@@ -130,6 +131,7 @@ __all__ = [
     "AgentManagerSkill",
     "SandboxSkill",
     "TelegramSkill",
+    "XSkill",
     "WorkingMemorySkill",
     # Advanced Memory Skills (v2.0)
     "MemoryCompressionSkill",

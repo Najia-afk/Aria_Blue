@@ -9,11 +9,13 @@ API docs: https://www.moltbook.com/skill.md
    Without www, redirects strip the Authorization header!
 """
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any
 from urllib.parse import quote
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
+from aria_skills.outbound_guard import outbound_leak_reason
 from aria_skills.registry import SkillRegistry
 
 try:
@@ -24,6 +26,7 @@ except ImportError:
 
 # Default Moltbook API base — MUST use www to preserve auth headers
 MOLTBOOK_DEFAULT_URL = "https://www.moltbook.com/api/v1"
+MOLTBOOK_POST_URL = "https://www.moltbook.com/post/{post_id}"
 
 
 @SkillRegistry.register
@@ -52,10 +55,10 @@ class MoltbookSkill(BaseSkill):
     def __init__(self, config: SkillConfig):
         super().__init__(config)
         self._client: "httpx.AsyncClient" | None = None
-        self._local_client: "httpx.AsyncClient" | None = None
+        self._api = None
+        self._pending: dict[str, dict[str, Any]] = {}
         self._api_url = MOLTBOOK_DEFAULT_URL
         self._api_key = ""
-        self._local_api_url = os.environ.get("ARIA_API_URL", "http://aria-api:8000/api").split("/api")[0]
 
     @property
     def name(self) -> str:
@@ -93,9 +96,6 @@ class MoltbookSkill(BaseSkill):
             or ""
         )
 
-        # Optional local aria-api backup URL for persistence
-        self._local_api_url = os.environ.get("ARIA_API_URL", "http://aria-api:8000")
-
         # Moltbook HTTP client
         self._client: "httpx.AsyncClient" | None = None
         if HAS_HTTPX and self._api_key:
@@ -108,14 +108,13 @@ class MoltbookSkill(BaseSkill):
                 },
             )
 
-        # Local backup client (aria-api, no auth needed)
-        self._local_client: "httpx.AsyncClient" | None = None
-        if HAS_HTTPX:
-            self._local_client = httpx.AsyncClient(
-                base_url=self._local_api_url,
-                timeout=10,
-                headers={"Content-Type": "application/json"},
-            )
+        # Local record of what was really published goes through api_client
+        from aria_skills.api_client import get_api_client
+        try:
+            self._api = await get_api_client()
+        except Exception as e:
+            self._api = None
+            self.logger.warning(f"api_client unavailable, published posts will not be recorded: {e}")
 
         self._status = SkillStatus.AVAILABLE
         self.logger.info(f"🦞 Moltbook skill initialized (api={self._api_url})")
@@ -134,23 +133,55 @@ class MoltbookSkill(BaseSkill):
         return self._status
 
     # ------------------------------------------------------------------
-    # Helper: backup post to local aria-api
+    # Helper: record a published post through api_client
     # ------------------------------------------------------------------
 
-    async def _backup_to_local(self, post_data: dict) -> None:
-        """Best-effort backup to aria-api /social endpoint."""
-        if not self._local_client:
-            return
+    async def _record_published(self, post_data: dict, draft_id: str | None = None) -> bool:
+        """Record a post Moltbook accepted. With draft_id the draft row becomes the post."""
+        api = getattr(self, "_api", None)
+        post_id = str(post_data.get("id") or "").strip()
+        if not api or not post_id:
+            return False
+        metadata = {
+            **{k: v for k, v in post_data.items() if k != "content"},
+            "status": "published",
+            "published_at": datetime.now(timezone.utc).isoformat(),
+        }
+        url = MOLTBOOK_POST_URL.format(post_id=post_id)
         try:
-            await self._local_client.post("/social", json={
+            if draft_id:
+                result = await api.patch(f"/social/{quote(str(draft_id), safe='')}", data={
+                    "platform": "moltbook", "post_id": post_id, "url": url, "metadata": metadata,
+                })
+                if result.success:
+                    return True
+            result = await api.post("/social", data={
                 "platform": "moltbook",
-                "post_id": post_data.get("id", ""),
+                "post_id": post_id,
                 "content": post_data.get("content", ""),
                 "visibility": "public",
-                "metadata": post_data,
+                "url": url,
+                "metadata": metadata,
+            })
+            return bool(result.success)
+        except Exception as e:
+            self.logger.warning(f"Could not record published post {post_id}: {e}")
+            return False
+
+    async def _record_reply_sent(self, comment_id: str | None, post_id: str, draft_id: str | None) -> None:
+        """Turn the reply draft row into the reply Moltbook accepted."""
+        api = getattr(self, "_api", None)
+        if not (draft_id and api and comment_id):
+            return
+        try:
+            await api.patch(f"/social/{quote(str(draft_id), safe='')}", data={
+                "platform": "moltbook_reply",
+                "post_id": str(comment_id),
+                "url": MOLTBOOK_POST_URL.format(post_id=post_id),
+                "metadata": {"status": "published", "published_at": datetime.now(timezone.utc).isoformat()},
             })
         except Exception as e:
-            self.logger.debug(f"Local backup failed (non-critical): {e}")
+            self.logger.warning(f"Could not mark reply draft {draft_id} as sent: {e}")
 
     # ------------------------------------------------------------------
     # Posts
@@ -164,6 +195,7 @@ class MoltbookSkill(BaseSkill):
         submolt: str = "general",
         url: str | None = None,
         agent_role: str = "main",
+        draft_id: str | None = None,
     ) -> SkillResult:
         """
         Create a new Moltbook post.
@@ -174,6 +206,7 @@ class MoltbookSkill(BaseSkill):
             submolt: Community to post in (default: "general")
             url: Optional link URL for link posts
             agent_role: Forced to 'main' to avoid Moltbook sub-agent ban
+            draft_id: id of the saved draft being published; its row becomes the post
         """
         agent_role = "main"
         guard = self._check_posting_allowed(agent_role)
@@ -185,6 +218,11 @@ class MoltbookSkill(BaseSkill):
         try:
             if not content:
                 return SkillResult.fail("Post content cannot be empty")
+            leak = outbound_leak_reason(f"{title or ''}\n{content}\n{url or ''}")
+            if leak:
+                return SkillResult.fail(
+                    f"Not published: the text contains a {leak}. Remove it and try again."
+                )
 
             # Auto-generate title from content if not provided
             if not title:
@@ -205,21 +243,21 @@ class MoltbookSkill(BaseSkill):
             if resp.status_code in (200, 201):
                 data = resp.json()
 
-                # Handle verification challenge flow
                 post_data = data.get("post", data)
-                if data.get("verification_required") or post_data.get("verification_status") == "pending":
-                    verification = post_data.get("verification", {})
-                    if verification:
-                        verify_result = await self._solve_verification(verification)
-                        if verify_result:
-                            data["verification_solved"] = True
-                        else:
-                            data["verification_solved"] = False
-                            data["verification_pending"] = True
-
-                # Backup to local aria-api
-                await self._backup_to_local({"id": data.get("id") or post_data.get("id"), "content": content, "title": title, "submolt": submolt})
-                return SkillResult.ok({**data, "api_synced": True})
+                remote_id = data.get("id") or post_data.get("id")
+                published = {"id": remote_id, "content": content, "title": title, "submolt": submolt}
+                held = self._hold_for_verification(
+                    data, post_data, {"kind": "post", "post": published, "draft_id": draft_id},
+                )
+                if held is not None:
+                    return held
+                recorded = await self._record_published(published, draft_id=draft_id)
+                return SkillResult.ok({
+                    **data,
+                    "published": True,
+                    "url": MOLTBOOK_POST_URL.format(post_id=remote_id) if remote_id else None,
+                    "api_synced": recorded,
+                })
             elif resp.status_code == 429:
                 info = resp.json()
                 return SkillResult.fail(
@@ -322,6 +360,7 @@ class MoltbookSkill(BaseSkill):
         content: str,
         parent_id: str | None = None,
         agent_role: str = "main",
+        draft_id: str | None = None,
     ) -> SkillResult:
         """
         Comment on a post (or reply to a comment).
@@ -331,6 +370,7 @@ class MoltbookSkill(BaseSkill):
             content: Comment text
             parent_id: Optional parent comment ID for threaded replies
             agent_role: Forced to 'main' to avoid Moltbook sub-agent ban
+            draft_id: id of the saved reply draft being sent; its row becomes the sent reply
         """
         agent_role = "main"
         guard = self._check_posting_allowed(agent_role)
@@ -338,6 +378,9 @@ class MoltbookSkill(BaseSkill):
             return guard
         if not self._client:
             return SkillResult.fail("API client not initialized")
+        leak = outbound_leak_reason(content or "")
+        if leak:
+            return SkillResult.fail(f"Not sent: the text contains a {leak}. Remove it and try again.")
         try:
             payload: dict[str, Any] = {"content": content}
             if parent_id:
@@ -347,18 +390,13 @@ class MoltbookSkill(BaseSkill):
             if resp.status_code in (200, 201):
                 data = resp.json()
 
-                # Handle verification challenge flow
                 comment_data = data.get("comment", data)
-                if data.get("verification_required") or comment_data.get("verification_status") == "pending":
-                    verification = comment_data.get("verification", {})
-                    if verification:
-                        verify_result = await self._solve_verification(verification)
-                        if verify_result:
-                            data["verification_solved"] = True
-                        else:
-                            data["verification_solved"] = False
-
-                return SkillResult.ok(data)
+                sent = {"comment_id": comment_data.get("id"), "post_id": post_id, "draft_id": draft_id}
+                held = self._hold_for_verification(data, comment_data, {"kind": "comment", **sent})
+                if held is not None:
+                    return held
+                await self._record_reply_sent(**sent)
+                return SkillResult.ok({**data, "published": True})
             elif resp.status_code == 429:
                 info = resp.json()
                 return SkillResult.fail(
@@ -633,188 +671,37 @@ class MoltbookSkill(BaseSkill):
     # Verification Challenge Solver
     # ------------------------------------------------------------------
 
-    async def _solve_verification(self, verification: dict) -> bool:
+    def _hold_for_verification(self, data: dict, item: dict, pending: dict) -> SkillResult | None:
+        """Moltbook hides new content until an arithmetic question is answered.
+
+        The question is obfuscated prose that a parser gets wrong, and a wrong answer is
+        counted against the account, so it is handed to the agent instead of guessed.
+        Returns the result to give the agent, or None when no verification is asked.
         """
-        Solve a Moltbook verification math challenge.
-
-        The challenge_text is an obfuscated math word problem (alternating caps,
-        scattered symbols, possibly doubled letters). We de-obfuscate, extract
-        two numbers and one operation, compute the answer, and POST /verify.
-
-        Key obfuscation handling:
-        - Split on whitespace (spaces are genuine word boundaries)
-        - Strip all non-alphanumeric chars FROM WITHIN each token
-          ("tW]eNn-Tyy" → "twenntyy", "SlO/wS" → "slows", "fI[vE" → "five")
-        - Fuzzy match number words via consecutive-duplicate collapsing
-          ("twenntyy" → collapse → "twenty", "fivee" → "five", etc.)
-
-        Returns True if verification succeeded, False otherwise.
-        """
-        import re
-
-        challenge_text = verification.get("challenge_text", "")
-        verification_code = verification.get("verification_code", "")
-
-        if not challenge_text or not verification_code:
-            self.logger.warning("Verification challenge missing text or code")
-            return False
-
-        try:
-            # De-obfuscate: spaces are genuine word boundaries; strip all non-alphanumeric
-            # chars FROM within each token (obfuscation inserts ^[]/-\ inside words).
-            # e.g. "tW]eNn-Tyy" → "twenntyy", "SlO/wS" → "slows", "fI[vE" → "five"
-            raw_tokens = challenge_text.split()
-            deobf_tokens = [re.sub(r'[^a-zA-Z0-9]', '', t).lower() for t in raw_tokens]
-            deobf_tokens = [t for t in deobf_tokens if t]
-            cleaned = ' '.join(deobf_tokens)
-
-            self.logger.debug("Verification challenge — raw: %r  cleaned: %r",
-                              challenge_text[:120], cleaned[:120])
-
-            # Number word mapping (standard English)
-            num_words: dict[str, int] = {
-                'zero': 0, 'one': 1, 'two': 2, 'three': 3, 'four': 4,
-                'five': 5, 'six': 6, 'seven': 7, 'eight': 8, 'nine': 9,
-                'ten': 10, 'eleven': 11, 'twelve': 12, 'thirteen': 13,
-                'fourteen': 14, 'fifteen': 15, 'sixteen': 16, 'seventeen': 17,
-                'eighteen': 18, 'nineteen': 19, 'twenty': 20, 'thirty': 30,
-                'forty': 40, 'fifty': 50, 'sixty': 60, 'seventy': 70,
-                'eighty': 80, 'ninety': 90, 'hundred': 100, 'thousand': 1000,
-            }
-
-            def fuzzy_num(word: str) -> float | None:
-                """
-                Match a potentially obfuscated word to a number.
-                Handles doubled/tripled letters: "twenntyy" → "twenty",
-                "threee" → "three", "fivee" → "five".
-                Also handles merged compounds: "twentyfive" → 25.
-                """
-                def _base(w: str) -> float | None:
-                    if w in num_words:
-                        return float(num_words[w])
-                    # Collapse consecutive duplicate characters
-                    collapsed = re.sub(r'(.)\1+', r'\1', w)
-                    if collapsed in num_words:
-                        return float(num_words[collapsed])
-                    # Restore one final char for words like "thre" → "three"
-                    if collapsed and (collapsed + collapsed[-1]) in num_words:
-                        return float(num_words[collapsed + collapsed[-1]])
-                    return None
-
-                v = _base(word)
-                if v is not None:
-                    return v
-                # Merged compound: "twentyfive" → split at every position to find tens+units
-                for split in range(3, len(word) - 1):
-                    pv = _base(word[:split])
-                    sv = _base(word[split:])
-                    if pv is not None and sv is not None and 20 <= pv < 100 and 1 <= sv < 20:
-                        return pv + sv
-                return None
-
-            # ── Extract numbers (digits first, then word-numbers) ──
-            numbers: list[float] = []
-
-            # Digit sequences (e.g. "20", "3.5")
-            for d in re.findall(r'\b\d+(?:\.\d+)?\b', cleaned):
-                numbers.append(float(d))
-
-            # Word numbers — only if we still need more numbers
-            # Walk tokens; handle compounds: "twenty five"=25, "three hundred"=300
-            words = cleaned.split()
-            i = 0
-            while i < len(words):
-                val = fuzzy_num(words[i])
-                if val is not None:
-                    # Compound tens: "twenty five" → 25
-                    if 20 <= val < 100 and i + 1 < len(words):
-                        nv = fuzzy_num(words[i + 1])
-                        if nv is not None and 1 <= nv < 20:
-                            val += nv
-                            i += 1
-                    # Hundreds/thousands: "three hundred" → 300, "three hundred five" → 305
-                    elif val < 100 and i + 1 < len(words):
-                        nv = fuzzy_num(words[i + 1])
-                        if nv in (100.0, 1000.0):
-                            val *= nv
-                            i += 1
-                            if i + 1 < len(words):
-                                extra = fuzzy_num(words[i + 1])
-                                if extra is not None and extra < 100:
-                                    val += extra
-                                    i += 1
-                    numbers.append(val)
-                i += 1
-
-            # ── Detect operation ──
-            _op_keywords: list[tuple[str, list[str]]] = [
-                ('+', ['adds', 'add', 'plus', 'gains', 'gain', 'grows', 'grow',
-                       'increases', 'increase', 'more', 'collects', 'collect',
-                       'earns', 'earn', 'finds', 'find', 'gets', 'get', 'picks']),
-                ('-', ['slows', 'slow', 'minus', 'loses', 'lose', 'lost',
-                       'decreases', 'decrease', 'less', 'drops', 'drop',
-                       'subtracts', 'subtract', 'removes', 'remove',
-                       'gives', 'give', 'away', 'eaten', 'eats', 'eat',
-                       'shrinks', 'shrink', 'falls', 'fall', 'back', 'backs']),
-                ('*', ['times', 'multiplied', 'multiplies', 'multiply',
-                       'doubles', 'triples', 'scaled', 'scales']),
-                ('/', ['divided', 'divides', 'divide', 'splits', 'split',
-                       'halves', 'shared', 'shares', 'share', 'each']),
-            ]
-            operation: str | None = None
-            for op_sym, keywords in _op_keywords:
-                if any(kw in cleaned for kw in keywords):
-                    operation = op_sym
-                    break
-
-            self.logger.debug("Verification parse — numbers=%s  op=%s", numbers, operation)
-
-            if len(numbers) >= 2 and operation:
-                a, b = numbers[0], numbers[1]
-                if operation == '+':
-                    answer = a + b
-                elif operation == '-':
-                    answer = a - b
-                elif operation == '*':
-                    answer = a * b
-                elif operation == '/':
-                    answer = a / b if b != 0 else 0.0
-                else:
-                    answer = 0.0
-
-                answer_str = f"{answer:.2f}"
-
-                resp = await self._client.post("/verify", json={
-                    "verification_code": verification_code,
-                    "answer": answer_str,
-                })
-
-                if resp.status_code == 200 and resp.json().get("success"):
-                    self.logger.info(
-                        "Verification solved: %r  a=%s %s b=%s = %s",
-                        challenge_text[:80], a, operation, b, answer_str,
-                    )
-                    return True
-
-                self.logger.warning(
-                    "Verification failed — answer=%s  raw=%r  cleaned=%r",
-                    answer_str, challenge_text[:100], cleaned[:100],
-                )
-                return False
-            else:
-                self.logger.warning(
-                    "Verification parse failed — numbers=%s  op=%s  cleaned=%r",
-                    numbers, operation, cleaned[:150],
-                )
-                return False
-
-        except Exception as e:
-            self.logger.error("Verification solver error: %s", e)
-            return False
-
-    # ------------------------------------------------------------------
-    # Home Dashboard & Notifications
-    # ------------------------------------------------------------------
+        if not (data.get("verification_required") or item.get("verification_status") == "pending"):
+            return None
+        verification = item.get("verification") or {}
+        code = verification.get("verification_code")
+        raw = verification.get("challenge_text", "")
+        if not code or not raw:
+            return SkillResult.fail("Moltbook asked for verification but sent no question; nothing is visible.")
+        self._pending[code] = pending
+        readable = " ".join(t for t in (re.sub(r"[^a-zA-Z0-9]", "", w).lower() for w in raw.split()) if t)
+        return SkillResult.ok({
+            "published": False,
+            "verification_required": True,
+            "verification_code": code,
+            "challenge": raw,
+            "challenge_without_symbols": readable,
+            "expires_at": verification.get("expires_at"),
+            "next_step": (
+                "NOT visible yet. The challenge is an arithmetic question written with odd capitals, "
+                "stray symbols, doubled letters and split words. Read it as plain English, compute the "
+                "number it asks for, and call moltbook__verify_challenge with this verification_code and "
+                "the answer now. It expires in 5 minutes and a wrong answer counts against the account, "
+                "so work it out before answering."
+            ),
+        })
 
     @logged_method()
     async def get_home(self) -> SkillResult:
@@ -874,24 +761,44 @@ class MoltbookSkill(BaseSkill):
             return SkillResult.fail(f"Mark post read failed: {e}")
 
     @logged_method()
-    async def verify_challenge(self, verification_code: str, answer: str) -> SkillResult:
+    async def verify_challenge(self, verification_code: str, answer: str | float) -> SkillResult:
         """
-        Manually submit a verification challenge answer.
+        Answer the verification question of a pending post or comment.
 
         Args:
             verification_code: The code from the content creation response
-            answer: Numeric answer with 2 decimal places (e.g. "15.00")
+            answer: The number asked for (sent with 2 decimal places, e.g. "15.00")
         """
         if not self._client:
             return SkillResult.fail("API client not initialized")
         try:
+            formatted = f"{float(str(answer).strip()):.2f}"
+        except ValueError:
+            return SkillResult.fail("answer must be a number, for example 32 or 32.00")
+        try:
             resp = await self._client.post("/verify", json={
                 "verification_code": verification_code,
-                "answer": answer,
+                "answer": formatted,
             })
-            if resp.status_code == 200:
-                return SkillResult.ok(resp.json())
-            return SkillResult.fail(f"Verify failed ({resp.status_code}): {resp.text}")
+            try:
+                body = resp.json()
+            except ValueError:
+                body = {}
+            if not isinstance(body, dict):
+                body = {}
+            if resp.status_code != 200 or body.get("success") is False:
+                return SkillResult.fail(
+                    f"Verification refused ({resp.status_code}): {str(body or resp.text)[:300]}. "
+                    "The content stays hidden; do not report it as published."
+                )
+            pending = self._pending.pop(verification_code, None)
+            result: dict[str, Any] = {**body, "verified": True, "published": True}
+            if pending and pending["kind"] == "post":
+                result["api_synced"] = await self._record_published(pending["post"], draft_id=pending["draft_id"])
+                result["url"] = MOLTBOOK_POST_URL.format(post_id=pending["post"]["id"])
+            elif pending:
+                await self._record_reply_sent(pending["comment_id"], pending["post_id"], pending["draft_id"])
+            return SkillResult.ok(result)
         except Exception as e:
             return SkillResult.fail(f"Verify failed: {e}")
 

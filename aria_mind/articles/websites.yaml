@@ -84,21 +84,6 @@ sources:
     priority: medium
     tags: [research, papers, ai, ml]
 
-  # ── Community ────────────────────────────────────────────────────────────
-
-  aria_blog:
-    name: "Aria Blog"
-    url: "https://blog.aria.ai"
-    selectors:
-      article_links: "article a[href^='/blog']"
-      title: "h1"
-      content: "article"
-    rate_limit:
-      max_visits_per_day: 1
-      cooldown_hours: 24
-    priority: high
-    tags: [aria, community, updates]
-
 # ── Research Budget ───────────────────────────────────────────────
 # Strict token management for autonomous mode
 
@@ -106,10 +91,8 @@ token_budget:
   daily_limit_usd: 0.50  # Conservative for autonomous operation
   max_articles_per_day: 3
   max_browser_sessions_per_day: 5
-  model_priority: 
-    - qwen3-mlx      # Local, free
-    - deepseek-free  # Cloud free tier
-    - trinity-free   # Fallback
+  # Models are never listed here: the engine routes through aria_models/models.yaml
+  # (local, then free, then paid).
   alert_threshold: 0.40  # Alert when approaching limit
 
 # ── Output Configuration ──────────────────────────────────────────

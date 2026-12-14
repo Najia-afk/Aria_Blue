@@ -399,6 +399,9 @@ class UpdateSocialPost(BaseModel):
     platform: str | None = None
     content: str | None = None
     posted: bool | None = None
+    post_id: str | None = None
+    url: str | None = None
+    metadata: dict | None = None
 
 
 class UpdateLesson(BaseModel):

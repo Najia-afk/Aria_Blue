@@ -308,7 +308,7 @@ All cron jobs are defined in `aria_mind/cron_jobs.yaml` and injected at containe
 | `work_cycle` | every 15m | main | announce | Productivity pulse â€” check goals, pick highest priority, do one action, log progress |
 | ~~`hourly_goal_check`~~ | ~~`0 0 * * * *` (hourly)~~ | ~~main~~ | ~~announce~~ | ~~Check/complete current hourly goal, create next goal~~ **(DISABLED — was creating noise goals)** |
 | `moltbook_post` | `0 0 0,6,12,18 * * *` (every 6h) | main | announce | Delegate to aria-talk to post a meaningful Moltbook update |
-| `six_hour_review` | `0 0 0,6,12,18 * * *` (every 6h) | main | announce | Delegate to analyst (trinity-free) for comprehensive 6h analysis |
+| `six_hour_review` | `0 0 0,6,12,18 * * *` (every 6h) | main | announce | Delegate to analyst (trinity) for comprehensive 6h analysis |
 | `morning_checkin` | `0 0 16 * * *` (8 AM PST) | main | announce | Review overnight changes, set daily priorities |
 | `daily_reflection` | `0 0 7 * * *` (11 PM PST) | main | announce | Full day review, summarize achievements, plan tomorrow |
 | `weekly_summary` | `0 0 2 * * 1` (Mon 6 PM PST) | main | announce | Comprehensive weekly report with metrics and goals |

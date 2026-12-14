@@ -110,7 +110,9 @@ class SocialSkill(BaseSkill):
         """
         # Route to registered platform if available
         normalized_platform = (platform or "moltbook").strip().lower()
-        if normalized_platform in {"x", "x.com", "twitter", "email", "proton"}:
+        if normalized_platform in {"x", "x.com", "twitter"}:
+            return SkillResult.fail("X posts go through the x skill (x__create_post), held by the publisher agent only")
+        if normalized_platform in {"email", "proton"}:
             return SkillResult.fail(f"platform '{normalized_platform}' is disabled")
 
         if normalized_platform in self._platforms:
@@ -196,6 +198,12 @@ class SocialSkill(BaseSkill):
             if not result:
                 raise Exception(result.error)
             api_data = result.data
+            if isinstance(api_data, dict) and str(api_data.get("platform", "")).endswith("_draft"):
+                api_data = {
+                    **api_data,
+                    "status": "draft",
+                    "note": "Saved as a draft. Nothing was sent to Moltbook; the publisher agent posts drafts.",
+                }
             return SkillResult.ok(api_data if api_data else post)
         except Exception as e:
             self.logger.warning(f"API create_post failed, using fallback: {e}")
