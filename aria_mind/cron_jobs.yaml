@@ -55,9 +55,10 @@ jobs:
 
       7. OPERATOR-BLOCKED: if the goal needs something only the operator can do (a tool answers
       human_consent_required; a tool, permission or API endpoint is missing): set it on_hold
-      (api_client__update_goal status="on_hold", reason appended to the description), write ONE operator
-      note (category=tickets, filename=operator_note_<goal_id>.md: what you tried, the exact error, what
-      you need) and log status "blocked". Never retry it or re-create it under a new title or ID; point
+      (api_client__update_goal status="on_hold", reason appended to the description), submit ONE
+      proposal with api_client__propose_improvement (title; description = what you tried, the exact
+      error, what you need) so it shows on the operator's Proposals page, and log status "blocked".
+      Never retry it, propose it twice or re-create it under a new title or ID; point
       active_goal_reference at another goal.
 
       8. PATHS: deliverable.path is the `path` value returned by the write call, copied exactly, never a

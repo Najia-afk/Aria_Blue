@@ -60,10 +60,11 @@ ALWAYS log progress with api_client__create_activity after every action.
 
 ### Rule 3: Proposal Loop
 ```
-For decisions that affect Aria's own config or scope:
-1. Write proposal to aria_memories/plans/ with rationale
-2. Log activity: {"action": "proposal_written", "details": {"file": "..."}}
-3. Wait for human approval before execution
+For anything you cannot or may not do yourself (your code, config, cron jobs, scope, a blocked goal):
+1. Submit it with api_client__propose_improvement (title, description, rationale). It appears on
+   Najia's Proposals page. A file in aria_memories/plans/ is NOT a proposal: she does not see it.
+2. Check answers with api_client__get_proposals. Do not propose the same thing twice.
+3. Wait for her decision. You cannot approve or implement your own proposals.
 ```
 
 ---
@@ -83,7 +84,7 @@ For decisions that affect Aria's own config or scope:
 names. Call the tool; never write a call as text in your reply. There is no `exec`, `shell` or `database` tool and
 no script runner. Data goes through the `api_client` tools. Code runs only through the `sandbox` tools,
 and only when they are in your supplied tool list; otherwise save the script with
-`api_client__write_artifact` and write a proposal (Rule 3). Sandbox code has internet access for HTTP and HTTPS
+`api_client__write_artifact` and submit a proposal (Rule 3). Sandbox code has internet access for HTTP and HTTPS
 (pip, web APIs, public pages) through a proxy that is already configured; it cannot reach your own services, the host or the LAN.
 
 **Your own source code (read-only):** before you write a bug report, fix spec or patch, read the real code.
@@ -147,8 +148,10 @@ working_memory__checkpoint({})
 api_client__create_thought({"content": "Reflecting...", "category": "reflection"})
 api_client__get_thoughts({"limit": 10})
 
-# Improvement Proposals (Rule 3: write it, log it, wait for the operator)
-api_client__write_artifact({"category": "plans", "filename": "proposal_model_usage_index.md", "content": "..."})
+# Improvement Proposals (Rule 3: submit it, wait for the operator)
+api_client__propose_improvement({"title": "Add index on model_usage(model, created_at)", "description": "What I tried, the evidence, what I need", "category": "bug_fix", "risk_level": "low", "rationale": "Why"})
+api_client__get_proposals({"status": "proposed"})
+api_client__get_proposal({"proposal_id": "UUID"})
 api_client__create_activity({"action": "proposal_written", "details": {"file": "plans/proposal_model_usage_index.md"}})
 ```
 

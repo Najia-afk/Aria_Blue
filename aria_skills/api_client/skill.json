@@ -851,6 +851,84 @@
         "type": "object",
         "properties": {}
       }
+    },
+    {
+      "name": "propose_improvement",
+      "description": "Submit a proposal to the operator. It appears on the dashboard's Proposals page, where Najia approves or rejects it. Use it for anything you cannot or may not do yourself: a blocked goal, a change to your code, config, cron jobs or scope. Returns the proposal id. You cannot approve or implement your own proposals.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "One line: what you want done"
+          },
+          "description": {
+            "type": "string",
+            "description": "What you tried, the exact error or evidence, and precisely what you need from the operator"
+          },
+          "category": {
+            "type": "string",
+            "description": "e.g. bug_fix, config, skill, cron, architecture, general"
+          },
+          "risk_level": {
+            "type": "string",
+            "description": "low, medium or high"
+          },
+          "rationale": {
+            "type": "string",
+            "description": "Why it is worth doing"
+          },
+          "file_path": {
+            "type": "string",
+            "description": "File the change concerns, if any (read it first with read_source)"
+          },
+          "current_code": {
+            "type": "string",
+            "description": "The exact current lines, quoted from read_source"
+          },
+          "proposed_code": {
+            "type": "string",
+            "description": "The replacement lines"
+          }
+        },
+        "required": [
+          "title",
+          "description"
+        ]
+      }
+    },
+    {
+      "name": "get_proposals",
+      "description": "List your proposals and the operator's decision on each (status: proposed, approved, rejected, implemented). Check this before proposing the same thing again.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Filter: proposed, approved, rejected or implemented"
+          },
+          "page": {
+            "type": "integer",
+            "description": "Page number, starting at 1"
+          }
+        }
+      }
+    },
+    {
+      "name": "get_proposal",
+      "description": "Read one proposal by id, including its status.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "proposal_id": {
+            "type": "string",
+            "description": "The proposal id returned by propose_improvement or get_proposals"
+          }
+        },
+        "required": [
+          "proposal_id"
+        ]
+      }
     }
   ],
   "run": "python3 /app/skills/run_skill.py api_client {{tool}} '{{args_json}}'"

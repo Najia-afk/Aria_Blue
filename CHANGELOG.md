@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 - Read-only source access for Aria: `api_client__list_source`, `api_client__read_source` (`/source/tree`, `/source/file`).
+- Proposal tools registered again (`propose_improvement`, `get_proposals`, `get_proposal`); they had not been callable since the move to manifest-declared tools. Reviewing a proposal is operator-only.
 - Per-iteration activity boundaries in chat messages; thinking panels and tool cards render separately and in order.
 - Guardrail labels in skill telemetry (`ConsentRequired`, `CapabilityDenied`, `FailureCapExceeded`, `DelegationBlocked`, `UnclassifiedToolError`) and `guardrail_blocks` in `/skills/stats`.
 - Optional `deliverable_path` check on goal updates; sprint board auto-refresh.

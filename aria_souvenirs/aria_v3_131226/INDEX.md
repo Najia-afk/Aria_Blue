@@ -6,7 +6,7 @@
 - **[SOUVENIR_131226.md](SOUVENIR_131226.md)** — Recovery and hardening after two months unattended: NAS backups that had silently stopped, the missing field behind two-thirds of failed scheduled runs, the search bug behind 660 wasted work cycles, persona switching, guardrail holes, the work-cycle contract, chat display, image freeze.
 
 ### Sprint Record
-- **[SPRINT_11_BOARD.md](SPRINT_11_BOARD.md)** — Sprint 11: 32 tickets done (5 of them in the follow-up of 2026-12-14), 1 partly done (image freeze), 1 held.
+- **[SPRINT_11_BOARD.md](SPRINT_11_BOARD.md)** — Sprint 11: 34 tickets done (7 of them in the follow-up of 2026-12-14), 1 partly done (image freeze), 1 held.
 
 ### Tickets, reviews and analysis ([sprint/](sprint/))
 - **[ARIA-WORK-REVIEW-2026-12-13.md](sprint/ARIA-WORK-REVIEW-2026-12-13.md)** — What Aria did between 2026-10-18 and 2026-12-13, initiative by initiative, with verdicts and governance findings.
@@ -61,6 +61,8 @@
 | S-131 | Truncated tool-call arguments | ✅ Done |
 | S-132 | Chat layout on phones | ✅ Done |
 | S-133 | `GOALS.md` / `SECURITY.md` tool names | ✅ Done |
+| S-134 | Proposals tool restored; review is operator-only | ✅ Done |
+| S-135 | Legacy OpenClaw / clawdbot gateway removed | ✅ Done |
 
 ### Verification at commit time
 - Host test suite: 1,045 passed at the first commit, 1,074 after the follow-up (`tests/unit`, `tests/skills`, streaming, chat DOM, backup). Architecture check: 0 errors.

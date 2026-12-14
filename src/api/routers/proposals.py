@@ -10,10 +10,11 @@ Safety rules:
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from auth import is_operator_request
 from db.models import ImprovementProposal
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
@@ -24,6 +25,14 @@ logger = logging.getLogger("aria.api.proposals")
 
 # Paths that proposals cannot touch
 _FORBIDDEN_PATHS = ["soul/", "aria_mind/soul/", "aria_mind/SOUL.md", "aria_mind/SOUL_EVIL.md"]
+
+
+def _require_operator(request: Request) -> None:
+    if not is_operator_request(request):
+        raise HTTPException(
+            status_code=403,
+            detail="Only the operator reviews proposals, on the dashboard's Proposals page.",
+        )
 
 
 @router.post("/proposals")
@@ -85,9 +94,11 @@ async def get_proposal(proposal_id: str, db: AsyncSession = Depends(get_db)):
 async def review_proposal(
     proposal_id: str,
     body: ReviewProposal,
+    request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Approve or reject a proposal."""
+    """Approve or reject a proposal. Operator only: Aria cannot review her own proposals."""
+    _require_operator(request)
     new_status = body.status
     if new_status not in ("approved", "rejected", "implemented"):
         raise HTTPException(status_code=400, detail="status must be 'approved', 'rejected', or 'implemented'")
@@ -107,7 +118,8 @@ async def review_proposal(
 
 
 @router.delete("/proposals/{proposal_id}")
-async def delete_proposal(proposal_id: str, db: AsyncSession = Depends(get_db)):
+async def delete_proposal(proposal_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    _require_operator(request)
     result = await db.execute(
         select(ImprovementProposal).where(ImprovementProposal.id == proposal_id)
     )

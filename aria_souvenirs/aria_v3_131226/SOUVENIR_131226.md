@@ -115,8 +115,18 @@ Najia validated the folder and the open decisions, and asked for two side effect
 - **Moltbook posts: leave them.**
 - **Old folders: delete without archiving.** Removed `aria_pre_fresh_*`, `aria_run_backup_*`, `aria_reclone_before_*`, `aria_backups`, `aria_env_backup`, `clawd` and the 16 one-off dumps of 2026-02-27 (1.2 GB). One exception to "without archiving": `aria_pre_fresh_*` held two commits from 2026-03-02 that exist nowhere else, so they were saved as a 35 KB bundle in `aria_vault/backups/`.
 
+**Proposals: why Aria had stopped using the endpoint and its page**
+- In February she submitted 25 proposals through `propose_improvement`. At that time the old skill runner could call any method of a skill. When the engine moved to tools declared in `skill.json`, the proposal methods were never declared, so the tool no longer existed for her: 16 calls in October and November ended in "unknown tool". She wrote proposal files instead (48 in `aria_memories/plans/`), which the Proposals page never shows.
+- Last night's document cleanup made it worse: instead of registering the tool, it told her to write proposals as files. That was the wrong direction for this tool.
+- Fixed: `propose_improvement`, `get_proposals` and `get_proposal` are registered; `TOOLS.md` Rule 3, `SKILLS.md`, `HEARTBEAT.md` and the work-cycle contract send blocked goals and change requests to the tool; reviewing or deleting a proposal is operator-only (the dashboard), so she cannot approve her own. Verified live: she submitted a proposal for the parked heartbeat goal and it is waiting on the page; her client gets 403 when it tries to approve it.
+- Not done: her 48 proposal files were not imported; many concern rejected initiatives.
+
+**Legacy OpenClaw / clawdbot removed (Najia: the server now runs only Aria)**
+- The old gateway had been running for 79 days: it listened on port 18789 on all interfaces, fired an "Aria Auto-Engine" heartbeat every minute, and recreated `~/clawd`. Its Telegram channel had been failing with 401 since September. Nothing in Aria used it.
+- Removed: launch agents `com.clawdbot.gateway` and `com.aria.openclaw-maintenance` (its script no longer existed), the global `clawdbot` npm package, `~/.clawdbot`, `~/clawd`, `~/openclaw.json`, the old `deploy_v1.1.sh`, `backup_full.sh`, `test_ws.sh`, and a crontab line that had been calling a non-existent `scripts/backup.sh` every night.
+- Kept: Aria's first conversations (five transcripts, 29–31 January 2026) as a 2.9 MB archive in `aria_vault/backups/`.
+
 **Noticed, not touched**
-- The legacy `com.clawdbot.gateway` launch agent is still running (79 days) and will recreate `~/clawd`; `com.aria.openclaw-maintenance` fails with exit 127.
 - LiteLLM upgrade and a full rebuild rehearsal still need a window with Docker memory raised.
 
 ## Branches

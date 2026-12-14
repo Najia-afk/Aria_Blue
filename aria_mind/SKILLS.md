@@ -226,7 +226,7 @@ When I switch focus, I should prioritize these skills:
 
 ### Proposal Loop Rule (MUST)
 
-- Propose changes by writing a proposal with `api_client__write_artifact(...)` (category `plans`, see TOOLS.md Rule 3) before touching medium/high-risk code.
+- Propose changes with `api_client__propose_improvement(...)` (see TOOLS.md Rule 3) before any change to your code, config, cron jobs or scope; the operator answers on the Proposals page.
 - Respect risk model: `low` (quick impl), `medium` (needs approval), `high` (approval + extra review).
 - Never propose modifications under `soul/` paths.
 - After implementation, log the outcome via activity.

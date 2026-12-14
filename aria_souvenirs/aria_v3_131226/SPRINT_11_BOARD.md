@@ -46,6 +46,8 @@ Tickets with their own file are in [sprint/](sprint/). Tickets marked "board onl
 | S-131 | Truncated tool-call arguments broke later turns (2026-12-14) | P1 | 1 | ✅ Done | board only |
 | S-132 | Chat layout on phones, light mode (2026-12-14) | P2 | 1 | ✅ Done | board only |
 | S-133 | `GOALS.md` / `SECURITY.md` tool names, validated by Najia (2026-12-14) | P2 | 1 | ✅ Done | board only |
+| S-134 | Proposals tool restored; review is operator-only (2026-12-14) | P1 | 2 | ✅ Done | board only |
+| S-135 | Legacy OpenClaw / clawdbot gateway removed from the host (2026-12-14) | P2 | 1 | ✅ Done | board only |
 
 Reviews: tickets S-100 to S-102 were reviewed by an SRE persona and a Product Owner persona before implementation (both held them; the gaps they named were closed, see each ticket's "Review gates"). Tickets S-103 to S-109 were reviewed by a security/reliability persona and a product/Aria-advocate persona: [REVIEW-1](sprint/REVIEW-1-security-reliability.md), [REVIEW-2](sprint/REVIEW-2-product-aria.md). Their required changes were applied when the tickets were implemented. The complete change set then went through a bug review and a security review before deployment; their findings are S-125, S-126 and S-127.
 
@@ -213,7 +215,7 @@ Full-width chat below 768 px, model selector kept inside the header, no shadow f
 ## Carried to Sprint 12
 
 - Which `HEARTBEAT.md` is authoritative; her rewritten copy is now frozen as it is.
-- Operator approval path for queued consent actions.
+- Operator approval path for queued consent actions (proposals now reach the Proposals page; approving one still triggers nothing by itself).
 - LiteLLM upgrade and a full-stack rebuild rehearsal, after raising Docker memory above 2 GiB.
 - Remaining image pins from S-103; scheduled recreate of `aria-db`/`litellm` so they run from the pinned reference.
 - Security events containing attack text are still rejected by the body scanner (now logged).

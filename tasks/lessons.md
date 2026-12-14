@@ -480,3 +480,10 @@ throwing `tool_call_id ":0" has no response message`.
 - **A stored message is replayed forever.** Anything malformed the model emits
   once (truncated arguments, a missing field) fails every later turn. Repair at
   the single point where messages leave for the provider.
+- **"Stop advertising it" is only right when nothing should exist.** The proposal
+  tool had a working endpoint and a dashboard page; the fix was to register it,
+  not to tell Aria to write files nobody reads. Before removing a tool name from
+  the documents, check whether an API route and a UI already serve it.
+- **Look for a second runtime.** The OpenClaw gateway ran beside Aria for months,
+  firing a heartbeat every minute. `launchctl list` and `crontab -l` belong in
+  every host review.

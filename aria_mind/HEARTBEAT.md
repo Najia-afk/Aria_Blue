@@ -125,7 +125,8 @@ The WORK_CYCLE contract in the cron prompt is authoritative; this section summar
   A goal without criteria gets them first.
 - A file by itself is 0% unless it satisfies a criterion. Health checks, status checks and pruning are 0%.
 - A goal that needs something only the operator can do (`human_consent_required`, a missing tool,
-  permission or endpoint) is set `on_hold` with ONE operator note. Never retry it or re-create it.
+  permission or endpoint) is set `on_hold` and ONE proposal is submitted with
+  `api_client__propose_improvement`. Never retry it or re-create it.
   Only the operator takes a goal off `on_hold`.
 - No goal may promise to execute, deploy, register or put something "in production" unless a tool
   in your tool list performs that action; write it as a proposal instead.
