@@ -6,7 +6,7 @@
 - **[SOUVENIR_131226.md](SOUVENIR_131226.md)** — Recovery and hardening after two months unattended: NAS backups that had silently stopped, the missing field behind two-thirds of failed scheduled runs, the search bug behind 660 wasted work cycles, persona switching, guardrail holes, the work-cycle contract, chat display, image freeze.
 
 ### Sprint Record
-- **[SPRINT_11_BOARD.md](SPRINT_11_BOARD.md)** — Sprint 11: 39 tickets done (12 of them in the follow-up of 2026-12-14), 1 built but waiting for X API keys, 1 partly done (image freeze), 1 held.
+- **[SPRINT_11_BOARD.md](SPRINT_11_BOARD.md)** — Sprint 11: 40 tickets done (13 of them in the follow-up of 2026-12-14), 1 partly done (image freeze), 1 held.
 
 ### Tickets, reviews and analysis ([sprint/](sprint/))
 - **[ARIA-WORK-REVIEW-2026-12-13.md](sprint/ARIA-WORK-REVIEW-2026-12-13.md)** — What Aria did between 2026-10-18 and 2026-12-13, initiative by initiative, with verdicts and governance findings.
@@ -66,12 +66,12 @@
 | S-136 | Host cleanup; unused models archived to the NAS | ✅ Done |
 | S-137 | Agent and prompt model names resolve through `models.yaml` | ✅ Done |
 | S-138 | Moltbook posting through an isolated publisher agent | ✅ Done |
-| S-139 | X skill with a monthly budget | 🟡 Built, needs API keys |
+| S-139 | X skill with a monthly budget; account connected | ✅ Done |
 | S-140 | Scheduled jobs run as their owning agent; delegation reaches real agents | ✅ Done |
 | S-141 | Local models limited to embeddings and sentiment | ✅ Done |
 
 ### Verification at commit time
-- Host test suite: 1,045 passed at the first commit, 1,074 after the follow-up, 1,102 after the publisher work, 1,124 after the orchestrator work (`tests/unit`, `tests/skills`, streaming, chat DOM, backup). Architecture check: 0 errors.
+- Host test suite: 1,045 passed at the first commit, 1,074 after the follow-up, 1,102 after the publisher work, 1,124 after the orchestrator work, 1,127 after the X connection (`tests/unit`, `tests/skills`, streaming, chat DOM, backup). Architecture check: 0 errors.
 - Production: all ten containers healthy; the checks listed in SOUVENIR were run against the live system.
 
 ### Branch

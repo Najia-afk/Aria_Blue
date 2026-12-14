@@ -108,6 +108,8 @@ class XSkill(BaseSkill):
         self._tokens: dict[str, Any] = {}
         self._token_lock = asyncio.Lock()
         self._budget = DEFAULT_MONTHLY_BUDGET_USD
+        # Set when a paid call succeeded but its cost could not be recorded: spending stops.
+        self._unrecorded_spend = False
 
     @property
     def name(self) -> str:
@@ -176,6 +178,11 @@ class XSkill(BaseSkill):
         if not result.success:
             return None
         value = (result.data or {}).get("value") if isinstance(result.data, dict) else None
+        if isinstance(value, str) and value.strip():
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return None
         ledger = value if isinstance(value, dict) else {}
         return {
             "spent_usd": 0.0, "posts": 0, "link_posts": 0, "replies": 0, "mentions_read": 0,
@@ -183,10 +190,15 @@ class XSkill(BaseSkill):
         }
 
     async def _save_ledger(self, now: datetime, ledger: dict[str, Any]) -> bool:
+        """Record spending. The memory API stores text, so the ledger is saved as JSON."""
         ledger["spent_usd"] = round(float(ledger["spent_usd"]), 4)
         ledger["updated_at"] = now.isoformat()
-        result = await self._api.set_memory(f"x_budget_{now:%Y-%m}", ledger, category="budget")
-        return bool(result.success)
+        result = await self._api.set_memory(f"x_budget_{now:%Y-%m}", json.dumps(ledger), category="budget")
+        saved = bool(result.success) and (result.data or {}).get("stored") is not False
+        if not saved:
+            self._unrecorded_spend = True
+            self.logger.error("X spending could not be recorded; X is paused until the API is restarted")
+        return saved
 
     def _summary(self, ledger: dict[str, Any], now: datetime) -> dict[str, Any]:
         spent = float(ledger["spent_usd"])
@@ -204,6 +216,10 @@ class XSkill(BaseSkill):
         }
 
     async def _reserve(self, cost: float) -> tuple[datetime, dict[str, Any]] | SkillResult:
+        if self._unrecorded_spend:
+            return SkillResult.fail(
+                "X is paused: an earlier call was paid but its cost could not be recorded. Stop using X."
+            )
         now = self._now()
         ledger = await self._load_ledger(now)
         if ledger is None:
@@ -286,6 +302,11 @@ class XSkill(BaseSkill):
             return str(connected)
         cached = await self._api.get_memory("x_account")
         value = (cached.data or {}).get("value") if cached.success and isinstance(cached.data, dict) else None
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                value = None
         if isinstance(value, dict) and value.get("id"):
             return str(value["id"])
         reserved = await self._reserve(PRICES_USD["user_read"])
@@ -301,7 +322,9 @@ class XSkill(BaseSkill):
         data = resp.json().get("data", {})
         ledger["spent_usd"] += PRICES_USD["user_read"]
         await self._save_ledger(now, ledger)
-        await self._api.set_memory("x_account", {"id": data.get("id"), "username": data.get("username")}, category="budget")
+        await self._api.set_memory(
+            "x_account", json.dumps({"id": data.get("id"), "username": data.get("username")}), category="budget"
+        )
         return str(data.get("id")) if data.get("id") else None
 
     # ── tools ────────────────────────────────────────────────────────────

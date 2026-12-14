@@ -8,9 +8,10 @@ and press "Authorize app". X then sends the browser to http://127.0.0.1:8765/cal
 where this script is listening; it exchanges the code (valid 30 seconds) for tokens and
 saves them where the x skill reads and renews them. Nothing secret is printed.
 
-If the browser runs on another machine, either forward port 8765 to this host, or,
-when the page fails to load, replace 127.0.0.1 in the address bar with this host's
-address and press Enter straight away.
+If the browser runs on another machine, forward port 8765 to this host first
+(ssh -L 8765:127.0.0.1:8765 <host>). Without a forward the browser ends on a
+127.0.0.1:8765 address it cannot load; requesting that same address on this host
+within 30 seconds (curl '<address>') completes the authorization.
 
 Standard library only.
 """

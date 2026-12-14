@@ -51,7 +51,7 @@ Tickets with their own file are in [sprint/](sprint/). Tickets marked "board onl
 | S-136 | Host cleanup; unused models archived to the NAS and removed (2026-12-14) | P2 | 2 | ✅ Done | board only |
 | S-137 | Agent and prompt model names resolve through `models.yaml` (2026-12-14) | P1 | 2 | ✅ Done | board only |
 | S-138 | Moltbook posting restored through an isolated publisher agent (2026-12-14) | P1 | 5 | ✅ Done | board only |
-| S-139 | X skill with a monthly budget; waits for API keys (2026-12-14) | P2 | 3 | 🟡 Built, not configured | board only |
+| S-139 | X skill with a monthly budget; account connected, first post sent (2026-12-14) | P2 | 3 | ✅ Done | board only |
 | S-140 | Scheduled jobs run as the agent that owns the work; delegation reaches real agents (2026-12-14) | P1 | 5 | ✅ Done | board only |
 | S-141 | Local models limited to embeddings and sentiment; `ollama` skill default fixed (2026-12-14) | P2 | 2 | ✅ Done | board only |
 
@@ -237,7 +237,7 @@ Full-width chat below 768 px, model selector kept inside the header, no shadow f
 `TOOLS.md` and `ARIA.md` no longer steer work to local models. `aria_models.loader.get_ollama_model_name` gives the `ollama` skill a model Ollama serves; `OLLAMA_MODEL` is removed from compose and `.env.example`.
 
 ## S-139 · X within a budget
-`aria_skills/x`: official API v2 with OAuth 2.0 (X disabled OAuth 1.0a for new apps; the first version signed with it and was replaced the same day), one-time authorization by `scripts/x_authorize.py`, automatic token renewal, a monthly ledger released pro rata, links refused unless explicitly allowed and capped at two a week. Not configured: `x__get_status` answers so and the job stops. `tests/skills/test_x.py`.
+`aria_skills/x`: official API v2 with OAuth 2.0 (X disabled OAuth 1.0a for new apps; the first version signed with it and was replaced the same day), one-time authorization by `scripts/x_authorize.py`, automatic token renewal, a monthly ledger released pro rata, links refused unless explicitly allowed and capped at two a week. Connected as @AriaBlue365127 on 2026-12-14; first post `2132528221040037891`. The ledger is stored as text in memory key `x_budget_YYYY-MM`; a save that fails pauses X. `tests/skills/test_x.py`.
 
 ---
 

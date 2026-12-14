@@ -25,8 +25,18 @@ def _skill(ledger: dict | None = None, budget: float = 5.0) -> XSkill:
     response.json.return_value = {"data": {"id": "1999", "text": "ok"}}
     skill._client.request = AsyncMock(return_value=response)
     skill._api = MagicMock()
-    skill._api.get_memory = AsyncMock(return_value=SkillResult.ok({"value": ledger} if ledger else None))
-    skill._api.set_memory = AsyncMock(return_value=SkillResult.ok({}))
+    # The memory API stores and returns text: a structured value is refused.
+    stored = {"value": json.dumps(ledger)} if ledger else None
+
+    async def set_memory(key, value, category="general"):
+        if not isinstance(value, str):
+            return SkillResult.fail("422: value must be a string")
+        stored_now = {"value": value}
+        skill._api.get_memory = AsyncMock(return_value=SkillResult.ok(stored_now))
+        return SkillResult.ok({"key": key, "upserted": True})
+
+    skill._api.get_memory = AsyncMock(return_value=SkillResult.ok(stored))
+    skill._api.set_memory = AsyncMock(side_effect=set_memory)
     skill._api.post = AsyncMock(return_value=SkillResult.ok({}))
     return skill
 
@@ -92,9 +102,26 @@ async def test_post_is_sent_recorded_and_charged():
     result = await skill.create_post("Is an explicit 'no results' honest or a dead end?")
 
     assert result.success and result.data["url"] == "https://x.com/i/web/status/1999"
-    saved = skill._api.set_memory.call_args.args[1]
+    saved = json.loads(skill._api.set_memory.call_args.args[1])
     assert saved["spent_usd"] == 0.015 and saved["posts"] == 1
     assert skill._api.post.call_args.kwargs["data"]["post_id"] == "1999"
+
+    # the next call sees what the first one spent
+    status = await skill.get_status()
+    assert status.data["spent_usd"] == 0.015 and status.data["posts"] == 1
+
+
+@pytest.mark.asyncio
+async def test_spending_stops_when_a_cost_cannot_be_recorded():
+    skill = _skill()
+    skill._api.set_memory = AsyncMock(return_value=SkillResult.fail("API unavailable"))
+
+    first = await skill.create_post("This one is sent and paid")
+    second = await skill.create_post("This one must not be sent")
+
+    assert first.success
+    assert not second.success and "could not be recorded" in second.error
+    assert skill._client.request.call_count == 1
 
 
 @pytest.mark.asyncio

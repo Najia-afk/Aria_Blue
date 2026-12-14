@@ -513,3 +513,7 @@ throwing `tool_call_id ":0" has no response message`.
   The first X skill signed requests with OAuth 1.0a, verified against X's own
   example, and was useless: X no longer issues those keys to new apps. The price
   list had been checked; the access rules had not.
+- **A test double must refuse what the real API refuses.** The X budget ledger was
+  never saved in production: the memory API accepts text only, the mock accepted a
+  dict, and the skill ignored the failed save. Spending controls must fail closed,
+  and their first real call must be read back, not assumed.
