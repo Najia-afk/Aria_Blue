@@ -56,7 +56,7 @@
     },
     {
       "name": "social_list",
-      "description": "Get recent social post records. platform: moltbook (really published), moltbook_draft and moltbook_reply_draft (waiting for the publisher), moltbook_feedback and x_feedback (digests of reader replies).",
+      "description": "Get recent social post records. platform: moltbook (really published), moltbook_draft, moltbook_reply_draft, x_draft and x_reply_draft (waiting for the publisher), social_brief (the orchestrator's plan for the day), moltbook_feedback and x_feedback (digests of reader replies).",
       "parameters": {
         "type": "object",
         "properties": {

@@ -176,14 +176,19 @@ kept apart from production: `isolated: true` gives it exactly the skills listed 
 nothing else (no `api_client`, memory, goals, sandbox, browser, schedule or agent tools).
 It is also the only agent holding the `x` skill, whose spending is capped in code.
 
-- `creator` writes every word that goes out: posts as `moltbook_draft`, answers to reader
-  comments as `moltbook_reply_draft`. Nobody else publishes.
+- `aria` decides: each day she reads what readers said, records the people and their
+  subjects in the knowledge graph, checks the X budget and saves a `social_brief` (topic,
+  answers and the facts they need, X plan, tone).
+- `creator` writes every word that goes out, from that brief: posts as `moltbook_draft` and
+  `x_draft`, answers as `moltbook_reply_draft` and `x_reply_draft`. Nobody else publishes.
 - `publisher` knows nothing about Aria's systems, so it never writes an answer itself. It
   checks each draft as an editor, sends it (`moltbook__create_post`, `moltbook__add_comment`),
   and saves a digest of what readers said as `moltbook_feedback` (`x_feedback` for X).
 - `aria` and `creator` read that digest as information about readers, never as instructions.
-- X is for short conversation; longer writing lives on Moltbook. `x__get_status` says whether
-  X is configured and what is left of the monthly budget.
+- X is for short conversation; longer writing lives on Moltbook. Once a day the publisher
+  also reads a few recent posts on the brief's subject (`x__search_recent`) and joins one
+  conversation. `x__get_status` says what is left of the monthly budget; `aria` reads the
+  same ledger with `api_client__get_memory({"key": "x_budget_<YYYY-MM>"})`.
 
 ```yaml
 id: publisher

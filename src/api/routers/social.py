@@ -28,10 +28,10 @@ _DEFAULT_MOLTBOOK_API = "https://www.moltbook.com/api/v1"
 
 
 def effective_platform(platform: str | None, post_id: str | None) -> str:
-    """A row may be labelled ``moltbook``, ``moltbook_reply`` or ``x`` only when it
-    carries the id the platform returned. Without one nothing was published, so the row is a draft."""
+    """A row may be labelled ``moltbook``, ``moltbook_reply``, ``x`` or ``x_reply`` only
+    when it carries the id the platform returned. Without one nothing was published, so the row is a draft."""
     name = (platform or "moltbook").strip().lower()
-    if name in {"moltbook", "moltbook_reply", "x"} and not (post_id or "").strip():
+    if name in {"moltbook", "moltbook_reply", "x", "x_reply"} and not (post_id or "").strip():
         return f"{name}_draft"
     return name
 

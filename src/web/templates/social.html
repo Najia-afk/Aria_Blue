@@ -256,6 +256,11 @@
                 <span>Posts:</span>
                 <span class="value" id="post-count">-</span>
             </div>
+            <div class="stat-badge" id="x-budget-badge" style="display:none;" title="X spending this month, as counted by the x skill from X's price list. The developer console shows the real balance.">
+                <span>X budget:</span>
+                <span class="value" id="x-budget-value">-</span>
+                <span id="x-budget-detail" style="color: var(--text-muted); font-size: 0.8rem;"></span>
+            </div>
         </div>
         <button class="btn-compose" onclick="showComposeModal()">
             ✏️ Compose
@@ -269,6 +274,21 @@
     </button>
     <button class="platform-tab" data-platform="moltbook" onclick="filterPlatform('moltbook', this)">
         🦎 Moltbook
+    </button>
+    <button class="platform-tab" data-platform="x" onclick="filterPlatform('x', this)">
+        ✖️ X
+    </button>
+    <button class="platform-tab" data-platform="social_brief" onclick="filterPlatform('social_brief', this)">
+        🎯 Briefs
+    </button>
+    <button class="platform-tab" data-platform="moltbook_draft" onclick="filterPlatform('moltbook_draft', this)">
+        📝 Drafts
+    </button>
+    <button class="platform-tab" data-platform="moltbook_feedback" onclick="filterPlatform('moltbook_feedback', this)">
+        💬 Moltbook readers
+    </button>
+    <button class="platform-tab" data-platform="x_feedback" onclick="filterPlatform('x_feedback', this)">
+        💬 X readers
     </button>
     <button class="platform-tab" data-platform="activity" onclick="filterPlatform('activity', this)">
         🛠️ Activity
@@ -390,9 +410,37 @@ function renderPosts() {
     `).join('');
 }
 
+async function loadXBudget() {
+    // Ledger kept by the x skill: memory key x_budget_YYYY-MM (UTC), value is JSON text.
+    const month = new Date().toISOString().slice(0, 7);
+    try {
+        const response = await fetch(`${API_BASE}/memories/x_budget_${month}`);
+        if (!response.ok) return;
+        const record = await response.json();
+        const ledger = typeof record.value === 'string' ? JSON.parse(record.value) : record.value;
+        if (!ledger || typeof ledger.spent_usd !== 'number') return;
+        const budget = typeof ledger.budget_usd === 'number' ? ` / $${ledger.budget_usd.toFixed(2)}` : '';
+        document.getElementById('x-budget-value').textContent = `$${ledger.spent_usd.toFixed(2)}${budget}`;
+        document.getElementById('x-budget-detail').textContent =
+            `${month} · ${ledger.posts || 0} posts (${ledger.link_posts || 0} with link) · ` +
+            `${ledger.replies || 0} replies · ${(ledger.mentions_read || 0) + (ledger.posts_read || 0)} read`;
+        document.getElementById('x-budget-badge').style.display = '';
+    } catch (error) {
+        console.warn('X budget unavailable:', error);
+    }
+}
+
 function getPlatformIcon(platform) {
     const icons = {
         moltbook: '🦎',
+        x: '✖️',
+        x_reply: '↩️',
+        moltbook_reply: '↩️',
+        social_brief: '🎯',
+        moltbook_draft: '📝',
+        x_draft: '📝',
+        moltbook_feedback: '💬',
+        x_feedback: '💬',
         activity: '🛠️',
         twitter: '🐦',
         telegram: '✈️',
@@ -473,6 +521,6 @@ postsPager = new AriaPagination('posts-pagination', {
     onPageChange: (page, limit) => loadPosts(page, limit),
     limit: 25
 });
-document.addEventListener('DOMContentLoaded', () => loadPosts());
+document.addEventListener('DOMContentLoaded', () => { loadPosts(); loadXBudget(); });
 </script>
 {% endblock %}

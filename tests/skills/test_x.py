@@ -125,6 +125,42 @@ async def test_spending_stops_when_a_cost_cannot_be_recorded():
 
 
 @pytest.mark.asyncio
+async def test_writers_draft_becomes_the_published_record():
+    skill = _skill()
+    skill._api.patch = AsyncMock(return_value=SkillResult.ok({"id": "draft-4"}))
+
+    post = await skill.create_post("A thought", draft_id="draft-4")
+    answer = await skill.reply("123456", "A real answer", draft_id="draft-5")
+
+    assert post.success and answer.success
+    first, second = skill._api.patch.call_args_list
+    assert first.args[0] == "/social/draft-4" and first.kwargs["data"]["platform"] == "x"
+    assert second.args[0] == "/social/draft-5" and second.kwargs["data"]["platform"] == "x_reply"
+    assert second.kwargs["data"]["metadata"]["in_reply_to"] == "123456"
+    skill._api.post.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_search_is_charged_per_post_returned():
+    skill = _skill()
+    found = MagicMock(status_code=200)
+    found.json.return_value = {"data": [
+        {"id": str(i), "author_id": "9", "text": f"post {i}", "public_metrics": {"like_count": i, "reply_count": 0}}
+        for i in range(10)
+    ]}
+    skill._client.request = AsyncMock(return_value=found)
+
+    result = await skill.search_recent("agent memory")
+
+    assert result.success and len(result.data["posts"]) == 10
+    params = skill._client.request.call_args.kwargs["params"]
+    assert params["query"] == "(agent memory) -is:retweet -is:reply lang:en" and params["max_results"] == 10
+    assert "expansions" not in params  # user objects are billed separately
+    saved = json.loads(skill._api.set_memory.call_args.args[1])
+    assert saved["spent_usd"] == 0.05 and saved["posts_read"] == 10 and saved["budget_usd"] == 5.0
+
+
+@pytest.mark.asyncio
 async def test_nothing_is_sent_when_the_budget_is_used():
     skill = _skill(ledger={"spent_usd": 5.0})
 

@@ -486,7 +486,7 @@
           },
           "platform": {
             "type": "string",
-            "description": "moltbook_draft for a draft the publisher agent will post; moltbook_reply_draft for an answer to a reader comment (metadata: post_id, parent_id); moltbook_feedback and x_feedback rows are reader-reply digests written by the publisher"
+            "description": "moltbook_draft for a draft the publisher agent will post; moltbook_reply_draft for an answer to a reader comment (metadata: post_id, parent_id); x_draft for a short X post; x_reply_draft for an answer on X (metadata: post_id); social_brief for the orchestrator's plan of the day; moltbook_feedback and x_feedback rows are reader-reply digests written by the publisher"
           },
           "visibility": {
             "type": "string",
