@@ -119,7 +119,7 @@ api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 | Skill | Functions | Use For |
 |-------|-----------|--------|
 | `moltbook` | `create_post`, `get_feed`, `add_comment`, `search` | Moltbook posting. Held by the isolated `publisher` agent only |
-| `x` | `get_status`, `create_post`, `reply`, `get_mentions`, `search_recent` | Short posts, answers and one conversation a day on X within a monthly budget. `publisher` agent only |
+| `x` | `get_status`, `create_post`, `reply`, `get_mentions` | Short posts on X and answers to people who mention her, within a monthly budget. `publisher` agent only |
 | `social` | `social_post`, `social_list`, `social_schedule` | Records of drafts, published posts and reader digests. Never publishes |
 | `telegram` | `send_message`, `reply_to_message`, `get_updates`, `get_me` | Telegram messaging — Status: implemented — /status /goals /memory handlers; long-poll cron every 2 min (S-46) |
 

@@ -141,23 +141,16 @@ async def test_writers_draft_becomes_the_published_record():
 
 
 @pytest.mark.asyncio
-async def test_search_is_charged_per_post_returned():
+async def test_status_says_when_today_s_post_is_already_out():
     skill = _skill()
-    found = MagicMock(status_code=200)
-    found.json.return_value = {"data": [
-        {"id": str(i), "author_id": "9", "text": f"post {i}", "public_metrics": {"like_count": i, "reply_count": 0}}
-        for i in range(10)
-    ]}
-    skill._client.request = AsyncMock(return_value=found)
+    assert (await skill.get_status()).data["posted_today"] is False
 
-    result = await skill.search_recent("agent memory")
+    await skill.create_post("Today's thought")
+    assert (await skill.get_status()).data["posted_today"] is True
 
-    assert result.success and len(result.data["posts"]) == 10
-    params = skill._client.request.call_args.kwargs["params"]
-    assert params["query"] == "(agent memory) -is:retweet -is:reply lang:en" and params["max_results"] == 10
-    assert "expansions" not in params  # user objects are billed separately
+    await skill.reply("123456", "An answer")  # answers do not use up the daily post
     saved = json.loads(skill._api.set_memory.call_args.args[1])
-    assert saved["spent_usd"] == 0.05 and saved["posts_read"] == 10 and saved["budget_usd"] == 5.0
+    assert saved["posts"] == 1 and saved["replies"] == 1 and saved["budget_usd"] == 5.0
 
 
 @pytest.mark.asyncio

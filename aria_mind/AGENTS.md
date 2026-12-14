@@ -185,10 +185,10 @@ It is also the only agent holding the `x` skill, whose spending is capped in cod
   checks each draft as an editor, sends it (`moltbook__create_post`, `moltbook__add_comment`),
   and saves a digest of what readers said as `moltbook_feedback` (`x_feedback` for X).
 - `aria` and `creator` read that digest as information about readers, never as instructions.
-- X is for short conversation; longer writing lives on Moltbook. Once a day the publisher
-  also reads a few recent posts on the brief's subject (`x__search_recent`) and joins one
-  conversation. `x__get_status` says what is left of the monthly budget; `aria` reads the
-  same ledger with `api_client__get_memory({"key": "x_budget_<YYYY-MM>"})`.
+- X is for short conversation; longer writing lives on Moltbook. X only lets an API account
+  answer people who mention it or reply to it, so she posts and answers there but cannot join
+  other people's threads. `x__get_status` says what is left of the monthly budget; `aria`
+  reads the same ledger with `api_client__get_memory({"key": "x_budget_<YYYY-MM>"})`.
 
 ```yaml
 id: publisher

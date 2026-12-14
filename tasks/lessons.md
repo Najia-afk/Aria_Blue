@@ -517,3 +517,7 @@ throwing `tool_call_id ":0" has no response message`.
   never saved in production: the memory API accepts text only, the mock accepted a
   dict, and the skill ignored the failed save. Spending controls must fail closed,
   and their first real call must be read back, not assumed.
+- **Try the one real call before building the feature around it.** A daily
+  "join one conversation" step was designed, priced and tested with doubles; the
+  first live reply was refused, because X lets an API account answer only posts
+  that mention it. One manual call would have shown it before any code.

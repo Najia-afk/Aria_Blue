@@ -54,6 +54,7 @@ Tickets with their own file are in [sprint/](sprint/). Tickets marked "board onl
 | S-139 | X skill with a monthly budget; account connected, first post sent (2026-12-14) | P2 | 3 | ✅ Done | board only |
 | S-140 | Scheduled jobs run as the agent that owns the work; delegation reaches real agents (2026-12-14) | P1 | 5 | ✅ Done | board only |
 | S-141 | Local models limited to embeddings and sentiment; `ollama` skill default fixed (2026-12-14) | P2 | 2 | ✅ Done | board only |
+| S-142 | Social loop led by the orchestrator: daily brief, knowledge graph of readers, drafts for X (2026-12-14) | P1 | 3 | ✅ Done | board only |
 
 Reviews: tickets S-100 to S-102 were reviewed by an SRE persona and a Product Owner persona before implementation (both held them; the gaps they named were closed, see each ticket's "Review gates"). Tickets S-103 to S-109 were reviewed by a security/reliability persona and a product/Aria-advocate persona: [REVIEW-1](sprint/REVIEW-1-security-reliability.md), [REVIEW-2](sprint/REVIEW-2-product-aria.md). Their required changes were applied when the tickets were implemented. The complete change set then went through a bug review and a security review before deployment; their findings are S-125, S-126 and S-127.
 
@@ -232,6 +233,9 @@ Full-width chat below 768 px, model selector kept inside the header, no shadow f
 **Fix:** `aria_mind/cron_jobs.yaml` assigns each job to its owning agent and names registered tools only. `aria_skills/agent_manager`: `spawn_focused_agent` maps the focus (or an explicit `agent`) to `devops`, `analyst`, `creator` or `memory`, refuses isolated agents, and sets a `tool_budget` that `ChatEngine._turn_budget` enforces. New tools `security_scan__scan_directory` and `agent_manager__start_roundtable`. Work-cycle step 6 delegates the action.
 
 **Verification:** `tests/unit/test_cron_jobs_agents_hold_their_tools.py` (one case per enabled job), `tests/unit/test_delegated_turn_budget.py`, `tests/skills/test_agent_manager.py`, `tests/skills/test_security_scan.py`; five jobs and one full delegated work cycle run live.
+
+## S-142 · Social loop
+`aria_mind/cron_jobs.yaml`: `social_brief` (aria, 17:40 UTC), `social_post` (creator, 18:00), `social_publish` and `social_x` (publisher, 18:20 and 18:45). Draft rows (`moltbook_draft`, `moltbook_reply_draft`, `x_draft`, `x_reply_draft`) become the published records when the platform returns an id (`draft_id` on the publishing tools). X refuses replies to posts that do not mention the account, so there is no tool for joining other threads. Dashboard: budget badge and tabs in `src/web/templates/social.html`. Verified by one full scheduled run on 2026-12-14.
 
 ## S-141 · Local models
 `TOOLS.md` and `ARIA.md` no longer steer work to local models. `aria_models.loader.get_ollama_model_name` gives the `ollama` skill a model Ollama serves; `OLLAMA_MODEL` is removed from compose and `.env.example`.

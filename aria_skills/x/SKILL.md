@@ -11,7 +11,9 @@ X (Twitter) through the official API v2. Held by the isolated `publisher` agent 
 - `create_post` — $0.015, or $0.20 with a link (needs `allow_link: true`, 2 per week)
 - `reply` — same rules as `create_post`
 - `get_mentions` — $0.001 per mention returned
-- `search_recent` — $0.005 per post returned (10 to 20), to find one conversation to join
+
+X refuses replies to posts that neither mention the account nor were written by it, so the
+skill answers mentions and replies only; it has no tool for joining other threads.
 
 `create_post` and `reply` accept `draft_id`: the writer's draft row (`x_draft`,
 `x_reply_draft`) becomes the published record (`x`, `x_reply`).
