@@ -19,9 +19,13 @@ pro rata through the month so it cannot be spent in the first days. The prepaid 
 in the X developer console, with auto-recharge off, is the hard limit.
 
 ## Setup (operator)
-1. https://console.x.com with the account that will post: create an app, user
-   authentication "Read and write", generate API key/secret and access token/secret.
+1. https://console.x.com, signed in as the account that will post: create an app, enable
+   OAuth 2.0 with "Read and write", type "Web App, Automated App or Bot", callback
+   `http://127.0.0.1:8765/callback`. (X disabled OAuth 1.0a for new apps.)
 2. Buy credit; keep auto-recharge off.
 3. Mark the account as automated in X settings.
-4. Fill `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET` in `.env`,
+4. Put the Client ID and Client Secret in `.env` as `X_CLIENT_ID` and `X_CLIENT_SECRET`,
    then recreate `aria-api`.
+5. Run `python3 scripts/x_authorize.py` on the host, open the link it prints and press
+   "Authorize app". The tokens are saved in `stacks/brain/secrets/x_oauth.json`, mounted
+   into `aria-api` only, and renewed by the skill.

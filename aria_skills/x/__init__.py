@@ -4,18 +4,20 @@ X (Twitter) skill: short posts, replies and mentions through the official X API 
 X bills per request, so every paid call is checked against a monthly budget before it
 is sent and recorded after it succeeds. Prices are X's published pay-per-usage rates
 (https://docs.x.com/x-api/getting-started/pricing, read 2026-12-14).
+
+Authentication is OAuth 2.0 (X disabled OAuth 1.0a for new apps). The operator
+authorizes the account once with scripts/x_authorize.py; the access token lasts two
+hours and is renewed here with the rotating refresh token kept in X_TOKEN_FILE.
 """
-import base64
+import asyncio
 import calendar
-import hashlib
-import hmac
+import json
 import os
 import re
-import secrets
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
-from urllib.parse import quote
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.outbound_guard import outbound_leak_reason
@@ -28,6 +30,8 @@ except ImportError:
     HAS_HTTPX = False
 
 X_DEFAULT_URL = "https://api.x.com/2"
+DEFAULT_TOKEN_FILE = "/run/aria-secrets/x_oauth.json"
+REFRESH_MARGIN_SECONDS = 120
 X_POST_URL = "https://x.com/i/web/status/{post_id}"
 MAX_POST_CHARS = 280
 DEFAULT_MONTHLY_BUDGET_USD = 5.0
@@ -70,37 +74,21 @@ def link_posts_left(link_post_times: list[str], now: datetime) -> int:
     return max(0, MAX_LINK_POSTS_PER_WEEK - sum(1 for t in link_post_times if t > week_ago))
 
 
-def _enc(value: Any) -> str:
-    return quote(str(value), safe="-._~")
+def read_token_file(path: Path) -> dict[str, Any]:
+    """Tokens saved by the authorization script, or {} when the account is not connected."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) and (data.get("refresh_token") or data.get("access_token")) else {}
 
 
-def oauth1_header(
-    method: str,
-    url: str,
-    query: dict[str, Any] | None,
-    consumer_key: str,
-    consumer_secret: str,
-    token: str,
-    token_secret: str,
-    nonce: str | None = None,
-    timestamp: str | None = None,
-) -> str:
-    """OAuth 1.0a HMAC-SHA1 Authorization header (JSON bodies are not part of the signature)."""
-    oauth = {
-        "oauth_consumer_key": consumer_key,
-        "oauth_nonce": nonce or secrets.token_hex(16),
-        "oauth_signature_method": "HMAC-SHA1",
-        "oauth_timestamp": timestamp or str(int(time.time())),
-        "oauth_token": token,
-        "oauth_version": "1.0",
-    }
-    signed = {**(query or {}), **oauth}
-    param_string = "&".join(f"{_enc(k)}={_enc(v)}" for k, v in sorted(signed.items()))
-    base = "&".join((method.upper(), _enc(url), _enc(param_string)))
-    key = f"{_enc(consumer_secret)}&{_enc(token_secret)}"
-    digest = hmac.new(key.encode(), base.encode(), hashlib.sha1).digest()
-    oauth["oauth_signature"] = base64.b64encode(digest).decode()
-    return "OAuth " + ", ".join(f'{_enc(k)}="{_enc(v)}"' for k, v in sorted(oauth.items()))
+def write_token_file(path: Path, tokens: dict[str, Any]) -> None:
+    """Replace the token file atomically, readable by its owner only."""
+    tmp = path.with_name(path.name + ".tmp")
+    tmp.write_text(json.dumps(tokens), encoding="utf-8")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
 
 
 @SkillRegistry.register
@@ -114,7 +102,11 @@ class XSkill(BaseSkill):
         self._client: "httpx.AsyncClient" | None = None
         self._api = None
         self._api_url = X_DEFAULT_URL
-        self._keys: dict[str, str] = {}
+        self._client_id = ""
+        self._client_secret = ""
+        self._token_file = Path(DEFAULT_TOKEN_FILE)
+        self._tokens: dict[str, Any] = {}
+        self._token_lock = asyncio.Lock()
         self._budget = DEFAULT_MONTHLY_BUDGET_USD
 
     @property
@@ -124,15 +116,10 @@ class XSkill(BaseSkill):
     async def initialize(self) -> bool:
         cfg = self.config.config
         self._api_url = (cfg.get("api_url") or os.environ.get("X_API_URL") or X_DEFAULT_URL).rstrip("/")
-        self._keys = {
-            name: (cfg.get(name) or os.environ.get(env) or "").strip()
-            for name, env in (
-                ("consumer_key", "X_API_KEY"),
-                ("consumer_secret", "X_API_SECRET"),
-                ("token", "X_ACCESS_TOKEN"),
-                ("token_secret", "X_ACCESS_SECRET"),
-            )
-        }
+        self._client_id = (cfg.get("client_id") or os.environ.get("X_CLIENT_ID") or "").strip()
+        self._client_secret = (cfg.get("client_secret") or os.environ.get("X_CLIENT_SECRET") or "").strip()
+        self._token_file = Path(cfg.get("token_file") or os.environ.get("X_TOKEN_FILE") or DEFAULT_TOKEN_FILE)
+        self._tokens = read_token_file(self._token_file)
         try:
             self._budget = float(cfg.get("monthly_budget_usd") or os.environ.get("X_MONTHLY_BUDGET_USD") or DEFAULT_MONTHLY_BUDGET_USD)
         except (TypeError, ValueError):
@@ -145,21 +132,33 @@ class XSkill(BaseSkill):
         except Exception as e:
             self._api = None
             self.logger.warning(f"api_client unavailable, the X budget cannot be tracked: {e}")
-        self._status = SkillStatus.AVAILABLE if self._configured else SkillStatus.UNAVAILABLE
+        self._status = SkillStatus.AVAILABLE if self._configured and self._authorized else SkillStatus.UNAVAILABLE
         return True
 
     async def health_check(self) -> SkillStatus:
-        self._status = SkillStatus.AVAILABLE if self._configured and self._client else SkillStatus.UNAVAILABLE
+        ready = self._configured and self._authorized and self._client
+        self._status = SkillStatus.AVAILABLE if ready else SkillStatus.UNAVAILABLE
         return self._status
 
     @property
     def _configured(self) -> bool:
-        return bool(self._keys) and all(self._keys.values())
+        return bool(self._client_id)
+
+    @property
+    def _authorized(self) -> bool:
+        """The operator may connect the account after start-up, so the file is re-read."""
+        if not self._tokens:
+            self._tokens = read_token_file(self._token_file)
+        return bool(self._tokens)
 
     def _not_ready(self) -> SkillResult | None:
         if not self._configured or not self._client:
             return SkillResult.fail(
-                "X is not configured: the operator has not provided API keys. Skip X for now."
+                "X is not configured: the operator has not provided the app credentials. Skip X for now."
+            )
+        if not self._authorized:
+            return SkillResult.fail(
+                "X is not connected: the operator has not authorized the account yet. Skip X for now."
             )
         if not self._api:
             return SkillResult.fail("X is paused: the budget cannot be tracked without api_client.")
@@ -219,10 +218,58 @@ class XSkill(BaseSkill):
 
     # ── HTTP ─────────────────────────────────────────────────────────────
 
+    async def _access_token(self, force_refresh: bool = False) -> str | None:
+        """A valid access token, renewed with the refresh token when it is about to expire."""
+        async with self._token_lock:
+            def fresh(tokens: dict[str, Any]) -> bool:
+                return bool(tokens.get("access_token")) and (
+                    float(tokens.get("expires_at") or 0) - time.time() > REFRESH_MARGIN_SECONDS
+                )
+
+            if not force_refresh and fresh(self._tokens):
+                return self._tokens["access_token"]
+            # Refresh tokens rotate: another worker may already hold the newer pair on disk.
+            on_disk = read_token_file(self._token_file)
+            if on_disk and on_disk.get("refresh_token") != self._tokens.get("refresh_token"):
+                self._tokens = on_disk
+                if fresh(self._tokens):
+                    return self._tokens["access_token"]
+            refresh_token = self._tokens.get("refresh_token")
+            if not refresh_token:
+                return None
+            resp = await self._client.post(
+                f"{self._api_url}/oauth2/token",
+                data={"grant_type": "refresh_token", "refresh_token": refresh_token, "client_id": self._client_id},
+                auth=(self._client_id, self._client_secret) if self._client_secret else None,
+            )
+            if resp.status_code != 200:
+                self.logger.warning("X token refresh refused (%s)", resp.status_code)
+                return None
+            body = resp.json()
+            self._tokens = {
+                **self._tokens,
+                "access_token": body["access_token"],
+                "refresh_token": body.get("refresh_token") or refresh_token,
+                "expires_at": time.time() + float(body.get("expires_in") or 7200),
+            }
+            try:
+                write_token_file(self._token_file, self._tokens)
+            except OSError as e:
+                self.logger.error("Could not save the renewed X token: %s", e)
+            return self._tokens["access_token"]
+
     async def _request(self, method: str, path: str, *, params: dict | None = None, json: dict | None = None):
         url = f"{self._api_url}{path}"
-        header = oauth1_header(method, url, params, **self._keys)
-        return await self._client.request(method, url, params=params, json=json, headers={"Authorization": header})
+        token = await self._access_token()
+        if not token:
+            raise RuntimeError("X authorization has expired; the operator must reconnect the account")
+        resp = await self._client.request(method, url, params=params, json=json, headers={"Authorization": f"Bearer {token}"})
+        if resp.status_code == 401:
+            token = await self._access_token(force_refresh=True)
+            if not token:
+                raise RuntimeError("X authorization has expired; the operator must reconnect the account")
+            resp = await self._client.request(method, url, params=params, json=json, headers={"Authorization": f"Bearer {token}"})
+        return resp
 
     @staticmethod
     def _error(resp) -> str:
@@ -234,6 +281,9 @@ class XSkill(BaseSkill):
         return f"X refused the request ({resp.status_code}): {detail}"
 
     async def _account_id(self) -> str | None:
+        connected = (self._tokens.get("user") or {}).get("id")
+        if connected:
+            return str(connected)
         cached = await self._api.get_memory("x_account")
         value = (cached.data or {}).get("value") if cached.success and isinstance(cached.data, dict) else None
         if isinstance(value, dict) and value.get("id"):
@@ -242,7 +292,10 @@ class XSkill(BaseSkill):
         if isinstance(reserved, SkillResult):
             return None
         now, ledger = reserved
-        resp = await self._request("GET", "/users/me")
+        try:
+            resp = await self._request("GET", "/users/me")
+        except Exception:
+            return None
         if resp.status_code != 200:
             return None
         data = resp.json().get("data", {})
@@ -257,7 +310,12 @@ class XSkill(BaseSkill):
     async def get_status(self) -> SkillResult:
         """Whether X is usable and what is left of this month's budget. Free."""
         if not self._configured:
-            return SkillResult.ok({"configured": False, "note": "No X API keys. Skip X."})
+            return SkillResult.ok({"configured": False, "note": "No X app credentials. Skip X."})
+        if not self._authorized:
+            return SkillResult.ok({
+                "configured": True, "usable": False,
+                "note": "The operator has not connected the X account yet. Skip X.",
+            })
         if not self._api:
             return SkillResult.ok({"configured": True, "usable": False, "note": "Budget cannot be tracked."})
         now = self._now()
@@ -352,7 +410,7 @@ class XSkill(BaseSkill):
             return reserved
         account = await self._account_id()
         if not account:
-            return SkillResult.fail("Could not identify the X account (keys rejected, no credit, or over budget).")
+            return SkillResult.fail("Could not identify the X account (authorization expired, no credit, or over budget).")
         now = self._now()
         ledger = await self._load_ledger(now)
         if ledger is None:

@@ -237,7 +237,7 @@ Full-width chat below 768 px, model selector kept inside the header, no shadow f
 `TOOLS.md` and `ARIA.md` no longer steer work to local models. `aria_models.loader.get_ollama_model_name` gives the `ollama` skill a model Ollama serves; `OLLAMA_MODEL` is removed from compose and `.env.example`.
 
 ## S-139 · X within a budget
-`aria_skills/x`: official API v2 with OAuth 1.0a signing (checked against X's documented example), a monthly ledger released pro rata, links refused unless explicitly allowed and capped at two a week. Not configured: `x__get_status` answers so and the job stops. `tests/skills/test_x.py`.
+`aria_skills/x`: official API v2 with OAuth 2.0 (X disabled OAuth 1.0a for new apps; the first version signed with it and was replaced the same day), one-time authorization by `scripts/x_authorize.py`, automatic token renewal, a monthly ledger released pro rata, links refused unless explicitly allowed and capped at two a week. Not configured: `x__get_status` answers so and the job stops. `tests/skills/test_x.py`.
 
 ---
 

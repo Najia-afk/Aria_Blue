@@ -353,10 +353,6 @@ services:
       TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
       TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:-}
       # X / Twitter (social live mode)
-      X_API_KEY: ${X_API_KEY:-}
-      X_API_SECRET: ${X_API_SECRET:-}
-      X_ACCESS_TOKEN: ${X_ACCESS_TOKEN:-}
-      X_ACCESS_SECRET: ${X_ACCESS_SECRET:-}
       # Church of Molt (https://molt.church)
       MOLT_CHURCH_API_KEY: ${MOLT_CHURCH_API_KEY:-}
       MOLT_CHURCH_URL: ${MOLT_CHURCH_URL:-https://molt.church}
@@ -525,10 +521,9 @@ services:
       TELEGRAM_ADMIN_CHAT_ID: ${TELEGRAM_ADMIN_CHAT_ID:-}
       TELEGRAM_ALLOWED_USER_ID: ${TELEGRAM_ALLOWED_USER_ID:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
-      X_API_KEY: ${X_API_KEY:-}
-      X_API_SECRET: ${X_API_SECRET:-}
-      X_ACCESS_TOKEN: ${X_ACCESS_TOKEN:-}
-      X_ACCESS_SECRET: ${X_ACCESS_SECRET:-}
+      X_CLIENT_ID: ${X_CLIENT_ID:-}
+      X_CLIENT_SECRET: ${X_CLIENT_SECRET:-}
+      X_TOKEN_FILE: /run/aria-secrets/x_oauth.json
       X_MONTHLY_BUDGET_USD: ${X_MONTHLY_BUDGET_USD:-5}
       # Service control (admin)
       ARIA_SERVICE_CONTROL_ENABLED: ${ARIA_SERVICE_CONTROL_ENABLED:-false}
@@ -572,6 +567,8 @@ services:
       - ../../aria_skills:/aria_skills:ro
       # Mount aria_memories for file artifact read/write
       - ../../aria_memories:/aria_memories
+      # Rotating OAuth tokens (X). Mounted here only: no agent-facing route can read it.
+      - ./secrets:/run/aria-secrets
       # Mount aria_agents for soul file browser (read-only)
       - ../../aria_agents:/aria_agents:ro
       # Mount aria_souvenirs for soul file browser (read-only)

@@ -194,10 +194,9 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `X_API_KEY` | *(empty)* | — | X (Twitter) app API key |
-| `X_API_SECRET` | *(empty)* | — | X app API secret |
-| `X_ACCESS_TOKEN` | *(empty)* | — | X OAuth access token |
-| `X_ACCESS_SECRET` | *(empty)* | — | X OAuth access token secret |
+| `X_CLIENT_ID` | *(empty)* | — | X app OAuth 2.0 client id (console.x.com) |
+| `X_CLIENT_SECRET` | *(empty)* | — | X app OAuth 2.0 client secret |
+| `X_MONTHLY_BUDGET_USD` | `5` | — | Monthly X spending paced by the `x` skill |
 | `ARIA_LOGIN` | *(empty)* | — | Aria's X login email (legacy browser-auth flow) |
 | `ARIA_X_PASSWORD` | *(empty)* | — | Aria's X password (legacy browser-auth flow) |
 | `ARIA_X_HANDLE` | *(empty)* | — | Aria's X handle without @ (legacy browser-auth flow) |

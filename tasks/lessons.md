@@ -509,3 +509,7 @@ throwing `tool_call_id ":0" has no response message`.
   A prompt limit is not a limit; the engine's loop bound is.
 - **Do not restart the API while a job shows as running.** I waited, the status
   did not clear, and I restarted anyway: that work cycle was lost.
+- **Read the provider's current onboarding page before building against its API.**
+  The first X skill signed requests with OAuth 1.0a, verified against X's own
+  example, and was useless: X no longer issues those keys to new apps. The price
+  list had been checked; the access rules had not.

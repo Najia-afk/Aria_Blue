@@ -1,21 +1,23 @@
-"""X skill: request signing, link pricing, and the monthly budget that gates every paid call."""
+"""X skill: token renewal, link pricing, and the monthly budget that gates every paid call."""
 from __future__ import annotations
 
-import re
+import json
+import time
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from aria_skills.base import SkillConfig, SkillResult
-from aria_skills.x import XSkill, available_now, contains_link, oauth1_header, post_cost
+from aria_skills.x import XSkill, available_now, contains_link, post_cost
 
 NOW = datetime(2026, 12, 15, 12, 0, tzinfo=timezone.utc)
 
 
 def _skill(ledger: dict | None = None, budget: float = 5.0) -> XSkill:
     skill = XSkill(SkillConfig(name="x", config={}))
-    skill._keys = {"consumer_key": "ck", "consumer_secret": "cs", "token": "tk", "token_secret": "ts"}
+    skill._client_id, skill._client_secret = "client-id", "client-secret"
+    skill._tokens = {"access_token": "access-1", "refresh_token": "refresh-1", "expires_at": time.time() + 3600}
     skill._budget = budget
     skill._now = lambda: NOW
     skill._client = MagicMock()
@@ -29,15 +31,40 @@ def _skill(ledger: dict | None = None, budget: float = 5.0) -> XSkill:
     return skill
 
 
-def test_signature_matches_the_example_in_x_documentation():
-    header = oauth1_header(
-        "POST", "https://api.twitter.com/1.1/statuses/update.json",
-        {"include_entities": "true", "status": "Hello Ladies + Gentlemen, a signed OAuth request!"},
-        "xvz1evFS4wEEPTGEFPHBog", "kAcSOqF21Fu85e7zjz7ZN2U4ZRhfV3WpwPAoE3Z7kBw",
-        "370773112-GmHxMAgYyLbNEtIKZeRNFsMKPR9EyMZeS9weJAEb", "LswwdoUaIvS8ltyTt5jkRh4J50vUPVVHtR2YPi5kE",
-        nonce="kYjzVBB8Y0ZFabxSWbWovY3uYSQ2pTgmZeNu2VS4cg", timestamp="1318622958",
-    )
-    assert re.search(r'oauth_signature="([^"]+)"', header).group(1) == "hCtSmYh%2BiHYCEqBWrE7C7hYmtUk%3D"
+@pytest.mark.asyncio
+async def test_expired_token_is_renewed_and_the_rotated_pair_is_saved(tmp_path):
+    skill = _skill()
+    skill._token_file = tmp_path / "x_oauth.json"
+    skill._tokens = {"access_token": "old", "refresh_token": "refresh-1", "expires_at": time.time() - 5,
+                     "user": {"id": "42", "username": "aria"}}
+    renewed = MagicMock(status_code=200)
+    renewed.json.return_value = {"access_token": "new", "refresh_token": "refresh-2", "expires_in": 7200}
+    skill._client.post = AsyncMock(return_value=renewed)
+
+    result = await skill.create_post("A short thought")
+
+    assert result.success
+    refresh_call = skill._client.post.call_args
+    assert refresh_call.args[0].endswith("/oauth2/token")
+    assert refresh_call.kwargs["data"]["refresh_token"] == "refresh-1"
+    assert skill._client.request.call_args.kwargs["headers"] == {"Authorization": "Bearer new"}
+    saved = json.loads(skill._token_file.read_text())
+    assert (saved["access_token"], saved["refresh_token"], saved["user"]["id"]) == ("new", "refresh-2", "42")
+    assert oct(skill._token_file.stat().st_mode & 0o777) == "0o600"
+
+
+@pytest.mark.asyncio
+async def test_refused_renewal_sends_nothing_and_charges_nothing(tmp_path):
+    skill = _skill()
+    skill._token_file = tmp_path / "x_oauth.json"
+    skill._tokens = {"access_token": "old", "refresh_token": "revoked", "expires_at": 0}
+    skill._client.post = AsyncMock(return_value=MagicMock(status_code=400))
+
+    result = await skill.create_post("A short thought")
+
+    assert not result.success and "reconnect" in result.error
+    skill._client.request.assert_not_called()
+    skill._api.set_memory.assert_not_called()
 
 
 @pytest.mark.parametrize("text,is_link", [
@@ -96,13 +123,37 @@ async def test_link_needs_explicit_approval_and_respects_the_weekly_limit():
 
 
 @pytest.mark.asyncio
-async def test_without_keys_the_skill_reports_not_configured_and_sends_nothing():
+async def test_without_app_credentials_or_authorization_nothing_is_sent(tmp_path):
     skill = _skill()
-    skill._keys = {}
+    skill._client_id = ""
+    assert (await skill.get_status()).data["configured"] is False
+    assert "not configured" in (await skill.create_post("hello")).error
 
+    skill._client_id = "client-id"
+    skill._tokens = {}
+    skill._token_file = tmp_path / "missing.json"
     status = await skill.get_status()
-    result = await skill.create_post("hello")
-
-    assert status.data == {"configured": False, "note": "No X API keys. Skip X."}
-    assert not result.success and "not configured" in result.error
+    assert status.data["configured"] is True and status.data["usable"] is False
+    assert "not connected" in (await skill.create_post("hello")).error
     skill._client.request.assert_not_called()
+
+
+def test_authorize_link_asks_for_a_renewable_read_write_grant():
+    import base64
+    import hashlib
+    import importlib.util
+    from pathlib import Path
+    from urllib.parse import parse_qs, urlparse
+
+    path = Path(__file__).resolve().parents[2] / "scripts" / "x_authorize.py"
+    spec = importlib.util.spec_from_file_location("x_authorize", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    verifier, challenge = module.pkce_pair()
+    query = parse_qs(urlparse(module.authorize_url("client-id", "state-1", challenge)).query)
+
+    expected = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
+    assert challenge == expected and query["code_challenge_method"] == ["S256"]
+    assert query["redirect_uri"] == ["http://127.0.0.1:8765/callback"]
+    assert set(query["scope"][0].split()) == {"tweet.read", "tweet.write", "users.read", "offline.access"}
