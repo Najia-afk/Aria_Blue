@@ -311,6 +311,17 @@ async def test_refused_write_carries_the_api_reason(api_client):
     result = await api_client.set_memory("k", "v")
     assert result.success is False and result.error == f"Failed to set memory (422): {detail}"
 
+# -- S-152: a draft save the API refuses says why and what to do next ----------
+@pytest.mark.asyncio
+async def test_refused_draft_save_carries_the_api_reason(api_client):
+    from social_drafts import DRAFT_SAVE_REFUSED
+    request = httpx.Request("POST", "http://test-api:8000/api/social")
+    api_client._client.request = AsyncMock(
+        return_value=httpx.Response(403, json={"detail": DRAFT_SAVE_REFUSED}, request=request)
+    )
+    result = await api_client.create_social_post("A draft", platform="moltbook_draft")
+    assert result.success is False and result.error == f"Failed to create social post (403): {DRAFT_SAVE_REFUSED}"
+
 # -- S-144: a write refuses an argument it does not take, before any request ---
 @pytest.mark.asyncio
 @pytest.mark.parametrize("call, unknown, accepted", [

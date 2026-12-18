@@ -21,54 +21,41 @@
     },
     {
       "name": "create_post",
-      "description": "Publish a short post on X (public). Max 280 characters. Costs $0.015; a post containing a link costs $0.20 and is refused unless allow_link is true, at most 2 per week. Names with a dot (models.yaml, moltbook.com) count as links. Refused when over budget or when the text contains credentials, private addresses or host paths.",
+      "description": "Publish the writer's stored x_draft as a short post on X (public). The draft's own text is sent: you pass only its id and cannot change anything. Max 280 characters. Costs $0.015; a post containing a link costs $0.20 and is refused unless allow_link is true, at most 2 per week. With allow_link true, a draft whose metadata plan is link ends with the url of the latest published Moltbook post. Names with a dot (models.yaml, moltbook.com) count as links. Refused, with the reason and the next step, when the draft is missing, already sent, refused by the editor check or written by you, when over budget, or when the text contains credentials, private addresses or host paths.",
       "parameters": {
         "type": "object",
         "properties": {
-          "text": {
-            "type": "string",
-            "description": "Post text, 280 characters at most"
-          },
           "allow_link": {
             "type": "boolean",
             "description": "Set true only for a post whose link is worth $0.20 (default false)"
           },
           "draft_id": {
             "type": "string",
-            "description": "id of the writer's saved draft being published (social__social_list with platform x_draft); its row becomes the published post"
+            "description": "id of the writer's saved draft to publish (social__social_list with platform x_draft); its row becomes the published post"
           }
         },
         "required": [
-          "text"
+          "draft_id"
         ]
       }
     },
     {
       "name": "reply",
-      "description": "Answer a mention of the account or a reply to one of its posts (public). X refuses replies to any other post, so this cannot join other people's conversations. Same length, price and link rules as create_post.",
+      "description": "Send the writer's stored x_reply_draft as an answer to a mention of the account or to a reply to one of its posts (public). The draft's own text is sent to the post its metadata names (post_id): you pass only its id. X refuses replies to any other post, so this cannot join other people's conversations. Same length, price, link and refusal rules as create_post.",
       "parameters": {
         "type": "object",
         "properties": {
-          "post_id": {
-            "type": "string",
-            "description": "Numeric id of the post being answered (from get_mentions)"
-          },
-          "text": {
-            "type": "string",
-            "description": "Reply text, 280 characters at most"
-          },
           "allow_link": {
             "type": "boolean",
             "description": "Set true only for a reply whose link is worth $0.20 (default false)"
           },
           "draft_id": {
             "type": "string",
-            "description": "id of the writer's saved answer being sent (social__social_list with platform x_reply_draft); its row becomes the sent reply"
+            "description": "id of the writer's saved answer to send (social__social_list with platform x_reply_draft); its row becomes the sent reply"
           }
         },
         "required": [
-          "post_id",
-          "text"
+          "draft_id"
         ]
       }
     },

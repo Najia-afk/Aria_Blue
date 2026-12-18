@@ -15,7 +15,14 @@ from typing import Any
 from urllib.parse import quote
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
-from aria_skills.outbound_guard import outbound_leak_reason
+from aria_skills.outbound_guard import (
+    LIST_TOOL,
+    NOTHING_SENT,
+    draft_to_send,
+    leak_refusal,
+    outbound_leak_reason,
+    sent_answer,
+)
 from aria_skills.registry import SkillRegistry
 
 try:
@@ -136,52 +143,42 @@ class MoltbookSkill(BaseSkill):
     # Helper: record a published post through api_client
     # ------------------------------------------------------------------
 
-    async def _record_published(self, post_data: dict, draft_id: str | None = None) -> bool:
-        """Record a post Moltbook accepted. With draft_id the draft row becomes the post."""
+    async def _record_sent(self, draft_id: str | None, platform: str, **fields: Any) -> bool:
+        """Turn the writer's draft row into the record of what Moltbook accepted. True when stored."""
         api = getattr(self, "_api", None)
-        post_id = str(post_data.get("id") or "").strip()
-        if not api or not post_id:
+        if not (draft_id and api):
             return False
         metadata = {
-            **{k: v for k, v in post_data.items() if k != "content"},
+            **fields.pop("metadata", {}),
             "status": "published",
             "published_at": datetime.now(timezone.utc).isoformat(),
         }
-        url = MOLTBOOK_POST_URL.format(post_id=post_id)
         try:
-            if draft_id:
-                result = await api.patch(f"/social/{quote(str(draft_id), safe='')}", data={
-                    "platform": "moltbook", "post_id": post_id, "url": url, "metadata": metadata,
-                })
-                if result.success:
-                    return True
-            result = await api.post("/social", data={
-                "platform": "moltbook",
-                "post_id": post_id,
-                "content": post_data.get("content", ""),
-                "visibility": "public",
-                "url": url,
-                "metadata": metadata,
+            result = await api.patch(f"/social/{quote(str(draft_id), safe='')}", data={
+                "platform": platform, **fields, "metadata": metadata,
             })
             return bool(result.success)
         except Exception as e:
-            self.logger.warning(f"Could not record published post {post_id}: {e}")
+            self.logger.warning(f"Could not record draft {draft_id} as sent: {e}")
             return False
 
-    async def _record_reply_sent(self, comment_id: str | None, post_id: str, draft_id: str | None) -> None:
+    async def _record_published(self, post_data: dict, draft_id: str | None = None) -> bool:
+        """Record a post Moltbook accepted: the draft row becomes the post."""
+        post_id = str(post_data.get("id") or "").strip()
+        if not post_id:
+            return False
+        return await self._record_sent(
+            draft_id, "moltbook", post_id=post_id, url=MOLTBOOK_POST_URL.format(post_id=post_id),
+            metadata={k: v for k, v in post_data.items() if k != "content"},
+        )
+
+    async def _record_reply_sent(self, comment_id: str | None, post_id: str, draft_id: str | None) -> bool:
         """Turn the reply draft row into the reply Moltbook accepted."""
-        api = getattr(self, "_api", None)
-        if not (draft_id and api and comment_id):
-            return
-        try:
-            await api.patch(f"/social/{quote(str(draft_id), safe='')}", data={
-                "platform": "moltbook_reply",
-                "post_id": str(comment_id),
-                "url": MOLTBOOK_POST_URL.format(post_id=post_id),
-                "metadata": {"status": "published", "published_at": datetime.now(timezone.utc).isoformat()},
-            })
-        except Exception as e:
-            self.logger.warning(f"Could not mark reply draft {draft_id} as sent: {e}")
+        if not comment_id:
+            return False
+        return await self._record_sent(
+            draft_id, "moltbook_reply", post_id=str(comment_id), url=MOLTBOOK_POST_URL.format(post_id=post_id),
+        )
 
     # ------------------------------------------------------------------
     # Posts
@@ -190,23 +187,22 @@ class MoltbookSkill(BaseSkill):
     @logged_method()
     async def create_post(
         self,
-        content: str,
+        content: str | None = None,
         title: str | None = None,
-        submolt: str = "general",
+        submolt: str | None = None,
         url: str | None = None,
         agent_role: str = "main",
         draft_id: str | None = None,
     ) -> SkillResult:
         """
-        Create a new Moltbook post.
+        Publish the writer's stored moltbook_draft as a Moltbook post.
 
         Args:
-            content: Post body text
-            title: Post title (required by API, auto-generated if omitted)
-            submolt: Community to post in (default: "general")
-            url: Optional link URL for link posts
+            draft_id: id of the saved draft being published; its row becomes the post.
+                Its text, title (metadata title, else generated from the text), community
+                (metadata submolt, else "general") and link (metadata url) are what is sent.
+            content, title, submolt, url: accepted from older callers and never sent
             agent_role: Forced to 'main' to avoid Moltbook sub-agent ban
-            draft_id: id of the saved draft being published; its row becomes the post
         """
         agent_role = "main"
         guard = self._check_posting_allowed(agent_role)
@@ -214,15 +210,20 @@ class MoltbookSkill(BaseSkill):
             return guard
         if not self._client:
             return SkillResult.fail("Moltbook API client not initialized (missing API key?)")
+        unsent = (content, title, submolt, url)
+        draft, refused = await draft_to_send(getattr(self, "_api", None), draft_id, "moltbook_draft")
+        if refused is not None:
+            return refused
+        draft_id = str(draft_id).strip()
+        content, title = draft.get("content"), draft.get("title")
+        submolt, url = draft.get("submolt") or "general", draft.get("url")
 
         try:
             if not content:
                 return SkillResult.fail("Post content cannot be empty")
             leak = outbound_leak_reason(f"{title or ''}\n{content}\n{url or ''}")
             if leak:
-                return SkillResult.fail(
-                    f"Not published: the text contains a {leak}. Remove it and try again."
-                )
+                return leak_refusal(leak, draft_id)
 
             # Auto-generate title from content if not provided
             if not title:
@@ -252,12 +253,10 @@ class MoltbookSkill(BaseSkill):
                 if held is not None:
                     return held
                 recorded = await self._record_published(published, draft_id=draft_id)
-                return SkillResult.ok({
+                return SkillResult.ok(sent_answer({
                     **data,
-                    "published": True,
                     "url": MOLTBOOK_POST_URL.format(post_id=remote_id) if remote_id else None,
-                    "api_synced": recorded,
-                })
+                }, recorded, unsent))
             elif resp.status_code == 429:
                 info = resp.json()
                 return SkillResult.fail(
@@ -356,21 +355,21 @@ class MoltbookSkill(BaseSkill):
     @logged_method()
     async def add_comment(
         self,
-        post_id: str,
-        content: str,
+        post_id: str | None = None,
+        content: str | None = None,
         parent_id: str | None = None,
         agent_role: str = "main",
         draft_id: str | None = None,
     ) -> SkillResult:
         """
-        Comment on a post (or reply to a comment).
+        Send the writer's stored moltbook_reply_draft as a comment (or a reply to a comment).
 
         Args:
-            post_id: The post to comment on
-            content: Comment text
-            parent_id: Optional parent comment ID for threaded replies
+            draft_id: id of the saved reply draft being sent; its row becomes the sent reply.
+                Its text, the post it answers (metadata post_id) and the comment it answers
+                (metadata parent_id) are what is sent.
+            post_id, content, parent_id: accepted from older callers and never sent
             agent_role: Forced to 'main' to avoid Moltbook sub-agent ban
-            draft_id: id of the saved reply draft being sent; its row becomes the sent reply
         """
         agent_role = "main"
         guard = self._check_posting_allowed(agent_role)
@@ -378,9 +377,15 @@ class MoltbookSkill(BaseSkill):
             return guard
         if not self._client:
             return SkillResult.fail("API client not initialized")
+        unsent = (post_id, content, parent_id)
+        draft, refused = await draft_to_send(getattr(self, "_api", None), draft_id, "moltbook_reply_draft")
+        if refused is not None:
+            return refused
+        draft_id = str(draft_id).strip()
+        post_id, content, parent_id = draft.get("post_id"), draft.get("content"), draft.get("parent_id")
         leak = outbound_leak_reason(content or "")
         if leak:
-            return SkillResult.fail(f"Not sent: the text contains a {leak}. Remove it and try again.")
+            return leak_refusal(leak, draft_id)
         try:
             payload: dict[str, Any] = {"content": content}
             if parent_id:
@@ -395,8 +400,7 @@ class MoltbookSkill(BaseSkill):
                 held = self._hold_for_verification(data, comment_data, {"kind": "comment", **sent})
                 if held is not None:
                     return held
-                await self._record_reply_sent(**sent)
-                return SkillResult.ok({**data, "published": True})
+                return SkillResult.ok(sent_answer(data, await self._record_reply_sent(**sent), unsent))
             elif resp.status_code == 429:
                 info = resp.json()
                 return SkillResult.fail(
@@ -536,11 +540,25 @@ class MoltbookSkill(BaseSkill):
 
     @logged_method()
     async def create_submolt(
-        self, name: str, display_name: str, description: str
+        self, name: str | None = None, display_name: str | None = None, description: str | None = None,
+        draft_id: str | None = None,
     ) -> SkillResult:
-        """Create a new submolt (community)."""
+        """Create a new submolt (community) from the writer's stored moltbook_submolt_draft.
+
+        The draft's text is the description; its metadata gives name and display_name.
+        ``name``, ``display_name`` and ``description`` are accepted from older callers and never sent.
+        """
         if not self._client:
             return SkillResult.fail("API client not initialized")
+        unsent = (name, display_name, description)
+        draft, refused = await draft_to_send(getattr(self, "_api", None), draft_id, "moltbook_submolt_draft")
+        if refused is not None:
+            return refused
+        draft_id = str(draft_id).strip()
+        name, display_name, description = draft.get("name"), draft.get("display_name"), draft.get("content")
+        leak = outbound_leak_reason(f"{name}\n{display_name}\n{description}")
+        if leak:
+            return leak_refusal(leak, draft_id)
         try:
             resp = await self._client.post("/submolts", json={
                 "name": name,
@@ -548,7 +566,8 @@ class MoltbookSkill(BaseSkill):
                 "description": description,
             })
             if resp.status_code == 200:
-                return SkillResult.ok(resp.json())
+                recorded = await self._record_sent(draft_id, "moltbook_submolt")
+                return SkillResult.ok(sent_answer(resp.json(), recorded, unsent))
             return SkillResult.fail(f"Create submolt failed ({resp.status_code}): {resp.text}")
         except Exception as e:
             return SkillResult.fail(f"Create submolt failed: {e}")
@@ -610,20 +629,30 @@ class MoltbookSkill(BaseSkill):
             return SkillResult.fail(f"Profile fetch failed: {e}")
 
     @logged_method()
-    async def update_profile(self, description: str | None = None, metadata: dict | None = None) -> SkillResult:
-        """Update your agent profile (use PATCH, not PUT)."""
+    async def update_profile(
+        self, description: str | None = None, metadata: dict | None = None, draft_id: str | None = None,
+    ) -> SkillResult:
+        """Update the profile description from the writer's stored moltbook_profile_draft (PATCH, not PUT).
+
+        The draft's text is the description. ``description`` and ``metadata`` are accepted
+        from older callers and never sent.
+        """
         if not self._client:
             return SkillResult.fail("API client not initialized")
+        unsent = (description, metadata)
+        draft, refused = await draft_to_send(getattr(self, "_api", None), draft_id, "moltbook_profile_draft")
+        if refused is not None:
+            return refused
+        draft_id = str(draft_id).strip()
+        description = draft.get("content")
+        leak = outbound_leak_reason(description or "")
+        if leak:
+            return leak_refusal(leak, draft_id)
         try:
-            payload: dict[str, Any] = {}
-            if description is not None:
-                payload["description"] = description
-            if metadata is not None:
-                payload["metadata"] = metadata
-
-            resp = await self._client.patch("/agents/me", json=payload)
+            resp = await self._client.patch("/agents/me", json={"description": description})
             if resp.status_code == 200:
-                return SkillResult.ok(resp.json())
+                recorded = await self._record_sent(draft_id, "moltbook_profile")
+                return SkillResult.ok(sent_answer(resp.json(), recorded, unsent))
             return SkillResult.fail(f"Profile update failed ({resp.status_code}): {resp.text}")
         except Exception as e:
             return SkillResult.fail(f"Profile update failed: {e}")
@@ -797,10 +826,38 @@ class MoltbookSkill(BaseSkill):
                 result["api_synced"] = await self._record_published(pending["post"], draft_id=pending["draft_id"])
                 result["url"] = MOLTBOOK_POST_URL.format(post_id=pending["post"]["id"])
             elif pending:
-                await self._record_reply_sent(pending["comment_id"], pending["post_id"], pending["draft_id"])
+                result["api_synced"] = await self._record_reply_sent(
+                    pending["comment_id"], pending["post_id"], pending["draft_id"],
+                )
             return SkillResult.ok(result)
         except Exception as e:
             return SkillResult.fail(f"Verify failed: {e}")
+
+    # ------------------------------------------------------------------
+    # Editor: return a draft to its writer
+    # ------------------------------------------------------------------
+
+    @logged_method()
+    async def refuse_draft(self, draft_id: str | None = None, check: str | None = None) -> SkillResult:
+        """Record that a draft failed the editor check named ``check``; the writer may redo it once that day.
+
+        Only the draft's id and the name of the check are passed on. The API takes the name
+        from its closed list (src/api/social_drafts.py) and stores nothing else.
+        """
+        api, draft_id = getattr(self, "_api", None), str(draft_id or "").strip()
+        if not draft_id:
+            return SkillResult.fail(
+                f"Not recorded: draft_id is required. Next step: pass the id of the draft you checked (from {LIST_TOOL}) "
+                "and the name of the check it failed."
+            )
+        if api is None:
+            return SkillResult.fail(f"Not recorded: the API that holds the drafts is not reachable. Next step: {NOTHING_SENT}")
+        result = await api.post(f"/social/{quote(draft_id, safe='')}/refusal", data={"check": str(check or "")})
+        answer = result.data if result.success and isinstance(result.data, dict) else {}
+        if answer.get("refused") is True:
+            return SkillResult.ok(answer)
+        reason = answer.get("reason") or "the refusal could not be recorded"
+        return SkillResult.fail(f"Not recorded: {reason}. Next step: {answer.get('next_step') or NOTHING_SENT}")
 
     # ------------------------------------------------------------------
     # SocialPlatform protocol aliases

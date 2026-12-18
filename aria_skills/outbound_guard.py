@@ -34,3 +34,66 @@ def outbound_leak_reason(text: str) -> str | None:
         if address.is_private or address.is_loopback or address.is_link_local:
             return "private network address"
     return None
+
+
+# ── A publishing tool sends the writer's stored draft, never the caller's words ──
+
+LIST_TOOL = "social__social_list"
+REFUSE_TOOL = "moltbook__refuse_draft"
+NOTHING_SENT = "Send nothing for it and say so in the report."
+UNSENT_ARGUMENTS_NOTE = (
+    "Sent the writer's draft as stored. Arguments other than draft_id and allow_link are never sent."
+)
+UNRECORDED_NOTE = (
+    "It is out, but its record could not be stored (api_synced false), so the draft still looks unsent. "
+    "Do not send this draft again; say so in the report."
+)
+
+
+async def draft_to_send(api, draft_id: str | None, platform: str) -> tuple:
+    """What a publishing tool sends: the stored values of the writer's draft, or the refusal to return.
+
+    Public text is written by one agent and sent by another. The tool passes the draft's id,
+    the API decides (src/api/social_drafts.py) and answers with the draft's own text, title,
+    link, community and target. Nothing the caller passed to the tool is sent.
+    Returns ``(values, None)`` or ``(None, SkillResult)``.
+    """
+    from urllib.parse import quote
+
+    from aria_skills.base import SkillResult
+
+    draft_id = str(draft_id or "").strip()
+    if not draft_id:
+        return None, SkillResult.fail(
+            f"Not sent: draft_id is required, this tool sends only a draft the writer saved. Next step: take the id "
+            f'from {LIST_TOOL}({{"platform": "{platform}"}}) and pass it as draft_id. If the list is empty, send '
+            "nothing and say so in the report: the writer writes the draft, you never do."
+        )
+    if api is None:
+        return None, SkillResult.fail(f"Not sent: the API that holds the drafts is not reachable. Next step: {NOTHING_SENT}")
+    result = await api.get(f"/social/{quote(draft_id, safe='')}/publishable", params={"platform": platform})
+    answer = result.data if result.success and isinstance(result.data, dict) else {}
+    if answer.get("publishable") is True and isinstance(answer.get("send"), dict):
+        return answer["send"], None
+    reason = answer.get("reason") or "the draft could not be checked"
+    return None, SkillResult.fail(f"Not sent: {reason}. Next step: {answer.get('next_step') or NOTHING_SENT}")
+
+
+def leak_refusal(leak: str, draft_id: str):
+    """The refusal for a draft the leak check stopped: the editor returns it to the writer."""
+    from aria_skills.base import SkillResult
+
+    return SkillResult.fail(
+        f"Not sent: the draft contains a {leak}. Next step: record it with "
+        f'{REFUSE_TOOL}({{"draft_id": "{draft_id}", "check": "private_detail"}}); the writer may then redo it once today.'
+    )
+
+
+def sent_answer(data: dict, recorded: bool, unsent: tuple = ()) -> dict:
+    """What a publishing tool answers once the platform accepted the draft: whether the
+    record was stored, and that arguments other than the draft's id were not sent."""
+    notes = [UNSENT_ARGUMENTS_NOTE] if any(value is not None for value in unsent) else []
+    if not recorded:
+        notes.append(UNRECORDED_NOTE)
+    answer = {**data, "published": True, "api_synced": recorded}
+    return {**answer, "note": " ".join(notes)} if notes else answer

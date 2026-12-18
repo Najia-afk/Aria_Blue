@@ -10,6 +10,7 @@ import pytest
 from unittest.mock import AsyncMock, patch
 
 from aria_skills.base import SkillConfig
+from tests.skills.drafts_api import DraftsApi
 
 
 @pytest.fixture
@@ -48,3 +49,9 @@ def patch_get_api_client(mock_api_client):
         return_value=mock_api_client,
     ) as patched:
         yield patched
+
+
+@pytest.fixture
+def drafts_api():
+    """A ``DraftsApi`` whose caller is the publisher and whose writer is ``creator``."""
+    return DraftsApi()

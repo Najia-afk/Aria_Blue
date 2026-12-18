@@ -54,7 +54,7 @@ class SocialSkill(BaseSkill):
         """Check availability."""
         return self._status
 
-    async def _persist_social_row(
+    async def _save_row(
         self,
         *,
         platform: str,
@@ -62,26 +62,26 @@ class SocialSkill(BaseSkill):
         visibility: str,
         metadata: dict[str, Any] | None = None,
         reply_to: str | None = None,
-    ) -> dict[str, Any] | None:
-        payload = {
-            "platform": platform,
-            "content": content,
-            "visibility": visibility,
-            "reply_to": reply_to,
-            "metadata": metadata or {},
-        }
+    ) -> SkillResult:
+        """Save one row through the API. ok only when the API stored it; a failure carries the API's reason."""
+        if not self._api:
+            return SkillResult.fail("the API is not reachable")
+        try:
+            result = await self._api.create_social_post(
+                content=content, platform=platform, visibility=visibility, reply_to=reply_to, metadata=metadata,
+            )
+            if result.success and isinstance(result.data, dict) and result.data.get("created") is False:
+                return SkillResult.fail(f"the API stored nothing ({result.data.get('reason') or 'no reason given'})")
+            return result if result.success else SkillResult.fail(str(result.error))
+        except Exception as e:
+            return SkillResult.fail(str(e))
 
-        # S-116: Route all persistence through api_client (no direct httpx)
-        if self._api:
-            try:
-                result = await self._api.post("/social", data=payload)
-                if not result:
-                    raise Exception(result.error)
-                return result.data
-            except Exception as e:
-                self.logger.warning(f"_persist_social_row failed: {e}")
-
-        return None
+    async def _persist_social_row(self, **row: Any) -> dict[str, Any] | None:
+        """The stored record, or None when nothing was stored."""
+        saved = await self._save_row(**row)
+        if not saved.success:
+            self.logger.warning(f"_persist_social_row failed: {saved.error}")
+        return saved.data if saved.success else None
     
     @logged_method()
     async def create_post(
@@ -193,22 +193,20 @@ class SocialSkill(BaseSkill):
             "published_at": None,
         }
         
-        try:
-            result = await self._api.post("/social", data=post)
-            if not result:
-                raise Exception(result.error)
-            api_data = result.data
-            if isinstance(api_data, dict) and str(api_data.get("platform", "")).endswith("_draft"):
-                api_data = {
-                    **api_data,
-                    "status": "draft",
-                    "note": "Saved as a draft. Nothing was sent to Moltbook; the publisher agent posts drafts.",
-                }
-            return SkillResult.ok(api_data if api_data else post)
-        except Exception as e:
-            self.logger.warning(f"API create_post failed, using fallback: {e}")
-            self._posts.append(post)
-            return SkillResult.ok(post)
+        result = await self._save_row(
+            platform=normalized_platform, content=content, visibility=visibility, reply_to=reply_to,
+        )
+        if not result.success:
+            self.logger.warning(f"API create_post failed: {result.error}")
+            return SkillResult.fail(f"Not saved, nothing was stored: {result.error}")
+        api_data = result.data
+        if isinstance(api_data, dict) and str(api_data.get("platform", "")).endswith("_draft"):
+            api_data = {
+                **api_data,
+                "status": "draft",
+                "note": "Saved as a draft. Nothing was sent to Moltbook; the publisher agent posts drafts.",
+            }
+        return SkillResult.ok(api_data if api_data else post)
 
     @logged_method()
     async def social_post(
@@ -270,7 +268,7 @@ class SocialSkill(BaseSkill):
         }
 
         if simulate:
-            persisted = await self._persist_social_row(
+            saved = await self._save_row(
                 platform=payload["platform"],
                 content=content,
                 visibility=visibility,
@@ -283,6 +281,8 @@ class SocialSkill(BaseSkill):
                     "source": "aria-social",
                 },
             )
+            if not saved.success:
+                return SkillResult.fail(f"Not scheduled, nothing was stored: {saved.error}")
             return SkillResult.ok(
                 {
                     "scheduled": True,
@@ -290,26 +290,23 @@ class SocialSkill(BaseSkill):
                     "platform": payload["platform"],
                     "scheduled_for": scheduled_for,
                     "preview": content,
-                    "persisted": bool(persisted),
-                    "persisted_record": persisted,
+                    "persisted": True,
+                    "persisted_record": saved.data,
                 }
             )
 
-        try:
-            result = await self._api.post("/social", data=payload)
-            if not result:
-                raise Exception(result.error)
-            return SkillResult.ok(
-                {
-                    "scheduled": True,
-                    "simulated": False,
-                    "platform": payload["platform"],
-                    "scheduled_for": scheduled_for,
-                    "record": result.data,
-                }
-            )
-        except Exception as e:
-            return SkillResult.fail(f"schedule persist failed: {e}")
+        result = await self._save_row(**payload)
+        if not result.success:
+            return SkillResult.fail(f"schedule persist failed: {result.error}")
+        return SkillResult.ok(
+            {
+                "scheduled": True,
+                "simulated": False,
+                "platform": payload["platform"],
+                "scheduled_for": scheduled_for,
+                "record": result.data,
+            }
+        )
     
     @logged_method()
     async def publish_post(self, post_id: str) -> SkillResult:

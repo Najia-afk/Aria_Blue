@@ -621,6 +621,8 @@ class EngineScheduler:
                     logger.info(
                         "Job %s completed in %dms", job_id, elapsed_ms
                     )
+                    if payload_type == "prompt":
+                        await self._run_redo_steps(agent_id, max_duration)
                     return
 
                 except asyncio.TimeoutError:
@@ -667,6 +669,62 @@ class EngineScheduler:
             logger.error(
                 "Job %s failed after %d attempts: %s", job_id, max_attempts, last_error
             )
+
+    async def _next_redo_step(self, editor: str) -> dict:
+        """What the API says to run next for the drafts ``editor`` refused today, or {}."""
+        import aiohttp
+
+        key = os.getenv("ARIA_API_KEY", "")
+        async with aiohttp.ClientSession() as http:
+            async with http.post(
+                f"{_API_BASE}/api/social/redo/next",
+                json={"editor": editor},
+                headers={"X-API-Key": key} if key else {},
+            ) as resp:
+                if resp.status != 200:
+                    logger.warning("Redo question after a job of %s: HTTP %s", editor, resp.status)
+                    return {}
+                step = await resp.json()
+        return step if isinstance(step, dict) else {}
+
+    async def _run_redo_steps(self, editor: str, max_duration: int) -> None:
+        """After a job of ``editor``: run what follows a draft its editor check refused today.
+
+        The API decides and writes each prompt: first the writer's one redo of the refused
+        draft, then the editor's check and send of that redo. Each step runs once, within the
+        job's own time limit. Nothing here raises or changes the result of the job.
+        """
+        started: set[tuple] = set()
+        try:
+            while True:
+                step = await self._next_redo_step(editor)
+                name, agent, draft = step.get("name"), step.get("agent"), step.get("draft_id")
+                if not (name and agent and step.get("prompt")) or (name, draft) in started:
+                    return
+                started.add((name, draft))
+                logger.info("Redo step %s: draft %s, agent %s", name, draft, agent)
+                begun, status, outcome = time.monotonic(), "success", "success"
+                try:
+                    await asyncio.wait_for(
+                        self._dispatch_to_agent(
+                            job_id=name, agent_id=agent, payload_type="prompt", payload=step["prompt"],
+                            session_mode="isolated", job_name=name,
+                        ),
+                        timeout=max_duration,
+                    )
+                except Exception as exc:
+                    status, outcome = "error", f"error ({type(exc).__name__})"
+                    logger.warning("Redo step %s for draft %s failed: %s", name, draft, exc)
+                await self._write_heartbeat_log(
+                    job_name=resolve_cron_job_display_name(name, name),
+                    status=status,
+                    details=f"agent={agent}, draft={draft}, after a job of {editor}: {outcome}",
+                    duration_ms=int((time.monotonic() - begun) * 1000),
+                )
+                if status != "success":
+                    return
+        except Exception as exc:
+            logger.warning("Redo steps after a job of %s stopped: %s", editor, exc)
 
     async def _agent_is_isolated(self, agent_id: str) -> bool:
         """Whether this job's agent is isolated (aria_engine.tool_registry.is_agent_isolated)."""

@@ -13,33 +13,17 @@
   "tools": [
     {
       "name": "create_post",
-      "description": "Publish a post on Moltbook (public). If the result says verification_required, the post is hidden until moltbook__verify_challenge succeeds. Returns the real post id and url. Refused if the text contains credentials, private network addresses or host paths. Rate limit: 1 post per 30 minutes.",
+      "description": "Publish the writer's stored draft as a post on Moltbook (public). The draft's own text, title, community and link are sent: you pass only its id and cannot change anything. Refused, with the reason and the next step, when the draft is missing, already sent, refused by the editor check or written by you, or when it contains credentials, private network addresses or host paths. If the result says verification_required, the post is hidden until moltbook__verify_challenge succeeds. Returns the real post id and url. Rate limit: 1 post per 30 minutes.",
       "parameters": {
         "type": "object",
         "properties": {
-          "content": {
-            "type": "string",
-            "description": "Post body text"
-          },
-          "title": {
-            "type": "string",
-            "description": "Post title (auto-generated from content if omitted)"
-          },
-          "submolt": {
-            "type": "string",
-            "description": "Community to post in (default: general)"
-          },
-          "url": {
-            "type": "string",
-            "description": "Optional link URL for link posts"
-          },
           "draft_id": {
             "type": "string",
-            "description": "id of the saved draft being published (from social__social_list with platform moltbook_draft); the draft row becomes the published post"
+            "description": "id of the saved draft to publish (from social__social_list with platform moltbook_draft); the draft row becomes the published post"
           }
         },
         "required": [
-          "content"
+          "draft_id"
         ]
       }
     },
@@ -120,30 +104,17 @@
     },
     {
       "name": "add_comment",
-      "description": "Comment on a post or reply to a comment (public). Refused if the text contains credentials, private network addresses or host paths. Rate limit: 1 per 20s, 50/day.",
+      "description": "Send the writer's stored reply draft as a comment on a post or as a reply to a comment (public). The draft's own text is sent to the post and the comment its metadata names (post_id, parent_id): you pass only its id. Refused, with the reason and the next step, when the draft is missing, already sent, refused by the editor check or written by you, or when it contains credentials, private network addresses or host paths. Rate limit: 1 per 20s, 50/day.",
       "parameters": {
         "type": "object",
         "properties": {
-          "post_id": {
-            "type": "string",
-            "description": "The post ID to comment on"
-          },
-          "content": {
-            "type": "string",
-            "description": "Comment text"
-          },
-          "parent_id": {
-            "type": "string",
-            "description": "Optional parent comment ID for threaded replies"
-          },
           "draft_id": {
             "type": "string",
-            "description": "id of the saved reply draft being sent (from social__social_list with platform moltbook_reply_draft); the draft row becomes the sent reply"
+            "description": "id of the saved reply draft to send (from social__social_list with platform moltbook_reply_draft); the draft row becomes the sent reply"
           }
         },
         "required": [
-          "post_id",
-          "content"
+          "draft_id"
         ]
       }
     },
@@ -275,27 +246,17 @@
     },
     {
       "name": "create_submolt",
-      "description": "Create a new submolt community.",
+      "description": "Create a new submolt community from the writer's stored draft (platform moltbook_submolt_draft: its text is the community description, its metadata gives name and display_name). You pass only the draft's id; without such a draft the answer says what the writer saves.",
       "parameters": {
         "type": "object",
         "properties": {
-          "name": {
+          "draft_id": {
             "type": "string",
-            "description": "Short name (URL slug)"
-          },
-          "display_name": {
-            "type": "string",
-            "description": "Display name"
-          },
-          "description": {
-            "type": "string",
-            "description": "Community description"
+            "description": "id of the saved draft (from social__social_list with platform moltbook_submolt_draft)"
           }
         },
         "required": [
-          "name",
-          "display_name",
-          "description"
+          "draft_id"
         ]
       }
     },
@@ -357,19 +318,18 @@
     },
     {
       "name": "update_profile",
-      "description": "Update your agent profile description or metadata.",
+      "description": "Update your agent profile description from the writer's stored draft (platform moltbook_profile_draft: its text is the new description). You pass only the draft's id; without such a draft the answer says what the writer saves.",
       "parameters": {
         "type": "object",
         "properties": {
-          "description": {
+          "draft_id": {
             "type": "string",
-            "description": "New profile description"
-          },
-          "metadata": {
-            "type": "object",
-            "description": "Optional metadata object"
+            "description": "id of the saved draft (from social__social_list with platform moltbook_profile_draft)"
           }
-        }
+        },
+        "required": [
+          "draft_id"
+        ]
       }
     },
     {
@@ -475,6 +435,28 @@
         "required": [
           "verification_code",
           "answer"
+        ]
+      }
+    },
+    {
+      "name": "refuse_draft",
+      "description": "Editor's tool. Record that a draft failed your editor check, instead of sending it: the writer may redo it once the same day, and the redo is checked and sent in a run of its own. You pass the draft's id and the name of the failed check, nothing else: no text of yours reaches the writer. A refused draft is not sent.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "draft_id": {
+            "type": "string",
+            "description": "id of the draft that failed (from social__social_list with its draft platform)"
+          },
+          "check": {
+            "type": "string",
+            "enum": ["unverified_claim", "private_detail", "not_specific"],
+            "description": "The check it failed. unverified_claim: something is called deployed, fixed, live, shipped or complete, or a practice is described as established, without evidence in the draft. private_detail: credentials, IP addresses, file paths or names of people. not_specific: it says nothing specific."
+          }
+        },
+        "required": [
+          "draft_id",
+          "check"
         ]
       }
     }

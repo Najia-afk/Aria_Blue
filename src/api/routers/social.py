@@ -6,15 +6,21 @@ import json as json_lib
 import logging
 import os
 import uuid
+from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.models import SocialPost
-from deps import get_db
+from db.models import EngineAgentState, SocialPost
+from deps import get_db, refuse_test_write, registered_caller
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateSocialPost, SocialCleanup, SocialDedupe, ImportMoltbook, UpdateSocialPost
+from social_drafts import (
+    AUTHOR_KEY, DRAFT_PLATFORMS, DRAFT_SAVE_REFUSED, LINKED_PLATFORM, POSTED_PLATFORMS, RECORD_REFUSED,
+    REFUSAL_KEY, SENDER_KEY, SENT_PLATFORMS, next_redo_step, publish_decision, redo_metadata, redo_session,
+    redo_to_link, refusal_decision, what_follows_a_refusal, without_server_keys,
+)
 
 try:
     import httpx
@@ -31,24 +37,9 @@ def effective_platform(platform: str | None, post_id: str | None) -> str:
     """A row may be labelled ``moltbook``, ``moltbook_reply``, ``x`` or ``x_reply`` only
     when it carries the id the platform returned. Without one nothing was published, so the row is a draft."""
     name = (platform or "moltbook").strip().lower()
-    if name in {"moltbook", "moltbook_reply", "x", "x_reply"} and not (post_id or "").strip():
+    if name in POSTED_PLATFORMS and not (post_id or "").strip():
         return f"{name}_draft"
     return name
-
-
-def _is_test_social_payload(platform: str | None, content: str | None, metadata: dict | None) -> bool:
-    markers = ["live test", "test post", "moltbook test", "goal_test", "[test]"]
-    parts = [platform or "", content or ""]
-    if isinstance(metadata, dict):
-        if bool(metadata.get("test")) or bool(metadata.get("is_test")) or bool(metadata.get("dry_run")):
-            return True
-        try:
-            parts.append(json_lib.dumps(metadata, ensure_ascii=False))
-        except Exception as e:
-            logger.warning("Social metadata parse error: %s", e)
-            parts.append(str(metadata))
-    haystack = " ".join(parts).lower()
-    return any(marker in haystack for marker in markers)
 
 
 def _extract_items(payload):
@@ -153,18 +144,108 @@ async def get_social_posts(
     return build_paginated_response(items, total, page, limit)
 
 
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+async def _social_row(db: AsyncSession, post_id: str, lock: bool = False):
+    """The social row with this id, or None when the value is not a row id."""
+    try:
+        query = select(SocialPost).where(SocialPost.id == uuid.UUID(str(post_id)))
+    except ValueError:
+        return None
+    return (await db.execute(query.with_for_update() if lock else query)).scalar_one_or_none()
+
+
+async def _is_registered(db: AsyncSession, agent: str) -> bool:
+    """Whether this name has a row in aria_engine.agent_state."""
+    if not agent:
+        return False
+    found = await db.execute(select(EngineAgentState.agent_id).where(EngineAgentState.agent_id == agent))
+    return found.first() is not None
+
+
+async def _refused_today(db: AsyncSession, today: str) -> list:
+    """Drafts refused on this UTC day, oldest first, locked so that a redo step is taken once."""
+    query = (
+        select(SocialPost)
+        .where(
+            SocialPost.platform.in_(list(DRAFT_PLATFORMS)),
+            SocialPost.metadata_json[REFUSAL_KEY]["at"].astext >= today,
+        )
+        .order_by(SocialPost.posted_at)
+        .with_for_update()
+    )
+    return list((await db.execute(query)).scalars().all())
+
+
+async def _redos_of(db: AsyncSession, refused: list) -> dict:
+    """The redo rows of these refused drafts, by id."""
+    ids = []
+    for row in refused:
+        try:
+            ids.append(uuid.UUID(str(row.metadata_json[REFUSAL_KEY].get("redo_draft_id"))))
+        except ValueError:
+            continue
+    if not ids:
+        return {}
+    found = (await db.execute(select(SocialPost).where(SocialPost.id.in_(ids)))).scalars().all()
+    return {str(redo.id): redo.to_dict() for redo in found}
+
+
+async def _latest_url(db: AsyncSession, platform: str) -> str | None:
+    """The url of the newest row of this platform that has one."""
+    return (await db.execute(
+        select(SocialPost.url)
+        .where(SocialPost.platform == platform, SocialPost.url.isnot(None))
+        .order_by(SocialPost.posted_at.desc())
+        .limit(1)
+    )).scalar_one_or_none()
+
+
+async def _refused_draft_to_redo(db: AsyncSession, platform: str, author: str):
+    """The refused draft that a draft saved now redoes. A failed lookup never blocks the save."""
+    today = _now()[:10]
+    try:
+        rows = await _refused_today(db, today)
+    except Exception as exc:
+        logger.warning("Redo link skipped: %s", exc)
+        await db.rollback()
+        return None
+    target = redo_to_link([row.to_dict() for row in rows], platform, author, today)
+    return next((row for row in rows if target and str(row.id) == target["id"]), None)
+
+
 @router.post("/social")
-async def create_social_post(body: CreateSocialPost, db: AsyncSession = Depends(get_db)):
+async def create_social_post(body: CreateSocialPost, request: Request, db: AsyncSession = Depends(get_db)):
     platform = body.platform
     content = body.content
-    metadata = body.metadata
+    metadata = without_server_keys(body.metadata)
 
-    if _is_test_social_payload(platform, content, metadata):
-        return {"created": False, "skipped": True, "reason": "test_payload"}
+    refuse_test_write(request)
 
     platform = effective_platform(platform, body.post_id)
+    row_id, refused = uuid.uuid4(), None
+    if platform in DRAFT_PLATFORMS:
+        # A draft is what goes out in public: it carries the registered agent whose turn saved it.
+        author = await registered_caller(request, db)
+        if not author:
+            logger.warning("Draft save refused: platform=%s, the call names no registered agent", platform)
+            raise HTTPException(status_code=403, detail=DRAFT_SAVE_REFUSED)
+        metadata[AUTHOR_KEY] = author
+        refused = await _refused_draft_to_redo(db, platform, author)
+        if refused is not None:
+            metadata = redo_metadata(refused.to_dict(), metadata)
+            refused.metadata_json = {
+                **refused.metadata_json,
+                REFUSAL_KEY: {**refused.metadata_json[REFUSAL_KEY], "redo_draft_id": str(row_id)},
+            }
+        logger.info(
+            "Draft saved: id=%s platform=%s author=%s redo_of=%s",
+            row_id, platform, author, refused.id if refused is not None else None,
+        )
     post = SocialPost(
-        id=uuid.uuid4(),
+        id=row_id,
         platform=platform,
         post_id=(body.post_id or "").strip() or None,
         content=content,
@@ -175,12 +256,88 @@ async def create_social_post(body: CreateSocialPost, db: AsyncSession = Depends(
     )
     db.add(post)
     await db.commit()
-    return {
+    saved = {
         "id": str(post.id),
         "created": True,
         "platform": platform,
         "published": not platform.endswith("_draft") and bool(post.post_id),
     }
+    return {**saved, "redo_of": str(refused.id)} if refused is not None else saved
+
+
+@router.get("/social/{post_id}/publishable")
+async def draft_publishable(post_id: str, platform: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """Asked by a publishing tool before it sends: may this draft go out, and with which values?
+
+    The rule is ``publish_decision``. A yes carries the draft's own text, title, link,
+    community and target, which is all the tool sends.
+    """
+    caller = await registered_caller(request, db)
+    row = await _social_row(db, post_id)
+    draft = row.to_dict() if row is not None else None
+    metadata = (draft or {}).get("metadata") or {}
+    author = str(metadata.get(AUTHOR_KEY) or "")
+    registered = author != caller and await _is_registered(db, author)
+    link_url = None
+    if platform == "x_draft" and metadata.get("plan") == "link":
+        link_url = await _latest_url(db, LINKED_PLATFORM)
+    decision = publish_decision(draft, platform, caller, registered, link_url)
+    logger.info(
+        "Publish check: draft=%s platform=%s caller=%s author=%s publishable=%s reason=%s",
+        row.id if row is not None else None, platform, caller or None, author or None,
+        decision["publishable"], decision.get("reason"),
+    )
+    return decision
+
+
+@router.post("/social/{post_id}/refusal")
+async def refuse_draft(post_id: str, body: dict, request: Request, db: AsyncSession = Depends(get_db)):
+    """The editor records that a draft failed a named check; the writer may redo it once that day.
+
+    Only the draft's id and the name of a check from the closed list are kept
+    (``refusal_decision``): no text of the editor's is stored.
+    """
+    caller = await registered_caller(request, db)
+    row = await _social_row(db, post_id, lock=True)
+    draft = row.to_dict() if row is not None else None
+    author = str(((draft or {}).get("metadata") or {}).get(AUTHOR_KEY) or "")
+    decision = refusal_decision(draft, str(body.get("check") or ""), caller, await _is_registered(db, author))
+    if not decision["refused"]:
+        return decision
+    if not decision["already"]:
+        row.metadata_json = {
+            **(row.metadata_json or {}),
+            REFUSAL_KEY: {"check": decision["check"], "by": caller, "at": _now()},
+        }
+        await db.commit()
+        logger.info("Draft refused: id=%s platform=%s check=%s by=%s", row.id, row.platform, decision["check"], caller)
+    return {
+        "refused": True, "draft_id": str(row.id), "check": decision["check"],
+        "note": what_follows_a_refusal(row.to_dict()),
+    }
+
+
+@router.post("/social/redo/next")
+async def next_redo_session(body: dict, db: AsyncSession = Depends(get_db)):
+    """Asked by the scheduler after a job of ``editor``: the next redo session to run, or {}.
+
+    One step per call, marked as started before it is returned so that it runs once: the
+    writer's redo of a draft this editor refused today, then the send of that redo.
+    """
+    today = _now()[:10]
+    rows = await _refused_today(db, today)
+    step = next_redo_step(
+        [row.to_dict() for row in rows], await _redos_of(db, rows), str(body.get("editor") or ""), today,
+    )
+    if step is None:
+        return {}
+    row = next(row for row in rows if str(row.id) == step["row"]["id"])
+    mark = "redo_at" if step["step"] == "write" else "send_at"
+    row.metadata_json = {**row.metadata_json, REFUSAL_KEY: {**row.metadata_json[REFUSAL_KEY], mark: _now()}}
+    await db.commit()
+    session = redo_session(step)
+    logger.info("Redo step started: %s draft=%s agent=%s", session["name"], session["draft_id"], session["agent"])
+    return session
 
 
 @router.post("/social/cleanup")
@@ -390,18 +547,38 @@ async def delete_social_post(post_id: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.patch("/social/{post_id}")
-async def update_social_post(post_id: str, body: UpdateSocialPost, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(SocialPost).where(SocialPost.id == post_id))
-    row = result.scalar_one_or_none()
+async def update_social_post(post_id: str, body: UpdateSocialPost, request: Request, db: AsyncSession = Depends(get_db)):
+    row = await _social_row(db, post_id)
     if not row:
         raise HTTPException(status_code=404, detail="Social post not found")
     updates = body.model_dump(exclude_unset=True)
     updates.pop("posted", None)
+    was_draft = row.platform in DRAFT_PLATFORMS
+    new_text = was_draft and updates.get("content") not in (None, row.content)
+    becomes = effective_platform(updates.get("platform", row.platform), updates.get("post_id", row.post_id))
+    sender = None
+    if was_draft and becomes in SENT_PLATFORMS:
+        # The draft becomes the sent record: it keeps whose turn sent it.
+        sender = await registered_caller(request, db)
+        if not sender:
+            logger.warning("Sent record refused: id=%s platform=%s, the call names no registered agent", row.id, becomes)
+            raise HTTPException(status_code=403, detail=RECORD_REFUSED)
     if "metadata" in updates:
-        row.metadata_json = {**(row.metadata_json or {}), **(updates.pop("metadata") or {})}
+        row.metadata_json = {**(row.metadata_json or {}), **without_server_keys(updates.pop("metadata"))}
     for key, value in updates.items():
         setattr(row, key, value)
     row.platform = effective_platform(row.platform, row.post_id)
+    if sender:
+        row.metadata_json = {**(row.metadata_json or {}), SENDER_KEY: sender}
+        logger.info(
+            "Draft published: id=%s platform=%s author=%s sender=%s",
+            row.id, row.platform, (row.metadata_json or {}).get(AUTHOR_KEY), sender,
+        )
+    elif new_text and row.platform in DRAFT_PLATFORMS:
+        # New text in a draft is a new draft: its author is whoever wrote it now, or nobody.
+        author = await registered_caller(request, db)
+        kept = {key: value for key, value in (row.metadata_json or {}).items() if key != AUTHOR_KEY}
+        row.metadata_json = {**kept, AUTHOR_KEY: author} if author else kept
     await db.commit()
     await db.refresh(row)
     return row.to_dict()

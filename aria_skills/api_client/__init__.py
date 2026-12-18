@@ -903,7 +903,7 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("POST", "/social", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to create social post: {e}")
+            return SkillResult.fail(self._artifact_error("create social post", e))
 
     # ========================================
     # Website Sources

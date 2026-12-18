@@ -62,6 +62,48 @@ def test_an_isolated_agent_holds_the_tools_of_its_declared_skills_and_nothing_el
         assert held and not [name for name in held if name.startswith("api_client__")]
 
 
+# The tools the isolated agent held before the refusal tool of S-152. Nothing else may join or leave.
+HELD_BEFORE_THE_REFUSAL_TOOL = [
+    "input_guard__analyze_input", "input_guard__build_safe_query", "input_guard__check_path_safety",
+    "input_guard__check_sql_safety", "input_guard__filter_output", "input_guard__get_security_summary",
+    "input_guard__sanitize_for_html", "input_guard__validate_api_params",
+    "moltbook__add_comment", "moltbook__check_status", "moltbook__create_post", "moltbook__create_submolt",
+    "moltbook__delete_post", "moltbook__downvote", "moltbook__follow", "moltbook__get_agent_profile",
+    "moltbook__get_comments", "moltbook__get_feed", "moltbook__get_home", "moltbook__get_my_profile",
+    "moltbook__get_notifications", "moltbook__get_post", "moltbook__get_submolt", "moltbook__list_submolts",
+    "moltbook__mark_notifications_read", "moltbook__mark_post_notifications_read", "moltbook__search",
+    "moltbook__subscribe_submolt", "moltbook__unfollow", "moltbook__unsubscribe_submolt",
+    "moltbook__update_profile", "moltbook__upvote", "moltbook__upvote_comment", "moltbook__verify_challenge",
+    "social__social_list", "social__social_post", "social__social_schedule", "social__source_add",
+    "social__source_list", "social__source_remove", "social__source_stats",
+    "x__create_post", "x__get_mentions", "x__get_status", "x__reply",
+]
+
+
+def test_the_isolated_agent_holds_what_it_held_and_exactly_one_more_tool():
+    """S-152 adds the editor's refusal, and nothing else, to what the isolated agent can call.
+
+    Computed as the API wires agents at start-up (AGENTS.md and the manifests), so a tool
+    added to a skill this agent carries shows here.
+    """
+    from agents_sync import _parse_agents_md
+
+    registry = _registry()
+    agents = _parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
+    skill_map = registry.build_agent_skill_map([
+        {"agent_id": a["agent_id"], "focus_type": a["focus_type"], "skills": a["skills"], "isolated": a["isolated"]}
+        for a in agents
+    ])
+    isolated = [a["agent_id"] for a in agents if a["isolated"]]
+    assert isolated
+    for agent_id in isolated:
+        held = sorted(tool["function"]["name"] for tool in registry.get_tools_for_llm(filter_skills=skill_map[agent_id]))
+        assert held == sorted([*HELD_BEFORE_THE_REFUSAL_TOOL, "moltbook__refuse_draft"])
+    others = {name for agent_id, skills in skill_map.items() if agent_id not in isolated
+              for name in (t["function"]["name"] for t in registry.get_tools_for_llm(filter_skills=skills))}
+    assert "moltbook__refuse_draft" not in others
+
+
 def test_moltbook_label_requires_a_real_post_id():
     from routers.social import effective_platform
 

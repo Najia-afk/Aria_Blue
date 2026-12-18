@@ -70,7 +70,7 @@
 | # | Method | Path | Handler | DB Models / Tables | Skills / External | Test Coverage |
 |---|--------|------|---------|--------------------|-------------------|---------------|
 | 15 | GET | `/memories` | `get_memories` | Memory | — | ✅ test_memories.py, test_validation.py |
-| 16 | POST | `/memories` | `create_or_update_memory` | Memory | — | ✅ test_memories.py, test_smoke.py, test_validation.py, test_noise_filters.py |
+| 16 | POST | `/memories` | `create_or_update_memory` | Memory | — | ✅ test_memories.py, test_smoke.py, test_validation.py |
 | 17 | GET | `/memories/semantic` | `list_semantic_memories` | SemanticMemory | — | ✅ test_memories.py |
 | 18 | POST | `/memories/semantic` | `store_semantic_memory` | SemanticMemory | LiteLLM embeddings API | ✅ test_memories.py |
 | 19 | GET | `/memories/search` | `search_memories` | SemanticMemory (pgvector cosine) | — | ✅ test_memories.py, test_validation.py |
@@ -86,7 +86,7 @@
 | # | Method | Path | Handler | DB Models / Tables | Skills / External | Test Coverage |
 |---|--------|------|---------|--------------------|-------------------|---------------|
 | 24 | GET | `/goals` | `list_goals` | Goal | — | ✅ test_goals.py, test_validation.py, test_web_routes.py |
-| 25 | POST | `/goals` | `create_goal` | Goal | — | ✅ test_goals.py, test_smoke.py, test_validation.py, test_noise_filters.py, test_graphql.py |
+| 25 | POST | `/goals` | `create_goal` | Goal | — | ✅ test_goals.py, test_smoke.py, test_validation.py, test_graphql.py |
 | 26 | GET | `/goals/board` | `goal_board` | Goal | — | ✅ test_goals.py |
 | 27 | GET | `/goals/archive` | `goal_archive` | Goal | — | ✅ test_goals.py |
 | 28 | GET | `/goals/sprint-summary` | `goal_sprint_summary` | Goal | — | ✅ test_goals.py |
@@ -178,7 +178,7 @@
 | # | Method | Path | Handler | DB Models / Tables | Skills / External | Test Coverage |
 |---|--------|------|---------|--------------------|-------------------|---------------|
 | 67 | GET | `/social` | `get_social_posts` | SocialPost | — | ✅ test_social.py, test_cross_entity.py |
-| 68 | POST | `/social` | `create_social_post` | SocialPost | — | ✅ test_social.py, test_validation.py, test_noise_filters.py, test_security_middleware.py |
+| 68 | POST | `/social` | `create_social_post` | SocialPost | — | ✅ test_social.py, test_validation.py, test_security_middleware.py |
 | 69 | POST | `/social/cleanup` | `cleanup_social_posts` | SocialPost | — | ✅ test_social.py |
 | 70 | POST | `/social/dedupe` | `dedupe_social_posts` | SocialPost | — | ✅ test_social.py |
 | 71 | POST | `/social/import-moltbook` | `import_moltbook` | SocialPost | HTTP → Moltbook API | ✅ test_social.py |

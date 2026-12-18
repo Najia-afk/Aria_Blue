@@ -21,7 +21,13 @@ from typing import Any
 from urllib.parse import quote
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
-from aria_skills.outbound_guard import outbound_leak_reason
+from aria_skills.outbound_guard import (
+    NOTHING_SENT,
+    draft_to_send,
+    leak_refusal,
+    outbound_leak_reason,
+    sent_answer,
+)
 from aria_skills.registry import SkillRegistry
 
 try:
@@ -350,26 +356,40 @@ class XSkill(BaseSkill):
             return SkillResult.ok({"configured": True, "usable": False, "note": "Budget record unreadable."})
         return SkillResult.ok({"configured": True, "usable": True, **self._summary(ledger, now)})
 
-    async def _send(
-        self, text: str, allow_link: bool, reply_to: str | None, draft_id: str | None = None,
-    ) -> SkillResult:
+    async def _send(self, platform: str, allow_link: bool, draft_id: str | None, *unsent: Any) -> SkillResult:
+        """Send the writer's stored draft named by ``draft_id``; ``unsent`` is what the caller passed besides."""
         blocked = self._not_ready()
         if blocked is not None:
             return blocked
-        text = (text or "").strip()
+        draft, refused = await draft_to_send(self._api, draft_id, platform)
+        if refused is not None:
+            return refused
+        draft_id = str(draft_id).strip()
+        text = (draft.get("content") or "").strip()
+        if allow_link and draft.get("link_url"):
+            text = f"{text} {draft['link_url']}"
+        reply_to = str(draft.get("post_id") or "").strip() if platform == "x_reply_draft" else None
+        if platform == "x_reply_draft" and not reply_to.isdigit():
+            return SkillResult.fail(
+                "Not sent: the draft's metadata post_id is not the numeric id of the post being answered. "
+                f"Next step: the writer saves the answer again with that id. {NOTHING_SENT}"
+            )
         if not text:
             return SkillResult.fail("Text cannot be empty")
         if len(text) > MAX_POST_CHARS:
-            return SkillResult.fail(f"Too long: {len(text)} characters, the limit is {MAX_POST_CHARS}.")
+            return SkillResult.fail(
+                f"Not sent: too long, {len(text)} characters and the limit is {MAX_POST_CHARS}. "
+                f"Next step: the writer keeps X drafts shorter. {NOTHING_SENT}"
+            )
         leak = outbound_leak_reason(text)
         if leak:
-            return SkillResult.fail(f"Not sent: the text contains a {leak}. Remove it and try again.")
+            return leak_refusal(leak, draft_id)
         has_link = contains_link(text)
         if has_link and not allow_link:
             return SkillResult.fail(
                 f"Not sent: the text contains a link (or a name with a dot that X treats as one), which costs "
                 f"${PRICES_USD['post_with_link']:.2f} instead of ${PRICES_USD['post']:.3f}. "
-                "Remove it, or pass allow_link true if this link is worth the price."
+                f"Next step: pass allow_link true if this link is worth the price. Otherwise: {NOTHING_SENT}"
             )
         cost = post_cost(text)
         reserved = await self._reserve(cost)
@@ -401,50 +421,46 @@ class XSkill(BaseSkill):
             ledger["link_post_times"] = [*ledger["link_post_times"][-9:], now.isoformat()]
         await self._save_ledger(now, ledger)
         url = X_POST_URL.format(post_id=post_id) if post_id else None
+        recorded = False
         if post_id:
-            platform = "x_reply" if reply_to else "x"
-            metadata = {
-                "status": "published", "cost_usd": cost, "in_reply_to": reply_to,
-                "published_at": now.isoformat(),
-            }
-            recorded = None
-            if draft_id:
-                # the writer's draft row becomes the published record
-                recorded = await self._api.patch(f"/social/{quote(str(draft_id), safe='')}", data={
-                    "platform": platform, "post_id": post_id, "url": url, "content": text, "metadata": metadata,
-                })
-            if recorded is None or not recorded.success:
-                await self._api.post("/social", data={
-                    "platform": platform,
-                    "post_id": post_id,
-                    "content": text,
-                    "visibility": "public",
-                    "url": url,
-                    "reply_to": None,
-                    "metadata": metadata,
-                })
-        return SkillResult.ok({
-            "published": True, "id": post_id, "url": url, "cost_usd": cost,
-            "budget": self._summary(ledger, now),
-        })
+            # the writer's draft row becomes the published record
+            stored = await self._api.patch(f"/social/{quote(draft_id, safe='')}", data={
+                "platform": "x_reply" if reply_to else "x", "post_id": post_id, "url": url, "content": text,
+                "metadata": {
+                    "status": "published", "cost_usd": cost, "in_reply_to": reply_to,
+                    "published_at": now.isoformat(),
+                },
+            })
+            recorded = bool(stored.success)
+        return SkillResult.ok(sent_answer(
+            {"id": post_id, "url": url, "cost_usd": cost, "budget": self._summary(ledger, now)}, recorded, unsent,
+        ))
 
     @logged_method()
-    async def create_post(self, text: str, allow_link: bool = False, draft_id: str | None = None) -> SkillResult:
-        """Publish a short post on X (public, billed)."""
-        return await self._send(text, allow_link, None, draft_id)
+    async def create_post(
+        self, text: str | None = None, allow_link: bool = False, draft_id: str | None = None,
+    ) -> SkillResult:
+        """Publish the writer's stored x_draft on X (public, billed).
+
+        ``draft_id`` decides what is sent. With ``allow_link`` a draft whose plan is link
+        ends with the url of the latest published Moltbook post. ``text`` is accepted from
+        older callers and never sent.
+        """
+        return await self._send("x_draft", allow_link, draft_id, text)
 
     @logged_method()
     async def reply(
-        self, post_id: str, text: str, allow_link: bool = False, draft_id: str | None = None,
+        self, post_id: str | None = None, text: str | None = None, allow_link: bool = False,
+        draft_id: str | None = None,
     ) -> SkillResult:
-        """Reply to a post on X (public, billed).
+        """Send the writer's stored x_reply_draft as a reply on X (public, billed).
 
         X only lets an API account reply to posts that mention it or that it wrote,
         so this answers mentions and replies; it cannot join other people's threads.
+        The text and the post it answers come from the draft; ``post_id`` and ``text``
+        are accepted from older callers and never sent.
         """
-        if not str(post_id or "").strip().isdigit():
-            return SkillResult.fail("post_id must be the numeric id of the post being answered")
-        return await self._send(text, allow_link, str(post_id).strip(), draft_id)
+        return await self._send("x_reply_draft", allow_link, draft_id, post_id, text)
 
     @logged_method()
     async def get_mentions(self, limit: int = 10) -> SkillResult:

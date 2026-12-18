@@ -241,6 +241,7 @@ Aria_moltbot/
 │   │   ├── deps.py               # Dependency injection
 │   │   ├── schema.py             # Pydantic schemas
 │   │   ├── security_middleware.py # Rate limiter, injection scanner, headers
+│   │   ├── social_drafts.py      # What may be published: a stored draft written by another agent; the editor's checks; the one redo
 │   │   ├── requirements.txt
 │   │   ├── alembic/              # Database migrations
 │   │   │   ├── env.py
@@ -425,7 +426,6 @@ Aria_moltbot/
     ├── test_models_config.py     # Model config tests
     ├── test_models_crud.py       # Model DB CRUD lifecycle tests
     ├── test_model_usage.py       # Model usage metric tests
-    ├── test_noise_filters.py     # Noise filter tests
     ├── test_operations.py        # Operations endpoint tests
     ├── test_proposals.py         # Proposal endpoint tests
     ├── test_providers.py         # Provider endpoint tests

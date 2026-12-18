@@ -15,8 +15,11 @@ X (Twitter) through the official API v2. Held by the isolated `publisher` agent 
 X refuses replies to posts that neither mention the account nor were written by it, so the
 skill answers mentions and replies only; it has no tool for joining other threads.
 
-`create_post` and `reply` accept `draft_id`: the writer's draft row (`x_draft`,
-`x_reply_draft`) becomes the published record (`x`, `x_reply`).
+`create_post` and `reply` take `draft_id` and send the writer's stored draft (`x_draft`,
+`x_reply_draft`), never text of the caller's: the draft was saved by another registered agent,
+and its row becomes the published record (`x`, `x_reply`). With `allow_link: true` a draft
+whose metadata `plan` is `link` ends with the url of the latest published Moltbook post.
+A draft that fails the editor check is recorded with `moltbook__refuse_draft`.
 
 ## Budget
 X bills per request. Before each paid call the skill checks this month's ledger
