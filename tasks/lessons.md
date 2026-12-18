@@ -125,7 +125,7 @@
 
 ## 2026-02-22 — v3 Production Audit Sprint (Roundtable with Aria as PO)
 
-**Context:** SSH'd into production Mac Mini (192.168.1.53) and ran 10 live chat sessions
+**Context:** SSH'd into production Mac Mini (`<host>`) and ran 10 live chat sessions
 with Aria as PO. She responded with full acceptance criteria for each issue.
 
 **Lessons:**
@@ -556,5 +556,5 @@ throwing `tool_call_id ":0" has no response message`.
   each reviewer wrote one named file; none was allowed to restart, build or
   call a model. Two rules were added during the day and sent to the running
   reviewers, who revised their reports.
-- **`pytest tests/` as a whole reaches the live API on this host.** Name the
-  directories: `tests/unit tests/skills` and the three top-level files.
+- **pytest on the whole `tests/` directory reaches the live API on this host.**
+  Name the paths: the host suite is stated once, in `CONTRIBUTING.md` (Running Tests).

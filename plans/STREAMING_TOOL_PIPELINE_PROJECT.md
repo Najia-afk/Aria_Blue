@@ -13,6 +13,8 @@ Stabilize Aria chat streaming and tool execution pipeline end-to-end, reduce lat
 - DB message schema (`src/api/db/models.py`)
 - WS/integration/e2e tests (`tests/**`)
 
+> **Verification commands.** `<host suite paths>` stands for the explicit paths of the host suite, stated once in [CONTRIBUTING.md](../CONTRIBUTING.md#running-tests). pytest is never given the whole `tests/` directory: part of it sends requests to a running API.
+
 ## Executive Summary (Validated)
 1. Tool turns are often executed with a stream pass plus a second complete pass, which can inflate latency/cost.
 2. Current `tool_result` WS payload shape does not fully match frontend expectations.
@@ -37,7 +39,7 @@ Goal: eliminate immediate user-visible failures and protocol mismatch.
 
 **Verification:**
 ```bash
-pytest tests/ -k "websocket or engine_chat" -v
+python -m pytest <host suite paths> -k "websocket or engine_chat" -v
 ```
 
 **Acceptance Criteria:** UI tool cards render success/failure details without merge hacks in live stream.
@@ -51,7 +53,7 @@ pytest tests/ -k "websocket or engine_chat" -v
 
 **Verification:**
 ```bash
-pytest tests/ -k "session_manager and messages" -v
+python -m pytest <host suite paths> -k "session_manager and messages" -v
 ```
 
 **Acceptance Criteria:** opening old sessions shows complete tool cards + results from persisted history.
@@ -66,7 +68,7 @@ pytest tests/ -k "session_manager and messages" -v
 
 **Verification:**
 ```bash
-pytest tests/ -k "streaming" -v
+python -m pytest <host suite paths> -k "streaming" -v
 ```
 
 **Acceptance Criteria:** repair behavior can be toggled safely and is observable.
@@ -83,7 +85,7 @@ Goal: remove duplicate model calls and convert to deterministic tool orchestrati
 
 **Verification:**
 ```bash
-pytest tests/ -k "stream and tool" -v
+python -m pytest <host suite paths> -k "stream and tool" -v
 ```
 
 **Acceptance Criteria:** no second model completion call needed for standard tool-call turns.
@@ -95,7 +97,7 @@ pytest tests/ -k "stream and tool" -v
 
 **Verification:**
 ```bash
-pytest tests/ -k "llm_gateway and circuit" -v
+python -m pytest <host suite paths> -k "llm_gateway and circuit" -v
 ```
 
 **Acceptance Criteria:** breaker behavior is consistent across stream and complete paths.
@@ -113,7 +115,7 @@ pytest tests/ -k "llm_gateway and circuit" -v
 
 **Verification:**
 ```bash
-pytest tests/ -k "state_machine" -v
+python -m pytest <host suite paths> -k "state_machine" -v
 ```
 
 **Acceptance Criteria:** illegal transitions are blocked, and end state always emitted.
@@ -130,7 +132,7 @@ Goal: reliable billing/usage and duplicate-safe processing.
 
 **Verification:**
 ```bash
-pytest tests/ -k "usage and streaming" -v
+python -m pytest <host suite paths> -k "usage and streaming" -v
 ```
 
 **Acceptance Criteria:** session totals reconcile with ledger within 1%.
@@ -142,7 +144,7 @@ pytest tests/ -k "usage and streaming" -v
 
 **Verification:**
 ```bash
-pytest tests/ -k "idempotency" -v
+python -m pytest <host suite paths> -k "idempotency" -v
 ```
 
 **Acceptance Criteria:** retried sends do not create duplicate user/assistant turns.
@@ -154,7 +156,7 @@ pytest tests/ -k "idempotency" -v
 
 **Verification:**
 ```bash
-pytest tests/ -k "counter" -v
+python -m pytest <host suite paths> -k "counter" -v
 ```
 
 **Acceptance Criteria:** concurrent sends keep accurate totals.
@@ -185,7 +187,7 @@ Dashboards:
 
 **Verification:**
 ```bash
-pytest tests/ -k "websocket or engine_chat or session_manager" -v
+python -m pytest <host suite paths> -k "websocket or engine_chat or session_manager" -v
 ```
 
 **Acceptance Criteria:** 48h canary with no P0 regressions.

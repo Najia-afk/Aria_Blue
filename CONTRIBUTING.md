@@ -12,7 +12,7 @@ Thank you for your interest in contributing to Aria Blue. This guide covers deve
 |-------------|---------|-------|
 | **Python** | 3.13+ | Required for all engine and skill code |
 | **Docker** & **Docker Compose** | Latest stable | Full stack runs in containers |
-| **PostgreSQL** | 16+ | Via Docker (aria-db service) |
+| **PostgreSQL** | the `aria-db` image in `stacks/brain/docker-compose.yml` | Via Docker (aria-db service) |
 | **Git** | 2.x+ | Version control |
 
 ### Quick Start
@@ -43,8 +43,7 @@ cd stacks/brain
 cp .env.example .env    # Configure environment variables
 docker compose up -d
 
-# 5. Run tests
-pytest tests/ -v
+# 6. Run the host suite from the repository root: the command is under "Running Tests" below
 ```
 
 ### Environment Configuration
@@ -122,7 +121,7 @@ aria_skills/my_skill/
 
 ### Before Submitting
 
-1. **Run the full test suite**: `pytest tests/ -v`
+1. **Run the host suite**: the command is under [Running Tests](#running-tests)
 2. **Run architecture validation**: `python tests/check_architecture.py`
 3. **Verify no raw SQL**: `grep -rn "text(" aria_skills/ aria_engine/ --include="*.py"` should return nothing unexpected
 4. **Update documentation** if you changed APIs, skills, or architecture
@@ -130,7 +129,7 @@ aria_skills/my_skill/
 
 ### PR Checklist
 
-- [ ] Tests pass locally (`pytest tests/ -v`)
+- [ ] The host suite passes locally ([Running Tests](#running-tests))
 - [ ] Architecture rules respected (no cross-layer imports)
 - [ ] New skills follow `SKILL_STANDARD.md`
 - [ ] Documentation updated (SKILLS.md, TOOLS.md, API.md as needed)
@@ -152,10 +151,9 @@ aria_skills/my_skill/
 
 ### Test Location
 
-- **Unit tests**: `tests/unit/` — Pure function tests, no DB
-- **Integration tests**: `tests/integration/` — Tests with DB fixtures
-- **Router tests**: `tests/test_<router>.py` — FastAPI endpoint tests
-- **Skill tests**: `tests/test_skills.py` — Skill unit tests
+- **Unit tests**: `tests/unit/` — no database, no network
+- **Skill tests**: `tests/skills/` — skills against a mocked API client
+- **Live API tests**: most files directly under `tests/`, `tests/integration/` and `tests/e2e/` — they send requests to a running API (read "Running Tests" before running one)
 
 ### Test Requirements
 
@@ -167,19 +165,16 @@ aria_skills/my_skill/
 
 ### Running Tests
 
+This section is the one place that states the test command; other pages point here. The host suite names its paths:
+
 ```bash
-# Full suite
-pytest tests/ -v
-
-# Specific file
-pytest tests/test_health.py -v
-
-# With coverage
-pytest tests/ --cov=src --cov-report=html
-
-# Skip slow/integration tests
-pytest tests/ -v -m "not slow"
+python -m pytest tests/unit tests/skills tests/test_streaming_activity.py tests/test_chat_activity_dom.py tests/test_backup_delivery.py
 ```
+
+Never give pytest the whole `tests/` directory, and never run it without a path: `pyproject.toml` sets `testpaths` to that directory. The live API tests listed above find their API on `localhost`, and on the machine that runs the stack that is the live instance.
+
+- **One file**: its path, for example `python -m pytest tests/unit/test_document_guards.py`. That test fails when a tracked document or a make recipe offers the whole directory again.
+- **Shortcuts**: `make test` runs the host suite; `make test-coverage` runs it with a coverage report.
 
 ---
 

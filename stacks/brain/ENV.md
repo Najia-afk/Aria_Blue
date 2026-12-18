@@ -15,7 +15,7 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 | `DB_USER` | `admin` | — | Database username |
 | `DB_PASSWORD` | *(empty)* | ✅ | Database password — set a strong value |
 | `DB_HOST` | `localhost` | — | Database host (overridden by Docker network inside containers) |
-| `DB_PORT` | `5432` | — | Host-exposed Postgres port |
+| `DB_PORT` | `5432` | — | Port of the fallback DSN the API builds when `DATABASE_URL` is not set. The compose file does not read it: the database publishes no host port (see "Ports" below) |
 | `DB_NAME` | `aria_warehouse` | — | Database name |
 | `DB_INTERNAL_PORT` | `5432` | — | Internal container port for healthchecks |
 
@@ -260,7 +260,7 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 | `BROWSERLESS_TOKEN` | *(empty)* | — | Auth token for headless Chrome. Requests use `?token=` param |
 | `BROWSER_URL` | `http://aria-browser:3000` | — | Internal URL for the Browserless service |
 | `BROWSERLESS_INTERNAL_PORT` | `3000` | — | Internal container port for Browserless |
-| `BROWSERLESS_PORT` | `3000` | — | Host-exposed Browserless port |
+| `BROWSERLESS_PORT` | `3000` | — | Not read by the compose file: the browser publishes no host port (see "Ports" below) |
 
 ---
 
@@ -342,6 +342,8 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 
 `scripts/first-run.sh` randomizes these automatically to avoid conflicts. Override only if you need stable ports.
 
+Three names of this table open no host port: the compose file does not read `DB_PORT` (which the first-run scripts leave alone) or `BROWSERLESS_PORT`, and it hands `LITELLM_PORT` to `aria-web` only. The published ports are stated once, in the Docker Stack table of [DEPLOYMENT.md](../../DEPLOYMENT.md#docker-stack).
+
 | Variable | Default | Service |
 |---|---|---|
 | `DB_PORT` | `5432` | PostgreSQL |
@@ -391,7 +393,7 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 |---|---|:---:|---|
 | `MAC_LAN_IP` | *(empty)* | — | Mac LAN IP — added to TLS certificate SAN so HTTPS works from other devices |
 | `MAC_TAILSCALE_IP` | *(empty)* | — | Mac Tailscale IP — added to TLS SAN |
-| `DOCKER_HOST_IP` | `host.docker.internal` | — | Host IP reachable from inside containers (override on Linux: `172.17.0.1`) |
+| `DOCKER_HOST_IP` | `host.docker.internal` | — | Host IP reachable from inside containers (override on Linux: the gateway address of the Docker bridge network) |
 | `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | — | Docker socket path. Override on Windows: `//./pipe/docker_engine` |
 
 ---

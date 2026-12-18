@@ -75,7 +75,7 @@ Aria's resilience is built in four phases across the Skills layer.
 
 ### Phase 3 — LLM Fallback Chain (S-45)
 - `aria_skills/llm/__init__.py` — `LLMSkill` — new skill.
-- `LLM_FALLBACK_CHAIN` comes from `models.yaml`: OpenRouter Free Models Router → Qwen 3.8 free; no local or paid automatic fallback.
+- `LLM_FALLBACK_CHAIN` comes from `models.yaml`: `trinity` (OpenRouter Free Models Router) → `trinity_backup` (static free fallback); no local or paid automatic fallback.
 - MLX is reserved for sentiment classification. When OpenRouter's account-wide daily free quota is exhausted, retries stop instead of cycling through other free model IDs.
 - `complete_with_fallback(messages)` iterates chain, skips open circuits, records success/failure per model.
 - `complete(messages, model=None)` pins to a specific model with auto-fallback on failure.
@@ -98,7 +98,7 @@ The live skill catalog is the `aria_skills/` directory itself. Each `skill.json`
 To list all registered skills at runtime:
 
 ```bash
-python -m aria_mind --list-skills
+python -m aria_mind.cli --list-skills
 ```
 
 Or browse: `aria_skills/*/skill.json`
@@ -108,4 +108,3 @@ Or browse: `aria_skills/*/skill.json`
 ## Related
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — Layer diagram, data flow, and enforcement rules
-- [aria_skills/AUDIT.md](aria_skills/AUDIT.md) — Skill audit report

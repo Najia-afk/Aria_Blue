@@ -4,7 +4,7 @@
 [![FastAPI](https://img.shields.io/badge/FastAPI-v3.0_API-009688.svg)](https://fastapi.tiangolo.com/)
 [![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://www.docker.com/)
 [![Aria Engine](https://img.shields.io/badge/Aria_Engine-Gateway-purple.svg)](https://github.com/Najia-afk/Aria_moltbot)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-blue.svg)](https://www.postgresql.org/)
+[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-blue.svg)](https://www.postgresql.org/)
 [![License](https://img.shields.io/badge/License-Source%20Available-orange.svg)](#license)
 
 <img src="aria_mind/aria-profile-v1.png" alt="Aria Blue" width="180" align="right" style="margin-left: 20px; border-radius: 10px;">
@@ -12,6 +12,8 @@
 Aria is an autonomous AI agent that **thinks like a CEO**: she analyzes tasks, delegates to specialized focus personas, runs parallel roundtable discussions across domains, and synthesizes results — all on a self-driven work cycle with goal tracking, persistent memory, and full observability.
 
 Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM (OpenRouter, Moonshot/Kimi, local MLX).
+
+> **Status (2026-12-18):** Aria is one operator's running system and is not yet offered for installation by others: the dashboard has no login yet, so it must not be exposed beyond a machine you trust.
 
 ---
 
@@ -24,12 +26,14 @@ Built on a native Python engine (`aria_engine`) with multi-model LLM routing via
 | **Local Inference** | [MLX](https://github.com/ml-explore/mlx) — Apple Silicon Metal GPU (optional) |
 | **API** | [FastAPI](https://fastapi.tiangolo.com/) + [Strawberry GraphQL](https://strawberry.rocks/) |
 | **ORM** | [SQLAlchemy 2.0](https://www.sqlalchemy.org/) async + [psycopg 3](https://www.psycopg.org/psycopg3/) |
-| **Database** | [PostgreSQL 16](https://www.postgresql.org/) — dual databases (Aria + LiteLLM isolated) |
+| **Database** | [PostgreSQL](https://www.postgresql.org/) — dual databases (Aria + LiteLLM isolated) |
 | **Dashboard** | [Flask](https://flask.palletsprojects.com/) + [Chart.js](https://www.chartjs.org/) |
 | **Containers** | [Docker Compose](https://docs.docker.com/compose/) — multi-service stack |
 | **Monitoring** | [Prometheus](https://prometheus.io/) + [Grafana](https://grafana.com/) |
-| **Reverse Proxy** | [Traefik v3.1](https://traefik.io/) — HTTPS, automatic TLS |
+| **Reverse Proxy** | [Traefik](https://traefik.io/) — HTTPS, automatic TLS |
 | **Language** | Python 3.13 — async throughout, fully typed |
+
+Image versions are not repeated here: their source is the compose file, [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml), and the [Docker Stack](DEPLOYMENT.md#docker-stack) table lists them.
 
 ---
 
@@ -72,9 +76,8 @@ cd Aria_moltbot
 cp stacks/brain/.env.example stacks/brain/.env
 nano stacks/brain/.env  # Set API keys, DB credentials
 
-# Optional: Start MLX Server (Metal GPU, Apple Silicon)
-mlx_lm.server --model nightmedia/Qwen3-VLTO-8B-Instruct-qx86x-hi-mlx \
-  --host 0.0.0.0 --port 8080 &
+# Optional (Apple Silicon): local MLX server, used for sentiment only.
+# Model, port and launchd agent: deploy/mac/MLX_SETUP.md
 
 # Deploy (from stacks/brain directory where docker-compose.yml lives)
 cd stacks/brain
@@ -101,7 +104,6 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for the full guide — API keys, environment 
 | **[API.md](API.md)** | REST API, GraphQL, dashboard, security middleware |
 | **[STRUCTURE.md](STRUCTURE.md)** | Repository directory layout |
 | **[CHANGELOG.md](CHANGELOG.md)** | Version history |
-| **[ROLLBACK.md](ROLLBACK.md)** | Rollback procedures |
 | **[docs/RUNBOOK.md](docs/RUNBOOK.md)** | Operational runbook |
 | **[docs/API_ENDPOINT_INVENTORY.md](docs/API_ENDPOINT_INVENTORY.md)** | Comprehensive endpoint reference |
 | **[docs/RPG_SYSTEM.md](docs/RPG_SYSTEM.md)** | Pathfinder 2e RPG engine |
@@ -117,7 +119,7 @@ These canonical files contain the live, authoritative data. Don't duplicate thei
 | Skill registry | [`aria_skills/*/skill.json`](aria_skills/) |
 | API routers | [`src/api/routers/`](src/api/routers/) |
 | ORM models | [`src/api/db/models.py`](src/api/db/models.py) |
-| Docker services | [`docker-compose.yml`](docker-compose.yml) (includes [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml)) |
+| Docker services | [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml) |
 | Focus personas | [`aria_mind/soul/focus.py`](aria_mind/soul/focus.py) |
 | Agent roles | [`aria_agents/base.py`](aria_agents/base.py) |
 | Dashboard templates | [`src/web/templates/`](src/web/templates/) |
@@ -128,21 +130,9 @@ These canonical files contain the live, authoritative data. Don't duplicate thei
 
 ## Running Tests
 
-```bash
-# Full suite
-pytest tests/ -v
+The test command is stated once, in [CONTRIBUTING.md](CONTRIBUTING.md#running-tests): the host suite, with its explicit paths. Do not give pytest the whole `tests/` directory: part of it sends requests to a running API.
 
-# Architecture compliance
-pytest tests/test_architecture.py -v
-
-# With coverage
-pytest --cov=aria_skills --cov=aria_agents --cov-report=html
-
-# Inside Docker
-make test
-```
-
-See [Makefile](Makefile) for all shortcuts.
+`make help` lists the [Makefile](Makefile) shortcuts; `make test` runs the host suite. The compose shortcuts (`make build`, `make up`, `make down`, `make logs`, `make restart`) do not work at present: they call `docker compose` from the repository root, and the compose file is in `stacks/brain/`. They are being repaired under a separate ticket.
 
 ---
 

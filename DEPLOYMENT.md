@@ -20,28 +20,29 @@ failures; test counts are derived from JUnit XML rather than agent claims.
 # Aria Blue — Deployment & Operations Guide
 
 > **Version**: 3.0.0 (aria_engine v3, multi-agent + artifact API)
-> **Target**: Mac Mini — najia@192.168.1.53
-> **Last updated**: 2026-02
+> **Target**: a Mac with Apple Silicon that runs the stack
+> **Last updated**: 2026-12
+>
+> **Host values**: this page writes `<host>` for the address of that machine, `<user>` for its account and `<key>` for an SSH key file. The real values are not written in this page: the operator keeps them in the untracked `stacks/brain/.env` (`MAC_HOST`, `MAC_USER`, `SSH_KEY_PATH`; see [`stacks/brain/ENV.md`](stacks/brain/ENV.md)), where the deploy script reads them.
 
-For architecture overview see [ARCHITECTURE.md](ARCHITECTURE.md). For model details see [MODELS.md](MODELS.md). For skill details see [SKILLS.md](SKILLS.md). For rollback procedures see [ROLLBACK.md](ROLLBACK.md).
+For architecture overview see [ARCHITECTURE.md](ARCHITECTURE.md). For model details see [MODELS.md](MODELS.md). For skill details see [SKILLS.md](SKILLS.md). For rollback see [If Something Goes Wrong](#4-if-something-goes-wrong).
 
 ---
 
 ## Prerequisites
 
-- SSH access: `ssh -i ~/.ssh/najia_mac_key najia@192.168.1.53`
+- For a deploy from another machine: SSH access to the host, `ssh -i <key> <user>@<host>`
 - **macOS with Apple Silicon** (M1/M2/M3/M4) for Metal GPU acceleration
 - Docker & Docker Compose installed on Mac Mini
 - At least 5GB free disk space
-- All Sprint 13 tests passing
+- The host suite passes (command: [CONTRIBUTING.md](CONTRIBUTING.md#running-tests))
 
 ---
 
 ## Quick Deploy
 
 ```bash
-# 1. Run all tests first
-pytest tests/ -v --timeout=60
+# 1. Run the host suite first: the command is in CONTRIBUTING.md, "Running Tests"
 
 # 2. Deploy (with automatic backup and rollback)
 # Requires ARIA_DEPLOY_* vars in stacks/brain/.env (see .env.example)
@@ -68,7 +69,6 @@ Flags: `--dry-run` (preview), `--skip-backup`, `--rollback`.
 ### 1. Pre-Deploy Checklist
 - [ ] All unit tests pass: `pytest tests/unit/ -v`
 - [ ] All integration tests pass: `pytest tests/integration/ -v`
-- [ ] No legacy gateway references: `pytest tests/unit/test_no_openclaw.py -v`
 - [ ] Load test acceptable: `bash tests/load/run_load_test.sh`
 - [ ] Memory profile clean: `python tests/profiling/memory_profile.py --quick`
 - [ ] Version bumped in pyproject.toml
@@ -83,20 +83,18 @@ Flags: `--dry-run` (preview), `--skip-backup`, `--rollback`.
 # Health check
 ./scripts/health_check.sh
 
-# Check metrics
-curl http://192.168.1.53:8081/metrics | grep aria_build_info
+# Check metrics (served by the API; the engine publishes no port)
+curl http://<host>:8000/api/metrics
 
-# Check Grafana dashboard
-open http://192.168.1.53:3000
+# Check Grafana dashboard (monitoring profile)
+open http://<host>:3001
 
-# Tail logs
-ssh -i ~/.ssh/najia_mac_key najia@192.168.1.53 \
-  "cd /Users/najia/aria/stacks/brain && docker compose logs -f aria-brain --tail=50"
+# Tail logs (<ARIA_DEPLOY_DIR> is the remote project root of the table above)
+ssh -i <key> <user>@<host> \
+  "cd <ARIA_DEPLOY_DIR>/stacks/brain && docker compose logs -f aria-brain --tail=50"
 ```
 
 ### 4. If Something Goes Wrong
-See [ROLLBACK.md](ROLLBACK.md) for detailed rollback procedures.
-
 ```bash
 # Quick rollback
 ./scripts/deploy_production.sh --rollback
@@ -109,7 +107,7 @@ git clone https://github.com/Najia-afk/Aria_moltbot.git
 cd Aria_moltbot
 
 # Option A: Automated (recommended)
-./scripts/first-run.sh
+bash scripts/first-run.sh
 # Generates secrets (DB, API keys, ADMIN_TOKEN, BROWSERLESS_TOKEN),
 # randomizes all host ports (20000-60000), and prompts for optional API keys.
 # Use --auto for non-interactive (secrets only, default ports).
@@ -123,15 +121,7 @@ nano stacks/brain/.env  # Fill in REQUIRED fields (marked in .env.example)
 
 ### 6. Start MLX Server (Metal GPU)
 
-On macOS with Apple Silicon, MLX runs natively for GPU acceleration:
-
-```bash
-pip install mlx-lm
-mlx_lm.server --model nightmedia/Qwen3-VLTO-8B-Instruct-qx86x-hi-mlx \
-  --host 0.0.0.0 --port 8080 &
-```
-
-**Performance:** ~25-35 tokens/second on Metal GPU.
+Optional. On macOS with Apple Silicon a local MLX server classifies sentiment; nothing else is routed to it. The stack calls the model and the address that `qwen3.5_mlx` names in [`aria_models/models.yaml`](aria_models/models.yaml). Installation, start command and launchd agent: [deploy/mac/MLX_SETUP.md](deploy/mac/MLX_SETUP.md).
 
 ### 7. Start Docker Stack
 
@@ -142,7 +132,6 @@ docker compose ps  # All services should be healthy
 
 # Optional profiles
 docker compose --profile monitoring up -d   # Prometheus + Grafana + pgAdmin
-docker compose --profile sandbox up -d      # Isolated code execution sandbox
 docker compose --profile tracing up -d      # Jaeger distributed tracing
 ```
 
@@ -152,11 +141,10 @@ docker compose --profile tracing up -d      # Jaeger distributed tracing
 # API health
 curl http://localhost:8000/api/health
 
-# aria_engine health
-curl http://localhost:8081/health
+# aria_engine health: the engine publishes no port, see "Health Checks" below
 
-# Prometheus metrics
-curl http://localhost:8081/metrics | grep aria_
+# Prometheus metrics of the API
+curl http://localhost:8000/api/metrics
 ```
 
 ---
@@ -172,7 +160,7 @@ Configure in `.env`:
 
 Curated free models in this repo:
 - `trinity` — OpenRouter Free Models Router; selects a compatible free model per request
-- `trinity_backup` — Qwen 3.8 27B, static free fallback
+- `trinity_backup` — static free fallback; the model behind it is named in `aria_models/models.yaml`
 
 OpenRouter's free request quota is account-wide, not per key or model. As of 2026-09, it is 20 requests/minute and 50 or 1,000 requests/day depending on all-time credits purchased. Rotation improves availability, but cannot bypass that daily cap; monitor `GET /api/v1/key`.
 
@@ -239,7 +227,7 @@ OpenRouter's free request quota is account-wide, not per key or model. As of 202
 In this stack, Ollama is host-native on macOS (not a Docker Compose service), so Docker `restart:` policies do not manage it.
 Use `launchd` (not `systemctl`) for auto-start and auto-restart.
 
-1. Create `~/Library/LaunchAgents/com.najia.ollama.plist`:
+1. Create `~/Library/LaunchAgents/com.<user>.ollama.plist` (replace `<user>` in the label and in the three paths):
 
 ```xml
 <?xml version="1.0" encoding="UTF-8"?>
@@ -247,7 +235,7 @@ Use `launchd` (not `systemctl`) for auto-start and auto-restart.
 <plist version="1.0">
 <dict>
   <key>Label</key>
-  <string>com.najia.ollama</string>
+  <string>com.<user>.ollama</string>
 
   <key>ProgramArguments</key>
   <array>
@@ -267,11 +255,11 @@ Use `launchd` (not `systemctl`) for auto-start and auto-restart.
   <true/>
 
   <key>WorkingDirectory</key>
-  <string>/Users/najia</string>
+  <string>/Users/<user></string>
   <key>StandardOutPath</key>
-  <string>/Users/najia/Library/Logs/ollama-launchd.out.log</string>
+  <string>/Users/<user>/Library/Logs/ollama-launchd.out.log</string>
   <key>StandardErrorPath</key>
-  <string>/Users/najia/Library/Logs/ollama-launchd.err.log</string>
+  <string>/Users/<user>/Library/Logs/ollama-launchd.err.log</string>
 </dict>
 </plist>
 ```
@@ -279,15 +267,15 @@ Use `launchd` (not `systemctl`) for auto-start and auto-restart.
 2. Load and start the job:
 
 ```bash
-launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.najia.ollama.plist
-launchctl enable gui/$(id -u)/com.najia.ollama
-launchctl kickstart -k gui/$(id -u)/com.najia.ollama
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.<user>.ollama.plist
+launchctl enable gui/$(id -u)/com.<user>.ollama
+launchctl kickstart -k gui/$(id -u)/com.<user>.ollama
 ```
 
 3. Verify:
 
 ```bash
-launchctl print gui/$(id -u)/com.najia.ollama | grep -E 'state =|program ='
+launchctl print gui/$(id -u)/com.<user>.ollama | grep -E 'state =|program ='
 curl -sS http://localhost:11434/api/tags
 curl -sS http://localhost:8000/api/status/ollama
 ```
@@ -295,8 +283,8 @@ curl -sS http://localhost:8000/api/status/ollama
 4. Disable/remove later (if needed):
 
 ```bash
-launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.najia.ollama.plist
-launchctl disable gui/$(id -u)/com.najia.ollama
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.<user>.ollama.plist
+launchctl disable gui/$(id -u)/com.<user>.ollama
 ```
 
 <details>
@@ -324,7 +312,7 @@ PGADMIN_PASSWORD=your_pgadmin_password
 ARIA_API_KEY=your_api_key
 
 # Host (your LAN IP)
-SERVICE_HOST=192.168.1.x
+SERVICE_HOST=<host>
 ```
 
 </details>
@@ -374,29 +362,30 @@ SELECT COUNT(*) FROM activity_log;
 | Service | Image | Port (host) | Profile | Description |
 |---------|-------|-------------|---------|-------------|
 | **aria-db** | pgvector/pgvector:0.8.2-pg17 | — (internal) | default | PostgreSQL 17 + pgvector (dual database) |
-| **aria-browser** | ghcr.io/browserless/chromium:v2.42.0 | 3000 | default | Headless browser automation |
-| **aria-engine** | Custom (Python) | — (internal) | default | Aria Engine AI gateway (health on :8081) |
+| **aria-browser** | ghcr.io/browserless/chromium:v2.66.0 | — (internal) | default | Headless browser automation |
+| **aria-engine** | Custom (Python) | — (internal) | default | Aria Engine AI gateway (health on :8081 inside the container) |
 | **tor-proxy** | dperson/torproxy:latest | 9050, 9051 | tor | Privacy proxy |
-| **certs-init** | alpine:3.20 | — | default | TLS certificate generation (oneshot) |
-| **traefik** | traefik:v3.1 | 8080, 8443, 8081 | default | HTTPS reverse proxy + dashboard |
-| **litellm** | ghcr.io/berriai/litellm:main-v1.81.12-stable | 18793 | default | LLM model router |
+| **certs-init** | alpine:3.20.6 | — | default | TLS certificate generation (oneshot) |
+| **traefik** | traefik:v3.8.2 | 8080, 8443, 8081 | default | HTTPS reverse proxy + dashboard |
+| **litellm** | ghcr.io/berriai/litellm:main-v1.81.12-stable | — (internal) | default | LLM model router |
 | **aria-brain** | Custom (Python) | — | default | Agent runtime |
 | **aria-web** | Custom (Flask) | 5050 | default | Dashboard UI |
 | **aria-api** | Custom (FastAPI) | 8000 | default | REST API backend |
-| **docker-socket-proxy** | tecnativa/docker-socket-proxy:0.2 | — (internal) | default | Restricted Docker API proxy |
+| **docker-socket-proxy** | tecnativa/docker-socket-proxy:0.2.0 | — (internal) | default | Restricted Docker API proxy |
 | **prometheus** | prom/prometheus:v2.51.0 | 9090 | monitoring | Metrics collection |
 | **grafana** | grafana/grafana:11.4.0 | 3001 | monitoring | Monitoring dashboards |
 | **pgadmin** | dpage/pgadmin4:8.14 | 5051 | monitoring | Database admin UI |
 | **aria-sandbox** | Custom (Python) | — (internal) | default | Isolated code execution (S-29) |
+| **sandbox-egress** | Custom (Python) | — (internal) | default | Filtering proxy, the sandbox's only route to the internet |
 | **jaeger** | jaegertracing/all-in-one:1.62 | 16686, 4317 | tracing | Distributed tracing |
 
-> **16 services total**: 11 default (incl. aria-sandbox) + 1 tor profile + 3 monitoring profile + 1 tracing profile.
+> **17 services**: 12 without a profile (`certs-init` runs once and exits) + 1 tor profile + 3 monitoring profile + 1 tracing profile. The source of this table is `stacks/brain/docker-compose.yml`; other pages point here.
 > Traefik ports use env vars: `TRAEFIK_HTTP_PORT` (default 8080), `TRAEFIK_HTTPS_PORT` (default 8443), `TRAEFIK_DASH_PORT` (default 8081).
 > aria-web port uses `ARIA_WEB_PORT` (default 5050; macOS reserves 5000).
 
 **Volumes:** `aria_pg_data` · `prometheus_data` · `grafana_data` · `aria_data` · `aria_logs`
 
-**Networks:** `frontend` · `backend` · `data` · `monitoring` · `sandbox-net` (all bridge)
+**Networks:** `frontend` · `backend` · `data` · `monitoring` · `sandbox-net` · `sandbox-egress` · `docker-api` (all bridge; `sandbox-net` and `docker-api` are internal)
 
 ### Dependency Chain
 
@@ -404,7 +393,7 @@ SELECT COUNT(*) FROM activity_log;
 certs-init (completed) ──► traefik
 aria-db (healthy) ──► aria-api (healthy) ──► aria-brain
 litellm ──► aria-engine, aria-brain, aria-api, aria-web
-MLX Server (host:8080) ◄── LiteLLM (primary model route)
+MLX Server (host:8080) ◄── LiteLLM (sentiment only)
 ```
 
 ---
@@ -476,8 +465,7 @@ Periodic agent turns every 60 minutes (`HEARTBEAT_INTERVAL_SECONDS=3600`):
 Clone-safe note:
 - `aria_memories/` is intentionally gitignored for user data safety.
 - On API startup, Aria auto-seeds `aria_memories/HEARTBEAT.md` from canonical `aria_mind/HEARTBEAT.md` (or container equivalent) when the memory copy is missing.
-- On first-run setup, Aria seeds identity defaults from `stacks/brain/identity_seed.default/` into `aria_memories/memory/` when those files are missing.
-- Optional: first-run can also seed API working-memory defaults by setting `ARIA_SEED_WORKING_MEMORY_ON_FIRST_RUN=true` before running `scripts/first-run.sh`.
+- The first-run scripts seed nothing. Identity defaults (`stacks/brain/identity_seed.default/`, copied into `aria_memories/memory/` where a file is missing) and working-memory defaults are seeded by hand, with the commands below.
 - This keeps first-run heartbeat behavior consistent on fresh clones.
 
 Manual identity seed command:
@@ -517,11 +505,7 @@ python3 aria_mind/skills/run_skill.py --skill-info api_client
 
 ### Available Skills
 
-See [SKILLS.md](SKILLS.md) for the skill system overview. Browse `aria_skills/*/skill.json` for the live catalog, or run:
-
-```bash
-python -m aria_mind --list-skills
-```
+See [SKILLS.md](SKILLS.md) for the skill system overview and, under "Source of Truth", the command that lists the skills. The live catalog is `aria_skills/*/skill.json`.
 
 ### Examples
 
@@ -569,16 +553,7 @@ See [MODELS.md](MODELS.md) for the full model routing strategy. The single sourc
 
 ### Verify Model Routing
 
-```bash
-# List available models
-curl http://localhost:18793/models
-
-# Test model directly
-curl http://localhost:18793/v1/chat/completions \
-  -H "Authorization: Bearer $LITELLM_MASTER_KEY" \
-  -H "Content-Type: application/json" \
-  -d '{"model": "qwen3-local", "messages": [{"role": "user", "content": "Hello"}]}'
-```
+LiteLLM publishes no host port (see [Docker Stack](#docker-stack)); inside the compose network it answers at `http://litellm:4000`. The models it serves are listed in `stacks/brain/litellm-config.yaml`, which `scripts/generate_litellm_config.py` writes from `aria_models/models.yaml`.
 
 ---
 
@@ -609,16 +584,13 @@ curl -s http://localhost:8080/v1/models
 ### Engine disconnects (WebSocket 1006)
 
 ```bash
-docker logs aria-engine
-docker exec aria-engine aria-engine status --all
-docker exec aria-engine aria-engine health --json
+docker logs aria-engine   # its health: see "Health Checks" below
 ```
 
 ### LiteLLM model errors
 
 ```bash
 docker logs litellm
-curl http://localhost:18793/models
 ```
 
 ### Fresh rebuild (nuclear option)
@@ -637,8 +609,8 @@ docker compose ps        # Verify all services healthy
 
 ```bash
 docker compose ps
-docker exec aria-engine aria-engine status
-docker exec aria-engine aria-engine status --deep
+# The engine publishes no port: Docker runs its health check inside the container
+docker inspect --format '{{.State.Health.Status}}' aria-engine
 ```
 
 ### Database
@@ -654,8 +626,6 @@ docker exec -it aria-db psql -U ${DB_USER:-admin} -d aria_warehouse -c 'SELECT C
 |---------|-----|-------------|
 | Dashboard | `https://{HOST}/` | Main web UI |
 | API Docs | `https://{HOST}/api/docs` | Swagger documentation |
-| Aria Engine | `http://{HOST}:8100` | Engine API |
-| LiteLLM | `http://{HOST}:18793` | Model router |
 | Grafana | `https://{HOST}/grafana` | Monitoring dashboards |
 | PGAdmin | `https://{HOST}/pgadmin` | Database admin |
 | Prometheus | `https://{HOST}/prometheus` | Metrics |
@@ -737,14 +707,14 @@ and `operator_notice_answer_dir` in `aria_engine/config.py`.
 
 - [ ] Repository cloned
 - [ ] `.env` configured with all credentials
-- [ ] MLX Server running on Apple Silicon host
+- [ ] MLX Server running on the Apple Silicon host (optional: sentiment only)
 - [ ] Docker stack started (`docker compose up -d`)
-- [ ] All 16 services defined (11 default + 3 monitoring + 1 sandbox + 1 tracing)
+- [ ] Services defined as in the [Docker Stack](#docker-stack) table
 
 ### Verification
 
 - [ ] `docker compose ps` — all services healthy
-- [ ] `aria-engine agents list` — shows correct agent with model
+- [ ] The dashboard page `/agents` lists the agents with their models
 - [ ] Dashboard loads without error
 - [ ] LiteLLM responds to model requests
 - [ ] MLX generating at ~25-35 tok/s
@@ -761,43 +731,7 @@ and `operator_notice_answer_dir` in `aria_engine/config.py`.
 
 ## Architecture After Migration
 
-```
-Mac Mini
-├── docker compose stack (16 services):
-│   ├── aria-db (PostgreSQL 16 + pgvector — pgvector/pgvector:pg16)
-│   ├── litellm (LLM model router)
-│   ├── aria-brain (Python mind — heartbeat, cron, cognition, memory)
-│   ├── aria-engine (Python async scheduler & chat engine)
-│   ├── aria-api (FastAPI REST API)
-│   ├── aria-web (Flask dashboard)
-│   ├── traefik (HTTPS reverse proxy)
-│   ├── docker-socket-proxy (restricted Docker API)
-│   ├── tor-proxy, aria-browser, certs-init
-│   ├── [monitoring profile] prometheus, grafana, pgadmin
-│   ├── [sandbox profile] aria-sandbox
-│   └── [tracing profile] jaeger
-├── /Users/najia/aria/
-│   ├── aria_engine/
-│   ├── aria_mind/
-│   ├── aria_skills/
-│   ├── aria_agents/
-│   ├── aria_memories/ (persistent data)
-│   └── backups/ (deploy backups)
-└── Ports:
-    ├── 5050  — Flask dashboard (ARIA_WEB_PORT)
-    ├── 8080  — Traefik HTTP (TRAEFIK_HTTP_PORT)
-    ├── 8443  — Traefik HTTPS (TRAEFIK_HTTPS_PORT)
-    ├── 8081  — Traefik dashboard (TRAEFIK_DASH_PORT)
-    ├── 8000  — aria-api (FastAPI)
-    ├── 18793 — LiteLLM
-    ├── 3000  — aria-browser
-    ├── 9050  — tor-proxy (SOCKS)
-    ├── 9090  — Prometheus [monitoring]
-    ├── 3001  — Grafana [monitoring]
-    ├── 5051  — pgAdmin [monitoring]
-    ├── 16686 — Jaeger UI [tracing]
-    └── 4317  — Jaeger OTLP gRPC [tracing]
-```
+One host runs the compose stack from a checkout of this repository. Services, images, profiles and published ports are stated once, in the [Docker Stack](#docker-stack) table above; the directory layout is in [STRUCTURE.md](STRUCTURE.md).
 
 ---
 

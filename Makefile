@@ -10,20 +10,23 @@ API_CONTAINER = aria-api
 
 .PHONY: test test-quick test-integration test-arch
 
-test: ## Run all tests inside Docker
-	$(COMPOSE) exec $(API_CONTAINER) pytest tests/ -v --tb=short
+# Explicit paths only: the rest of tests/ sends requests to the API it finds on localhost.
+HOST_SUITE = tests/unit tests/skills tests/test_streaming_activity.py tests/test_chat_activity_dom.py tests/test_backup_delivery.py
+
+test: ## Run the host suite (explicit paths, no container)
+	python -m pytest $(HOST_SUITE) -v --tb=short
 
 test-quick: ## Run unit + arch tests only (no network)
 	pytest tests/test_architecture.py tests/test_imports.py -v --tb=short
 
 test-integration: ## Run live integration tests (requires running stack)
-	pytest tests/ -v --tb=short -m integration
+	python -m pytest tests/integration -v --tb=short -m integration
 
 test-arch: ## Run architecture compliance tests
 	pytest tests/test_architecture.py -v --tb=short
 
-test-coverage: ## Run tests with coverage report
-	$(COMPOSE) exec $(API_CONTAINER) pytest tests/ --cov=src/api --cov-report=term-missing
+test-coverage: ## Run the host suite with coverage report
+	python -m pytest $(HOST_SUITE) --cov=src/api --cov-report=term-missing
 
 # ============================================================================
 # Docker

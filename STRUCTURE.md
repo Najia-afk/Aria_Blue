@@ -550,7 +550,7 @@ JSON output → returned to Aria Engine
 │                                                                      │
 │  ┌────────────┐    ┌────────────┐    ┌────────────┐                  │
 │  │  Traefik   │    │Aria Engine │    │  LiteLLM   │                  │
-│  │  :80/:443  │    │  :8100     │    │  :18793    │                  │
+│  │  :80/:443  │    │ (internal) │    │ (internal) │                  │
 │  └─────┬──────┘    └─────┬──────┘    └─────┬──────┘                  │
 │        │                 │                 │                          │
 │        ▼                 ▼                 ▼                          │
@@ -574,7 +574,7 @@ JSON output → returned to Aria Engine
 │                                                                      │
 │  ┌────────────┐    ┌────────────┐    ┌────────────┐                  │
 │  │ tor-proxy  │    │  browser   │    │ certs-init │                  │
-│  │  :9050     │    │  :3000     │    │  (oneshot) │                  │
+│  │  :9050     │    │ (internal) │    │  (oneshot) │                  │
 │  └────────────┘    └────────────┘    └────────────┘                  │
 │                                                                      │
 └──────────────────────────────────────────────────────────────────────┘
@@ -600,16 +600,7 @@ docker compose up -d
 
 ### Service URLs
 
-| Service | URL | Description |
-|---------|-----|-------------|
-| Dashboard | `https://{HOST}/` | Main web UI |
-| API Docs | `https://{HOST}/api/docs` | Swagger documentation |
-| Aria Engine | `http://{HOST}:8100` | Engine API |
-| LiteLLM | `http://{HOST}:18793` | Model router |
-| Grafana | `https://{HOST}/grafana` | Monitoring dashboards |
-| PGAdmin | `https://{HOST}/pgadmin` | Database admin |
-| Prometheus | `https://{HOST}/prometheus` | Metrics |
-| Traefik | `https://{HOST}/traefik/dashboard` | Proxy dashboard |
+The service URLs are stated once, in [DEPLOYMENT.md](DEPLOYMENT.md#service-urls); services, images and published ports in its [Docker Stack](DEPLOYMENT.md#docker-stack) table.
 
 ---
 

@@ -13,7 +13,7 @@ All routing goes through [LiteLLM](https://github.com/BerriAI/litellm) with auto
 | Tier | Strategy | Cost |
 |------|----------|------|
 | **Local** | MLX sentiment + Ollama embeddings on Apple Silicon | Free |
-| **Free** | OpenRouter Free Models Router + Qwen 3.8 fallback | Free — rate-limited |
+| **Free** | OpenRouter Free Models Router + a static free fallback (`trinity_backup`) | Free — rate-limited |
 | **Paid** | Explicit Moonshot/Kimi skill only | Per-token billing |
 
 The routing priority, fallback chain, and all model definitions are in a single source of truth:
@@ -26,11 +26,7 @@ This file defines every model id, provider, tier, context window, and pricing. N
 
 ## Active Models
 
-- `qwen3.5_mlx` — local MLX sentiment classifier only
-- `embedding` — local Ollama embedding model for semantic memory
-- `trinity` — OpenRouter Free Models Router; selects an available compatible free model per request
-- `trinity_backup` — Qwen 3.8 27B free fallback
-- `kimi` — Moonshot K2.5, available only for explicit Moonshot calls
+The active models, with what each id is for, are listed once, in [`aria_models/README.md`](aria_models/README.md#active-catalog). The product behind an id is named in `models.yaml` only.
 
 ## How It Works
 
@@ -41,7 +37,7 @@ Aria (or Agent)
 LiteLLM Router
      ├─► Sentiment: MLX (host:8080)
      └─► General: OpenRouter Free Models Router
-             └─► Qwen 3.8 free fallback
+             └─► static free fallback (trinity_backup)
 ```
 
 - LiteLLM receives a model alias (e.g., `litellm/qwen3.5_mlx`)

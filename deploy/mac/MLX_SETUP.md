@@ -42,9 +42,9 @@ pip install mlx-lm
 ### Option A — Use a pre-quantised Hub model (fastest)
 
 ```bash
-# Qwen3 4B Instruct — 4-bit, ~2.1 GB RAM
+# The model the stack asks for: litellm.model of qwen3.5_mlx in aria_models/models.yaml, without "openai/"
 mlx_lm.generate \
-  --model mlx-community/Qwen3-4B-Instruct-2507-4bit \
+  --model mlx-community/Qwen3.5-4B-MLX-4bit \
   --prompt "Hello, who are you?" \
   --max-tokens 64
 ```
@@ -73,7 +73,7 @@ mlx_lm.generate \
 
 ```bash
 mlx_lm.server \
-  --model mlx-community/Qwen3-4B-Instruct-2507-4bit \
+  --model mlx-community/Qwen3.5-4B-MLX-4bit \
   --port 8080
 ```
 
@@ -100,7 +100,7 @@ Expected response: a JSON object listing the loaded model.
 curl http://localhost:8080/v1/chat/completions \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+    "model": "mlx-community/Qwen3.5-4B-MLX-4bit",
     "messages": [{"role": "user", "content": "Hello"}],
     "max_tokens": 100
   }'
@@ -130,7 +130,7 @@ cat > ~/Library/LaunchAgents/com.aria.mlx-server.plist << 'EOF'
         <string>-m</string>
         <string>mlx_lm.server</string>
         <string>--model</string>
-        <string>mlx-community/Qwen3-4B-Instruct-2507-4bit</string>
+        <string>mlx-community/Qwen3.5-4B-MLX-4bit</string>
         <string>--port</string>
         <string>8080</string>
     </array>
@@ -231,7 +231,7 @@ In `litellm-config.yaml` (auto-generated from `models.yaml`):
 ```yaml
 - model_name: qwen3.5_mlx
   litellm_params:
-    model: openai/mlx-community/Qwen3-4B-Instruct-2507-4bit
+    model: openai/mlx-community/Qwen3.5-4B-MLX-4bit
     api_base: http://host.docker.internal:8080/v1
     api_key: not-needed
 ```
@@ -309,6 +309,8 @@ lsof -i :8080
 ```
 
 Change the port in both the plist and `models.yaml` → `qwen3.5_mlx.litellm.api_base`.
+
+Port 8080 is also the default of `TRAEFIK_HTTP_PORT` (`stacks/brain/.env.example`): when both run on one host, give one of the two another port.
 
 ### Logs
 

@@ -155,7 +155,7 @@ All data access follows a strict layered pattern. Lower layers never import from
 ├─────────────────────────────────────────────────────────────────────────┤
 │  ORM Layer         — SQLAlchemy models (src/api/db/models.py)          │
 ├─────────────────────────────────────────────────────────────────────────┤
-│  Database Layer    — PostgreSQL 16 + pgvector                          │
+│  Database Layer    — PostgreSQL + pgvector                             │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
 

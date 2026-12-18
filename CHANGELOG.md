@@ -6,7 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased] — aria_v3_131226 Sprint 11 (2026-12-13)
+## [Unreleased]
+
+---
+
+## 2026-12-13 — Sprint 11 (aria_v3_131226)
 
 **Theme:** Recovery (NAS backups), then everything two months of unattended running exposed. Details, evidence and tickets: `aria_souvenirs/aria_v3_131226/`.
 
@@ -50,7 +54,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-## [Unreleased] — aria_v3_250926 Sprint 8/9/10 wrap-up (2026-09-25)
+## 2026-09-25 — Sprint 8/9/10 wrap-up (aria_v3_250926)
 
 **Theme:** Full-day production recovery + hardening pass, closed out with a live UI/UX audit, model-routing resilience fix, and a curated-memory (souvenirs) semantic search feature.
 
@@ -77,8 +81,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
-
-
+## 2026-02-27 — Sprint (aria_v3_270226)
 
 **Theme:** Session/artifact integrity guardrails, self-healing resilience, infrastructure hardening, memory accessibility.
 

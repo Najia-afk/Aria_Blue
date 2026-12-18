@@ -8,7 +8,7 @@ The API is the **sole database gateway** — all skills and agents access data t
 
 ### REST Routers
 
-All routers live in `src/api/routers/` — 36 router files containing 263 REST endpoints, 2 WebSocket endpoints, and 1 GraphQL schema.
+All routers live in `src/api/routers/`, one file per router: REST and WebSocket endpoints. The GraphQL schema is in `src/api/gql/`. Their numbers are not repeated here: the directory is the source.
 
 **→ [`src/api/routers/`](src/api/routers/)**
 
@@ -34,8 +34,6 @@ Key endpoints:
 | `/source` | Read-only listing and reading of Aria's own source (`/source/tree`, `/source/file`), allowlisted roots |
 | `/rpg/campaigns` | RPG campaign dashboard, sessions, knowledge graph |
 
-**Totals:** 34 router files, 240+ REST endpoints, 2 WebSocket endpoints, 1 GraphQL endpoint.
-
 Full interactive docs are served at `/api/docs` (Swagger) when the stack is running.
 
 ### GraphQL
@@ -60,7 +58,7 @@ SQLAlchemy 2.0 async models and session management:
 - Models: `src/api/db/models.py` — 42 ORM models across two schemas (`aria_data`, `aria_engine`)
 - Session: `src/api/db/session.py` — auto-creates both schemas on startup
 - Documentation: `src/api/db/MODELS.md`
-- Migrations: `src/api/alembic/`
+- Schema changes: there is no migration directory; `ensure_schema()` in `src/api/db/session.py` creates missing tables, columns and indexes at API start
 
 ---
 

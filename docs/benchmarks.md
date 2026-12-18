@@ -5,7 +5,7 @@
 **Date:** 2026-02-19 00:32:00  
 **Iterations:** 100  
 **Hardware:** Mac Mini M-series Apple Silicon (record hardware model here for regression tracking)  
-**Baseline:** Values below are point-in-time snapshots; re-run with `pytest --benchmark-only` to compare.
+**Baseline:** Values below are a point-in-time snapshot. The suite that produced them (`tests/benchmarks/`) was removed on 2026-02-20, so they cannot be re-run from this tree.
 
 ## Results
 
