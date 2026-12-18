@@ -90,7 +90,7 @@ async def list_goals(
     status: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    base = select(Goal).order_by(Goal.priority.desc(), Goal.created_at.desc())
+    base = select(Goal).order_by(Goal.priority.asc(), Goal.created_at.desc())  # 1 is the most urgent: first (S-216)
     if status:
         normalized = status.strip().lower()
         status_aliases: dict[str, tuple[str, ...]] = {

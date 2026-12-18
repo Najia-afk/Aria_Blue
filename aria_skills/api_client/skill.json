@@ -221,7 +221,7 @@
     },
     {
       "name": "get_goals",
-      "description": "Get goals, optionally filtered by status.",
+      "description": "Get goals, optionally filtered by status. Sorted by priority, 1 (most urgent) first; newest first within a priority.",
       "parameters": {
         "type": "object",
         "properties": {
