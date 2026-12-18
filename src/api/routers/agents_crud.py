@@ -146,6 +146,39 @@ def _row_to_response(row) -> AgentResponse:
     )
 
 
+def _keep_isolation(row, updates: dict[str, Any]) -> None:
+    """Keep ``isolated`` and the skills of an isolated agent as they are stored.
+
+    Both are declared in aria_mind/AGENTS.md and written by the agent sync only.
+    An update that asks for other values is refused, so isolation is not switched
+    off and the skill list is not widened through this route.
+    """
+    from aria_engine.tool_registry import ToolRegistry, metadata_marks_isolated
+
+    isolated = metadata_marks_isolated(row.metadata_json)
+    if "metadata" in updates:
+        new_meta = dict(updates["metadata"] or {})
+        if "isolated" in new_meta and metadata_marks_isolated(new_meta) != isolated:
+            raise HTTPException(
+                409,
+                "'isolated' is not changed here: it is declared in AGENTS.md "
+                "(isolated: true) and written by the agent sync. Nothing was saved.",
+            )
+        new_meta.pop("isolated", None)
+        if isolated:
+            new_meta["isolated"] = True
+        updates["metadata"] = new_meta
+    if isolated and "skills" in updates:
+        every_agent = ToolRegistry.ALLOWED_L0_SKILLS  # held whether the row lists them or not
+        if set(updates["skills"] or []) | every_agent != set(row.skills or []) | every_agent:
+            raise HTTPException(
+                409,
+                "The skills of an isolated agent are not changed here: they are declared "
+                "in AGENTS.md and written by the agent sync. Nothing was saved.",
+            )
+        del updates["skills"]
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.get("/agents/db", response_model=list[AgentResponse])
@@ -230,7 +263,11 @@ async def create_agent_db(body: AgentCreate):
 
 @router.put("/agents/db/{agent_id}", response_model=AgentResponse)
 async def update_agent_db(agent_id: str, body: AgentUpdate):
-    """Update an existing agent. Only provided fields are changed."""
+    """Update an existing agent. Only provided fields are changed.
+
+    ``isolated`` and the skills of an isolated agent are kept as stored; a request
+    that asks for other values is refused with 409.
+    """
     from db.models import EngineAgentState
 
     async for db in _get_db():
@@ -242,6 +279,7 @@ async def update_agent_db(agent_id: str, body: AgentUpdate):
             raise HTTPException(404, f"Agent '{agent_id}' not found")
 
         updates = body.model_dump(exclude_unset=True)
+        _keep_isolation(row, updates)
         if "metadata" in updates:
             updates["metadata_json"] = updates.pop("metadata")
         for key, value in updates.items():

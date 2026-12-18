@@ -69,6 +69,41 @@ def _encode_tool_payload(payload: Any) -> str:
         return json.dumps(safe, default=str)
 
 
+def metadata_marks_isolated(metadata: Any) -> bool:
+    """The reading rule for ``isolated`` in ``aria_engine.agent_state.metadata``.
+
+    ``src/api/agents_sync.py`` copies ``isolated: true`` from ``aria_mind/AGENTS.md``
+    into that column; nothing else decides whether an agent is isolated.
+    """
+    return isinstance(metadata, dict) and bool(metadata.get("isolated"))
+
+
+async def is_agent_isolated(db: Any, agent_id: str | None) -> bool:
+    """Whether ``agent_id`` is declared isolated. Isolated agents are given no memory.
+
+    Fails closed. A lookup that fails counts as isolated: one turn without memory
+    costs little, memory in the context of the agent that writes to the internet does
+    not. A session without an agent counts as isolated too: the engines offer it every
+    tool, the exclusive public-channel skills included. An agent id with no
+    ``agent_state`` row is offered core infrastructure only, which holds no exclusive
+    skill, so it is not isolated.
+    """
+    if not agent_id:
+        return True
+    try:
+        from db.models import EngineAgentState
+        from sqlalchemy import select
+
+        result = await db.execute(
+            select(EngineAgentState.metadata_json).where(EngineAgentState.agent_id == agent_id)
+        )
+        row = result.first()
+    except Exception as exc:
+        logger.warning("Isolation lookup failed for agent %s, treated as isolated: %s", agent_id, exc)
+        return True
+    return metadata_marks_isolated(row[0]) if row else False
+
+
 class ToolRegistry:
     """
     Discovers and manages tools from aria_skills.

@@ -59,7 +59,7 @@ async def test_recall_handles_exact_missing_and_nonfinite_distances(monkeypatch,
     result = MagicMock()
     result.all.return_value = [("Verified decision", "decision", 0.9, distance)]
     database = SimpleNamespace(execute=AsyncMock(return_value=result))
-    block = await retrieve_semantic_memories(database, "a controlled memory question")
+    block = await retrieve_semantic_memories.__wrapped__(database, "a controlled memory question")
     assert bool(block) is expected
     assert database.execute.await_count == 1
     assert query.where.call_count >= 1
@@ -85,7 +85,7 @@ async def test_recall_diversifies_duplicate_content(monkeypatch):
     result = MagicMock()
     result.all.return_value = [("Repeated evidence", "decision", 0.9, 0.1)] * 6 + [("Independent evidence", "decision", 0.8, 0.2)]
     database = SimpleNamespace(execute=AsyncMock(return_value=result))
-    block = await retrieve_semantic_memories(database, "a controlled memory question")
+    block = await retrieve_semantic_memories.__wrapped__(database, "a controlled memory question")
     assert block.count("Repeated evidence") == 1
     assert "Independent evidence" in block
 

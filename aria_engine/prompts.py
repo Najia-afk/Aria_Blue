@@ -290,8 +290,14 @@ class PromptAssembler:
                     mf = agent.metadata_json.get("mind_files")
                     if isinstance(mf, list) and mf:
                         mind_files = mf
+                from aria_engine.tool_registry import metadata_marks_isolated
+                # No agent counts as isolated, as in tool_registry.is_agent_isolated.
+                isolated = not agent_id or (
+                    bool(agent) and metadata_marks_isolated(agent.metadata_json)
+                )
             except Exception as e:
                 logger.debug("Could not load agent state: %s", e)
+                isolated = True  # unknown: withhold goal titles rather than hand them out
 
             # Load active goals
             try:
@@ -305,6 +311,8 @@ class PromptAssembler:
                 goals = [row[0] for row in goal_result.fetchall() if row[0]]
             except Exception as e:
                 logger.debug("Could not load goals: %s", e)
+            if isolated:
+                goals = []  # goal titles are private state: none for an isolated agent
 
         return self.assemble(
             agent_id=agent_id,

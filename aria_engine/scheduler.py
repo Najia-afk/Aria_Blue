@@ -668,6 +668,13 @@ class EngineScheduler:
                 "Job %s failed after %d attempts: %s", job_id, max_attempts, last_error
             )
 
+    async def _agent_is_isolated(self, agent_id: str) -> bool:
+        """Whether this job's agent is isolated (aria_engine.tool_registry.is_agent_isolated)."""
+        from aria_engine.tool_registry import is_agent_isolated
+
+        async with self._session_factory() as db:
+            return await is_agent_isolated(db, agent_id)
+
     async def _dispatch_to_agent(
         self,
         job_id: str,
@@ -706,6 +713,11 @@ class EngineScheduler:
             #    cognition.py auto-injects WM but ChatEngine doesn't.
             wm_context_block = ""
             try:
+                # An isolated agent gets no working memory. Raising here uses the
+                # handler below: the block stays empty and the reason is logged.
+                # A lookup that itself fails ends there too: unknown means none.
+                if await self._agent_is_isolated(agent_id):
+                    raise PermissionError(f"agent {agent_id} is isolated")
                 async with http.get(
                     f"{_API_BASE}/api/working-memory/context",
                     params={"limit": "8", "touch_access": "false"},

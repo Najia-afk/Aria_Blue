@@ -393,6 +393,26 @@ SEMANTIC_MEMORY_LIMIT = 5
 SEMANTIC_MEMORY_MIN_SIMILARITY = 0.3
 
 
+def no_memory_for_isolated_agents(recall):
+    """Recall decorator: the caller must name the agent; an isolated one gets nothing.
+
+    An isolated agent reads text written by strangers and writes to public
+    platforms, so no recalled memory enters its context and no query is issued.
+    """
+    import functools
+
+    @functools.wraps(recall)
+    async def guarded(db, user_message: str, *, agent_id: str | None) -> str | None:
+        from aria_engine.tool_registry import is_agent_isolated
+
+        if await is_agent_isolated(db, agent_id):
+            logger.info("Recall skipped: agent %s is isolated", agent_id)
+            return None
+        return await recall(db, user_message)
+    return guarded
+
+
+@no_memory_for_isolated_agents
 async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
     """Query pgvector for memories similar to *user_message*.
 
@@ -499,6 +519,7 @@ def _format_memory_block(memories: list[dict]) -> str:
     return "\n".join(lines)
 
 
+@no_memory_for_isolated_agents
 async def retrieve_archived_conversations(db, user_message: str) -> Optional[str]:
     """Search archived conversations for messages matching *user_message*.
 

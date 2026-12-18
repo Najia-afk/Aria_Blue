@@ -985,7 +985,7 @@ class ChatEngine:
         # ── Semantic memory injection (shared with streaming path) ────────
         try:
             from aria_engine.memory_cache import retrieve_semantic_memories
-            memory_block = await retrieve_semantic_memories(db, current_content)
+            memory_block = await retrieve_semantic_memories(db, current_content, agent_id=session.agent_id)
             if memory_block:
                 messages.append({"role": "system", "content": memory_block})
         except Exception:
@@ -996,7 +996,7 @@ class ChatEngine:
         # current user message, so Aria can recall prior exchanges.
         try:
             from aria_engine.memory_cache import retrieve_archived_conversations
-            archive_block = await retrieve_archived_conversations(db, current_content)
+            archive_block = await retrieve_archived_conversations(db, current_content, agent_id=session.agent_id)
             if archive_block:
                 messages.append({"role": "system", "content": archive_block})
         except Exception:
@@ -1397,6 +1397,15 @@ class ChatEngine:
 
         if not middle_messages:
             return messages
+
+        # An isolated agent gets no summary: it is built from the activity log of every
+        # agent. The oldest middle messages are cut instead, and the conversation says so.
+        from aria_engine.tool_registry import is_agent_isolated
+        if await is_agent_isolated(db, session.agent_id):
+            from aria_engine.transcript import normalize_tool_transcript
+            logger.info("Context cut, no summary: session=%s, %d messages dropped", session.id, len(middle_messages))
+            notice = f"[{len(middle_messages)} earlier messages of this session were dropped to stay within the context limit. No summary was added.]"
+            return normalize_tool_transcript(head_messages + [{"role": "system", "content": notice}] + tail_messages)
 
         try:
             import time as _time

@@ -3,7 +3,9 @@ Agent Sync — parse AGENTS.md and upsert into aria_engine.agent_state.
 
 Called by POST /agents/db/sync and optionally on startup.
 Respects ``app_managed`` flag — rows edited via API/UI are skipped
-unless ``force=True`` is passed.
+unless ``force=True`` is passed. One exception: ``isolated`` and the
+skills of an isolated agent are declared in AGENTS.md only, so they are
+written on every row, app-managed or not.
 
 When ``ARIA_SKILL_AUTO_WIRE=true`` (default), the ``skills`` column is
 NOT overwritten on existing rows — the auto-wiring engine in
@@ -165,6 +167,17 @@ async def sync_agents_from_markdown(
             existing = result.scalar_one_or_none()
 
             if existing:
+                # Isolation is declared in AGENTS.md only, so it is written before the
+                # app_managed test: a row edited through the API or the UI keeps (or
+                # regains) the flag and the exact skill list of an isolated agent.
+                meta = dict(existing.metadata_json or {})
+                if agent["isolated"]:
+                    meta["isolated"] = True
+                    existing.skills = agent["skills"]
+                else:
+                    meta.pop("isolated", None)
+                if meta != (existing.metadata_json or {}):
+                    existing.metadata_json = meta
                 if existing.app_managed and not force:
                     # Row was edited through the API/UI — don't overwrite
                     skipped += 1

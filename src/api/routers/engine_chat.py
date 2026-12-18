@@ -201,8 +201,10 @@ async def create_session(
                     from .db import AsyncSessionLocal
                 except ImportError:
                     from db import AsyncSessionLocal
+                # The session's own agent id, also when it is empty: a session without an
+                # agent counts as isolated (tool_registry.is_agent_isolated), no goal titles.
                 assembled = await assembler.assemble_for_session(
-                    agent_id=body.agent_id or "aria",
+                    agent_id=body.agent_id,
                     db_session_factory=AsyncSessionLocal,
                 )
                 system_prompt = str(assembled)
