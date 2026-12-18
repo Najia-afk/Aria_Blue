@@ -2,11 +2,11 @@
 Tests for the knowledge_graph skill (Layer 3 — domain).
 
 Covers:
-- Entity creation (API-backed + fallback)
+- Entity creation (stored, and the failure when the API did not confirm it)
 - Relation management
 - Entity querying / search
 - Graph traversal
-- Error/fallback paths
+- Error paths and read fallbacks
 """
 from __future__ import annotations
 
@@ -93,17 +93,42 @@ async def test_add_entity_with_properties():
     assert result.success
 
 
+# S-284: an entity or relation the API did not confirm is a failure that names it; no copy stays in the process.
+NOT_CONFIRMED = [
+    AsyncMock(side_effect=Exception("API down")),
+    AsyncMock(return_value=MagicMock(
+        __bool__=lambda self: False,
+        error="POST /knowledge-graph/entities failed: the API answered HTTP 409: Entity creation failed",
+    )),
+    AsyncMock(return_value=MagicMock(
+        __bool__=lambda self: True, error=None,
+        data={"created": False, "skipped": True, "reason": "test_or_noise_payload"},
+    )),
+]
+
+
 @pytest.mark.asyncio
-async def test_add_entity_api_fallback():
-    """When API fails, entity is stored in local fallback cache."""
+@pytest.mark.parametrize("post", NOT_CONFIRMED)
+async def test_add_entity_not_stored_is_a_failure(post):
     api = _mock_api()
-    api.post = AsyncMock(return_value=MagicMock(
-        __bool__=lambda self: False, error="API error"
-    ))
+    api.post = post
     skill, _ = await _make_skill(api)
-    result = await skill.add_entity(name="LocalOnly", entity_type="test")
-    assert result.success
-    assert "test:localonly" in skill._entities
+
+    result = await skill.add_entity(name="LocalOnly", entity_type="person")
+
+    assert result.success is False and result.data is None
+    assert result.error.startswith("Entity 'LocalOnly' (person) was NOT stored: ")
+    assert "What you can do" in result.error and "/knowledge-graph" not in result.error
+    assert skill._entities == {}
+
+
+@pytest.mark.asyncio
+async def test_add_entity_success_answer_is_the_api_answer():
+    skill, _ = await _make_skill()
+
+    result = await skill.add_entity(name="Python", entity_type="concept")
+
+    assert result.success and result.data == {"id": "concept:python", "name": "Python", "type": "concept"}
 
 
 # ---------------------------------------------------------------------------
@@ -120,17 +145,30 @@ async def test_add_relation():
 
 
 @pytest.mark.asyncio
-async def test_add_relation_api_fallback():
+@pytest.mark.parametrize("post", NOT_CONFIRMED)
+async def test_add_relation_not_stored_is_a_failure(post):
+    api = _mock_api()
+    api.post = post
+    skill, _ = await _make_skill(api)
+
+    result = await skill.add_relation(from_entity="a", relation="related", to_entity="b")
+
+    assert result.success is False and result.data is None
+    assert result.error.startswith("Relation a -[related]-> b was NOT stored: ")
+    assert skill._relations == []
+
+
+@pytest.mark.asyncio
+async def test_add_relation_success_answer_is_the_api_answer():
     api = _mock_api()
     api.post = AsyncMock(return_value=MagicMock(
-        __bool__=lambda self: False, error="API error"
+        __bool__=lambda self: True, error=None, data={"id": "rel-1", "created": True},
     ))
     skill, _ = await _make_skill(api)
-    result = await skill.add_relation(
-        from_entity="a", relation="related", to_entity="b"
-    )
-    assert result.success
-    assert len(skill._relations) == 1
+
+    result = await skill.add_relation(from_entity="a", relation="related", to_entity="b")
+
+    assert result.success and result.data == {"id": "rel-1", "created": True}
 
 
 # ---------------------------------------------------------------------------

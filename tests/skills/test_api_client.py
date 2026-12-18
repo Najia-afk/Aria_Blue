@@ -356,3 +356,99 @@ def test_write_tools_take_every_argument_their_manifest_declares():
     declared = {tool["name"]: set(tool["parameters"]["properties"]) for tool in manifest["tools"]}
     for name in ("set_memory", "create_goal", "update_goal", "create_entity", "create_relation"):
         assert declared[name] <= set(inspect.signature(getattr(AriaAPIClient, name)).parameters), name
+
+# -- S-284: a failed write says why in the API's words, never with its address --
+def _refusal(status: int, body: dict) -> httpx.Response:
+    return httpx.Response(status, json=body, request=httpx.Request("POST", "http://test-api:8000/api/goals"))
+
+ON_HOLD = "This goal is on hold. Only the operator can resume it; work on another goal."
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("status, body, reason", [
+    (403, {"detail": ON_HOLD}, f"the API answered HTTP 403: {ON_HOLD}"),
+    (404, {"detail": "Not Found"}, "the API answered HTTP 404: Not Found"),
+    (422, {"detail": [{"type": "missing", "loc": ["body", "title"], "msg": "Field required", "input": {}}]},
+     "the API answered HTTP 422: title: Field required"),
+    (409, {"detail": "Entity creation failed: duplicate key\n[SQL: INSERT INTO aria_data.knowledge_entities]"},
+     "the API answered HTTP 409: Entity creation failed: duplicate key"),
+    (500, {"error": "Internal server error", "detail": 'null value in column "hour_slot" of relation "hourly_goals"'},
+     "the API failed (HTTP 500)"),
+])
+async def test_failed_write_gives_the_status_and_the_routes_reason(api_client, status, body, reason):
+    api_client._client.request = AsyncMock(return_value=_refusal(status, body))
+    result = await api_client.post("/goals", data={})
+    assert result.success is False and result.error == f"POST /goals failed: {reason}"
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call, verb", [
+    (lambda c: c.post("/goals", data={}), "POST /goals"),
+    (lambda c: c.patch("/goals/g1", data={}), "PATCH /goals/g1"),
+    (lambda c: c.put("/social/p1", data={}), "PUT /social/p1"),
+    (lambda c: c.delete("/goals/g1"), "DELETE /goals/g1"),
+])
+async def test_every_write_verb_names_the_reason_without_the_address(api_client, call, verb):
+    api_client._client.request = AsyncMock(return_value=_refusal(403, {"detail": ON_HOLD}))
+    result = await call(api_client)
+    assert result.error == f"{verb} failed: the API answered HTTP 403: {ON_HOLD}"
+    assert "test-api" not in result.error and "http" not in result.error.replace("HTTP", "")
+
+@pytest.mark.asyncio
+async def test_unreachable_api_and_open_circuit_are_named(api_client):
+    api_client._client.request = AsyncMock(side_effect=httpx.ConnectError("All connection attempts failed"))
+    unreachable = await api_client.post("/goals", data={})
+    assert unreachable.error == "POST /goals failed: the API could not be reached (ConnectError)"
+    api_client._circuit_open_until = time.monotonic() + 60
+    blocked = await api_client.post("/goals", data={})
+    assert blocked.error == "POST /goals failed: API circuit breaker is open"
+
+_REQUEST = httpx.Request("POST", "http://test-api:8000/api/goals")
+
+@pytest.mark.parametrize("exc, reason", [
+    (httpx.HTTPStatusError("404", request=_REQUEST, response=httpx.Response(404, text="<html>no json</html>", request=_REQUEST)),
+     "the API answered HTTP 404"),
+    (httpx.HTTPStatusError("422", request=_REQUEST, response=httpx.Response(
+        422, json={"detail": [{"loc": None, "msg": "bad body"}, "odd entry"]}, request=_REQUEST)),
+     "the API answered HTTP 422: request: bad body"),
+    (RuntimeError("API client is not initialized"), "API client is not initialized"),
+    (ValueError(), "ValueError"),
+])
+def test_failure_reason_has_an_answer_for_every_failure(exc, reason):
+    assert AriaAPIClient._failure_reason(exc) == reason
+
+@pytest.mark.asyncio
+async def test_hourly_goal_update_carries_the_routes_reason(api_client):
+    detail = "Hourly goal 7 not found; nothing was updated."
+    api_client._client.request = AsyncMock(return_value=_refusal(404, {"detail": detail}))
+    result = await api_client.update_hourly_goal(7, "completed")
+    assert result.success is False and result.error == f"Failed to update hourly goal (404): {detail}"
+
+# -- S-284: the answer of a write tool when the API did not confirm the write ---
+@pytest.mark.parametrize("outcome, why", [
+    (SkillResult.fail("POST /goals failed: the API answered HTTP 404: Not Found"), "the API answered HTTP 404: Not Found"),
+    (SkillResult.fail("PATCH /goals/g1 failed: the API failed (HTTP 500)"), "the API failed (HTTP 500)"),
+    (SkillResult.ok({"created": False, "skipped": True, "reason": "test_or_noise_payload"}),
+     "the API did not store it (test_or_noise_payload)"),
+    (SkillResult.ok({"stored": False}), "the API did not store it (no reason given)"),
+    (Exception("API down"), "API down"),
+    (None, "the API gave no reason"),
+])
+def test_not_stored_names_what_why_and_the_next_step(outcome, why, caplog):
+    with caplog.at_level("WARNING", logger="aria.skills.api_client"):
+        text = AriaAPIClient._not_stored("Goal 'X'", outcome)
+    assert text == (
+        f"Goal 'X' was NOT stored: {why}. No copy of it was kept. What you can do: if the reason names "
+        "a problem with the call, correct it and call again; otherwise call again later."
+    )
+    assert f"Write not stored: Goal 'X' ({why})" in caplog.text
+
+@pytest.mark.parametrize("confirmed", [
+    SkillResult.ok({"id": "1", "created": True}), SkillResult.ok({"updated": True}), SkillResult.ok({}),
+])
+def test_not_stored_is_none_when_the_api_confirmed_the_write(confirmed, caplog):
+    with caplog.at_level("WARNING", logger="aria.skills.api_client"):
+        assert AriaAPIClient._not_stored("Goal 'X'", confirmed) is None
+    assert caplog.text == ""
+
+def test_not_stored_takes_the_next_step_of_the_tool():
+    text = AriaAPIClient._not_stored("The review", Exception("API down"), "What you can do: keep it in a file.")
+    assert text == "The review was NOT stored: API down. No copy of it was kept. What you can do: keep it in a file."

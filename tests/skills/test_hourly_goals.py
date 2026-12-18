@@ -7,8 +7,8 @@ Covers:
 - Get current goals
 - Complete a goal
 - Day summary generation
-- Clear past goals
-- API fallback paths
+- Clear past goals (answers that nothing can be cleared)
+- Writes the API did not confirm, and read fallbacks
 """
 from __future__ import annotations
 
@@ -89,18 +89,38 @@ async def test_set_goal_invalid_hour_high():
     assert "Hour must be 0-23" in result.error
 
 
+# S-284: an hourly goal the API did not confirm is a failure that names it; no copy stays in the process.
+NOT_CONFIRMED = [
+    AsyncMock(side_effect=Exception("API down")),
+    AsyncMock(return_value=SkillResult.fail("POST /hourly-goals failed: the API failed (HTTP 500)")),
+    AsyncMock(return_value=SkillResult.ok({"created": False, "skipped": True, "reason": "test_or_patch_noise"})),
+]
+
+
 @pytest.mark.asyncio
-async def test_set_goal_api_failure_fallback(mock_api):
+@pytest.mark.parametrize("post", NOT_CONFIRMED)
+async def test_set_goal_not_stored_is_a_failure(mock_api, post):
     skill = _make_skill()
     skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(side_effect=Exception("API down"))
+    mock_api.post = post
 
     result = await skill.set_goal(hour=14, goal="Fallback goal")
-    assert result.success
-    assert result.data["goal"] == "Fallback goal"
-    assert result.data["status"] == "pending"
-    assert 14 in skill._hourly_goals
+
+    assert result.success is False and result.data is None
+    assert result.error.startswith("The hourly goal for hour 14 was NOT stored: ")
+    assert "api_client__create_goal" in result.error and "/hourly-goals" not in result.error
+    assert skill._hourly_goals == {}
+
+
+@pytest.mark.asyncio
+async def test_set_goal_success_answer_is_the_api_answer(mock_api):
+    skill = _make_skill()
+    skill._api = mock_api
+    mock_api.post = AsyncMock(return_value=SkillResult.ok({"created": True}))
+
+    result = await skill.set_goal(hour=10, goal="Write tests", priority="high")
+
+    assert result.success and result.data == {"created": True}
 
 
 # ---------------------------------------------------------------------------
@@ -152,20 +172,29 @@ async def test_complete_goal_success(mock_api):
     mock_api.patch = AsyncMock(return_value=SkillResult.ok({"status": "completed"}))
 
     result = await skill.complete_goal(goal_id="hg_10_0")
-    assert result.success
+    assert result.success and result.data == {"status": "completed"}
     mock_api.patch.assert_called_once()
 
 
 @pytest.mark.asyncio
-async def test_complete_goal_fallback_not_found(mock_api):
+@pytest.mark.parametrize("patch_call", [
+    AsyncMock(side_effect=Exception("API down")),
+    AsyncMock(return_value=SkillResult.fail(
+        "PATCH /hourly-goals/7 failed: the API answered HTTP 404: Hourly goal 7 not found; nothing was updated."
+    )),
+])
+async def test_complete_goal_not_stored_is_a_failure(mock_api, patch_call):
+    """S-284: the copy kept in the process is not completed and reported as the stored goal."""
     skill = _make_skill()
     skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.patch = AsyncMock(side_effect=Exception("API down"))
+    mock_api.patch = patch_call
+    skill._hourly_goals[3] = [{"id": "7", "status": "pending", "goal": "Old"}]
 
-    result = await skill.complete_goal(goal_id="nonexistent")
-    assert not result.success
-    assert "not found" in result.error.lower()
+    result = await skill.complete_goal(goal_id="7")
+
+    assert result.success is False and result.data is None
+    assert result.error.startswith("The completion of hourly goal 7 was NOT stored: ")
+    assert skill._hourly_goals[3][0]["status"] == "pending"
 
 
 # ---------------------------------------------------------------------------
@@ -194,16 +223,13 @@ async def test_get_day_summary(mock_api):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_clear_past_goals():
+async def test_clear_past_goals_says_that_nothing_was_cleared():
+    """S-284: no API route deletes hourly goals, so the tool does not answer "cleared"."""
     skill = _make_skill()
-    skill._status = SkillStatus.AVAILABLE
-    current_hour = datetime.now(timezone.utc).hour
-    # Add goals for past hours
-    if current_hour > 0:
-        skill._hourly_goals[0] = [{"id": "hg_0_0", "status": "pending", "goal": "Old"}]
-    skill._hourly_goals[current_hour] = [{"id": "hg_now_0", "status": "pending", "goal": "Now"}]
+    skill._api = AsyncMock()
 
     result = await skill.clear_past_goals()
-    assert result.success
-    # Past hour goals should be cleared, current should remain
-    assert current_hour in skill._hourly_goals or current_hour == 0
+
+    assert result.success is False and result.error.startswith("No hourly goal was cleared: ")
+    assert "hourly_goals__complete_goal" in result.error
+    assert skill._api.mock_calls == []

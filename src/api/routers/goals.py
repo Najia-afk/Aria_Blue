@@ -479,6 +479,16 @@ async def update_goal(
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
         await db.commit()
+    else:
+        # S-284: a request with nothing to store is not "updated", whether or not the goal exists.
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Goal not updated: the request holds no field this route stores "
+                f"({', '.join(UpdateGoal.model_fields)})."
+                + (" deliverable_path was checked and is not stored by itself." if "deliverable" in response else "")
+            ),
+        )
     return response
 
 
@@ -569,10 +579,18 @@ async def update_hourly_goal(
     goal_id: int, body: UpdateHourlyGoal, db: AsyncSession = Depends(get_db)
 ):
     status = body.status
+    if status is None:
+        # S-284: without a status there is nothing to store; writing NULL is not an update.
+        raise HTTPException(
+            status_code=422,
+            detail="Hourly goal not updated: the request holds no status, the only field this route stores.",
+        )
     values: dict = {"status": status}
     if status == "completed":
         from sqlalchemy import text
         values["completed_at"] = text("NOW()")
-    await db.execute(update(HourlyGoal).where(HourlyGoal.id == goal_id).values(**values))
+    result = await db.execute(update(HourlyGoal).where(HourlyGoal.id == goal_id).values(**values))
+    if result.rowcount == 0:
+        raise HTTPException(status_code=404, detail=f"Hourly goal {goal_id} not found; nothing was updated.")
     await db.commit()
     return {"updated": True}

@@ -10,7 +10,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 from typing import Any
 
-from aria_skills.api_client import get_api_client
+from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.api_client.cache import get_shared_cache
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
 from aria_skills.registry import SkillRegistry
@@ -26,8 +26,9 @@ class KnowledgeGraphSkill(BaseSkill):
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        self._entities: dict[str, dict] = {}  # fallback cache
-        self._relations: list[dict] = []  # fallback cache
+        # Read by the query fallbacks. Never written: a write the API did not confirm is not kept (S-284).
+        self._entities: dict[str, dict] = {}
+        self._relations: list[dict] = []
         self._api = None
         self._cache = get_shared_cache()
     
@@ -67,19 +68,18 @@ class KnowledgeGraphSkill(BaseSkill):
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         
+        what = f"Entity '{name}' ({entity_type})"
         try:
             result = await self._api.post("/knowledge-graph/entities", data=entity)
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(what, result):
+                return SkillResult.fail(refused)
             api_data = result.data
             saved = api_data if api_data else entity
             self._cache.invalidate(name)
             self._cache.put_entity(saved)
             return SkillResult.ok(saved)
         except Exception as e:
-            self.logger.warning(f"API add_entity failed, using fallback: {e}")
-            self._entities[entity_id] = entity
-            return SkillResult.ok(entity)
+            return SkillResult.fail(AriaAPIClient._not_stored(what, e))
     
     async def add_relation(
         self,
@@ -97,24 +97,17 @@ class KnowledgeGraphSkill(BaseSkill):
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         
+        what = f"Relation {from_entity} -[{relation}]-> {to_entity}"
         try:
             result = await self._api.post("/knowledge-graph/relations", data=rel)
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(what, result):
+                return SkillResult.fail(refused)
             api_data = result.data
             self._cache.invalidate(from_entity)
             self._cache.invalidate(to_entity)
             return SkillResult.ok(api_data if api_data else rel)
         except Exception as e:
-            detail = ""
-            if hasattr(e, "response") and e.response is not None:
-                try:
-                    detail = f" — API response: {e.response.text[:500]}"
-                except Exception:
-                    pass
-            self.logger.warning(f"API add_relation failed, using fallback: {e}{detail}")
-            self._relations.append(rel)
-            return SkillResult.ok(rel)
+            return SkillResult.fail(AriaAPIClient._not_stored(what, e))
 
     async def get_entities(
         self,

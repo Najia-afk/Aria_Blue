@@ -73,7 +73,7 @@ async def test_goal_crud_lifecycle():
 
 @pytest.mark.asyncio
 async def test_goal_subtask_lifecycle():
-    """Create goal → add subtasks → complete subtasks → check parent progress."""
+    """Create goal → add subtask → complete subtask while the API is down: every step is a failure."""
     from aria_skills.goals import GoalSchedulerSkill
 
     api = AsyncMock()
@@ -83,27 +83,24 @@ async def test_goal_subtask_lifecycle():
     skill._max_active = 10
     skill._default_priority = 3
 
-    # Use API-failure fallback path so we can test local state management
+    # S-284: with the API down nothing is stored, and no step answers ok from a copy in the process
     api.post = AsyncMock(side_effect=Exception("API down"))
     api.patch = AsyncMock(side_effect=Exception("API down"))
 
-    # 1. Create parent goal (fallback)
+    # 1. Create parent goal
     create_result = await skill.create_goal(title="Write Tests")
-    assert create_result.success
-    goal_id = create_result.data["id"]
+    assert not create_result.success
+    assert create_result.error.startswith("Goal 'Write Tests' was NOT stored: API down.")
 
-    # 2. Add subtasks
-    sub1 = await skill.add_subtask(parent_id=goal_id, title="Unit tests")
-    assert sub1.success
-    sub2 = await skill.add_subtask(parent_id=goal_id, title="Integration tests")
-    assert sub2.success
+    # 2. Add a subtask
+    sub1 = await skill.add_subtask(parent_id="goal_1", title="Unit tests")
+    assert not sub1.success
+    assert sub1.error.startswith("Subtask 'Unit tests' of goal goal_1 was NOT stored: API down.")
 
-    # 3. Complete first subtask
-    sub1_id = sub1.data["subtask"]["id"]
-    result = await skill.complete_subtask(parent_id=goal_id, subtask_id=sub1_id)
-    assert result.success
-    # 1 of 2 subtasks complete = 50%
-    assert result.data["parent_progress"] == 50
+    # 3. Complete a subtask
+    result = await skill.complete_subtask(parent_id="goal_1", subtask_id="goal_1_sub_1")
+    assert not result.success
+    assert "was NOT stored" in result.error and skill._goals == {}
 
 
 # ===========================================================================

@@ -92,7 +92,7 @@
     },
     {
       "name": "clear_past_goals",
-      "description": "Clear completed or expired hourly goals from past periods.",
+      "description": "Clear completed or expired hourly goals from past periods. Not available at present: the API has no route that deletes hourly goals, so the answer is a failure and nothing changes.",
       "parameters": {
         "type": "object",
         "properties": {}

@@ -3,7 +3,7 @@ Tests for the performance skill (Layer 4 — orchestration).
 
 Covers:
 - Initialization and health check
-- Log review creation (success + API fallback)
+- Log review creation (stored, and the failure when the API did not confirm it)
 - Get reviews (with limit)
 - Improvement summary aggregation
 - Error paths
@@ -69,11 +69,16 @@ async def test_log_review_success(mock_api):
 
 
 @pytest.mark.asyncio
-async def test_log_review_api_fallback(mock_api):
+@pytest.mark.parametrize("post", [
+    AsyncMock(side_effect=Exception("API down")),
+    AsyncMock(return_value=SkillResult.fail("POST /performance failed: the API failed (HTTP 500)")),
+    AsyncMock(return_value=SkillResult.ok({"created": False, "reason": "refused"})),
+])
+async def test_log_review_not_stored_is_a_failure(mock_api, post):
+    """S-284: a review the API did not confirm is a failure that names it; no copy stays in the process."""
     skill = _make_skill()
     skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(side_effect=Exception("API down"))
+    mock_api.post = post
 
     result = await skill.log_review(
         period="2026-02-24",
@@ -81,9 +86,22 @@ async def test_log_review_api_fallback(mock_api):
         failures=[],
         improvements=["Retry logic"],
     )
-    assert result.success
-    assert result.data["id"] == "perf_1"
-    assert len(skill._logs) == 1
+
+    assert result.success is False and result.data is None
+    assert result.error.startswith("The performance review for 2026-02-24 was NOT stored: ")
+    assert "api_client__write_artifact" in result.error and "/performance" not in result.error
+    assert skill._logs == []
+
+
+@pytest.mark.asyncio
+async def test_log_review_success_answer_is_the_api_answer(mock_api):
+    skill = _make_skill()
+    skill._api = mock_api
+    mock_api.post = AsyncMock(return_value=SkillResult.ok({"created": True}))
+
+    result = await skill.log_review(period="2026-02-24", successes=["OK"], failures=[], improvements=[])
+
+    assert result.success and result.data == {"created": True}
 
 
 # ---------------------------------------------------------------------------

@@ -110,6 +110,7 @@ async def test_sprint_plan_success(mock_api):
     assert len(result.data["assigned"]) == 3
     for item in result.data["assigned"]:
         assert item["success"] is True
+    assert result.data == {"sprint": "Sprint 7", "assigned": [{"goal_id": g, "success": True} for g in ("g1", "g2", "g3")]}
 
 
 @pytest.mark.asyncio
@@ -124,10 +125,32 @@ async def test_sprint_plan_partial_failure(mock_api):
     ])
 
     result = await skill.sprint_plan(sprint_name="Sprint 7", goal_ids=["g1", "g2"])
-    assert result.success
+    # S-284: not a success, and the answer still says which goal was changed and which was not
+    assert result.success is False
     assigned = result.data["assigned"]
     assert assigned[0]["success"] is True
     assert assigned[1]["success"] is False
+    assert result.error.startswith("The assignment to sprint 'Sprint 7' for 1 of 2 goals (g2) was NOT stored: Goal not found.")
+    assert "call again for those goals only" in result.error
+
+
+@pytest.mark.asyncio
+async def test_sprint_plan_nothing_stored_is_a_failure(mock_api):
+    """S-284: a batch in which no goal was changed does not answer ok."""
+    skill = _make_skill()
+    skill._api = mock_api
+    mock_api.patch = AsyncMock(return_value=SkillResult.fail(
+        "PATCH /goals/g1 failed: the API answered HTTP 404: Goal g1 not found"
+    ))
+
+    result = await skill.sprint_plan(sprint_name="Sprint 7", goal_ids=["g1", "g2"])
+
+    assert result.success is False
+    assert result.error.startswith(
+        "The assignment to sprint 'Sprint 7' for 2 of 2 goals (g1, g2) was NOT stored: "
+        "the API answered HTTP 404: Goal g1 not found."
+    )
+    assert [item["success"] for item in result.data["assigned"]] == [False, False]
 
 
 # ---------------------------------------------------------------------------
@@ -218,6 +241,28 @@ async def test_sprint_prioritize_success(mock_api):
     for i, item in enumerate(result.data["reordered"]):
         assert item["position"] == i
         assert item["success"] is True
+    assert result.data["reordered"][0] == {"goal_id": "g3", "position": 0, "success": True}
+
+
+@pytest.mark.asyncio
+async def test_sprint_prioritize_not_stored_is_a_failure(mock_api):
+    """S-284: a goal whose position was not stored makes the answer a failure that names it."""
+    skill = _make_skill()
+    skill._api = mock_api
+    mock_api.patch = AsyncMock(side_effect=[
+        SkillResult.ok({"moved": True}),
+        SkillResult.fail("PATCH /goals/g1/move failed: the API answered HTTP 403: This goal is on hold. Only the operator can resume it; work on another goal."),
+    ])
+
+    result = await skill.sprint_prioritize(column="todo", goal_ids_ordered=["g3", "g1"])
+
+    assert result.success is False
+    assert result.error.startswith(
+        "The new order of column 'todo' for 1 of 2 goals (g1) was NOT stored: "
+        "the API answered HTTP 403: This goal is on hold. Only the operator can resume it; work on another goal."
+    )
+    assert result.data["column"] == "todo"
+    assert [item["success"] for item in result.data["reordered"]] == [True, False]
 
 
 # ---------------------------------------------------------------------------

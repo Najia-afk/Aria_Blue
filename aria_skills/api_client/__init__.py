@@ -8,7 +8,9 @@ Skills should use this instead of direct database access.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import re
 from urllib.parse import unquote
 import time
 from typing import Any
@@ -287,6 +289,63 @@ class AriaAPIClient(BaseSkill):
             f"It accepts: {', '.join(accepted)}."
         )
 
+    @staticmethod
+    def _failure_reason(exc: Exception) -> str:
+        """S-284: why an API call failed, in words for a tool answer.
+
+        The status and the first line of the reason the route wrote. Never the URL or a host name,
+        and nothing from a 5xx body, which can hold a database message.
+        """
+        response = getattr(exc, "response", None)
+        status = getattr(response, "status_code", None)
+        if not isinstance(status, int):
+            if HAS_HTTPX and isinstance(exc, httpx.HTTPError):
+                return f"the API could not be reached ({type(exc).__name__})"
+            return str(exc) or type(exc).__name__
+        if status >= 500:
+            return f"the API failed (HTTP {status})"
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            detail = None
+        if isinstance(detail, list):  # request validation: one entry per field
+            detail = "; ".join(
+                f"{'.'.join(str(part) for part in (item.get('loc') or ())[1:]) or 'request'}: {item.get('msg')}"
+                for item in detail if isinstance(item, dict)
+            )
+        if not (isinstance(detail, str) and detail.strip()):
+            return f"the API answered HTTP {status}"
+        return f"the API answered HTTP {status}: {detail.strip().splitlines()[0][:300]}"
+
+    _RETRY_OR_CORRECT = (
+        "What you can do: if the reason names a problem with the call, correct it and call again; "
+        "otherwise call again later."
+    )
+
+    @staticmethod
+    def _not_stored(what: str, outcome: Any, next_step: str = "") -> str | None:
+        """S-284: the failure a write tool answers when the API did not confirm the write; None when it did.
+
+        ``outcome`` is the result of the API call, or the exception it raised. The text names what
+        was not stored, why (the API's status and own reason) and what to do next. The caller keeps
+        no copy in the process: a write that is not confirmed is never reported as saved.
+        """
+        if isinstance(outcome, Exception):
+            why = AriaAPIClient._failure_reason(outcome)
+        elif outcome:
+            checked = AriaAPIClient._stored_or_fail("store it", getattr(outcome, "data", outcome))
+            if checked.success:
+                return None
+            why = checked.error.removeprefix("Failed to store it: ")
+        else:
+            why = getattr(outcome, "error", None) or "the API gave no reason"
+        why = re.sub(r"^(POST|PATCH|PUT|DELETE) \S+ failed: ", "", str(why)).rstrip(". ")
+        logging.getLogger("aria.skills.api_client").warning("Write not stored: %s (%s)", what, why)
+        return (
+            f"{what} was NOT stored: {why}. No copy of it was kept. "
+            f"{next_step or AriaAPIClient._RETRY_OR_CORRECT}"
+        )
+
     async def get_memory(self, key: str) -> SkillResult:
         """Get a specific memory by key."""
         try:
@@ -544,7 +603,7 @@ class AriaAPIClient(BaseSkill):
             })
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to update hourly goal: {e}")
+            return SkillResult.fail(self._artifact_error("update hourly goal", e))
     
     # ========================================
     # Knowledge Graph
@@ -1421,7 +1480,7 @@ class AriaAPIClient(BaseSkill):
             )
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"POST {path} failed: {e}")
+            return SkillResult.fail(f"POST {path} failed: {self._failure_reason(e)}")
     
     async def patch(self, path: str, data: dict | None = None) -> SkillResult:
         """Generic PATCH request."""
@@ -1429,7 +1488,7 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("PATCH", path, json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"PATCH {path} failed: {e}")
+            return SkillResult.fail(f"PATCH {path} failed: {self._failure_reason(e)}")
 
     async def put(self, path: str, data: dict | None = None) -> SkillResult:
         """Generic PUT request."""
@@ -1437,7 +1496,7 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("PUT", path, json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"PUT {path} failed: {e}")
+            return SkillResult.fail(f"PUT {path} failed: {self._failure_reason(e)}")
     
     async def delete(self, path: str) -> SkillResult:
         """Generic DELETE request."""
@@ -1445,7 +1504,7 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("DELETE", path)
             return SkillResult.ok(resp.json())
         except Exception as e:
-            return SkillResult.fail(f"DELETE {path} failed: {e}")
+            return SkillResult.fail(f"DELETE {path} failed: {self._failure_reason(e)}")
 
     # ── Source Read Access (E12-S124) — read-only, GET only ─────────
 

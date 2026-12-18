@@ -8,7 +8,7 @@ Persists via REST API (TICKET-12: eliminate in-memory stubs).
 from datetime import datetime, timezone
 from typing import Any
 
-from aria_skills.api_client import get_api_client
+from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
 
@@ -20,10 +20,17 @@ class PerformanceSkill(BaseSkill):
     
     Records successes, failures, and improvement areas.
     """
+
+    # S-284: the next step when a review is not stored.
+    _KEEP_AS_FILE = (
+        "What you can do: call again later; if it fails the same way, keep the review in a file "
+        "with api_client__write_artifact."
+    )
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        self._logs: list[dict] = []  # fallback cache
+        # Read by the review fallbacks. Never written: a review the API did not confirm is not kept (S-284).
+        self._logs: list[dict] = []
         self._api = None
     
     @property
@@ -73,17 +80,15 @@ class PerformanceSkill(BaseSkill):
             "logged_at": datetime.now(timezone.utc).isoformat(),
         }
         
+        what = f"The performance review for {period}"
         try:
             result = await self._api.post("/performance", data=log)
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(what, result, self._KEEP_AS_FILE):
+                return SkillResult.fail(refused)
             api_data = result.data
             return SkillResult.ok(api_data if api_data else log)
         except Exception as e:
-            self.logger.warning(f"API log_review failed, using fallback: {e}")
-            log["id"] = f"perf_{len(self._logs) + 1}"
-            self._logs.append(log)
-            return SkillResult.ok(log)
+            return SkillResult.fail(AriaAPIClient._not_stored(what, e, self._KEEP_AS_FILE))
     
     @logged_method()
     async def get_reviews(self, limit: int = 10) -> SkillResult:

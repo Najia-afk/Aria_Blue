@@ -74,7 +74,7 @@
           },
           "parent_id": {
             "type": "string",
-            "description": "Optional parent goal ID for subtasks"
+            "description": "Not stored: a goal has no parent link. A call that passes it is refused and nothing is written; name the parent goal in the description or in tags."
           },
           "tags": {
             "type": "array",
@@ -113,7 +113,7 @@
           },
           "notes": {
             "type": "string",
-            "description": "Progress notes"
+            "description": "Not stored: a goal has no notes field. A call that passes it is refused and nothing is written; put the text in the description with api_client__update_goal."
           }
         },
         "required": [
@@ -155,7 +155,7 @@
     },
     {
       "name": "add_subtask",
-      "description": "Add a subtask to an existing goal.",
+      "description": "Add a subtask to an existing goal. Not stored at present: the API has no place for subtasks, so the answer is a failure that says so. Create the step as its own goal with api_client__create_goal.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -180,7 +180,7 @@
     },
     {
       "name": "complete_subtask",
-      "description": "Mark a subtask as completed.",
+      "description": "Mark a subtask as completed. Not stored at present: the API has no place for subtasks, so the answer is a failure that says so.",
       "parameters": {
         "type": "object",
         "properties": {

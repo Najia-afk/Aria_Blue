@@ -8,7 +8,7 @@ Persists via REST API (TICKET-12: eliminate in-memory stubs).
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from aria_skills.api_client import get_api_client
+from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
 
@@ -20,10 +20,17 @@ class HourlyGoalsSkill(BaseSkill):
     
     Creates and tracks small goals for each hour slot.
     """
+
+    # S-284: the next step when an hourly goal is not stored.
+    _KEEP_AS_GOAL = (
+        "What you can do: call again later; if it fails the same way, keep the item as a goal "
+        "with api_client__create_goal."
+    )
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        self._hourly_goals: dict[int, list[dict]] = {}  # fallback cache
+        # Read by the goal fallbacks. Never written: a goal the API did not confirm is not kept (S-284).
+        self._hourly_goals: dict[int, list[dict]] = {}
         self._api = None
     
     @property
@@ -74,19 +81,15 @@ class HourlyGoalsSkill(BaseSkill):
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
         
+        what = f"The hourly goal for hour {hour}"
         try:
             result = await self._api.post("/hourly-goals", data=goal_data)
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(what, result, self._KEEP_AS_GOAL):
+                return SkillResult.fail(refused)
             api_data = result.data
             return SkillResult.ok(api_data if api_data else goal_data)
         except Exception as e:
-            self.logger.warning(f"API set_goal failed, using fallback: {e}")
-            if hour not in self._hourly_goals:
-                self._hourly_goals[hour] = []
-            goal_data["id"] = f"hg_{hour}_{len(self._hourly_goals[hour])}"
-            self._hourly_goals[hour].append(goal_data)
-            return SkillResult.ok(goal_data)
+            return SkillResult.fail(AriaAPIClient._not_stored(what, e, self._KEEP_AS_GOAL))
     
     @logged_method()
     async def get_current_goals(
@@ -136,20 +139,14 @@ class HourlyGoalsSkill(BaseSkill):
             "status": "completed",
             "completed_at": datetime.now(timezone.utc).isoformat(),
         }
+        what = f"The completion of hourly goal {goal_id}"
         try:
             result = await self._api.patch(f"/hourly-goals/{goal_id}", data=update_data)
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(what, result):
+                return SkillResult.fail(refused)
             return SkillResult.ok(result.data)
         except Exception as e:
-            self.logger.warning(f"API complete_goal failed, using fallback: {e}")
-            for hour, goals in self._hourly_goals.items():
-                for goal in goals:
-                    if goal["id"] == goal_id:
-                        goal["status"] = "completed"
-                        goal["completed_at"] = update_data["completed_at"]
-                        return SkillResult.ok(goal)
-            return SkillResult.fail(f"Goal not found: {goal_id}")
+            return SkillResult.fail(AriaAPIClient._not_stored(what, e))
     
     @logged_method()
     async def get_day_summary(self) -> SkillResult:
@@ -189,16 +186,8 @@ class HourlyGoalsSkill(BaseSkill):
     
     @logged_method()
     async def clear_past_goals(self) -> SkillResult:
-        """Clear goals from past hours."""
-        current_hour = datetime.now(timezone.utc).hour
-        cleared = 0
-        
-        for hour in list(self._hourly_goals.keys()):
-            if hour < current_hour:
-                cleared += len(self._hourly_goals[hour])
-                del self._hourly_goals[hour]
-        
-        return SkillResult.ok({
-            "cleared": cleared,
-            "remaining_hours": list(self._hourly_goals.keys()),
-        })
+        """Clear goals from past hours. No API route deletes hourly goals, so nothing can be cleared."""
+        return SkillResult.fail(
+            "No hourly goal was cleared: the API has no route that deletes hourly goals, so the stored "
+            "goals are unchanged. What you can do: mark a goal done with hourly_goals__complete_goal."
+        )

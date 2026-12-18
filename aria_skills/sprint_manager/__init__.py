@@ -26,6 +26,24 @@ class SprintManagerSkill(BaseSkill):
             self._status = SkillStatus.AVAILABLE
         return self._status
 
+    @staticmethod
+    def _batch_answer(what: str, data: dict, results: list[dict]) -> SkillResult:
+        """S-284: success only when the API confirmed every write of the batch.
+
+        Otherwise a failure that names the goals not changed; ``data`` keeps the result of each goal.
+        """
+        from aria_skills.api_client import AriaAPIClient
+        failed = [r for r in results if not r["success"]]
+        if not failed:
+            return SkillResult.ok(data)
+        refused = AriaAPIClient._not_stored(
+            f"{what} for {len(failed)} of {len(results)} goals ({', '.join(str(r['goal_id']) for r in failed)})",
+            Exception(failed[0]["error"]),
+            "What you can do: the goals with success false in the answer were not changed; "
+            "correct their ids or call again for those goals only.",
+        )
+        return SkillResult(success=False, data=data, error=refused)
+
     async def sprint_status(self, sprint: str = "current") -> SkillResult:
         """Get compact sprint status — optimized for minimal tokens."""
         try:
@@ -50,7 +68,9 @@ class SprintManagerSkill(BaseSkill):
                 results.append({"goal_id": gid, "success": True})
             except Exception as e:
                 results.append({"goal_id": gid, "success": False, "error": str(e)})
-        return SkillResult.ok({"sprint": sprint_name, "assigned": results})
+        return self._batch_answer(
+            f"The assignment to sprint '{sprint_name}'", {"sprint": sprint_name, "assigned": results}, results,
+        )
 
     async def sprint_move_goal(self, goal_id: str, column: str, position: int = 0) -> SkillResult:
         """Move a goal to a different board column."""
@@ -105,7 +125,9 @@ class SprintManagerSkill(BaseSkill):
                 results.append({"goal_id": gid, "position": pos, "success": True})
             except Exception as e:
                 results.append({"goal_id": gid, "position": pos, "success": False, "error": str(e)})
-        return SkillResult.ok({"column": column, "reordered": results})
+        return self._batch_answer(
+            f"The new order of column '{column}'", {"column": column, "reordered": results}, results,
+        )
 
     async def sprint_create(
         self,

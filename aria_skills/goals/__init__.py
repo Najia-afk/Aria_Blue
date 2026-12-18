@@ -8,7 +8,7 @@ Persists via REST API (TICKET-12: eliminate in-memory stubs).
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
-from aria_skills.api_client import get_api_client
+from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
 
@@ -22,10 +22,16 @@ class GoalSchedulerSkill(BaseSkill):
         max_active_goals: Maximum concurrent active goals
         default_priority: Default priority level (1-5)
     """
+
+    # S-284: the next step when a subtask write is not stored (no goal route stores subtasks).
+    _NO_SUBTASKS = (
+        "What you can do: the API has no place for subtasks of a goal. Create the step as its own goal "
+        "with api_client__create_goal and name the parent goal in its description."
+    )
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        self._goals: dict[str, dict] = {}  # fallback cache
+        self._goals: dict[str, dict] = {}  # goals the API confirmed, kept for reads in this process
         self._goal_counter = 0
         self._api = None
     
@@ -69,12 +75,21 @@ class GoalSchedulerSkill(BaseSkill):
             description: Detailed description
             priority: 1-5 (1 is highest)
             due_date: Optional deadline
-            parent_id: Optional parent goal for subtasks
+            parent_id: Not stored (a goal has no parent link); a call that passes it is refused
             tags: Optional categorization tags
             
         Returns:
             SkillResult with goal data
         """
+        # S-284: a goal has no parent link and no field for an unknown argument; neither is dropped unseen.
+        if parent_id:
+            return SkillResult.fail(
+                "create_goal was not run and nothing was written: a goal has no parent link, so parent_id "
+                "cannot be stored. Call again without parent_id and name the parent goal in the description or in tags."
+            )
+        if refused := AriaAPIClient._unknown_arguments(self.create_goal, kwargs):
+            return SkillResult.fail(refused)
+
         # Check active goal limit
         active_count = sum(1 for g in self._goals.values() if g["status"] == "active")
         if active_count >= self._max_active:
@@ -98,22 +113,22 @@ class GoalSchedulerSkill(BaseSkill):
             "notes": [],
         }
         
-        # Always cache locally for fallback lookups
-        self._goals[goal_id] = goal
         try:
             result = await self._api.post("/goals", data=goal)
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(f"Goal '{title}'", result):
+                self._log_usage("create_goal", False)
+                return SkillResult.fail(refused)
             api_data = result.data
+            # Kept for reads in this process, only now that the API confirmed the write
+            self._goals[goal_id] = goal
             # Merge API response with local goal data
             if isinstance(api_data, dict):
                 self._goals[goal_id].update(api_data)
             self._log_usage("create_goal", True)
             return SkillResult.ok(self._goals[goal_id])
         except Exception as e:
-            self.logger.warning(f"API create_goal failed, using fallback: {e}")
-            self._log_usage("create_goal", True)
-            return SkillResult.ok(goal)
+            self._log_usage("create_goal", False)
+            return SkillResult.fail(AriaAPIClient._not_stored(f"Goal '{title}'", e))
     
     @logged_method()
     async def update_goal(
@@ -132,11 +147,18 @@ class GoalSchedulerSkill(BaseSkill):
             status: New status (active, completed, paused, cancelled)
             progress: Progress percentage (0-100)
             priority: New priority
-            notes: Add a note
+            notes: Not stored (a goal has no notes field); a call that passes it is refused
             
         Returns:
             SkillResult with updated goal
         """
+        if notes:
+            return SkillResult.fail(
+                "update_goal was not run and nothing was written: a goal has no notes field, so notes cannot "
+                "be stored. Call again without notes; to keep the text, put it in the goal's description "
+                "with api_client__update_goal."
+            )
+
         update_data: dict[str, Any] = {}
         if status:
             update_data["status"] = status
@@ -150,47 +172,18 @@ class GoalSchedulerSkill(BaseSkill):
                 update_data["completed_at"] = datetime.now(timezone.utc).isoformat()
         if priority is not None:
             update_data["priority"] = min(max(priority, 1), 5)
-        if notes:
-            update_data["notes"] = notes
         
         try:
             resp = await self._api.patch(f"/goals/{goal_id}", data=update_data)
-            if not resp:
-                raise Exception(resp.error)
+            if refused := AriaAPIClient._not_stored(f"The update of goal {goal_id}", resp):
+                self._log_usage("update_goal", False)
+                return SkillResult.fail(refused)
             api_data = resp.data
             self._log_usage("update_goal", True)
             return SkillResult.ok(api_data if api_data else update_data)
         except Exception as e:
-            self.logger.warning(f"API update_goal failed, using fallback: {e}")
-            # Look up by dict key first, then by "id" field (API may use UUIDs)
-            goal = self._goals.get(goal_id)
-            if goal is None:
-                for g in self._goals.values():
-                    if g.get("id") == goal_id:
-                        goal = g
-                        break
-            if goal is None:
-                return SkillResult.fail(f"Goal not found: {goal_id}")
-
-            if status:
-                goal["status"] = status
-                if status == "completed":
-                    goal["progress"] = 100
-                    goal["completed_at"] = datetime.now(timezone.utc).isoformat()
-            if progress is not None:
-                goal["progress"] = min(max(progress, 0), 100)
-                if goal["progress"] == 100:
-                    goal["status"] = "completed"
-                    goal["completed_at"] = datetime.now(timezone.utc).isoformat()
-            if priority is not None:
-                goal["priority"] = min(max(priority, 1), 5)
-            if notes:
-                goal["notes"].append({
-                    "text": notes,
-                    "added_at": datetime.now(timezone.utc).isoformat()
-                })
-            self._log_usage("update_goal", True)
-            return SkillResult.ok(goal)
+            self._log_usage("update_goal", False)
+            return SkillResult.fail(AriaAPIClient._not_stored(f"The update of goal {goal_id}", e))
     
     @logged_method()
     async def get_goal(self, goal_id: str) -> SkillResult:
@@ -394,45 +387,29 @@ class GoalSchedulerSkill(BaseSkill):
             "status": "pending",
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
+        what = f"Subtask '{title}' of goal {parent_id}"
         try:
             result = await self._api.post(f"/goals/{parent_id}/subtasks", data=subtask)
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(what, result, self._NO_SUBTASKS):
+                return SkillResult.fail(refused)
             return SkillResult.ok(result.data)
         except Exception as e:
-            self.logger.warning(f"API add_subtask failed, using fallback: {e}")
-            if parent_id not in self._goals:
-                return SkillResult.fail(f"Parent goal not found: {parent_id}")
-            subtask_id = f"{parent_id}_sub_{len(self._goals[parent_id]['subtasks']) + 1}"
-            subtask["id"] = subtask_id
-            self._goals[parent_id]["subtasks"].append(subtask)
-            return SkillResult.ok({"subtask": subtask, "parent_id": parent_id})
+            return SkillResult.fail(AriaAPIClient._not_stored(what, e, self._NO_SUBTASKS))
     
     @logged_method()
     async def complete_subtask(self, parent_id: str, subtask_id: str) -> SkillResult:
         """Mark a subtask as complete."""
+        what = f"The completion of subtask {subtask_id} of goal {parent_id}"
         try:
             result = await self._api.patch(
                 f"/goals/{parent_id}/subtasks/{subtask_id}",
                 data={"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat()},
             )
-            if not result:
-                raise Exception(result.error)
+            if refused := AriaAPIClient._not_stored(what, result, self._NO_SUBTASKS):
+                return SkillResult.fail(refused)
             return SkillResult.ok(result.data)
         except Exception as e:
-            self.logger.warning(f"API complete_subtask failed, using fallback: {e}")
-            if parent_id not in self._goals:
-                return SkillResult.fail(f"Parent goal not found: {parent_id}")
-            goal = self._goals[parent_id]
-            for subtask in goal["subtasks"]:
-                if subtask["id"] == subtask_id:
-                    subtask["status"] = "completed"
-                    subtask["completed_at"] = datetime.now(timezone.utc).isoformat()
-                    total = len(goal["subtasks"])
-                    completed = sum(1 for s in goal["subtasks"] if s["status"] == "completed")
-                    goal["progress"] = int((completed / total) * 100)
-                    return SkillResult.ok({"subtask": subtask, "parent_progress": goal["progress"]})
-            return SkillResult.fail(f"Subtask not found: {subtask_id}")
+            return SkillResult.fail(AriaAPIClient._not_stored(what, e, self._NO_SUBTASKS))
     
     @logged_method()
     async def get_summary(self) -> SkillResult:
