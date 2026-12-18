@@ -206,6 +206,8 @@ async def create_session(
                 assembled = await assembler.assemble_for_session(
                     agent_id=body.agent_id,
                     db_session_factory=AsyncSessionLocal,
+                    # The scheduler creates its sessions with this type (aria_engine/scheduler.py).
+                    scheduled=body.session_type == "cron",
                 )
                 system_prompt = str(assembled)
                 logger.info(

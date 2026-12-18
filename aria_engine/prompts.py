@@ -261,17 +261,20 @@ class PromptAssembler:
         agent_id: str,
         db_session_factory,
         tools: list[dict[str, Any]] | None = None,
+        scheduled: bool = False,
     ) -> AssembledPrompt:
         """
         Assemble prompt with agent-specific data from the database.
 
         Loads agent_prompt, goals, and mind_files from DB, then calls assemble().
+        A scheduled session's prompt is closed by the operator's notice, when there is one.
         """
         from sqlalchemy import select
 
         agent_prompt = None
         goals: list[str] = []
         mind_files: list[str] | None = None
+        agent = None  # stays None when the lookup below fails
 
         async with db_session_factory() as db:
             # Load agent state for system_prompt + mind_files
@@ -314,13 +317,17 @@ class PromptAssembler:
             if isolated:
                 goals = []  # goal titles are private state: none for an isolated agent
 
-        return self.assemble(
+        assembled = self.assemble(
             agent_id=agent_id,
             tools=tools,
             goals=goals if goals else None,
             agent_prompt=agent_prompt,
             mind_files=mind_files,
         )
+        if scheduled:
+            from aria_engine.operator_notice import close_scheduled_prompt
+            assembled = close_scheduled_prompt(assembled, agent_id, agent, self.config)
+        return assembled
 
     def _load_soul_file(self, filename: str) -> str | None:
         """

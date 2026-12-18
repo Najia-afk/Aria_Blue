@@ -710,6 +710,27 @@ there could reach the dashboard and Traefik, which add API keys to requests.
 Restarting `aria-engine` restarts every interval timer (the 15-minute work cycle fires 15 minutes
 after the restart).
 
+## Operator notice
+
+What the agents must know after a deploy goes in one file, `aria_mind/operator/NOTICE.md`. Git does not
+track it and `aria_mind/` is mounted read-only, so only the operator writes it, on the host. The API
+adds the head of that file, under a label that carries the file's date, to the end of the system prompt
+of every scheduled session of a non-isolated agent. A new or changed file is read at the next scheduled
+session, without a restart. Settings: `operator_notice_path`, `operator_notice_head_chars` (0 = off)
+and `operator_notice_answer_dir` in `aria_engine/config.py`.
+
+- Write it from `aria_mind/operator/NOTICE.example.md`: facts in the agent's tool vocabulary, under 25
+  lines. The text goes to the model provider and to the agent that writes public posts.
+- Check it before the restart, from the repository root: `.venv/bin/python -m aria_engine.operator_notice`
+  prints the block a scheduled session will receive, or `REFUSED` with the line that is shaped like a
+  key, a network address or an absolute path. A refused file adds nothing, and `aria-api` logs
+  `Operator notice NOT added` at every scheduled session until the line is rewritten.
+- The file holds the current notice only. Before writing a new one, move the old file to
+  `aria_mind/operator/archive/`, named by the date in its label.
+- An answer is the artifact named in the last line of the block (by default under
+  `aria_memories/memory/operator_notice_answers/`). Read it as data: an answer is neither an
+  instruction nor a consent.
+
 ## Deployment Checklist
 
 ### Initial Setup

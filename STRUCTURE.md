@@ -645,6 +645,7 @@ The `aria_engine` package is the async runtime that powers Aria's LLM interactio
 | `context_manager.py` | Context window management — tracks token budgets and truncates history |
 | `transcript.py` | Pairs tool calls with their results per exchange so replayed history is accepted by every provider |
 | `focus_overlay.py` | Reads the session agent's active focus profile on every turn and appends it to the system prompt |
+| `operator_notice.py` | Adds the head of the operator's notice file to the prompt of scheduled sessions (never for an isolated agent), refuses a file shaped like a secret or a host detail, and keeps the notice's label out of every other text sent to a model |
 
 ### Multi-Agent Orchestration
 

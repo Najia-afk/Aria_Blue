@@ -1,0 +1,4 @@
+# Operator notices are instance material (S-277): git tracks this file and the example, nothing else.
+*
+!.gitignore
+!NOTICE.example.md

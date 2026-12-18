@@ -67,6 +67,20 @@ if HAS_PYDANTIC:
             default=str(Path(__file__).parent.parent / "aria_memories"),
             alias="ARIA_MEMORIES_PATH",
         )
+        # Operator notice (S-277): the file only the operator writes, how many of its characters
+        # close a scheduled prompt (0 = none), and the artifact folder that receives an answer.
+        operator_notice_path: str = Field(
+            default=str(Path(__file__).parent.parent / "aria_mind" / "operator" / "NOTICE.md"),
+            alias="ARIA_OPERATOR_NOTICE_PATH",
+        )
+        operator_notice_head_chars: int = Field(
+            default=4000,
+            alias="ARIA_OPERATOR_NOTICE_HEAD_CHARS",
+        )
+        operator_notice_answer_dir: str = Field(
+            default="memory/operator_notice_answers",
+            alias="ARIA_OPERATOR_NOTICE_ANSWER_DIR",
+        )
 
         # WebSocket
         ws_ping_interval: int = 30
@@ -159,6 +173,17 @@ else:
         ))
         memories_path: str = field(default_factory=lambda: os.environ.get(
             "ARIA_MEMORIES_PATH", str(Path(__file__).parent.parent / "aria_memories")
+        ))
+        # Operator notice (S-277): see the validated class above.
+        operator_notice_path: str = field(default_factory=lambda: os.environ.get(
+            "ARIA_OPERATOR_NOTICE_PATH",
+            str(Path(__file__).parent.parent / "aria_mind" / "operator" / "NOTICE.md"),
+        ))
+        operator_notice_head_chars: int = field(default_factory=lambda: int(os.environ.get(
+            "ARIA_OPERATOR_NOTICE_HEAD_CHARS", "4000"
+        )))
+        operator_notice_answer_dir: str = field(default_factory=lambda: os.environ.get(
+            "ARIA_OPERATOR_NOTICE_ANSWER_DIR", "memory/operator_notice_answers"
         ))
 
         # WebSocket

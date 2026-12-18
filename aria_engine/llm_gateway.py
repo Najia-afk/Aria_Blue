@@ -29,6 +29,7 @@ from litellm import acompletion, token_counter
 from aria_engine.config import EngineConfig
 from aria_engine.circuit_breaker import CircuitBreaker
 from aria_engine.exceptions import LLMError, safe_fire_and_forget
+from aria_engine.operator_notice import guard_label
 from aria_models.loader import load_catalog, get_routing_config, normalize_model_id
 
 # litellm's streaming Message/StreamingChoices models emit a Pydantic
@@ -479,6 +480,8 @@ class LLMGateway:
                 messages,
                 enable_thinking=enable_thinking,
             )
+            # Only the server writes the operator-notice label (S-277).
+            provider_messages = guard_label(provider_messages, self.config)
 
             kwargs: dict[str, Any] = {
                 "model": resolved_model,
@@ -635,6 +638,8 @@ class LLMGateway:
                 messages,
                 enable_thinking=enable_thinking,
             )
+            # Only the server writes the operator-notice label (S-277).
+            provider_messages = guard_label(provider_messages, self.config)
 
             kwargs: dict[str, Any] = {
                 "model": resolved_model,
