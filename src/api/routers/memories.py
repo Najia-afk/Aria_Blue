@@ -422,6 +422,34 @@ async def ingest_souvenir_memories():
     return stats
 
 
+async def _vector_rows(db: AsyncSession, stmt, wanted: int, filtered: bool, what: str) -> list:
+    """Rows of a nearest-neighbour query. A filtered query scans the index until `wanted` rows pass (S-145)."""
+    if not filtered:
+        return (await db.execute(stmt)).all()
+    import config
+    from sqlalchemy.exc import DBAPIError
+    from aria_engine.memory_cache import allow_filtered_vector_scan, rows_by_distance, set_transaction_setting
+    timeout_ms = config.VECTOR_FILTERED_STATEMENT_TIMEOUT_MS
+    if not await allow_filtered_vector_scan(db, config.VECTOR_FILTERED_MAX_SCAN_TUPLES, timeout_ms):
+        # The database refused a setting (a pgvector without iterative scans): same query and answer as before S-145.
+        return (await db.execute(stmt)).all()
+    try:
+        rows = (await db.execute(stmt)).all()
+    except DBAPIError as exc:
+        # pgvector 0.8.2 predates the fix for iterative scans during HNSW vacuuming (1.0.0). Retry once
+        # without the index, which is an exact scan of the filtered rows, under the same time limit.
+        # The driver prepares a repeated statement and its cached plan may use the index: plan it again.
+        logger.warning("Filtered vector search (%s) failed on the index; retrying as an exact scan: %s", what, exc)
+        await db.rollback()
+        await set_transaction_setting(db, "enable_indexscan", "off")
+        await set_transaction_setting(db, "plan_cache_mode", "force_custom_plan")
+        await set_transaction_setting(db, "statement_timeout", int(timeout_ms))
+        rows = (await db.execute(stmt)).all()
+    if len(rows) < wanted:
+        logger.info("Filtered vector search (%s) returned %d of the %d rows asked", what, len(rows), wanted)
+    return rows_by_distance(rows)
+
+
 @router.get("/memories/search")
 async def search_memories(
     query: str,
@@ -453,10 +481,11 @@ async def search_memories(
             SemanticMemory.metadata_json["origin"].astext == origin
         )
 
-    result = await db.execute(stmt)
+    filtered = bool(category or source or origin or min_importance > 0)
+    rows = await _vector_rows(db, stmt, limit, filtered, "GET /memories/search")
     memories = []
     now = datetime.now(timezone.utc)
-    for mem, dist in result.all():
+    for mem, dist in rows:
         last_access = mem.accessed_at or mem.created_at or now
         mem.accessed_at = now
         mem.access_count = int(mem.access_count or 0) + 1
@@ -499,9 +528,9 @@ async def search_memories_by_vector(
     if min_importance > 0:
         stmt = stmt.where(SemanticMemory.importance >= min_importance)
 
-    result = await db.execute(stmt)
+    filtered = bool(category or source or min_importance > 0)
     memories = []
-    for mem, dist in result.all():
+    for mem, dist in await _vector_rows(db, stmt, limit, filtered, "POST /memories/search-by-vector"):
         d = mem.to_dict()
         d["similarity"] = 0.0 if (dist is None or math.isnan(dist)) else round(1 - dist, 4)
         memories.append(d)

@@ -117,3 +117,8 @@ ARIA_JOBS_PATH = os.getenv("ARIA_JOBS_PATH", "/app/jobs.json")
 # ── Runtime ──────────────────────────────────────────────────────────────────
 STARTUP_TIME = datetime.now(timezone.utc)
 API_VERSION  = "3.0.0"
+
+# ── Semantic search (S-145) ───────────────────────────────────────────────────
+# A filtered vector search may scan the whole HNSW index: how many tuples at most, and for how long.
+VECTOR_FILTERED_MAX_SCAN_TUPLES = int(os.getenv("VECTOR_FILTERED_MAX_SCAN_TUPLES", "100000"))
+VECTOR_FILTERED_STATEMENT_TIMEOUT_MS = int(os.getenv("VECTOR_FILTERED_STATEMENT_TIMEOUT_MS", "3000"))

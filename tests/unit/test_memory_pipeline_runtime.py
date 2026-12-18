@@ -61,7 +61,7 @@ async def test_recall_handles_exact_missing_and_nonfinite_distances(monkeypatch,
     database = SimpleNamespace(execute=AsyncMock(return_value=result))
     block = await retrieve_semantic_memories.__wrapped__(database, "a controlled memory question")
     assert bool(block) is expected
-    assert database.execute.await_count == 1
+    assert database.execute.await_count == 5  # a savepoint around two transaction settings (S-145), then the query
     assert query.where.call_count >= 1
 
 

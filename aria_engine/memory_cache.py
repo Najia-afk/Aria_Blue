@@ -459,7 +459,12 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
             .order_by("distance")
             .limit(SEMANTIC_MEMORY_LIMIT * 4)
         )
-        rows = (await db.execute(stmt)).all()
+        # S-145: the exclusion filters above are applied after the index returned its candidates; a message
+        # close to the sentiment references then gets no memory. No statement timeout here: this session
+        # carries the chat turn's transaction.
+        import config
+        await allow_filtered_vector_scan(db, config.VECTOR_FILTERED_MAX_SCAN_TUPLES)
+        rows = rows_by_distance((await db.execute(stmt)).all(), 3)
 
         if not rows:
             _mcache.put_semantic_results(
@@ -578,3 +583,46 @@ async def retrieve_archived_conversations(db, user_message: str) -> Optional[str
     except Exception as exc:
         logger.debug("Archive conversation retrieval failed (non-fatal): %s", exc)
         return None
+
+
+# ── Filtered vector search (S-145) ───────────────────────────────────────────
+
+async def set_transaction_setting(db, name: str, value) -> None:
+    """Set a PostgreSQL setting for the current transaction only.
+
+    Name and value are bound parameters: no SQL text is built from a setting.
+    """
+    from sqlalchemy import text
+    await db.execute(text("SELECT set_config(:name, :value, true)"), {"name": name, "value": str(value)})
+
+
+async def allow_filtered_vector_scan(db, max_scan_tuples: int, timeout_ms: int | None = None) -> bool:
+    """Let a filtered nearest-neighbour query keep scanning the HNSW index until LIMIT rows pass the filter.
+
+    pgvector applies WHERE after the index returned hnsw.ef_search (40) rows; without this a rare
+    category yields nothing. Pass timeout_ms only where the caller owns the transaction.
+
+    Answers False when the database refuses a setting (pgvector before 0.8.0 has no iterative scan).
+    The savepoint then undoes the settings together and keeps the caller's transaction usable, so
+    the query runs as it did without them.
+    """
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    await db.execute(text("SAVEPOINT vector_scan_settings"))
+    try:
+        await set_transaction_setting(db, "hnsw.iterative_scan", "relaxed_order")
+        await set_transaction_setting(db, "hnsw.max_scan_tuples", int(max_scan_tuples))
+        if timeout_ms is not None:
+            await set_transaction_setting(db, "statement_timeout", int(timeout_ms))
+        allowed = True
+    except DBAPIError as exc:
+        logger.warning("The database refused a vector scan setting; the filtered search runs without these settings: %s", exc)
+        await db.execute(text("ROLLBACK TO SAVEPOINT vector_scan_settings"))
+        allowed = False
+    await db.execute(text("RELEASE SAVEPOINT vector_scan_settings"))
+    return allowed
+
+
+def rows_by_distance(rows: list, index: int = 1) -> list:
+    """relaxed_order may return neighbours slightly out of order; restore the order by distance."""
+    return sorted(rows, key=lambda row: float("inf") if row[index] is None or math.isnan(row[index]) else row[index])
