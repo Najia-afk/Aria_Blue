@@ -228,3 +228,43 @@ def test_activity_steps_survive_a_stream_error_after_tools(streaming):
         {"end": 1, "first_call": 0},
         {"end": 2, "first_call": 1},
     ]
+
+
+def test_turn_usage_row_holds_only_what_the_gateway_rows_do_not(streaming, monkeypatch):
+    """S-166: the gateway writes one usage row per attempt, with the tokens and cost of a complete()
+    call. The row of the turn keeps the estimates of the streamed calls and is never a request."""
+    rows, named = [], []
+
+    async def _written():
+        return None
+
+    def _log_model_usage(_db_factory, **row):
+        rows.append(row)
+        return _written()
+
+    complete = _FakeGateway.complete
+
+    async def _complete(self, **kwargs):
+        named.append(kwargs.get("call_kind"))
+        return await complete(self, **kwargs)
+
+    monkeypatch.setattr(streaming, "log_model_usage", _log_model_usage)
+    monkeypatch.setattr(_FakeGateway, "complete", _complete)
+    chunk = streaming.StreamChunk
+    streamed = "Executing now."
+    _, final_row = _run_turn(
+        streaming,
+        [[chunk(content=streamed), chunk(finish_reason="stop")]],
+        completions=[_llm_response(content="Here is the result.", input_tokens=100, output_tokens=20, cost_usd=0.5)],
+        repair_enabled=False,
+    )
+
+    from aria_engine.telemetry import OTHER_USAGE_KINDS
+
+    (row,) = rows
+    assert named == ["summary"]  # the forced summary call says what it is
+    assert row["call_kind"] == "ws_turn" and row["call_kind"] in OTHER_USAGE_KINDS
+    assert (row["input_tokens"], row["output_tokens"]) == (1, len(streamed))
+    assert "cost_usd" not in row
+    # The stored answer keeps the totals of the turn.
+    assert (final_row.tokens_input, final_row.tokens_output, final_row.cost) == (101, len(streamed) + 20, 0.5)

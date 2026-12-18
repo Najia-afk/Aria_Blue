@@ -218,6 +218,8 @@ CREATE TABLE IF NOT EXISTS aria_data.model_usage (
     id UUID PRIMARY KEY DEFAULT uuid_generate_v4(),
     model VARCHAR(100) NOT NULL,
     provider VARCHAR(50),
+    response_model VARCHAR(200),
+    call_kind VARCHAR(30),
     input_tokens INTEGER DEFAULT 0,
     output_tokens INTEGER DEFAULT 0,
     cost_usd NUMERIC(10, 6) DEFAULT 0,

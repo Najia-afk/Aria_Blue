@@ -32,7 +32,7 @@ from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SessionError, LLMError
 from aria_engine.llm_gateway import LLMGateway, LLMResponse
 from aria_engine.session_protection import SessionProtection
-from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
+from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult
 from aria_engine.thinking import extract_thinking_from_response, strip_thinking_from_content
 from aria_engine.turn_outcome import TURN_CUT
@@ -557,13 +557,6 @@ class ChatEngine:
                     )
                 except LLMError as e:
                     logger.error("LLM call failed in session %s: %s", sid, e)
-                    asyncio.ensure_future(log_model_usage(
-                        self._db_factory,
-                        model=session.model or "unknown",
-                        latency_ms=int((time.monotonic() - overall_start) * 1000),
-                        success=False,
-                        error_message=str(e)[:200],
-                    ))
                     raise SessionError(f"LLM call failed: {e}") from e
 
                 total_input_tokens += llm_response.input_tokens
@@ -573,17 +566,8 @@ class ChatEngine:
                 final_thinking = llm_response.thinking or final_thinking
                 final_finish_reason = llm_response.finish_reason
 
-                # Telemetry → aria_data.model_usage
-                iter_latency = int((time.monotonic() - overall_start) * 1000)
-                asyncio.ensure_future(log_model_usage(
-                    self._db_factory,
-                    model=session.model or "unknown",
-                    input_tokens=llm_response.input_tokens,
-                    output_tokens=llm_response.output_tokens,
-                    cost_usd=llm_response.cost_usd,
-                    latency_ms=iter_latency,
-                    success=True,
-                ))
+                # Telemetry → aria_data.model_usage: the gateway writes one row per attempt
+                # (LLMGateway._record_attempt); nothing is written here.
 
                 # No tool calls — done
                 if not llm_response.tool_calls:
@@ -824,6 +808,7 @@ class ChatEngine:
                         max_tokens=session.max_tokens,
                         tools=None,  # No tools — force a plain text answer
                         enable_thinking=False,
+                        call_kind="summary",
                     )
                     total_input_tokens += summary_response.input_tokens
                     total_output_tokens += summary_response.output_tokens

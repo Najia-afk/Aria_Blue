@@ -208,3 +208,261 @@ async def test_budget_filter_disabled_via_zero_cap(monkeypatch):
 
     assert result == candidates
 
+
+# ---------------------------------------------------------------------------
+# S-166: the gateway writes one usage row per attempt, and it alone.
+#
+# The allowance counts these rows, so each attempt that was sent must be one
+# row (the alias tried, its own duration, the model that answered) and a call
+# that was sent to no provider must be marked as such.
+# ---------------------------------------------------------------------------
+
+MESSAGES = [{"role": "user", "content": "hi"}]
+ANSWERING = "vendor/answering-model"
+
+
+@pytest.fixture
+def usage(monkeypatch):
+    """A gateway with a database engine, and the rows it asks telemetry to write."""
+    rows = []
+
+    async def _written():
+        return None
+
+    def _log_model_usage(_db_factory, **row):
+        rows.append(row)  # kept when the gateway asks for the write, not when the task runs
+        return _written()
+
+    monkeypatch.setattr("aria_engine.telemetry.log_model_usage", _log_model_usage)
+    gateway = LLMGateway(EngineConfig())
+    gateway._db_engine = object()
+    primary, backup = gateway._build_model_candidates(None)[:2]  # the catalog names them
+    return SimpleNamespace(gateway=gateway, rows=rows, primary=primary, backup=backup)
+
+
+def _answered(tool_calls=None) -> SimpleNamespace:
+    response = _fake_response()
+    response.model = ANSWERING
+    response.choices[0].message.tool_calls = tool_calls
+    return response
+
+
+def _chunk(content="hi", finish_reason=None) -> SimpleNamespace:
+    delta = SimpleNamespace(content=content, reasoning_content=None, tool_calls=None)
+    choice = SimpleNamespace(delta=delta, finish_reason=finish_reason)
+    return SimpleNamespace(choices=[choice], model="the-model-the-sdk-was-asked-for")
+
+
+def _provider(*outcomes):
+    """A provider that gives one outcome per request: an answer, a list of chunks or an error."""
+    calls, pending = [], list(outcomes)
+
+    async def _stream(items):
+        for item in items:
+            if isinstance(item, Exception):
+                raise item
+            yield item
+
+    async def acompletion(**kwargs):
+        calls.append(kwargs["model"])
+        outcome = pending.pop(0) if len(pending) > 1 else pending[0]
+        if isinstance(outcome, Exception):
+            raise outcome
+        return _stream(outcome) if isinstance(outcome, list) else outcome
+
+    return patch("aria_engine.llm_gateway.acompletion", side_effect=acompletion), calls
+
+
+def _kinds(rows):
+    return [(row["model"], row["call_kind"], row["success"]) for row in rows]
+
+
+@pytest.mark.asyncio
+async def test_answer_is_one_row_with_its_own_duration_and_the_answering_model(usage):
+    provider, _ = _provider(_answered())
+    with provider:
+        await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
+
+    (row,) = usage.rows
+    assert _kinds(usage.rows) == [(usage.primary, "final", True)]
+    assert row["response_model"] == ANSWERING and row["error_message"] is None
+    assert (row["input_tokens"], row["output_tokens"]) == (10, 5)
+    assert 0 <= row["latency_ms"] < 1000
+
+
+@pytest.mark.parametrize("named, tool_calls, kind", [
+    (None, [SimpleNamespace(id="call_1", function=SimpleNamespace(name="notes__read", arguments="{}"))],
+     "tool_iteration"),
+    ("summary", None, "summary"),
+], ids=["answer-with-tool-calls", "named-by-the-caller"])
+@pytest.mark.asyncio
+async def test_kind_follows_the_answer_unless_the_caller_names_it(usage, named, tool_calls, kind):
+    provider, _ = _provider(_answered(tool_calls))
+    with provider:
+        await usage.gateway.complete(messages=MESSAGES, model=usage.primary, call_kind=named)
+
+    assert _kinds(usage.rows) == [(usage.primary, kind, True)]
+
+
+@pytest.mark.asyncio
+async def test_rotated_attempt_and_the_answer_are_two_rows_each_with_its_own_duration(usage):
+    import asyncio
+
+    async def acompletion(**kwargs):
+        if not usage.rows:
+            await asyncio.sleep(0.06)
+            raise Exception("BadRequestError: nope")
+        return _answered()
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=acompletion):
+        await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
+
+    failed, answered = usage.rows
+    assert _kinds(usage.rows) == [(usage.primary, "rotated", False), (usage.backup, "final", True)]
+    assert failed["latency_ms"] >= 50 > answered["latency_ms"]  # not the age of the call
+    assert failed["error_message"] == "Exception: BadRequestError: nope" and failed["response_model"] is None
+
+
+@pytest.mark.asyncio
+async def test_last_attempt_that_fails_is_failed_and_both_count_as_requests(usage):
+    from aria_engine.exceptions import LLMError
+    from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
+
+    provider, calls = _provider(Exception("BadRequestError: nope"))
+    with provider, pytest.raises(LLMError):
+        await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
+
+    assert len(calls) == 2
+    assert _kinds(usage.rows) == [(usage.primary, "rotated", False), (usage.backup, "failed", False)]
+    assert {row["call_kind"] for row in usage.rows} <= PROVIDER_REQUEST_KINDS
+
+
+@pytest.mark.asyncio
+async def test_quota_answer_of_the_provider_is_recorded_and_not_counted(usage):
+    from aria_engine.exceptions import LLMError
+    from aria_engine.telemetry import OTHER_USAGE_KINDS
+
+    marker = usage.gateway._get_retry_policy(usage.primary)["quota_error_markers"][0]
+    provider, calls = _provider(Exception(f"RateLimitError: limit_source={marker}"))
+    with provider, pytest.raises(LLMError):
+        await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
+
+    assert len(calls) == 1
+    assert _kinds(usage.rows) == [(usage.primary, "quota_refused", False)]
+    assert "quota_refused" in OTHER_USAGE_KINDS and usage.rows[0]["latency_ms"] is not None
+
+
+@pytest.mark.parametrize("path, cause, refusal", [
+    ("complete", "cooldown", "All configured LLM candidates are in quota cooldown"),
+    ("stream", "cooldown", "All configured LLM candidates are in quota cooldown"),
+    ("complete", "circuit", "Circuit breaker open — too many consecutive failures"),
+])
+@pytest.mark.asyncio
+async def test_call_refused_before_any_provider_is_a_row_marked_not_sent(usage, monkeypatch, path, cause, refusal):
+    from aria_engine.exceptions import LLMError
+    from aria_engine.telemetry import OTHER_USAGE_KINDS
+
+    if cause == "circuit":
+        monkeypatch.setattr(usage.gateway, "_is_circuit_open", lambda: True)
+    else:  # far in the future on either clock
+        usage.gateway._quota_blocked_until[usage.gateway._quota_policy_key(usage.primary)] = 4e9
+    provider, calls = _provider(_answered())
+    with provider, pytest.raises(LLMError, match=refusal):
+        if path == "complete":
+            await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
+        else:
+            async for _ in usage.gateway.stream(messages=MESSAGES, model=usage.primary):
+                pass
+
+    (row,) = usage.rows
+    assert calls == []
+    assert _kinds(usage.rows) == [(usage.primary, "not_sent", False)]
+    assert row["error_message"] == refusal and row["latency_ms"] is None
+    assert "not_sent" in OTHER_USAGE_KINDS
+
+
+@pytest.mark.parametrize("outcomes, expected", [
+    ([[_chunk("he"), _chunk("llo", "stop")]], [("primary", "stream", True)]),
+    ([Exception("BadRequestError: nope"), [_chunk("hello", "stop")]],
+     [("primary", "rotated", False), ("backup", "stream", True)]),
+], ids=["read-to-its-end", "first-candidate-fails-before-any-chunk"])
+@pytest.mark.asyncio
+async def test_stream_is_one_row_per_attempt(usage, outcomes, expected):
+    provider, _ = _provider(*outcomes)
+    with provider:
+        text = "".join([chunk.content async for chunk in usage.gateway.stream(messages=MESSAGES, model=usage.primary)])
+
+    assert text == "hello"
+    assert _kinds(usage.rows) == [(getattr(usage, alias), kind, ok) for alias, kind, ok in expected]
+    assert usage.rows[-1]["latency_ms"] is not None
+    assert (usage.rows[-1]["input_tokens"], usage.rows[-1]["output_tokens"]) == (0, 0)
+    # The SDK puts the model it was asked for on every chunk: no answering model is claimed.
+    assert usage.rows[-1]["response_model"] is None
+
+
+@pytest.mark.parametrize("ending", ["provider-breaks-it", "caller-stops-reading"])
+@pytest.mark.asyncio
+async def test_stream_that_does_not_reach_its_end_is_one_failed_row(usage, ending):
+    from aria_engine.exceptions import LLMError
+
+    provider, calls = _provider([_chunk("he"), Exception("connection reset"), _chunk("llo", "stop")])
+    with provider:
+        stream = usage.gateway.stream(messages=MESSAGES, model=usage.primary)
+        if ending == "provider-breaks-it":
+            with pytest.raises(LLMError, match="connection reset"):
+                async for _ in stream:
+                    pass
+        else:
+            async for _ in stream:
+                break
+            await stream.aclose()
+
+    (row,) = usage.rows
+    assert len(calls) == 1  # no other candidate once a chunk was sent on
+    assert _kinds(usage.rows) == [(usage.primary, "failed", False)]
+    assert row["error_message"] == {
+        "provider-breaks-it": "Exception: connection reset",
+        "caller-stops-reading": "stream closed by the caller before its end",
+    }[ending]
+
+
+@pytest.mark.asyncio
+async def test_call_its_caller_stops_waiting_for_is_one_failed_row(usage):
+    import asyncio
+
+    async def acompletion(**kwargs):
+        await asyncio.sleep(30)
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=acompletion):
+        with pytest.raises(asyncio.TimeoutError):
+            await asyncio.wait_for(usage.gateway.complete(messages=MESSAGES, model=usage.primary), timeout=0.05)
+
+    assert _kinds(usage.rows) == [(usage.primary, "failed", False)]
+    assert usage.rows[0]["error_message"] == "cancelled by the caller"
+
+
+@pytest.mark.asyncio
+async def test_without_a_database_engine_nothing_is_written(usage):
+    usage.gateway._db_engine = None
+    provider, _ = _provider(_answered())
+    with provider:
+        await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
+
+    assert usage.rows == []
+
+
+@pytest.mark.asyncio
+async def test_usage_row_that_cannot_be_written_never_fails_the_call(usage, monkeypatch, caplog):
+    def _broken(_db_factory, **row):
+        raise RuntimeError("database is gone")
+
+    monkeypatch.setattr("aria_engine.telemetry.log_model_usage", _broken)
+    provider, calls = _provider(_answered())
+    with provider:
+        response = await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
+
+    assert response.content == "ok" and len(calls) == 1  # answered once: no rotation for a bookkeeping fault
+    assert any(
+        record.levelname == "WARNING" and "was not written (non-fatal): database is gone" in record.getMessage()
+        for record in caplog.records
+    )

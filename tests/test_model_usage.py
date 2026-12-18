@@ -59,4 +59,4 @@ class TestModelUsageLifecycle:
         if not uid:
             pytest.skip('no usage recorded')
         r = api.delete(f'/model-usage/{uid}')
-        assert r.status_code in (200, 204, 404, 405)
+        assert r.status_code in (200, 204, 403, 404, 405)  # 403: deleting a row needs the admin key

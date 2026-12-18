@@ -15,6 +15,28 @@ _LEAK_PATTERNS = (
     )),
     ("host path", re.compile(r"/(?:Users|home)/[A-Za-z0-9_.-]+/")),
 )
+_REDACTED = "[redacted]"
+_PRIVATE_KEY_BLOCK = re.compile(
+    r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|\Z)", re.DOTALL
+)
+_URL_USERINFO = re.compile(r"(?<=://)[^/\s@]+(?=@)")
+_URL_KEY_PARAM = re.compile(r"(?i)([?&](?:api[_-]?key|key|token|access_token)=)[^&\s\"']+")
+
+
+def redact_secrets(text: str | None) -> str | None:
+    """Text someone else wrote (a provider's error, a model id) as it may be stored or shown.
+
+    The credential shapes of the outbound check, a private-key block and credentials in a URL
+    become [redacted]; the rest of the text is kept.
+    """
+    if not text:
+        return text
+    text = _PRIVATE_KEY_BLOCK.sub(_REDACTED, text)
+    for label, pattern in _LEAK_PATTERNS:
+        if label == "credential":
+            text = pattern.sub(_REDACTED, text)
+    text = _URL_USERINFO.sub(_REDACTED, text)
+    return _URL_KEY_PARAM.sub(lambda found: found.group(1) + _REDACTED, text)
 
 
 def outbound_leak_reason(text: str) -> str | None:

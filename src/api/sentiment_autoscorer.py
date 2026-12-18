@@ -16,16 +16,16 @@ import logging
 import os
 import re
 import time
-import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine.telemetry import usage_row
 from config import ARIA_AGENTS_ROOT
 from db.session import AsyncSessionLocal
-from db.models import SessionMessage, SentimentEvent, EngineChatMessage, ModelUsage
+from db.models import SessionMessage, SentimentEvent, EngineChatMessage
 
 _logger = logging.getLogger("aria.sentiment_autoscorer")
 
@@ -57,9 +57,9 @@ async def _track_model_usage(
 ) -> None:
     """Fire-and-forget: log an LLM/embedding call to model_usage."""
     try:
-        row = ModelUsage(
-            id=uuid.uuid4(),
+        row = usage_row(
             model=model or "unknown",
+            call_kind="sentiment",
             provider=provider,
             input_tokens=input_tokens,
             output_tokens=output_tokens,

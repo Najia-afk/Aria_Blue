@@ -40,7 +40,7 @@ All domain/business data. `__table_args__ = {"schema": "aria_data"}` on every mo
 | 15 | `AgentSession` | `agent_sessions` | agent_id, session_type, messages_count, tokens_used, cost_usd |
 | 16 | `SessionMessage` | `session_messages` | session_id → AgentSession FK, role, content, content_hash, UNIQUE(ext_id, role, hash) |
 | 17 | `SentimentEvent` | `sentiment_events` | message_id → SessionMessage FK, session_id → AgentSession FK, valence, arousal, dominance |
-| 18 | `ModelUsage` | `model_usage` | model, provider, input_tokens, output_tokens, cost_usd, session_id → AgentSession FK |
+| 18 | `ModelUsage` | `model_usage` | model, provider, response_model, call_kind, input_tokens, output_tokens, cost_usd, session_id → AgentSession FK |
 | 19 | `SecurityEvent` | `security_events` | threat_level, threat_type, threat_patterns (JSONB), blocked |
 | 20 | `AgentPerformance` | `agent_performance` | agent_id, task_type, success, duration_ms, pheromone_score |
 | 21 | `WorkingMemory` | `working_memory` | category, key, value (JSONB), importance, ttl_hours, UNIQUE(category, key) |

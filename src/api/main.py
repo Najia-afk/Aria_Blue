@@ -569,7 +569,7 @@ try:
     from .routers.memories import router as memories_router
     from .routers.goals import router as goals_router
     from .routers.sessions import router as sessions_router
-    from .routers.model_usage import router as model_usage_router
+    from .routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
     from .routers.litellm import router as litellm_router
     from .routers.providers import router as providers_router
     from .routers.security import router as security_router
@@ -605,7 +605,7 @@ except ImportError:
     from routers.memories import router as memories_router
     from routers.goals import router as goals_router
     from routers.sessions import router as sessions_router
-    from routers.model_usage import router as model_usage_router
+    from routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
     from routers.litellm import router as litellm_router
     from routers.providers import router as providers_router
     from routers.security import router as security_router
@@ -646,6 +646,7 @@ app.include_router(memories_router, dependencies=_api_deps)
 app.include_router(goals_router, dependencies=_api_deps)
 app.include_router(sessions_router, dependencies=_api_deps)
 app.include_router(model_usage_router, dependencies=_api_deps)
+app.include_router(model_usage_admin_router, dependencies=_admin_deps)  # DELETE /model-usage/{id}
 app.include_router(litellm_router, dependencies=_api_deps)
 app.include_router(providers_router, dependencies=_api_deps)
 app.include_router(security_router, dependencies=_api_deps)

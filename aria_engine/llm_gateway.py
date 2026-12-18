@@ -324,6 +324,51 @@ class LLMGateway:
             available.append(candidate)
         return available
 
+    def _record_attempt(
+        self,
+        candidate: str | None,
+        call_kind: str,
+        *,
+        started: float | None = None,
+        answer: LLMResponse | None = None,
+        error: object = None,
+        response_model: str | None = None,
+    ) -> None:
+        """Write one aria_data.model_usage row for one attempt. Never raises, never waits.
+
+        The kinds are in aria_engine/telemetry.py. latency_ms is this attempt alone, counted from
+        ``started`` (NULL when nothing was sent); ``response_model`` is the model id in the
+        provider's answer. Without a database engine nothing is written.
+        """
+        if self._db_engine is None:
+            return
+        try:
+            from sqlalchemy.ext.asyncio import AsyncSession
+            from aria_engine.telemetry import log_model_usage
+
+            engine = self._db_engine
+            if isinstance(error, BaseException):
+                error = f"{type(error).__name__}: {error}".rstrip(": ")
+            safe_fire_and_forget(log_model_usage(
+                lambda: AsyncSession(engine, expire_on_commit=False),
+                model=normalize_model_id(candidate or self.config.default_model),
+                input_tokens=int(getattr(answer, "input_tokens", 0) or 0),
+                output_tokens=int(getattr(answer, "output_tokens", 0) or 0),
+                cost_usd=float(getattr(answer, "cost_usd", 0.0) or 0.0),
+                latency_ms=None if started is None else int((time.monotonic() - started) * 1000),
+                success=error is None,
+                error_message=str(error) if error else None,
+                call_kind=call_kind,
+                response_model=response_model,
+            ), name=f"telemetry-llm-{call_kind}")
+        except Exception as exc:
+            logger.warning("Usage row of a %s attempt was not written (non-fatal): %s", call_kind, exc)
+
+    def _refused(self, model: str | None, reason: str) -> LLMError:
+        """The error of a call that was sent to no provider; its usage row is marked not_sent."""
+        self._record_attempt(model, "not_sent", error=reason)
+        return LLMError(reason)
+
     def _is_circuit_open(self) -> bool:
         """Check if circuit breaker is open."""
         return self._cb.is_open()
@@ -449,6 +494,7 @@ class LLMGateway:
         max_tokens: int | None = None,
         tools: list[dict[str, Any]] | None = None,
         enable_thinking: bool = False,
+        call_kind: str | None = None,
     ) -> LLMResponse:
         """
         Send a completion request to the LLM.
@@ -460,17 +506,19 @@ class LLMGateway:
             max_tokens: Override max tokens
             tools: Tool definitions for function calling
             enable_thinking: Request thinking/reasoning tokens
+            call_kind: Kind of the usage row when the caller knows it ("summary");
+                otherwise the answer decides (tool_iteration or final)
 
         Returns:
             LLMResponse with content, thinking, tool_calls, usage stats
         """
         if self._is_circuit_open():
-            raise LLMError("Circuit breaker open — too many consecutive failures")
+            raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
         candidates = await self._filter_candidates_by_budget(self._build_model_candidates(model))
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
-            raise LLMError("All configured LLM candidates are in quota cooldown")
+            raise self._refused(model, "All configured LLM candidates are in quota cooldown")
         last_error: Exception | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -559,7 +607,7 @@ class LLMGateway:
                     except Exception:
                         pass
 
-                return LLMResponse(
+                answer = LLMResponse(
                     content=content,
                     thinking=thinking,
                     tool_calls=tool_calls,
@@ -570,7 +618,16 @@ class LLMGateway:
                     latency_ms=elapsed_ms,
                     finish_reason=choice.finish_reason or "",
                 )
+                self._record_attempt(
+                    candidate, call_kind or ("tool_iteration" if tool_calls else "final"),
+                    started=start, answer=answer, response_model=getattr(response, "model", None),
+                )
+                return answer
 
+            except asyncio.CancelledError:
+                # The caller stopped waiting (its own time limit); the request was sent all the same.
+                self._record_attempt(candidate, "failed", started=start, error="cancelled by the caller")
+                raise
             except Exception as e:
                 last_error = e
                 has_next = idx < len(candidates) - 1
@@ -580,6 +637,10 @@ class LLMGateway:
                 else:
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-failure")
+                self._record_attempt(
+                    candidate, "quota_refused" if quota_exhausted else "rotated" if has_next else "failed",
+                    started=start, error=e,
+                )
                 # Candidate-specific errors can recover on another free model;
                 # an account-wide free quota cannot.
                 if has_next and not quota_exhausted:
@@ -616,6 +677,7 @@ class LLMGateway:
         max_tokens: int | None = None,
         tools: list[dict[str, Any]] | None = None,
         enable_thinking: bool = False,
+        call_kind: str | None = None,
     ) -> AsyncIterator[StreamChunk]:
         """
         Stream a completion response chunk by chunk.
@@ -623,12 +685,12 @@ class LLMGateway:
         Yields StreamChunk objects with content/thinking deltas.
         """
         if self._is_circuit_open():
-            raise LLMError("Circuit breaker open — too many consecutive failures")
+            raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
         candidates = await self._filter_candidates_by_budget(self._build_model_candidates(model))
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
-            raise LLMError("All configured LLM candidates are in quota cooldown")
+            raise self._refused(model, "All configured LLM candidates are in quota cooldown")
         last_error: Exception | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -661,6 +723,7 @@ class LLMGateway:
                 kwargs.update(thinking_params)
 
             streamed_any_chunk = False
+            start = time.monotonic()
             try:
                 response = await asyncio.wait_for(
                     acompletion(**kwargs),
@@ -712,8 +775,16 @@ class LLMGateway:
                         ).inc()
                     except Exception:
                         pass
+                # No response_model: on a stream the SDK puts the model it was asked for on every chunk.
+                self._record_attempt(candidate, call_kind or "stream", started=start)
                 return
 
+            except (asyncio.CancelledError, GeneratorExit):
+                # The caller stopped reading (client gone, time limit); the request was sent all the same.
+                self._record_attempt(
+                    candidate, "failed", started=start, error="stream closed by the caller before its end",
+                )
+                raise
             except Exception as e:
                 last_error = e
 
@@ -722,6 +793,7 @@ class LLMGateway:
                 # If we've already emitted any chunk, we cannot safely switch
                 # providers mid-stream without breaking turn semantics.
                 if streamed_any_chunk:
+                    self._record_attempt(candidate, "failed", started=start, error=e)
                     if isinstance(e, asyncio.TimeoutError):
                         raise LLMError(f"LLM streaming timed out after {self.LLM_TIMEOUT}s")
                     raise LLMError(f"LLM streaming failed: {e}") from e
@@ -732,6 +804,10 @@ class LLMGateway:
                 else:
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-stream-fail")
+                self._record_attempt(
+                    candidate, "quota_refused" if quota_exhausted else "rotated" if has_next else "failed",
+                    started=start, error=e,
+                )
                 # Same reasoning as complete(): try the next candidate on any
                 # pre-stream error (before any chunk has been emitted), not
                 # just retriable ones.

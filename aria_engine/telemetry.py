@@ -13,11 +13,31 @@ from datetime import datetime, timezone
 
 logger = logging.getLogger("aria.engine.telemetry")
 
+# call_kind of aria_data.model_usage, defined here and nowhere else.
+# A provider request is one attempt the gateway sent to a provider. A count of requests reads
+# these kinds and no other row; only LLMGateway._record_attempt writes them.
+PROVIDER_REQUEST_KINDS = frozenset({"tool_iteration", "final", "summary", "stream", "rotated", "failed"})
+# Recorded, never counted as a request: quota_refused (the provider answered with its quota
+# error), not_sent (refused before any provider: quota cooldown, circuit breaker), ws_turn (token
+# estimates of a WebSocket turn), sentiment (the local scorer), external (POST /model-usage).
+# NULL: the row was written before the column existed.
+OTHER_USAGE_KINDS = frozenset({"quota_refused", "not_sent", "ws_turn", "sentiment", "external"})
+_STORED_TEXT_LIMIT = 200
 
-async def log_model_usage(
-    db_factory,
+
+def stored_text(value) -> str | None:
+    """Text a provider or a caller wrote, as it is stored: credentials redacted, then cut."""
+    if not value:
+        return None
+    from aria_skills.outbound_guard import redact_secrets
+
+    return redact_secrets(str(value))[:_STORED_TEXT_LIMIT]
+
+
+def usage_row(
     *,
     model: str,
+    call_kind: str,
     provider: str | None = None,
     input_tokens: int = 0,
     output_tokens: int = 0,
@@ -25,25 +45,62 @@ async def log_model_usage(
     latency_ms: int | None = None,
     success: bool = True,
     error_message: str | None = None,
+    response_model: str | None = None,
+    session_id=None,
+):
+    """The one place where a row of aria_data.model_usage is built; every writer calls it.
+
+    call_kind is required: a row without a kind was written before the column existed.
+    """
+    from db.models import ModelUsage
+
+    return ModelUsage(
+        id=uuid.uuid4(),
+        model=model,
+        provider=provider,
+        response_model=stored_text(response_model),
+        call_kind=call_kind,
+        input_tokens=input_tokens,
+        output_tokens=output_tokens,
+        cost_usd=cost_usd,
+        latency_ms=latency_ms,
+        success=success,
+        error_message=stored_text(error_message),
+        session_id=session_id,
+    )
+
+
+async def log_model_usage(
+    db_factory,
+    *,
+    model: str,
+    call_kind: str,
+    provider: str | None = None,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+    cost_usd: float = 0.0,
+    latency_ms: int | None = None,
+    success: bool = True,
+    error_message: str | None = None,
+    response_model: str | None = None,
 ) -> None:
     """Log an LLM call to aria_data.model_usage."""
     try:
-        from db.models import ModelUsage
-
+        row = usage_row(
+            model=model or "unknown",
+            call_kind=call_kind,
+            provider=_infer_provider(model, provider),
+            input_tokens=input_tokens,
+            output_tokens=output_tokens,
+            cost_usd=cost_usd,
+            latency_ms=latency_ms,
+            success=success,
+            error_message=error_message,
+            response_model=response_model,
+            # session_id left NULL — FK targets aria_data.agent_sessions,
+            # not aria_engine.chat_sessions
+        )
         async with db_factory() as db:
-            row = ModelUsage(
-                id=uuid.uuid4(),
-                model=model or "unknown",
-                provider=_infer_provider(model, provider),
-                input_tokens=input_tokens,
-                output_tokens=output_tokens,
-                cost_usd=cost_usd,
-                latency_ms=latency_ms,
-                success=success,
-                error_message=error_message,
-                # session_id left NULL — FK targets aria_data.agent_sessions,
-                # not aria_engine.chat_sessions
-            )
             db.add(row)
             await db.commit()
     except ImportError as e:

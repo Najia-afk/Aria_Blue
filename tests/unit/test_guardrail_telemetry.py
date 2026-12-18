@@ -94,7 +94,8 @@ def _load(monkeypatch, module_name, recorded):
     async def _record(_db_factory, **kwargs):
         recorded.append((kwargs["tool_name"], kwargs["success"], kwargs.get("error_type")))
 
-    monkeypatch.setattr(module, "log_model_usage", _no_model_telemetry)
+    # Only the streaming module still writes a usage row (the turn); the gateway writes the others.
+    monkeypatch.setattr(module, "log_model_usage", _no_model_telemetry, raising=False)
     monkeypatch.setattr(module, "log_skill_invocation", _record)
     return module
 
@@ -177,6 +178,44 @@ def test_chat_engine_labels_each_guardrail_decision_in_telemetry(monkeypatch):
 
     assert recorded == EXPECTED_TELEMETRY
     assert executed == EXPECTED_EXECUTED
+
+
+def test_chat_engine_writes_no_usage_row_and_names_its_summary_call(monkeypatch):
+    """S-166: the gateway records each attempt; a row from its caller would count a request twice."""
+    module = _load(monkeypatch, "aria_engine.chat_engine", [])
+    from aria_engine.llm_gateway import LLMResponse
+
+    usage_rows, kinds = [], []
+
+    def _model_telemetry(*_args, **row):
+        usage_rows.append(row)
+        return asyncio.sleep(0)
+
+    monkeypatch.setattr(module, "log_model_usage", _model_telemetry, raising=False)
+    replies = [LLMResponse(content=""), LLMResponse(content="Done.")]  # an empty answer forces the summary
+
+    async def _complete(**kwargs):
+        kinds.append(kwargs.get("call_kind"))
+        return replies.pop(0)
+
+    engine = module.ChatEngine.__new__(module.ChatEngine)
+    engine.config = SimpleNamespace(default_model="test-model")
+    engine.gateway = SimpleNamespace(
+        estimate_tokens_for_messages=lambda model, messages: 1, complete=_complete,
+    )
+    engine.tools = _fake_tools(module.ToolResult, [])
+    engine._db_factory = lambda: _FakeDb(_session())
+    engine._protector = None
+    engine._roundtable = engine._swarm = engine._escalation_router = None
+    engine._get_model_token_limits = lambda model: (10**6, 10**6)
+
+    response = asyncio.run(engine.send_message(
+        uuid.uuid4(), "hi", context_messages=[{"role": "user", "content": "hi"}],
+    ))
+
+    assert response.content == "Done."
+    assert kinds == [None, "summary"]
+    assert usage_rows == []
 
 
 def test_streaming_labels_each_guardrail_decision_in_telemetry(monkeypatch):

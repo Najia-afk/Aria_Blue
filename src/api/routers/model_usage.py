@@ -1,8 +1,9 @@
 """
 Model usage endpoints — single source of truth: aria_data.model_usage.
 
-All LLM calls are logged here by the engine's telemetry module
-(aria_engine.telemetry.log_model_usage).  No direct LiteLLM DB queries.
+Every row is built by aria_engine.telemetry.usage_row and carries a call_kind. The gateway
+writes one row per provider attempt; a row posted here is "external" and is never counted as
+a provider request. No direct LiteLLM DB queries.
 """
 
 import logging
@@ -13,12 +14,15 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine.telemetry import PROVIDER_REQUEST_KINDS, usage_row
 from db.models import ModelUsage
 from deps import get_db
 from pagination import build_paginated_response
 from schemas.requests import CreateModelUsage
 
 router = APIRouter(tags=["Model Usage"])
+# Deleting a row changes what a count of requests reads: main.py mounts this router with the admin key.
+admin_router = APIRouter(tags=["Model Usage"])
 logger = logging.getLogger("aria.api.model_usage")
 
 
@@ -45,6 +49,12 @@ def _db_non_test_usage_filter():
         ~model_l.in_(list(_TEST_MODEL_NAMES)),
         ~model_l.op("~")(r"-[a-f0-9]{8}$"),
     )
+
+
+def _avg_request_latency():
+    """Average duration of one provider request; other rows and rows without a kind are left out."""
+    is_request = ModelUsage.call_kind.in_(sorted(PROVIDER_REQUEST_KINDS))
+    return func.coalesce(func.avg(ModelUsage.latency_ms).filter(is_request), 0).label("avg_latency")
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -110,9 +120,10 @@ async def get_model_usage(
 
 @router.post("/model-usage")
 async def log_model_usage(body: CreateModelUsage, db: AsyncSession = Depends(get_db)):
-    usage = ModelUsage(
-        id=uuid.uuid4(),
+    # The kind is set here: a posted row cannot name one, nor the model that answered.
+    usage = usage_row(
         model=body.model,
+        call_kind="external",
         provider=body.provider,
         input_tokens=body.input_tokens,
         output_tokens=body.output_tokens,
@@ -147,7 +158,7 @@ async def get_model_usage_stats(
             func.coalesce(func.sum(ModelUsage.input_tokens), 0).label("input_tokens"),
             func.coalesce(func.sum(ModelUsage.output_tokens), 0).label("output_tokens"),
             func.coalesce(func.sum(ModelUsage.cost_usd), 0).label("total_cost"),
-            func.coalesce(func.avg(ModelUsage.latency_ms), 0).label("avg_latency"),
+            _avg_request_latency(),
         ).where(window_filter)
     )
     agg = agg_result.one()
@@ -176,7 +187,7 @@ async def get_model_usage_stats(
             func.coalesce(func.sum(ModelUsage.input_tokens), 0).label("input_tokens"),
             func.coalesce(func.sum(ModelUsage.output_tokens), 0).label("output_tokens"),
             func.coalesce(func.sum(ModelUsage.cost_usd), 0).label("cost"),
-            func.coalesce(func.avg(ModelUsage.latency_ms), 0).label("avg_latency"),
+            _avg_request_latency(),
         )
         .where(window_filter)
         .group_by(ModelUsage.model, ModelUsage.provider)
@@ -216,7 +227,7 @@ async def get_model_usage_stats(
     }
 
 
-@router.delete("/model-usage/{usage_id}")
+@admin_router.delete("/model-usage/{usage_id}")
 async def delete_model_usage(usage_id: str, db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(ModelUsage).where(ModelUsage.id == usage_id))
     row = result.scalar_one_or_none()

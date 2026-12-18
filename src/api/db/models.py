@@ -599,6 +599,8 @@ class ModelUsage(Base):
     id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     model: Mapped[str] = mapped_column(String(100), nullable=False)
     provider: Mapped[str | None] = mapped_column(String(50))
+    response_model: Mapped[str | None] = mapped_column(String(200))  # model id in the provider's answer
+    call_kind: Mapped[str | None] = mapped_column(String(30))  # kinds: aria_engine/telemetry.py; NULL = before the column
     input_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     output_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), server_default=text("0"))

@@ -64,6 +64,9 @@ class StreamAccumulator:
     finish_reason: str = ""
     started_at: float = 0.0
     model: str = ""
+    # Tokens of the turn's complete() calls: the gateway wrote them on its own usage rows.
+    recorded_input_tokens: int = 0
+    recorded_output_tokens: int = 0
 
     @property
     def latency_ms(self) -> int:
@@ -1016,6 +1019,8 @@ class StreamManager:
                     accumulator.input_tokens += int(fallback_tokens_in or 0)
                     accumulator.output_tokens += int(fallback_tokens_out or 0)
                     accumulator.cost_usd += float(fallback_cost or 0.0)
+                    accumulator.recorded_input_tokens += int(fallback_tokens_in or 0)
+                    accumulator.recorded_output_tokens += int(fallback_tokens_out or 0)
 
                     # Track LLM iteration node in exec trace
                     _exec_trace["iterations"] += 1
@@ -1322,6 +1327,7 @@ class StreamManager:
                         max_tokens=session.max_tokens,
                         tools=None,
                         enable_thinking=False,
+                        call_kind="summary",
                     )
                     if summary_response.content:
                         accumulator.content = summary_response.content
@@ -1332,6 +1338,8 @@ class StreamManager:
                     accumulator.input_tokens += int(summary_response.input_tokens or 0)
                     accumulator.output_tokens += int(summary_response.output_tokens or 0)
                     accumulator.cost_usd += float(summary_response.cost_usd or 0.0)
+                    accumulator.recorded_input_tokens += int(summary_response.input_tokens or 0)
+                    accumulator.recorded_output_tokens += int(summary_response.output_tokens or 0)
                 except Exception as summary_err:
                     logger.warning("Streaming summary fallback failed for %s: %s", session_id, summary_err)
 
@@ -1456,13 +1464,16 @@ class StreamManager:
                     session_id, counter_err,
                 )
 
-            # Telemetry → aria_data.model_usage
+            # Telemetry → aria_data.model_usage. The gateway writes one row per attempt; this row
+            # is the turn (never counted as a request) and holds what no attempt row holds: the
+            # token estimates of the streamed calls. Tokens and cost of the turn's complete()
+            # calls are on their own rows.
             safe_fire_and_forget(log_model_usage(
                 self._db_factory,
                 model=accumulator.model or "unknown",
-                input_tokens=accumulator.input_tokens,
-                output_tokens=accumulator.output_tokens,
-                cost_usd=accumulator.cost_usd,
+                call_kind="ws_turn",
+                input_tokens=accumulator.input_tokens - accumulator.recorded_input_tokens,
+                output_tokens=accumulator.output_tokens - accumulator.recorded_output_tokens,
                 latency_ms=accumulator.latency_ms,
                 success=True,
             ), name="telemetry-stream-model-usage")
