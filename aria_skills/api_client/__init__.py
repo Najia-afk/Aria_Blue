@@ -15,6 +15,7 @@ from typing import Any
 from datetime import datetime
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
+from aria_skills.turn_identity import turn_headers
 from aria_skills.latency import log_latency
 from aria_skills.registry import SkillRegistry
 
@@ -1355,6 +1356,11 @@ class AriaAPIClient(BaseSkill):
 
         if self._is_circuit_open():
             raise RuntimeError("API circuit breaker is open")
+
+        # S-220a: every request of a turn names the agent and the session that act. The engine
+        # sets them (aria_skills/turn_identity.py); a tool argument cannot.
+        if identity := turn_headers():
+            kwargs["headers"] = {**(kwargs.get("headers") or {}), **identity}
 
         attempts = max(1, self._max_retries)
         last_error: Exception | None = None

@@ -46,3 +46,39 @@ def refuse_test_write(request: Request, source: str | None = None) -> None:
     else:
         return
     raise HTTPException(422, f"Write refused, nothing was stored: the request is marked as a test ({marker}).")
+
+
+# ── Who is calling (S-220a) ──────────────────────────────────────────────────
+# The engine names the agent and the session whose turn is running on every API request of that
+# turn (aria_skills/turn_identity.py). These two functions are the only readers. The names are
+# not signed yet (S-220): use them to refuse, never to grant more than the API key grants.
+
+def calling_session_id(request: Request) -> str:
+    """The chat session on whose turn this request was made, or "" when none was named."""
+    import uuid
+
+    from aria_skills.turn_identity import SESSION_HEADER
+
+    try:
+        return str(uuid.UUID((request.headers.get(SESSION_HEADER) or "").strip()))
+    except ValueError:
+        return ""
+
+
+async def registered_caller(request: Request, db: AsyncSession) -> str:
+    """The registered agent on whose turn this request was made, or "" when that is not established.
+
+    A name without a row in aria_engine.agent_state counts as absent: a caller is a registered
+    agent or nobody.
+    """
+    from sqlalchemy import select
+
+    from aria_skills.turn_identity import AGENT_HEADER
+    from db.models import EngineAgentState
+
+    name = (request.headers.get(AGENT_HEADER) or "").strip()
+    if not name or len(name) > 100:
+        return ""
+    found = await db.execute(select(EngineAgentState.agent_id).where(EngineAgentState.agent_id == name))
+    return name if found.first() else ""
+

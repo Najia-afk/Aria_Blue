@@ -350,6 +350,9 @@ class ChatEngine:
             session = result.scalar_one_or_none()
             if session is None:
                 raise SessionError(f"Session {sid} not found")
+            # S-220a: the API calls made by this turn's tools name the agent and the session.
+            from aria_skills.turn_identity import begin_turn
+            begin_turn(session.agent_id, sid)
             if session.status == "ended":
                 raise SessionError(f"Session {sid} has ended — create a new session")
 
