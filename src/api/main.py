@@ -597,7 +597,7 @@ try:
     from .routers.artifacts import router as artifacts_router
     from .routers.source import router as source_code_router
     from .routers.rpg import router as rpg_router
-    from .routers.telegram import router as telegram_router
+    from .routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 except ImportError:
     from routers.health import router as health_router
     from routers.activities import router as activities_router
@@ -634,7 +634,7 @@ except ImportError:
     from routers.artifacts import router as artifacts_router
     from routers.source import router as source_code_router
     from routers.rpg import router as rpg_router
-    from routers.telegram import router as telegram_router
+    from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 
 app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 # S-103: All data routers require API key
@@ -673,9 +673,18 @@ app.include_router(agents_crud_router, dependencies=_api_deps)
 app.include_router(artifacts_router, dependencies=_api_deps)
 app.include_router(source_code_router, dependencies=_api_deps)  # E12-S124: read-only source access
 app.include_router(rpg_router, dependencies=_api_deps)
-# Telegram webhook: no API key (Telegram calls /webhook directly, validated by TELEGRAM_WEBHOOK_SECRET)
-# Admin endpoints /register-webhook, /webhook-info protected by the secret + token
-app.include_router(telegram_router)
+# Telegram is mounted only when a bot token AND a webhook secret are configured.
+# /webhook takes no API key (Telegram calls it) and is guarded by the secret;
+# /register-webhook, /webhook-info and DELETE /webhook need the admin key.
+if telegram_enabled():
+    app.include_router(telegram_router)
+    app.include_router(telegram_admin_router, dependencies=_admin_deps)
+    _logger.warning("Telegram webhook mounted: bot token and webhook secret are set")
+else:
+    _logger.warning(
+        "Telegram webhook NOT mounted: TELEGRAM_BOT_TOKEN and TELEGRAM_WEBHOOK_SECRET "
+        "must both be set; /api/telegram/* answers 404"
+    )
 
 # ── Static file serving (RPG Dashboard at /rpg/) ─────────────────────────────
 # Mounted AFTER API routers so /api/* takes priority.

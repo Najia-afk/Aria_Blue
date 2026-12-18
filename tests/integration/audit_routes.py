@@ -108,7 +108,6 @@ GET_ROUTES = [
     "/status",
     "/table-stats",
     "/tasks",
-    "/telegram/webhook-info",
     "/thoughts",
     "/working-memory",
     "/working-memory/context",

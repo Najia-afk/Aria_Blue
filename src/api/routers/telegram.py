@@ -17,6 +17,7 @@ Setup:
 import json
 import logging
 import os
+import secrets
 from pathlib import Path
 
 import httpx
@@ -24,7 +25,20 @@ from fastapi import APIRouter, BackgroundTasks, Header, HTTPException, Request
 
 logger = logging.getLogger("aria.telegram.webhook")
 
+# Telegram calls /webhook itself and cannot send an API key: that route is guarded
+# by the webhook secret. The three operator routes are on admin_router, which
+# src/api/main.py mounts behind the admin key.
 router = APIRouter(prefix="/telegram", tags=["telegram"])
+admin_router = APIRouter(prefix="/telegram", tags=["telegram"])
+
+
+def telegram_enabled() -> bool:
+    """The channel exists only when a bot token AND a webhook secret are configured."""
+    return all(
+        os.environ.get(name, "").strip()
+        for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_WEBHOOK_SECRET")
+    )
+
 
 # ── Session persistence ───────────────────────────────────────────────────
 # Maps Telegram chat_id (str) → Aria session_id (str)
@@ -133,14 +147,17 @@ async def _process_update(update: dict) -> None:
     if not text:
         return  # photo, sticker, etc. — ignore
 
-    # Security: only respond to the allowed user
-    allowed_user = os.environ.get("TELEGRAM_ALLOWED_USER_ID", "")
+    # The sender id is read from the request body, so it means something only
+    # because the webhook secret has already shown the body comes from Telegram.
+    # It is a second check, never the only one; with no allowed user configured
+    # nobody is allowed.
+    allowed_user = os.environ.get("TELEGRAM_ALLOWED_USER_ID", "").strip()
     from_id = str(message.get("from", {}).get("id", ""))
-    if allowed_user and from_id != allowed_user:
-        logger.warning("Blocked Telegram message from unknown user %s", from_id)
+    if not allowed_user or from_id != allowed_user:
+        logger.warning("Blocked Telegram message: the sender is not the allowed user")
         return
 
-    logger.info("Telegram incoming from chat_id=%s: %r", chat_id, text[:80])
+    logger.info("Telegram incoming: %d characters", len(text))
 
     try:
         # Send typing indicator
@@ -171,9 +188,12 @@ async def telegram_webhook(
     Receive a Telegram update (webhook push).
     Telegram calls this immediately when you send a message — no polling.
     """
-    # Validate secret token if configured
-    expected_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
-    if expected_secret and x_telegram_bot_api_secret_token != expected_secret:
+    # Fail closed: with no secret configured every update is refused, whatever it
+    # carries (main.py does not even mount this route then). Same answer for a
+    # missing and a wrong secret; constant-time comparison.
+    expected_secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    presented = (x_telegram_bot_api_secret_token or "").encode()
+    if not expected_secret or not secrets.compare_digest(presented, expected_secret.encode()):
         raise HTTPException(status_code=403, detail="Invalid webhook secret")
 
     update = await request.json()
@@ -184,7 +204,7 @@ async def telegram_webhook(
 
 # ── Admin: register / inspect webhook ──────────────────────────────────────
 
-@router.post("/register-webhook")
+@admin_router.post("/register-webhook")
 async def register_webhook(url: str):
     """
     Tell Telegram to start pushing updates to the given HTTPS URL.
@@ -195,11 +215,11 @@ async def register_webhook(url: str):
         raise HTTPException(status_code=503, detail="TELEGRAM_BOT_TOKEN not set")
 
     webhook_url = url.rstrip("/") + "/api/telegram/webhook"
-    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "")
+    secret = os.environ.get("TELEGRAM_WEBHOOK_SECRET", "").strip()
+    if not secret:  # a webhook is never registered without its secret
+        raise HTTPException(status_code=503, detail="TELEGRAM_WEBHOOK_SECRET not set")
 
-    payload: dict = {"url": webhook_url}
-    if secret:
-        payload["secret_token"] = secret
+    payload: dict = {"url": webhook_url, "secret_token": secret}
 
     async with httpx.AsyncClient(timeout=15) as client:
         resp = await client.post(_bot_url("setWebhook"), json=payload)
@@ -212,7 +232,7 @@ async def register_webhook(url: str):
     return {"registered": True, "url": webhook_url, "telegram": data}
 
 
-@router.get("/webhook-info")
+@admin_router.get("/webhook-info")
 async def webhook_info():
     """Check current Telegram webhook status."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
@@ -225,7 +245,7 @@ async def webhook_info():
     return resp.json()
 
 
-@router.delete("/webhook")
+@admin_router.delete("/webhook")
 async def delete_webhook():
     """Remove Telegram webhook (switches back to no updates — NOT polling)."""
     token = os.environ.get("TELEGRAM_BOT_TOKEN", "")
