@@ -521,3 +521,40 @@ throwing `tool_call_id ":0" has no response message`.
   "join one conversation" step was designed, priced and tested with doubles; the
   first live reply was refused, because X lets an API account answer only posts
   that mention it. One manual call would have shown it before any code.
+
+## 2026-12-18 — Review day (Sprint 12 planning)
+
+- **A unit test that passes on the host can break the nightly job.** `aria-engine`
+  mounts `tests/` and the `aria_*` packages, not `stacks/`. A test that loaded a
+  file from `stacks/` stopped collection, and the nightly job ran zero tests for
+  four nights. After adding a test file, run the nightly command once in the
+  container: `docker exec -w /app aria-engine python -m pytest tests/unit --tb=short`.
+- **Counts come from `count(*)`.** `pg_stat_user_tables.n_live_tup` on small tables
+  that were never analysed was wrong by a factor of ten (17 against 184 entities,
+  0 against 157 lessons, 1,401 against 902 goals).
+- **A GET is not always a read.** `/memories/search`, `/working-memory/context`,
+  `/memory-cache/analytics` and `/goals/board` write. Read the handler before
+  calling a route during a review.
+- **Read the code that records a metric before quoting it.** `latency_ms` is the
+  time since the turn began, not the duration of a call (119.8 s recorded against
+  17.1 s real).
+- **Loading pages is load.** About a hundred dashboard page loads moved `aria-api`
+  from 70% to 84% of its memory limit. Reviews of the UI use existing screenshots
+  or a small, paced set of loads.
+- **Fixing one limit can worsen another.** Ending the quota cooldown at the reset
+  moves exhaustion three hours earlier in the day; it ships with the budget.
+- **The quota counts requests, not tokens.** A smaller prompt saves latency; only
+  fewer iterations save quota. 70% of a work cycle's requests are bookkeeping.
+- **Check the licence before the feature.** The headless browser image in use
+  since March is SSPL or commercial. Every new dependency, image, model and
+  front-end library is checked against the open-source rule first.
+- **What the config declares and what the code does can differ for months.**
+  `routing.bypass: false` sat next to a gateway that calls providers directly.
+  A catalog key without a reader is a finding.
+- **Sub-agents that review production are read-only by construction, not by
+  promise.** Database sessions were forced read-only with a statement timeout;
+  each reviewer wrote one named file; none was allowed to restart, build or
+  call a model. Two rules were added during the day and sent to the running
+  reviewers, who revised their reports.
+- **`pytest tests/` as a whole reaches the live API on this host.** Name the
+  directories: `tests/unit tests/skills` and the three top-level files.

@@ -5,9 +5,12 @@ from pathlib import Path
 
 import pytest
 
-_spec = importlib.util.spec_from_file_location(
-    "egress_proxy", Path(__file__).resolve().parents[2] / "stacks" / "sandbox" / "egress_proxy.py"
-)
+_PROXY_SOURCE = Path(__file__).resolve().parents[2] / "stacks" / "sandbox" / "egress_proxy.py"
+if not _PROXY_SOURCE.is_file():
+    # The nightly job runs this directory inside aria-engine, where stacks/ is not mounted.
+    pytest.skip("stacks/sandbox/egress_proxy.py is not available here", allow_module_level=True)
+
+_spec = importlib.util.spec_from_file_location("egress_proxy", _PROXY_SOURCE)
 proxy = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(proxy)
 
