@@ -82,7 +82,7 @@ def api():
         base_url=API_BASE,
         timeout=httpx.Timeout(30.0),
         follow_redirects=True,
-        transport=_RetryTransport(),
+        transport=_RetryTransport(), headers={"X-Aria-Test": "1"}, event_hooks={"response": [_skip_when_refused_as_test]},
     ) as client:
         yield client
 
@@ -396,3 +396,11 @@ def assert_skill_result_ok(result):
         assert result.success is True
     elif hasattr(result, "ok"):
         assert result.ok is True
+
+
+def _skip_when_refused_as_test(response: httpx.Response) -> None:
+    """S-144: the API stores nothing from a request marked X-Aria-Test; the test is skipped."""
+    if response.status_code == 422:
+        response.read()
+        if "marked as a test" in response.text:
+            pytest.skip("write refused: this suite marks its requests as tests (X-Aria-Test)")

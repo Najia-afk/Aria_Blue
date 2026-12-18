@@ -286,3 +286,73 @@ async def test_close_releases_client(api_client):
     await api_client.close()
     assert api_client._status == SkillStatus.UNAVAILABLE
     assert api_client._client is None
+
+# -- S-144: a write the API did not keep is a failure -------------------------
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call, flag", [
+    (lambda c: c.set_memory("k", "v"), "stored"),
+    (lambda c: c.store_memory_semantic("text"), "stored"),
+    (lambda c: c.create_entity("n", "t"), "created"),
+    (lambda c: c.create_relation("a", "b", "r"), "created"),
+    (lambda c: c.create_goal(title="t"), "created"),
+    (lambda c: c.update_goal("goal-1", status="active"), "updated"),
+])
+async def test_unstored_write_is_a_failure(api_client, call, flag):
+    body = {flag: False, "skipped": True, "reason": "test_or_noise_payload"}
+    api_client._client.request = AsyncMock(return_value=_make_response(200, body))
+    result = await call(api_client)
+    assert result.success is False and "test_or_noise_payload" in result.error
+
+@pytest.mark.asyncio
+async def test_refused_write_carries_the_api_reason(api_client):
+    detail = "Write refused, nothing was stored: the request is marked as a test (header X-Aria-Test)."
+    request = httpx.Request("POST", "http://test-api:8000/api/memories")
+    api_client._client.request = AsyncMock(return_value=httpx.Response(422, json={"detail": detail}, request=request))
+    result = await api_client.set_memory("k", "v")
+    assert result.success is False and result.error == f"Failed to set memory (422): {detail}"
+
+# -- S-144: a write refuses an argument it does not take, before any request ---
+@pytest.mark.asyncio
+@pytest.mark.parametrize("call, unknown, accepted", [
+    (lambda c: c.set_memory("k", "v", ttl=60), "ttl", "key, value, category."),
+    (lambda c: c.store_memory_semantic("text", tags=["a"]), "tags", "content, category, importance, source, summary, metadata."),
+    (lambda c: c.create_entity("n", "t", confidence=0.9), "confidence", "name, entity_type, properties."),
+    (lambda c: c.create_relation("a", "b", "r", weight=2), "weight", "from_entity, to_entity, relation_type, properties."),
+    (lambda c: c.create_goal(title="t", target_date="2026-12-31"), "target_date", "due_date"),
+    (lambda c: c.update_goal("goal-1", status="completed", notes="done"), "notes", "title, description, position, deliverable_path."),
+])
+async def test_unknown_argument_on_a_write_is_refused_before_any_request(api_client, call, unknown, accepted):
+    api_client._client.request = AsyncMock()
+    result = await call(api_client)
+    assert result.success is False
+    assert f"does not take '{unknown}'. It accepts: " in result.error and accepted in result.error
+    api_client._client.request.assert_not_called()
+
+@pytest.mark.asyncio
+async def test_update_goal_still_sends_every_field_the_api_takes(api_client):
+    """The fields that used to pass through **kwargs are named arguments; a null argument drops nothing."""
+    api_client._client.request = AsyncMock(return_value=_make_response(200, {"updated": True}))
+    fields = {"title": "T", "description": "D", "position": 2, "deliverable_path": "research/notes.md"}
+    result = await api_client.update_goal("goal-1", **fields, notes=None)
+    assert result.success is True
+    assert api_client._client.request.call_args.kwargs["json"] == fields
+
+@pytest.mark.asyncio
+async def test_the_engine_passes_the_refusal_of_an_unknown_argument_to_the_model(api_client):
+    from aria_engine.tool_registry import ToolRegistry
+    api_client._client.request = AsyncMock()
+    registry = ToolRegistry()
+    registry.register_tool("api_client__create_goal", "create", {}, api_client.create_goal)
+    result = await registry.execute("call-1", "api_client__create_goal", {"title": "t", "category": "Learn"})
+    assert result.success is False and "does not take 'category'" in result.content and "due_date" in result.content
+    api_client._client.request.assert_not_called()
+
+def test_write_tools_take_every_argument_their_manifest_declares():
+    """An argument offered to the model in skill.json must be one the handler takes, or the tool refuses it."""
+    import inspect
+    import json
+    from pathlib import Path
+    manifest = json.loads((Path(inspect.getfile(AriaAPIClient)).parent / "skill.json").read_text(encoding="utf-8"))
+    declared = {tool["name"]: set(tool["parameters"]["properties"]) for tool in manifest["tools"]}
+    for name in ("set_memory", "create_goal", "update_goal", "create_entity", "create_relation"):
+        assert declared[name] <= set(inspect.signature(getattr(AriaAPIClient, name)).parameters), name

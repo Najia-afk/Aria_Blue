@@ -15,47 +15,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from db.models import KnowledgeEntity, KnowledgeRelation, KnowledgeQueryLog, SkillGraphEntity, SkillGraphRelation, CacheMetricSnapshot
-from deps import get_db
+from deps import get_db, refuse_test_write
 
 router = APIRouter(tags=["Knowledge Graph"])
 logger = logging.getLogger("aria.api.knowledge")
-
-
-def _is_test_kg_payload(*values: str) -> bool:
-    markers = (
-        "[test]",
-        "pytest",
-        "goal_test",
-        "skill_test",
-        "test_entry",
-        "live test goal",
-        "test goal",
-        "testing skill functionality",
-        "creative pulse ingestion test",
-        "creative pulse full visualization test",
-        "pulse-exp-",
-        "live test post",
-        "moltbook test",
-        "abc123",
-        "post 42",
-        "testentity_",
-        "searchable_",
-        "trav_",
-        "rel_a_",
-        "rel_b_",
-        "pytest-entity",
-        "rel-src",
-        "rel-dst",
-    )
-    text_blob = " ".join((v or "") for v in values).lower()
-    if any(marker in text_blob for marker in markers):
-        return True
-
-    if any(prefix in text_blob for prefix in ("test-", "test_", "goal-test", "goal_test", "skill-test", "skill_test")):
-        return True
-
-    # Token-aware fallback for explicit test tagging without matching unrelated words.
-    return " test " in f" {text_blob} "
 
 
 # ── Pydantic schemas for input validation ─────────────────────────────────────
@@ -357,9 +320,8 @@ async def get_knowledge_relations(
 
 
 @router.post("/knowledge-graph/entities")
-async def create_knowledge_entity(body: EntityCreate, db: AsyncSession = Depends(get_db)):
-    if _is_test_kg_payload(body.name, body.type, json_lib.dumps(body.properties or {}, default=str)):
-        return {"created": False, "skipped": True, "reason": "test_or_noise_payload"}
+async def create_knowledge_entity(body: EntityCreate, request: Request, db: AsyncSession = Depends(get_db)):
+    refuse_test_write(request)
 
     entity = KnowledgeEntity(
         id=uuid.uuid4(),
@@ -383,9 +345,8 @@ async def create_knowledge_entity(body: EntityCreate, db: AsyncSession = Depends
 
 
 @router.post("/knowledge-graph/relations")
-async def create_knowledge_relation(body: RelationCreate, db: AsyncSession = Depends(get_db)):
-    if _is_test_kg_payload(body.relation_type, json_lib.dumps(body.properties or {}, default=str)):
-        return {"created": False, "skipped": True, "reason": "test_or_noise_payload"}
+async def create_knowledge_relation(body: RelationCreate, request: Request, db: AsyncSession = Depends(get_db)):
+    refuse_test_write(request)
 
     from_uuid = await _resolve_entity_id(db, body.from_entity)
     to_uuid = await _resolve_entity_id(db, body.to_entity)

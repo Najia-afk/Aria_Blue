@@ -52,5 +52,5 @@ def require_server():
 @pytest.fixture(scope="session")
 def client(base_url: str) -> httpx.Client:
     """Synchronous HTTPX client for integration tests."""
-    with httpx.Client(base_url=base_url, timeout=TIMEOUT) as c:
+    with httpx.Client(base_url=base_url, timeout=TIMEOUT, headers={"X-Aria-Test": "1"}) as c:
         yield c

@@ -47,7 +47,7 @@ async def run_post_audit():
     failed = 0
     errors = []
 
-    async with httpx.AsyncClient(base_url=BASE, timeout=60) as client:
+    async with httpx.AsyncClient(base_url=BASE, timeout=60, headers={"X-Aria-Test": "1"}) as client:
         for method, route, body, ok_statuses in POST_TESTS:
             try:
                 if body is not None:

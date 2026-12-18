@@ -248,6 +248,30 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Failed to get memories: {e}")
     
+    @staticmethod
+    def _stored_or_fail(action: str, data: Any) -> SkillResult:
+        """S-144: a 2xx body that says the write was not kept is a failure."""
+        if isinstance(data, dict) and (data.get("skipped") is True or data.get("stored") is False or data.get("created") is False):
+            return SkillResult.fail(f"Failed to {action}: the API did not store it ({data.get('reason') or 'no reason given'})")
+        return SkillResult.ok(data)
+
+    @staticmethod
+    def _unknown_arguments(write, extra: dict) -> str | None:
+        """S-144: why a write must not run with these extra arguments, or None when it may.
+
+        An argument the write does not take would be dropped unseen, so the call is refused
+        before anything is sent, with the arguments it does take. A null value drops nothing.
+        """
+        import inspect
+        unknown = sorted(repr(name) for name, value in extra.items() if value is not None)
+        if not unknown:
+            return None
+        accepted = [name for name, p in inspect.signature(write).parameters.items() if p.kind is not p.VAR_KEYWORD]
+        return (
+            f"{write.__name__} was not run and nothing was written: it does not take {', '.join(unknown)}. "
+            f"It accepts: {', '.join(accepted)}."
+        )
+
     async def get_memory(self, key: str) -> SkillResult:
         """Get a specific memory by key."""
         try:
@@ -262,18 +286,21 @@ class AriaAPIClient(BaseSkill):
         self, 
         key: str, 
         value: Any, 
-        category: str = "general"
+        category: str = "general",
+        **kwargs,
     ) -> SkillResult:
         """Create or update a memory."""
+        if refused := self._unknown_arguments(self.set_memory, kwargs):
+            return SkillResult.fail(refused)
         try:
             resp = await self._request_with_retry("POST", "/memories", json={
                 "key": key,
                 "value": value,
                 "category": category
             })
-            return SkillResult.ok(resp.json())
+            return self._stored_or_fail("set memory", resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to set memory: {e}")
+            return SkillResult.fail(self._artifact_error("set memory", e))
     
     async def delete_memory(self, key: str) -> SkillResult:
         """Delete a memory."""
@@ -318,6 +345,8 @@ class AriaAPIClient(BaseSkill):
         **kwargs,
     ) -> SkillResult:
         """Create a goal."""
+        if refused := self._unknown_arguments(self.create_goal, kwargs):
+            return SkillResult.fail(refused)
         try:
             data = {
                 "title": title,
@@ -340,9 +369,9 @@ class AriaAPIClient(BaseSkill):
                 data["tags"] = tags
             
             resp = await self._request_with_retry("POST", "/goals", json=data)
-            return SkillResult.ok(resp.json())
+            return self._stored_or_fail("create goal", resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to create goal: {e}")
+            return SkillResult.fail(self._artifact_error("create goal", e))
     
     async def update_goal(
         self,
@@ -355,9 +384,15 @@ class AriaAPIClient(BaseSkill):
         sprint: str | None = None,
         assigned_to: str | None = None,
         tags: list | None = None,
+        title: str | None = None,
+        description: str | None = None,
+        position: int | None = None,
+        deliverable_path: str | None = None,
         **kwargs,
     ) -> SkillResult:
         """Update a goal."""
+        if refused := self._unknown_arguments(self.update_goal, kwargs):
+            return SkillResult.fail(refused)
         try:
             data = {}
             if status is not None:
@@ -377,12 +412,17 @@ class AriaAPIClient(BaseSkill):
             if tags is not None:
                 data["tags"] = tags
 
-            for key, value in kwargs.items():
-                if value is not None:
-                    data[key] = value
+            if title is not None:
+                data["title"] = title
+            if description is not None:
+                data["description"] = description
+            if position is not None:
+                data["position"] = position
+            if deliverable_path is not None:
+                data["deliverable_path"] = deliverable_path
             
             resp = await self._request_with_retry("PATCH", f"/goals/{goal_id}", json=data)
-            return SkillResult.ok(resp.json())
+            return self._stored_or_fail("update goal", resp.json())
         except Exception as e:
             return SkillResult.fail(self._artifact_error("update goal", e))
     
@@ -521,9 +561,12 @@ class AriaAPIClient(BaseSkill):
         self,
         name: str,
         entity_type: str,
-        properties: dict | None = None
+        properties: dict | None = None,
+        **kwargs,
     ) -> SkillResult:
         """Create a knowledge entity."""
+        if refused := self._unknown_arguments(self.create_entity, kwargs):
+            return SkillResult.fail(refused)
         try:
             resp = await self._request_with_retry("POST", "/knowledge-graph/entities", json={
                 "name": name,
@@ -535,18 +578,21 @@ class AriaAPIClient(BaseSkill):
                 get_shared_cache().invalidate(name)
             except Exception as e:
                 self.logger.debug(f"Cache invalidate skipped (create_entity): {e}")
-            return SkillResult.ok(resp.json())
+            return self._stored_or_fail("create entity", resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to create entity: {e}")
+            return SkillResult.fail(self._artifact_error("create entity", e))
     
     async def create_relation(
         self,
         from_entity: str,
         to_entity: str,
         relation_type: str,
-        properties: dict | None = None
+        properties: dict | None = None,
+        **kwargs,
     ) -> SkillResult:
         """Create a knowledge relation."""
+        if refused := self._unknown_arguments(self.create_relation, kwargs):
+            return SkillResult.fail(refused)
         try:
             resp = await self._request_with_retry("POST", "/knowledge-graph/relations", json={
                 "from_entity": from_entity,
@@ -561,9 +607,9 @@ class AriaAPIClient(BaseSkill):
                 cache.invalidate(to_entity)
             except Exception as e:
                 self.logger.debug(f"Cache invalidate skipped (create_relation): {e}")
-            return SkillResult.ok(resp.json())
+            return self._stored_or_fail("create relation", resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to create relation: {e}")
+            return SkillResult.fail(self._artifact_error("create relation", e))
     
     async def graph_traverse(
         self,
@@ -1514,9 +1560,11 @@ class AriaAPIClient(BaseSkill):
     async def store_memory_semantic(
         self, content: str, category: str = "general",
         importance: float = 0.5, source: str = "aria",
-        summary: str = None, metadata: dict | None = None,
+        summary: str = None, metadata: dict | None = None, **kwargs,
     ) -> SkillResult:
         """Store a memory with vector embedding for semantic search."""
+        if refused := self._unknown_arguments(self.store_memory_semantic, kwargs):
+            return SkillResult.fail(refused)
         try:
             data = {
                 "content": content, "category": category,
@@ -1527,9 +1575,9 @@ class AriaAPIClient(BaseSkill):
             if metadata:
                 data["metadata"] = metadata
             resp = await self._request_with_retry("POST", "/memories/semantic", json=data)
-            return SkillResult.ok(resp.json())
+            return self._stored_or_fail("store semantic memory", resp.json())
         except Exception as e:
-            return SkillResult.fail(f"Failed to store semantic memory: {e}")
+            return SkillResult.fail(self._artifact_error("store semantic memory", e))
 
     # ========================================
     # Sentiment Events (S-47)

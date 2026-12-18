@@ -14,12 +14,12 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from sqlalchemy import cast, func, or_, select, delete, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import Memory, SemanticMemory, WorkingMemory, Thought, LessonLearned, CacheMetricSnapshot, EngineChatMessageArchive, EngineChatSessionArchive
-from deps import get_db
+from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector, SummarizeSession, UpdateMemory
 
@@ -98,39 +98,6 @@ def _is_noise_activity_for_summary(action: str | None, skill: str | None, detail
         return True
 
     return "health_check" in hay
-
-
-def _is_noise_memory_payload(
-    key: str | None = None,
-    value: str | None = None,
-    content: str | None = None,
-    summary: str | None = None,
-    source: str | None = None,
-    metadata: dict | None = None,
-) -> bool:
-    hay = " ".join(
-        [
-            key or "",
-            str(value or ""),
-            content or "",
-            summary or "",
-            source or "",
-            json_lib.dumps(metadata or {}, default=str),
-        ]
-    )
-    if _contains_noise_name(hay):
-        return True
-
-    key_s = (key or "").lower().strip()
-    source_s = (source or "").lower().strip()
-    if key_s.startswith(("test-", "test_", "goal-test", "goal_test", "skill-test", "skill_test")):
-        return True
-    if key_s.startswith("lookup-") and any(token in hay.lower() for token in ("\"x\": 1", "{\"x\":1}", "x: 1")):
-        return True
-    if source_s in {"pytest", "test", "test_runner", "sandbox_test"}:
-        return True
-
-    return False
 
 
 def _extract_message_text(message: dict | None) -> str:
@@ -221,13 +188,12 @@ async def get_memories(
 
 @router.post("/memories")
 async def create_or_update_memory(
-    body: CreateMemory, db: AsyncSession = Depends(get_db)
+    body: CreateMemory, request: Request, db: AsyncSession = Depends(get_db)
 ):
     key = body.key
     value = body.value
     category = body.category
-    if _is_noise_memory_payload(key=key, value=str(value), metadata={"category": category}):
-        return {"stored": False, "skipped": True, "reason": "test_or_noise_payload"}
+    refuse_test_write(request)
 
     # Try update first
     result = await db.execute(select(Memory).where(Memory.key == key))
@@ -395,7 +361,7 @@ async def list_semantic_memories(
 
 @router.post("/memories/semantic")
 async def store_semantic_memory(
-    body: CreateSemanticMemory,
+    body: CreateSemanticMemory, request: Request,
     db: AsyncSession = Depends(get_db),
 ):
     """Store a memory with its vector embedding for semantic search."""
@@ -406,8 +372,7 @@ async def store_semantic_memory(
     source = body.source
     summary = body.summary or content[:100]
     metadata = body.metadata
-    if _is_noise_memory_payload(content=content, summary=summary, source=source, metadata=metadata):
-        return {"stored": False, "skipped": True, "reason": "test_or_noise_payload"}
+    refuse_test_write(request, source=source)
 
     try:
         embedding = await generate_embedding(content)

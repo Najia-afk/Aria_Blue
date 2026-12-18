@@ -15,50 +15,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import is_operator_request
 from db.models import Goal, HourlyGoal
-from deps import get_db
+from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateGoal, UpdateGoal, MoveGoal, CreateHourlyGoal, UpdateHourlyGoal
 
 router = APIRouter(tags=["Goals"])
 logger = logging.getLogger("aria.api.goals")
-
-
-def _is_noisy_goal_payload(goal_id: str | None, title: str | None, description: str | None) -> bool:
-    text = " ".join([goal_id or "", title or "", description or ""]).lower().strip()
-    noisy_markers = [
-        "live test goal",
-        "test goal",
-        "testing skill functionality",
-        "creative pulse ingestion test",
-        "fetch test",
-        "update test",
-        "goal_test",
-        "skill_test",
-        "test_entry",
-        "creative pulse full visualization test",
-        "pulse-exp-",
-        "live test post",
-        "moltbook test",
-        "abc123",
-        "post 42",
-        "patchable",
-        "dry run",
-    ]
-    if any(marker in text for marker in noisy_markers):
-        return True
-
-    goal_id_s = (goal_id or "").lower().strip()
-    if (
-        goal_id_s.startswith("test-")
-        or goal_id_s.startswith("test_")
-        or goal_id_s.startswith("goal-test")
-        or goal_id_s.startswith("goal_test")
-        or goal_id_s.startswith("skill-test")
-        or goal_id_s.startswith("skill_test")
-    ):
-        return True
-
-    return False
 
 
 # ── Deliverable gate (S-122) ─────────────────────────────────────────────────
@@ -151,14 +113,13 @@ async def list_goals(
 
 
 @router.post("/goals")
-async def create_goal(body: CreateGoal, db: AsyncSession = Depends(get_db)):
+async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Depends(get_db)):
     new_id = uuid.uuid4()
     goal_id = body.goal_id or f"goal-{str(new_id)[:8]}"
     title = body.title
     description = body.description
 
-    if _is_noisy_goal_payload(goal_id, title, description):
-        return {"created": False, "skipped": True, "reason": "test_or_patch_noise"}
+    refuse_test_write(request)
 
     goal = Goal(
         id=new_id,
@@ -478,10 +439,7 @@ async def update_goal(
     db: AsyncSession = Depends(get_db),
 ):
     data = body.model_dump(exclude_none=True)
-    next_title = data.get("title")
-    next_description = data.get("description")
-    if _is_noisy_goal_payload(goal_id, next_title, next_description):
-        return {"updated": False, "skipped": True, "reason": "test_or_patch_noise"}
+    refuse_test_write(request)
 
     # A named deliverable must exist before anything is written; callers that
     # send no deliverable_path are not checked.
@@ -592,13 +550,8 @@ async def get_hourly_goals(
 
 
 @router.post("/hourly-goals")
-async def create_hourly_goal(body: CreateHourlyGoal, db: AsyncSession = Depends(get_db)):
-    if _is_noisy_goal_payload(
-        None,
-        body.goal_type,
-        body.description,
-    ):
-        return {"created": False, "skipped": True, "reason": "test_or_patch_noise"}
+async def create_hourly_goal(body: CreateHourlyGoal, request: Request, db: AsyncSession = Depends(get_db)):
+    refuse_test_write(request)
 
     goal = HourlyGoal(
         hour_slot=body.hour_slot,
