@@ -12,6 +12,7 @@ Tests cover:
 from __future__ import annotations
 
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 
@@ -116,6 +117,16 @@ def test_select_best_agent_empty_candidates_raises():
 # ── PerformanceTracker ──────────────────────────────────────────────────────
 
 
+@pytest.fixture(autouse=True)
+def _scores_in_tmp(tmp_path, monkeypatch):
+    # record() saves every 10th invocation: without this, a test that records ten
+    # writes test data over the agent's real scores file (aria_memories/knowledge/).
+    import aria_agents.scoring as scoring_mod
+
+    monkeypatch.setattr(scoring_mod, "_MEMORIES_PATH", str(tmp_path))
+    monkeypatch.setattr(scoring_mod, "__file__", str(tmp_path / "_pkg" / "aria_agents" / "scoring.py"))
+
+
 @pytest.fixture
 def tracker():
     return PerformanceTracker()
@@ -204,6 +215,17 @@ def test_export_scores_returns_copy_not_reference(tracker):
     exported = tracker.export_scores()
     exported["a"] = -999
     assert tracker.get_score("a") != -999
+
+
+def test_tenth_record_saves_inside_tmp_only(tracker, tmp_path):
+    import aria_agents.scoring as scoring_mod
+
+    real = Path(scoring_mod.__spec__.origin).parent.parent / "aria_memories" / "knowledge" / "pheromone_scores.json"
+    before = real.read_bytes() if real.exists() else None
+    for _ in range(10):
+        tracker.record("agent-a", success=True, duration_ms=100)
+    assert (tmp_path / "knowledge" / "pheromone_scores.json").exists()
+    assert (real.read_bytes() if real.exists() else None) == before
 
 
 def test_save_and_load_round_trip(tracker, tmp_path, monkeypatch):
