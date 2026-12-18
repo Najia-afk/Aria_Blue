@@ -196,9 +196,15 @@ class CreateProposal(BaseModel):
 
 
 class ReviewProposal(BaseModel):
-    """Request body for PUT /proposals/{proposal_id}/review."""
+    """Request body for PATCH /proposals/{proposal_id}: the operator's decision, or the outcome.
+
+    note: the reason of a decision; for "implemented", what was done.
+    done_by: for "implemented" only, who carried it out (the operator when omitted).
+    Who decided is not a field: the route records the role it verified.
+    """
     status: str
-    reviewed_by: str = "najia"
+    note: str | None = None
+    done_by: str | None = None
 
 
 # ── security.py ────────────────────────────────────────────────────────────

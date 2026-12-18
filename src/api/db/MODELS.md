@@ -47,7 +47,7 @@ All domain/business data. `__table_args__ = {"schema": "aria_data"}` on every mo
 | 22 | `SkillStatusRecord` | `skill_status` | skill_name (unique), canonical_name, layer, status, use_count, error_count |
 | 23 | `SemanticMemory` | `semantic_memories` | content, embedding (Vector(768)/JSONB), category, importance |
 | 24 | `LessonLearned` | `lessons_learned` | error_pattern (unique), error_type, resolution, occurrences, effectiveness |
-| 25 | `ImprovementProposal` | `improvement_proposals` | title, category, risk_level, file_path, current_code, proposed_code, status |
+| 25 | `ImprovementProposal` | `improvement_proposals` | title, category, risk_level, file_path, current_code, proposed_code, status, reviewed_by, reviewed_at, decision_note, outcome_by, outcome_at, outcome_note |
 | 26 | `SkillInvocation` | `skill_invocations` | skill_name, tool_name, duration_ms, success, model_used |
 
 ---

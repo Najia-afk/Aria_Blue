@@ -899,7 +899,7 @@
     },
     {
       "name": "get_proposals",
-      "description": "List your proposals and the operator's decision on each (status: proposed, approved, rejected, implemented). Check this before proposing the same thing again.",
+      "description": "List your proposals and the operator's decision on each (status: proposed, approved, rejected, implemented). A decided proposal carries decision_note (the reason), reviewed_by and reviewed_at; one that was carried out also outcome_by, outcome_at and outcome_note. Check this before proposing the same thing again: lean=true makes that cheap.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -907,7 +907,7 @@
             "type": "string",
             "description": "Filter: proposed, approved, rejected or implemented"
           },
-          "limit": {"type": "integer", "description": "Proposals per page (default: 25)"}, "page": {
+          "lean": {"type": "boolean", "description": "true: each proposal as id, title, status, created_at, the decision (reviewed_by, reviewed_at, decision_note) and the outcome (outcome_by, outcome_at, outcome_note), without description, code and rationale (default: false)"}, "limit": {"type": "integer", "description": "Proposals per page (default: 25)"}, "page": {
             "type": "integer",
             "description": "Page number, starting at 1"
           }
@@ -916,7 +916,7 @@
     },
     {
       "name": "get_proposal",
-      "description": "Read one proposal by id, including its status.",
+      "description": "Read one proposal by id in full: its text and code, its status, the operator's decision (decision_note, reviewed_by, reviewed_at) and, once it was carried out, the outcome (outcome_by, outcome_at, outcome_note).",
       "parameters": {
         "type": "object",
         "properties": {

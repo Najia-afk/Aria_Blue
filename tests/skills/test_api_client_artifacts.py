@@ -80,6 +80,19 @@ async def test_proposals_page_size_is_sent_as_per_page(api_client):
 
 
 @pytest.mark.asyncio
+async def test_proposals_lean_list_is_asked_for_only_when_wanted(api_client):
+    """S-283: without `lean` the request is the one sent before; a model may send the word for the flag."""
+    _respond(api_client, 200, {"items": []})
+    for off in (False, None, "false", "no", 0):
+        await api_client.get_proposals(lean=off)
+        assert api_client._client.request.call_args.kwargs["params"] == {"page": 1}
+    for on in (True, "true", " True ", 1):
+        await api_client.get_proposals(status="rejected", lean=on)
+        assert api_client._client.request.call_args.kwargs["params"] == {
+            "page": 1, "status": "rejected", "lean": "true"}
+
+
+@pytest.mark.asyncio
 async def test_ignored_argument_is_reported_even_when_the_answer_is_a_bare_list(api_client):
     _respond(api_client, 200, {"thoughts": [{"id": "t-1"}]})
     assert (await api_client.get_thoughts(limit=5)).data == [{"id": "t-1"}]

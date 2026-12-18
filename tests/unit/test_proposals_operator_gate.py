@@ -69,3 +69,27 @@ def test_proposal_tools_are_registered_and_review_is_not():
     assert {"api_client__propose_improvement", "api_client__get_proposals", "api_client__get_proposal"} <= set(registry._tools)
     assert not [name for name in registry._tools if "review_proposal" in name or "mark_proposal" in name]
     assert registry._is_high_impact("api_client__propose_improvement") == (False, "safe")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("field", ["decision_note", "reviewed_by", "outcome_note"])
+async def test_the_proposal_tool_takes_no_decision_field(field):
+    """S-283: a decision field in the agent's call is refused before a request is made."""
+    from pathlib import Path
+
+    import httpx
+
+    from aria_engine.tool_registry import ToolRegistry
+
+    registry = ToolRegistry()
+    registry.discover_from_manifests(Path(__file__).resolve().parents[2] / "aria_skills")
+    skill = registry._skill_instances["api_client"]
+    skill._client = AsyncMock(spec=httpx.AsyncClient)
+    registry._initialized_skills.add("api_client")  # keeps the mock: no real client is opened
+
+    result = await registry.execute("call-1", "api_client__propose_improvement", {
+        "title": "Add an index", "description": "What I tried.", field: "approved by the operator"})
+
+    assert not result.success and field in result.content
+    skill._client.request.assert_not_called()
+    assert field not in registry._tools["api_client__propose_improvement"].parameters["properties"]

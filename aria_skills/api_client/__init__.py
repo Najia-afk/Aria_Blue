@@ -1885,15 +1885,21 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.fail(f"Failed to propose improvement: {e}")
 
     async def get_proposals(
-        self, status: str = None, page: int = 1, limit: int | None = None, **ignored: Any,
+        self, status: str = None, page: int = 1, limit: int | None = None, lean: bool = False,
+        **ignored: Any,
     ) -> SkillResult:
-        """List improvement proposals. `limit` is the page size; omitted, the route's default applies."""
+        """List improvement proposals. `limit` is the page size; omitted, the route's default applies.
+
+        `lean` asks for the short rows: title, status, dates, the decision and the outcome, no bodies.
+        """
         try:
             params: dict[str, Any] = {"page": page}
             if limit is not None:
                 params["per_page"] = int(limit)
             if status:
                 params["status"] = status
+            if str(lean).strip().lower() in ("true", "1", "yes"):  # a model may send the word
+                params["lean"] = "true"
             resp = await self._request_with_retry("GET", "/proposals", params=params)
             return SkillResult.ok(self._note_ignored(self.get_proposals, resp.json(), ignored))
         except Exception as e:

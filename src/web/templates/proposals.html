@@ -27,6 +27,13 @@
 .btn-reject { background: rgba(239, 68, 68, 0.2); color: #f87171; border: 1px solid rgba(239, 68, 68, 0.3); padding: 6px 16px; border-radius: 8px; cursor: pointer; }
 .btn-approve:hover { background: rgba(34, 197, 94, 0.35); }
 .btn-reject:hover { background: rgba(239, 68, 68, 0.35); }
+.proposal-decision, .proposal-outcome { font-size: 0.85rem; color: var(--text-muted, #888); margin-top: 0.75rem; padding-top: 0.5rem; border-top: 1px solid var(--border, #3a3a5e); }
+.proposal-note { color: var(--text, #e0e0e0); margin-top: 0.25rem; white-space: pre-wrap; overflow-wrap: anywhere; }
+.proposal-note-missing { color: #f87171; }
+.review-form { margin-top: 1rem; }
+.review-form summary { cursor: pointer; font-size: 0.8rem; color: var(--text-muted, #888); }
+.review-note, .review-done-by { display: block; width: 100%; box-sizing: border-box; margin-top: 0.5rem; padding: 0.5rem; border-radius: 8px; border: 1px solid var(--border, #3a3a5e); background: transparent; color: var(--text, #e0e0e0); font: inherit; font-size: 0.85rem; }
+.review-message { color: #f87171; font-size: 0.85rem; margin: 0.5rem 0 0; }
 .stats-bar { display: flex; gap: 1.5rem; margin-bottom: 1rem; }
 .stat-item { text-align: center; }
 .stat-value { font-size: 1.5rem; font-weight: 700; color: var(--text, #e0e0e0); }
@@ -69,6 +76,54 @@ async function loadProposals(status) {
     return data.items || [];
 }
 
+function when(value) {
+    return value ? escapeHtml(new Date(value).toLocaleString()) : '';
+}
+
+// The decision as it is stored: who decided, when, and the note the agent reads.
+function decisionHtml(p) {
+    if (!(p.reviewed_at || p.reviewed_by || p.decision_note)) return '';
+    const who = [p.reviewed_by ? `by ${escapeHtml(p.reviewed_by)}` : '', when(p.reviewed_at)].filter(Boolean).join(' · ');
+    const note = p.decision_note
+        ? `<div class="proposal-note">${escapeHtml(p.decision_note)}</div>`
+        : (p.status === 'rejected' ? '<div class="proposal-note proposal-note-missing">No reason was recorded.</div>' : '');
+    return `<div class="proposal-decision"><strong>Decision</strong> ${who}${note}</div>`;
+}
+
+function outcomeHtml(p) {
+    if (!p.outcome_at) return '';
+    const who = [p.outcome_by ? `by ${escapeHtml(p.outcome_by)}` : '', when(p.outcome_at)].filter(Boolean).join(' · ');
+    const note = p.outcome_note ? `<div class="proposal-note">${escapeHtml(p.outcome_note)}</div>` : '';
+    return `<div class="proposal-outcome"><strong>Carried out</strong> ${who}${note}</div>`;
+}
+
+// The controls carry no id: a click reads it from its card. A form to change what is stored shows it.
+const REVIEW_MESSAGE = '<p class="review-message" role="alert" hidden></p>';
+
+function decisionForm(p) {
+    const form = `
+        <textarea class="review-note" rows="2" placeholder="Note the agent will read: the reason (required to reject)">${escapeHtml(p.decision_note)}</textarea>
+        <div class="proposal-actions">
+            <button class="btn-approve" data-review="approved">✅ Approve</button>
+            <button class="btn-reject" data-review="rejected">❌ Reject</button>
+        </div>${REVIEW_MESSAGE}`;
+    if (p.status === 'proposed') return `<div class="review-form">${form}</div>`;
+    const summary = p.status === 'implemented' ? 'Change the decision (this removes the recorded outcome)' : 'Change the decision or its note';
+    return `<details class="review-form"><summary>${summary}</summary>${form}</details>`;
+}
+
+function outcomeForm(p) {
+    if (p.status !== 'approved' && p.status !== 'implemented') return '';
+    const form = `
+        <input class="review-done-by" type="text" placeholder="Carried out by (the operator, if left empty)" value="${escapeHtml(p.outcome_by)}">
+        <textarea class="review-note" rows="2" placeholder="What was done, and where (ticket, commit)">${escapeHtml(p.outcome_note)}</textarea>
+        <div class="proposal-actions">
+            <button class="btn-approve" data-review="implemented">🏁 Mark as carried out</button>
+        </div>${REVIEW_MESSAGE}`;
+    if (p.status === 'approved') return `<div class="review-form">${form}</div>`;
+    return `<details class="review-form"><summary>Correct the outcome</summary>${form}</details>`;
+}
+
 function renderProposals(proposals) {
     const el = document.getElementById('proposals-list');
     if (!proposals.length) {
@@ -76,14 +131,14 @@ function renderProposals(proposals) {
         return;
     }
     el.innerHTML = proposals.map(p => `
-        <div class="proposal-card" data-id="${p.id}">
+        <div class="proposal-card" data-id="${escapeHtml(p.id)}">
             <div class="proposal-header">
                 <div class="proposal-title">${escapeHtml(p.title)}</div>
             </div>
             <div class="proposal-meta">
-                <span class="badge badge-${p.status}">${p.status}</span>
-                <span class="badge badge-${p.risk_level}">${p.risk_level} risk</span>
-                ${p.category ? `<span class="badge" style="background: rgba(108,92,231,0.15); color: #a78bfa;">${p.category}</span>` : ''}
+                <span class="badge badge-${escapeHtml(p.status)}">${escapeHtml(p.status)}</span>
+                <span class="badge badge-${escapeHtml(p.risk_level)}">${escapeHtml(p.risk_level)} risk</span>
+                ${p.category ? `<span class="badge" style="background: rgba(108,92,231,0.15); color: #a78bfa;">${escapeHtml(p.category)}</span>` : ''}
             </div>
             <div class="proposal-desc">${escapeHtml(p.description)}</div>
             ${p.file_path ? `<div style="font-size: 0.8rem; color: var(--text-muted);">📄 ${escapeHtml(p.file_path)}</div>` : ''}
@@ -94,15 +149,12 @@ function renderProposals(proposals) {
                 </div>
             ` : ''}
             ${p.rationale ? `<div style="font-size: 0.85rem; color: var(--text-muted); margin-top: 0.5rem;"><strong>Rationale:</strong> ${escapeHtml(p.rationale)}</div>` : ''}
-            ${p.status === 'proposed' ? `
-                <div class="proposal-actions">
-                    <button class="btn-approve" onclick="reviewProposal('${p.id}', 'approved')">✅ Approve</button>
-                    <button class="btn-reject" onclick="reviewProposal('${p.id}', 'rejected')">❌ Reject</button>
-                </div>
-            ` : ''}
+            ${decisionHtml(p)}
+            ${outcomeHtml(p)}
+            ${outcomeForm(p)}
+            ${decisionForm(p)}
             <div style="font-size: 0.75rem; color: var(--text-muted); margin-top: 0.75rem;">
                 Created: ${new Date(p.created_at).toLocaleString()}
-                ${p.reviewed_by ? ` · Reviewed by ${p.reviewed_by}` : ''}
             </div>
         </div>
     `).join('');
@@ -124,17 +176,35 @@ async function filterProposals(status) {
     renderProposals(proposals);
 }
 
-async function reviewProposal(id, status) {
-    await fetch(`/api/proposals/${id}`, {
+async function reviewProposal(id, review, message) {
+    message.hidden = true;
+    const resp = await fetch(`/api/proposals/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify({status, reviewed_by: 'najia'})
+        body: JSON.stringify(review)
     });
+    if (!resp.ok) {
+        // The API says why it stored nothing (a rejection without a note, not the operator): shown as text.
+        const answer = await resp.json().catch(() => ({}));
+        message.textContent = typeof answer.detail === 'string' ? answer.detail : `Nothing was stored (HTTP ${resp.status}).`;
+        message.hidden = false;
+        return;
+    }
     const proposals = await loadProposals(currentFilter);
     allProposals = proposals;
     renderProposals(proposals);
     updateProposalStats(await loadProposals(null));
 }
+
+document.getElementById('proposals-list').addEventListener('click', event => {
+    const button = event.target.closest('button[data-review]');
+    if (!button) return;
+    const form = button.closest('.review-form');
+    const review = {status: button.dataset.review, note: form.querySelector('.review-note').value};
+    const doneBy = form.querySelector('.review-done-by');
+    if (doneBy) review.done_by = doneBy.value;
+    reviewProposal(button.closest('.proposal-card').dataset.id, review, form.querySelector('.review-message'));
+});
 
 (async () => {
     allProposals = await loadProposals(null);

@@ -213,6 +213,11 @@ async def ensure_schema() -> None:
             ("aria_engine.agent_state", "capabilities", "JSONB", "'[]'::jsonb"),
             ("aria_engine.agent_state", "timeout_seconds", "INTEGER", "600"),
             ("aria_engine.agent_state", "rate_limit", "JSONB", "'{}'::jsonb"),
+            # improvement_proposals — the reason of a decision and the outcome of an approved proposal
+            ("aria_data.improvement_proposals", "decision_note", "TEXT", None),
+            ("aria_data.improvement_proposals", "outcome_by", "TEXT", None),
+            ("aria_data.improvement_proposals", "outcome_at", "TIMESTAMP WITH TIME ZONE", None),
+            ("aria_data.improvement_proposals", "outcome_note", "TEXT", None),
             # skill_invocations — track which agent invoked a skill
             ("aria_data.skill_invocations", "agent_id", "VARCHAR(100)", None),
             # model_usage — one row per provider attempt: the answering model and the kind of row

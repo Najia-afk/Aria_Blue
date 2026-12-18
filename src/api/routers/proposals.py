@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from auth import is_operator_request
+from auth import OPERATOR, is_operator_request
 from db.models import ImprovementProposal
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
@@ -26,13 +26,45 @@ logger = logging.getLogger("aria.api.proposals")
 # Paths that proposals cannot touch
 _FORBIDDEN_PATHS = ["soul/", "aria_mind/soul/", "aria_mind/SOUL.md", "aria_mind/SOUL_EVIL.md"]
 
+# The lean list (S-283): enough to read the queue and the answers, without description, code or
+# rationale. A column added later is not in it unless it is named here.
+_LEAN_FIELDS = (
+    "id", "title", "status", "created_at", "reviewed_by", "reviewed_at", "decision_note",
+    "outcome_by", "outcome_at", "outcome_note",
+)
 
-def _require_operator(request: Request) -> None:
+
+def _require_operator(request: Request) -> str:
+    """Refuse anyone but the operator. Returns the name a decision is recorded under."""
     if not is_operator_request(request):
         raise HTTPException(
             status_code=403,
             detail="Only the operator reviews proposals, on the dashboard's Proposals page.",
         )
+    return OPERATOR
+
+
+def _record_decision(proposal, note: str | None, decided_by: str) -> None:
+    """approved or rejected: the note, who decided and when. An outcome belonged to the earlier decision."""
+    proposal.decision_note = note
+    proposal.reviewed_by = decided_by
+    proposal.reviewed_at = func.now()
+    proposal.outcome_by = proposal.outcome_at = proposal.outcome_note = None
+
+
+def _record_outcome(proposal, note: str | None, done_by: str) -> None:
+    """implemented: who carried an approved proposal out, when, and what was done. The decision stays."""
+    if proposal.status not in ("approved", "implemented"):
+        raise HTTPException(
+            status_code=409,
+            detail=(
+                f"Only an approved proposal can be marked implemented; this one is '{proposal.status}'. "
+                "Approve it first. Nothing was stored."
+            ),
+        )
+    proposal.outcome_by = done_by
+    proposal.outcome_at = func.now()
+    proposal.outcome_note = note
 
 
 @router.post("/proposals")
@@ -63,9 +95,10 @@ async def list_proposals(
     status: str = None,
     page: int = 1,
     per_page: int = 25,
+    lean: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
-    """List proposals with optional status filter."""
+    """List proposals with optional status filter. `lean` returns the short rows, without bodies."""
     base = select(ImprovementProposal).order_by(ImprovementProposal.created_at.desc())
     if status:
         base = base.where(ImprovementProposal.status == status)
@@ -75,6 +108,8 @@ async def list_proposals(
     stmt, _ = paginate_query(base, page, per_page)
     result = await db.execute(stmt)
     items = [p.to_dict() for p in result.scalars().all()]
+    if lean:
+        items = [{name: item.get(name) for name in _LEAN_FIELDS} for item in items]
     return build_paginated_response(items, total, page, per_page)
 
 
@@ -97,11 +132,25 @@ async def review_proposal(
     request: Request,
     db: AsyncSession = Depends(get_db),
 ):
-    """Approve or reject a proposal. Operator only: Aria cannot review her own proposals."""
-    _require_operator(request)
+    """Approve or reject a proposal. Operator only: Aria cannot review her own proposals.
+
+    approved, rejected: the decision with its note, who decided and when. A rejection needs a note.
+    implemented: the outcome of an approved proposal (who carried it out, when, what was done).
+    """
+    decided_by = _require_operator(request)
     new_status = body.status
     if new_status not in ("approved", "rejected", "implemented"):
         raise HTTPException(status_code=400, detail="status must be 'approved', 'rejected', or 'implemented'")
+    note = (body.note or "").strip() or None
+    # Enforced here and not in the schema: the rows rejected before the note existed have none.
+    if new_status == "rejected" and not note:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "A rejection needs a note: say why in 'note', so that the agent can read the reason. "
+                "Nothing was stored."
+            ),
+        )
 
     result = await db.execute(
         select(ImprovementProposal).where(ImprovementProposal.id == proposal_id)
@@ -110,9 +159,11 @@ async def review_proposal(
     if not proposal:
         raise HTTPException(status_code=404, detail="Proposal not found")
 
+    if new_status == "implemented":
+        _record_outcome(proposal, note, (body.done_by or "").strip() or decided_by)
+    else:
+        _record_decision(proposal, note, decided_by)
     proposal.status = new_status
-    proposal.reviewed_by = body.reviewed_by
-    proposal.reviewed_at = func.now()
     await db.commit()
     return {"updated": True, "id": str(proposal.id), "status": new_status}
 

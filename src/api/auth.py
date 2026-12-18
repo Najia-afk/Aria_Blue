@@ -85,6 +85,10 @@ async def require_admin_key(api_key: str = Security(API_KEY_HEADER)) -> str:
     return api_key
 
 
+# The name under which a request that passes is_operator_request() is recorded (who decided).
+OPERATOR = "operator"
+
+
 def is_operator_request(request: Request) -> bool:
     """True when the request comes from the operator's dashboard.
 

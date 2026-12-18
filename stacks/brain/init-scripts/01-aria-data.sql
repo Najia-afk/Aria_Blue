@@ -485,6 +485,10 @@ CREATE TABLE IF NOT EXISTS aria_data.improvement_proposals (
     status VARCHAR(20) DEFAULT 'proposed',
     reviewed_by VARCHAR(100),
     reviewed_at TIMESTAMP WITH TIME ZONE,
+    decision_note TEXT,
+    outcome_by TEXT,
+    outcome_at TIMESTAMP WITH TIME ZONE,
+    outcome_note TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 CREATE INDEX IF NOT EXISTS idx_proposal_status   ON aria_data.improvement_proposals(status);

@@ -806,6 +806,13 @@ class ImprovementProposal(Base):
     status: Mapped[str] = mapped_column(String(20), server_default=text("'proposed'"))
     reviewed_by: Mapped[str | None] = mapped_column(String(100))
     reviewed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # S-283: reviewed_by and reviewed_at are who decided and when; below, the reason of the decision
+    # and what became of an approved proposal. Rows are kept: nothing expires a proposal or its
+    # decision, and GET /proposals?lean=true is the cheap way to read them.
+    decision_note: Mapped[str | None] = mapped_column(Text)
+    outcome_by: Mapped[str | None] = mapped_column(Text)
+    outcome_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    outcome_note: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
 
