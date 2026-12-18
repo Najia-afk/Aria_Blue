@@ -749,6 +749,8 @@ Index("idx_semantic_category", SemanticMemory.category)
 Index("idx_semantic_importance", SemanticMemory.importance)
 Index("idx_semantic_created", SemanticMemory.created_at.desc())
 Index("idx_semantic_source", SemanticMemory.source)
+# S-153: serves the write-time lookup "this source already holds this text". Deliberately not unique.
+Index("idx_semantic_source_content_md5", SemanticMemory.source, text("md5(content)"))
 Index("idx_semantic_cat_importance", SemanticMemory.category, SemanticMemory.importance.desc())
 Index("idx_semantic_accessed", SemanticMemory.accessed_at.desc())
 if HAS_PGVECTOR:

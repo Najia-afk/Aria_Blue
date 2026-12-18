@@ -1761,18 +1761,26 @@ class AriaAPIClient(BaseSkill):
     # Memory Bridge / Seed (analysis)
     # ========================================
     async def seed_memories(
-        self, limit: int = 100, skip_existing: bool = True,
+        self, limit: int = 100, skip_existing: bool | None = True, **kwargs,
     ) -> SkillResult:
         """Backfill semantic_memories from recent activities, thoughts, and archived session summaries.
 
         Calls POST /analysis/seed-memories which generates embeddings via
         LiteLLM and stores them in pgvector for pattern recognition,
         sentiment analysis, and semantic search.
+
+        S-153: an item already stored is never stored again. ``skip_existing`` is still
+        accepted and no longer switches that off; with false the answer says so in ``note``.
         """
+        if refused := self._unknown_arguments(self.seed_memories, kwargs):
+            return SkillResult.fail(refused)
         try:
+            params: dict[str, Any] = {"limit": limit}
+            if skip_existing is not None:
+                params["skip_existing"] = skip_existing
             resp = await self._request_with_retry("POST", 
                 "/analysis/seed-memories",
-                params={"limit": limit, "skip_existing": skip_existing},
+                params=params,
             )
             return SkillResult.ok(resp.json())
         except Exception as e:

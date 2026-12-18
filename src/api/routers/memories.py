@@ -374,6 +374,15 @@ async def store_semantic_memory(
     metadata = body.metadata
     refuse_test_write(request, source=source)
 
+    # S-153: one row per (source, text). A repeat is answered with the row that holds it and is not embedded again.
+    duplicate = (await db.execute(
+        select(SemanticMemory.id)
+        .where(SemanticMemory.source == source, func.md5(SemanticMemory.content) == func.md5(content))
+        .limit(1)
+    )).scalar_one_or_none()
+    if duplicate is not None:
+        return {"id": str(duplicate), "stored": True, "duplicate": True}
+
     try:
         embedding = await generate_embedding(content)
     except Exception as e:

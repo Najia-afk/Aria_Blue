@@ -822,7 +822,7 @@
           },
           "skip_existing": {
             "type": "boolean",
-            "description": "Skip records already seeded (default: true)"
+            "description": "Still accepted, no effect: de-duplication is always on and an item already stored is never stored again. With false, the answer's note says so and counts the items already stored."
           }
         }
       }

@@ -124,3 +124,13 @@ def test_health_reports_missing_columns_and_a_bootstrap_that_did_not_run(session
     assert lacking["missing_columns"] == ["aria_data.model_usage.latency_ms"] and lacking["missing"] == []
     assert lacking["status"] == "degraded" and lacking["schema_bootstrap"] == ran
     assert health(every, {"ran": False, "steps": 0, "failed": []})["status"] == "degraded"
+
+
+def test_duplicate_lookup_index_is_one_plain_step_and_its_failure_is_reported_while_the_start_goes_on(session, monkeypatch):
+    # S-153: built at the start like every other index; never unique, never a statement run by hand.
+    statement = "CREATE INDEX IF NOT EXISTS idx_semantic_source_content_md5 ON aria_data.semantic_memories (source, md5(content))"
+    conn, report = _bootstrap(session, monkeypatch, {statement: _db_error(
+        "LockNotAvailable", "55P03", "canceling statement due to lock timeout")})
+    assert [sql for sql, _ in conn.statements].count(statement) == 1
+    assert report["ran"] is True
+    assert report["failed"] == [{"step": "idx_idx_semantic_source_content_md5", "error": "LockNotAvailable 55P03"}]

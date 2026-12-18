@@ -382,7 +382,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   - name: memory_bridge
     cron: "0 0 */3 * * *"
     max_duration_seconds: 180
-    text: "MEMORY_BRIDGE: backfill recent activities and thoughts into semantic memory so pattern recognition, sentiment analysis and unified search have fresh data. 1. api_client__seed_memories({\"limit\": 100, \"skip_existing\": true}). 2. api_client__create_activity({\"action\": \"cron_execution\", \"details\": {\"job\": \"memory_bridge\", \"estimated_tokens\": 50}}). Two tool calls, nothing else."
+    text: "MEMORY_BRIDGE: backfill recent activities and thoughts into semantic memory so pattern recognition, sentiment analysis and unified search have fresh data. 1. api_client__seed_memories({\"limit\": 100}). 2. api_client__create_activity({\"action\": \"cron_execution\", \"details\": {\"job\": \"memory_bridge\", \"estimated_tokens\": 50}}). Two tool calls, nothing else."
     agent: memory
     session: isolated
     delivery: none

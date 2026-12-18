@@ -688,7 +688,7 @@ class Heartbeat:
                     category="goal_work",
                 )
 
-            seed_result = await api.seed_memories(limit=memory_seed_limit, skip_existing=True)
+            seed_result = await api.seed_memories(limit=memory_seed_limit)
             if not seed_result.success:
                 self.logger.debug(f"Goal cycle memory seed skipped: {seed_result.error}")
 

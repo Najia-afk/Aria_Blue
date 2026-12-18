@@ -452,3 +452,31 @@ def test_not_stored_is_none_when_the_api_confirmed_the_write(confirmed, caplog):
 def test_not_stored_takes_the_next_step_of_the_tool():
     text = AriaAPIClient._not_stored("The review", Exception("API down"), "What you can do: keep it in a file.")
     assert text == "The review was NOT stored: API down. No copy of it was kept. What you can do: keep it in a file."
+
+
+# -- S-153: seed_memories keeps skip_existing; an argument it does not have is answered, not raised --
+@pytest.mark.asyncio
+@pytest.mark.parametrize("given, sent", [
+    ({"skip_existing": False}, {"limit": 10, "skip_existing": False}),
+    ({}, {"limit": 10, "skip_existing": True}),
+    ({"skip_existing": None}, {"limit": 10}),
+])
+async def test_seed_memories_still_takes_skip_existing_and_passes_the_answer_on(api_client, given, sent):
+    answer = {"seeded": 0, "skipped": 3, "errors": 0, "sources": {}, "note": "skip_existing=false was accepted and has no effect"}
+    api_client._client.request = AsyncMock(return_value=_make_response(200, answer))
+    result = await api_client.seed_memories(limit=10, **given)
+    assert result.success is True and result.data == answer
+    assert api_client._client.request.call_args.kwargs["params"] == sent
+
+@pytest.mark.asyncio
+async def test_the_engine_runs_seed_memories_with_skip_existing_and_answers_an_unknown_argument(api_client):
+    from aria_engine.tool_registry import ToolRegistry
+    api_client._client.request = AsyncMock(return_value=_make_response(200, {"seeded": 0}))
+    registry = ToolRegistry()
+    registry.register_tool("api_client__seed_memories", "seed", {}, api_client.seed_memories)
+    kept = await registry.execute("call-1", "api_client__seed_memories", {"limit": 10, "skip_existing": False})
+    assert kept.success is True and api_client._client.request.await_count == 1
+    unknown = await registry.execute("call-2", "api_client__seed_memories", {"limit": 10, "force": True})
+    assert unknown.success is False and unknown.error_type == "SkillExecutionError"
+    assert "does not take 'force'. It accepts: limit, skip_existing." in unknown.content
+    assert api_client._client.request.await_count == 1

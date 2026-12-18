@@ -430,6 +430,16 @@ async def run_auto_compression(
 # ── Seed: backfill semantic_memories from activities + thoughts + archives ───
 
 
+async def _already_stored(db: AsyncSession, source: str, content: str) -> bool:
+    """S-153: whether this source already holds a row with exactly this text."""
+    found = await db.execute(
+        select(SemanticMemory.id)
+        .where(SemanticMemory.source == source, func.md5(SemanticMemory.content) == func.md5(content))
+        .limit(1)
+    )
+    return found.scalar_one_or_none() is not None
+
+
 @router.post("/seed-memories")
 async def seed_semantic_memories(
     limit: int = 200,
@@ -441,12 +451,16 @@ async def seed_semantic_memories(
     Reads recent activities, thoughts, and concise archived-session summaries,
     generates embeddings via LiteLLM, and stores them in semantic_memories so pattern_recognition,
     sentiment_analysis, and unified_search have data to work with.
+
+    An item whose text is already stored for its source is never stored again (S-153).
+    ``skip_existing`` is still accepted and no longer switches that off; with ``false``
+    the answer says so in ``note``.
     """
     import logging
 
     logger = logging.getLogger("aria.analysis.seed")
     seeded = 0
-    skipped = 0
+    skipped = already_stored = 0
     errors = 0
     batch_size = 10
 
@@ -466,20 +480,9 @@ async def seed_semantic_memories(
                 skipped += 1
                 continue
 
-            if skip_existing:
-                # ARIA-REV-116: Use content hash instead of fragile summary truncation
-                content_hash = hashlib.sha256(content.encode()).hexdigest()
-                exists = await db.execute(
-                    select(func.count())
-                    .select_from(SemanticMemory)
-                    .where(
-                        SemanticMemory.source == "seed_thoughts",
-                        SemanticMemory.metadata_json["content_hash"].astext == content_hash,
-                    )
-                )
-                if (exists.scalar() or 0) > 0:
-                    skipped += 1
-                    continue
+            if await _already_stored(db, "seed_thoughts", content[:5000]):
+                already_stored += 1
+                continue
 
             try:
                 embedding = await _generate_embedding(content[:2000])
@@ -503,7 +506,7 @@ async def seed_semantic_memories(
                     "original_id": str(t.id),
                     "thought_category": cat,
                     "origin": origin,
-                    "content_hash": content_hash if skip_existing else hashlib.sha256(content.encode()).hexdigest(),
+                    "content_hash": hashlib.sha256(content.encode()).hexdigest(),
                     "created_at": t.created_at.isoformat() if t.created_at else None,
                 },
             )
@@ -540,20 +543,9 @@ async def seed_semantic_memories(
                 skipped += 1
                 continue
 
-            if skip_existing:
-                # ARIA-REV-116: Use content hash instead of fragile summary truncation
-                content_hash = hashlib.sha256(content.encode()).hexdigest()
-                exists = await db.execute(
-                    select(func.count())
-                    .select_from(SemanticMemory)
-                    .where(
-                        SemanticMemory.source == "seed_activities",
-                        SemanticMemory.metadata_json["content_hash"].astext == content_hash,
-                    )
-                )
-                if (exists.scalar() or 0) > 0:
-                    skipped += 1
-                    continue
+            if await _already_stored(db, "seed_activities", content[:5000]):
+                already_stored += 1
+                continue
 
             try:
                 embedding = await _generate_embedding(content[:2000])
@@ -593,7 +585,7 @@ async def seed_semantic_memories(
                     "skill": a.skill,
                     "success": a.success,
                     "origin": origin,
-                    "content_hash": content_hash if skip_existing else hashlib.sha256(content.encode()).hexdigest(),
+                    "content_hash": hashlib.sha256(content.encode()).hexdigest(),
                     "created_at": a.created_at.isoformat() if a.created_at else None,
                 },
             )
@@ -632,18 +624,17 @@ async def seed_semantic_memories(
     for i in range(0, len(archived_sessions), batch_size):
         batch = archived_sessions[i : i + batch_size]
         for s in batch:
-            if skip_existing:
-                exists = await db.execute(
-                    select(func.count())
-                    .select_from(SemanticMemory)
-                    .where(SemanticMemory.source == "seed_archived_sessions")
-                    .where(
-                        SemanticMemory.metadata_json["original_session_id"].astext == str(s.id)
-                    )
+            exists = await db.execute(
+                select(func.count())
+                .select_from(SemanticMemory)
+                .where(SemanticMemory.source == "seed_archived_sessions")
+                .where(
+                    SemanticMemory.metadata_json["original_session_id"].astext == str(s.id)
                 )
-                if (exists.scalar() or 0) > 0:
-                    skipped += 1
-                    continue
+            )
+            if (exists.scalar() or 0) > 0:
+                already_stored += 1
+                continue
 
             content, summary = _build_archived_session_memory(
                 s,
@@ -651,6 +642,11 @@ async def seed_semantic_memories(
             )
             if not content:
                 skipped += 1
+                continue
+
+            # Two sessions can produce the same text: one row per (source, text) here too.
+            if await _already_stored(db, "seed_archived_sessions", content[:5000]):
+                already_stored += 1
                 continue
 
             try:
@@ -707,9 +703,9 @@ async def seed_semantic_memories(
             seeded += 1
         await db.commit()
 
-    return {
+    answer = {
         "seeded": seeded,
-        "skipped": skipped,
+        "skipped": skipped + already_stored,
         "errors": errors,
         "sources": {
             "thoughts": len(thoughts),
@@ -717,3 +713,10 @@ async def seed_semantic_memories(
             "archived_sessions": len(archived_sessions),
         },
     }
+    if not skip_existing:
+        # The switch is still accepted and no longer switches anything: the answer says so.
+        answer["note"] = (
+            "skip_existing=false was accepted and has no effect: de-duplication is always on. "
+            f"Items already stored and not stored again: {already_stored}."
+        )
+    return answer

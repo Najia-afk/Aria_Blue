@@ -1,0 +1,139 @@
+"""E13-S153: one semantic row per (source, text) at write time; skip_existing stays accepted and switches nothing."""
+import sys
+import uuid
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from sqlalchemy.dialects import postgresql
+
+NOTE = ("skip_existing=false was accepted and has no effect: de-duplication is always on. "
+        "Items already stored and not stored again: {}.")
+
+
+def _sql(statement):
+    compiled = statement.compile(dialect=postgresql.dialect())
+    return " ".join(str(compiled).split()), compiled.params
+
+
+class _Store:
+    """The session of both routes: it keeps the rows they add and answers the statements they send."""
+
+    def __init__(self, **tables):
+        self.rows, self.lookups, self.tables = [], [], tables
+
+    def add(self, row):
+        row.id = uuid.uuid4()
+        self.rows.append(row)
+
+    async def execute(self, statement):
+        sql, bound = _sql(statement)
+        table = statement.get_final_froms()[0].name
+        if table != "semantic_memories":
+            found = self.tables.get(table, [])
+        elif "md5(" in sql:   # the lookup of S-153: the row of this source that holds this text
+            self.lookups.append(sql)
+            found = [r.id for r in self.rows if (r.source, r.content) == (bound["source_1"], bound["md5_1"])][:1]
+        else:   # the seed route's older question: is this archived session stored?
+            found = [sum(r.metadata_json.get("original_session_id") == bound["param_1"] for r in self.rows)]
+        result = MagicMock()
+        result.scalars.return_value.all.return_value = found
+        result.scalar.return_value = result.scalar_one_or_none.return_value = found[0] if found else None
+        return result
+
+    async def commit(self):
+        pass
+
+    async def refresh(self, row):
+        pass
+
+
+@pytest.fixture
+def routes(monkeypatch):
+    # Other unit tests leave a MagicMock in place of the `db` package; the lookup needs the real models.
+    for name in list(sys.modules):
+        if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
+    import db.models as models
+    from routers import analysis, memories
+
+    for name in ("SemanticMemory", "Thought", "ActivityLog", "EngineChatSessionArchive", "EngineChatMessageArchive"):
+        monkeypatch.setattr(analysis, name, getattr(models, name))
+    monkeypatch.setattr(memories, "SemanticMemory", models.SemanticMemory)
+    embed = AsyncMock(return_value=[0.1] * 768)
+    monkeypatch.setattr(memories, "generate_embedding", embed)
+    monkeypatch.setattr(analysis, "_generate_embedding", embed)
+    return SimpleNamespace(analysis=analysis, memories=memories, embed=embed)
+
+
+def _asked_as_the_index_is_built(store):
+    """Every lookup sent compares the two expressions of idx_semantic_source_content_md5: (source, md5(content))."""
+    return bool(store.lookups) and all(
+        " WHERE aria_data.semantic_memories.source = " in sql
+        and " AND md5(aria_data.semantic_memories.content) = md5(" in sql and " LIMIT " in sql
+        for sql in store.lookups
+    )
+
+
+def test_a_repeated_write_returns_the_existing_row_and_another_text_or_source_is_stored(routes):
+    from deps import get_db
+
+    store = _Store()
+
+    async def _session():
+        yield store
+
+    app = FastAPI()
+    app.include_router(routes.memories.router)
+    app.dependency_overrides[get_db] = _session
+    http = TestClient(app)
+
+    def write(content, source="pattern_recognition"):
+        return http.post("/memories/semantic", json={"content": content, "source": source}).json()
+
+    first = write("Pattern detected: topic_recurrence")
+    assert first == {"id": str(store.rows[0].id), "stored": True}   # a first store answers as before S-153
+    assert write("Pattern detected: topic_recurrence") == {**first, "duplicate": True}
+    assert len(store.rows) == 1 and routes.embed.await_count == 1   # nothing inserted, nothing embedded again
+    other_text = write("Pattern detected: sentiment_drift")
+    other_source = write("Pattern detected: topic_recurrence", source="memory_consolidation")
+    assert len({first["id"], other_text["id"], other_source["id"]}) == 3 and len(store.rows) == 3
+    assert "duplicate" not in other_text and "duplicate" not in other_source
+    assert _asked_as_the_index_is_built(store)
+
+
+def _seedable():
+    def thought(number, text):
+        return SimpleNamespace(id=number, content=text, category="general", created_at=None)
+
+    def session():   # two archived sessions that produce the same text under two ids
+        return SimpleNamespace(id=uuid.uuid4(), title="Planning the week", agent_id="aria", session_type="chat",
+                               message_count=2, model=None, metadata_json={}, created_at=None, updated_at=None,
+                               archived_at=None)
+
+    activity = SimpleNamespace(id=7, action="goal_work", skill="goals", success=True, created_at=None,
+                               details={"result_preview": "moved to doing"})
+    return {
+        "thoughts": [thought(1, "A thought worth keeping"), thought(2, "Another thought"), thought(3, "A thought worth keeping")],
+        "activity_log": [activity],
+        "chat_sessions_archive": [session(), session()],
+    }
+
+
+@pytest.mark.asyncio
+async def test_seeding_stores_each_text_once_whatever_skip_existing_says(routes):
+    store = _Store(**_seedable())
+    read = {"errors": 0, "sources": {"thoughts": 3, "activities": 1, "archived_sessions": 2}}
+
+    def seed(**given):
+        return routes.analysis.seed_semantic_memories(limit=10, db=store, **given)
+
+    assert await seed() == {"seeded": 4, "skipped": 2, **read}   # a first seed: the four keys it has always had
+    assert sorted(row.source for row in store.rows) == ["seed_activities", "seed_archived_sessions", "seed_thoughts", "seed_thoughts"]
+    assert await seed(skip_existing=False) == {"seeded": 0, "skipped": 6, **read, "note": NOTE.format(6)}
+    assert await seed(skip_existing=True) == {"seeded": 0, "skipped": 6, **read}
+    assert len(store.rows) == 4 and routes.embed.await_count == 4   # nothing inserted, nothing embedded again
+    assert _asked_as_the_index_is_built(store)

@@ -439,6 +439,7 @@ CREATE INDEX IF NOT EXISTS idx_semantic_category   ON aria_data.semantic_memorie
 CREATE INDEX IF NOT EXISTS idx_semantic_importance ON aria_data.semantic_memories(importance);
 CREATE INDEX IF NOT EXISTS idx_semantic_created    ON aria_data.semantic_memories(created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_semantic_source     ON aria_data.semantic_memories(source);
+CREATE INDEX IF NOT EXISTS idx_semantic_source_content_md5 ON aria_data.semantic_memories(source, md5(content));
 
 CREATE INDEX IF NOT EXISTS idx_semantic_embedding_hnsw
     ON aria_data.semantic_memories
