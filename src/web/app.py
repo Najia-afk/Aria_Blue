@@ -9,6 +9,7 @@ import os
 import time
 import logging
 import requests as http_requests
+from urllib.parse import quote as url_quote
 
 _logger = logging.getLogger("aria.web")
 
@@ -85,11 +86,33 @@ def create_app():
     # Enables dashboard to work when accessed directly (port 5000)
     # without requiring Traefik (port 80)
     # =========================================================================
+    # X-Aria-* headers a browser may send through the proxy: the trace headers of the
+    # skill-stats page and the marker of the test suite. Every other X-Aria-* header is dropped.
+    _browser_aria_headers = frozenset({
+        'x-aria-session-id', 'x-aria-trace-id', 'x-aria-span-id', 'x-aria-parent-span-id',
+        'x-aria-trace-origin', 'x-aria-test',
+    })
+
     @app.route('/api/', defaults={'path': ''}, methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
     @app.route('/api/<path:path>', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
     def api_proxy(path):
         """S-27: API reverse proxy with proper error handling."""
-        url = f"{_api_internal_url}/{path}"
+        # S-287: the keys below are chosen from the path the API will receive. The HTTP client
+        # removes "." and ".." segments after they are chosen, so a path that holds one (or an
+        # empty segment, or a backslash) is refused, and each segment is sent encoded.
+        segments = path.split('/') if path else []
+        trailing_slash = bool(segments) and segments[-1] == ''
+        if trailing_slash:
+            segments.pop()
+        if '\\' in path or any(segment in ('', '.', '..') for segment in segments):
+            return jsonify({
+                "error": "Invalid API path",
+                "detail": "The path holds an empty, '.' or '..' segment, or a backslash.",
+            }), 400
+        first_segment = segments[0] if segments else ''
+        url = f"{_api_internal_url}/" + '/'.join(url_quote(segment, safe='') for segment in segments)
+        if trailing_slash:
+            url += '/'
         try:
             upstream_headers = {
                 k: v for k, v in request.headers
@@ -98,11 +121,17 @@ def create_app():
             # Goal and proposal changes made from the dashboard are the operator's: the API
             # lets only the operator resume an on-hold goal or review a proposal.
             # Never forward a client-supplied value.
-            upstream_headers = {k: v for k, v in upstream_headers.items() if k.lower() != 'x-operator-key'}
-            if _admin_key and request.method != 'GET' and path.startswith(('goals', 'proposals')):
+            # The same holds for X-Aria-* headers: the engine names the agent and the session whose
+            # turn is running with them. A browser may send only the ones listed above.
+            upstream_headers = {
+                k: v for k, v in upstream_headers.items()
+                if k.lower() != 'x-operator-key'
+                and (not k.lower().startswith('x-aria-') or k.lower() in _browser_aria_headers)
+            }
+            if _admin_key and request.method != 'GET' and first_segment in ('goals', 'proposals'):
                 upstream_headers['X-Operator-Key'] = _admin_key
             if 'X-API-Key' not in upstream_headers:
-                if path.startswith('admin/') and _admin_key:
+                if first_segment == 'admin' and len(segments) > 1 and _admin_key:
                     upstream_headers['X-API-Key'] = _admin_key
                 elif _api_key:
                     upstream_headers['X-API-Key'] = _api_key
