@@ -168,7 +168,6 @@ $Ports = @{
     GRAFANA_PORT         = Get-RandomPort
     JAEGER_UI_PORT       = Get-RandomPort
     JAEGER_OTLP_GRPC_PORT = Get-RandomPort
-    SANDBOX_PORT         = Get-RandomPort
 }
 
 function Set-EnvPort {
@@ -187,20 +186,35 @@ Write-Info "Host ports randomized (no conflicts with existing services)"
 
 # ── Optional: prompt for API keys ─────────────────────────────
 
+# A key the operator typed replaces whatever its line holds: .env.example ships a
+# placeholder for some keys, and Set-EnvValue only fills an empty line. A "$" of the
+# value is doubled so that the replacement does not read it as a group reference.
+# "saved" is said only when the file has a line to write to.
+function Save-TypedKey {
+    param([string]$Key, [string]$Label, [string]$Value)
+    $content = Get-Content $EnvFile -Raw
+    $line = "(?m)^${Key}=.*$"
+    if ($content -match $line) {
+        $content = $content -replace $line, ("${Key}=" + $Value.Replace('$', '$$'))
+        Set-Content $EnvFile -Value $content -NoNewline
+        Write-Info "$Label key saved"
+    } else {
+        Write-Err "$Label key NOT saved: no ${Key}= line in $EnvFile. Add it by hand."
+    }
+}
+
 Write-Host ""
 Write-Host "Optional API Keys (press Enter to skip)" -ForegroundColor Cyan
 Write-Host ""
 
 $OrKey = Read-Host "OpenRouter API Key (sk-or-v1-...)"
 if ($OrKey) {
-    Set-EnvValue "OPEN_ROUTER_KEY" $OrKey
-    Write-Info "OpenRouter key saved"
+    Save-TypedKey "OPEN_ROUTER_KEY" "OpenRouter" $OrKey
 }
 
 $KimiKey = Read-Host "Moonshot/Kimi API Key"
 if ($KimiKey) {
-    Set-EnvValue "MOONSHOT_KIMI_KEY" $KimiKey
-    Write-Info "Moonshot key saved"
+    Save-TypedKey "MOONSHOT_KIMI_KEY" "Moonshot" $KimiKey
 }
 
 # ── Summary ───────────────────────────────────────────────────

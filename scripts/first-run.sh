@@ -173,7 +173,6 @@ PROMETHEUS_PORT=$(random_port)
 GRAFANA_PORT=$(random_port)
 JAEGER_UI_PORT=$(random_port)
 JAEGER_OTLP_GRPC_PORT=$(random_port)
-SANDBOX_PORT=$(random_port)
 
 # Overwrite the default port values (not empty, so use direct sed)
 set_port() {
@@ -195,11 +194,31 @@ set_port "PROMETHEUS_PORT" "$PROMETHEUS_PORT"
 set_port "GRAFANA_PORT" "$GRAFANA_PORT"
 set_port "JAEGER_UI_PORT" "$JAEGER_UI_PORT"
 set_port "JAEGER_OTLP_GRPC_PORT" "$JAEGER_OTLP_GRPC_PORT"
-set_port "SANDBOX_PORT" "$SANDBOX_PORT"
 
 info "Host ports randomized (no conflicts with existing services)"
 
 # ── Optional: prompt for API keys ─────────────────────────────
+
+# A key the operator typed ($1 name in .env, $2 label, $3 value) replaces whatever its
+# line holds: .env.example ships a placeholder for some keys, and fill_env only fills
+# an empty line. Plain bash, so no character of the value is read as sed or shell
+# syntax. "saved" is said only when a line was written.
+save_typed_key() {
+    local key="$1" label="$2" val="$3" line out="" written=false
+    while IFS= read -r line || [ -n "$line" ]; do
+        if [[ "$line" == "$key="* ]]; then
+            line="$key=$val"
+            written=true
+        fi
+        out+="$line"$'\n'
+    done < "$ENV_FILE"
+    if [[ "$written" == "true" ]]; then
+        printf '%s' "$out" > "$ENV_FILE"
+        info "$label key saved"
+    else
+        err "$label key NOT saved: no $key= line in $ENV_FILE. Add it by hand."
+    fi
+}
 
 echo ""
 echo -e "${CYAN}Optional API Keys${NC} (press Enter to skip)"
@@ -208,14 +227,12 @@ echo ""
 
 read -rp "OpenRouter API Key (sk-or-v1-...): " OR_KEY
 if [ -n "$OR_KEY" ]; then
-    fill_env "OPEN_ROUTER_KEY" "$OR_KEY"
-    info "OpenRouter key saved"
+    save_typed_key "OPEN_ROUTER_KEY" "OpenRouter" "$OR_KEY"
 fi
 
 read -rp "Moonshot/Kimi API Key: " KIMI_KEY
 if [ -n "$KIMI_KEY" ]; then
-    fill_env "MOONSHOT_KIMI_KEY" "$KIMI_KEY"
-    info "Moonshot key saved"
+    save_typed_key "MOONSHOT_KIMI_KEY" "Moonshot" "$KIMI_KEY"
 fi
 
 # ── Summary ───────────────────────────────────────────────────

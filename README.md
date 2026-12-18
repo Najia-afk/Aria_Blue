@@ -56,10 +56,10 @@ This will:
 - Generate secure random passwords for DB, API keys (incl. `ARIA_ADMIN_TOKEN`, `BROWSERLESS_TOKEN`), LiteLLM, Grafana, pgAdmin
 - Randomize all host-exposed ports (20000-60000 range) to avoid conflicts
 - Optionally prompt for external API keys (OpenRouter, Moonshot)
-- Seed clone-safe identity defaults into `aria_memories/memory/` (missing files only)
-- Optionally seed working-memory defaults when `ARIA_SEED_WORKING_MEMORY_ON_FIRST_RUN=true`
 
 > Use `--auto` (sh) or `-Auto` (ps1) for non-interactive mode (secrets only, default ports).
+>
+> The first-run scripts seed nothing: identity and working-memory defaults are seeded by `scripts/seed_identity_memory.sh` and `scripts/import_working_memory_seed.sh`, run by hand (see [DEPLOYMENT.md](DEPLOYMENT.md)).
 
 ### Manual Setup
 

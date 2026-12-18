@@ -359,7 +359,6 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 | `GRAFANA_PORT` | `3001` | Grafana |
 | `JAEGER_UI_PORT` | `16686` | Jaeger UI |
 | `JAEGER_OTLP_GRPC_PORT` | `4317` | Jaeger OTLP gRPC |
-| `SANDBOX_PORT` | `9999` | Aria sandbox |
 
 ### Internal container ports (healthchecks — keep defaults)
 
@@ -450,5 +449,5 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `SANDBOX_PORT` | `9999` | — | Host-exposed sandbox execution port |
+| `SANDBOX_PORT` | `9999` | — | Port the sandbox server listens on inside its container. Not published on the host and not randomized by the first-run scripts. Keep `9999`: the sandbox skill calls that port |
 | `SANDBOX_TIMEOUT` | `60` | — | Max execution time in seconds for sandboxed code |
