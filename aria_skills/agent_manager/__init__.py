@@ -6,11 +6,14 @@ Provides Aria with programmatic control over agent sessions:
 spawn, monitor, terminate, prune stale sessions, generate reports.
 All data access through aria-api (httpx HTTP client).
 """
+import json
 import logging
+import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
-from aria_skills.api_client import get_api_client
+from aria_engine.turn_outcome import TURN_CUT
+from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
 from aria_skills.latency import log_latency
 from aria_skills.registry import SkillRegistry
@@ -28,6 +31,7 @@ class AgentManagerSkill(BaseSkill):
         get_agent_stats(session_id) — usage metrics for one session
         prune_stale_sessions(max_age_hours) — bulk cleanup
         get_performance_report() — aggregate metrics
+        read_delegate_transcript(session_id) — what a delegated session did, in pages
     """
 
     def __init__(self, config: SkillConfig):
@@ -188,9 +192,10 @@ class AgentManagerSkill(BaseSkill):
     async def terminate_agent(self, session_id: str) -> SkillResult:
         """Terminate an agent session gracefully.
 
-        Works for both engine sessions (from spawn_focused_agent) and
-        legacy data-layer sessions.  Tries the engine endpoint first,
-        falls back to data-layer PATCH.
+        Ends an engine session (from spawn_focused_agent).  When the engine
+        does not end it, the status change is still sent to the legacy
+        data-layer route; that route confirms nothing, so the answer is
+        then an error that says what the engine answered.
 
         Args:
             session_id: UUID of the session to terminate
@@ -206,6 +211,7 @@ class AgentManagerSkill(BaseSkill):
             if result and result.success:
                 self._log_usage("terminate_agent", True, session_id=session_id)
                 return SkillResult.ok({"session_id": session_id, "status": "ended"})
+            engine_answer = (getattr(result, "error", None) or "no answer").splitlines()[0]
 
             # Fallback: legacy data-layer PATCH
             result = await self._api.patch(
@@ -214,8 +220,13 @@ class AgentManagerSkill(BaseSkill):
             )
             if not result:
                 raise Exception(result.error)
-            self._log_usage("terminate_agent", True, session_id=session_id)
-            return SkillResult.ok({"session_id": session_id, "status": "terminated"})
+            # That route answers "updated" for any id, matched or not: it confirms nothing (S-167).
+            raise Exception(
+                f"nothing confirms that session {session_id} ended. The engine answered: "
+                f"{engine_answer} (a 404 means it holds no open session with this id: the id is "
+                "wrong, or the session is already archived). The legacy session route accepted "
+                "the status change, but it does so for any id, whether a session matched or not"
+            )
         except Exception as e:
             self._log_usage("terminate_agent", False, error=str(e))
             return SkillResult.fail(f"Failed to terminate agent: {e}")
@@ -389,6 +400,64 @@ class AgentManagerSkill(BaseSkill):
         "writing": "creator", "creator": "creator",
         "memory": "memory",
     }
+    # A delegation returns how it ended; this tool returns what the delegate did (S-167).
+    TRANSCRIPT_TOOL = "agent_manager__read_delegate_transcript"
+    ARTIFACT_WRITE_TOOL = "api_client__write_artifact"
+    CUT_REASON = (
+        "The engine stopped the delegate at its iteration or time limit before it ended its "
+        "turn itself: content is its last text or its closing summary, and the task may be "
+        "unfinished."
+    )
+    TRANSCRIPT_REFUSED = (
+        "No transcript: the session you are in did not start this session, or the id names no "
+        "session. A transcript is read from the session that delegated it (the same work cycle, "
+        "the same chat), with the session_id that agent_manager__spawn_focused_agent returned "
+        "there. A session delegated before this tool existed has no recorded starter and is "
+        "refused too."
+    )
+    TRANSCRIPT_ARGUMENTS = (
+        "No transcript: session_id must be the session UUID that "
+        "agent_manager__spawn_focused_agent returned; offset (0 or more) and limit (1 or more) "
+        "count characters."
+    )
+
+    def _written_paths(self, tool_results: list[dict[str, Any]]) -> list[str]:
+        """Paths returned by the delegate's successful artifact writes, in order, once each."""
+        paths: list[str] = []
+        for result in tool_results:
+            if result.get("success") is False or result.get("name") != self.ARTIFACT_WRITE_TOOL:
+                continue
+            try:
+                path = (json.loads(result.get("content") or "{}").get("data") or {}).get("path")
+            except (TypeError, ValueError, AttributeError):
+                path = None
+            if path and str(path) not in paths:
+                paths.append(str(path))
+        return paths
+
+    def _delegate_outcome(self, response_data: dict[str, Any]) -> dict[str, Any]:
+        """How a delegate's turn ended, in place of its transcript.
+
+        status is what the engine reports: done, or cut when it ended the tool loop itself.
+        """
+        results = [r for r in (response_data.get("tool_results") or []) if isinstance(r, dict)]
+        outcome: dict[str, Any] = {"status": "done"}
+        if response_data.get("finish_reason") == TURN_CUT:
+            outcome = {"status": "cut", "reason": self.CUT_REASON}
+        outcome.update(
+            artifacts=self._written_paths(results),
+            tool_calls_count=len(response_data.get("tool_calls") or []),
+            iterations=int(response_data.get("iterations") or 0),
+            transcript_tool=self.TRANSCRIPT_TOOL,
+        )
+        return outcome
+
+    def _delegation_failed(self, error: str, session_id: str | None) -> SkillResult:
+        """A delegation that failed: the reason is the error, as before; the rest is data."""
+        data: dict[str, Any] = {"status": "failed"}
+        if session_id:
+            data.update(session_id=session_id, transcript_tool=self.TRANSCRIPT_TOOL)
+        return SkillResult(success=False, data=data, error=error)
 
     async def spawn_focused_agent(
         self,
@@ -533,7 +602,7 @@ class AgentManagerSkill(BaseSkill):
                         session_id, ce,
                     )
 
-            # 4. Return the full result so the parent can read & decide
+            # 4. Return the answer and how the turn ended; the transcript stays in the session
             return SkillResult.ok({
                 "session_id": session_id,
                 "agent_id": agent_id,
@@ -543,8 +612,7 @@ class AgentManagerSkill(BaseSkill):
                 "model": resp_model,
                 "persistent": persistent,
                 "content": content,
-                "tool_calls": response_data.get("tool_calls"),
-                "tool_results": response_data.get("tool_results"),
+                **self._delegate_outcome(response_data),
                 "total_tokens": total_tokens,
                 "cost_usd": response_data.get("cost_usd", 0),
             })
@@ -559,7 +627,7 @@ class AgentManagerSkill(BaseSkill):
                     )
                 except Exception:
                     pass
-            return SkillResult.fail(f"Focused agent failed: {e}")
+            return self._delegation_failed(f"Focused agent failed: {e}", session_id)
 
     @log_latency
     async def start_roundtable(self, topic: str, agent_ids: list[str], rounds: int = 2) -> SkillResult:
@@ -624,8 +692,8 @@ class AgentManagerSkill(BaseSkill):
             enable_tools: Whether the sub-agent may call tools (default True).
 
         Returns:
-            SkillResult with the sub-agent's response content,
-            tool_calls, cost, etc.
+            SkillResult with the sub-agent's answer (content), status,
+            artifact paths, counts and cost.
         """
         if not self._api:
             return SkillResult.fail("Not initialized")
@@ -663,8 +731,7 @@ class AgentManagerSkill(BaseSkill):
             return SkillResult.ok({
                 "session_id": session_id,
                 "content": response_data.get("content", ""),
-                "tool_calls": response_data.get("tool_calls"),
-                "tool_results": response_data.get("tool_results"),
+                **self._delegate_outcome(response_data),
                 "model": response_data.get("model", ""),
                 "total_tokens": response_data.get("total_tokens", 0),
                 "cost_usd": response_data.get("cost_usd", 0),
@@ -672,6 +739,44 @@ class AgentManagerSkill(BaseSkill):
         except Exception as e:
             self._log_usage("send_to_agent", False, error=str(e))
             self._trip_subagent_circuit(str(e))
-            return SkillResult.fail(f"Follow-up failed: {e}")
+            return self._delegation_failed(f"Follow-up failed: {e}", session_id)
+
+    async def read_delegate_transcript(
+        self, session_id: str, offset: int = 0, limit: int | None = None, **ignored: Any,
+    ) -> SkillResult:
+        """Read the stored messages of a session that the calling session delegated, in pages.
+
+        Args:
+            session_id: The session UUID that spawn_focused_agent returned in this session.
+            offset: First character of message text to return (default 0); pass the
+                next_offset of the previous answer to read on.
+            limit: Characters to return; the API caps a page and reports the limit it used.
+
+        The API answers only for a session that the calling session started. The engine names
+        the calling session on the request (aria_skills/turn_identity.py); no argument can.
+        """
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        try:
+            path = f"/engine/sessions/{uuid.UUID(str(session_id).strip())}/transcript"
+            params = {"offset": int(offset or 0)}
+            if limit is not None:
+                params["limit"] = int(limit)
+            if params["offset"] < 0 or params.get("limit", 1) < 1:
+                raise ValueError("out of range")
+        except (TypeError, ValueError):
+            return SkillResult.fail(self.TRANSCRIPT_ARGUMENTS)
+        result = await self._api.get(path, params=params)
+        if result is None or not result.success:
+            detail = (getattr(result, "error", None) or "the API gave no answer").splitlines()[0]
+            # 404 is the API's one answer for a session that the calling session did not start.
+            if "'404 Not Found'" in detail:
+                return SkillResult.fail(self.TRANSCRIPT_REFUSED)
+            self._log_usage("read_delegate_transcript", False, error=detail)
+            return SkillResult.fail(f"Transcript read failed: {detail}")
+        self._log_usage("read_delegate_transcript", True)
+        return SkillResult.ok(
+            AriaAPIClient._note_ignored(self.read_delegate_transcript, result.data, ignored)
+        )
 
     # ── (delegate_task removed — use spawn_focused_agent instead) ──

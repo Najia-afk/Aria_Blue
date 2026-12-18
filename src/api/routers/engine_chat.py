@@ -18,7 +18,7 @@ import logging
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -84,6 +84,7 @@ class SendMessageResponse(BaseModel):
     cost_usd: float = 0.0
     latency_ms: int = 0
     finish_reason: str = ""
+    iterations: int = 0
     context_compacted: bool = False
     context_notice: str | None = None
     context_tokens_before: int | None = None
@@ -185,13 +186,19 @@ async def create_session(
     body: CreateSessionRequest,
     engine: ChatEngine = Depends(_get_engine),
     assembler: PromptAssembler | None = Depends(_get_prompt_assembler),
+    request: Request = None,
 ):
     """
     Create a new chat session.
 
     If no system_prompt is provided, assembles one from Aria's soul files
     (IDENTITY.md + SOUL.md), agent-specific prompt, and active goals.
+
+    A session created on a turn records the session whose turn it was as its starter
+    (deps.metadata_with_starter): taken from the request, never from the body.
     """
+    from deps import metadata_with_starter
+
     try:
         # Assemble system prompt from soul files if caller didn't provide one
         system_prompt = body.system_prompt
@@ -226,7 +233,7 @@ async def create_session(
             temperature=body.temperature,
             max_tokens=body.max_tokens,
             context_window=body.context_window,
-            metadata=body.metadata,
+            metadata=metadata_with_starter(body.metadata, request),
         )
         return CreateSessionResponse(
             id=session["id"],
@@ -406,6 +413,7 @@ async def send_message(
             cost_usd=response.cost_usd,
             latency_ms=response.latency_ms,
             finish_reason=response.finish_reason,
+            iterations=response.iterations,
             context_compacted=response.context_compacted,
             context_notice=response.context_notice,
             context_tokens_before=response.context_tokens_before,

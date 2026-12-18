@@ -1,10 +1,23 @@
-"""A delegated session's tool loop is bounded by the budget carried in its metadata."""
+"""A delegated session's tool loop is bounded by the budget carried in its metadata.
+
+A turn that the engine ends at that budget says so in its response (S-167).
+"""
 from __future__ import annotations
 
+import asyncio
+import sys
 import time
+import uuid
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
+import pytest
+
+import aria_engine.chat_engine as chat_engine
 from aria_engine.chat_engine import ChatEngine
+from aria_engine.llm_gateway import LLMResponse
+from aria_engine.tool_registry import ToolResult
+from aria_engine.turn_outcome import TURN_CUT
 
 
 def _budget(metadata):
@@ -26,3 +39,132 @@ def test_delegated_budget_only_ever_lowers_the_limit():
 
     raised, _ = _budget({"tool_budget": {"max_iterations": 5000}})
     assert raised == ChatEngine.MAX_TOOL_ITERATIONS
+
+
+# ── How the turn ended reaches the response (S-167) ───────────────────────────
+
+class _Db:
+    """A database that holds one session row and accepts every write."""
+
+    def __init__(self, session):
+        self._session = session
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, _statement):
+        session, self._session = self._session, None  # the first query loads the session row
+        return SimpleNamespace(scalar_one_or_none=lambda: session)
+
+    def add(self, _row):
+        return None
+
+    async def flush(self):
+        return None
+
+    async def commit(self):
+        return None
+
+
+def _calls_a_tool(text):
+    call = {"id": f"call-{uuid.uuid4().hex[:8]}", "type": "function", "function": {"name": "notes__read", "arguments": "{}"}}
+    return LLMResponse(content=text, tool_calls=[call], finish_reason="tool_calls")
+
+
+@pytest.fixture
+def turn(monkeypatch):
+    """Run one turn of the real tool loop with a scripted model; return the response and the requests made."""
+    # Other test modules leave MagicMock stubs of the ``db`` package: the loop needs the real models.
+    for name in list(sys.modules):
+        if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
+            monkeypatch.delitem(sys.modules, name)
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
+
+    async def _no_telemetry(*_args, **_kwargs):
+        return None
+
+    monkeypatch.setattr(chat_engine, "log_model_usage", _no_telemetry)
+    monkeypatch.setattr(chat_engine, "log_skill_invocation", _no_telemetry)
+
+    def _run(replies, budget, tool_seconds=0.0):
+        requests = []
+
+        async def _complete(**kwargs):
+            requests.append(kwargs["tools"])
+            return replies.pop(0)
+
+        async def _execute(tool_call_id, function_name, arguments):
+            await asyncio.sleep(tool_seconds)
+            return ToolResult(tool_call_id=tool_call_id, name=function_name, content="{}")
+
+        async def _allowed(_db, _agent_id):
+            return ["notes"]
+
+        session = SimpleNamespace(
+            status="active", ended_at=None, model="test-model", temperature=0.2, max_tokens=256,
+            agent_id="creator", title="t", message_count=0, total_tokens=0, total_cost=0.0,
+            metadata_json={"tool_budget": budget},
+        )
+        engine = ChatEngine.__new__(ChatEngine)
+        engine.config = SimpleNamespace(default_model="test-model")
+        engine.gateway = SimpleNamespace(estimate_tokens_for_messages=lambda model, messages: 1, complete=_complete)
+        engine.tools = SimpleNamespace(
+            get_allowed_skills=_allowed, get_tools_for_llm=lambda filter_skills=None: [{"type": "function"}],
+            execute=_execute,
+        )
+        engine._db_factory = lambda: _Db(session)
+        engine._protector = None
+        engine._roundtable = engine._swarm = engine._escalation_router = None
+        engine._get_model_token_limits = lambda model: (10**6, 10**6)
+
+        async def _turn():
+            response = await engine.send_message(
+                uuid.uuid4(), "TASK", context_messages=[{"role": "user", "content": "TASK"}],
+            )
+            await asyncio.sleep(0)  # let the fire-and-forget telemetry tasks run
+            return response
+
+        return asyncio.run(_turn()), requests
+
+    return _run
+
+
+def test_a_turn_cut_at_the_iteration_limit_says_so_even_with_text_in_its_last_answer(turn):
+    replies = [_calls_a_tool("Read the first file."), _calls_a_tool("Read the second file.")]
+
+    response, requests = turn(replies, {"max_iterations": 2, "max_seconds": 150})
+
+    assert (response.finish_reason, response.iterations) == (TURN_CUT, 2)
+    assert response.content == "Read the second file."  # its last text, in full
+    assert len(requests) == 2 and len(response.tool_calls) == 2  # no model request is added to say so
+
+
+def test_a_turn_cut_at_the_time_limit_says_so(turn):
+    replies = [_calls_a_tool("Read the first file."), _calls_a_tool("never asked")]
+
+    response, requests = turn(replies, {"max_iterations": 10, "max_seconds": 0.25}, tool_seconds=0.3)
+
+    assert (response.finish_reason, response.iterations) == (TURN_CUT, 1)
+    assert response.content == "Read the first file." and len(requests) == 1
+
+
+def test_a_cut_turn_that_closes_with_a_summary_is_still_reported_as_cut(turn):
+    replies = [_calls_a_tool(""), LLMResponse(content="Nothing is written yet.", finish_reason="stop")]
+
+    response, requests = turn(replies, {"max_iterations": 1, "max_seconds": 150})
+
+    assert (response.finish_reason, response.iterations) == (TURN_CUT, 1)
+    assert response.content == "Nothing is written yet."
+    assert requests[1] is None  # the closing summary of today: one request, without tools
+
+
+def test_a_turn_the_model_ended_keeps_the_models_own_finish_reason(turn):
+    replies = [_calls_a_tool("Read the file."), LLMResponse(content="Saved research/x.md.", finish_reason="stop")]
+
+    response, requests = turn(replies, {"max_iterations": 2, "max_seconds": 150})
+
+    assert (response.finish_reason, response.iterations) == ("stop", 1)
+    assert response.content == "Saved research/x.md." and len(requests) == 2

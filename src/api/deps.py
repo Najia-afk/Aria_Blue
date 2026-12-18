@@ -82,3 +82,30 @@ async def registered_caller(request: Request, db: AsyncSession) -> str:
     found = await db.execute(select(EngineAgentState.agent_id).where(EngineAgentState.agent_id == name))
     return name if found.first() else ""
 
+
+# ── Who started a session (S-167) ────────────────────────────────────────────
+# A session created on a turn records the session whose turn it was, under this key of the
+# existing column chat_sessions.metadata (the archive copies the column with the row). The key
+# is written by metadata_with_starter only, from the caller named above: never from a body.
+
+SESSION_STARTER_KEY = "started_by_session"
+
+
+def metadata_with_starter(metadata: dict | None, request: Request | None) -> dict:
+    """Session metadata that names the calling session as the starter, when the request names one.
+
+    A value that ``metadata`` (a request body) holds under the key is dropped.
+    """
+    cleaned = {key: value for key, value in (metadata or {}).items() if key != SESSION_STARTER_KEY}
+    starter = calling_session_id(request) if request is not None else ""
+    return {**cleaned, SESSION_STARTER_KEY: starter} if starter else cleaned
+
+
+def started_by_calling_session(metadata: dict | None, request: Request) -> bool:
+    """Whether the session that holds ``metadata`` was started by the calling session of ``request``.
+
+    False when the request names no session, and for a session that records no starter: one
+    created outside a turn (the operator's chats, scheduled jobs) or before S-167.
+    """
+    caller = calling_session_id(request)
+    return bool(caller) and isinstance(metadata, dict) and metadata.get(SESSION_STARTER_KEY) == caller

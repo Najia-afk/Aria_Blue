@@ -35,6 +35,7 @@ from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult
 from aria_engine.thinking import extract_thinking_from_response, strip_thinking_from_content
+from aria_engine.turn_outcome import TURN_CUT
 
 logger = logging.getLogger("aria.engine.chat")
 
@@ -55,6 +56,7 @@ class ChatResponse:
     cost_usd: float = 0.0
     latency_ms: int = 0
     finish_reason: str = ""
+    iterations: int = 0  # rounds of the tool loop that called tools
     context_compacted: bool = False
     context_notice: str | None = None
     context_tokens_before: int | None = None
@@ -75,6 +77,7 @@ class ChatResponse:
             "cost_usd": self.cost_usd,
             "latency_ms": self.latency_ms,
             "finish_reason": self.finish_reason,
+            "iterations": self.iterations,
             "context_compacted": self.context_compacted,
             "context_notice": self.context_notice,
             "context_tokens_before": self.context_tokens_before,
@@ -843,6 +846,11 @@ class ChatEngine:
                             "Please continue and I will provide a concise recap in the next turn."
                         )
 
+            if budget_exhausted or intermediate_assistant_count >= max_iterations:
+                # The engine ended the tool loop (time limit, or every allowed round called tools):
+                # the answer is not the model's own end of the turn, and the response says so (S-167).
+                final_finish_reason = TURN_CUT
+
             final_content = self._apply_tool_result_consistency_guards(
                 final_content,
                 accumulated_tool_results,
@@ -934,6 +942,7 @@ class ChatEngine:
                 cost_usd=total_cost,
                 latency_ms=elapsed_ms,
                 finish_reason=final_finish_reason,
+                iterations=intermediate_assistant_count,
                 context_compacted=bool(context_compaction_meta),
                 context_notice=(
                     context_compaction_meta.get("notice")
