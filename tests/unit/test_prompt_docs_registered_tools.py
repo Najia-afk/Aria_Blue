@@ -17,7 +17,8 @@ import pytest
 from aria_engine.tool_registry import ToolRegistry
 
 ROOT = Path(__file__).resolve().parents[2]
-DOCS = ("TOOLS.md", "SKILLS.md", "AGENTS.md", "GOALS.md")
+# HEARTBEAT.md is not a system-prompt file: the job contracts read it as an artifact every cycle.
+DOCS = ("TOOLS.md", "SKILLS.md", "AGENTS.md", "GOALS.md", "HEARTBEAT.md")
 
 # `aria-api-client.get_goals(...)` documentation shorthand for api_client__get_goals
 _SHORTHAND = re.compile(r"aria-([a-z0-9]+(?:-[a-z0-9]+)*)\.([a-z_][a-z0-9_]*)")
@@ -144,6 +145,46 @@ def test_guard_detects_each_way_a_stale_name_can_be_advertised():
         "schedule__sync_jobs",
     ]
     assert missing_skills == ["database", "no_such_skill", "pytest"]
+
+
+def test_heartbeat_states_the_consent_gate_on_the_job_schedule_as_the_registry_applies_it():
+    """S-285: what HEARTBEAT.md says about the job schedule is what the consent gate does.
+
+    The page listed "scheduling changes" as act-then-log while the gate held the call, so
+    its lines are read against the registry: when page and gate stop agreeing, this fails.
+    """
+    registered, _ = _registered()
+    lines = (ROOT / "aria_mind" / "HEARTBEAT.md").read_text(encoding="utf-8").splitlines()
+
+    def named(lead: str) -> set[str]:
+        found = [line for line in lines if line.startswith(lead)]
+        assert len(found) == 1, f"HEARTBEAT.md must have one line starting {lead!r}"
+        return set(_NATIVE.findall(found[0]))
+
+    def held(names) -> list[str]:
+        return sorted(name for name in names if ToolRegistry._is_high_impact(name)[0])
+
+    free = named("- No consent needed: reading it")
+    assert free, "HEARTBEAT.md names no tool that needs no consent"
+    assert not held(free), f"HEARTBEAT.md calls free what the consent gate holds: {held(free)}"
+
+    functions = {name: name.split("__", 1)[1] for name in registered}
+    job_tools = {name for name, function in functions.items() if "job" in function}
+    said_held = sorted(named("- Consent required: changing it"))
+    assert said_held == held(job_tools), (
+        f"HEARTBEAT.md says the consent gate holds {said_held}; it holds {held(job_tools)}"
+    )
+    reads = ("get_", "list_")
+    writers = sorted(name for name in job_tools if not functions[name].startswith(reads))
+    assert writers == said_held, (
+        f"HEARTBEAT.md says no other tool changes a job; job tools that are not reads: {writers}"
+    )
+
+    acting = [line for line in lines if line.startswith(("| **LOW**", "| **MEDIUM**"))]
+    assert len(acting) == 2, "HEARTBEAT.md no longer has the LOW and MEDIUM tier rows"
+    assert not any("schedul" in line.lower() for line in acting), (
+        "HEARTBEAT.md lists a schedule change in a tier that acts without consent"
+    )
 
 
 def test_agent_models_exist_in_models_yaml():

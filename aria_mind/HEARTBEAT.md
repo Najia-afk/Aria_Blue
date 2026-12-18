@@ -233,10 +233,14 @@ Three tiers define what I can do without asking:
 | Tier | Policy | Examples |
 |------|--------|----------|
 | **LOW** (act → report) | Execute freely, log result | Read artifacts, write logs, create drafts, run health checks, memory consolidation |
-| **MEDIUM** (act → log → review) | Execute, log activity, surface in next review | Goal creation/updates, skill invocations, artifact writes, scheduling changes |
+| **MEDIUM** (act → log → review) | Execute, log activity, surface in next review | Goal creation/updates, skill invocations, artifact writes |
 | **HIGH** (consent → wait → act) | Add to `pending_consent_actions`, wait for approval | Code changes, schema migrations, credential rotation, hard-deletes, config changes, deployments |
 
 **Rule of thumb:** If it's reversible and doesn't touch code/schema/credentials, it's LOW or MEDIUM. If it's destructive or affects shared infrastructure, it's HIGH.
+
+**Job schedule (cron jobs):** the consent gate decides what needs consent, not the rule of thumb.
+- No consent needed: reading it (`api_client__get_jobs`, `api_client__get_schedule`) and requesting a new or changed job with a proposal (`api_client__propose_improvement`).
+- Consent required: changing it. The consent gate holds `api_client__sync_jobs`: the call returns `human_consent_required`, is queued for the operator in `pending_consent_actions`, and only the operator can perform it. No tool creates, updates, enables, disables or deletes a job.
 
 ---
 
