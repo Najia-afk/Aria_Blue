@@ -106,6 +106,10 @@ SKILL_AUTO_WIRE = os.getenv(
     "ARIA_SKILL_AUTO_WIRE", "true"
 ).lower() in {"1", "true", "yes"}
 
+# Schema steps at API start (S-282): how long one step may wait for a lock, and may run.
+SCHEMA_LOCK_TIMEOUT_MS = int(os.getenv("SCHEMA_LOCK_TIMEOUT_MS", "5000"))
+SCHEMA_STATEMENT_TIMEOUT_MS = int(os.getenv("SCHEMA_STATEMENT_TIMEOUT_MS", "60000"))
+
 # ── Filesystem paths ────────────────────────────────────────────────────────
 ARIA_AGENTS_ROOT = os.getenv("ARIA_AGENTS_ROOT", "/app/agents")
 ARIA_JOBS_PATH = os.getenv("ARIA_JOBS_PATH", "/app/jobs.json")

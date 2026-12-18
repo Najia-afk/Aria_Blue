@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from sqlalchemy.schema import CreateIndex, CreateTable
 
-from config import DATABASE_URL
+from config import DATABASE_URL, SCHEMA_LOCK_TIMEOUT_MS, SCHEMA_STATEMENT_TIMEOUT_MS
 from .models import Base
 
 logger = logging.getLogger("aria.db")
@@ -112,9 +112,21 @@ def _validate_table_name(name: str) -> str:
 
 # ── Schema bootstrapping ────────────────────────────────────────────────────
 
+# What the last ensure_schema() of this process did; shown by GET /health/db (S-282).
+_schema_report: dict = {"ran": False, "steps": 0, "failed": []}
+# SQLSTATE of "it is already there" (schema, relation, column, object): another creator was first.
+_ALREADY_THERE = frozenset({"42P06", "42P07", "42701", "42710"})
+
+
+def schema_report() -> dict:
+    """Steps run by the last schema bootstrap and the steps that failed."""
+    return {**_schema_report, "failed": list(_schema_report["failed"])}
+
+
 async def _run_isolated(conn, label: str, sql):
     """Execute a DDL statement inside a SAVEPOINT so failures don't poison
     the outer transaction.  Returns True on success, False on error."""
+    _schema_report["steps"] += 1
     sp_name = f"sp_{label.replace('.', '_').replace('-', '_')[:50]}"
     try:
         await conn.execute(text(f"SAVEPOINT {sp_name}"))
@@ -126,7 +138,24 @@ async def _run_isolated(conn, label: str, sql):
         return True
     except Exception as e:
         await conn.execute(text(f"ROLLBACK TO SAVEPOINT {sp_name}"))
-        logger.warning("[%s] %s", label, e)
+        cause = getattr(e, "orig", None) or e
+        code = str(getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None) or "")
+        # The catalog's own unique violation is read from the first line of the driver's message:
+        # the lines after it can quote a stored value.
+        first_line = str(cause).partition("\n")[0]
+        if code in _ALREADY_THERE or (code == "23505" and 'constraint "pg_' in first_line):
+            # The object exists (a catalog race with another creator): the step's goal is met.
+            logger.info("Schema step [%s]: already there (%s)", label, code)
+            return True
+        try:
+            statement = " ".join(str(sql).split())[:300]
+        except Exception:
+            statement = label
+        # The log and /health/db (which needs no login) get the error class and its SQLSTATE,
+        # never the text of a database error: it can quote a stored value.
+        error = f"{type(cause).__name__} {code}".strip()
+        logger.error("Schema step failed [%s]: %s | statement: %s", label, error, statement)
+        _schema_report["failed"].append({"step": label, "error": error})
         return False
 
 
@@ -139,7 +168,15 @@ async def ensure_schema() -> None:
     Every DDL runs inside a SAVEPOINT so one failure doesn't cascade and
     poison the whole transaction (fixes InFailedSqlTransaction cascade).
     """
+    _schema_report.update(ran=False, steps=0, failed=[])
     async with async_engine.begin() as conn:
+        # One bootstrap at a time: a second API process waits here, at most the statement limit,
+        # instead of racing the first one's CREATE statements. Then every step gets the lock limit:
+        # a step that cannot get its lock fails, is reported and is tried again at the next start.
+        setting = text("SELECT set_config(:name, :value, true)")
+        await conn.execute(setting, {"name": "statement_timeout", "value": f"{int(SCHEMA_STATEMENT_TIMEOUT_MS)}ms"})
+        await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:name))"), {"name": "aria.ensure_schema"})
+        await conn.execute(setting, {"name": "lock_timeout", "value": f"{int(SCHEMA_LOCK_TIMEOUT_MS)}ms"})
         # Create named schemas — nothing in public
         for schema_name in ("aria_data", "aria_engine", "litellm"):
             await _run_isolated(conn, f"schema_{schema_name}",
@@ -234,11 +271,14 @@ async def ensure_schema() -> None:
             "ON aria_data.knowledge_entities USING gin (name gin_trgm_ops)",
         )
 
-        if failed:
-            logger.warning("Schema bootstrap: %d tables created, %d failed: %s",
-                           len(created), len(failed), failed)
-        else:
-            logger.info("Schema bootstrap: all %d tables ensured", len(created))
+        bad = [step["step"] for step in _schema_report["failed"]]
+        (logger.error if bad else logger.info)(
+            "Schema bootstrap: %d steps ran, %d failed%s", _schema_report["steps"], len(bad),
+            f": {bad}" if bad else f" ({len(created)} tables ensured)",
+        )
+    _schema_report.update(  # reached only when the transaction committed
+        ran=True, lock_timeout_ms=SCHEMA_LOCK_TIMEOUT_MS, statement_timeout_ms=SCHEMA_STATEMENT_TIMEOUT_MS,
+    )
 
 
 async def check_database_health() -> dict:
@@ -261,8 +301,24 @@ async def check_database_health() -> dict:
         missing = expected_tables - existing_tables
         table_status = {t: t in existing_tables for t in sorted(expected_tables)}
 
+        # Columns the ORM declares and the database lacks: a failed ADD COLUMN step (S-282).
+        result = await conn.execute(text(
+            "SELECT table_schema, table_name, column_name FROM information_schema.columns "
+            "WHERE table_schema IN ('aria_data', 'aria_engine')"
+        ))
+        existing_columns = {tuple(row) for row in result.all()}
+        missing_columns = sorted(
+            f"{table.schema}.{table.name}.{column.name}"
+            for table in Base.metadata.sorted_tables if table.name in existing_tables
+            for column in table.columns if (table.schema, table.name, column.name) not in existing_columns
+        )
+        bootstrap = schema_report()
+        degraded = missing or missing_columns or bootstrap["failed"] or not bootstrap["ran"]
+
         return {
-            "status": "ok" if not missing else "degraded",
+            "missing_columns": missing_columns,
+            "schema_bootstrap": bootstrap,
+            "status": "degraded" if degraded else "ok",
             "tables": table_status,
             "missing": sorted(missing),
             "existing_count": len(existing_tables & expected_tables),

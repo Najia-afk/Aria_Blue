@@ -112,6 +112,7 @@ async def lifespan(app: FastAPI):
         print("✅ Database schema ensured (SQLAlchemy 2 + psycopg3)")
     except Exception as e:
         print(f"⚠️  Database init failed: {e}")
+        _logger.error("Schema bootstrap did not complete: %s", e)
 
     # ── Phase 1: Seed DB tables (models + agents) BEFORE engine pool loads ──
     # Models must be in DB before LLM gateway resolves them.
