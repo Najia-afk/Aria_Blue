@@ -24,6 +24,13 @@ from aria_skills.registry import SkillRegistry
 # S-105: Allowlisted test directories — only these paths can be tested
 ALLOWED_TEST_DIRS = ["tests/", "tests", "src/api/tests/", "aria_skills/"]
 
+# S-289: what a test process inherits from the process that starts it. Nothing else: the
+# engine's environment holds the database URL, the API key and the provider and platform
+# tokens, and a test must not be able to reach any of them.
+TEST_ENV_PASSTHROUGH = (
+    "PATH", "HOME", "LANG", "LC_ALL", "TZ", "TMPDIR", "PYTHONPATH", "PYTHONUNBUFFERED", "ARIA_TEST_ROOT",
+)
+
 
 def _validate_path(path: str) -> str:
     """S-105: Validate test path against allowlist to prevent injection."""
@@ -73,9 +80,15 @@ class PytestSkill(BaseSkill):
         self._working_dir = Path(self.config.config.get(
             "working_dir", os.getenv("ARIA_TEST_ROOT", str(Path(__file__).resolve().parents[2]))
         ))
+        self._env_passthrough = tuple(self.config.config.get("env_passthrough", TEST_ENV_PASSTHROUGH))
         self._status = SkillStatus.AVAILABLE
         self.logger.info("Pytest runner initialized")
         return True
+
+    def _test_environment(self) -> dict[str, str]:
+        """The environment of a test run: the listed names only (S-289)."""
+        passthrough = getattr(self, "_env_passthrough", TEST_ENV_PASSTHROUGH)
+        return {name: os.environ[name] for name in passthrough if name in os.environ}
     
     async def health_check(self) -> SkillStatus:
         """Check pytest availability."""
@@ -140,6 +153,7 @@ class PytestSkill(BaseSkill):
                 proc = await asyncio.create_subprocess_exec(
                     *cmd,
                     cwd=self._working_dir,
+                    env=self._test_environment(),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                 )

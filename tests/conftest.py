@@ -18,8 +18,12 @@ import pytest
 
 # Tests import API modules. Without a DATABASE_URL, src/api/config.py loads the
 # production stacks/brain/.env (credentials, ARIA_ENV=production) into this process.
-# Port 1 is never a database, so nothing can connect by accident.
-os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
+# Port 1 is never a database, so nothing can connect by accident. The value is set, not
+# defaulted (S-289): inside a container the environment holds the production URL, and a
+# test must never get it. A test that needs a real database names it in ARIA_TEST_DATABASE_URL.
+os.environ["DATABASE_URL"] = os.environ.get(
+    "ARIA_TEST_DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test"
+)
 
 # ── Environment Detection ─────────────────────────────────────────────────────
 

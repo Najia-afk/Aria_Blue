@@ -214,3 +214,49 @@ async def test_timeout_terminates_subprocess():
     assert not result.success
     proc.kill.assert_called_once()
     proc.wait.assert_awaited_once()
+
+
+
+# ── S-289: a test run inherits no key, token or database URL ────────────────
+
+@pytest.mark.asyncio
+async def test_a_test_run_inherits_only_the_listed_names(monkeypatch):
+    from aria_skills.pytest_runner import TEST_ENV_PASSTHROUGH
+
+    secrets = {
+        "DATABASE_URL": "postgresql+asyncpg://owner:live@db/production", "ARIA_API_KEY": "live-api-key",
+        "OPEN_ROUTER_KEY": "live-provider-key", "LITELLM_MASTER_KEY": "live-master-key",
+        "MOLTBOOK_TOKEN": "live-platform-token", "TELEGRAM_BOT_TOKEN": "live-bot-token",
+        "SOMETHING_NEW_AND_SECRET": "not-listed-so-not-passed",
+    }
+    for name, value in secrets.items():
+        monkeypatch.setenv(name, value)
+    monkeypatch.setenv("PYTHONPATH", "/app")
+    skill = PytestSkill(SkillConfig(name="pytest_runner"))
+    await skill.initialize()
+    proc = AsyncMock()
+    proc.communicate.return_value = (b"1 passed", b"")
+    proc.returncode = 0
+    with patch("asyncio.create_subprocess_exec", return_value=proc) as started:
+        await skill.run_tests(path="tests/unit")
+    env = started.call_args.kwargs["env"]
+    assert set(env) <= set(TEST_ENV_PASSTHROUGH)
+    assert env["PYTHONPATH"] == "/app" and "PATH" in env
+    assert not set(secrets) & set(env)
+    assert not set(secrets.values()) & set(env.values())
+
+
+def test_the_suite_never_gets_the_database_url_of_its_environment():
+    """tests/conftest.py replaces whatever DATABASE_URL the process was started with."""
+    import os
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    probe = "import os, tests.conftest; print(os.environ['DATABASE_URL'])"
+    env = {name: os.environ[name] for name in ("PATH", "HOME") if name in os.environ}
+    env["DATABASE_URL"] = "postgresql+asyncpg://owner:live@db/production"
+    out = subprocess.run([sys.executable, "-c", probe], cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    assert out.returncode == 0, out.stderr[-400:]
+    assert out.stdout.strip() == "postgresql+asyncpg://test:test@127.0.0.1:1/test"
