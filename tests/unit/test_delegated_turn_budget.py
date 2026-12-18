@@ -86,7 +86,7 @@ def turn(monkeypatch):
     async def _no_telemetry(*_args, **_kwargs):
         return None
 
-    monkeypatch.setattr(chat_engine, "log_model_usage", _no_telemetry)
+    monkeypatch.setattr(chat_engine, "log_model_usage", _no_telemetry, raising=False)  # the gateway records usage since S-166
     monkeypatch.setattr(chat_engine, "log_skill_invocation", _no_telemetry)
 
     def _run(replies, budget, tool_seconds=0.0):
