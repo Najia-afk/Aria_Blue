@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import logging
 import math
+import os
 import struct
 import threading
 import time
@@ -24,6 +25,11 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 logger = logging.getLogger("aria.memory_cache")
+
+# S-145: a filtered vector search may scan the whole HNSW index: how many tuples at most, and for how
+# long (the time limit applies only where the caller owns the transaction).
+VECTOR_FILTERED_MAX_SCAN_TUPLES = int(os.getenv("VECTOR_FILTERED_MAX_SCAN_TUPLES", "100000"))
+VECTOR_FILTERED_STATEMENT_TIMEOUT_MS = int(os.getenv("VECTOR_FILTERED_STATEMENT_TIMEOUT_MS", "3000"))
 
 
 # ── Generic LRU + TTL cache (reusable building block) ────────────────────────
@@ -462,9 +468,9 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
         # S-145: the exclusion filters above are applied after the index returned its candidates; a message
         # close to the sentiment references then gets no memory. No statement timeout here: this session
         # carries the chat turn's transaction.
-        import config
-        await allow_filtered_vector_scan(db, config.VECTOR_FILTERED_MAX_SCAN_TUPLES)
-        rows = rows_by_distance((await db.execute(stmt)).all(), 3)
+        rows = await _recall_rows(db, stmt)
+        if rows is None:
+            return None
 
         if not rows:
             _mcache.put_semantic_results(
@@ -511,7 +517,7 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
         return _format_memory_block(cache_entries)
 
     except Exception as exc:
-        logger.debug("Semantic memory retrieval failed (non-fatal): %s", exc)
+        logger.warning("Semantic memory retrieval failed, this turn gets no memory block: %s", type(exc).__name__)
         return None
 
 
@@ -621,6 +627,28 @@ async def allow_filtered_vector_scan(db, max_scan_tuples: int, timeout_ms: int |
         allowed = False
     await db.execute(text("RELEASE SAVEPOINT vector_scan_settings"))
     return allowed
+
+
+async def _recall_rows(db, stmt) -> list | None:
+    """Rows of the chat-recall query by distance, or None when the database refused it.
+
+    The query runs on the session that carries the chat turn, after the user's message was flushed. A
+    database error there aborts that transaction and loses the turn, so the settings and the query run
+    inside a savepoint that is undone on error: the turn then goes on without a memory block.
+    """
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    await db.execute(text("SAVEPOINT recall_query"))
+    try:
+        await allow_filtered_vector_scan(db, VECTOR_FILTERED_MAX_SCAN_TUPLES)
+        rows = (await db.execute(stmt)).all()
+    except DBAPIError as exc:
+        await db.execute(text("ROLLBACK TO SAVEPOINT recall_query"))
+        await db.execute(text("RELEASE SAVEPOINT recall_query"))
+        logger.warning("Semantic recall query failed, this turn gets no memory block: %s", type(exc.orig).__name__)
+        return None
+    await db.execute(text("RELEASE SAVEPOINT recall_query"))
+    return rows_by_distance(rows, 3)
 
 
 def rows_by_distance(rows: list, index: int = 1) -> list:

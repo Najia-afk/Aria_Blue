@@ -28,8 +28,8 @@ def db(monkeypatch):
     monkeypatch.setattr(memories, "SemanticMemory", model)
     monkeypatch.setattr(memories, "select", MagicMock())
     monkeypatch.setattr(memories, "generate_embedding", AsyncMock(return_value=[0.1] * 768))
-    monkeypatch.setattr(config, "VECTOR_FILTERED_MAX_SCAN_TUPLES", 777)
-    monkeypatch.setattr(config, "VECTOR_FILTERED_STATEMENT_TIMEOUT_MS", 1234)
+    monkeypatch.setattr(memory_cache, "VECTOR_FILTERED_MAX_SCAN_TUPLES", 777)
+    monkeypatch.setattr(memory_cache, "VECTOR_FILTERED_STATEMENT_TIMEOUT_MS", 1234)
     result = MagicMock()
     result.all.return_value = [_row("far", 0.4), _row("near", 0.1)]
     return SimpleNamespace(execute=AsyncMock(return_value=result), commit=AsyncMock(), rollback=AsyncMock())
@@ -108,8 +108,30 @@ async def test_chat_recall_uses_the_same_setting_without_a_statement_timeout(db,
 @pytest.mark.asyncio
 async def test_chat_recall_keeps_the_turn_when_the_database_refuses_the_setting(db, recall):
     good = db.execute.return_value
-    db.execute.side_effect = [good, _refusal(), good, good, good]
+    db.execute.side_effect = [good, good, _refusal(), good, good, good, good]
     block = await recall()
-    assert _sent(db)[:-1] == [SAVEPOINT, "hnsw.iterative_scan", UNDO, RELEASE]   # then the recall query, on a usable transaction
+    # then the recall query, on a usable transaction, and the release of the recall savepoint
+    assert _sent(db)[:5] == ["SAVEPOINT recall_query", SAVEPOINT, "hnsw.iterative_scan", UNDO, RELEASE]
+    assert _sent(db)[-1] == "RELEASE SAVEPOINT recall_query"
     db.rollback.assert_not_awaited()
     assert "near note" in block and "far note" in block
+
+@pytest.mark.asyncio
+async def test_chat_recall_undoes_a_failed_query_and_keeps_the_turn(db, recall, caplog):
+    """A database error in the recall query must not abort the turn's transaction (the user's message is in it)."""
+    good = db.execute.return_value
+    failure = DBAPIError("SELECT ...", {}, Exception("could not scan the index"))
+    #                  savepoint, settings savepoint, two settings, release, the query fails, undo, release
+    db.execute.side_effect = [good, good, good, good, good, failure, good, good]
+    with caplog.at_level("WARNING"):
+        block = await recall()
+    assert block is None
+    assert _sent(db)[0] == "SAVEPOINT recall_query"
+    assert _sent(db)[-2:] == ["ROLLBACK TO SAVEPOINT recall_query", "RELEASE SAVEPOINT recall_query"]
+    db.rollback.assert_not_awaited()   # the turn's transaction is never rolled back
+    assert "no memory block" in caplog.text and "could not scan" not in caplog.text
+
+def test_the_scan_settings_have_one_definition():
+    """The API route and chat recall read the same two values; the API's config no longer holds a copy."""
+    assert not hasattr(config, "VECTOR_FILTERED_MAX_SCAN_TUPLES")
+    assert memory_cache.VECTOR_FILTERED_MAX_SCAN_TUPLES > 0 and memory_cache.VECTOR_FILTERED_STATEMENT_TIMEOUT_MS > 0

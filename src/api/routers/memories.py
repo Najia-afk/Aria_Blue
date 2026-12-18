@@ -426,11 +426,11 @@ async def _vector_rows(db: AsyncSession, stmt, wanted: int, filtered: bool, what
     """Rows of a nearest-neighbour query. A filtered query scans the index until `wanted` rows pass (S-145)."""
     if not filtered:
         return (await db.execute(stmt)).all()
-    import config
     from sqlalchemy.exc import DBAPIError
+    from aria_engine import memory_cache
     from aria_engine.memory_cache import allow_filtered_vector_scan, rows_by_distance, set_transaction_setting
-    timeout_ms = config.VECTOR_FILTERED_STATEMENT_TIMEOUT_MS
-    if not await allow_filtered_vector_scan(db, config.VECTOR_FILTERED_MAX_SCAN_TUPLES, timeout_ms):
+    timeout_ms = memory_cache.VECTOR_FILTERED_STATEMENT_TIMEOUT_MS
+    if not await allow_filtered_vector_scan(db, memory_cache.VECTOR_FILTERED_MAX_SCAN_TUPLES, timeout_ms):
         # The database refused a setting (a pgvector without iterative scans): same query and answer as before S-145.
         return (await db.execute(stmt)).all()
     try:
