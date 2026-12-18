@@ -41,8 +41,11 @@ def recall(db, monkeypatch):   # the recall of a chat turn, on the session that 
     query.where.return_value = query.order_by.return_value = query.limit.return_value = query
     monkeypatch.setattr(sqlalchemy, "select", MagicMock(return_value=query))
     monkeypatch.setattr(memory_cache, "get_memory_cache", memory_cache.MemoryCacheManager)
+    # Recall asks first whether the agent is isolated (S-151): here it is not, and no statement is sent for it.
+    from aria_engine import tool_registry
+    monkeypatch.setattr(tool_registry, "is_agent_isolated", AsyncMock(return_value=False))
     db.execute.return_value.all.return_value = [("far note", "decision", 0.9, 0.4), ("near note", "decision", 0.9, 0.1)]
-    return lambda: memory_cache.retrieve_semantic_memories(db, "a controlled memory question")
+    return lambda: memory_cache.retrieve_semantic_memories(db, "a controlled memory question", agent_id="aria")
 
 def _settings(db):   # (SQL text, bound name, bound value) of every transaction setting sent, in order
     return [(str(c.args[0]), c.args[1]["name"], c.args[1]["value"]) for c in db.execute.await_args_list if len(c.args) == 2]
