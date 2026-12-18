@@ -17,6 +17,9 @@
     display: flex;
     flex-direction: column;
     min-width: 0;
+    /* S-182: in the phone layout this is a column item; without this it grows to the height
+       of the whole conversation and pushes the composer out of the clipped container. */
+    min-height: 0;
 }
 
 .chat-header {
@@ -1004,6 +1007,10 @@
 /* ── Responsive ──────────────────────────────────────────────── */
 @media (max-width: 768px) {
     .chat-container { flex-direction: column; }
+    /* S-182: on a phone only the two lists scroll. The site footer made the page scroll under
+       the chat, and at the end of a list the gesture moved the page instead of the list. */
+    body > footer { display: none; }
+    .chat-messages, .session-list { overscroll-behavior: contain; }
     .chat-messages { padding: 12px; }
     .chat-input-area { padding: 12px; padding-bottom: calc(12px + env(safe-area-inset-bottom)); }
     .message-avatar { width: 28px; height: 28px; font-size: 12px; }
