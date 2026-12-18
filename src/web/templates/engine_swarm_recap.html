@@ -81,10 +81,11 @@
     <h3 style="font-size:14px;font-weight:700;margin-bottom:12px;">Iteration Breakdown</h3>
     <div id="iterations-container"></div>
 </div>
+{% endblock %}
 
 {% block extra_js %}
 <script>
-const API_BASE = window.API_BASE_URL || '';
+const API_BASE = window.ARIA_API_BASE_URL;
 const SESSION_ID = {{ session_id | tojson }};
 
 function esc(s) { return typeof escapeHtml === 'function' ? escapeHtml(s) : String(s || '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
@@ -205,5 +206,4 @@ function renderRecap(data) {
     `).join('');
 }
 </script>
-{% endblock %}
 {% endblock %}

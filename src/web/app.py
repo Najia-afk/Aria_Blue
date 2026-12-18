@@ -130,11 +130,15 @@ def create_app():
             }
             if _admin_key and request.method != 'GET' and first_segment in ('goals', 'proposals'):
                 upstream_headers['X-Operator-Key'] = _admin_key
-            if 'X-API-Key' not in upstream_headers:
-                if first_segment == 'admin' and len(segments) > 1 and _admin_key:
-                    upstream_headers['X-API-Key'] = _admin_key
-                elif _api_key:
-                    upstream_headers['X-API-Key'] = _api_key
+            # The proxy chooses the API key; a key header sent by the browser is never forwarded.
+            # Under admin/ the API mounts only service control behind the admin key (admin_router
+            # in src/api/main.py). The file browser under admin/files/ is behind the standard key
+            # (files_router): sent the admin key, it answered 401 and /soul could not load (S-187).
+            upstream_headers = {k: v for k, v in upstream_headers.items() if k.lower() != 'x-api-key'}
+            if first_segment == 'admin' and len(segments) > 2 and segments[1] == 'services' and _admin_key:
+                upstream_headers['X-API-Key'] = _admin_key
+            elif _api_key:
+                upstream_headers['X-API-Key'] = _api_key
 
             resp = http_requests.request(
                 method=request.method,
