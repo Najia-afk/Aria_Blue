@@ -25,6 +25,85 @@ def test_manifest_required_parameters_match_handlers():
     assert "skill_guide__skill_guide__read" not in registry._tools
 
 
+@pytest.mark.parametrize("tool, params", [
+    ("api_client__read_artifact", {"offset", "limit"}),
+    ("api_client__read_source", {"start_line", "max_lines"}),
+    ("api_client__get_proposals", {"page", "limit"}),
+    ("api_client__get_goals", {"page", "limit"}),
+    ("api_client__get_memories", {"page", "limit"}),
+    ("api_client__get_activities", {"page", "limit"}),
+    ("api_client__get_thoughts", {"page", "limit"}),
+    ("api_client__get_social_posts", {"page", "limit"}),
+])
+def test_paging_parameters_are_declared_and_accepted(tool, params):
+    registry = ToolRegistry()
+    registry.discover_from_manifests(Path(__file__).resolve().parents[2] / "aria_skills")
+    entry = registry._tools[tool]
+    assert params <= set(entry.parameters["properties"])
+    assert params <= set(inspect.signature(entry._handler).parameters)
+
+
+@pytest.mark.parametrize("tool, router, route, page_size", [
+    ("get_activities", "activities", "api_activities", "limit"),
+    ("get_thoughts", "thoughts", "api_thoughts", "limit"),
+    ("get_memories", "memories", "get_memories", "limit"),
+    ("get_goals", "goals", "list_goals", "limit"),
+    ("get_social_posts", "social", "get_social_posts", "limit"),
+    ("get_proposals", "proposals", "list_proposals", "per_page"),
+])
+def test_page_size_in_the_manifest_is_the_default_of_route_and_client(tool, router, route, page_size):
+    """The route owns the number; the manifest repeats it and the client sends it or leaves it out."""
+    import importlib
+    import re
+
+    registry = ToolRegistry()
+    registry.discover_from_manifests(Path(__file__).resolve().parents[2] / "aria_skills")
+    entry = registry._tools[f"api_client__{tool}"]
+    told = int(re.search(r"\(default: (\d+)\)", entry.parameters["properties"]["limit"]["description"]).group(1))
+    route_function = getattr(importlib.import_module(f"routers.{router}"), route)
+    served = inspect.signature(route_function).parameters[page_size].default
+    assert told == getattr(served, "default", served)
+    assert inspect.signature(entry._handler).parameters["limit"].default in (None, told)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tool, arguments, stray", [
+    ("api_client__read_artifact", {"category": "logs", "filename": "x.md"}, "page"),
+    ("api_client__get_proposals", {}, "offset"),
+    ("api_client__get_goals", {"status": "active"}, "offset"),
+    ("api_client__get_memories", {}, "offset"),
+    ("api_client__get_activities", {}, "offset"),
+    ("api_client__get_thoughts", {}, "offset"),
+    ("api_client__get_social_posts", {}, "offset"),
+])
+async def test_a_read_tool_ignores_an_argument_it_does_not_have_and_says_so(tool, arguments, stray):
+    import json
+    from unittest.mock import AsyncMock
+
+    import httpx
+
+    registry = ToolRegistry()
+    registry.discover_from_manifests(Path(__file__).resolve().parents[2] / "aria_skills")
+    skill = registry._skill_instances["api_client"]
+    skill._client = AsyncMock(spec=httpx.AsyncClient)
+    skill._client.request.return_value = httpx.Response(
+        200, json={"items": [], "total": 0}, request=httpx.Request("GET", "http://test-api/api"),
+    )
+    registry._initialized_skills.add("api_client")  # keeps the mock: no real client is opened
+
+    plain = await registry.execute("call-1", tool, dict(arguments))
+    request_sent = skill._client.request.call_args
+    with_stray = await registry.execute("call-2", tool, {**arguments, stray: 2})
+
+    assert plain.success and with_stray.success
+    assert skill._client.request.call_args == request_sent  # the stray argument reaches no request
+    answer, noted = json.loads(plain.content)["data"], json.loads(with_stray.content)["data"]
+    assert noted.pop("ignored_arguments") == [stray]
+    # It names the arguments the same tool declares, so the next call can be right.
+    assert set(noted.pop("accepted_arguments")) == set(registry._tools[tool].parameters["properties"])
+    assert noted == answer  # a call without it carries no note and is otherwise the same
+
+
 @pytest.mark.asyncio
 async def test_legacy_double_prefix_resolves_without_advertising_alias():
     registry = ToolRegistry()

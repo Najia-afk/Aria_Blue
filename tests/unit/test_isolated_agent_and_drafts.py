@@ -42,6 +42,26 @@ def test_agents_md_declares_publisher_as_isolated():
     assert [a for a, d in agents.items() if d["isolated"]] == ["publisher"]
 
 
+def test_an_isolated_agent_holds_the_tools_of_its_declared_skills_and_nothing_else():
+    """A tool added or changed in another skill (the read tools of api_client) never reaches it."""
+    from agents_sync import _parse_agents_md
+
+    registry = _registry()
+    agents = _parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
+    skill_map = registry.build_agent_skill_map([
+        {"agent_id": a["agent_id"], "focus_type": a["focus_type"], "skills": a["skills"], "isolated": a["isolated"]}
+        for a in agents
+    ])
+    isolated = [a for a in agents if a["isolated"]]
+    assert isolated, "AGENTS.md declares no isolated agent"
+    for agent in isolated:
+        declared = set(agent["skills"]) | set(registry.ALLOWED_L0_SKILLS)
+        offered = registry.get_tools_for_llm(filter_skills=skill_map[agent["agent_id"]])
+        held = sorted(tool["function"]["name"] for tool in offered)
+        assert held == sorted(name for name, tool in registry._tools.items() if tool.skill_name in declared)
+        assert held and not [name for name in held if name.startswith("api_client__")]
+
+
 def test_moltbook_label_requires_a_real_post_id():
     from routers.social import effective_platform
 

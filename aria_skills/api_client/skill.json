@@ -13,9 +13,9 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "limit": {
+          "page": {"type": "integer", "description": "Page number, starting at 1 (default: 1). The result reports the total; ask for the next page to read on"}, "limit": {
             "type": "integer",
-            "description": "Maximum number of activities to return (default: 100)"
+            "description": "Activities per page (default: 50)"
           }
         }
       }
@@ -123,9 +123,9 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "limit": {
+          "page": {"type": "integer", "description": "Page number, starting at 1 (default: 1). The result reports the total; ask for the next page to read on"}, "limit": {
             "type": "integer",
-            "description": "Maximum number of thoughts to return (default: 100)"
+            "description": "Thoughts per page (default: 25)"
           }
         }
       }
@@ -158,9 +158,9 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "limit": {
+          "page": {"type": "integer", "description": "Page number, starting at 1 (default: 1). The result reports the total; ask for the next page to read on"}, "limit": {
             "type": "integer",
-            "description": "Maximum number of memories (default: 100)"
+            "description": "Memories per page (default: 25)"
           },
           "category": {
             "type": "string",
@@ -225,9 +225,9 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "limit": {
+          "page": {"type": "integer", "description": "Page number, starting at 1 (default: 1). The result reports the total; ask for the next page to read on"}, "limit": {
             "type": "integer",
-            "description": "Maximum number of goals (default: 100)"
+            "description": "Goals per page (default: 25)"
           },
           "status": {
             "type": "string",
@@ -463,9 +463,9 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "limit": {
+          "page": {"type": "integer", "description": "Page number, starting at 1 (default: 1). The result reports the total; ask for the next page to read on"}, "limit": {
             "type": "integer",
-            "description": "Maximum posts (default: 50)"
+            "description": "Posts per page (default: 25)"
           },
           "platform": {
             "type": "string",
@@ -711,7 +711,7 @@
     },
     {
       "name": "read_artifact",
-      "description": "Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames.",
+      "description": "Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames. For a long file, pass offset and limit (characters) and follow next_offset.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -723,7 +723,7 @@
             "type": "string",
             "description": "Path relative to the category, exactly as returned in `filename` by list_artifacts (may include subfolders, e.g. 'sub/file.md')"
           },
-          "subfolder": {
+          "offset": {"type": "integer", "description": "First character to return, counting from 0. With limit, reads a long file in parts: follow next_offset in the answer"}, "limit": {"type": "integer", "description": "Number of characters to return from offset. Omit offset and limit to get the whole file"}, "subfolder": {
             "type": "string",
             "description": "Optional subfolder within the category, if filename is only the file's base name"
           }
@@ -907,7 +907,7 @@
             "type": "string",
             "description": "Filter: proposed, approved, rejected or implemented"
           },
-          "page": {
+          "limit": {"type": "integer", "description": "Proposals per page (default: 25)"}, "page": {
             "type": "integer",
             "description": "Page number, starting at 1"
           }

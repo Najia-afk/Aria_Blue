@@ -145,6 +145,124 @@ def test_list_refuses_category_outside_root_and_skips_outside_symlinks(client, r
 
 
 # ---------------------------------------------------------------------------
+# S-281 — a long file is read in parts
+# ---------------------------------------------------------------------------
+
+def _long(root):
+    (root / "logs").mkdir(exist_ok=True)
+    (root / "logs" / "long.md").write_text("0123456789" * 10)
+
+
+def test_read_without_range_is_what_it_was(client, root):
+    _long(root)
+    resp = client.get("/artifacts/logs/long.md")
+    assert resp.status_code == 200
+    assert set(resp.json()) == {"success", "content", "filename", "category", "path", "size", "modified"}
+    assert resp.json()["content"] == "0123456789" * 10
+
+
+@pytest.mark.parametrize("query, expected", [
+    ({"offset": 95, "limit": 3}, ("567", 100, 95, 3, 98)),
+    ({"offset": 98}, ("89", 100, 98, 2, None)),
+    ({"limit": 4}, ("0123", 100, 0, 4, 4)),
+    ({"offset": 500}, ("", 100, 100, 0, None)),        # past the end: nothing, and where the end is
+    ({"offset": -1}, 422),
+    ({"limit": 0}, 422),
+])
+def test_read_range_returns_the_part_and_where_to_go_on(client, root, query, expected):
+    _long(root)
+    resp = client.get("/artifacts/logs/long.md", params=query)
+    if expected == 422:
+        assert resp.status_code == 422
+        return
+    data = resp.json()
+    assert (
+        data["content"], data["total_chars"], data["offset"], data["returned_chars"], data["next_offset"]
+    ) == expected
+
+
+def test_range_read_resolves_and_refuses_exactly_like_a_plain_read(client, root, tmp_path):
+    _seed_logs(root)
+    (root / "logs" / "link.txt").symlink_to(tmp_path / "secret.txt")
+    (root / "logs" / "linkdir").symlink_to(tmp_path, target_is_directory=True)
+    (root / "logs" / "blob.bin").write_bytes(b"\xff\xfe\x00")
+    (root / "HEARTBEAT.md").write_text("root rules")
+    for url in (
+        "/artifacts/memory/HEARTBEAT.md",                                      # root-level fallback
+        "/artifacts/logs/work_cycle_2026-01-01_0000.json",                     # unique basename
+        "/artifacts/logs/aria_memories/logs/work_cycle_2026-12-13_0900.json",  # storage-root prefix
+        "/artifacts/logs/missing.json",
+        "/artifacts/logs/archive",                                             # a directory
+        "/artifacts/logs/blob.bin",                                            # not UTF-8 text
+        "/artifacts/logs/%2e%2e/%2e%2e/secret.txt",
+        "/artifacts/logs/%252e%252e/%252e%252e/secret.txt",
+        "/artifacts/%2e%2e/secret.txt",
+        "/artifacts/logs//etc/hosts",
+        "/artifacts/logs/link.txt",
+        "/artifacts/logs/linkdir/secret.txt",
+        "/artifacts/logs/secret.txt",
+    ):
+        plain, part = client.get(url), client.get(url, params={"offset": 1, "limit": 3})
+        assert part.status_code == plain.status_code, url
+        if plain.status_code == 200:
+            whole, data = plain.json(), part.json()
+            assert data["content"] == whole["content"][1:4], url
+            assert (data["path"], data.get("resolved_from")) == (whole["path"], whole.get("resolved_from"))
+        else:
+            assert part.json() == plain.json(), url  # the same refusal, word for word
+        assert "outside" not in part.text, url
+
+
+@pytest.fixture
+def api_client(root):
+    """The api_client skill wired to the artifact routes in-process (no network)."""
+    import httpx
+
+    from aria_skills.api_client import AriaAPIClient
+    from aria_skills.base import SkillConfig
+
+    app = FastAPI()
+    app.include_router(artifacts.router, prefix="/api")
+    skill = AriaAPIClient(SkillConfig(name="api_client", config={"max_retries": 1}))
+    skill._client = httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://aria-api/api")
+    return skill
+
+
+@pytest.mark.asyncio
+async def test_tool_reads_a_long_file_to_its_end_by_following_next_offset(api_client, root):
+    text = "ligne é — 🙂 fin\n" * 6  # offsets count characters; the file is longer in bytes
+    (root / "logs").mkdir()
+    (root / "logs" / "long.md").write_text(text, encoding="utf-8")
+
+    async def read(**range_):
+        return (await api_client.read_artifact(category="logs", filename="long.md", **range_)).data
+
+    parts, offset = [], 0
+    while offset is not None and len(parts) <= len(text):
+        part = await read(offset=offset, limit=7)
+        assert (part["offset"], part["total_chars"]) == (offset, len(text))
+        assert part["returned_chars"] == len(part["content"])
+        parts.append(part["content"])
+        offset = part["next_offset"]
+
+    whole = await read()
+    assert "".join(parts) == whole["content"] == text
+    assert len(parts) == -(-len(text) // 7) and whole["size"] > len(text)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("refused_range", [{"offset": -1}, {"limit": 0}])
+async def test_tool_says_what_a_range_is_when_the_route_refuses_one(api_client, root, refused_range):
+    _long(root)
+    refused = await api_client.read_artifact(category="logs", filename="long.md", **refused_range)
+    assert not refused.success
+    assert "offset must be 0 or more and limit 1 or more" in refused.error and "Omit both" in refused.error
+    # The two bounds the sentence names are the ones the route accepts.
+    smallest = await api_client.read_artifact(category="logs", filename="long.md", offset=0, limit=1)
+    assert smallest.success and smallest.data["content"] == "0"
+
+
+# ---------------------------------------------------------------------------
 # S-119 — one canonical path per file on write
 # ---------------------------------------------------------------------------
 

@@ -13,7 +13,7 @@ from pathlib import Path
 from stat import S_ISLNK, S_ISREG
 from urllib.parse import unquote
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
 router = APIRouter(tags=["Artifacts"])
@@ -321,13 +321,22 @@ def _list_matches(folder: Path, pattern: str) -> list[tuple[Path, os.stat_result
 # ── Read Artifact ────────────────────────────────────────────────────────────
 
 @router.get("/artifacts/{category}/{filename:path}")
-async def read_artifact(category: str, filename: str):
+async def read_artifact(
+    category: str,
+    filename: str,
+    offset: int | None = Query(None, ge=0, description="First character to return, from 0."),
+    limit: int | None = Query(None, ge=1, description="Number of characters to return."),
+):
     """Read a file artifact from aria_memories/<category>/<filename>.
 
     Falls back to aria_memories/<filename> (root level) so that root files
     like HEARTBEAT.md are reachable via any category prefix, then to
     _resolve_artifact_miss. When the file was found anywhere other than the
     requested path, the response carries ``resolved_from`` (the requested path).
+
+    With ``offset`` or ``limit`` (characters) ``content`` is that part of the
+    file and the response adds ``total_chars``, ``offset``, ``returned_chars``
+    and ``next_offset`` (None at the end of the file).
     """
     _validate_path_segment(category)
     _validate_path_segment(filename)
@@ -363,6 +372,14 @@ async def read_artifact(category: str, filename: str):
         }
         if resolved_from:
             result["resolved_from"] = resolved_from
+        if offset is not None or limit is not None:
+            # A range read (S-281). Without offset and limit the answer above is unchanged.
+            start = min(offset or 0, len(content))
+            end = len(content) if limit is None else min(start + limit, len(content))
+            result.update(
+                content=content[start:end], total_chars=len(content), offset=start,
+                returned_chars=end - start, next_offset=end if end < len(content) else None,
+            )
         return result
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="File is not valid UTF-8 text")

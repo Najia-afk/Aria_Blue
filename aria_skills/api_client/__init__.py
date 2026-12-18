@@ -109,15 +109,28 @@ class AriaAPIClient(BaseSkill):
             await self._client.aclose()
             self._client = None
             self._status = SkillStatus.UNAVAILABLE
+
+    @staticmethod
+    def _note_ignored(handler: Any, data: Any, ignored: dict[str, Any]) -> Any:
+        """A read tool ignores an argument it does not have; its answer says so and names those it has."""
+        if not ignored:
+            return data
+        import inspect
+        accepted = [
+            name for name, parameter in inspect.signature(handler).parameters.items()
+            if parameter.kind is not parameter.VAR_KEYWORD
+        ]
+        note = {"ignored_arguments": sorted(ignored), "accepted_arguments": accepted}
+        return {**note, **data} if isinstance(data, dict) else {**note, "items": data}
     
     # ========================================
     # Activities
     # ========================================
-    async def get_activities(self, limit: int = 50, page: int = 1) -> SkillResult:
+    async def get_activities(self, limit: int = 50, page: int = 1, **ignored: Any) -> SkillResult:
         """Get recent activities (paginated)."""
         try:
             resp = await self._request_with_retry("GET", f"/activities?limit={limit}&page={page}")
-            return SkillResult.ok(resp.json())
+            return SkillResult.ok(self._note_ignored(self.get_activities, resp.json(), ignored))
         except Exception as e:
             return SkillResult.fail(f"Failed to get activities: {e}")
     
@@ -202,12 +215,12 @@ class AriaAPIClient(BaseSkill):
     # ========================================
     # Thoughts
     # ========================================
-    async def get_thoughts(self, limit: int = 25, page: int = 1) -> SkillResult:
+    async def get_thoughts(self, limit: int = 25, page: int = 1, **ignored: Any) -> SkillResult:
         """Get recent thoughts (paginated)."""
         try:
             resp = await self._request_with_retry("GET", f"/thoughts?limit={limit}&page={page}")
             data = resp.json()
-            return SkillResult.ok(data.get("thoughts", data))
+            return SkillResult.ok(self._note_ignored(self.get_thoughts, data.get("thoughts", data), ignored))
         except Exception as e:
             return SkillResult.fail(f"Failed to get thoughts: {e}")
     
@@ -235,7 +248,8 @@ class AriaAPIClient(BaseSkill):
         self, 
         limit: int = 25, 
         page: int = 1,
-        category: str | None = None
+        category: str | None = None,
+        **ignored: Any,
     ) -> SkillResult:
         """Get memories (paginated)."""
         try:
@@ -244,7 +258,7 @@ class AriaAPIClient(BaseSkill):
                 url += f"&category={category}"
             resp = await self._request_with_retry("GET", url)
             data = resp.json()
-            return SkillResult.ok(data.get("memories", data))
+            return SkillResult.ok(self._note_ignored(self.get_memories, data.get("memories", data), ignored))
         except Exception as e:
             return SkillResult.fail(f"Failed to get memories: {e}")
     
@@ -317,7 +331,8 @@ class AriaAPIClient(BaseSkill):
         self, 
         limit: int = 25, 
         page: int = 1,
-        status: str | None = None
+        status: str | None = None,
+        **ignored: Any,
     ) -> SkillResult:
         """Get goals (paginated)."""
         try:
@@ -325,7 +340,7 @@ class AriaAPIClient(BaseSkill):
             if status:
                 url += f"&status={status}"
             resp = await self._request_with_retry("GET", url)
-            return SkillResult.ok(resp.json())
+            return SkillResult.ok(self._note_ignored(self.get_goals, resp.json(), ignored))
         except Exception as e:
             return SkillResult.fail(f"Failed to get goals: {e}")
     
@@ -785,7 +800,8 @@ class AriaAPIClient(BaseSkill):
         self, 
         limit: int = 25, 
         page: int = 1,
-        platform: str | None = None
+        platform: str | None = None,
+        **ignored: Any,
     ) -> SkillResult:
         """Get social posts (paginated)."""
         try:
@@ -794,7 +810,7 @@ class AriaAPIClient(BaseSkill):
                 url += f"&platform={platform}"
             resp = await self._request_with_retry("GET", url)
             data = resp.json()
-            return SkillResult.ok(data.get("posts", data))
+            return SkillResult.ok(self._note_ignored(self.get_social_posts, data.get("posts", data), ignored))
         except Exception as e:
             return SkillResult.fail(f"Failed to get social posts: {e}")
     
@@ -1795,14 +1811,18 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Failed to propose improvement: {e}")
 
-    async def get_proposals(self, status: str = None, page: int = 1) -> SkillResult:
-        """List improvement proposals."""
+    async def get_proposals(
+        self, status: str = None, page: int = 1, limit: int | None = None, **ignored: Any,
+    ) -> SkillResult:
+        """List improvement proposals. `limit` is the page size; omitted, the route's default applies."""
         try:
             params: dict[str, Any] = {"page": page}
+            if limit is not None:
+                params["per_page"] = int(limit)
             if status:
                 params["status"] = status
             resp = await self._request_with_retry("GET", "/proposals", params=params)
-            return SkillResult.ok(resp.json())
+            return SkillResult.ok(self._note_ignored(self.get_proposals, resp.json(), ignored))
         except Exception as e:
             return SkillResult.fail(f"Failed to get proposals: {e}")
 
@@ -1923,15 +1943,30 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.fail(self._artifact_error("write artifact", e))
 
     async def read_artifact(
-        self, category: str, filename: str, subfolder: str | None = None
+        self, category: str, filename: str, subfolder: str | None = None,
+        offset: int | None = None, limit: int | None = None, **ignored: Any,
     ) -> SkillResult:
-        """Read a file artifact from aria_memories/<category>/[<subfolder>/]<filename>."""
+        """Read a file artifact from aria_memories/<category>/[<subfolder>/]<filename>.
+
+        offset and limit (characters) read one part of a long file; the answer then carries
+        total_chars and next_offset. Without them the whole file is returned, as before.
+        """
         try:
             if subfolder:
                 filename = f"{subfolder.strip('/')}/{filename.lstrip('/')}"
-            resp = await self._request_with_retry("GET", f"/artifacts/{category}/{filename}")
-            return SkillResult.ok(resp.json())
+            params = {k: int(v) for k, v in (("offset", offset), ("limit", limit)) if v is not None}
+            # No params keyword at all for a plain read: the request is the one sent today.
+            resp = await self._request_with_retry(
+                "GET", f"/artifacts/{category}/{filename}", **({"params": params} if params else {})
+            )
+            return SkillResult.ok(self._note_ignored(self.read_artifact, resp.json(), ignored))
         except Exception as e:
+            if getattr(getattr(e, "response", None), "status_code", None) == 422:
+                # The read route validates nothing but the range.
+                return SkillResult.fail(
+                    "Failed to read artifact (422): offset must be 0 or more and limit 1 or more, "
+                    "both in characters. Omit both to get the whole file."
+                )
             # Search hint: the file's base name up to its date stamp, so a guessed
             # date or time does not hide the files that do exist.
             import re

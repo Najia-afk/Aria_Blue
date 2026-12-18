@@ -62,6 +62,34 @@ async def test_read_accepts_subfolder_and_list_defaults_to_newest(api_client):
 
 
 @pytest.mark.asyncio
+async def test_read_passes_a_range_only_when_asked(api_client):
+    _respond(api_client, 200, {"success": True})
+    assert (await api_client.read_artifact(category="logs", filename="x.json")).success
+    api_client._client.request.assert_called_with("GET", "/artifacts/logs/x.json")
+    await api_client.read_artifact(category="logs", filename="x.json", offset=10, limit=5)
+    assert api_client._client.request.call_args.kwargs["params"] == {"offset": 10, "limit": 5}
+
+
+@pytest.mark.asyncio
+async def test_proposals_page_size_is_sent_as_per_page(api_client):
+    _respond(api_client, 200, {"items": []})
+    await api_client.get_proposals(page=2)
+    assert api_client._client.request.call_args.kwargs["params"] == {"page": 2}
+    await api_client.get_proposals(page=2, limit=5)
+    assert api_client._client.request.call_args.kwargs["params"] == {"page": 2, "per_page": 5}
+
+
+@pytest.mark.asyncio
+async def test_ignored_argument_is_reported_even_when_the_answer_is_a_bare_list(api_client):
+    _respond(api_client, 200, {"thoughts": [{"id": "t-1"}]})
+    assert (await api_client.get_thoughts(limit=5)).data == [{"id": "t-1"}]
+    noted = await api_client.get_thoughts(limit=5, offset=5)
+    assert noted.data == {
+        "ignored_arguments": ["offset"], "accepted_arguments": ["limit", "page"], "items": [{"id": "t-1"}],
+    }
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("call, method", [
     (lambda c: c.write_artifact(content="mine", filename="HEARTBEAT.md"), "POST"),
     (lambda c: c.delete_artifact(category="memory", filename="HEARTBEAT.md"), "DELETE"),
