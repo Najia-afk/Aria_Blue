@@ -326,26 +326,33 @@ async def _store_file(db, SemanticMemory, path: Path, text: str, rows: list, sta
     category = _category_for(path)
     shared = {"category": category, "importance": _importance_for(category)}
     file_hash = _content_hash(text)
-    for index, (chunk, content, vector) in enumerate(zip(chunks, contents, vectors)):
-        section = _section_title(chunk)
-        values = {"content": content, "summary": section or rel_path, "embedding": vector, **shared}
-        metadata = {
-            "file_path": rel_path, "file_hash": file_hash, "content_hash": _content_hash(content),
-            "chunk_index": index, "chunk_count": len(chunks), "section": section,
-        }
-        if index < len(rows):
-            kept = {**(rows[index].metadata_json or {}), **metadata}
-            await db.execute(
-                update(SemanticMemory).where(SemanticMemory.id == rows[index].id).values(**values, metadata_json=kept)
-            )
-        else:
-            db.add(SemanticMemory(**values, source=SOURCE_TAG, metadata_json=metadata))
     surplus = [row.id for row in rows[len(chunks):]]
-    if surplus:
-        await db.execute(delete(SemanticMemory).where(SemanticMemory.id.in_(surplus)))
-    # One commit per file: an interruption (gateway timeout, container restart) loses the file in
-    # hand, not the files before it, and the rows of a file never mix two versions.
-    await db.commit()
+    try:
+        for index, (chunk, content, vector) in enumerate(zip(chunks, contents, vectors)):
+            section = _section_title(chunk)
+            values = {"content": content, "summary": section or rel_path, "embedding": vector, **shared}
+            metadata = {
+                "file_path": rel_path, "file_hash": file_hash, "content_hash": _content_hash(content),
+                "chunk_index": index, "chunk_count": len(chunks), "section": section,
+            }
+            if index < len(rows):
+                kept = {**(rows[index].metadata_json or {}), **metadata}
+                await db.execute(
+                    update(SemanticMemory).where(SemanticMemory.id == rows[index].id).values(**values, metadata_json=kept)
+                )
+            else:
+                db.add(SemanticMemory(**values, source=SOURCE_TAG, metadata_json=metadata))
+        if surplus:
+            await db.execute(delete(SemanticMemory).where(SemanticMemory.id.in_(surplus)))
+        # One commit per file: an interruption (gateway timeout, container restart) loses the file in
+        # hand, not the files before it, and the rows of a file never mix two versions.
+        await db.commit()
+    except Exception as exc:
+        # The rows of this file stay as they were; the files after it are still taken.
+        await db.rollback()
+        logger.warning("Rows of %s not written (will retry next run): %s", rel_path, type(exc).__name__)
+        stats["errors"] += 1
+        return
     stats["updated" if rows else "inserted"] += 1
     stats["chunks"] += len(chunks)
     stats["removed"] += len(surplus)

@@ -233,6 +233,22 @@ async def test_souvenir_ingest_is_bounded_runs_once_at_a_time_and_stops_without_
     database.execute.assert_not_awaited()
 
 
+@pytest.mark.asyncio
+async def test_a_file_whose_rows_cannot_be_written_waits_for_the_next_run_and_the_next_file_is_taken(monkeypatch, tmp_path):
+    from aria_engine import memory_file_ingest as ingest
+
+    root = tmp_path / "aria_souvenirs"
+    _souvenir_tree(root, {"a.md": "one", "b.md": "two"})
+    monkeypatch.setattr(ingest, "SOUVENIRS_ROOT", root)
+    monkeypatch.setattr(ingest, "_generate_embedding_batch", AsyncMock(return_value=[0.1] * get_embedding_dimensions()))
+    database, factory = _ingest_session([])
+    database.commit = AsyncMock(side_effect=[RuntimeError("connection lost"), None])
+    database.rollback = AsyncMock()
+    stats = await ingest.ingest_markdown_memories(factory)
+    assert (stats["errors"], stats["inserted"], stats["chunks"]) == (1, 1, 1)
+    database.rollback.assert_awaited_once()
+
+
 def test_a_job_thought_holds_the_answer_in_whole_lines_and_a_tool_call_leaves_none():
     from aria_engine.seed_text import THOUGHT_ANSWER_CHARS, thought_text
 
