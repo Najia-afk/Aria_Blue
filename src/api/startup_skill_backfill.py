@@ -1,12 +1,17 @@
 """Startup backfill for skill invocation telemetry."""
 
 import logging
+from datetime import datetime, timezone
 
 from sqlalchemy import text
 
 from db.session import async_engine
 
 logger = logging.getLogger("aria.startup.backfill")
+
+# Since September 2026 the engine stores every tool call with its agent (aria_engine.telemetry).
+# An activity written after that is not a tool call: copying it made rows with no agent.
+ACTIVITY_COPY_UNTIL = datetime(2026, 9, 1, tzinfo=timezone.utc)
 
 
 _AGENT_SESSIONS_SQL = text(
@@ -111,6 +116,7 @@ _ACTIVITY_LOG_SQL = text(
       FROM aria_data.activity_log
       WHERE COALESCE(skill, '') <> ''
         AND skill <> 'pytest'
+        AND created_at < :until
     ), ins AS (
       INSERT INTO aria_data.skill_invocations (
         skill_name,
@@ -143,7 +149,7 @@ async def run_skill_invocation_backfill() -> dict[str, int]:
     async with async_engine.begin() as conn:
         inserted_agent_sessions = int((await conn.execute(_AGENT_SESSIONS_SQL)).scalar() or 0)
         inserted_model_usage = int((await conn.execute(_MODEL_USAGE_SQL)).scalar() or 0)
-        inserted_activity_log = int((await conn.execute(_ACTIVITY_LOG_SQL)).scalar() or 0)
+        inserted_activity_log = int((await conn.execute(_ACTIVITY_LOG_SQL, {"until": ACTIVITY_COPY_UNTIL})).scalar() or 0)
 
     summary = {
         "agent_sessions": inserted_agent_sessions,
