@@ -15,7 +15,7 @@ from tests.unit.test_soul_and_swarm_pages import ROOT, STANDARD, STATIC, dashboa
 
 TEMPLATES = ROOT / "src" / "web" / "templates"
 # The pages Review 5 lists as polling with the tab open.
-POLLING = ["engine_agents.html", "engine_agents_mgmt.html", "memory_graph.html", "skill_graph.html", "sentiment.html",
+POLLING = ["engine_agents_mgmt.html", "memory_graph.html", "skill_graph.html", "sentiment.html",
            "working_memory.html", "memory_cache.html", "model_usage.html", "sessions.html", "models.html",
            "operations.html", "engine_health.html", "index.html", "heartbeat.html", "sprint_board.html"]
 # Timers that stay as they were: the chat's socket ping and its local list filter, and the board

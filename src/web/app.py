@@ -90,8 +90,7 @@ NAVIGATION = (
         'Agents',
         _section(
             'Agents',
-            _link('🤖 Agent Manager', '/agent-manager', '/agents/manager'),
-            _link('🤖 Agent Pool', '/agents'),
+            _link('🤖 Agents', '/agents', '/agent-manager', '/operations/agents'),
             _link('💬 Sessions', '/sessions'),
             _link('🎭 Focus Profiles', '/operations/focus/'),
         ),
@@ -109,7 +108,6 @@ NAVIGATION = (
             _link('🎟️ Allowance and Failed Jobs', '/operations/allowance/'),
             _link('⏰ Cron Jobs', '/operations/cron/'),
             _link('🩺 System Health', '/operations/health/'),
-            _link('🤖 Agent Management', '/operations/agents/'),
             _link('💓 Heartbeat', '/heartbeat'),
         ),
         _section(
@@ -690,7 +688,8 @@ def create_app():
     @app.route('/agents/manager')
     @app.route('/agent-manager')
     def agent_manager():
-        return render_template('agent_manager.html')
+        """The Agent Manager is the first tab of the one Agents page."""
+        return redirect('/agents', code=301)
 
     @app.route('/wallets')
     def wallets():
@@ -800,8 +799,9 @@ def create_app():
     @app.route('/agents')
     @app.route('/agents/')
     def agents_page():
-        """Agent management page."""
-        return render_template('engine_agents.html')
+        """The one Agents page: the Agent Manager, with what the pool holds and its performance as tabs."""
+        tab = request.args.get('tab')
+        return render_template('agent_manager.html', tab=tab if tab in ('loaded', 'performance') else 'agents')
 
     @app.route('/swarm-recap')
     @app.route('/swarm-recap/')
@@ -813,8 +813,8 @@ def create_app():
     @app.route('/agent-dashboard')
     @app.route('/agent-dashboard/')
     def agent_dashboard_page():
-        """Removed — redirect to /agents."""
-        return redirect('/agents', code=301)
+        """The performance block is a tab of the Agents page."""
+        return redirect('/agents?tab=performance', code=301)
 
     @app.route('/rate-limits')
     def rate_limits():
@@ -842,7 +842,8 @@ def create_app():
 
     @app.route('/operations/agents/')
     def operations_agents():
-        return render_template('engine_agents_mgmt.html')
+        """What the pool holds is a tab of the Agents page."""
+        return redirect('/agents?tab=loaded', code=301)
 
     @app.route('/operations/agents/<agent_id>/prompt')
     def operations_agent_prompt(agent_id):

@@ -751,6 +751,16 @@
     background: #5a4bd6;
 }
 
+/* On its own line under the search row: its words are never cut by the edge of the column */
+.sidebar-private-next {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+    font-size: .75rem;
+    cursor: pointer;
+}
+
 .sidebar-filters {
     display: flex;
     align-items: center;
@@ -967,6 +977,27 @@
 .session-item.archived { opacity: 0.5; }
 .session-item.archived .session-item-title { font-style: italic; }
 
+/* Grouped by job or by agent: the header of a group opens and closes it */
+.session-group-toggle {
+    display: block; width: 100%; border: none; text-align: left; text-transform: none; letter-spacing: 0;
+    font-family: inherit; cursor: pointer;
+}
+.session-group-toggle:hover { color: var(--text-primary, #e0e0e0); }
+
+/* Sub-sessions, folded under the session that started them */
+.session-children { margin: 0 0 4px 14px; padding-left: 8px; border-left: 2px solid rgba(102, 126, 234, 0.25); }
+.session-children-toggle { background: none; border: none; padding: 2px 4px; font-size: 0.7rem; color: var(--text-muted, #888); cursor: pointer; }
+.session-children-toggle:hover { color: var(--text-primary, #e0e0e0); }
+.session-started-by {
+    display: block; margin-top: 2px; font-size: 0.68rem; color: var(--text-muted, #888); text-decoration: underline;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.started-by-line {
+    padding: 6px 16px; font-size: 11px; text-align: center; color: var(--text-muted, #888);
+    background: var(--bg-tertiary, #2a2a2a); border-bottom: 1px solid var(--border-color, #333);
+}
+.started-by-line a { color: inherit; }
+
 .session-empty {
     text-align: center;
     padding: 40px 16px;
@@ -1082,11 +1113,11 @@
                     </svg>
                     New
                 </button>
-                <label id="privateNextLabel" style="display:flex;align-items:center;gap:4px;font-size:.75rem;white-space:nowrap;cursor:pointer;"
-                       title="The next chat is not kept: its messages are deleted when it ends">
-                    <input type="checkbox" id="privateNext" onchange="createNewSession()"> 🔒 Private
-                </label>
             </div>
+            <label id="privateNextLabel" class="sidebar-private-next"
+                   title="The next chat is not kept: its messages are deleted when it ends">
+                <input type="checkbox" id="privateNext" onchange="createNewSession()"> 🔒 Private session (not kept)
+            </label>
             <div class="sidebar-filters">
                 <select id="agentSelector" aria-label="Filter sessions by agent" class="sidebar-select" onchange="filterSessions()">
                     <option value="">All Agents</option>
@@ -1099,6 +1130,14 @@
                     <input type="checkbox" id="showArchivedSessions" onchange="filterSessions()">
                     Archived
                 </label>
+            </div>
+            <div class="sidebar-filters">
+                <label class="sidebar-toggle-label" for="sessionGroupBy">Group by</label>
+                <select id="sessionGroupBy" aria-label="Group sessions by" class="sidebar-select">
+                    <option value="time">Time</option>
+                    <option value="job">Job</option>
+                    <option value="agent">Agent</option>
+                </select>
             </div>
         </div>
 
@@ -1194,6 +1233,7 @@
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script src="/static/js/recall-sources.js?v={{ build_ts }}"></script>
+<script src="/static/js/session-children.js?v={{ build_ts }}"></script>
 
 <!-- S6-02: Thinking Token Display -->
 <script>
@@ -1842,6 +1882,15 @@
     let autoScroll = true;
     let allSessions = [];
     let hiddenByApi = null;  // sessions the API left out of the list; null when it gave no figure
+    let subSessions = {};                 // parent id → what it started, as GET /engine/sessions/children answers
+    const subSessionsAsked = new Set();   // parents asked since the list was last read
+    let shownSessions = [];               // the list as filtered, before sub-sessions are folded
+    let sessionStarter = '';              // the session that started the open one, '' when none did
+    const GROUP_BY_KEY = 'aria_chat_group_sessions_by';   // the choice "Group by", remembered in the browser
+    let sessionGrouping = 'time';         // 'time' (the list as it always was), 'job' or 'agent'
+    const groupFolds = {};                // group → folded, for the groups opened or closed in this visit
+    const parentFacts = {};               // sessions the list does not hold, read one by one: id → record, or null
+    const parentReads = {};               // id → the read under way or done
     let sidebarVisible = true;
     let modelsData = [];
     let pendingMessage = null;  // buffer first message until WS opens
@@ -2228,6 +2277,7 @@
             }
 
             allSessions = Array.from(deduped.values());
+            subSessionsAsked.clear();
             filterSessions();
             watchRunningSessions();
         } catch(e) {
@@ -2356,6 +2406,8 @@
 
     function renderSessionList(sessions) {
         const container = document.getElementById('sessionList');
+        shownSessions = sessions;
+        sessions = withoutFoldedSubSessions(sessions);
 
         if (!sessions.length) {
             container.innerHTML = '<div class="session-empty">No sessions yet.<br>Start a new chat!</div>';
@@ -2372,15 +2424,260 @@
             groups[group].push(s);
         });
 
-        let html = '';
+        // By job or by agent: the same rows under named groups. By time, the default, as before.
+        const named = sessionGrouping === 'time' ? null : namedGroups(sessions);
+        let html = named ? named.html : '';
         groupOrder.forEach(groupName => {
             const items = groups[groupName];
-            if (!items || items.length === 0) return;
+            if (named || !items || items.length === 0) return;
             html += `<div class="session-group-header">${groupName}</div>`;
             items.forEach(s => { html += renderSessionItem(s); });
         });
 
         container.innerHTML = html;
+        if (named) named.draw(container);
+        showSubSessions(container, sessions);
+    }
+
+    // ── Sub-sessions: what a session started is folded under it, with a count ──
+    // A sub-session whose parent is in the list is shown under that parent only.
+    function withoutFoldedSubSessions(sessions) {
+        const folded = new Set();
+        sessions.forEach(s => (subSessions[s.id] || []).forEach(child => folded.add(child.session_id)));
+        return sessions.filter(s => !folded.has(s.id));
+    }
+
+    function knownSubSession(sid) {
+        for (const children of Object.values(subSessions)) {
+            const child = children.find(c => c.session_id === sid);
+            if (child) return child;
+        }
+        return undefined;
+    }
+
+    function sessionLabel(tag, className, text) {
+        const node = document.createElement(tag);
+        node.className = className;
+        node.textContent = text;
+        return node;
+    }
+
+    function drawSubSession(child) {
+        const item = sessionLabel('div', 'session-item sub-session', '');
+        item.setAttribute('role', 'button');
+        item.tabIndex = 0;
+        item.classList.toggle('active', child.session_id === sessionId);
+        item.classList.toggle('archived', child.archived === true);
+        item.dataset.id = child.session_id;
+        item.addEventListener('click', () => switchSession(child.session_id));
+        item.addEventListener('keydown', event => { if (event.key === 'Enter') switchSession(child.session_id); });
+        const meta = sessionLabel('div', 'session-item-meta', '');
+        meta.append(sessionLabel('span', 'agent-badge', child.agent_id || 'main'),
+            sessionLabel('span', 'session-type-badge', TYPE_LABELS[child.session_type] || child.session_type || 'sub'));
+        if (child.archived) meta.append(sessionLabel('span', 'session-type-badge archived', 'archived'));
+        const job = AriaSessionChildren.jobName(child);
+        if (job) meta.append(sessionLabel('span', 'session-type-badge', `job: ${job}`));
+        meta.append(sessionLabel('span', 'msg-count', child.message_count ? `${child.message_count} msg` : ''),
+            sessionLabel('span', 'time-label', timeAgo(child.updated_at || child.created_at)));
+        item.append(sessionLabel('div', 'session-item-title', child.title || 'Sub-session'), meta);
+        const drawn = document.createElement('div');
+        drawn.append(item);
+        const own = subSessions[child.session_id] || [];
+        if (own.length) drawn.append(AriaSessionChildren.fold(own, drawSubSession));
+        return drawn;
+    }
+
+    // ── Group by: what the list already holds, under the name of its job or of its agent ──
+    const NOT_SCHEDULED = 'Not scheduled';
+
+    // The job of a scheduled session, or of the scheduled session that started this one.
+    function jobOfSession(s) {
+        const parent = knownSession(AriaSessionChildren.parentId(s));
+        const job = AriaSessionChildren.jobName(s) || (parent ? AriaSessionChildren.jobName(parent) : '');
+        if (job) return job;
+        const scheduled = s.session_type === 'cron' || (parent && parent.session_type === 'cron');
+        return scheduled ? 'Scheduled, job not named' : NOT_SCHEDULED;
+    }
+
+    function namedGroups(sessions) {
+        const groups = new Map();
+        sessions.forEach(s => {
+            const name = sessionGrouping === 'job' ? jobOfSession(s) : (s.agent_id || 'main');
+            if (!groups.has(name)) groups.set(name, []);
+            groups.get(name).push(s);
+        });
+        const names = Array.from(groups.keys());
+        // The markup holds the rows and the number of each group; draw() writes its name as text.
+        const html = names.map((name, index) =>
+            `<div class="session-group" data-group="${index}"><div class="session-group-items">`
+            + groups.get(name).map(renderSessionItem).join('') + '</div></div>').join('');
+        const draw = container => container.querySelectorAll('.session-group[data-group]').forEach(group => {
+            const name = names[Number(group.dataset.group)];
+            const rows = groups.get(name);
+            const items = group.querySelector('.session-group-items');
+            const key = `${sessionGrouping}:${name}`;
+            // A job is folded until it is opened; the group of the open session and "Not scheduled" are not.
+            const foldedAtFirst = sessionGrouping === 'job' && name !== NOT_SCHEDULED && !rows.some(s => s.id === sessionId);
+            const header = sessionLabel('button', 'session-group-header session-group-toggle', '');
+            header.type = 'button';
+            const show = () => {
+                items.hidden = key in groupFolds ? groupFolds[key] : foldedAtFirst;
+                header.textContent = `${items.hidden ? '▸' : '▾'} ${name} (${rows.length})`;
+                header.setAttribute('aria-expanded', String(!items.hidden));
+            };
+            header.addEventListener('click', () => { groupFolds[key] = !items.hidden; show(); });
+            group.prepend(header);
+            show();
+        });
+        return { html, draw };
+    }
+
+    // The choice is one of the options the select holds; it is kept in the browser.
+    function rememberSessionGrouping() {
+        const select = document.getElementById('sessionGroupBy');
+        if (!select) return;
+        const choices = Array.from(select.options).map(option => option.value);
+        try {
+            const kept = localStorage.getItem(GROUP_BY_KEY);
+            if (choices.includes(kept)) sessionGrouping = kept;
+        } catch (e) { /* by time */ }
+        select.value = sessionGrouping;
+        select.addEventListener('change', () => {
+            sessionGrouping = choices.includes(select.value) ? select.value : 'time';
+            try { localStorage.setItem(GROUP_BY_KEY, sessionGrouping); } catch (e) { /* not remembered */ }
+            filterSessions();
+        });
+    }
+    rememberSessionGrouping();
+
+    // ── The session that started another: named in the list and in the open conversation ──
+    function knownSession(id) {
+        return (id && (allSessions.find(s => s.id === id) || knownSubSession(id) || parentFacts[id])) || null;
+    }
+
+    // A parent the list does not hold is read once, from the route of one session.
+    function readParent(parentId) {
+        if (!parentReads[parentId]) {
+            parentReads[parentId] = (async () => {
+                try {
+                    const resp = await fetch(`/api/engine/sessions/${encodeURIComponent(parentId)}`);
+                    parentFacts[parentId] = resp.ok ? await resp.json() : null;
+                } catch (e) {
+                    parentFacts[parentId] = null;
+                }
+                return parentFacts[parentId];
+            })();
+        }
+        return parentReads[parentId];
+    }
+
+    // "started by <parent title> · <job>": the job when the parent is scheduled.
+    function startedByText(parentId, lead) {
+        const parent = knownSession(parentId);
+        const title = parent ? (parent.title || 'Untitled') : `session ${parentId.slice(0, 8)}`;
+        const job = parent && parent.session_type === 'cron' ? AriaSessionChildren.jobName(parent) : '';
+        return `${lead} ${title}${job ? ` · ${job}` : ''}`;
+    }
+
+    // The line opens the parent.
+    function startedByLink(parentId, lead, className) {
+        const link = sessionLabel('a', className, startedByText(parentId, lead));
+        link.href = `/chat/${encodeURIComponent(parentId)}`;
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            switchSession(parentId);
+        });
+        if (!knownSession(parentId)) {
+            readParent(parentId).then(() => { link.textContent = startedByText(parentId, lead); });
+        }
+        return link;
+    }
+
+    function showStartedBy(parentId) {
+        let line = document.getElementById('startedByLine');
+        if (!line) {
+            line = document.createElement('div');
+            line.id = 'startedByLine';
+            line.className = 'started-by-line';
+            const chatMessages = document.getElementById('chatMessages');
+            chatMessages.parentNode.insertBefore(line, chatMessages);
+        }
+        line.hidden = !parentId;
+        line.replaceChildren(...(parentId ? [startedByLink(parentId, 'Started by', '')] : []));
+    }
+
+    // In a session another session started, a message of role user was written by the agent of
+    // that session, not by the operator. Only the label drawn here says so: nothing stored changes.
+    function starterName() {
+        const parent = knownSession(sessionStarter);
+        const agent = parent && parent.agent_id !== 'unknown' ? parent.agent_id : '';
+        return agent || 'the agent that started this session';
+    }
+
+    function labelStarterMessage(msg, role) {
+        if (role !== 'user' || !sessionStarter) return;
+        const label = msg.querySelector('.message-role');
+        if (label) label.textContent = starterName();
+    }
+
+    function setSessionStarter(parentId) {
+        sessionStarter = parentId;
+        showStartedBy(parentId);
+        const relabel = () => {
+            if (sessionStarter !== parentId) return;
+            document.querySelectorAll('#chatMessages .message.user').forEach(msg => labelStarterMessage(msg, 'user'));
+        };
+        relabel();
+        if (parentId && !knownSession(parentId)) readParent(parentId).then(relabel);
+    }
+
+    async function showSessionStarter(sid, sessMeta) {
+        setSessionStarter(sessMeta ? AriaSessionChildren.parentId(sessMeta) : '');
+        if (sessMeta) return;
+        // Not in the list (opened by its address, or older than the list): its own record names its starter.
+        try {
+            const resp = await fetch(`/api/engine/sessions/${encodeURIComponent(sid)}`);
+            if (resp.ok && sid === sessionId) setSessionStarter(AriaSessionChildren.parentId(await resp.json()));
+        } catch (e) {
+            console.warn('Starter of the session not read:', e);
+        }
+    }
+
+    // After the list is drawn: the job of a scheduled session, the way to a parent that is not in
+    // the list, and under each session what it started.
+    function showSubSessions(container, sessions) {
+        const byId = new Map(sessions.map(s => [s.id, s]));
+        container.querySelectorAll('.session-item[data-id]').forEach(item => {
+            const s = byId.get(item.dataset.id);
+            const meta = item.querySelector('.session-item-meta');
+            if (!s || !meta) return;
+            const job = AriaSessionChildren.jobName(s);
+            if (job) meta.append(sessionLabel('span', 'session-type-badge', `job: ${job}`));
+            // Shown on its own (its parent is not in the list as filtered): one line says what started it.
+            const parent = AriaSessionChildren.parentId(s);
+            if (parent) meta.after(startedByLink(parent, 'started by', 'session-started-by'));
+            const children = subSessions[s.id] || [];
+            if (children.length) item.after(AriaSessionChildren.fold(children, drawSubSession));
+        });
+        readSubSessions(sessions);
+    }
+
+    // Asked once for each session shown, and again when the list is read again. When the read
+    // fails the list stays as it is: flat.
+    async function readSubSessions(sessions) {
+        const ids = sessions.map(s => s.id).filter(id => id && !subSessionsAsked.has(id));
+        if (!ids.length) return;
+        ids.forEach(id => subSessionsAsked.add(id));
+        try {
+            const { byParent } = await AriaSessionChildren.read(ids);
+            const before = ids.filter(id => subSessions[id]).length;
+            ids.forEach(id => { delete subSessions[id]; });
+            Object.assign(subSessions, byParent);
+            if (before || Object.keys(byParent).length) renderSessionList(shownSessions);
+        } catch (e) {
+            console.warn('Sub-sessions not loaded:', e);
+        }
     }
 
     // Session types treated as "agent/background" — hidden by default
@@ -3131,6 +3428,7 @@
             addCopyButton(block.closest('pre'));
         });
 
+        labelStarterMessage(msg, role);
         return msg;
     }
 
@@ -3246,11 +3544,12 @@
 
     async function loadSession(sid) {
         // Determine session type from allSessions cache (avoid extra fetch)
-        const sessMeta = allSessions.find(s => s.id === sid);
+        const sessMeta = allSessions.find(s => s.id === sid) || knownSubSession(sid);
         const stype = sessMeta?.session_type || 'interactive';
         const isAgentSession = AGENT_SESSION_TYPES.has(stype);
         const isArchivedSession = (sessMeta?.status === 'archived' || sessMeta?.source_table === 'archive');
         const isReadOnlySession = isAgentSession || isArchivedSession;
+        showSessionStarter(sid, sessMeta);
         showPrivateBanner(sessMeta?.privacy_mode === 'private' ? (sessMeta.status === 'ended' ? 'ended' : 'live') : '');
 
         // Show/hide read-only banner for non-interactive or archived sessions

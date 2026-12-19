@@ -40,6 +40,37 @@ logger = logging.getLogger("aria.engine.session_manager")
 # Defaults
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 200
+MAX_CHILD_ROWS = 500  # sub-sessions one read of list_sessions_started_by answers
+
+
+def _started_by(model, metadata_key: str, parent_ids: list[str], limit: int):
+    """SELECT of the sessions of ``model`` (working or archive table) that the given sessions started."""
+    starter = model.metadata_json[metadata_key].astext
+    return select(model).where(starter.in_(parent_ids)).order_by(model.created_at.asc()).limit(limit)
+
+
+def _iso(value: datetime | None) -> str | None:
+    return value.isoformat() if value else None
+
+
+def _child_session(row, archived: bool, metadata_key: str) -> dict[str, Any]:
+    """A session another session started, as the lists show it under its parent."""
+    metadata = dict(row.metadata_json) if row.metadata_json else {}
+    return {
+        "session_id": str(row.id),
+        "parent_session_id": str(metadata.get(metadata_key)),
+        "archived": archived,
+        "agent_id": row.agent_id or "unknown",
+        "session_type": row.session_type,
+        "title": resolve_session_title(row.title, row.session_type, metadata or None, row.created_at),
+        "job_name": metadata.get("job_name"),
+        "model": row.model,
+        "status": "archived" if archived else (row.status or "active"),
+        "message_count": row.message_count or 0,
+        "created_at": _iso(row.created_at),
+        "updated_at": _iso(row.updated_at),
+        "archived_at": _iso(getattr(row, "archived_at", None)),
+    }
 MAX_TITLE_LENGTH = 200
 MAX_MESSAGE_LENGTH = EngineConfig.limits.max_message_length  # 100KB per message
 
@@ -1189,6 +1220,33 @@ class NativeSessionManager:
 
         logger.info("Archived session %s to archive tables", session_id)
         return True
+
+    async def list_sessions_started_by(
+        self,
+        parent_ids: list[str],
+        metadata_key: str,
+        limit: int = MAX_CHILD_ROWS,
+    ) -> dict[str, Any]:
+        """
+        List the sessions that the given sessions started, working and archived, oldest first.
+
+        ``metadata_key`` names where a session keeps the id of the session that started it.
+        Reads only: nothing is written.
+
+        Returns:
+            Dict with 'children' (each names its 'parent_session_id' and whether it is
+            'archived') and 'truncated' (more than ``limit`` rows exist).
+        """
+        found: list[tuple[Any, bool]] = []
+        async with self._async_session() as session:
+            for model, archived in ((EngineChatSession, False), (EngineChatSessionArchive, True)):
+                result = await session.execute(_started_by(model, metadata_key, parent_ids, limit + 1))
+                found.extend((row, archived) for row in result.scalars().all())
+        found.sort(key=lambda pair: pair[0].created_at.timestamp() if pair[0].created_at else 0.0)
+        return {
+            "children": [_child_session(row, archived, metadata_key) for row, archived in found[:limit]],
+            "truncated": len(found) > limit,
+        }
 
     async def list_archived_sessions(
         self,

@@ -1,95 +1,119 @@
-{% extends "base.html" %}
-{% block title %}Agent Dashboard — Aria Engine{% endblock %}
-
-{% block content %}
+{# "Performance" tab of the Agents page (agent_manager.html): what GET /engine/agents/metrics answers.
+   Its rules apply inside #agentsPerformance only. #}
 <style>
-  .dash-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; }
-  .dash-header h1 { font-size:1.6rem; margin:0; color:var(--text); }
-  .summary-cards { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem; margin-bottom:2rem; }
-  .summary-card { background:var(--bg-card,#1e1e2e); border-radius:12px; padding:1.2rem; text-align:center; }
-  .summary-card .label { font-size:0.75rem; text-transform:uppercase; color:var(--muted,#888); margin-bottom:.4rem; }
-  .summary-card .value { font-size:1.8rem; font-weight:700; color:var(--text,#cdd6f4); }
-  .agent-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:1rem; }
-  .agent-card { background:var(--bg-card,#1e1e2e); border-radius:12px; padding:1.2rem; border-left:4px solid var(--card-accent,#888); }
-  .agent-card.green  { --card-accent:#a6e3a1; }
-  .agent-card.yellow { --card-accent:#f9e2af; }
-  .agent-card.red    { --card-accent:#f38ba8; }
-  .agent-card .agent-name { font-size:1.1rem; font-weight:600; display:flex; align-items:center; gap:.5rem; }
-  .agent-card .agent-name .dot { width:10px; height:10px; border-radius:50%; display:inline-block; }
-  .agent-card .dot.green  { background:#a6e3a1; }
-  .agent-card .dot.yellow { background:#f9e2af; }
-  .agent-card .dot.red    { background:#f38ba8; }
-  .agent-card .dot.gray   { background:#585b70; }
-  .agent-card .meta { font-size:0.8rem; color:var(--muted,#888); margin-top:.3rem; }
-  .agent-card .stats { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-top:.8rem; }
+  #agentsPerformance .perf-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:1.5rem; }
+  #agentsPerformance .perf-header h2 { font-size:1.4rem; margin:0; color:var(--text); }
+  #agentsPerformance .perf-summary { display:grid; grid-template-columns:repeat(auto-fit,minmax(180px,1fr)); gap:1rem; margin-bottom:2rem; }
+  #agentsPerformance .perf-summary-card { background:var(--bg-card,#1e1e2e); border-radius:12px; padding:1.2rem; text-align:center; }
+  #agentsPerformance .perf-summary-card .label { font-size:0.75rem; text-transform:uppercase; color:var(--muted,#888); margin-bottom:.4rem; }
+  #agentsPerformance .perf-summary-card .value { font-size:1.8rem; font-weight:700; color:var(--text,#cdd6f4); }
+  #agentsPerformance .perf-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(320px,1fr)); gap:1rem; }
+  #agentsPerformance .perf-card { background:var(--bg-card,#1e1e2e); border-radius:12px; padding:1.2rem; border-left:4px solid var(--card-accent,#888); }
+  #agentsPerformance .perf-card.green  { --card-accent:#a6e3a1; }
+  #agentsPerformance .perf-card.yellow { --card-accent:#f9e2af; }
+  #agentsPerformance .perf-card.red    { --card-accent:#f38ba8; }
+  #agentsPerformance .perf-name { font-size:1.1rem; font-weight:600; display:flex; align-items:center; gap:.5rem; }
+  #agentsPerformance .perf-dot { width:10px; height:10px; border-radius:50%; display:inline-block; background:#585b70; }
+  #agentsPerformance .perf-dot.green  { background:#a6e3a1; }
+  #agentsPerformance .perf-dot.yellow { background:#f9e2af; }
+  #agentsPerformance .perf-dot.red    { background:#f38ba8; }
+  #agentsPerformance .perf-meta { font-size:0.8rem; color:var(--muted,#888); margin-top:.3rem; }
+  #agentsPerformance .perf-stats { display:grid; grid-template-columns:1fr 1fr; gap:.6rem; margin-top:.8rem; }
   @media (max-width: 480px) {
-    .agent-card .stats { grid-template-columns: 1fr; }
+    #agentsPerformance .perf-stats { grid-template-columns: 1fr; }
   }
-  .agent-card .stat-label { font-size:0.7rem; text-transform:uppercase; color:var(--muted,#888); }
-  .agent-card .stat-value { font-size:1rem; font-weight:600; }
-  .refresh-info { font-size:0.75rem; color:var(--muted,#888); }
-  #loading { text-align:center; padding:3rem; color:var(--muted,#888); }
+  #agentsPerformance .perf-stat-label { font-size:0.7rem; text-transform:uppercase; color:var(--muted,#888); }
+  #agentsPerformance .perf-stat-value { font-size:1rem; font-weight:600; }
+  #agentsPerformance .perf-refresh { font-size:0.75rem; color:var(--muted,#888); }
+  #agentsPerformance #perfLoading { text-align:center; padding:3rem; color:var(--muted,#888); }
 </style>
 
-<div class="dash-header">
-  <h1>Agent Performance Dashboard</h1>
-  <span class="refresh-info">Auto-refresh every 30 s</span>
+<div id="agentsPerformance">
+<div class="perf-header">
+  <h2>Agent Performance</h2>
+  <span class="perf-refresh">Auto-refresh every 30 s</span>
 </div>
 
 <!-- summary row -->
-<div class="summary-cards" id="summaryCards">
-  <div class="summary-card"><div class="label">Active Agents</div><div class="value" id="sActive">—</div></div>
-  <div class="summary-card"><div class="label">Total Messages</div><div class="value" id="sMessages">—</div></div>
-  <div class="summary-card"><div class="label">Error Rate</div><div class="value" id="sErrorRate">—</div></div>
-  <div class="summary-card"><div class="label">Avg Pheromone</div><div class="value" id="sPheromone">—</div></div>
+<div class="perf-summary">
+  <div class="perf-summary-card"><div class="label">Active Agents</div><div class="value" id="sActive">—</div></div>
+  <div class="perf-summary-card"><div class="label">Total Messages</div><div class="value" id="sMessages">—</div></div>
+  <div class="perf-summary-card"><div class="label">Error Rate</div><div class="value" id="sErrorRate">—</div></div>
+  <div class="perf-summary-card"><div class="label">Avg Pheromone</div><div class="value" id="sPheromone">—</div></div>
 </div>
 
-<div id="loading">Loading metrics…</div>
-<div class="agent-grid" id="agentGrid" style="display:none;"></div>
+<div id="perfLoading">Loading metrics…</div>
+<div class="perf-grid" id="perfGrid" hidden></div>
+</div>
 
 <script>
-function scoreClass(s){ return s>=0.7?'green':s>=0.4?'yellow':'red'; }
-function statusDot(st){
-  const m={'idle':'green','busy':'yellow','error':'red','disabled':'gray'};
-  return m[st]||'gray';
-}
-function fmt(n){ return n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':n; }
+(function () {
+  const NOT_AVAILABLE = 'not available';
+  let polling = null;
 
-async function loadMetrics(){
-  try{
-    const r=await fetch('/api/engine/agents/metrics');
-    const d=await r.json();
-    document.getElementById('sActive').textContent=d.agents.filter(a=>a.status==='idle'||a.status==='busy').length;
-    document.getElementById('sMessages').textContent=fmt(d.total_messages);
-    const errRate=d.total_messages>0?((d.total_errors/d.total_messages)*100).toFixed(1)+'%':'0%';
-    document.getElementById('sErrorRate').textContent=errRate;
-    document.getElementById('sPheromone').textContent=d.avg_pheromone.toFixed(3);
-
-    const grid=document.getElementById('agentGrid');
-    grid.innerHTML='';
-    d.agents.forEach(a=>{
-      const cls=scoreClass(a.pheromone_score);
-      const dotCls=statusDot(a.status);
-      grid.innerHTML+=`
-        <div class="agent-card ${cls}">
-          <div class="agent-name"><span class="dot ${dotCls}"></span>${a.display_name}</div>
-          <div class="meta">${a.focus_type||'general'} · ${a.status}</div>
-          <div class="stats">
-            <div><div class="stat-label">Pheromone</div><div class="stat-value">${a.pheromone_score.toFixed(3)}</div></div>
-            <div><div class="stat-label">Messages</div><div class="stat-value">${fmt(a.messages_processed)}</div></div>
-            <div><div class="stat-label">Avg Latency</div><div class="stat-value">${a.avg_latency_ms} ms</div></div>
-            <div><div class="stat-label">Errors</div><div class="stat-value">${a.error_count}</div></div>
-          </div>
-        </div>`;
-    });
-    document.getElementById('loading').style.display='none';
-    grid.style.display='grid';
-  }catch(e){
-    document.getElementById('loading').textContent='Failed to load metrics.';
-    console.error(e);
+  function scoreClass(s){ return s>=0.7?'green':s>=0.4?'yellow':'red'; }
+  function statusDot(st){
+    const m={'idle':'green','busy':'yellow','error':'red','disabled':'gray'};
+    return m[st]||'gray';
   }
-}
-loadMetrics();
-pollWhenVisible(loadMetrics,30000);
+  function known(n){ return typeof n==='number' && Number.isFinite(n); }
+  function fmt(n){ return !known(n)?NOT_AVAILABLE:n>=1e6?(n/1e6).toFixed(1)+'M':n>=1e3?(n/1e3).toFixed(1)+'K':String(n); }
+  function node(tag, className, text){
+    const made=document.createElement(tag);
+    made.className=className;
+    if(text!==undefined) made.textContent=text;
+    return made;
+  }
+  function stat(label, value){
+    const cell=document.createElement('div');
+    cell.append(node('div','perf-stat-label',label), node('div','perf-stat-value',value));
+    return cell;
+  }
+  function show(id, text){ document.getElementById(id).textContent=text; }
+
+  function card(a){
+    const made=node('div','perf-card '+(known(a.pheromone_score)?scoreClass(a.pheromone_score):''));
+    const name=node('div','perf-name');
+    name.append(node('span','perf-dot '+statusDot(a.status)), a.display_name||a.agent_id||NOT_AVAILABLE);
+    const stats=node('div','perf-stats');
+    stats.append(
+      stat('Pheromone', known(a.pheromone_score)?a.pheromone_score.toFixed(3):NOT_AVAILABLE),
+      stat('Messages', fmt(a.messages_processed)),
+      stat('Avg Latency', known(a.avg_latency_ms)?a.avg_latency_ms+' ms':NOT_AVAILABLE),
+      stat('Errors', fmt(a.error_count)),
+    );
+    made.append(name, node('div','perf-meta',(a.focus_type||'general')+' · '+(a.status||NOT_AVAILABLE)), stats);
+    return made;
+  }
+
+  async function loadMetrics(){
+    try{
+      const r=await fetch('/api/engine/agents/metrics');
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      const d=await r.json();
+      const agents=d.agents||[];
+      show('sActive', agents.filter(a=>a.status==='idle'||a.status==='busy').length);
+      show('sMessages', fmt(d.total_messages));
+      show('sErrorRate', known(d.total_errors)&&d.total_messages>0?((d.total_errors/d.total_messages)*100).toFixed(1)+'%':NOT_AVAILABLE);
+      show('sPheromone', known(d.avg_pheromone)?d.avg_pheromone.toFixed(3):NOT_AVAILABLE);
+      const grid=document.getElementById('perfGrid');
+      grid.replaceChildren(...agents.map(card));
+      document.getElementById('perfLoading').hidden=true;
+      grid.hidden=false;
+    }catch(e){
+      ['sActive','sMessages','sErrorRate','sPheromone'].forEach(id=>show(id, NOT_AVAILABLE));
+      document.getElementById('perfLoading').hidden=false;
+      show('perfLoading', 'Failed to load metrics.');
+      console.error(e);
+    }
+  }
+
+  // Started when the tab is first shown.
+  window.AGENT_TABS = window.AGENT_TABS || {};
+  window.AGENT_TABS.performance = function () {
+    if (polling) return;
+    loadMetrics();
+    polling = pollWhenVisible(loadMetrics,30000);
+  };
+})();
 </script>
-{% endblock %}

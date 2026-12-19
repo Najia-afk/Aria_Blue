@@ -33,6 +33,9 @@ TABS = {"/model-manager": "/models#manage", "/models/manager": "/models#manage",
 # 14-W: pages folded into another one. Each leads to the page that took it in and has no link of its own.
 FOLDED = {"/operations": "/", "/operations/": "/", "/services": "/architecture"}
 
+# Addresses that one link replaced (14-X): each redirects to a tab of the page that link opens.
+MERGED = {"/agent-manager": "/agents", "/operations/agents/": "/agents?tab=loaded"}
+
 
 def _web_module():
     specification = importlib.util.spec_from_file_location("aria_web_navigation", WEB / "app.py")
@@ -52,10 +55,11 @@ def _header(html):
 def test_no_link_of_the_old_header_is_lost_and_the_operations_pages_are_linked():
     hrefs = [link["href"] for link in LINKS]
     assert len(BEFORE) == 43 and len(hrefs) == len(set(hrefs))
-    gone = set(TABS) | set(FOLDED)
+    gone = set(TABS) | set(FOLDED) | set(MERGED)
     assert [href for href in BEFORE + ORPHANS if href not in hrefs and href not in gone] == []
     assert [href for href in hrefs if "model" in href] == ["/models"]
     assert not set(FOLDED) & set(hrefs)
+    assert [target for target in MERGED.values() if target.split("?")[0] not in hrefs] == []
     # Tickets is the main view of the work: the first link of its section.
     assert hrefs.index("/tickets") < hrefs.index("/sprint-board") < hrefs.index("/proposals")
 
@@ -111,8 +115,8 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/tickets", "/tickets", "Work"),
     ("/tickets/T-abc", "/tickets", "Work"),
     ("/operations/cron/", "/operations/cron/", "Operations"),
-    ("/operations/agents/aria/prompt", "/operations/agents/", "Operations"),
     ("/models", "/models", "Settings"),
+    ("/operations/agents/aria/prompt", "/agents", "Agents"),
     ("/swarm-recap", "", ""),
 ])
 def test_one_link_is_marked_as_the_page_shown_and_its_group_with_it(dashboard, path, current, group):

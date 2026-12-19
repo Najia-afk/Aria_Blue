@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Aria - Agent Manager{% endblock %}
+{% block title %}Aria - Agents{% endblock %}
 
 {% block content %}
 <div class="hero hero-compact">
@@ -7,6 +7,14 @@
     <p class="hero-subtitle">Create, edit, enable/disable Aria agents &amp; sub-agents — DB-backed CRUD</p>
 </div>
 
+<!-- Tabs: the Agent Manager first; what the pool holds now and how the agents perform next to it -->
+<div class="agents-tabs" id="agentsTabs" role="tablist" data-shown="{{ tab|default('agents') }}">
+    <a class="agents-tab" role="tab" data-tab="agents" href="/agents">Agents</a>
+    <a class="agents-tab" role="tab" data-tab="loaded" href="/agents?tab=loaded">Loaded now</a>
+    <a class="agents-tab" role="tab" data-tab="performance" href="/agents?tab=performance">Performance</a>
+</div>
+
+<div data-tab-pane="agents">
 <!-- Action Bar -->
 <div class="section-card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
     <button class="btn btn-primary btn-sm" onclick="openAddModal()">➕ Add Agent</button>
@@ -166,8 +174,50 @@
     </form>
 </div>
 </div>
+</div>
+
+<div data-tab-pane="loaded" hidden>
+{% include "engine_agents_mgmt.html" %}
+</div>
+
+<div data-tab-pane="performance" hidden>
+{% include "engine_agent_dashboard.html" %}
+</div>
+
+<script>
+// One page, three tabs. A tab asks the API when it is first shown, not before.
+(function () {
+    const bar = document.getElementById('agentsTabs');
+    const started = {};
+
+    function showTab(name) {
+        document.querySelectorAll('[data-tab-pane]').forEach(pane => { pane.hidden = pane.dataset.tabPane !== name; });
+        bar.querySelectorAll('.agents-tab').forEach(tab => {
+            const shown = tab.dataset.tab === name;
+            tab.classList.toggle('active', shown);
+            tab.setAttribute('aria-selected', shown ? 'true' : 'false');
+        });
+        const start = (window.AGENT_TABS || {})[name];
+        if (start && !started[name]) { started[name] = true; start(); }
+    }
+
+    bar.querySelectorAll('.agents-tab').forEach(tab => tab.addEventListener('click', event => {
+        event.preventDefault();
+        history.replaceState(null, '', tab.getAttribute('href'));
+        showTab(tab.dataset.tab);
+    }));
+    showTab(bar.dataset.shown);
+})();
+</script>
 
 <style>
+.agents-tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--border, #333); }
+.agents-tab {
+    padding: 8px 16px; font-size: 13px; text-decoration: none; color: var(--text-secondary, #aaa);
+    border-bottom: 2px solid transparent; margin-bottom: -1px;
+}
+.agents-tab:hover { color: var(--text-primary, #fff); }
+.agents-tab.active { color: var(--text-primary, #fff); border-bottom-color: var(--accent, #7c3aed); font-weight: 600; }
 .agents-mgmt-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(360px, 1fr));
