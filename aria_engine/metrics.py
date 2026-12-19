@@ -31,6 +31,8 @@ from prometheus_client import (
     REGISTRY,
 )
 
+from aria_engine.version import __version__
+
 
 # ---------------------------------------------------------------------------
 # Custom registry (allows testing without global state pollution)
@@ -370,7 +372,7 @@ async def start_metrics_server(port: int = 8081) -> None:
 
     # Set build info
     METRICS.build_info.info({
-        "version": os.getenv("ARIA_VERSION", "2.0.0"),
+        "version": os.getenv("ARIA_VERSION", __version__),
         "python": f"{os.sys.version_info.major}.{os.sys.version_info.minor}.{os.sys.version_info.micro}",
         "engine": "aria_engine",
     })

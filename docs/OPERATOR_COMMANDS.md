@@ -81,3 +81,8 @@ and the backups stay. A stack of the same name that was started from another fol
 The host suite needs no running instance: `python -m pytest tests/unit tests/skills`. A test that
 reaches a live instance names it: `ARIA_TEST_API_URL=http://<host>:<port>` (and
 `ARIA_TEST_WEB_URL` for the dashboard); without it such a test is skipped before any connection.
+
+## Version and upgrades
+
+The version is the one line of `aria_engine/version.py`. What each change set needs when you
+upgrade is in [UPGRADING.md](../UPGRADING.md).

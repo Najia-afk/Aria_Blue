@@ -20,6 +20,7 @@ import sys
 import logging
 
 from aria_engine.config import EngineConfig
+from aria_engine.version import __version__
 
 logger = logging.getLogger("aria_engine")
 
@@ -159,7 +160,7 @@ class AriaEngine:
                 return web.json_response({
                     "status": "healthy",
                     "engine": "aria_engine",
-                    "version": "2.0.0",
+                    "version": __version__,
                     "scheduler": self._scheduler.is_running if self._scheduler else False,
                     "agents": len(self._agent_pool._agents) if self._agent_pool else 0,
                     "db": self._db_engine is not None,

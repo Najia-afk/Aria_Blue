@@ -1,6 +1,7 @@
 [project]
 name = "aria-blue"
-version = "3.0.0"
+# The one version is aria_engine/version.py (U-8): [tool.hatch.version] below reads it.
+dynamic = ["version"]
 description = "Autonomous AI agent platform with multi-model LLM routing, modular skills, and multi-agent orchestration"
 readme = "README.md"
 requires-python = ">=3.13"
@@ -113,6 +114,9 @@ aria-engine = "aria_engine.entrypoint:main"
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "aria_engine/version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["aria_mind", "aria_skills", "aria_agents", "aria_engine", "aria_models"]
