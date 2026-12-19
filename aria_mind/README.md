@@ -20,7 +20,7 @@ Boot check: `startup.py` refuses to start without the file.
 | `AGENTS.md` | 12.6 KB | `aria` | yes | — |
 | `ARIA.md` | 3.4 KB | no agent | no | — |
 | `AWAKENING.md` | 3.3 KB | no agent | yes | — |
-| `CHANGES.md` | 24.8 KB | no agent | no | — |
+| `CHANGES.md` | 25.7 KB | no agent | no | — |
 | `GOALS.md` | 8.0 KB | `aria`, `aria_talk` | no | — |
 | `HEARTBEAT.md` | 13.4 KB | no agent | no | `work_cycle`, `six_hour_review`, `morning_checkin`, `daily_reflection` |
 | `IDENTITY.md` | 2.7 KB | `aria`, `devops`, `analyst`, `creator`, `publisher`, `memory`, `aria_talk`, `aria-local`, `rpg_master`, `rpg_npc`, `rpg_boss`, `rpg_paladin` | yes | — |

@@ -14,7 +14,7 @@ Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_re
 
 Model `Memory`.
 
-- Columns: `id` UUID, `key` String(255), `value` JSONB, `category` String(100), `created_at` DateTime, `updated_at` DateTime
+- Columns: `id` UUID, `key` String(255), `value` JSONB, `category` String(100), `created_at` DateTime, `updated_at` DateTime, `owner_id` String(100), `sensitivity` String(20), `provenance` String(50), `origin_session_id` UUID
 - Primary key: `id`
 - Foreign keys: none
 - Unique: `key`
@@ -302,7 +302,7 @@ Model `SkillStatusRecord`.
 
 Model `SemanticMemory`.
 
-- Columns: `id` UUID, `content` Text, `summary` Text, `category` String(50), `metadata` JSONB, `importance` Float, `source` String(100), `created_at` DateTime, `accessed_at` DateTime, `access_count` Integer, `superseded_by` UUID
+- Columns: `id` UUID, `content` Text, `summary` Text, `category` String(50), `metadata` JSONB, `importance` Float, `source` String(100), `created_at` DateTime, `accessed_at` DateTime, `access_count` Integer, `superseded_by` UUID, `owner_id` String(100), `sensitivity` String(20), `provenance` String(50), `origin_session_id` UUID
 - Primary key: `id`
 - Foreign keys: none
 - Unique: none
@@ -556,12 +556,12 @@ Model `RecallLog`. What recall did for a turn (S-156, B-53): one row per recall,
 
 Model `EngineChatSession`.
 
-- Columns: `id` UUID, `agent_id` String(100), `session_type` String(50), `title` String(500), `system_prompt` Text, `model` String(200), `temperature` Float, `max_tokens` Integer, `context_window` Integer, `status` String(20), `message_count` Integer, `total_tokens` Integer, `total_cost` Numeric(10, 6), `metadata` JSONB, `created_at` DateTime, `updated_at` DateTime, `ended_at` DateTime
+- Columns: `id` UUID, `agent_id` String(100), `session_type` String(50), `privacy_mode` String(20), `owner_id` String(100), `sensitivity` String(20), `provenance` String(50), `title` String(500), `system_prompt` Text, `model` String(200), `temperature` Float, `max_tokens` Integer, `context_window` Integer, `status` String(20), `message_count` Integer, `total_tokens` Integer, `total_cost` Numeric(10, 6), `metadata` JSONB, `created_at` DateTime, `updated_at` DateTime, `ended_at` DateTime
 - Primary key: `id`
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_ecs_agent` (agent_id), `idx_ecs_status` (status), `idx_ecs_created` (created_at), `idx_ecs_updated_desc` (updated_at), `idx_ecs_session_type` (session_type), `idx_ecs_status_updated` (status, updated_at)
-- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update)
+- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/private_session.py` (update); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/session_isolation.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
 
 ### aria_engine.chat_messages
@@ -573,14 +573,14 @@ Model `EngineChatMessage`.
 - Foreign keys: `session_id` → `aria_engine.chat_sessions.id` (on delete CASCADE)
 - Unique: none
 - Indexes: `idx_ecm_agent` (agent_id), `uq_ecm_session_client_message_id_user` (session_id, client_message_id), `idx_ecm_session` (session_id), `idx_ecm_role` (role), `idx_ecm_created` (created_at), `idx_ecm_client_message_id` (client_message_id), `idx_ecm_session_created` (session_id, created_at)
-- Written by: `aria_engine/chat_engine.py` (insert); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert); `aria_engine/session_manager.py` (insert, delete); `aria_engine/streaming.py` (insert); `aria_engine/swarm.py` (insert); `src/api/routers/engine_roundtable.py` (delete)
-- Clean-up: not stated in the model; rows are deleted by `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
+- Written by: `aria_engine/chat_engine.py` (insert); `aria_engine/private_session.py` (delete); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert); `aria_engine/session_manager.py` (insert, delete); `aria_engine/streaming.py` (insert); `aria_engine/swarm.py` (insert); `src/api/routers/engine_roundtable.py` (delete)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
 
 ### aria_engine.chat_sessions_archive
 
 Model `EngineChatSessionArchive`. Archived copy of engine chat sessions (internal, non-public).
 
-- Columns: `id` UUID, `agent_id` String(100), `session_type` String(50), `title` String(500), `system_prompt` Text, `model` String(200), `temperature` Float, `max_tokens` Integer, `context_window` Integer, `status` String(20), `message_count` Integer, `total_tokens` Integer, `total_cost` Numeric(10, 6), `metadata` JSONB, `created_at` DateTime, `updated_at` DateTime, `ended_at` DateTime, `archived_at` DateTime
+- Columns: `id` UUID, `agent_id` String(100), `session_type` String(50), `owner_id` String(100), `sensitivity` String(20), `provenance` String(50), `title` String(500), `system_prompt` Text, `model` String(200), `temperature` Float, `max_tokens` Integer, `context_window` Integer, `status` String(20), `message_count` Integer, `total_tokens` Integer, `total_cost` Numeric(10, 6), `metadata` JSONB, `created_at` DateTime, `updated_at` DateTime, `ended_at` DateTime, `archived_at` DateTime
 - Primary key: `id`
 - Foreign keys: none
 - Unique: none

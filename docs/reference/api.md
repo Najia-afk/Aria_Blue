@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-320 routes. Every path is below the root path `/api` of the app.
+324 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -141,6 +141,7 @@ Included without a route of its own in `src/api/routers/`:
 | Method | Path | Handler | Key |
 |---|---|---|---|
 | POST | `/engine/chat/sessions` | `create_session` | api |
+| GET | `/engine/chat/private-session` | `private_session_terms` | api |
 | GET | `/engine/chat/sessions` | `list_sessions` | api |
 | GET | `/engine/chat/sessions/{session_id}` | `get_session` | api |
 | GET | `/engine/chat/sessions/{session_id}/messages` | `get_session_messages` | api |
@@ -316,6 +317,14 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/memory-cache/analytics` | `memory_cache_analytics` | api |
 | POST | `/memory-cache/invalidate` | `invalidate_memory_cache` | api |
 | POST | `/memory-cache/warmup` | `warmup_memory_cache` | api |
+
+## src/api/routers/memory_scope.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/memory-scope` | `memory_scope_overview` | api |
+| PATCH | `/memory-scope/{kind}/{row_id}` | `set_class_of_row` | api |
+| POST | `/memory-scope/class-by-origin` | `class_rows_by_origin` | api |
 
 ## src/api/routers/memory_validity.py
 

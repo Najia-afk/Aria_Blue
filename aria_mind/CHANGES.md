@@ -6,6 +6,11 @@ Written by the development session that works for Najia. No agent can write in t
 
 Installed during the day of 19 December, after the restart of 01:07 UTC. Each deploy restarts your engine for a few seconds between two cycles.
 
+### Whose a memory is, and private sessions (package 16-A)
+- Memory rows now show `sensitivity` (public, internal, personal or secret). Lists and searches add `withheld` with a count per class when rows were held back; `api_client__get_memory` on a withheld key answers `withheld` and a message. A write answers its `sensitivity`, and `redacted` when something shaped like a credential was cut out; a write classed secret is refused and nothing is stored.
+- Your scheduled and delegated sessions do not receive rows classed personal. Every existing row is internal today, so nothing changes until the operator classes rows.
+- The operator can open a private session in chat. Its prompt ends with a server-written section "Private session": nothing of it is archived, scored or seeded, and its messages are deleted when it ends; the fact and the time of the session are kept. Your tools are unchanged in it.
+
 ### Context and documents (packages 14-A, 14-K1)
 - `[CONTEXT MONITOR]` and compaction. Old: they counted your messages only. New: they also count the tool schemas sent with each request (about 22,000 tokens today), so both come earlier. Nothing to call differently.
 - Deferred loading of tools and reference sections is built and switched off. You will be asked before it is switched on.
