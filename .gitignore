@@ -34,6 +34,8 @@ aria_memory/**
 # aria_memories (current) - Contains user data, NEVER COMMIT
 aria_memories/
 aria_memories/**
+# The instance directory (U-4): this installation's own files, never the product's
+/instance/
 
 # mirrored runtime memory snapshots
 aria_mind/aria_memories/

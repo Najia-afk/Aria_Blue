@@ -12,6 +12,8 @@ Features:
 - Caching with TTL (60s) to avoid re-reading files on every message
 - Support for prompt override (testing/debugging)
 - Modular sections that can be enabled/disabled
+- An instance overlay (U-4): <instance>/mind/<FILE>.md, when the instance has one, takes the place
+  of the mind file of that name. No file under aria_mind/ is read differently without it.
 """
 import logging
 import re
@@ -30,6 +32,8 @@ logger = logging.getLogger("aria.engine.prompts")
 # No separator, no "..", nothing absolute or hidden: the list is stored in a row that a route
 # can edit, and the file it names is loaded into a prompt.
 _MIND_FILE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}")
+# The folder of the instance directory that holds the instance's own mind files (U-4).
+OVERLAY_FOLDER = "mind"
 
 
 def _names_a_mind_file(entry: Any) -> bool:
@@ -382,7 +386,8 @@ class PromptAssembler:
         Uses cache with TTL to avoid re-reading on every message.
         Falls back to reading from the legacy aria_mind/ root if soul/ doesn't exist.
         Only a bare file name is looked for, and only a file that lies inside the mind
-        directory once links are resolved is read.
+        directory once links are resolved is read. The instance's own file of that name
+        comes first, when the instance has one (U-4).
         """
         if not _names_a_mind_file(filename):
             return None
@@ -392,6 +397,22 @@ class PromptAssembler:
         if filename in self._soul_cache and (now - self._soul_cache_times.get(filename, 0.0)) < self.CACHE_TTL:
             return self._soul_cache.get(filename)
 
+        file_path = self._instance_file(filename) or self._product_file(filename)
+        if file_path is None:
+            return None
+
+        try:
+            content = file_path.read_text(encoding="utf-8")
+            self._soul_cache[filename] = content
+            self._soul_cache_times[filename] = now
+            logger.debug("Loaded soul file: %s (%d chars)", filename, len(content))
+            return content
+        except Exception as e:
+            logger.warning("Failed to read soul file %s: %s", filename, e)
+            return None
+
+    def _product_file(self, filename: str) -> Path | None:
+        """The mind file of the product: in soul/, else in aria_mind/ itself."""
         # Try soul/ directory first
         soul_dir = Path(self.config.soul_path)
         file_path = soul_dir / filename
@@ -408,16 +429,33 @@ class PromptAssembler:
         if not (real.is_file() and any(real.is_relative_to(folder) for folder in folders)):
             logger.warning("Mind file skipped, not a file inside the mind directory: %s", filename)
             return None
+        return file_path
 
-        try:
-            content = file_path.read_text(encoding="utf-8")
-            self._soul_cache[filename] = content
-            self._soul_cache_times[filename] = now
-            logger.debug("Loaded soul file: %s (%d chars)", filename, len(content))
-            return content
-        except Exception as e:
-            logger.warning("Failed to read soul file %s: %s", filename, e)
+    def _overlay_dir(self) -> Path | None:
+        """The folder of the instance's own mind files (U-4). None when no instance directory is set,
+        when it has no such folder, or when the folder lies inside the tree the agent writes to."""
+        root = getattr(self.config, "instance_path", "") or ""
+        if not root:
             return None
+        overlay = (Path(root) / OVERLAY_FOLDER).resolve()
+        if not overlay.is_dir():
+            return None
+        memories = getattr(self.config, "memories_path", "") or ""
+        if memories and overlay.is_relative_to(Path(memories).resolve()):
+            logger.warning("Instance overlay skipped: it lies inside the memories directory")
+            return None
+        return overlay
+
+    def _instance_file(self, filename: str) -> Path | None:
+        """The instance's own file of that name, when it is a file inside the overlay folder."""
+        overlay = self._overlay_dir()
+        if overlay is None or not (overlay / filename).exists():
+            return None
+        real = (overlay / filename).resolve()
+        if not (real.is_file() and real.is_relative_to(overlay)):
+            logger.warning("Instance mind file skipped, not a file inside the overlay: %s", filename)
+            return None
+        return real
 
     def _get_cached(self, key: str) -> AssembledPrompt | None:
         """Get cached prompt if not expired."""
