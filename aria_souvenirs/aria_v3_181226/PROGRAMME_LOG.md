@@ -481,3 +481,39 @@ unseen, and one of the registry's two handler paths is not wrapped. The engine's
 (executor claim, heartbeat) are stored as "other". `/social` is 181 px too wide on a phone.
 `tests/test_chat_activity_dom.py` has one failing test outside CI's set. With every box of the
 diagram open at once, figures overlap.
+
+## 2026-12-19 19:35 to 20:45 UTC — every model call through the LiteLLM service
+
+**`s13-17` (20:09 UTC).** A trace of a job, an agent or a conversation ends with its model calls
+(model rows tied to a run by `run_id`); an open provider is joined to each of its models. Read
+against the database: 7,410 + 21 for the hosted provider, 3,625 for the local one.
+
+**The owner's design, restated by her in capitals after the lead described the code's drift as if
+it were the design:** "through LiteLLM, ALL AI calls: gateway, then LiteLLM that routes to a
+provider, and everything is config." The catalog already said so (`routeSkill: litellm` on every
+model); `LLMGateway._resolve_model` ignored it and called each provider itself (its docstring:
+"rather than requiring a litellm proxy"). The LiteLLM service's own log agreed: in 24 hours 3
+chat rows against her 755, with 528 embeddings and 305 sentiment calls, which is what the
+"LiteLLM log" figures of the dashboard had been counting.
+
+**`s13-18` = `7066d61`, live 20:37 UTC.** `LLMGateway._through_service`: after her guards, a
+request for a model the catalog routes through `litellm` is sent to the service by its alias,
+with the service's key; any other route goes to its provider as before. Rehearsed first from the
+API container with real requests (plain, tool call, stream). After the deploy: the gateway's own
+`complete` answered through the service in 0.6 s; one real chat turn with Aria answered in 7.6 s
+("I can read this — model calls now pass the LiteLLM service."); the service's log holds the row
+(`model_group` trinity, success); her usage row is there with no `response_model`.
+
+**The price, said to the owner before she chose:** the service stamps each answer with the name
+that was asked for, so the model OpenRouter's free router really chose is no longer recorded
+(it was, since 01:23 UTC: nemotron-3.5-super-vl 142, flint-v1.1 134, nemotron-3.5-lightning 126,
+nemotron-3-ultra 117, lfm-3 115, intellect-4 50, glm-5.3 9). To get it back inside this design:
+list the free models one by one in the LiteLLM config and let the service route between them.
+
+**The diagram** now names a model by the model that answered where one is recorded, shows the
+alias once as a route, and draws her gateway → LiteLLM service → providers → models from the
+catalog's `routeSkill`. Suite at `s13-18`: engine 2954, api 2957, web 338.
+
+**To watch:** the first scheduled work cycle on the new path (quota errors and fallbacks now
+arrive through the service; their wording is matched by markers that were written for direct
+calls), and the request log's first tool rows.
