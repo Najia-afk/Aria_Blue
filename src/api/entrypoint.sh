@@ -8,12 +8,12 @@ echo "=== Aria API Entrypoint ==="
 export LOG_FORMAT="${LOG_FORMAT:-json}"
 export LOG_LEVEL="${LOG_LEVEL:-info}"
 
-# Apply JSON access log format for uvicorn
+# S-246: uvicorn's own access line carries the query string, where the chat socket's key is.
+# The API writes its own line without it (logger aria.access), so uvicorn's stays off.
+export UVICORN_ACCESS_LOG="--no-access-log"
 if [ "$LOG_FORMAT" = "json" ]; then
-    export UVICORN_ACCESS_LOG="--no-access-log"
     echo "Structured JSON logging enabled (level=$LOG_LEVEL)"
 else
-    export UVICORN_ACCESS_LOG=""
     echo "Plain text logging enabled (level=$LOG_LEVEL)"
 fi
 

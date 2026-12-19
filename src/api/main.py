@@ -511,7 +511,7 @@ app.add_middleware(
 
 Instrumentator().instrument(app).expose(app)
 
-_perf_logger = logging.getLogger("aria.perf")
+import access_log
 
 
 # ── Global Exception Handlers (S6-07) ────────────────────────────────────────
@@ -573,11 +573,8 @@ async def request_timing_middleware(request, call_next):
         response = await call_next(request)
     elapsed_ms = (_time.perf_counter() - start) * 1000
     response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.1f}"
-    if elapsed_ms > 100:
-        _perf_logger.warning(
-            "Slow request: %s %s took %.1fms (status=%s)",
-            request.method, request.url.path, elapsed_ms, response.status_code,
-        )
+    # S-246: the path alone, never the query string
+    access_log.log_request(request.method, request.url.path, response.status_code, elapsed_ms)
     return response
 
 
