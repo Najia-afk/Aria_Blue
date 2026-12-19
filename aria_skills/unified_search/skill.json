@@ -1,7 +1,7 @@
 {
   "name": "aria-unified-search",
   "version": "2.0.0",
-  "description": "Unified search across semantic memories, knowledge graph, and traditional memories with Reciprocal Rank Fusion (RRF)",
+  "description": "Unified search across semantic memories, the skill graph, the knowledge graph, key-value memories and archived conversations with Reciprocal Rank Fusion (RRF)",
   "author": "Aria Team",
   "layer": 3,
   "status": "active",
@@ -11,7 +11,7 @@
   "tools": [
     {
       "name": "search",
-      "description": "Unified search across all backends (semantic + graph + memory) with RRF merge. Returns deduplicated, ranked results.",
+      "description": "Unified search across all backends (semantic, graph, knowledge, memory, archive) with RRF merge. Returns deduplicated, ranked results; backend_counts gives the rows of each backend and not_searched names a backend that could not search, with the reason.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -26,7 +26,7 @@
           },
           "backends": {
             "type": "array",
-            "description": "Which backends to use: semantic, graph, memory (default: all)",
+            "description": "Which backends to use: semantic, graph (skills and tools), knowledge (the knowledge graph you write), memory (key-value), archive (past conversations). Default: all",
             "items": {"type": "string"}
           },
           "category": {
@@ -57,7 +57,7 @@
     },
     {
       "name": "graph_search",
-      "description": "Search knowledge graph only (ILIKE text match on entities and relations).",
+      "description": "Search the knowledge graph you write and the skill graph, by words: an entity matches when its name holds a word of the query, or its description holds at least half of the words. backend_counts gives the rows of each graph.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -69,7 +69,7 @@
     },
     {
       "name": "memory_search",
-      "description": "Search traditional key-value memories only (text match).",
+      "description": "Search key-value memories only, by words, in keys and values. A result reads '<key>: <value>'.",
       "input_schema": {
         "type": "object",
         "properties": {

@@ -1774,6 +1774,20 @@ class AriaAPIClient(BaseSkill):
                 return SkillResult.fail(f"Semantic search was not run: {reason}")
             return SkillResult.fail(f"Failed to search semantic memories: {e}")
 
+    async def search_memories_text(
+        self, query: str, limit: int = 10,
+        types: str = "kv", category: str | None = None,
+    ) -> SkillResult:
+        """Text search over the memory stores (GET /memory-search); by default the key-value store, by words."""
+        try:
+            params: dict[str, Any] = {"query": query, "limit": limit, "types": types}
+            if category:
+                params["category"] = category
+            resp = await self._request_with_retry("GET", "/memory-search", params=params)
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to search memories by text: {self._failure_reason(e)}")
+
     async def search_archived_conversations(
         self, query: str, limit: int = 10,
         role: str | None = None,
@@ -2018,7 +2032,7 @@ class AriaAPIClient(BaseSkill):
         self, skill_name: str, tool_name: str,
         duration_ms: int = 0, success: bool = True,
         error_type: str = None, tokens_used: int = None,
-        model_used: str = None,
+        model_used: str = None, result_count: int | None = None,
     ) -> SkillResult:
         """Record a skill invocation for observability."""
         try:
@@ -2032,6 +2046,8 @@ class AriaAPIClient(BaseSkill):
                 data["tokens_used"] = tokens_used
             if model_used:
                 data["model_used"] = model_used
+            if result_count is not None:
+                data["result_count"] = result_count
             resp = await self._request_with_retry("POST", "/skills/invocations", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:

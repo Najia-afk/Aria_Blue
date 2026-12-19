@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from db.models import Memory, SemanticMemory, WorkingMemory, Thought, LessonLearned, CacheMetricSnapshot, EngineChatMessageArchive, EngineChatSessionArchive
 from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
+from word_search import search_words, word_match
 from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector, SummarizeSession, UpdateMemory
 from aria_engine.embeddings import EmbeddingError, embed_text
 
@@ -1079,9 +1080,14 @@ async def unified_memory_search(
     query: str = Query(..., min_length=1, max_length=500),
     limit: int = Query(10, ge=1, le=50),
     types: str = Query("all", description="Comma-separated: semantic,kv,working,thought,lesson,archive"),
+    category: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Unified search across all memory types including conversation archives."""
+    """Unified search across all memory types including conversation archives.
+
+    The key-value part is searched by words (S-160, word_search.word_match) and ``category`` narrows
+    that part to one category. The other text parts match the whole query as one substring.
+    """
     search_types = (
         ["semantic", "kv", "working", "thought", "lesson", "archive"]
         if types == "all"
@@ -1125,17 +1131,15 @@ async def unified_memory_search(
             not_searched["semantic"] = str(e) if isinstance(e, EmbeddingError) else type(e).__name__
             logger.warning("Semantic part of /memory-search not run: %s", not_searched["semantic"])
 
-    # 2. KV Memory text search
+    # 2. KV Memory text search, by words
     if "kv" in search_types:
-        pattern = f"%{query}%"
-        stmt = (
-            select(Memory)
-            .where(or_(Memory.key.ilike(pattern), cast(Memory.value, String).ilike(pattern)))
-            .order_by(Memory.updated_at.desc())
-            .limit(limit)
-        )
+        matches, score = word_match(Memory.key, cast(Memory.value, String), search_words(query))
+        stmt = select(Memory, score).where(matches)
+        if category:
+            stmt = stmt.where(Memory.category == category)
+        stmt = stmt.order_by(score.desc(), Memory.updated_at.desc()).limit(limit)
         result = await db.execute(stmt)
-        for m in result.scalars().all():
+        for m, _points in result.all():
             results.append({
                 "type": "kv_memory",
                 "id": str(m.id),

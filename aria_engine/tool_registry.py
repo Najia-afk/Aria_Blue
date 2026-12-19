@@ -49,6 +49,14 @@ class ToolResult:
     success: bool = True
     duration_ms: int = 0
     error_type: str | None = None
+    result_count: int | None = None  # rows a search or read tool answered (S-160)
+
+
+def _rows_answered(result: Any) -> int | None:
+    """Rows in a tool's answer, for telemetry; None when the answer is not a list of rows."""
+    from aria_skills.base import result_count
+
+    return result_count(getattr(result, "data", result))
 
 
 def _encode_tool_payload(payload: Any) -> str:
@@ -1005,6 +1013,7 @@ class ToolRegistry:
                 success=bool(skill_success),
                 duration_ms=elapsed_ms,
                 error_type=None if skill_success else "SkillExecutionError",
+                result_count=_rows_answered(result) if skill_success else None,
             )
 
             # ARIA-REV-115: Cache successful results for idempotency

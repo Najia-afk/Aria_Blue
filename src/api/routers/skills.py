@@ -371,6 +371,7 @@ async def record_invocation(body: CreateSkillInvocation, db: AsyncSession = Depe
         error_type=body.error_type,
         tokens_used=body.tokens_used,
         model_used=body.model_used,
+        result_count=body.result_count,
     )
     db.add(inv)
     await db.commit()

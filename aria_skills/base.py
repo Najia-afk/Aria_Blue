@@ -113,6 +113,19 @@ class SkillResult:
         return self.success
 
 
+# Keys under which a search or read tool answers its rows; the first one that holds a list is counted (S-160).
+RESULT_LIST_KEYS = ("results", "memories", "items", "entities", "candidates", "nodes")
+
+
+def result_count(data: Any) -> int | None:
+    """How many rows a tool answered; None when the answer is not a list of rows (a write, a status)."""
+    if isinstance(data, list):
+        return len(data)
+    if isinstance(data, dict):
+        return next((len(data[key]) for key in RESULT_LIST_KEYS if isinstance(data.get(key), list)), None)
+    return None
+
+
 class BaseSkill(ABC):
     """
     Abstract base class for all skills.
@@ -329,10 +342,12 @@ class BaseSkill(ABC):
         start_time = time.time()
         success = False
         error_type = None
+        rows = None
         
         try:
             result = await func(*args, **kwargs)
             success = True
+            rows = result_count(getattr(result, "data", None))
             return result
         except Exception as e:
             error_type = type(e).__name__
@@ -368,6 +383,7 @@ class BaseSkill(ABC):
                             duration_ms=int(latency_ms),
                             success=success,
                             error_type=error_type,
+                            result_count=rows,
                         )
                     )
                 except Exception as e:
