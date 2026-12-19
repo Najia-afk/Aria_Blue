@@ -29,6 +29,11 @@ except ImportError:
     HAS_PGVECTOR = False
     Vector = None  # type: ignore
 
+from aria_models.loader import get_embedding_dimensions
+
+# Length of every embedding column: the catalog's figure (R11-09).
+EMBEDDING_DIMENSIONS = get_embedding_dimensions()
+
 
 # ── Base ─────────────────────────────────────────────────────────────────────
 
@@ -753,7 +758,7 @@ class SemanticMemory(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     summary: Mapped[str | None] = mapped_column(Text)
     category: Mapped[str] = mapped_column(String(50), server_default=text("'general'"))
-    embedding: Mapped[Any] = mapped_column(Vector(768), nullable=False) if HAS_PGVECTOR else mapped_column(JSONB, nullable=False)
+    embedding: Mapped[Any] = mapped_column(Vector(EMBEDDING_DIMENSIONS), nullable=False) if HAS_PGVECTOR else mapped_column(JSONB, nullable=False)
     metadata_json: Mapped[dict] = mapped_column("metadata", JSONB, server_default=text("'{}'::jsonb"))
     importance: Mapped[float] = mapped_column(Float, server_default=text("0.5"))
     source: Mapped[str | None] = mapped_column(String(100))
@@ -941,7 +946,7 @@ class EngineChatMessage(Base):
     tokens_output: Mapped[int | None] = mapped_column(Integer)
     cost: Mapped[float | None] = mapped_column(Numeric(10, 6))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
-    embedding: Mapped[Any] = mapped_column(Vector(768), nullable=True) if HAS_PGVECTOR else mapped_column(JSONB, nullable=True)
+    embedding: Mapped[Any] = mapped_column(Vector(EMBEDDING_DIMENSIONS), nullable=True) if HAS_PGVECTOR else mapped_column(JSONB, nullable=True)
     metadata_json: Mapped[dict] = mapped_column("metadata", JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
@@ -1018,7 +1023,7 @@ class EngineChatMessageArchive(Base):
     tokens_output: Mapped[int | None] = mapped_column(Integer)
     cost: Mapped[float | None] = mapped_column(Numeric(10, 6))
     latency_ms: Mapped[int | None] = mapped_column(Integer)
-    embedding: Mapped[Any] = mapped_column(Vector(768), nullable=True) if HAS_PGVECTOR else mapped_column(JSONB, nullable=True)
+    embedding: Mapped[Any] = mapped_column(Vector(EMBEDDING_DIMENSIONS), nullable=True) if HAS_PGVECTOR else mapped_column(JSONB, nullable=True)
     metadata_json: Mapped[dict] = mapped_column("metadata", JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     archived_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))

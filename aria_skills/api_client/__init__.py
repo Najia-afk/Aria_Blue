@@ -318,6 +318,20 @@ class AriaAPIClient(BaseSkill):
             return f"the API answered HTTP {status}"
         return f"the API answered HTTP {status}: {detail.strip().splitlines()[0][:300]}"
 
+    @staticmethod
+    def _embedding_failure(exc: Exception) -> str | None:
+        """S-164: the reason a route wrote when it could not embed (its HTTP 502), else None."""
+        response = getattr(exc, "response", None)
+        if getattr(response, "status_code", None) != 502:
+            return None
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            return None
+        if isinstance(detail, str) and detail.startswith("Embedding generation failed"):
+            return detail.splitlines()[0][:300]
+        return None
+
     _RETRY_OR_CORRECT = (
         "What you can do: if the reason names a problem with the call, correct it and call again; "
         "otherwise call again later."
@@ -1744,6 +1758,8 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("GET", "/memories/search", params=params)
             return SkillResult.ok(resp.json())
         except Exception as e:
+            if reason := self._embedding_failure(e):
+                return SkillResult.fail(f"Semantic search was not run: {reason}")
             return SkillResult.fail(f"Failed to search semantic memories: {e}")
 
     async def search_archived_conversations(

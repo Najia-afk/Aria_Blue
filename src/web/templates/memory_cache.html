@@ -599,14 +599,14 @@
         <div class="health-dot"></div>
         <div>
             <div class="health-text" id="vector-health-text">Vector pipeline healthy</div>
-            <div class="health-sub" id="vector-health-sub">768-dim embeddings, remote source active</div>
+            <div class="health-sub" id="vector-health-sub">remote source active</div>
         </div>
     </div>
 
     <div class="stats-grid">
         <div class="stat-card blue glow">
             <h4>Expected Dims</h4>
-            <div class="value">768</div>
+            <div class="value" id="vec-expected-dims">—</div>
             <div class="sub">pgvector columns</div>
         </div>
         <div class="stat-card green glow">
@@ -650,7 +650,7 @@
             <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
             <tbody>
                 <tr><td>Embedding Model</td><td>text-embedding-3-small (via LiteLLM)</td></tr>
-                <tr><td>Vector Dimensions</td><td>768</td></tr>
+                <tr><td>Vector Dimensions</td><td id="cfg-vector-dims">—</td></tr>
                 <tr><td>Distance Metric</td><td>Cosine (pgvector)</td></tr>
                 <tr><td>Embedding Endpoint</td><td>http://litellm:4000/v1/embeddings</td></tr>
                 <tr><td>Remote Timeout</td><td>2.5s</td></tr>
@@ -1101,6 +1101,8 @@ function renderVectors(d) {
 
     const dimKeys = Object.keys(vh.dimensions_seen || {});
     const consistent = vh.dimension_consistent;
+    document.getElementById('vec-expected-dims').textContent = vh.expected_dims;
+    document.getElementById('cfg-vector-dims').textContent = vh.expected_dims;
 
     document.getElementById('vec-dim-status').textContent = consistent ? '✓ OK' : '⚠ Mixed';
     document.getElementById('vec-remote-count').textContent = fmt(vh.remote_count);
@@ -1125,7 +1127,7 @@ function renderVectors(d) {
     } else {
         healthEl.className = 'health-indicator healthy';
         healthText.textContent = 'Vector pipeline healthy';
-        healthSub.textContent = `768-dim embeddings, ${pct(vh.remote_ratio)} remote source`;
+        healthSub.textContent = `${vh.expected_dims}-dim embeddings, ${pct(vh.remote_ratio)} remote source`;
     }
 
     // Source doughnut

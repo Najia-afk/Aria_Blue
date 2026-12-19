@@ -233,3 +233,25 @@ async def test_skill_close(mock_api_client):
         await skill.close()
     assert skill._status == SkillStatus.UNAVAILABLE
     assert skill._api is None
+
+
+@pytest.mark.asyncio
+async def test_a_semantic_search_that_was_not_run_says_so():
+    """S-164: a failed embedding is not an empty result."""
+    reason = "Semantic search was not run: Embedding generation failed: controlled"
+    api = AsyncMock()
+    api.search_memories_semantic.return_value = SkillResult.fail(reason)
+    skill = UnifiedSearchSkill()
+    skill._semantic = SemanticBackend(api)
+    skill._merger = RRFMerger(k=60, weights={"semantic": 1.0})
+
+    alone = await skill.semantic_search(query="a decision")
+    assert not alone.success and alone.error == reason
+
+    merged = await skill.search(query="a decision", backends=["semantic"])
+    assert merged.success and merged.data["results"] == []
+    assert merged.data["not_searched"] == {"semantic": reason}
+
+    api.search_memories_semantic.return_value = SkillResult.ok({"memories": [{"id": "m1", "content": "kept"}]})
+    again = await skill.search(query="a decision", backends=["semantic"])
+    assert again.data["total_results"] == 1 and "not_searched" not in again.data

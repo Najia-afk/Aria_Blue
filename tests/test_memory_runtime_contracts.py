@@ -1,4 +1,5 @@
 """Offline API memory contracts; database and embedding transport are mocked."""
+import time
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -6,8 +7,28 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import httpx
 import pytest
 
+from aria_engine import embeddings
 from aria_engine.memory_cache import MemoryCacheManager
+from aria_models.loader import get_embedding_dimensions
 from routers import memories
+
+
+@pytest.fixture(autouse=True)
+def embedding_state(monkeypatch):
+    """Every test starts with the breaker closed and the model warm; a test that needs another state sets it."""
+    monkeypatch.setattr(embeddings, "_breaker_until", 0.0)
+    monkeypatch.setattr(embeddings, "_last_vector_at", time.monotonic())
+    monkeypatch.setattr(embeddings, "_cold_start_spent", False)
+
+
+def _timeout_of(call) -> float:
+    return call.kwargs["timeout"].read
+
+
+def _answer_with(vector):
+    response = MagicMock()
+    response.json.return_value = {"data": [{"embedding": vector}]}
+    return response
 
 
 def repair_session(rows):
@@ -114,7 +135,6 @@ def test_validated_engine_config_accepts_deployed_driver_without_leaking_secrets
 async def test_embedding_outage_does_not_return_or_cache_a_substitute(monkeypatch):
     cache = MemoryCacheManager()
     monkeypatch.setattr("aria_engine.memory_cache.get_memory_cache", lambda: cache)
-    monkeypatch.setattr(memories, "_EMBED_REMOTE_DISABLED_UNTIL", None)
     transport = AsyncMock(side_effect=httpx.ConnectError("controlled outage"))
     with patch.object(httpx.AsyncClient, "post", transport):
         with pytest.raises(RuntimeError, match="embedding"):
@@ -125,7 +145,7 @@ async def test_embedding_outage_does_not_return_or_cache_a_substitute(monkeypatc
 @pytest.mark.asyncio
 async def test_embedding_cooldown_is_explicit_and_does_not_call_transport(monkeypatch):
     monkeypatch.setattr("aria_engine.memory_cache.get_memory_cache", MemoryCacheManager)
-    monkeypatch.setattr(memories, "_EMBED_REMOTE_DISABLED_UNTIL", datetime.now(timezone.utc) + timedelta(minutes=1))
+    monkeypatch.setattr(embeddings, "_breaker_until", time.monotonic() + 60)
     with patch.object(httpx.AsyncClient, "post", AsyncMock()) as transport:
         with pytest.raises(RuntimeError, match="embedding"):
             await memories.generate_embedding("a durable decision")
@@ -136,7 +156,6 @@ async def test_embedding_cooldown_is_explicit_and_does_not_call_transport(monkey
 @pytest.mark.parametrize("vector", [[0.0] * 768, [1.0] * 4, [float("nan")] * 768])
 async def test_invalid_remote_embedding_is_not_persistable(monkeypatch, vector):
     monkeypatch.setattr("aria_engine.memory_cache.get_memory_cache", MemoryCacheManager)
-    monkeypatch.setattr(memories, "_EMBED_REMOTE_DISABLED_UNTIL", None)
     response = MagicMock()
     response.json.return_value = {"data": [{"embedding": vector}]}
     with patch.object(httpx.AsyncClient, "post", AsyncMock(return_value=response)):
@@ -203,3 +222,103 @@ async def test_delete_tool_says_that_nothing_was_deleted():
     answer = await client.delete_memory("no-such-key")
     assert not answer.success
     assert answer.error == "Nothing was deleted: the API answered HTTP 404: No memory has this key"
+
+
+@pytest.mark.asyncio
+async def test_first_embedding_after_idle_waits_and_its_timeout_leaves_the_breaker_closed(monkeypatch):
+    monkeypatch.setattr("aria_engine.memory_cache.get_memory_cache", MemoryCacheManager)
+    monkeypatch.setattr(embeddings, "_last_vector_at", time.monotonic() - embeddings.EMBED_IDLE_SECONDS - 1)
+    transport = AsyncMock(side_effect=httpx.ReadTimeout("the model is loading"))
+    with patch.object(httpx.AsyncClient, "post", transport):
+        with pytest.raises(embeddings.EmbeddingError, match="did not answer in time"):
+            await memories.generate_embedding("a question after a quiet hour")
+        assert _timeout_of(transport.call_args) == embeddings.EMBED_COLD_START_TIMEOUT_SECONDS
+        assert embeddings._breaker_until == 0.0
+        # The wait is given once: the next call is a normal one, and its failure opens the breaker.
+        with pytest.raises(embeddings.EmbeddingError):
+            await memories.generate_embedding("a question after a quiet hour")
+        assert _timeout_of(transport.call_args) == embeddings.EMBED_REMOTE_TIMEOUT_SECONDS
+        assert embeddings._breaker_until > time.monotonic()
+        with pytest.raises(embeddings.EmbeddingError, match="temporarily unavailable"):
+            await memories.generate_embedding("a question after a quiet hour")
+    assert transport.await_count == 2
+    # When the breaker has closed, the wait is given again.
+    monkeypatch.setattr(embeddings, "_breaker_until", 0.0)
+    assert embeddings.is_cold()
+
+
+@pytest.mark.asyncio
+async def test_a_returned_vector_makes_the_next_call_a_warm_one(monkeypatch):
+    monkeypatch.setattr("aria_engine.memory_cache.get_memory_cache", MemoryCacheManager)
+    monkeypatch.setattr(embeddings, "_last_vector_at", float("-inf"))
+    vector = [0.1] * get_embedding_dimensions()
+    with patch.object(httpx.AsyncClient, "post", AsyncMock(return_value=_answer_with(vector))) as transport:
+        assert await memories.generate_embedding("the first question after a start") == vector
+        assert await memories.generate_embedding("the second question") == vector
+    assert [_timeout_of(call) for call in transport.call_args_list] == [
+        embeddings.EMBED_COLD_START_TIMEOUT_SECONDS, embeddings.EMBED_REMOTE_TIMEOUT_SECONDS,
+    ]
+
+
+@pytest.mark.asyncio
+async def test_bulk_embedding_retries_and_stays_out_of_the_breaker(monkeypatch):
+    monkeypatch.setattr("aria_engine.memory_cache.get_memory_cache", MemoryCacheManager)
+    monkeypatch.setattr(embeddings, "EMBED_RETRY_BACKOFF_SECONDS", 0)
+    monkeypatch.setattr(embeddings, "_breaker_until", time.monotonic() + 60)
+    vector = [0.1] * get_embedding_dimensions()
+    slow_then_there = AsyncMock(side_effect=[httpx.ReadTimeout("slow"), _answer_with(vector)])
+    with patch.object(httpx.AsyncClient, "post", slow_then_there):
+        assert await embeddings.embed_text("a souvenir file", timeout=30.0, retries=2) == vector
+    assert slow_then_there.await_count == 2 and _timeout_of(slow_then_there.call_args) == 30.0
+    assert embeddings._breaker_until == 0.0  # a vector came back: the service works
+    with patch.object(httpx.AsyncClient, "post", AsyncMock(side_effect=httpx.ConnectError("down"))):
+        with pytest.raises(embeddings.EmbeddingError, match="could not be reached"):
+            await embeddings.embed_text("another file", timeout=30.0)
+    assert embeddings._breaker_until == 0.0
+
+
+@pytest.mark.asyncio
+async def test_sentiment_is_stored_for_search_with_a_real_vector_or_not_at_all(monkeypatch):
+    from routers import sentiment
+
+    failure = embeddings.EmbeddingError("embedding failed and nothing was put in its place: controlled")
+    monkeypatch.setattr(sentiment, "_generate_embedding", AsyncMock(side_effect=failure))
+    failures: list[str] = []
+    assert await sentiment._embedding_or_none("a reply", failures) is None
+    assert failures == [str(failure)]
+
+
+@pytest.mark.asyncio
+async def test_sentiment_classifier_embeds_through_the_one_function(monkeypatch):
+    from aria_skills.sentiment_analysis import EmbeddingSentimentClassifier
+
+    one = AsyncMock(return_value=[0.1] * get_embedding_dimensions())
+    monkeypatch.setattr(embeddings, "embed_text", one)
+    assert await EmbeddingSentimentClassifier()._embed("x" * 3000) == one.return_value
+    one.assert_awaited_once_with("x" * 2000)
+
+
+@pytest.mark.asyncio
+async def test_memory_search_says_that_its_semantic_part_was_not_run(monkeypatch):
+    failure = embeddings.EmbeddingError("embedding failed and nothing was put in its place: controlled")
+    monkeypatch.setattr(memories, "generate_embedding", AsyncMock(side_effect=failure))
+    database = SimpleNamespace(execute=AsyncMock())
+    answer = await memories.unified_memory_search(query="a decision", limit=5, types="semantic", db=database)
+    assert answer["results"] == [] and answer["not_searched"] == {"semantic": str(failure)}
+    database.execute.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_semantic_search_tool_says_that_the_embedding_failed():
+    from aria_skills.api_client import AriaAPIClient
+    from aria_skills.base import SkillConfig
+
+    client = AriaAPIClient(SkillConfig(name="api_client"))
+    detail = "Embedding generation failed: embedding failed and nothing was put in its place: controlled"
+    failed = httpx.HTTPStatusError(
+        "502", request=httpx.Request("GET", "http://api/memories/search"),
+        response=httpx.Response(502, json={"detail": detail}),
+    )
+    client._request_with_retry = AsyncMock(side_effect=failed)
+    answer = await client.search_memories_semantic(query="a decision")
+    assert not answer.success and answer.error == f"Semantic search was not run: {detail}"

@@ -140,15 +140,18 @@ class SemanticBackend:
 
     def __init__(self, api_client):
         self._api = api_client
+        self.last_failure: str | None = None  # S-164: why the last search was not run, None when it was
 
     async def search(self, query: str, limit: int = 20,
                      category: str | None = None,
                      min_importance: float = 0.0) -> list[SearchResult]:
+        self.last_failure = None
         try:
             result = await self._api.search_memories_semantic(
                 query=query, limit=limit, category=category,
                 min_importance=min_importance)
             if not result.success:
+                self.last_failure = result.error or "the semantic search failed"
                 return []
 
             items = result.data if isinstance(result.data, list) else (
@@ -170,7 +173,8 @@ class SemanticBackend:
                     original_id=str(item.get("id", "")),
                 ))
             return results
-        except Exception:
+        except Exception as e:
+            self.last_failure = f"the semantic search failed ({type(e).__name__})"
             return []
 
 
@@ -387,6 +391,7 @@ class UnifiedSearchSkill(BaseSkill):
 
         ranked_lists: dict[str, list[SearchResult]] = {}
         backend_counts: dict[str, int] = {}
+        not_searched: dict[str, str] = {}
 
         # Run backends (sequential to avoid overwhelming API)
         if "semantic" in backends and self._semantic:
@@ -394,6 +399,8 @@ class UnifiedSearchSkill(BaseSkill):
                 query, limit=limit, category=category, min_importance=min_importance)
             ranked_lists["semantic"] = results
             backend_counts["semantic"] = len(results)
+            if self._semantic.last_failure:
+                not_searched["semantic"] = self._semantic.last_failure
 
         if "graph" in backends and self._graph:
             results = await self._graph.search(query, limit=limit)
@@ -422,6 +429,7 @@ class UnifiedSearchSkill(BaseSkill):
             "total_results": len(merged),
             "backends_used": list(ranked_lists.keys()),
             "backend_counts": backend_counts,
+            **({"not_searched": not_searched} if not_searched else {}),
             "elapsed_ms": round(elapsed, 1),
             "search_number": self._search_count,
         })
@@ -437,6 +445,8 @@ class UnifiedSearchSkill(BaseSkill):
             return SkillResult.fail("No query provided")
 
         results = await self._semantic.search(query, limit=limit, category=category)
+        if self._semantic.last_failure:
+            return SkillResult.fail(self._semantic.last_failure)
         return SkillResult.ok({
             "query": query,
             "results": [r.to_dict() for r in results],

@@ -321,6 +321,20 @@ def get_embedding_model(catalog: dict[str, Any] | None = None) -> str:
     return get_task_model("embedding", catalog)
 
 
+def get_embedding_dimensions(catalog: dict[str, Any] | None = None) -> int:
+    """Length of the vectors of the embedding model: its ``dimensions`` in models.yaml (R11-09).
+
+    The one place the number is read: the ORM columns, the check of a returned vector and the
+    dashboard take it from here. Raises when the catalog does not state it.
+    """
+    catalog = catalog or load_catalog()
+    entry = (catalog.get("models") or {}).get(get_embedding_model(catalog)) or {}
+    dimensions = entry.get("dimensions")
+    if not isinstance(dimensions, int) or isinstance(dimensions, bool) or dimensions <= 0:
+        raise ValueError("aria_models/models.yaml: the embedding model states no 'dimensions'")
+    return dimensions
+
+
 def get_fallback_chain(catalog: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Build structured fallback chain from routing.fallbacks + model tiers.
 
