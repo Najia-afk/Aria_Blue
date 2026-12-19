@@ -55,6 +55,12 @@ jobs:
       research, documentation), memory (knowledge, consolidation)>", "focus": "<the goal's focus>",
       "task": "<self-contained: the goal title, the criterion, exactly what to produce, and: save it
       with api_client__write_artifact and answer with the returned path and the evidence>"}).
+      You may instead queue the goal's ticket for one of these agents with
+      tickets__queue_ticket({"ticket_id": "<the goal_id>", "agent": "<agent>", "move_to": "done",
+      "paths": ["<files it needs>"]}): the executor gives the agent the whole ticket, and the result
+      returns in a later cycle as one executor_result event of the ticket
+      (tickets__ticket_events({"ticket_id": "<the goal_id>", "newest_first": true})) with the session
+      id, the artifact paths and the move you asked for.
       You are the orchestrator: you choose the goal, check each result and record progress. How many
       steps and delegations this cycle holds is your choice within the allowance line of your system
       prompt: every model request of yours and of an agent you delegate to counts against "Yours now",

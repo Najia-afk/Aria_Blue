@@ -442,12 +442,13 @@ async def ticket_packet(ticket_id: str, request: Request, db: AsyncSession = Dep
 
 @router.get("/tickets/{ticket_id}/events")
 async def ticket_events(ticket_id: str, request: Request, limit: int | None = None, offset: int = 0,
-                        db: AsyncSession = Depends(get_db)):
-    """The history of a ticket, oldest first."""
+                        newest_first: bool = False, db: AsyncSession = Depends(get_db)):
+    """The history of a ticket, oldest first; newest first when asked (S-226: the result of queued work is its newest event)."""
     ticket = await _ticket(db, ticket_id, request)
     size = min(max(limit or catalog.limit("list_page"), 1), catalog.limit("list_page_max"))
     rows = (await db.execute(
-        select(TicketEvent).where(TicketEvent.ticket_id == ticket.id).order_by(TicketEvent.created_at)
+        select(TicketEvent).where(TicketEvent.ticket_id == ticket.id)
+        .order_by(TicketEvent.created_at.desc() if newest_first else TicketEvent.created_at)
         .limit(size).offset(max(offset, 0))
     )).scalars().all()
     return {"ticket_id": ticket.ticket_id, "events": [row.to_dict() for row in rows], "limit": size, "offset": max(offset, 0)}

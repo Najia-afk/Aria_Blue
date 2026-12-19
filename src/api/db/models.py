@@ -1128,6 +1128,46 @@ Index("uq_ticket_runs_open_specialist_session", TicketRun.session_id, unique=Tru
 Index("idx_ticket_runs_ticket", TicketRun.ticket_id, TicketRun.started_at.desc())
 
 
+class TicketQueueEntry(Base):
+    """One ticket an agent queued for the executor (S-226): who gets it and where the ticket goes when it is handed in.
+
+    Open until ``ended_at`` is set; one open entry per ticket. ``claim_key`` is the idempotency
+    key of the closing call: a new claim makes a new one, so a claim whose lease ran out closes
+    nothing. session_id is the specialist's session of the newest claim and carries no key.
+    Clean-up: none. An entry ends (the states: the catalog's executor.entry_states) and is kept
+    with its ticket; an expired lease returns it to the queue or ends it as expired. Nothing removes a row.
+    """
+
+    __tablename__ = "ticket_queue"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    queued_by: Mapped[str] = mapped_column(String(100), nullable=False)  # the agent its signature proved
+    queued_by_session: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    request_class: Mapped[str | None] = mapped_column(String(30))  # aria_engine.allowance: whose share the work spends
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    focus: Mapped[str | None] = mapped_column(String(100))
+    move_to: Mapped[str] = mapped_column(String(20), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    paths: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    claim_key: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    claimed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    lease_expires_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.ticket_runs.id"))
+    result_event_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))  # the executor_result event of the ticket
+    reason: Mapped[str | None] = mapped_column(Text)  # why it ended without a result
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # NULL: the entry is open
+
+
+Index("uq_ticket_queue_open_ticket", TicketQueueEntry.ticket_id, unique=True, postgresql_where=text("ended_at IS NULL"))
+Index("idx_ticket_queue_state", TicketQueueEntry.state, TicketQueueEntry.created_at)
+
+
 class TicketEvent(Base):
     """What happened to a ticket, who did it and with which key. Append-only: nothing updates or deletes a row."""
 

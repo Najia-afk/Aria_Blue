@@ -649,6 +649,7 @@ from routers.setup_status import router as setup_status_router
 from routers.memory_scope import router as memory_scope_router
 from routers.ticket_checks import router as ticket_checks_router
 from routers.ticket_reads import router as ticket_reads_router
+from routers.ticket_queue import router as ticket_queue_router
 
 app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 # S-103: All data routers require API key
@@ -685,6 +686,7 @@ app.include_router(lessons_router, dependencies=_api_deps)
 app.include_router(proposals_router, dependencies=_api_deps)
 app.include_router(ticket_checks_router, dependencies=_api_deps)  # before tickets_router: /tickets/triage is no ticket id
 app.include_router(ticket_reads_router, dependencies=_api_deps)  # before tickets_router: /tickets/board is no ticket id
+app.include_router(ticket_queue_router, dependencies=_api_deps)  # before tickets_router: /tickets/queue is no ticket id
 app.include_router(tickets_router, dependencies=_api_deps)
 app.include_router(analysis_router, dependencies=_api_deps)
 app.include_router(sentiment_router, dependencies=_api_deps)

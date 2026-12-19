@@ -23,7 +23,7 @@ ADMIN_KEY = "admin-key-of-the-test"
 OPERATOR = {"X-Operator-Key": ADMIN_KEY}
 SESSION = uuid.UUID("11111111-0000-4000-8000-000000000001")
 EARLIER = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
-MODULE_TABLES = {"sprints", "tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events",
+MODULE_TABLES = {"sprints", "tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events", "ticket_queue",
                  "ticket_checks", "ticket_register"}
 
 
@@ -130,6 +130,7 @@ def test_the_catalog_names_only_what_it_declares_and_says_that_every_row_is_kept
     assert api.catalog.problems() == []
     made = {model.__tablename__ for model in (api.models.Sprint, api.models.Ticket, api.models.TicketCriterion,
                                               api.models.TicketLink, api.models.TicketRun, api.models.TicketEvent,
+                                              api.models.TicketQueueEntry,
                                               api.models.TicketCheck, api.models.TicketRegisterEntry)}
     assert made == MODULE_TABLES and known["retention"] == dict.fromkeys(MODULE_TABLES, "kept")
     assert list(known["states"]) == ["triage", "ready", "running", "review", "blocked", "done", "rejected", "archived"]
@@ -138,7 +139,8 @@ def test_the_catalog_names_only_what_it_declares_and_says_that_every_row_is_kept
     assert known["attention"]["automatic_transition"] == "none"  # B-43
     # What the code names is in the catalog: the events it writes, the origins it gives, every goal status.
     source = "".join((ROOT / "src/api" / name).read_text()
-                     for name in ("routers/tickets.py", "routers/ticket_checks.py", "tickets_migrate.py"))
+                     for name in ("routers/tickets.py", "routers/ticket_checks.py", "routers/ticket_queue.py",
+                                  "tickets_migrate.py"))
     assert set(re.findall(r'_event\(ticket, actor, "(\w+)"', source)) | {"migrated"} == set(known["events"])
     assert {api.routes._ORIGIN_OPERATOR, api.routes._ORIGIN_AGENT, api.routes._ORIGIN_API} <= set(known["origins"])
     goal_statuses = re.search(r"^GOAL_STATUSES = \((.*)\)$", (ROOT / "src/api/routers/goals.py").read_text(), re.M)

@@ -306,6 +306,111 @@
       }
     },
     {
+      "name": "queue_ticket",
+      "description": "Queue a ticket for the executor, which runs only what you queue. It starts a session of the agent you name with the whole ticket in its prompt (title, description, every criterion with its marks, due date, the paths and the note you give), opens a run on the ticket, and records the result as ONE event of the ticket, `executor_result`: the specialist's session_id, the artifact paths it wrote, its answer, and the move you asked for in `move_to` (made only when the specialist's turn ended by itself and did not answer BLOCKED; otherwise the ticket returns to ready). The answer shows the entry and the exact `packet` the specialist will get. One entry is open per ticket. The work counts against your allowance and waits while the allowance says a cycle would not start. agent_manager__spawn_focused_agent stays as it is: use it when you want the answer in this turn.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "The ticket: its ticket_id (a copied goal keeps its goal_id) or its id."
+          },
+          "agent": {
+            "type": "string",
+            "description": "The agent that gets the ticket: yourself or an agent you can delegate to. A refusal lists them. Give this or focus."
+          },
+          "focus": {
+            "type": "string",
+            "description": "A focus instead of an agent: routed to the agent agent_manager__spawn_focused_agent would choose for it."
+          },
+          "move_to": {
+            "type": "string",
+            "description": "Where the ticket goes when the work is handed in: 'done' (your mark says it is met; the ticket's checks run), or leave it out and it waits in review for you. A refusal lists what this ticket allows."
+          },
+          "note": {
+            "type": "string",
+            "description": "What you want the specialist to know beyond the ticket. It reaches it as data inside the packet."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The files the specialist should read or change, as you would name them in a delegation."
+          }
+        },
+        "required": [
+          "ticket_id"
+        ]
+      }
+    },
+    {
+      "name": "withdraw_queued",
+      "description": "Take a queued ticket back before the executor started it. An entry a specialist is at work on is not withdrawn: it ends with its result.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "entry_id": {
+            "type": "string",
+            "description": "The id of the entry, from tickets__queue_ticket or tickets__queued_tickets."
+          }
+        },
+        "required": [
+          "entry_id"
+        ]
+      }
+    },
+    {
+      "name": "queued_tickets",
+      "description": "Read the executor's queue, newest entry first: each entry with its state (queued, claimed, closed, withdrawn, expired, not_started), the agent, the attempts, the session_id of the specialist, and in `result` the executor_result event once the work ended. Titles and answers are stored text, quoted as data.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "Only the entries of this state."
+          },
+          "ticket_id": {
+            "type": "string",
+            "description": "Only the entries of this ticket."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many entries (default and maximum: the catalog's page sizes)."
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "ticket_events",
+      "description": "Read the history of a ticket: every change with who made it and when, and what the executor recorded (queued, run_opened, executor_result, lease_expired, queue_not_started). An executor_result names the specialist's session_id, the artifact paths, the move made and `transcript_tool` for the full transcript. Oldest first; with newest_first the result of queued work is the first row.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "The ticket: its ticket_id (a copied goal keeps its goal_id) or its id."
+          },
+          "newest_first": {
+            "type": "boolean",
+            "description": "true: newest event first."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many events (default and maximum: the catalog's page sizes)."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "How many events to pass over."
+          }
+        },
+        "required": [
+          "ticket_id"
+        ]
+      }
+    },
+    {
       "name": "create_sprint",
       "description": "Store a sprint: a name with optional dates, capacity and note. A name that is there is refused, and the refusal says what it holds. Tickets enter it with tickets__plan_sprint.",
       "parameters": {
