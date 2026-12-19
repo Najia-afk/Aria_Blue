@@ -5,6 +5,7 @@ Run inside the aria-api container, from /app:
     python cleanup_commands.py semantic-duplicates            # dry run: counts, nothing changes
     python cleanup_commands.py semantic-duplicates --yes      # export, then delete
     python cleanup_commands.py rate-limit-windows [--yes]
+    python cleanup_commands.py request-log [--yes]            # deletes without an export; the API's writer runs it too
     python cleanup_commands.py archive-artifacts [--days N] [--yes]   # moves folders, deletes nothing
 
 Every command is a dry run unless --yes is given. A removal follows _export_then_delete of
@@ -34,6 +35,7 @@ from config import (
     ARTIFACT_ARCHIVE_IDLE_DAYS, ARTIFACT_ARCHIVE_NOTICE_DAYS, ARTIFACT_SCRATCH_CATEGORIES, CLEANUP_BATCH_ROWS,
 )
 from db.models import ArtifactIndex, EngineRateLimitWindow, SemanticMemory
+import request_log
 
 # ── What every command shares ────────────────────────────────────────────────
 
@@ -499,6 +501,11 @@ COMMANDS = {
     "rate-limit-windows": (
         "rows of aria_engine.rate_limit_windows whose window has passed (C-10)",
         rate_limit_windows, _window_lines, (_BATCH,),
+    ),
+    "request-log": (
+        "rows of aria_engine.request_log older than request_log.days of the catalog; deleted without an export: "
+        "a row is a measure, not content, and the writer of the API removes them on its own period too (16-R)",
+        request_log.prune, request_log.prune_lines, (_BATCH,),
     ),
     "archive-artifacts": (
         "move the folders of aria_memories/ nobody touched to archive/, after a notice; nothing is deleted (S-237)",

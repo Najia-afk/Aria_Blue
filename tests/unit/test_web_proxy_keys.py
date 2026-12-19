@@ -128,6 +128,7 @@ def test_a_browser_cannot_send_the_operator_key_or_an_identity_header(proxy):
     assert not {"x-aria-agent", "x-aria-caller-session", "x-aria-anything-new"} & set(headers)
     assert headers["x-aria-trace-id"] == "trace-1" and headers["x-aria-session-id"] == "page-1"
     assert headers["x-aria-test"] == "1"
+    assert headers["x-aria-caller"] == "dashboard"   # 16-R: the proxy's own word, never the browser's
 
 
 WRITES = ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]

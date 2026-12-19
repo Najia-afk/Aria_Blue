@@ -369,6 +369,36 @@ memory_scope:
     agent_work: [public, internal]             # a turn of a scheduled or a delegated session
     public_post: [public]                      # an isolated agent: what it reads can be published
 
+# 16-R: one row per request the API served, in aria_engine.request_log (src/api/request_log.py):
+# route template, status, duration, who called, the tables the ORM read and wrote. Never a real
+# path, a query string, a body, an address or a key. The writer reads this section again when this
+# file changed, so `enabled: false` stops the recording without a restart.
+request_log:
+  enabled: true
+  # Days a row is kept; the writer deletes the older ones once per prune_seconds.
+  days: 14
+  prune_seconds: 3600
+  # Rows written by one statement; rows the queue in memory holds before it drops its oldest;
+  # seconds between two writes when no batch is full.
+  batch: 200
+  queue: 5000
+  flush_seconds: 5
+  # Table names kept per row, in each of its two lists.
+  tables_per_row: 40
+  # Not recorded: the path, without the API's root path, is one of these or lies under one.
+  # Health checks, metrics, static files, the documentation pages and the log's own read route.
+  left_out: [/health, /metrics, /rpg, /docs, /redoc, /openapi.json, /favicon.ico, /flow/measured]
+  # A request of the dashboard to a route under one of these is the operator's chat.
+  chat_routes: [/engine/chat]
+  # GET /flow/measured (src/api/request_flow.py).
+  read:
+    default_minutes: 60
+    max_minutes: 1440
+    default_limit: 200
+    max_limit: 1000
+    # Groups read from the table for one answer, before they are split by table.
+    max_groups: 5000
+
 # GET /workspace/search, over her artifacts and the source roots above.
 search:
   default_limit: 10

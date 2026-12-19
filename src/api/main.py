@@ -430,6 +430,11 @@ async def lifespan(app: FastAPI):
     # S-245: the process watches the memory of its container (API_MEMORY_GUARD: off | report | exit).
     memory_guard_task = asyncio.create_task(memory_guard.guard_loop())
 
+    # 16-R: the rows of the request log leave their queue here, in batches, on a session of the writer's own.
+    def _request_log_sessions():
+        return AsyncSession(async_engine, expire_on_commit=False)
+    request_log_task = request_log.start(_request_log_sessions)
+
     # S-15K: the memory-cache counters of this process are kept on a timer, only when they moved.
     cache_snapshot_task = asyncio.create_task(memory_cache_snapshot_loop())
     print("🧹 Goals-board settling launched (first run one period after start)")
@@ -448,6 +453,9 @@ async def lifespan(app: FastAPI):
         except asyncio.CancelledError:
             pass
     print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up + goals-board settling)")
+
+    # 16-R: the writer stops and what is still queued is written, before the engine goes.
+    await request_log.stop(request_log_task, _request_log_sessions)
 
     # S-181a: the memory-cache counters live in this process. They are kept here, a last time, for
     # the dashboard of the next start; GET /memory-cache/analytics no longer writes them.
@@ -516,6 +524,12 @@ app.add_middleware(
 Instrumentator().instrument(app).expose(app)
 
 import access_log
+
+# 16-R: one row per request, queued when the response ends and written outside the request.
+import request_log
+
+request_log.listen()
+app.add_middleware(request_log.RequestLogMiddleware)
 
 
 # ── Global Exception Handlers (S6-07) ────────────────────────────────────────
@@ -613,6 +627,7 @@ from routers.thoughts import router as thoughts_router
 from routers.memories import router as memories_router, persist_memory_cache_snapshot, memory_cache_snapshot_loop
 from routers.memory_validity import router as memory_validity_router
 from routers.recall_log import router as recall_log_router
+from routers.flow_measured import router as flow_measured_router
 from routers.goals import router as goals_router, goal_board_settle_loop
 from routers.sessions import router as sessions_router
 from routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
@@ -679,6 +694,7 @@ app.include_router(memory_scope_router, dependencies=_api_deps)
 app.include_router(memory_review_router, dependencies=_api_deps)
 app.include_router(memory_validity_router, dependencies=_api_deps)
 app.include_router(recall_log_router, dependencies=_api_deps)
+app.include_router(flow_measured_router, dependencies=_api_deps)  # 16-R: GET /flow/measured, the request log read (pure read)
 app.include_router(goals_router, dependencies=_api_deps)
 app.include_router(sessions_router, dependencies=_api_deps)
 app.include_router(model_usage_router, dependencies=_api_deps)
