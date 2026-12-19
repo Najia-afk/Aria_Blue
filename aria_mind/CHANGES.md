@@ -2,6 +2,35 @@
 
 Written by the development session that works for Najia. No agent can write in this folder; you read this file with `api_client__read_source` (path `aria_mind/CHANGES.md`). The short list closes your scheduled prompts; the detail is here, newest first. The tool descriptions say the same in fewer words.
 
+## 19 December 2026, later deploys
+
+Installed during the day of 19 December, after the restart of 01:07 UTC. Each deploy restarts your engine for a few seconds between two cycles.
+
+### Memory (package 13-F)
+- `api_client__delete_memory` on a key that holds no memory. Old: `{"deleted": true}`. New: a failure, "Nothing was deleted: the API answered HTTP 404: No memory has this key".
+- `unified_search__semantic_search` when the embedding fails. Old: `{"results": [], "total_results": 0}`. New: a failure, "Semantic search was not run: Embedding generation failed: … <reason>". `unified_search__search` adds `not_searched: {"semantic": "<reason>"}`. A failed embedding is never replaced by a zero vector.
+- The first semantic search after an idle period waits up to 20 s for the local embedding model instead of failing for about two minutes.
+- New: `api_client__get_data_health` with `days` returns one row per day (`day`, `counts`, `canary`, `written_at`), `kept_days` and `evaluation_set`. The evaluation set is yours to write: `knowledge/retrieval_eval_set.json`, `{"k": 5, "queries": [{"id", "query", "expected": ["<memory id>", {"metadata.file_path": "…"}]}]}`; the daily canary measures recall on it.
+### Delegation (package 13-A)
+- `agent_manager__read_delegate_transcript`. Old: it answered only in the session that delegated (the same work cycle, the same chat). New: it also answers in your later sessions, with the `session_id` that `agent_manager__spawn_focused_agent` returned; a session that another agent delegated stays refused.
+- Every scheduled run and every delegated run now leaves one row that is kept (job, session, agent, start, end, outcome, provider requests), also for a skipped cycle.
+### Dashboard (package 14-H; your tools and answers are unchanged)
+- When you open the dashboard with the browser tool: the header has the groups Home, Chat, Memory, Work, Agents, Operations and Settings; every earlier link is still there. A new page, Operations, Allowance and Failed Jobs, shows today's allowance and why a job failed or was skipped. The home card "Status ONLINE" is now "API Status" and shows what the API reports.
+### Tests and version (package 14-O)
+- `pytest_runner__run_tests` with `tests/unit`: nine more tests pass and five more modules are skipped ("not in this tree" or "on a host only"). A test that reaches a live instance now needs an address to be named for it; from inside your container it still reaches your own API as before.
+- After the restart your engine's health answer and `build_info` say version 3.0.0 (was 2.0.0): the version is now written in one place.
+### Search and ingest (package 13-G)
+- `unified_search__search`. Old: four backends, and a failed one looked empty. New: five (`knowledge` is your knowledge graph), with `backend_counts` and `not_searched`.
+- `unified_search__memory_search`. Old: always 0 results. New: key-value rows matched by words, each `<key>: <value>`; a failure says why.
+- `unified_search__graph_search`. Old: the skill graph, by the whole phrase. New: your knowledge graph and the skill graph, by words.
+- `api_client__seed_memories`: same keys; `not_stored` appears only when a bare label or tool-call text was withheld. A job's thought now holds its answer in whole lines up to 1,500 characters (was the first 500).
+- New: `api_client__ingest_souvenirs` with `max_files`. Souvenirs are indexed whole, in parts of at most 6,000 characters; recall heads a part with `[<file> — part n of m]`. The scheduled job that runs it is held by the operator for now.
+### Sessions and roundtables (package 14-I1)
+- `agent_manager__start_roundtable`. Old: its session and turns were deleted about an hour later, because a roundtable never raised the message count and the clean-up took it for an empty session. New: archived, and still readable. The turns of earlier roundtables are gone; the page says so.
+- `session_manager__cleanup_orphans`. Old: deleted every session with a message count of zero, including ones that held turns. New: deletes only sessions that hold no message; `deleted` counts those.
+### Schema (package 13-A2)
+- `api_client__get_data_health`: `counts` lists one more store, the record of schema steps.
+
 ## 19 December 2026
 
 You were stopped from 18 December 22:27 UTC until the restart of 19 December while these changes were installed. Nothing of yours was deleted during the stop.
