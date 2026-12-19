@@ -85,6 +85,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine, async_sessi
 
 from aria_engine import runs
 from aria_engine.allowance import AGENT, CLASS_KEY, REFUSAL_MARK, SKIP_MARK, job_class
+from aria_engine.job_attributes import THOUGHT_KEY
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SchedulerError
 from aria_engine.metrics import METRICS
@@ -847,6 +848,19 @@ class EngineScheduler:
             logger.warning("Job %s: own hand-off not read: %s", job_id, exc)
             return None
 
+    async def _thought_category(self, job_id: str, job_key: str) -> str:
+        """The category of the thought a job's answer leaves, as cron_jobs.yaml states it and
+        its row keeps it (S-256); '' for a job that leaves none, or when the row cannot be read."""
+        try:
+            async with self._session_factory() as db:
+                rows = (await db.execute(
+                    select(EngineCronJob.metadata_json).where(EngineCronJob.id.in_([job_id, job_key]))
+                )).scalars().all()
+        except Exception as exc:
+            logger.warning("Job %s: its attributes could not be read, no thought is left: %s", job_id, exc)
+            return ""
+        return next((str(m[THOUGHT_KEY]) for m in rows if (m or {}).get(THOUGHT_KEY)), "")
+
     async def _dispatch_to_agent(
         self,
         job_id: str,
@@ -974,10 +988,8 @@ class EngineScheduler:
             #     This ensures work_cycle output reaches the cognitive pipeline
             #     (thoughts → seed_memories → semantic_memories) since cognition.py
             #     doesn't run during cron sessions.
-            _productive_jobs = {"work_cycle", "social_post", "browser_research",
-                                "six_hour_review", "morning_checkin", "daily_reflection",
-                                "weekly_summary"}
-            if job_key in _productive_jobs:
+            thought_category = await self._thought_category(job_id, job_key)
+            if thought_category:
                 assistant_content = result.get("content", "") or ""
                 # 2b-i. Create thought for cognitive pipeline: the answer in whole lines, not its
                 #       first 500 characters; a tool call printed as text leaves no thought (S-163)
@@ -988,7 +1000,7 @@ class EngineScheduler:
                             f"{_API_BASE}/api/thoughts",
                             json={
                                 "content": thought_content,
-                                "category": "work_cycle" if job_key == "work_cycle" else "reflection",
+                                "category": thought_category,
                             },
                             headers=_headers,
                         ) as thought_resp:
@@ -1402,6 +1414,7 @@ class EngineScheduler:
                     "fail_count": r.fail_count,
                     "created_at": r.created_at,
                     "updated_at": r.updated_at,
+                    "metadata": r.metadata_json,
                 }
             )
 

@@ -23,6 +23,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from aria_engine.scheduler import EngineScheduler, parse_schedule
 from aria_engine.exceptions import SchedulerError
+from aria_engine.job_attributes import ICON_KEY
 
 logger = logging.getLogger("aria.api.engine_cron")
 
@@ -141,8 +142,15 @@ class CronJobResponse(BaseModel):
     fail_count: int = 0
     created_at: datetime | None = None
     updated_at: datetime | None = None
+    # The sign of the job, as aria_mind/cron_jobs.yaml states it (S-256)
+    icon: str | None = None
 
     model_config = {"from_attributes": True}
+
+
+def _as_response(job: dict[str, Any]) -> CronJobResponse:
+    """A job as the routes answer it: its row, and the sign the file gives it."""
+    return CronJobResponse(**{**job, "icon": (job.get("metadata") or {}).get(ICON_KEY)})
 
 
 class CronJobListResponse(BaseModel):
@@ -251,7 +259,7 @@ async def list_cron_jobs(
     jobs = await scheduler.list_jobs()
     return CronJobListResponse(
         total=len(jobs),
-        jobs=[CronJobResponse(**j) for j in jobs],
+        jobs=[_as_response(j) for j in jobs],
         scheduler_running=_resolve_scheduler_running(scheduler),
     )
 
@@ -276,7 +284,7 @@ async def create_cron_job(
     if job is None:
         raise HTTPException(status_code=500, detail="Job created but not found")
 
-    return CronJobResponse(**job)
+    return _as_response(job)
 
 
 @router.get("/status", response_model=SchedulerStatusResponse)
@@ -298,7 +306,7 @@ async def get_cron_job(
     job = await scheduler.get_job(job_id)
     if job is None:
         raise HTTPException(status_code=404, detail=f"Job {job_id!r} not found")
-    return CronJobResponse(**job)
+    return _as_response(job)
 
 
 @router.put("/{job_id}", response_model=CronJobResponse)
@@ -321,7 +329,7 @@ async def update_cron_job(
         raise HTTPException(status_code=404, detail=f"Job {job_id!r} not found")
 
     job = await scheduler.get_job(job_id)
-    return CronJobResponse(**job)
+    return _as_response(job)
 
 
 @router.delete("/{job_id}", status_code=204)

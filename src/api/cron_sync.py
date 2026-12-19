@@ -15,6 +15,7 @@ import yaml
 from sqlalchemy import select
 
 from aria_engine.allowance import CLASS_KEY, job_class
+from aria_engine.job_attributes import ATTRIBUTE_KEYS, job_attributes
 from db import AsyncSessionLocal
 from db.models import EngineCronJob
 
@@ -56,18 +57,8 @@ def _parse_schedule(job: Dict[str, Any]) -> str:
     raise ValueError(f"Job '{job.get('name', '?')}' has no 'every' or 'cron' field")
 
 
-def _estimate_max_duration(name: str) -> int:
-    """Estimate max duration in seconds based on job type."""
-    heavy = {"weekly_summary", "six_hour_review", "daily_reflection",
-             "morning_checkin", "memory_consolidation"}
-    light = {"health_check", "memory_bridge"}
-    if name in heavy:
-        return 600
-    if name == "db_maintenance":
-        return 300
-    if name in light:
-        return 60
-    return 300
+# The time limit of a job that states none. Every job of the file states its own (S-256).
+DEFAULT_MAX_DURATION_SECONDS = 300
 
 
 def _transform_job(job: Dict[str, Any]) -> Dict[str, Any]:
@@ -85,10 +76,11 @@ def _transform_job(job: Dict[str, Any]) -> Dict[str, Any]:
         "payload_type": payload_type,
         "payload": job.get("text", ""),
         "session_mode": job.get("session", "isolated"),
-        "max_duration_seconds": int(job.get("max_duration_seconds", _estimate_max_duration(name))),
+        "max_duration_seconds": int(job.get("max_duration_seconds", DEFAULT_MAX_DURATION_SECONDS)),
         "retry_count": int(job.get("retry_count", 1 if job.get("enabled", True) else 0)),
         # Whose requests the job makes (S-147): the agent's own only when the file says so.
-        "metadata_json": {CLASS_KEY: job_class(job.get(CLASS_KEY))},
+        # What else the file says of the job (S-256): read from the row by the scheduler and the routes.
+        "metadata_json": {CLASS_KEY: job_class(job.get(CLASS_KEY)), **job_attributes(job)},
     }
 
 
@@ -176,6 +168,9 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
                     job_class_now = job_data["metadata_json"][CLASS_KEY]
                     if (existing_row.metadata_json or {}).get(CLASS_KEY) != job_class_now:
                         changed = True
+                    attributes_now = job_attributes(job_data["metadata_json"])
+                    if job_attributes(existing_row.metadata_json) != attributes_now:
+                        changed = True
 
                     if changed:
                         # UPDATE only config fields — preserve runtime state
@@ -189,7 +184,8 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
                         existing_row.max_duration_seconds = job_data["max_duration_seconds"]
                         existing_row.retry_count = job_data["retry_count"]
                         # The other keys of the row's metadata are kept.
-                        existing_row.metadata_json = {**(existing_row.metadata_json or {}), CLASS_KEY: job_class_now}
+                        kept = {k: v for k, v in (existing_row.metadata_json or {}).items() if k not in ATTRIBUTE_KEYS}
+                        existing_row.metadata_json = {**kept, CLASS_KEY: job_class_now, **attributes_now}
                         existing_row.updated_at = datetime.now(timezone.utc)
                         stats["updated"] += 1
                         logger.info("Updated cron job: %s", job_id)
