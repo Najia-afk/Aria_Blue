@@ -37,6 +37,10 @@ from aria_skills.registry import SkillRegistry
 # Data Models
 # ═══════════════════════════════════════════════════════════════════
 
+# Memories that are no observations: a finding of the detection before the findings store, a reference example.
+DERIVED_CATEGORIES = frozenset({"pattern_detection", "sentiment_reference"})
+
+
 class PatternType(Enum):
     TOPIC_RECURRENCE = "topic_recurrence"
     TEMPORAL_PATTERN = "temporal_pattern"
@@ -158,7 +162,13 @@ class TopicExtractor:
         "input", "check", "set", "get", "post", "init", "start", "stop",
     })
 
-    def extract(self, memories: list[MemoryItem]) -> list[TopicMention]:
+    @staticmethod
+    def _left_out(topic: str, leave_out: frozenset) -> bool:
+        """Whether every part of a topic is a word to leave out, in the plural or not."""
+        return all(part in leave_out or part.rstrip("s") in leave_out for part in topic.split("_"))
+
+    def extract(self, memories: list[MemoryItem], leave_out: frozenset = frozenset()) -> list[TopicMention]:
+        """The topics the memories name. ``leave_out``: words that are no topic and match no topic (15-P)."""
         mentions: list[TopicMention] = []
         for mem in memories:
             memory_id = mem.id or hashlib.sha256(mem.content.encode("utf-8")).hexdigest()
@@ -172,7 +182,7 @@ class TopicExtractor:
             # 2. Keyword-based
             lower = mem.content.lower()
             for topic, kws in self.TOPIC_KEYWORDS.items():
-                if any(kw in lower for kw in kws):
+                if any(kw in lower for kw in kws if kw not in leave_out):
                     mentions.append(TopicMention(
                         topic=topic, timestamp=mem.timestamp,
                         memory_id=memory_id, category=mem.category))
@@ -192,6 +202,8 @@ class TopicExtractor:
 
         # Filter out noise topics
         mentions = [m for m in mentions if m.topic not in self.NOISE_TOPICS]
+        if leave_out:
+            mentions = [m for m in mentions if m.topic not in leave_out and not self._left_out(m.topic, leave_out)]
         return mentions
 
 
@@ -298,7 +310,7 @@ class PatternRecognizer:
     async def analyze(self, memories: list[MemoryItem],
                       min_confidence: float = 0.3) -> PatternDetectionResult:
         memories = [memory for memory in memories
-                if memory.category not in {"pattern_detection", "sentiment_reference"}
+                if memory.category not in DERIVED_CATEGORIES
                 and not memory.metadata.get("is_reference")]
         if len(memories) < 10:
             return PatternDetectionResult(
