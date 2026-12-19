@@ -439,6 +439,10 @@ footer p {
     nav { gap: var(--space-sm); }
     .logo { font-size: 1rem; }
     .logo-text span { font-size: 1rem; }
+    /* S-191: a wide table scrolls inside itself and a long word breaks: the page keeps the width of the screen */
+    main table { display: block; max-width: 100%; overflow-x: auto; }
+    main { overflow-wrap: anywhere; }
+    main input, main select, main textarea { max-width: 100%; }
 }
 
 /* Utility Classes */

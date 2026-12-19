@@ -7,138 +7,287 @@
 </div>
 
 <div class="search-hero">
-    <div class="search-box-wrapper">
-        <input type="text" id="searchInput" class="search-input-hero" placeholder="Search memories… (⌘K)" autocomplete="off" />
-        <button class="search-btn" onclick="doSearch()">Search</button>
+    <form class="search-box-wrapper" role="search" onsubmit="event.preventDefault(); doSearch();">
+        <input type="search" id="searchInput" class="search-input-hero" placeholder="Search memories… (⌘K)" autocomplete="off" aria-label="Search memories" />
+        <button type="submit" class="search-btn">Search</button>
+    </form>
+    <div class="type-chips" id="typeChips" role="group" aria-label="Stores to search">
+        <button type="button" class="chip active" data-type="semantic" aria-pressed="true" onclick="toggleChip(this)">🧠 Semantic</button>
+        <button type="button" class="chip active" data-type="kv" aria-pressed="true" onclick="toggleChip(this)">📦 KV Memory</button>
+        <button type="button" class="chip active" data-type="working" aria-pressed="true" onclick="toggleChip(this)">⚡ Working</button>
+        <button type="button" class="chip active" data-type="thought" aria-pressed="true" onclick="toggleChip(this)">💭 Thoughts</button>
+        <button type="button" class="chip active" data-type="lesson" aria-pressed="true" onclick="toggleChip(this)">📚 Lessons</button>
+        <button type="button" class="chip active" data-type="archive" aria-pressed="true" onclick="toggleChip(this)">🗄️ Conversations</button>
     </div>
-    <div class="type-chips" id="typeChips">
-        <span class="chip active" data-type="semantic" onclick="toggleChip(this)">🧠 Semantic</span>
-        <span class="chip active" data-type="kv" onclick="toggleChip(this)">📦 KV Memory</span>
-        <span class="chip active" data-type="working" onclick="toggleChip(this)">⚡ Working</span>
-        <span class="chip active" data-type="thought" onclick="toggleChip(this)">💭 Thoughts</span>
-        <span class="chip active" data-type="lesson" onclick="toggleChip(this)">📚 Lessons</span>
-    </div>
-    <div class="search-meta" id="searchMeta" style="display:none;">
+    <div class="search-meta" id="searchMeta" role="status" style="display:none;">
         <span id="resultCount"></span>
         <span class="type-breakdown" id="typeSummary"></span>
+        <span id="notSearched"></span>
     </div>
 </div>
 
-<div id="resultsContainer"></div>
+<div class="memory-search-layout" id="searchLayout">
+    <div id="resultsContainer"></div>
+    <aside id="itemPanel" class="item-panel" aria-labelledby="itemTitle" hidden>
+        <div class="item-panel-head">
+            <h2 id="itemTitle" tabindex="-1"></h2>
+            <button type="button" class="item-close" onclick="closeItem()" aria-label="Close the item">✕</button>
+        </div>
+        <dl class="item-fields" id="itemFields"></dl>
+        <h3>Text</h3>
+        <pre class="item-text" id="itemText"></pre>
+        <h3>Metadata</h3>
+        <pre class="item-text" id="itemMetadata"></pre>
+        <p class="item-note" id="itemNote"></p>
+    </aside>
+</div>
 
 <style>
 .search-hero { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 12px; padding: 2rem; margin-bottom: 1.5rem; }
-.search-box-wrapper { display: flex; gap: 0.75rem; margin-bottom: 1rem; }
-.search-input-hero { flex: 1; padding: 0.85rem 1.25rem; background: var(--bg-secondary); border: 2px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 1rem; transition: border-color 0.2s; }
+.search-box-wrapper { display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem; }
+.search-input-hero { flex: 1 1 12rem; min-width: 0; padding: 0.85rem 1.25rem; background: var(--bg-secondary); border: 2px solid var(--border-color); border-radius: 10px; color: var(--text-primary); font-size: 1rem; transition: border-color 0.2s; }
 .search-input-hero:focus { outline: none; border-color: var(--accent-primary); }
-.search-btn { padding: 0.85rem 1.75rem; background: var(--accent-primary); color: #fff; border: none; border-radius: 10px; font-size: 0.95rem; cursor: pointer; white-space: nowrap; }
+.search-btn { padding: 0.85rem 1.75rem; min-height: 44px; background: var(--accent-solid); color: #fff; border: none; border-radius: 10px; font-size: 0.95rem; font-weight: 700; cursor: pointer; white-space: nowrap; }
 .search-btn:hover { opacity: 0.9; }
 .type-chips { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.75rem; }
-.chip { padding: 0.35rem 0.85rem; border-radius: 20px; background: var(--bg-secondary); border: 1px solid var(--border-color); cursor: pointer; font-size: 0.83rem; transition: all 0.15s; user-select: none; }
-.chip.active { background: var(--accent-primary); border-color: var(--accent-primary); color: #fff; }
-.search-meta { font-size: 0.85rem; color: var(--text-muted); display: flex; gap: 1rem; align-items: center; }
-.result-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 0.75rem; transition: border-color 0.15s; }
-.result-card:hover { border-color: var(--accent-primary); }
-.result-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; }
-.type-badge { padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; }
-.badge-semantic_memory { background: rgba(139,92,246,0.2); color: #8b5cf6; }
-.badge-kv_memory { background: rgba(59,130,246,0.2); color: #3b82f6; }
-.badge-working_memory { background: rgba(245,158,11,0.2); color: #f59e0b; }
-.badge-thought { background: rgba(16,185,129,0.2); color: #10b981; }
-.badge-lesson { background: rgba(239,68,68,0.2); color: #ef4444; }
-.result-title { font-size: 0.95rem; font-weight: 600; color: var(--text-primary); flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.result-content { font-size: 0.85rem; color: var(--text-muted); line-height: 1.5; margin-bottom: 0.5rem; }
-.result-footer { display: flex; gap: 1rem; font-size: 0.78rem; color: var(--text-muted); align-items: center; }
-.relevance-bar { height: 3px; background: var(--bg-elevated); border-radius: 2px; width: 80px; display: inline-block; position: relative; overflow: hidden; }
-.relevance-fill { height: 100%; background: var(--accent-primary); border-radius: 2px; }
-.no-results { text-align: center; color: var(--text-muted); padding: 3rem; }
-.results-loading { text-align: center; padding: 2rem; color: var(--text-muted); }
+/* A store that is searched is marked by a tick and a border, not by colour alone; its text keeps the theme's colour. */
+.chip { padding: 0.35rem 0.85rem; min-height: 32px; border-radius: 20px; background: var(--bg-secondary); border: 1px solid var(--border-color); color: var(--text-secondary); cursor: pointer; font: inherit; font-size: 0.83rem; transition: all 0.15s; user-select: none; }
+.chip.active { border-color: var(--accent-primary); box-shadow: inset 0 0 0 1px var(--accent-primary); color: var(--text-primary); }
+.chip.active::before { content: "✓ "; }
+.chip:focus-visible, .search-btn:focus-visible, .result-title:focus-visible, .item-close:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.search-meta { font-size: 0.85rem; color: var(--text-secondary); display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; align-items: center; }
+.memory-search-layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; align-items: start; }
+.memory-search-layout.with-item { grid-template-columns: minmax(0, 1fr) minmax(0, 28rem); }
+.result-card { background: var(--card-bg); border: 1px solid var(--border-color); border-radius: 10px; padding: 1rem 1.25rem; margin-bottom: 0.75rem; min-width: 0; transition: border-color 0.15s; }
+.result-card:hover, .result-card.open { border-color: var(--accent-primary); }
+.result-header { display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.4rem; min-width: 0; }
+.type-badge { padding: 0.2rem 0.6rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600; white-space: nowrap; color: var(--text-primary); background: var(--bg-tertiary); border-left: 3px solid var(--text-muted); }
+.badge-semantic_memory { border-left-color: #8b5cf6; }
+.badge-kv_memory { border-left-color: #3b82f6; }
+.badge-working_memory { border-left-color: #f59e0b; }
+.badge-thought { border-left-color: #10b981; }
+.badge-lesson { border-left-color: #ef4444; }
+.badge-archived_conversation { border-left-color: #64748b; }
+.result-title { flex: 1; min-width: 0; padding: 0.25rem 0; background: none; border: none; text-align: left; font: inherit; font-size: 0.95rem; font-weight: 600; color: var(--text-primary); cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.result-title:hover { text-decoration: underline; }
+.result-copies { font-size: 0.78rem; color: var(--text-secondary); white-space: nowrap; }
+.result-content { font-size: 0.85rem; color: var(--text-secondary); line-height: 1.5; margin-bottom: 0.5rem; overflow-wrap: anywhere; }
+.result-footer { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; font-size: 0.78rem; color: var(--text-secondary); align-items: center; }
+.relevance-bar { height: 3px; background: var(--bg-tertiary); border-radius: 2px; width: 80px; display: inline-block; position: relative; overflow: hidden; }
+.relevance-fill { height: 100%; display: block; background: var(--accent-primary); border-radius: 2px; }
+.no-results { text-align: center; color: var(--text-secondary); padding: 3rem; }
+.results-loading { text-align: center; padding: 2rem; color: var(--text-secondary); }
+.item-panel { position: sticky; top: 1rem; max-height: calc(100vh - 2rem); overflow: auto; min-width: 0; background: var(--card-bg); border: 1px solid var(--accent-primary); border-radius: 10px; padding: 1rem 1.25rem; }
+.item-panel-head { display: flex; align-items: flex-start; gap: 0.75rem; }
+.item-panel h2 { flex: 1; min-width: 0; margin: 0 0 0.75rem; font-size: 1.05rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.item-panel h3 { margin: 1rem 0 0.4rem; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text-secondary); }
+.item-close { min-width: 44px; min-height: 44px; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); cursor: pointer; }
+.item-fields { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 0.3rem 1rem; margin: 0; font-size: 0.85rem; }
+.item-fields dt { color: var(--text-secondary); }
+.item-fields dd { margin: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+.item-text { margin: 0; padding: 0.75rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 8px; color: var(--text-primary); font-size: 0.85rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24rem; overflow: auto; }
+.item-note { margin: 0.75rem 0 0; font-size: 0.78rem; color: var(--text-secondary); }
+@media (max-width: 900px) {
+    .search-hero { padding: 1rem; }
+    .memory-search-layout.with-item { grid-template-columns: minmax(0, 1fr); }
+    .item-panel { position: static; max-height: none; order: -1; }
+}
 </style>
 
 <script>
 const API = window.API_BASE || '/api';
-let activeTypes = new Set(['semantic','kv','working','thought','lesson']);
+// Results asked of each store. Every store that is searched answers its own share, so none crowds out the others.
+const STORE_SHARE = 8;
+const READ_ONLY_NOTE = 'Read-only. Opening an item here is not counted as an access.';
+const TYPE_LABELS = {
+    semantic_memory: '🧠 Semantic', kv_memory: '📦 KV', working_memory: '⚡ Working',
+    thought: '💭 Thought', lesson: '📚 Lesson', archived_conversation: '🗄️ Conversation'
+};
+let activeTypes = new Set([...document.querySelectorAll('#typeChips .chip')].map(chip => chip.dataset.type));
+let itemOpener = null;
 
 document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
         e.preventDefault();
         document.getElementById('searchInput').focus();
+    } else if (e.key === 'Escape' && !document.getElementById('itemPanel').hidden) {
+        closeItem();
     }
-});
-document.getElementById('searchInput').addEventListener('keydown', e => {
-    if (e.key === 'Enter') doSearch();
 });
 
 function toggleChip(el) {
     const t = el.dataset.type;
-    if (activeTypes.has(t)) { activeTypes.delete(t); el.classList.remove('active'); }
-    else { activeTypes.add(t); el.classList.add('active'); }
+    const searched = !activeTypes.has(t);
+    if (searched) activeTypes.add(t); else activeTypes.delete(t);
+    el.classList.toggle('active', searched);
+    el.setAttribute('aria-pressed', String(searched));
 }
 
-const TYPE_LABELS = {
-    semantic_memory: '🧠 Semantic', kv_memory: '📦 KV', working_memory: '⚡ Working',
-    thought: '💭 Thought', lesson: '📚 Lesson'
-};
+// What the API returns is put on the page as text: elements are built here, never parsed from its answers.
+function node(tag, className, text) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text != null) el.textContent = String(text);
+    return el;
+}
+
+function highlighted(text, query) {
+    const fragment = document.createDocumentFragment();
+    const pattern = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
+    String(text || '').split(pattern).forEach((part, i) => {
+        if (part) fragment.append(i % 2 ? node('mark', '', part) : part);
+    });
+    return fragment;
+}
+
+function when(iso) {
+    const date = iso ? new Date(iso) : null;
+    return date && !isNaN(date) ? date.toLocaleString() : '';
+}
+
+async function searchStore(type, q) {
+    const res = await fetch(`${API}/memory-search?query=${encodeURIComponent(q)}&limit=${STORE_SHARE}&types=${encodeURIComponent(type)}`);
+    if (!res.ok) throw new Error(String(res.status));
+    return res.json();
+}
+
+// Results that read the same (store, title and text) are shown once, with the number of copies.
+function mergeResults(answers) {
+    const shown = new Map();
+    for (const r of answers.flatMap(answer => answer.results || [])) {
+        const key = [r.type, r.title, r.content].join('\u0000');
+        if (shown.has(key)) shown.get(key).copies += 1;
+        else shown.set(key, { ...r, copies: 1 });
+    }
+    return [...shown.values()].sort((a, b) => (b.relevance || 0) - (a.relevance || 0));
+}
 
 async function doSearch() {
     const q = document.getElementById('searchInput').value.trim();
     if (!q) return;
+    closeItem();
     const container = document.getElementById('resultsContainer');
-    container.innerHTML = '<div class="results-loading">Searching across all memory types…</div>';
+    container.replaceChildren(node('div', 'results-loading', 'Searching the selected stores…'));
     document.getElementById('searchMeta').style.display = 'none';
 
-    const types = activeTypes.size === 5 ? 'all' : [...activeTypes].join(',');
-    try {
-        const res = await fetch(`${API}/memory-search?query=${encodeURIComponent(q)}&limit=20&types=${types}`);
-        const data = await res.json();
-        renderResults(data, q);
-    } catch (e) {
-        container.innerHTML = `<div class="no-results">Search failed: ${e.message}</div>`;
-    }
+    const types = [...activeTypes];
+    const answers = await Promise.all(types.map(type =>
+        searchStore(type, q).catch(error => ({ results: [], not_searched: { [type]: error.message } }))));
+    const notSearched = [...new Set(answers.flatMap(answer => Object.entries(answer.not_searched || {}))
+        .map(([store, why]) => `${store} (${why})`))];
+    renderResults(mergeResults(answers), answers.reduce((n, answer) => n + (answer.results || []).length, 0), q, notSearched);
 }
 
-function renderResults(data, q) {
+function renderResults(results, returned, q, notSearched) {
     const container = document.getElementById('resultsContainer');
-    const meta = document.getElementById('searchMeta');
+    const byType = {};
+    results.forEach(r => { byType[r.type] = (byType[r.type] || 0) + 1; });
+    const same = returned - results.length;
+    document.getElementById('resultCount').textContent =
+        `${results.length} result${results.length !== 1 ? 's' : ''}` + (same ? ` (${same} more read the same)` : '');
+    document.getElementById('typeSummary').textContent =
+        Object.entries(byType).map(([t, n]) => `${TYPE_LABELS[t] || t}: ${n}`).join(' · ');
+    document.getElementById('notSearched').textContent = notSearched.length ? `Not searched: ${notSearched.join(', ')}` : '';
+    document.getElementById('searchMeta').style.display = 'flex';
 
-    document.getElementById('resultCount').textContent = `${data.total} result${data.total !== 1 ? 's' : ''}`;
-    const breakdown = Object.entries(data.by_type || {})
-        .map(([t, n]) => `${TYPE_LABELS[t] || t}: ${n}`).join(' · ');
-    document.getElementById('typeSummary').textContent = breakdown;
-    meta.style.display = 'flex';
-
-    if (!data.results || data.results.length === 0) {
-        container.innerHTML = `<div class="no-results">No results found for "<strong>${esc(q)}</strong>"</div>`;
+    if (!results.length) {
+        const empty = node('div', 'no-results', 'No results found for ');
+        empty.append(node('strong', '', `"${q}"`));
+        container.replaceChildren(empty);
         return;
     }
-
-    const highlight = (text, query) => {
-        const re = new RegExp(`(${query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')})`, 'gi');
-        return (text || '').replace(re, '<mark>$1</mark>');
-    };
-
-    container.innerHTML = data.results.map(r => {
-        const relevancePct = Math.round((r.relevance || 0) * 100);
-        const date = r.created_at ? new Date(r.created_at).toLocaleString() : '';
-        const extras = [];
-        if (r.importance != null) extras.push(`⭐ ${(r.importance * 100).toFixed(0)}%`);
-        if (r.occurrences != null) extras.push(`🔁 ${r.occurrences}x`);
-        if (r.category) extras.push(`📁 ${esc(r.category)}`);
-        if (date) extras.push(date);
-        return `<div class="result-card">
-            <div class="result-header">
-                <span class="type-badge badge-${r.type}">${TYPE_LABELS[r.type] || r.type}</span>
-                <span class="result-title" title="${esc(r.title)}">${highlight(esc(r.title), q)}</span>
-            </div>
-            <div class="result-content">${highlight(esc(r.content), q)}</div>
-            <div class="result-footer">
-                <span><span class="relevance-bar"><span class="relevance-fill" style="width:${relevancePct}%"></span></span> ${relevancePct}% relevance</span>
-                ${extras.join(' · ')}
-            </div>
-        </div>`;
-    }).join('');
+    container.replaceChildren(...results.map(r => resultCard(r, q)));
 }
 
-function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+function resultCard(r, q) {
+    const card = node('div', 'result-card');
+    const header = node('div', 'result-header');
+    header.append(node('span', `type-badge ${TYPE_LABELS[r.type] ? 'badge-' + r.type : ''}`, TYPE_LABELS[r.type] || r.type));
+    const open = node('button', 'result-title');
+    open.type = 'button';
+    open.title = 'Open this item';
+    open.append(highlighted(r.title, q));
+    open.addEventListener('click', () => openItem(r, open));
+    header.append(open);
+    if (r.copies > 1) header.append(node('span', 'result-copies', `×${r.copies} the same`));
+
+    const content = node('div', 'result-content');
+    content.append(highlighted(r.content, q));
+
+    const footer = node('div', 'result-footer');
+    const relevancePct = Math.round((r.relevance || 0) * 100);
+    const relevance = node('span');
+    const bar = node('span', 'relevance-bar');
+    const fill = node('span', 'relevance-fill');
+    fill.style.width = `${Math.max(0, Math.min(100, relevancePct))}%`;
+    bar.append(fill);
+    relevance.append(bar, ` ${relevancePct}% relevance`);
+    footer.append(relevance);
+    [
+        r.importance != null ? `⭐ ${(r.importance * 100).toFixed(0)}%` : '',
+        r.occurrences != null ? `🔁 ${r.occurrences}x` : '',
+        r.category ? `📁 ${r.category}` : '',
+        r.source ? `Source: ${r.source}` : '',
+        when(r.created_at),
+    ].filter(Boolean).forEach(text => footer.append(node('span', '', text)));
+
+    card.append(header, content, footer);
+    return card;
+}
+
+// ── Item panel: one item, whole. It reads; it changes nothing and counts no access. ──────────────
+
+function showItem(item, note) {
+    document.getElementById('itemTitle').textContent = item.title || '(untitled)';
+    const fields = document.getElementById('itemFields');
+    fields.replaceChildren();
+    [
+        ['Store', TYPE_LABELS[item.type] || item.type],
+        ['Source', item.source],
+        ['Category', item.category],
+        ['Importance', item.importance != null ? `${(item.importance * 100).toFixed(0)}%` : null],
+        ['Created', when(item.created_at)],
+        ['Updated', when(item.updated_at)],
+        ['Last accessed', when(item.accessed_at)],
+        ['Accesses counted', item.access_count],
+        ['Id', item.id],
+    ].forEach(([name, value]) => {
+        fields.append(node('dt', '', name), node('dd', '', value == null || value === '' ? '—' : value));
+    });
+    document.getElementById('itemText').textContent = item.text || '';
+    const metadata = item.metadata && Object.keys(item.metadata).length ? JSON.stringify(item.metadata, null, 2) : '—';
+    document.getElementById('itemMetadata').textContent = metadata;
+    document.getElementById('itemNote').textContent = note;
+}
+
+async function openItem(result, opener) {
+    document.querySelectorAll('.result-card.open').forEach(card => card.classList.remove('open'));
+    opener.closest('.result-card').classList.add('open');
+    itemOpener = opener;
+    // What the search returned is shown at once; the whole item replaces it when it is read.
+    showItem({ ...result, text: result.content }, 'Reading the whole item…');
+    document.getElementById('searchLayout').classList.add('with-item');
+    document.getElementById('itemPanel').hidden = false;
+    document.getElementById('itemTitle').focus();
+    try {
+        const res = await fetch(`${API}/memory-search/item?type=${encodeURIComponent(result.type)}&id=${encodeURIComponent(result.id)}`);
+        if (!res.ok) throw new Error(String(res.status));
+        const item = await res.json();
+        if (itemOpener === opener) showItem(item, READ_ONLY_NOTE);
+    } catch (error) {
+        if (itemOpener === opener) {
+            document.getElementById('itemNote').textContent =
+                `The whole item could not be read (${error.message}): this is the part the search returned.`;
+        }
+    }
+}
+
+function closeItem() {
+    document.getElementById('itemPanel').hidden = true;
+    document.getElementById('searchLayout').classList.remove('with-item');
+    document.querySelectorAll('.result-card.open').forEach(card => card.classList.remove('open'));
+    if (itemOpener && document.contains(itemOpener)) itemOpener.focus();
+    itemOpener = null;
+}
 </script>
 {% endblock %}

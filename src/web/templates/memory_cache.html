@@ -89,10 +89,10 @@
     }
     .stat-card.blue .value   { color: var(--accent-blue, #3b82f6); }
     .stat-card.green .value  { color: var(--success, #22c55e); }
-    .stat-card.orange .value { color: #f59e0b; }
-    .stat-card.purple .value { color: #a855f7; }
-    .stat-card.cyan .value   { color: #06b6d4; }
-    .stat-card.rose .value   { color: #f43f5e; }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
+    .stat-card.purple .value { color: var(--on-light-violet, #a855f7); }
+    .stat-card.cyan .value   { color: var(--on-light-cyan, #06b6d4); }
+    .stat-card.rose .value   { color: var(--on-light-red, #f43f5e); }
 
     .stat-card.glow::after {
         content: '';
@@ -248,7 +248,7 @@
     .status-badge.hit  { background: rgba(34,197,94,0.2); color: var(--success); }
     .status-badge.miss { background: rgba(239,68,68,0.2); color: var(--danger); }
     .status-badge.ok   { background: rgba(34,197,94,0.2); color: var(--success); }
-    .status-badge.warn { background: rgba(245,158,11,0.2); color: #f59e0b; }
+    .status-badge.warn { background: rgba(245,158,11,0.2); color: var(--on-light-amber, #f59e0b); }
     .status-badge.fail { background: rgba(239,68,68,0.2); color: var(--danger); }
 
     /* ── Latency bar (percentile viz) ───────────────────────────── */
@@ -945,7 +945,7 @@ function renderOverview(d) {
     const summaryDiv = document.getElementById('summary-text');
     const cacheOk = cs && cs.total_items > 0;
     const fallbackWarn = d.vector_health && d.vector_health.fallback_ratio > 0.1
-        ? `<br>⚠️ Fallback rate is <strong style="color:#f59e0b">${pct(d.vector_health.fallback_ratio)}</strong> — LiteLLM may be experiencing issues.`
+        ? `<br>⚠️ Fallback rate is <strong style="color:var(--on-light-amber, #f59e0b)">${pct(d.vector_health.fallback_ratio)}</strong> — LiteLLM may be experiencing issues.`
         : '';
     summaryDiv.innerHTML = `
         <strong style="color:var(--text-primary)">${fmt(mt.total)} memories</strong> were created in ${esc(periodText(d))}, all stores together;

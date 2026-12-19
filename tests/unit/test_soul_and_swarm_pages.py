@@ -24,6 +24,8 @@ STANDARD, ADMIN = "standard-key-of-the-test", "admin-key-of-the-test"
 BROWSER = {"X-API-Key": "sent-by-the-browser", "X-Operator-Key": "sent-by-the-browser"}
 JSON = {"content-type": "application/json"}
 MARKED_STUB = "window.marked = { parse: text => '<p>' + String(text).replace(/&/g, '&amp;').replace(/</g, '&lt;') + '</p>' };"
+CHART_STUB = "window.Chart = class { constructor(canvas, config) { this.config = config; } destroy() {} update() {} };"
+STUBS = {"marked.min.js": MARKED_STUB, "chart.js": CHART_STUB}
 
 
 @pytest.fixture
@@ -135,7 +137,7 @@ def open_page(page, dashboard, path, theme):
     def serve(route):
         url = urlsplit(route.request.url)
         if f"{url.scheme}://{url.netloc}" != ORIGIN:
-            route.fulfill(status=200, content_type="application/javascript", body=MARKED_STUB if url.path.endswith("marked.min.js") else "")
+            route.fulfill(status=200, content_type="application/javascript", body=STUBS.get(url.path.rsplit("/", 1)[-1], ""))
         elif url.path == path:
             route.fulfill(status=200, content_type="text/html", body=html)
         elif url.path.startswith("/static/") and (STATIC / url.path[len("/static/"):]).is_file():
@@ -187,4 +189,49 @@ def test_soul_lists_the_files_of_a_root_and_shows_the_first_file(page, dashboard
     page.wait_for_function("document.getElementById('soul-content').textContent.includes('first line of the file')", timeout=5000)
     assert page.locator("#tree-mind .file-tree-item").all_text_contents() == ["📄SOUL.md2.0k"]
     assert {"/api/admin/files/mind", "/api/admin/files/mind/SOUL.md"} <= set(seen.requests)
+    assert seen.errors == []
+
+
+# ── /roundtable: a finished roundtable is drawn from what the API stored ─────────────────────────
+
+def open_roundtable(page, dashboard, detail, **listing):
+    """Open the page on a list of 22 roundtables and view the first one, a scheduled job's."""
+    dashboard.api["/engine/roundtable"] = {"items": [
+        {"session_id": "c-1", "session_type": "cron", "source": "archive", "title": "Roundtable Architecture Review",
+         "participants": [], "message_count": 14, "created_at": "2026-12-14T10:00:00+00:00"},
+    ], "total": 22, "page": 1, "page_size": 50, "has_more": False, **listing}
+    dashboard.api["/engine/roundtable/c-1"] = {"session_id": "c-1", "topic": "Roundtable Architecture Review",
+                                               "created_at": "2026-12-14T10:00:00+00:00", **detail}
+    seen = open_page(page, dashboard, "/roundtable", "dark")
+    page.wait_for_selector("#history-body tr.clickable", state="attached", timeout=5000)
+    page.evaluate("viewRoundtable('c-1', 'cron')")
+    page.wait_for_selector("#roundtable-detail", state="visible", timeout=5000)
+    return seen
+
+
+def test_a_roundtable_whose_turns_were_not_kept_says_so_in_place_of_an_empty_graph(page, dashboard):
+    seen = open_roundtable(page, dashboard, {"participants": ["analyst", "devops", "memory"], "rounds": 2, "turn_count": 6,
+                                             "synthesis": "Six turns, two rounds.", "turns": []}, total_turns=41)
+    assert page.locator("#turns-notice").text_content() == (
+        "The turns of this roundtable were not kept: it ran 6 turns in 2 rounds, and none of them is stored.")
+    assert not page.locator("#rt-graph-box").is_visible() and not page.locator("#rt-charts-row").is_visible()
+    assert page.locator("#rt-detail-title").text_content() == "Roundtable Architecture Review"
+    assert page.locator("#synthesis-content").text_content() == "Six turns, two rounds."
+    # The header's total is the figure of the list route; the roundtable on view does not replace it.
+    assert page.locator("#stat-total").text_content() == "22" and page.locator("#stat-turns").text_content() == "41"
+    assert seen.errors == []
+
+
+def test_turns_without_a_round_number_are_drawn_and_a_total_the_api_does_not_give_is_not_invented(page, dashboard):
+    seen = open_roundtable(page, dashboard, {"participants": ["devops"], "rounds": 1, "turn_count": 3, "synthesis": "", "turns": [
+        {"agent_id": "devops", "round": 1, "content": "numbered", "duration_ms": 0},
+        {"agent_id": "analyst", "round": None, "content": "<i>unnumbered</i>", "duration_ms": 0},
+        {"agent_id": "analyst", "content": "no round key", "duration_ms": 0}]})
+    assert page.locator("#turn-timeline .round-divider").all_text_contents() == ["No round recorded", "Round 1 — EXPLORE"]
+    assert page.locator("#turn-timeline .turn-content").all_text_contents() == ["<i>unnumbered</i>", "no round key", "numbered"]
+    assert page.locator("#agent-legend").text_content().split() == ["devops", "analyst"]
+    assert page.locator("#rt-graph-box").is_visible() and not page.locator("#turns-notice").is_visible()
+    # The graph holds the topic, the two agents and one node for each of the three stored turns.
+    assert page.evaluate("rtNetwork.body.data.nodes.length") == 6
+    assert page.locator("#stat-turns").text_content() == "not available"
     assert seen.errors == []

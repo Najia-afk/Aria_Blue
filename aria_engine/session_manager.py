@@ -247,6 +247,7 @@ class NativeSessionManager:
         offset: int = 0,
         sort: str = "updated_at",
         order: str = "desc",
+        exclude_metadata_key: str | None = None,
     ) -> dict[str, Any]:
         """
         List sessions with filtering, search, and pagination.
@@ -255,6 +256,7 @@ class NativeSessionManager:
             agent_id: Filter by agent.
             session_type: Filter by type ('chat', 'roundtable', 'cron').
             exclude_types: Exclude sessions with these session_type values.
+            exclude_metadata_key: Exclude sessions whose metadata holds this key.
             search: Full-text search in title and messages.
             limit: Page size (max 100).
             offset: Offset for pagination.
@@ -281,6 +283,8 @@ class NativeSessionManager:
             filters.append(EngineChatSession.session_type == session_type)
         if exclude_types:
             filters.append(EngineChatSession.session_type.not_in(exclude_types))
+        if exclude_metadata_key:
+            filters.append(EngineChatSession.metadata_json[exclude_metadata_key].astext.is_(None))
         if search:
             pattern = f"%{search}%"
             search_in_messages = (
@@ -1200,13 +1204,22 @@ class NativeSessionManager:
         These are sessions created by agents or page loads that never received
         a message. No archival — pure garbage collection.
 
+        A session whose counter is 0 but that holds messages is not a ghost: a
+        roundtable and a swarm store their turns without counting them. Such a
+        session is archived with its messages, as every other clean-up does.
+
         Args:
             older_than_minutes: Sessions with message_count=0 older than this
                 are deleted. Pass 0 to delete all ghosts regardless of age.
 
         Returns:
-            Number of sessions deleted.
+            Number of sessions deleted (the archived ones are not counted).
         """
+        has_messages = (
+            select(EngineChatMessage.id)
+            .where(EngineChatMessage.session_id == EngineChatSession.id)
+            .exists()
+        )
         async with self._async_session() as session:
             async with session.begin():
                 if older_than_minutes > 0:
@@ -1218,12 +1231,26 @@ class NativeSessionManager:
                 else:
                     where_clause = EngineChatSession.message_count == 0
 
+                kept = await session.execute(
+                    select(EngineChatSession.id).where(where_clause, has_messages)
+                )
+                not_ghosts = [str(row[0]) for row in kept.all()]
+
                 result = await session.execute(
                     delete(EngineChatSession)
-                    .where(where_clause)
+                    .where(where_clause, ~has_messages)
                     .returning(EngineChatSession.id)
                 )
                 deleted = len(result.all())
+
+        archived = 0
+        for session_id in not_ghosts:
+            archived += bool(await self.archive_session(session_id))
+        if archived:
+            logger.info(
+                "Ghost purge: archived %d sessions that hold messages under a zero counter",
+                archived,
+            )
 
         if deleted:
             logger.info(

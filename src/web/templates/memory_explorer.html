@@ -180,7 +180,7 @@
 }
 .similarity-badge {
     background: rgba(0, 200, 83, 0.15);
-    color: #4caf50;
+    color: var(--on-light-green, #4caf50);
     padding: 0.15rem 0.5rem;
     border-radius: 10px;
     font-size: 0.75rem;
@@ -344,11 +344,11 @@
     <div class="search-row">
         <div class="input-group">
             <label for="searchQuery">Query (natural language)</label>
-            <input type="text" class="input" id="searchQuery" placeholder="e.g. What patterns relate to goal completion?">
+            <input type="text" class="input" id="searchQuery" aria-label="Search semantic memories" placeholder="e.g. What patterns relate to goal completion?">
         </div>
         <div class="input-group">
             <label for="searchLimit">Limit</label>
-            <select class="input fit-select" id="searchLimit">
+            <select class="input fit-select" id="searchLimit" aria-label="Number of results">
                 <option value="5">5</option>
                 <option value="10" selected>10</option>
                 <option value="25">25</option>
@@ -375,13 +375,13 @@
 <div class="filters memory-filters" style="margin-bottom:1rem;">
     <div class="filter-group">
         <label class="filter-label">Source:</label>
-        <select id="sourceFilter" class="input fit-select" onchange="loadMemories()">
+        <select id="sourceFilter" aria-label="Filter by source" class="input fit-select" onchange="loadMemories()">
             <option value="">All Sources</option>
         </select>
     </div>
     <div class="filter-group">
         <label class="filter-label">Min Importance:</label>
-        <select id="impFilter" class="input fit-select" onchange="loadMemories()">
+        <select id="impFilter" aria-label="Filter by importance" class="input fit-select" onchange="loadMemories()">
             <option value="0">Any</option>
             <option value="0.3">≥ 0.3</option>
             <option value="0.5">≥ 0.5</option>
@@ -412,7 +412,7 @@ function categoryChipStyle(category, active = false) {
     const bgA = active ? 0.3 : 0.16;
     const borderA = active ? 0.72 : 0.45;
     const textL = active ? 86 : 80;
-    return `background: hsla(${hue}, 88%, 58%, ${bgA}); border: 1px solid hsla(${hue}, 90%, 62%, ${borderA}); color: hsl(${hue}, 90%, ${textL}%);`;
+    return `background: hsla(${hue}, 88%, 58%, ${bgA}); border: 1px solid hsla(${hue}, 90%, 62%, ${borderA}); color: hsl(${hue}, 90%, var(--tint-text-l, ${textL}%));`;
 }
 
 function hashHue(text) {
@@ -438,9 +438,9 @@ async function loadStats() {
 
         // Category chips
         const chips = document.getElementById('categoryChips');
-        chips.innerHTML = `<span class="cat-chip ${!activeCategory ? 'active' : ''}" style="${categoryChipStyle('all', !activeCategory)}" onclick="filterCategory('')">All<span class="chip-count">${d.total}</span></span>`;
+        chips.innerHTML = `<span role="button" tabindex="0" class="cat-chip ${!activeCategory ? 'active' : ''}" style="${categoryChipStyle('all', !activeCategory)}" onclick="filterCategory('')">All<span class="chip-count">${d.total}</span></span>`;
         for (const [cat, cnt] of Object.entries(d.by_category || {})) {
-            chips.innerHTML += `<span class="cat-chip ${activeCategory === cat ? 'active' : ''}" style="${categoryChipStyle(cat, activeCategory === cat)}" onclick="filterCategory('${escapeHtml(cat)}')">${escapeHtml(cat)}<span class="chip-count">${cnt}</span></span>`;
+            chips.innerHTML += `<span role="button" tabindex="0" class="cat-chip ${activeCategory === cat ? 'active' : ''}" style="${categoryChipStyle(cat, activeCategory === cat)}" onclick="filterCategory('${escapeHtml(cat)}')">${escapeHtml(cat)}<span class="chip-count">${cnt}</span></span>`;
         }
 
         // Source filter

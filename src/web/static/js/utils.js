@@ -173,3 +173,12 @@ function closeModal(id) {
         modal.classList.remove('active');
     }
 }
+
+// S-191: an element that acts as a button (role="button" with a tabindex) answers Enter and Space like one.
+document.addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !target.matches('[role="button"][tabindex]:not(button)')) return;
+    event.preventDefault();
+    target.click();
+});

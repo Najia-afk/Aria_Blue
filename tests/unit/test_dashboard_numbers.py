@@ -622,10 +622,62 @@ def test_memories_page_names_the_store_it_counts_and_the_page_its_categories_com
                                   "engine/allowance", "engine/cron", "heartbeat", "health", "proposals",
                                   "memories/pending_consent_actions",
                                   "engine/agents", "skills/health/dashboard", "sessions/stats", "sessions/hourly",
-                                  "memory-cache/analytics", "skills/insights", "thoughts"])
+                                  "memory-cache/analytics", "skills/insights", "thoughts",
+                                  "memory-search", "memory-search/item"])
 def test_routes_the_pages_read_get_the_standard_key_and_nothing_stronger(dashboard, path):
     assert dashboard.client.get(f"/api/{path}", headers={"X-API-Key": "sent-by-the-browser"}).status_code == 200
     [call] = dashboard.sent
     assert call["method"] == "GET" and call["url"].endswith(f"/{path}")
     assert call["headers"].get("X-API-Key") == STANDARD and ADMIN not in call["headers"].values()
     assert "x-operator-key" not in {name.lower() for name in call["headers"]}
+
+
+# ── /memory-search: search, open an item, change nothing (S-188) ─────────────
+
+MEMORY_HIT = {"type": "semantic_memory", "id": "11111111-1111-1111-1111-111111111111", "title": "NAS backup <b>plan</b>",
+              "content": "The NAS backup runs on Sunday.", "category": "ops", "relevance": 0.82, "importance": 0.6,
+              "source": "work_cycle", "created_at": "2026-06-01T10:00:00+00:00"}
+
+
+def test_memory_search_page_only_reads_and_never_asks_for_an_access_to_be_counted(dashboard):
+    html = dashboard.client.get("/memory-search").get_data(as_text=True)
+    own = html[html.index("const STORE_SHARE"):]
+    own = own[:own.index("</script>")]
+
+    assert "Memory Search" in html and html.count("<h1>🔍 Unified Memory Search</h1>") == 1
+    assert re.findall(r"fetch\(`\$\{API\}/([^?`]+)", own) == ["memory-search", "memory-search/item"]
+    assert "touch_access" not in html and not re.search(r"method\s*:", own)  # two GETs, no parameter that writes
+    assert "innerHTML" not in own  # what the API answers is set as text
+    # Every control has a name and is reached by the keyboard: a labelled field and buttons.
+    assert 'aria-label="Search memories"' in html and html.count('<button type="button" class="chip active"') == 6
+    assert html.count('aria-pressed="true"') == 6 and "<span class=\"chip" not in html
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_memory_search_opens_an_item_whole_by_keyboard_and_asks_for_no_access_to_be_counted(viewer, dashboard, theme):
+    dashboard.api["/memory-search"] = {"query": "nas", "total": 2, "by_type": {},
+                                       "results": [MEMORY_HIT, {**MEMORY_HIT, "id": "22222222-2222-2222-2222-222222222222"}]}
+    dashboard.api["/memory-search/item"] = {**MEMORY_HIT, "text": "The NAS backup runs on Sunday.\nThe part the search cut.",
+                                            "updated_at": None, "accessed_at": None, "access_count": 4, "metadata": {"goal": "g-1"}}
+    seen = open_page(viewer, dashboard, "/memory-search", theme)
+    viewer.fill("#searchInput", "nas")
+    viewer.press("#searchInput", "Enter")
+    # Six stores answer the same two results: they read the same and are shown once.
+    settle(viewer, "document.querySelectorAll('.result-card').length === 1")
+    assert viewer.locator(".result-title").text_content() == "NAS backup <b>plan</b>"
+    assert viewer.locator(".result-copies").text_content() == "×12 the same"
+
+    viewer.press(".result-title", "Enter")
+    settle(viewer, "document.getElementById('itemNote').textContent.startsWith('Read-only')")
+    assert viewer.locator("#itemText").text_content().endswith("The part the search cut.")
+    fields = dict(zip(viewer.locator("#itemFields dt").all_text_contents(), viewer.locator("#itemFields dd").all_text_contents()))
+    assert (fields["Source"], fields["Category"], fields["Importance"], fields["Accesses counted"]) == ("work_cycle", "ops", "60%", "4")
+    assert '"goal": "g-1"' in viewer.locator("#itemMetadata").text_content()
+
+    asked = [request for request in seen.requests if request.startswith("/api/memory-search")]
+    assert len(asked) == 7 and sum("/item?" in request for request in asked) == 1
+    assert not any("touch_access" in request for request in seen.requests)
+    assert {call["method"] for call in dashboard.sent} == {"GET"}
+    for selector in (".result-content", ".result-footer", ".item-fields dt", ".chip.active", ".type-badge", ".search-btn"):
+        assert viewer.evaluate(CONTRAST, selector) >= 4.5, selector
+    assert seen.errors == []

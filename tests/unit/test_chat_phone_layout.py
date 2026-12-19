@@ -85,7 +85,7 @@ def page(browser):
     page.close()
 
 
-def open_phone_chat(page, theme):
+def open_phone_chat(page, theme, sessions=SESSIONS, listed=60):
     html = _render_chat_page()
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
@@ -101,7 +101,7 @@ def open_phone_chat(page, theme):
         elif url.path == f"/api/engine/sessions/{SESSION}/messages":
             route.fulfill(status=200, content_type="application/json", body=json.dumps(HISTORY))
         elif url.path == "/api/engine/sessions":
-            route.fulfill(status=200, content_type="application/json", body=json.dumps(SESSIONS))
+            route.fulfill(status=200, content_type="application/json", body=json.dumps(sessions))
         else:
             route.fulfill(status=200 if url.path.startswith("/api/") else 404, content_type="application/json", body="{}")
 
@@ -111,7 +111,7 @@ def open_phone_chat(page, theme):
     page.add_init_script(f"localStorage.setItem('aria-theme', '{theme}')")
     page.goto(f"{ORIGIN}/chat/{SESSION}")
     page.wait_for_function("document.querySelectorAll('#chatMessages .message').length === 80")
-    page.wait_for_function("document.querySelectorAll('#sessionList .session-item').length === 60")
+    page.wait_for_function(f"document.querySelectorAll('#sessionList .session-item').length === {listed}")
     return errors
 
 
@@ -144,4 +144,31 @@ def test_phone_composer_stays_in_view_and_both_lists_scroll(page, theme):
     drawer = page.evaluate(MEASURE)["list"]
     assert drawer["clientHeight"] < drawer["scrollHeight"] and drawer["bottom"] <= PHONE["height"]
     assert page.evaluate("(list => { list.scrollTop = list.scrollHeight; return list.scrollTop > 0; })(document.getElementById('sessionList'))")
+    assert errors == []
+
+
+RUNNING, EMPTY, TALK = (f"00000000-0000-0000-0000-00000000000{n}" for n in "abc")
+
+
+def test_a_session_whose_turn_is_running_is_listed_as_running_and_the_toggle_states_what_it_hides(page):
+    """A work cycle stores its messages when its turn ends: for ten minutes it holds none."""
+    listing = {"hidden_count": 37, "sessions": [
+        {"id": RUNNING, "agent_id": "aria", "session_type": "cron", "message_count": 0, "turn_running": True,
+         "updated_at": "2026-12-19T01:20:00+00:00"},
+        {"id": EMPTY, "agent_id": "aria", "session_type": "interactive", "message_count": 0, "turn_running": False,
+         "updated_at": "2026-12-19T01:10:00+00:00"},
+        {"id": TALK, "title": "Talk", "agent_id": "aria", "session_type": "interactive", "message_count": 4,
+         "updated_at": "2026-12-19T01:00:00+00:00"},
+    ]}
+    errors = open_phone_chat(page, "light", sessions=listing, listed=1)
+    # Hidden by default: the 37 sessions the API left out and the scheduled one this page holds.
+    assert page.locator("#hiddenSessionCount").text_content() == "(38 hidden)"
+
+    page.evaluate("document.getElementById('showAgentSessions').click()")
+    page.wait_for_function("document.querySelectorAll('#sessionList .session-item').length === 2")
+    running = page.locator(f"#sessionList .session-item[data-id='{RUNNING}']")
+    assert "ghost-session" not in running.get_attribute("class")
+    assert running.locator(".session-type-badge.running").text_content() == "running"
+    assert page.locator(f"#sessionList .session-item[data-id='{EMPTY}']").count() == 0
+    assert page.locator("#hiddenSessionCount").text_content() == ""
     assert errors == []

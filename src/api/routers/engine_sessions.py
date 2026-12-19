@@ -25,6 +25,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from aria_engine.config import EngineConfig
 from aria_engine.session_manager import NativeSessionManager
+from aria_engine.turns_in_progress import is_running
 from deps import SESSION_STARTER_KEY, calling_session_id, started_by_calling_session, verified_caller
 
 logger = logging.getLogger("aria.api.sessions")
@@ -50,6 +51,8 @@ class SessionResponse(BaseModel):
     updated_at: str | None = None
     last_message_at: str | None = None
     metadata: dict[str, Any] | None = None
+    # True while this process runs a turn of the session: the turn's messages are stored when it ends.
+    turn_running: bool = False
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -66,6 +69,8 @@ class SessionListResponse(BaseModel):
     limit: int
     offset: int
     has_more: bool
+    # With exclude_agent_sessions: how many sessions that leaves out of ``total``. None when not counted.
+    hidden_count: int | None = None
 
 
 class MessageResponse(BaseModel):
@@ -142,7 +147,7 @@ async def list_sessions(
     ),
     exclude_agent_sessions: bool = Query(
         default=False,
-        description="When true, exclude cron/swarm/subagent sessions (show only interactive+roundtable)",
+        description="When true, exclude cron/swarm/subagent sessions and the sessions another session started (delegated)",
     ),
     search: str | None = Query(
         default=None,
@@ -187,12 +192,19 @@ async def list_sessions(
         agent_id=agent_id,
         session_type=session_type,
         exclude_types=_AGENT_TYPES if exclude_agent_sessions else None,
+        # A delegated session is one that another session started, whatever its type.
+        exclude_metadata_key=SESSION_STARTER_KEY if exclude_agent_sessions else None,
         search=search,
         limit=limit,
         offset=offset,
         sort=sort,
         order=order,
     )
+    for item in result["sessions"]:
+        item["turn_running"] = is_running(item.get("session_id"))
+    if exclude_agent_sessions and not (date_from or date_to):
+        everything = await mgr.list_sessions(agent_id=agent_id, session_type=session_type, search=search, limit=1)
+        result["hidden_count"] = max(0, everything["total"] - result["total"])
 
     # Apply date range filter at API level
     # (kept out of manager to avoid over-complicating the SQL builder)

@@ -33,6 +33,9 @@
         font-weight: 600;
         color: var(--accent-primary);
     }
+    .stat-box .value.no-figure {
+        font-size: 0.9rem;
+    }
     .stat-box .label {
         font-size: 0.75rem;
         color: var(--text-muted);
@@ -138,7 +141,7 @@
     .agent-chip.selected {
         background: rgba(139, 92, 246, 0.2);
         border-color: #8b5cf6;
-        color: #a78bfa;
+        color: var(--on-light-violet, #a78bfa);
     }
     .agent-chip .dot {
         width: 8px;
@@ -279,9 +282,9 @@
         padding: 2px 8px;
         font-weight: 700;
     }
-    .status-badge.running { background: rgba(59,130,246,0.2); color: #60a5fa; }
-    .status-badge.completed { background: rgba(34,197,94,0.2); color: #22c55e; }
-    .status-badge.failed { background: rgba(239,68,68,0.2); color: #ef4444; }
+    .status-badge.running { background: rgba(59,130,246,0.2); color: var(--on-light-blue, #60a5fa); }
+    .status-badge.completed { background: rgba(34,197,94,0.2); color: var(--on-light-green, #22c55e); }
+    .status-badge.failed { background: rgba(239,68,68,0.2); color: var(--on-light-red, #ef4444); }
 
     .btn-primary {
         padding: 0.5rem 1.25rem;
@@ -343,7 +346,7 @@
         margin-bottom: 1.5rem;
     }
     .synthesis-box h4 {
-        color: #22c55e;
+        color: var(--on-light-green, #22c55e);
         margin-bottom: 0.75rem;
         display: flex;
         align-items: center;
@@ -368,7 +371,7 @@
         border-color: #0ea5e955;
     }
     .chunk-notice h4 {
-        color: #f59e0b;
+        color: var(--on-light-amber, #f59e0b);
         margin-bottom: 0.35rem;
         display: flex;
         align-items: center;
@@ -428,7 +431,7 @@
             <div class="label">Agents</div>
         </div>
         <div class="stat-box">
-            <div class="value" id="stat-turns">0</div>
+            <div class="value" id="stat-turns">—</div>
             <div class="label">Total Turns</div>
         </div>
     </div>
@@ -451,7 +454,7 @@
                 <label>Mode</label>
                 <div style="display:flex;gap:0;border:1px solid var(--border-color);border-radius:var(--radius-md);overflow:hidden;">
                     <button type="button" class="mode-btn active" data-mode="roundtable" onclick="setMode('roundtable')"
-                        style="padding:0.5rem 1rem;background:rgba(139,92,246,0.2);border:none;color:#a78bfa;font-weight:600;font-size:0.85rem;cursor:pointer;">
+                        style="padding:0.5rem 1rem;background:rgba(139,92,246,0.2);border:none;color:var(--on-light-violet, #a78bfa);font-weight:600;font-size:0.85rem;cursor:pointer;">
                         🔄 Roundtable
                     </button>
                     <button type="button" class="mode-btn" data-mode="swarm" onclick="setMode('swarm')"
@@ -537,17 +540,21 @@
     </div>
 
     <div id="roundtable-detail" style="display: none;">
+        <div class="content-card" style="margin-bottom:1rem;">
+            <h3 id="rt-detail-title" style="margin:0 0 0.25rem 0;"></h3>
+            <div id="rt-detail-summary" style="color:var(--text-secondary);font-size:0.85rem;"></div>
+        </div>
         <!-- Swarm Consensus Gauge (shown only for swarm results) -->
         <div id="swarm-consensus-box" style="display:none;margin-bottom:1.5rem;">
             <div class="content-card" style="border-color:#f59e0b40;">
-                <h4 style="color:#f59e0b;display:flex;align-items:center;gap:0.5rem;">🐝 Swarm Consensus</h4>
+                <h4 style="color:var(--on-light-amber, #f59e0b);display:flex;align-items:center;gap:0.5rem;">🐝 Swarm Consensus</h4>
                 <div style="display:flex;align-items:center;gap:1.5rem;margin-top:0.5rem;">
                     <div style="flex:1;">
                         <div style="background:var(--bg-primary);border-radius:8px;height:24px;overflow:hidden;position:relative;">
                             <div id="consensus-bar" style="height:100%;background:linear-gradient(90deg,#ef4444,#f59e0b,#22c55e);border-radius:8px;transition:width 0.5s;width:0%;"></div>
                         </div>
                     </div>
-                    <div id="consensus-score" style="font-size:1.5rem;font-weight:700;color:#f59e0b;min-width:60px;text-align:center;">—</div>
+                    <div id="consensus-score" style="font-size:1.5rem;font-weight:700;color:var(--on-light-amber, #f59e0b);min-width:60px;text-align:center;">—</div>
                 </div>
                 <div style="display:flex;gap:1.5rem;margin-top:0.75rem;font-size:0.8rem;color:var(--text-muted);">
                     <span>Iterations: <strong id="swarm-iters">—</strong></span>
@@ -565,7 +572,8 @@
 
         <!-- Graph Visualization -->
         <div class="legend" id="agent-legend"></div>
-        <div class="graph-container">
+        <div id="turns-notice" class="empty-state" role="status" style="display:none;"></div>
+        <div class="graph-container" id="rt-graph-box">
             <div id="roundtable-graph"></div>
         </div>
 
@@ -576,7 +584,7 @@
         </div>
 
         <!-- Turn-by-turn Timeline -->
-        <div class="charts-row">
+        <div class="charts-row" id="rt-charts-row">
             <div class="content-card">
                 <h4>📊 Participation</h4>
                 <div style="position:relative;height:220px;">
@@ -647,7 +655,7 @@ function setMode(mode) {
         const isActive = b.dataset.mode === mode;
         b.classList.toggle('active', isActive);
         b.style.background = isActive ? 'rgba(139,92,246,0.2)' : 'var(--bg-tertiary)';
-        b.style.color = isActive ? '#a78bfa' : 'var(--text-secondary)';
+        b.style.color = isActive ? 'var(--on-light-violet, #a78bfa)' : 'var(--text-secondary)';
     });
     // Toggle form fields
     document.querySelectorAll('.roundtable-only').forEach(el => el.style.display = mode === 'roundtable' ? '' : 'none');
@@ -679,6 +687,90 @@ function fmtDate(iso) {
 function safeNumber(value, fallback = 0) {
     const n = Number(value);
     return Number.isFinite(n) ? n : fallback;
+}
+
+// ── What the API stored ──────────────────────────────────────────────────
+
+// A header figure is the API's own number. Where the API gives none the page says so: it counts nothing itself.
+function showApiFigure(id, value) {
+    const el = document.getElementById(id);
+    const known = typeof value === 'number' && Number.isFinite(value);
+    el.textContent = known ? String(value) : 'not available';
+    el.classList.toggle('no-figure', !known);
+}
+
+function isSwarmResult(rt) {
+    return rt?._mode === 'swarm' || rt?.consensus_score != null;
+}
+
+// A turn is drawn in the round the API gives it. One without a round number is drawn too, under round 0.
+function turnRound(turn) {
+    const n = Number.parseInt(turn?.round, 10);
+    return Number.isFinite(n) && n > 0 ? n : 0;
+}
+
+function turnAgent(turn) {
+    return String(turn?.agent_id || 'unknown');
+}
+
+function roundLabel(rt, r) {
+    if (isSwarmResult(rt)) return `Iteration ${r}`;
+    return r > 0 ? `Round ${r}` : 'No round recorded';
+}
+
+// Every turn the API returned: the turns of a roundtable, or the votes of a swarm by iteration.
+function storedTurns(rt) {
+    if (Array.isArray(rt?.turns)) return rt.turns.filter(Boolean);
+    return (Array.isArray(rt?.votes) ? rt.votes : []).filter(Boolean).map(v => ({ ...v, round: v.iteration }));
+}
+
+function roundNumbersOf(turns) {
+    return [...new Set(turns.map(turnRound))].sort((a, b) => a - b);
+}
+
+// The declared participants, then any agent that holds a stored turn without being declared.
+function participantsOf(rt, turns) {
+    const declared = (Array.isArray(rt?.participants) ? rt.participants : []).filter(Boolean).map(String);
+    return [...new Set([...declared, ...turns.map(turnAgent)])];
+}
+
+function apiTurnCount(rt) {
+    const value = rt?.turn_count ?? rt?.vote_count;
+    return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+function plural(n, noun) {
+    return `${n} ${noun}${n === 1 ? '' : 's'}`;
+}
+
+// Title, the API's figures, and a sentence in place of the graph where no turn is stored.
+function renderDetailHead(rt, turns, participants) {
+    const swarm = isSwarmResult(rt);
+    const kind = swarm ? 'swarm' : 'roundtable';
+    const noun = swarm ? 'vote' : 'turn';
+    const counted = apiTurnCount(rt);
+    const rounds = Math.round(safeNumber(swarm ? rt.iterations : rt.rounds, 0));
+    const figure = counted == null
+        ? `${noun} count not available`
+        : plural(counted, noun) + (rounds > 0 ? ` in ${plural(rounds, swarm ? 'iteration' : 'round')}` : '');
+
+    document.getElementById('rt-detail-title').textContent = rt.topic || '(untitled)';
+    document.getElementById('rt-detail-summary').textContent =
+        [fmtDate(rt.created_at), plural(participants.length, 'participant'), figure].join(' · ');
+
+    let text = '';
+    if (!turns.length) {
+        text = counted > 0
+            ? `The ${noun}s of this ${kind} were not kept: it ran ${figure}, and none of them is stored.`
+            : `The ${noun}s of this ${kind} were not kept.`;
+    } else if (counted != null && turns.length < counted) {
+        text = `${turns.length} of the ${plural(counted, noun)} of this ${kind} are stored; the others were not kept.`;
+    }
+    const notice = document.getElementById('turns-notice');
+    notice.textContent = text;
+    notice.style.display = text ? 'block' : 'none';
+    document.getElementById('rt-graph-box').style.display = turns.length ? '' : 'none';
+    document.getElementById('rt-charts-row').style.display = turns.length ? '' : 'none';
 }
 
 function renderChunkNotice(rt) {
@@ -881,11 +973,12 @@ function renderRoundtableDetail(rt) {
     document.getElementById('no-roundtable').style.display = 'none';
     document.getElementById('roundtable-detail').style.display = 'block';
 
-    // Stats
-    document.getElementById('stat-turns').textContent = rt.turn_count || rt.turns?.length || 0;
+    const turns = storedTurns(rt);
+    const participants = participantsOf(rt, turns);
+    renderDetailHead(rt, turns, participants);
 
     // Swarm consensus gauge
-    const isSwarm = rt._mode === 'swarm' || rt.consensus_score != null;
+    const isSwarm = isSwarmResult(rt);
     const consensusBox = document.getElementById('swarm-consensus-box');
     if (isSwarm && rt.consensus_score != null) {
         consensusBox.style.display = 'block';
@@ -905,7 +998,6 @@ function renderRoundtableDetail(rt) {
 
     // Legend
     const legendDiv = document.getElementById('agent-legend');
-    const participants = rt.participants || [];
     legendDiv.innerHTML = participants.map(a => {
         const c = agentColor(a);
         return `<div class="legend-item"><span class="legend-dot" style="background:${c}"></span> ${esc(a)}</div>`;
@@ -919,12 +1011,15 @@ function renderRoundtableDetail(rt) {
         document.getElementById('synthesis-box').style.display = 'none';
     }
 
-    // Graph
-    renderRoundtableGraph(rt);
-
-    // Charts
-    renderParticipationChart(rt);
-    renderDurationChart(rt);
+    // Graph and charts draw the stored turns; where none is stored the notice stands in their place
+    if (turns.length) {
+        renderRoundtableGraph(rt);
+        renderParticipationChart(rt);
+        renderDurationChart(rt);
+    } else if (rtNetwork) {
+        rtNetwork.destroy();
+        rtNetwork = null;
+    }
 
     // Timeline
     renderTimeline(rt);
@@ -934,10 +1029,9 @@ function renderRoundtableDetail(rt) {
 
 function renderRoundtableGraph(rt) {
     const container = document.getElementById('roundtable-graph');
-    const turns = (rt.turns || []).filter(t => Number.isFinite(Number.parseInt(t?.round, 10)));
-    const participants = rt.participants || [];
-    const roundNumbers = [...new Set(turns.map(t => Number.parseInt(t.round, 10)).filter(n => Number.isFinite(n) && n > 0))]
-        .sort((a, b) => a - b);
+    const turns = storedTurns(rt);
+    const participants = participantsOf(rt, turns);
+    const roundNumbers = roundNumbersOf(turns);
 
     const nodes = [];
     const edges = [];
@@ -985,30 +1079,31 @@ function renderRoundtableGraph(rt) {
 
     // Round nodes (small, show interaction flow)
     for (const r of roundNumbers) {
-        const roundTurns = turns.filter(t => t.round === r);
+        const roundTurns = turns.filter(t => turnRound(t) === r);
         const roundRadius = agentRadius + 60 + (r * 50);
 
         roundTurns.forEach((t, ti) => {
-            const agentIdx = participants.indexOf(t.agent_id);
-            if (agentIdx < 0) return;
+            const agent = turnAgent(t);
+            const agentIdx = participants.indexOf(agent);
             const angle = (2 * Math.PI * agentIdx) / participants.length - Math.PI / 2;
             const x = roundRadius * Math.cos(angle) + (ti * 5);
             const y = roundRadius * Math.sin(angle) + (ti * 5);
-            const c = agentColor(t.agent_id);
+            const c = agentColor(agent);
 
-            const nodeId = `turn-r${r}-${t.agent_id}`;
+            // One node per stored turn: an agent may hold several turns in a round
+            const nodeId = `turn-r${r}-${ti}`;
             nodes.push({
                 id: nodeId,
-                label: `R${r}`,
+                label: r > 0 || isSwarmResult(rt) ? `R${r}` : 'R?',
                 shape: 'diamond',
                 color: { background: `${c}33`, border: c },
                 font: { color: '#d1d5db', size: 9 },
                 size: 10,
-                title: `Round ${r} · ${t.agent_id}\n${t.content?.substring(0, 200)}`,
+                title: `${roundLabel(rt, r)} · ${agent}\n${String(t.content || '').substring(0, 200)}`,
             });
 
             edges.push({
-                from: `agent-${t.agent_id}`,
+                from: `agent-${agent}`,
                 to: nodeId,
                 color: { color: `${c}66` },
                 width: 2,
@@ -1019,8 +1114,8 @@ function renderRoundtableGraph(rt) {
         // Inter-turn edges (shows discussion flow between agents within a round)
         for (let i = 1; i < roundTurns.length; i++) {
             edges.push({
-                from: `turn-r${r}-${roundTurns[i - 1].agent_id}`,
-                to: `turn-r${r}-${roundTurns[i].agent_id}`,
+                from: `turn-r${r}-${i - 1}`,
+                to: `turn-r${r}-${i}`,
                 color: { color: '#55555555' },
                 width: 1,
                 arrows: 'to',
@@ -1049,9 +1144,9 @@ function renderRoundtableGraph(rt) {
         });
         // Connect last round turns to synthesis
         const lastRound = roundNumbers.length ? roundNumbers[roundNumbers.length - 1] : null;
-        turns.filter(t => lastRound != null && t.round === lastRound).forEach(t => {
+        turns.filter(t => lastRound != null && turnRound(t) === lastRound).forEach((t, ti) => {
             edges.push({
-                from: `turn-r${lastRound}-${t.agent_id}`,
+                from: `turn-r${lastRound}-${ti}`,
                 to: 'synthesis',
                 color: { color: '#22c55e33' },
                 width: 1,
@@ -1084,9 +1179,9 @@ function renderRoundtableGraph(rt) {
 // ── Charts ───────────────────────────────────────────────────────────────
 
 function renderParticipationChart(rt) {
-    const turns = (rt.turns || []).filter(t => Number.isFinite(Number.parseInt(t?.round, 10)));
-    const agents = rt.participants || [];
-    const counts = agents.map(a => turns.filter(t => t.agent_id === a).length);
+    const turns = storedTurns(rt);
+    const agents = participantsOf(rt, turns);
+    const counts = agents.map(a => turns.filter(t => turnAgent(t) === a).length);
     ARIAChartHelpers.renderChart(charts, 'chart-participation', 'bar', {
         labels: agents,
         datasets: [{
@@ -1101,15 +1196,14 @@ function renderParticipationChart(rt) {
 }
 
 function renderDurationChart(rt) {
-    const turns = (rt.turns || []).filter(t => Number.isFinite(Number.parseInt(t?.round, 10)));
-    const agents = rt.participants || [];
-    const roundNumbers = [...new Set(turns.map(t => Number.parseInt(t.round, 10)).filter(n => Number.isFinite(n) && n > 0))]
-        .sort((a, b) => a - b);
+    const turns = storedTurns(rt);
+    const agents = participantsOf(rt, turns);
+    const roundNumbers = roundNumbersOf(turns);
 
     const datasets = agents.map(a => ({
         label: a,
         data: roundNumbers.map(roundNumber => {
-            const t = turns.find(t => t.agent_id === a && Number.parseInt(t.round, 10) === roundNumber);
+            const t = turns.find(t => turnAgent(t) === a && turnRound(t) === roundNumber);
             return t ? Math.max(0, Math.round(safeNumber(t.duration_ms, 0))) : 0;
         }),
         borderColor: agentColor(a),
@@ -1118,7 +1212,7 @@ function renderDurationChart(rt) {
     }));
 
     ARIAChartHelpers.renderChart(charts, 'chart-duration', 'line', {
-        labels: roundNumbers.map(r => `Round ${r}`),
+        labels: roundNumbers.map(r => roundLabel(rt, r)),
         datasets,
     }, {
         spanGaps: true,
@@ -1131,7 +1225,7 @@ function renderDurationChart(rt) {
 
 function renderTimeline(rt) {
     const container = document.getElementById('turn-timeline');
-    const isSwarm = rt._mode === 'swarm' || rt.consensus_score != null;
+    const isSwarm = isSwarmResult(rt);
 
     // ── Swarm vote timeline ──────────────────────────────────────
     if (isSwarm && rt.votes && rt.votes.length > 0) {
@@ -1179,7 +1273,7 @@ function renderTimeline(rt) {
             html += `
                 <div class="turn-card synthesis">
                     <div class="turn-header">
-                        <span class="turn-agent" style="color: #22c55e;">🐝 Swarm Consensus</span>
+                        <span class="turn-agent" style="color: var(--on-light-green, #22c55e);">🐝 Swarm Consensus</span>
                         <div class="turn-meta">
                             <span>Score: ${Math.round((rt.consensus_score || 0) * 100)}%</span>
                             <span>${rt.converged ? 'Converged ✓' : 'Not converged'}</span>
@@ -1195,26 +1289,25 @@ function renderTimeline(rt) {
     }
 
     // ── Roundtable turn timeline (original) ──────────────────────
-    const turns = (rt.turns || []).filter(t => Number.isFinite(Number.parseInt(t?.round, 10)));
-    const roundNumbers = [...new Set(turns.map(t => Number.parseInt(t.round, 10)).filter(n => Number.isFinite(n) && n > 0))]
-        .sort((a, b) => a - b);
+    const turns = storedTurns(rt);
+    const roundNumbers = roundNumbersOf(turns);
 
     let html = '';
     const phases = { 1: 'EXPLORE', 2: 'WORK' };
 
     for (const r of roundNumbers) {
-        const phase = r <= 2 ? phases[r] : 'VALIDATE';
-        html += `<div class="round-divider">Round ${r} — ${phase}</div>`;
+        const phase = r < 1 ? '' : (r <= 2 ? phases[r] : 'VALIDATE');
+        html += `<div class="round-divider">${esc(roundLabel(rt, r))}${phase ? ` — ${phase}` : ''}</div>`;
 
-        const roundTurns = turns.filter(t => t.round === r);
+        const roundTurns = turns.filter(t => turnRound(t) === r);
         for (const t of roundTurns) {
-            const color = agentColor(t.agent_id);
+            const color = agentColor(turnAgent(t));
             html += `
                 <div class="turn-card" style="border-left: 3px solid ${color};">
                     <div class="turn-header">
-                        <span class="turn-agent" style="color: ${color};">${esc(t.agent_id)}</span>
+                        <span class="turn-agent" style="color: ${color};">${esc(turnAgent(t))}</span>
                         <div class="turn-meta">
-                            <span>Round ${t.round}</span>
+                            <span>${esc(roundLabel(rt, r))}</span>
                             ${safeNumber(t.duration_ms, 0) > 0 ? `<span>${Math.round(safeNumber(t.duration_ms, 0))}ms</span>` : ''}
                         </div>
                     </div>
@@ -1230,7 +1323,7 @@ function renderTimeline(rt) {
         html += `
             <div class="turn-card synthesis">
                 <div class="turn-header">
-                    <span class="turn-agent" style="color: #22c55e;">🧬 ${esc(rt.synthesizer_id || 'main')}</span>
+                    <span class="turn-agent" style="color: var(--on-light-green, #22c55e);">🧬 ${esc(rt.synthesizer_id || 'main')}</span>
                     <div class="turn-meta"><span>Final Synthesis</span></div>
                 </div>
                 <div class="turn-content">${esc(rt.synthesis)}</div>
@@ -1250,6 +1343,7 @@ async function loadHistory() {
         historyItems = data.items || [];
 
         document.getElementById('stat-total').textContent = data.total || historyItems.length;
+        showApiFigure('stat-turns', data.total_turns);
 
         // Count swarms for stat box
         const swarmCount = historyItems.filter(i => (i.session_type || '').includes('swarm')).length;
@@ -1259,6 +1353,7 @@ async function loadHistory() {
 
     } catch (err) {
         console.error('Load history failed:', err);
+        showApiFigure('stat-turns', null);
         document.getElementById('history-body').innerHTML =
             '<tr><td colspan="6" class="empty-state">Failed to load history</td></tr>';
     }
@@ -1279,12 +1374,12 @@ function renderHistoryRows() {
     body.innerHTML = items.map(item => {
             const isSwarm = (item.session_type || '').includes('swarm');
             const typeBadge = isSwarm
-                ? '<span class="status-badge" style="background:rgba(245,158,11,0.2);color:#f59e0b;">🐝 Swarm</span>'
-                : '<span class="status-badge" style="background:rgba(139,92,246,0.2);color:#a78bfa;">🔄 Roundtable</span>';
+                ? '<span class="status-badge" style="background:rgba(245,158,11,0.2);color:var(--on-light-amber, #f59e0b);">🐝 Swarm</span>'
+                : '<span class="status-badge" style="background:rgba(139,92,246,0.2);color:var(--on-light-violet, #a78bfa);">🔄 Roundtable</span>';
             const sourceRaw = String(item.source || '').toLowerCase();
             const sourceBadge = sourceRaw === 'archive'
-                ? '<span class="status-badge" style="background:rgba(34,197,94,0.15);color:#86efac;">archive</span>'
-                : '<span class="status-badge" style="background:rgba(148,163,184,0.2);color:#cbd5e1;">working</span>';
+                ? '<span class="status-badge" style="background:rgba(34,197,94,0.15);color:var(--on-light-green, #86efac);">archive</span>'
+                : '<span class="status-badge" style="background:rgba(148,163,184,0.2);color:var(--on-light-grey, #cbd5e1);">working</span>';
             return `
             <tr class="clickable" onclick="viewRoundtable('${esc(item.session_id)}', '${esc(item.session_type || '')}')">
                 <td>${typeBadge} ${sourceBadge}</td>

@@ -150,6 +150,88 @@ async def _load_messages_for_session(
     return result.scalars().all()
 
 
+# A session is in the working tables until a clean-up moves it, then in the archive.
+_STORES = (
+    (EngineChatSession, EngineChatMessage),
+    (EngineChatSessionArchive, EngineChatMessageArchive),
+)
+# Roles under which a roundtable and a swarm store a turn.
+_TURN_ROLE_PATTERNS = ("round-%", "swarm-%")
+
+
+async def _load_messages_anywhere(db: AsyncSession, session_id: Any) -> list[Any]:
+    """Messages of a session wherever it is now: the working table, else the archive."""
+    for from_archive in (False, True):
+        messages = await _load_messages_for_session(db, session_id, from_archive)
+        if messages:
+            return messages
+    return []
+
+
+def _round_turns(messages: list[Any]) -> list[dict[str, Any]]:
+    """The turns a roundtable stored: its messages written under a ``round-N`` role, in order."""
+    turns: list[dict[str, Any]] = []
+    for msg in messages:
+        role = msg.role or ""
+        if not role.startswith("round-"):
+            continue
+        meta = msg.metadata_json or {}
+        if isinstance(meta, str):
+            try:
+                meta = json.loads(meta)
+            except Exception as e:
+                logger.warning("Metadata JSON parse error: %s", e)
+                meta = {}
+        try:
+            round_num = int(role.split("-")[1])
+        except (IndexError, ValueError):
+            round_num = 0
+        turns.append({
+            "agent_id": meta.get("agent_id", "unknown") if isinstance(meta, dict) else "unknown",
+            "round": round_num,
+            "content": msg.content,
+            "duration_ms": 0,
+        })
+    return turns
+
+
+async def _stored_run_turns(db: AsyncSession, session_id: Any) -> list[dict[str, Any]]:
+    """Turns of the roundtable a job started, read from that roundtable's own session; [] when it is gone."""
+    try:
+        run_id = UUID(str(session_id))
+    except ValueError:
+        return []
+    return _round_turns(await _load_messages_anywhere(db, run_id))
+
+
+def _as_count(value: Any) -> int:
+    try:
+        return max(0, int(value or 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+async def _count_stored_turns(db: AsyncSession, allowed_types: tuple[str, ...]) -> int | None:
+    """Turns stored for the sessions the list counts, live and archived; None when they cannot be counted."""
+    try:
+        total = 0
+        for sess_model, msg_model in _STORES:
+            stmt = (
+                select(func.count(msg_model.id))
+                .select_from(msg_model)
+                .join(sess_model, sess_model.id == msg_model.session_id)
+                .where(
+                    _roundtable_filter(sess_model, allowed_types),
+                    or_(*[msg_model.role.like(pattern) for pattern in _TURN_ROLE_PATTERNS]),
+                )
+            )
+            total += int((await db.execute(stmt)).scalar() or 0)
+        return total
+    except Exception as e:
+        logger.warning("Roundtable turn count failed: %s", e)
+        return None
+
+
 async def _build_cron_roundtable_detail(
     db: AsyncSession,
     session_row: Any,
@@ -163,10 +245,14 @@ async def _build_cron_roundtable_detail(
 
     * **participants** — extracted from tool-result payloads that contain
       sub-agent ``session_id`` + ``focus`` fields.
-    * **turns** — the longest assistant response from each sub-agent session.
+    * **turns** — the longest assistant response from each sub-agent session. A job that started
+      a roundtable through its tool holds that tool's answer instead: the turns are then read from
+      the roundtable's own session, and where that session is gone ``turn_count`` and ``rounds``
+      are the figures the answer recorded while ``turns`` is empty.
     * **synthesis** — the last substantial assistant message in the parent session.
     """
     sub_sessions: dict[str, str] = {}  # sub-session-id → focus/display_name
+    run: dict[str, Any] = {}  # answer of the roundtable tool, when this job started a roundtable
     synthesis = ""
 
     for msg in messages:
@@ -178,6 +264,8 @@ async def _build_cron_roundtable_detail(
                 focus = data.get("focus") or data.get("display_name")
                 if sid and focus and "status" not in data:
                     sub_sessions[sid] = focus
+                elif sid and "turn_count" in data:
+                    run = data
             except (json.JSONDecodeError, AttributeError):
                 pass
         elif msg.role == "assistant" and msg.content and len(msg.content) > 200:
@@ -188,23 +276,29 @@ async def _build_cron_roundtable_detail(
 
     # Load the primary contribution from each sub-agent session
     if sub_sessions:
-        MsgModel = EngineChatMessageArchive if is_archived else EngineChatMessage
-        SessModel = EngineChatSessionArchive if is_archived else EngineChatSession
+        # A delegate's session is archived on its own schedule: look where the parent is, then in the other store.
+        msg_models = [msg_model for _, msg_model in _STORES]
+        if is_archived:
+            msg_models.reverse()
         for sub_id, focus in sub_sessions.items():
-            stmt = (
-                select(MsgModel.content)
-                .where(
-                    and_(
-                        MsgModel.session_id == sub_id,
-                        MsgModel.role == "assistant",
-                        func.length(MsgModel.content) > 100,
+            content = None
+            for MsgModel in msg_models:
+                stmt = (
+                    select(MsgModel.content)
+                    .where(
+                        and_(
+                            MsgModel.session_id == sub_id,
+                            MsgModel.role == "assistant",
+                            func.length(MsgModel.content) > 100,
+                        )
                     )
+                    .order_by(func.length(MsgModel.content).desc())
+                    .limit(1)
                 )
-                .order_by(func.length(MsgModel.content).desc())
-                .limit(1)
-            )
-            res = await db.execute(stmt)
-            content = res.scalar_one_or_none()
+                res = await db.execute(stmt)
+                content = res.scalar_one_or_none()
+                if content:
+                    break
             if content:
                 turns.append({
                     "agent_id": focus,
@@ -213,12 +307,22 @@ async def _build_cron_roundtable_detail(
                     "duration_ms": 0,
                 })
 
+    rounds = 1 if turns else 0
+    turn_count = len(turns)
+    if run:
+        kept = await _stored_run_turns(db, run.get("session_id"))
+        turns = kept or turns
+        named = run.get("participants")
+        participants = participants or [str(a) for a in (named if isinstance(named, list) else []) if a]
+        rounds = max((t["round"] for t in kept), default=0) or _as_count(run.get("rounds")) or rounds
+        turn_count = max(len(turns), _as_count(run.get("turn_count")))
+
     return {
         "session_id": str(session_row.id),
         "topic": (session_row.title or ""),
         "participants": participants,
-        "rounds": 1 if turns else 0,
-        "turn_count": len(turns),
+        "rounds": rounds,
+        "turn_count": turn_count,
         "synthesis": synthesis,
         "synthesizer_id": "aria",
         "total_duration_ms": 0,
@@ -235,6 +339,8 @@ class PaginatedRoundtables(BaseModel):
     """Paginated list of roundtables."""
     items: list[RoundtableSummary]
     total: int
+    # Turns stored for the sessions counted in ``total``; None when they were not counted.
+    total_turns: int | None = None
     page: int
     page_size: int
     has_more: bool = False
@@ -553,9 +659,12 @@ async def list_roundtables(
                     )
                 )
 
+            total_turns = await _count_stored_turns(session, tuple(allowed_types))
+
         return PaginatedRoundtables(
             items=items,
             total=total,
+            total_turns=total_turns,
             page=page,
             page_size=page_size,
             has_more=(page * page_size) < total,
@@ -780,29 +889,7 @@ async def get_roundtable_turns(session_id: str):
             detail = await _build_cron_roundtable_detail(session, session_row, messages, is_archived)
         return {"session_id": session_id, "turns": detail.get("turns", [])}
 
-    turns = []
-    for msg in messages:
-        role = msg.role or ""
-        if role.startswith("round-"):
-            meta = msg.metadata_json or {}
-            if isinstance(meta, str):
-                try:
-                    meta = json.loads(meta)
-                except Exception as e:
-                    logger.warning("Metadata JSON parse error: %s", e)
-                    meta = {}
-            try:
-                round_num = int(role.split("-")[1])
-            except (IndexError, ValueError):
-                round_num = 0
-            turns.append({
-                "agent_id": meta.get("agent_id", "unknown"),
-                "round": round_num,
-                "content": msg.content,
-                "duration_ms": 0,
-            })
-
-    return {"session_id": session_id, "turns": turns}
+    return {"session_id": session_id, "turns": _round_turns(messages)}
 
 
 @router.delete("/{session_id}")
