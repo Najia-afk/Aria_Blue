@@ -26,22 +26,21 @@ from aria_engine import private_session
 from aria_engine.telemetry import usage_row
 from config import ARIA_AGENTS_ROOT
 from db.session import AsyncSessionLocal
-from db.models import SessionMessage, SentimentEvent, EngineChatMessage
+from aria_models.loader import get_sentiment_settings
+from db.models import SessionMessage, SentimentEvent, EngineChatMessage, EngineChatSession
+from sentiment_scoring import SENTIMENT_METHOD, SENTIMENT_MODEL, reference_lookup, scoring_steps, session_origin
 
 _logger = logging.getLogger("aria.sentiment_autoscorer")
 
-INTERVAL_SECONDS = 60
-BATCH_SIZE = 10
+# The scorer's numbers are the catalog's (aria_models/models.yaml, sentiment.scorer); the method
+# and the model override are read once, in sentiment_scoring.
+_SCORER = get_sentiment_settings()["scorer"]
+INTERVAL_SECONDS = _SCORER["interval_seconds"]
+BATCH_SIZE = _SCORER["batch_size"]
 MIN_CHARS = 8
-LLM_TIMEOUT_SECONDS = 30
-SEMANTIC_TIMEOUT_SECONDS = 15
+LLM_TIMEOUT_SECONDS = _SCORER["llm_timeout_seconds"]
+SEMANTIC_TIMEOUT_SECONDS = _SCORER["semantic_timeout_seconds"]
 COMMIT_EVERY = 5
-
-# ── Configurable method/model ────────────────────────────────────────────────
-# SENTIMENT_METHOD: "auto" (default) | "semantic" | "llm" | "lexicon"
-# SENTIMENT_MODEL: override the LLM model (default: profiles.sentiment from models.yaml)
-SENTIMENT_METHOD = os.environ.get("SENTIMENT_METHOD", "auto").lower().strip()
-SENTIMENT_MODEL = os.environ.get("SENTIMENT_MODEL", "").strip() or None
 
 
 async def _track_model_usage(
@@ -274,15 +273,17 @@ async def _sync_engine_messages(db: AsyncSession) -> int:
     )
 
     # Fetch recent engine messages not yet synced
+    # S-241: the row carries who writes the user messages of its session.
     stmt = (
-        select(EngineChatMessage)
+        select(EngineChatMessage, EngineChatSession.session_type, EngineChatSession.metadata_json)
+        .outerjoin(EngineChatSession, EngineChatSession.id == EngineChatMessage.session_id)
         .where(EngineChatMessage.role.in_(["user", "assistant"]))
         # S-176: a private session is not scored and gets no copy of its messages.
         .where(EngineChatMessage.session_id.notin_(private_session.private_session_ids()))
         .order_by(EngineChatMessage.created_at.desc())
         .limit(200)
     )
-    rows = (await db.execute(stmt)).scalars().all()
+    rows = (await db.execute(stmt)).all()
     if not rows:
         return 0
 
@@ -297,7 +298,7 @@ async def _sync_engine_messages(db: AsyncSession) -> int:
 
     # Collect new messages first (avoid autoflush issues)
     to_insert: list[SessionMessage] = []
-    for msg in rows:
+    for msg, session_type, session_metadata in rows:
         text = _normalize(msg.content or "")
         if len(text) < MIN_CHARS or _is_noise(text):
             continue
@@ -319,6 +320,7 @@ async def _sync_engine_messages(db: AsyncSession) -> int:
             content=text,
             content_hash=text_sha1,
             source_channel="engine_sync",
+            session_origin=session_origin(session_type, session_metadata),
             metadata_json={
                 "origin": "engine_chat_messages",
                 "engine_msg_id": str(msg.id),
@@ -346,6 +348,25 @@ async def _sync_engine_messages(db: AsyncSession) -> int:
 
 # ── Phase 2: session_messages → sentiment_events ─────────────────────────────
 
+def _unscored(people_origins, limit: int):
+    """The newest messages a person wrote that have no score (S-241).
+
+    A person writes the ``user`` messages of a session whose origin the catalog lists. A row
+    without an origin (copied before the column, or from a JSONL file) is not known to be one.
+    """
+    scored_ids = select(SentimentEvent.message_id).where(
+        SentimentEvent.message_id.isnot(None)
+    ).scalar_subquery()
+    return (
+        select(SessionMessage)
+        .where(SessionMessage.role == "user")
+        .where(SessionMessage.session_origin.in_(list(people_origins)))
+        .where(SessionMessage.id.notin_(scored_ids))
+        .order_by(SessionMessage.created_at.desc())
+        .limit(limit)
+    )
+
+
 async def _score_batch(db: AsyncSession) -> int:
     """Find unscored session_messages and create sentiment_events."""
     try:
@@ -359,27 +380,18 @@ async def _score_batch(db: AsyncSession) -> int:
         print("⚠️  sentiment_analysis skill not importable — scorer disabled")
         return -1
 
-    # Subquery: message_ids already scored
-    scored_ids = select(SentimentEvent.message_id).where(
-        SentimentEvent.message_id.isnot(None)
-    ).scalar_subquery()
-
-    stmt = (
-        select(SessionMessage)
-        .where(SessionMessage.role.in_(["user", "assistant"]))
-        .where(SessionMessage.id.notin_(scored_ids))
-        .order_by(SessionMessage.created_at.desc())
-        .limit(BATCH_SIZE)
-    )
-    rows = (await db.execute(stmt)).scalars().all()
+    settings = get_sentiment_settings()
+    steps = scoring_steps(SENTIMENT_METHOD, settings)
+    rows = (await db.execute(_unscored(settings["people_origins"], BATCH_SIZE))).scalars().all()
     if not rows:
         return 0
 
     print(f"🎯 _score_batch: {len(rows)} unscored messages to process")
 
-    semantic_classifier = EmbeddingSentimentClassifier()
-    llm_classifier = LLMSentimentClassifier(model=SENTIMENT_MODEL)
-    print(f"🎯 _score_batch: method={SENTIMENT_METHOD}, llm_model={llm_classifier._model}")
+    semantic_classifier = EmbeddingSentimentClassifier(reference_lookup=reference_lookup(db))
+    llm_classifier = LLMSentimentClassifier(model=SENTIMENT_MODEL) if "llm" in steps else None
+    print(f"🎯 _score_batch: method={SENTIMENT_METHOD}, steps={steps}, "
+          f"llm_model={llm_classifier._model if llm_classifier else None}")
 
     scored = 0
     pending_inserts = 0
@@ -457,7 +469,7 @@ async def _score_batch(db: AsyncSession) -> int:
         method = "lexicon"  # default, overridden below
 
         # ── Semantic (embedding) ──────────────────────────────────
-        if SENTIMENT_METHOD in ("auto", "semantic"):
+        if "semantic" in steps:
             t0 = time.monotonic()
             try:
                 sentiment = await asyncio.wait_for(
@@ -491,7 +503,7 @@ async def _score_batch(db: AsyncSession) -> int:
                 )
 
         # ── LLM ───────────────────────────────────────────────────
-        if sentiment is None and SENTIMENT_METHOD in ("auto", "llm"):
+        if sentiment is None and "llm" in steps:
             t0 = time.monotonic()
             try:
                 sentiment = await asyncio.wait_for(

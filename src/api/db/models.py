@@ -558,6 +558,9 @@ class SessionMessage(Base):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     source_channel: Mapped[str | None] = mapped_column(String(50))
+    # S-241: who writes the `user` messages of the session the row was copied from
+    # (sentiment_scoring.session_origin); NULL: not known. Leaves with its row.
+    session_origin: Mapped[str | None] = mapped_column(String(50))
     metadata_json: Mapped[dict] = mapped_column("metadata", JSONB, server_default=text("'{}'::jsonb"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 

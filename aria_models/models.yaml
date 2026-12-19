@@ -41,6 +41,29 @@ allowance:
   cycle_min_count: 4             # with fewer cycles in the window, room is one request
 
 # ═══════════════════════════════════════════════════════════════════════
+# Sentiment scoring (S-241). Read through aria_models.loader.get_sentiment_settings().
+# ═══════════════════════════════════════════════════════════════════════
+sentiment:
+  reference_category: sentiment_reference   # semantic_memories.category of the labelled sentences
+  top_k: 7                       # nearest reference sentences that vote
+  # Lowest similarity at which a reference sentence votes. null: not calibrated, the semantic step
+  # does not run. POST /analysis/sentiment/calibrate proposes the value from messages the model
+  # scored and checks it on the share it held out; the operator writes it here once the owner
+  # approved that check.
+  min_similarity: null
+  # What scores a message the semantic step cannot decide: llm (the model that carries
+  # profiles.sentiment below: MLX on this host, another runtime elsewhere) or lexicon (no model).
+  fallback: llm
+  people_origins: [interactive]  # session origins whose user messages a person wrote; only these are scored
+  scorer: {interval_seconds: 60, batch_size: 10, semantic_timeout_seconds: 15, llm_timeout_seconds: 30}
+  calibration:
+    sample: 500                  # messages the model scored, newest first, the same number per label
+    holdout_share: 0.3           # part of them the threshold is not chosen on
+    thresholds: {from: 0.50, to: 0.90, step: 0.02}
+    pass_marks: {label_agreement: 0.85, valence_correlation: 0.70, undecided_share: 0.20}
+    hand_check: 50               # disagreements of the held-out share returned for the owner to read
+
+# ═══════════════════════════════════════════════════════════════════════
 # Models — curated active catalog.
 #
 # Keep one fully defined example per active provider path:

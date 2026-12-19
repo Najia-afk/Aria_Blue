@@ -34,6 +34,7 @@ from schemas.requests import SentimentFeedback
 
 # S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
 from aria_engine.embeddings import embed_text as _generate_embedding
+from sentiment_scoring import reference_lookup, status as _scoring_status
 
 
 logger = logging.getLogger(__name__)
@@ -399,7 +400,7 @@ async def analyze_message_sentiment(req: SentimentRequest, db: AsyncSession = De
         )
 
         classifier = LLMSentimentClassifier()
-        emb_classifier = EmbeddingSentimentClassifier()
+        emb_classifier = EmbeddingSentimentClassifier(reference_lookup=reference_lookup(db))
         analyzer = SentimentAnalyzer(
             llm_classifier=classifier,
             embedding_classifier=emb_classifier,
@@ -492,7 +493,7 @@ async def backfill_sentiment_from_sessions(
             }
 
         classifier = LLMSentimentClassifier()
-        emb_classifier = EmbeddingSentimentClassifier()
+        emb_classifier = EmbeddingSentimentClassifier(reference_lookup=reference_lookup(db))
         analyzer = SentimentAnalyzer(
             llm_classifier=classifier,
             embedding_classifier=emb_classifier,
@@ -662,7 +663,7 @@ async def analyze_conversation_sentiment(req: ConversationSentimentRequest,
         )
 
         classifier = LLMSentimentClassifier()
-        emb_classifier = EmbeddingSentimentClassifier()
+        emb_classifier = EmbeddingSentimentClassifier(reference_lookup=reference_lookup(db))
         analyzer = SentimentAnalyzer(
             llm_classifier=classifier,
             embedding_classifier=emb_classifier,
@@ -771,7 +772,7 @@ async def analyze_realtime_user_reply_sentiment(
             }
 
         classifier = LLMSentimentClassifier()
-        emb_classifier = EmbeddingSentimentClassifier()
+        emb_classifier = EmbeddingSentimentClassifier(reference_lookup=reference_lookup(db))
         analyzer = SentimentAnalyzer(
             llm_classifier=classifier,
             embedding_classifier=emb_classifier,
@@ -887,7 +888,7 @@ async def backfill_sentiment_from_session_messages(
             }
 
         classifier = LLMSentimentClassifier()
-        emb_classifier = EmbeddingSentimentClassifier()
+        emb_classifier = EmbeddingSentimentClassifier(reference_lookup=reference_lookup(db))
         analyzer = SentimentAnalyzer(
             llm_classifier=classifier,
             embedding_classifier=emb_classifier,
@@ -1331,6 +1332,35 @@ async def seed_sentiment_references(
     await db.commit()
     logger.info("Seeded %d sentiment references (%d errors, corpus=%d)", seeded, errors, len(references))
     return {"seeded": seeded, "errors": errors, "total_references": existing_count + seeded, "corpus_size": len(references)}
+
+
+@router.get("/sentiment/status")
+async def sentiment_scoring_status():
+    """What scores a message now: the method, its steps, the threshold, the fallback and its model."""
+    return _scoring_status()
+
+
+@router.post("/sentiment/calibrate")
+async def calibrate_sentiment_threshold(sample: int | None = None, db: AsyncSession = Depends(get_db)):
+    """Propose the threshold of the reference vote and check it (S-241).
+
+    Reads messages the model already scored, holds a share out, chooses the threshold on the
+    rest and reports the agreement on the held-out share against the pass marks of the catalog,
+    with the disagreements to read. It changes no setting: the operator writes ``threshold``
+    into ``sentiment.min_similarity`` of models.yaml once the owner approved the check. The
+    figures, without the message texts, are kept as an activity.
+    """
+    import sentiment_calibration
+    from aria_models.loader import get_sentiment_settings
+    from aria_skills.sentiment_analysis import EmbeddingSentimentClassifier
+    from db.models import ActivityLog
+
+    classifier = EmbeddingSentimentClassifier(reference_lookup=reference_lookup(db))
+    report = await sentiment_calibration.run(db, classifier, get_sentiment_settings(), sample)
+    kept = {key: value for key, value in report.items() if key != "disagreements"}
+    db.add(ActivityLog(action="sentiment_calibration", skill="sentiment_analysis", details=kept))
+    await db.commit()
+    return report
 
 
 @router.post("/sentiment/feedback")
