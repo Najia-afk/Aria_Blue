@@ -216,6 +216,19 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to get security stats: {e}")
+
+    async def run_advisory_scan(self, timeout_seconds: float | None = None) -> SkillResult:
+        """Run the advisory watch once (S-214): the API reads the component inventory and asks OSV about it.
+
+        Calls POST /security/advisory-scans. No model call. The answer holds the status of the run
+        (``ok``, ``partial``, ``failed`` or ``already_running``) and its counts. A run that is not
+        ``ok`` fails the call, so the scheduled job shows it.
+        """
+        result = await self.post("/security/advisory-scans", timeout=timeout_seconds)
+        run = result.data if isinstance(result.data, dict) else {}
+        if result.success and run.get("status") not in ("ok", "already_running"):
+            return SkillResult.fail(f"Advisory watch: the run is {run.get('status')} ({run.get('error')})")
+        return result
     
     # ========================================
     # Thoughts

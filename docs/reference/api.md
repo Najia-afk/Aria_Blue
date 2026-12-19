@@ -5,6 +5,8 @@ Generated from the route decorators of `src/api/main.py` and `src/api/routers/` 
 
 340 routes. Every path is below the root path `/api` of the app.
 
+344 routes. Every path is below the root path `/api` of the app.
+
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
 - `api`: `require_api_key`, `log_operator_action`
@@ -54,6 +56,15 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/admin/files/souvenirs/{path:path}` | `read_souvenirs_file` | api |
 | POST | `/maintenance` | `run_maintenance` | admin |
 | GET | `/table-stats` | `table_stats` | admin |
+
+## src/api/routers/advisories.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/security/advisories` | `api_security_advisories` | api |
+| GET | `/security/components` | `api_security_components` | api |
+| GET | `/security/advisory-scans/latest` | `api_security_advisory_scan_latest` | api |
+| POST | `/security/advisory-scans` | `api_security_advisory_scan_run` | api |
 
 ## src/api/routers/agents_crud.py
 

@@ -5,10 +5,14 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 
 346 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
+347 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 11 | `api_client`, `session_manager` | — |
 | `api_client` | 1 | 66 | — | — |
+
+| `api_client` | 1 | 67 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -85,6 +89,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__get_security_events` | `limit`, `threat_level`, `blocked_only` | Get security events with optional filtering. |
 | `api_client__create_security_event` | `threat_level`, `threat_type`, `threat_patterns`, `input_preview`, `source`, `blocked`, `details` | Log a security event. |
 | `api_client__get_security_stats` | — | Get security event statistics. |
+| `api_client__run_advisory_scan` | `timeout_seconds` | Run the advisory watch once: the API reads the component inventory (packages and front-end libraries with their versions) and asks OSV which advisories are held against them. No model call. Runs on t… |
 | `api_client__get_thoughts` | `page`, `limit` | Get recent thoughts. |
 | `api_client__create_thought` | `content`*, `category`, `metadata` | Create a new thought. |
 | `api_client__get_memories` | `page`, `limit`, `category` | Get memories, optionally filtered by category. |

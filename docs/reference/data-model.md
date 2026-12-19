@@ -3,7 +3,7 @@
 
 Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-61 tables in 2 schemas (`aria_data`, `aria_engine`).
+64 tables in 2 schemas (`aria_data`, `aria_engine`).
 
 - **Written by** is found by reading the code under `src`, `aria_engine`, `aria_agents`, `aria_mind`, `aria_skills`, `scripts`: a model that is constructed (insert), a model named in an insert, update or delete statement, a row that is loaded and then changed or deleted, a table named in an SQL string. A write the reading cannot follow is not listed.
 - **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 55 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
@@ -201,6 +201,42 @@ Model `SecurityEvent`.
 - Indexes: `idx_security_threat_level` (threat_level), `idx_security_threat_type` (threat_type), `idx_security_created` (created_at), `idx_security_blocked` (blocked), `idx_security_threat_created` (threat_level, created_at)
 - Written by: `aria_engine/session_protection.py` (insert); `src/api/routers/security.py` (insert, delete)
 - Clean-up: not stated in the model; rows are deleted by `src/api/routers/security.py`
+
+### aria_data.stack_components
+
+Model `StackComponent`. A component of the inventory (S-214): a package, an image, a model or a front-end library at one version, as src/api/data/stack_components.json names it; filled by a run of the advisory watch.
+
+- Columns: `id` UUID, `kind` String(20), `name` String(200), `version` String(200), `ecosystem` String(40), `location` JSONB, `digest` String(100), `licence` String(200), `licence_source` String(300), `active` Boolean, `first_seen` DateTime, `last_seen` DateTime, `inactive_since` DateTime
+- Primary key: `id`
+- Foreign keys: none
+- Unique: (`kind`, `name`, `version`)
+- Indexes: none
+- Written by: `src/api/advisory_watch.py` (insert, delete)
+- Clean-up: a component the inventory no longer names is marked inactive by the next run (advisory_watch.py) and deleted by a run `keep_closed_days` later (component_policy.yaml), together with its closed advisories; a component that holds an open advisory is never deleted.
+
+### aria_data.security_advisories
+
+Model `SecurityAdvisory`. An advisory a source holds against one component (S-214). Typed fields only: an id, ids of aliases, a severity word, a CVSS vector, versions, dates. No text of the feed is stored.
+
+- Columns: `id` UUID, `advisory_id` String(80), `component_id` UUID, `source` String(20), `aliases` JSONB, `severity` String(20), `cvss_vector` String(200), `fixed_versions` JSONB, `published_at` DateTime, `modified_at` DateTime, `status` String(20), `first_seen` DateTime, `last_seen` DateTime, `closed_at` DateTime
+- Primary key: `id`
+- Foreign keys: `component_id` → `aria_data.stack_components.id` (on delete CASCADE)
+- Unique: (`advisory_id`, `component_id`)
+- Indexes: `idx_security_advisory_status` (status), `idx_security_advisory_component` (component_id)
+- Written by: `src/api/advisory_watch.py` (insert, update, delete)
+- Clean-up: an open advisory is never deleted, and never closed by age or by a run that did not return it. It is closed (`resolved`) when its component leaves the inventory; a closed row is deleted by a run `keep_closed_days` later (component_policy.yaml).
+
+### aria_data.advisory_scan_runs
+
+Model `AdvisoryScanRun`. One run of the advisory watch (S-214): what was asked, what answered, what was new. A run that failed is a row too (B-92), so an empty list is never read as "nothing found".
+
+- Columns: `id` UUID, `started_at` DateTime, `finished_at` DateTime, `status` String(20), `source` String(20), `inventory_hash` String(64), `components` Integer, `not_covered` Integer, `queries_ok` Integer, `queries_failed` Integer, `new_advisories` Integer, `open_advisories` Integer, `error` String(200)
+- Primary key: `id`
+- Foreign keys: none
+- Unique: none
+- Indexes: `idx_advisory_scan_run_started` (started_at)
+- Written by: `src/api/advisory_watch.py` (insert, update, delete)
+- Clean-up: a run row is deleted by a later run `keep_run_days` after it started (component_policy.yaml); the last complete run is kept whatever its age.
 
 ### aria_data.agent_sessions
 

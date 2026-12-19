@@ -1,0 +1,90 @@
+# The policy of the component inventory (S-213) and the settings of the advisory watch (S-214).
+# Read by scripts/component_inventory.py (the host, the test) and by src/api/advisory_watch.py.
+# The rule: every component is open source, free, and may be used commercially. A copyleft
+# licence is accepted only for a separate service that runs unmodified (an image).
+
+# SPDX identifiers that satisfy the rule for every kind of component.
+allowed:
+  - 0BSD
+  - Apache-2.0
+  - BSD-2-Clause
+  - BSD-3-Clause
+  - CC0-1.0
+  - CNRI-Python
+  - ISC
+  - MIT
+  - MIT-0
+  - MIT-CMU
+  - OFL-1.1
+  - PostgreSQL
+  - PSF-2.0
+  - Python-2.0
+  - Unlicense
+  - Zlib
+  - ZPL-2.1
+
+# Copyleft identifiers: accepted for the kinds named in service_kinds, refused for a library.
+copyleft:
+  - AGPL-3.0-only
+  - AGPL-3.0-or-later
+  - GPL-2.0-only
+  - GPL-2.0-or-later
+  - GPL-3.0-only
+  - GPL-3.0-or-later
+  - LGPL-2.1-only
+  - LGPL-2.1-or-later
+  - LGPL-3.0-only
+  - LGPL-3.0-or-later
+  - MPL-2.0
+service_kinds: [image]
+
+# A licence as a package publishes it when it gives no SPDX expression, and the identifier it stands for.
+names:
+  Apache Software License: Apache-2.0
+  Apache 2.0: Apache-2.0
+  Apache License 2.0: Apache-2.0
+  BSD License: BSD-3-Clause
+  BSD: BSD-3-Clause
+  ISC License (ISCL): ISC
+  MIT License: MIT
+  Mozilla Public License 2.0 (MPL 2.0): MPL-2.0
+  Python Software Foundation License: PSF-2.0
+  The Unlicense (Unlicense): Unlicense
+  Zope Public License: ZPL-2.1
+  GNU Lesser General Public License v3 (LGPLv3): LGPL-3.0-only
+  GNU Library or Lesser General Public License (LGPL): LGPL-3.0-or-later
+  LGPL with exceptions: LGPL-3.0-or-later
+
+# A licence the repository states for a component that carries none a script can read offline
+# (an image, a model). An entry names where it was read and on which day. Empty: such a
+# component is listed as "to confirm" until its row is written here.
+#   - {kind: image, name: traefik, licence: MIT, source: "https://github.com/traefik/traefik/blob/master/LICENSE.md", read: "2026-12-19"}
+stated: []
+
+# Dated exceptions: a component whose licence is outside the rule above and that stays for the
+# reason given. The check passes them and names each one in the notices. `decision` is "to decide"
+# until the owner has ruled (Review 7, decision 12: unmodified LGPL and MPL libraries).
+exceptions:
+  - {name: certifi, licence: MPL-2.0, date: "2026-12-19", decision: to decide,
+     reason: "file-level copyleft; imported unmodified, no MPL file is changed"}
+  - {name: psycopg, licence: LGPL-3.0-only, date: "2026-12-19", decision: to decide,
+     reason: "the database driver of aria-api, loaded unmodified by SQLAlchemy and replaceable as an installed package"}
+  - {name: psycopg-binary, licence: LGPL-3.0-only, date: "2026-12-19", decision: to decide,
+     reason: "the binary build of psycopg, same use"}
+  - {name: psycopg2-binary, licence: LGPL-3.0-or-later, date: "2026-12-19", decision: to decide,
+     reason: "installed in aria-web and imported by nothing; leaves with its requirement line"}
+  - {name: tqdm, licence: MPL-2.0 AND MIT, date: "2026-12-19", decision: to decide,
+     reason: "file-level copyleft; imported unmodified"}
+
+# The advisory watch (S-214): where the inventory is looked up and how long its rows are kept.
+advisory_watch:
+  source: osv
+  url: https://api.osv.dev/v1          # querybatch and vulns/<id>; the requests carry names and versions only
+  link: https://osv.dev/vulnerability/ # the page of an advisory is this address plus its id, never an address of the feed
+  ecosystems: {pypi: PyPI, npm: npm}   # the kinds that are looked up, by the name the source gives the ecosystem
+  batch: 500                           # queries of one request
+  pages: 5                             # pages followed for one component; more leaves the query unanswered
+  timeout_seconds: 20
+  stale_hours: 36                      # the list says so when the last complete run is older
+  keep_run_days: 90                    # a run row is deleted after this many days; the last complete run stays
+  keep_closed_days: 30                 # a component that left the inventory, and its closed advisories, are deleted after this

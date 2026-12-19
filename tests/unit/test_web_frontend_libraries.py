@@ -50,6 +50,7 @@ def test_markdown_passes_the_sanitiser_wherever_it_is_rendered():
 @pytest.mark.parametrize("page, fields", [
     ("memories.html", ["m.key", "m.category", "m.value", "m.updated_at"]),
     ("thoughts.html", ["t.category", "t.content", "t.timestamp"]),
+    ("security.html", ["adv.url", "adv.advisory_id", "adv.name", "adv.version", "adv.severity", "adv.fixed_versions", "adv.where"]),
 ])
 def test_a_field_of_the_api_is_escaped_before_it_is_rendered(page, fields):
     written = [e for e in re.findall(r"\$\{([^}]*)\}", PAGES[page]) if any(field in e for field in fields)]

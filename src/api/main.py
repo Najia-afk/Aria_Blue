@@ -614,6 +614,7 @@ from routers.model_usage import router as model_usage_router, admin_router as mo
 from routers.litellm import router as litellm_router
 from routers.providers import router as providers_router
 from routers.security import router as security_router
+from routers.advisories import router as advisories_router
 from routers.knowledge import router as knowledge_router
 from routers.social import router as social_router
 from routers.sources import router as sources_router
@@ -675,6 +676,7 @@ app.include_router(model_usage_admin_router, dependencies=_admin_deps)  # DELETE
 app.include_router(litellm_router, dependencies=_api_deps)
 app.include_router(providers_router, dependencies=_api_deps)
 app.include_router(security_router, dependencies=_api_deps)
+app.include_router(advisories_router, dependencies=_api_deps)  # S-214: inventory, advisories and the runs of the watch
 app.include_router(knowledge_router, dependencies=_api_deps)
 app.include_router(social_router, dependencies=_api_deps)
 app.include_router(sources_router, dependencies=_api_deps)
