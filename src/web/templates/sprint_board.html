@@ -85,6 +85,13 @@
     <h1>📋 Sprint Board</h1>
     <p class="subtitle">Kanban workflow for goal management</p>
 </div>
+{# U-11: no goal yet. setup-guide.js shows this when the API says so. #}
+<section class="first-run" data-empty-state="work" aria-labelledby="no-goal-heading" hidden>
+    <h2 id="no-goal-heading">No goal yet</h2>
+    <p>The board shows the goals she works on. She adds goals as she works, and Quick Add gives her one of yours. Until then every column is empty.</p>
+    <p><a href="/chat/">Talk to her first</a> or <a href="/operations/cron/">look at her scheduled jobs</a>.</p>
+</section>
+<script src="/static/js/setup-guide.js?v={{ build_ts }}"></script>
 <!-- ── Controls ─────────────────────────────────────────────────────── -->
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:1rem;">
     <div style="display:flex; gap:0.5rem; align-items:center;">

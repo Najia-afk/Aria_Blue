@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Aria doctor: check an env file, or write a fresh one (U-2).
 
-    python3 scripts/aria_doctor.py check [--env-file F] [--example F] [--compose F] [--all]
+    python3 scripts/aria_doctor.py check [--env-file F] [--example F] [--compose F] [--all] [--report F]
     python3 scripts/aria_doctor.py init  [--env-file F] [--example F]
     python3 scripts/aria_doctor.py pin   [--env-file F] [--example F] [--write]
 
@@ -12,6 +12,9 @@ a verdict, a name, a reason. It never prints a value and changes nothing.
   WARN  a secret that a new instance generates is empty; a name is set twice; a name is unknown
   NOTE  a name the compose file passes to no container
 Exit code: 0 without a FAIL, 1 with one, 2 when a file is missing.
+With --report F it also writes the verdicts to F: the counts, and the name and reason of every FAIL
+and WARN, no value. The set-up checklist of the home page reads instance/doctor_report.json (U-11).
+Each run replaces the file; nothing else removes it.
 
 init writes a new env file from .env.example, mode 0600, with a random value for every name of the
 example's "@generated" line. It refuses to overwrite a file that exists.
@@ -23,10 +26,12 @@ each with the default the instance ran with. A name the file sets is never touch
 Standard library only: it runs before anything is installed.
 """
 import argparse
+import json
 import os
 import re
 import secrets
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -208,6 +213,16 @@ def findings(env, example, references, readers, generated, where):
     return found
 
 
+def write_report(path, found):
+    """The verdicts as the file the set-up checklist reads (U-11). No value is part of it."""
+    report = {"checked_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%MZ"),
+              "counts": {verdict: sum(row[0] == verdict for row in found) for verdict in ORDER},
+              "findings": [{"verdict": verdict, "name": name, "reason": reason}
+                           for verdict, name, reason in found if verdict in ORDER[:2]]}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(report, indent=1) + "\n", encoding="utf-8")
+
+
 def check(args):
     for path in (args.env_file, args.example, args.compose):
         if not path.is_file():
@@ -226,6 +241,9 @@ def check(args):
             print(f"{verdict:<5}{name:<38}{reason}")
     counts = ", ".join(f"{sum(row[0] == verdict for row in found)} {verdict}" for verdict in ORDER)
     print(f"{len(names)} names in {args.env_file} and {args.example.name}: {counts}. Nothing was changed.")
+    if args.report:
+        write_report(args.report, found)
+        print(f"report written: {args.report} (verdicts, names and reasons; no value)")
     return 1 if any(row[0] == "FAIL" for row in found) else 0
 
 
@@ -315,6 +333,7 @@ def main(argv=None):
             command.add_argument("--compose", type=Path, default=STACK / "docker-compose.yml")
             command.add_argument("--scripts", type=Path, default=ROOT / "scripts")
             command.add_argument("--all", action="store_true", help="also print the names that are in order")
+            command.add_argument("--report", type=Path, help="also write the verdicts to this file (no value)")
         if name == "pin":
             command.add_argument("--write", action="store_true", help="append the names to the env file")
     args = parser.parse_args(argv)

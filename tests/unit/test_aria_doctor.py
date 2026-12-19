@@ -186,3 +186,25 @@ def test_the_compose_patch_fits_the_compose_file_and_reads_every_pinned_setting(
     compose = COMPOSE.read_text(encoding="utf-8")
     published = re.findall(r'^\s+- "(?:\$\{ARIA_BIND_ADDRESS:-127\.0\.0\.1\}:)?\$\{[A-Z_]+_PORT:-\d+\}:\$\{', compose, re.M)
     assert len(published) == len(ports)
+
+
+def test_check_leaves_its_verdicts_for_the_checklist_and_no_value(tmp_path):
+    import json
+    env = tmp_path / ".env"
+    assert _doctor("init", "--env-file", env, "--example", EXAMPLE)[0] == 0
+    env.write_text(env.read_text(encoding="utf-8") + f"OPEN_ROUTER_KEY={TYPED_KEY}\nDB_PASSWORD=change-me\n",
+                   encoding="utf-8")
+    report = tmp_path / "instance" / "doctor_report.json"
+    code, shown = _doctor("check", "--env-file", env, "--example", EXAMPLE, "--report", report)
+    text = report.read_text(encoding="utf-8")
+    data = json.loads(text)
+    assert code == 1 and data["counts"]["FAIL"] >= 1 and set(data["counts"]) == {"FAIL", "WARN", "NOTE", "OK"}
+    assert {row["verdict"] for row in data["findings"]} <= {"FAIL", "WARN"}
+    assert len(data["findings"]) == data["counts"]["FAIL"] + data["counts"]["WARN"]
+    assert "DB_PASSWORD" in [row["name"] for row in data["findings"] if row["verdict"] == "FAIL"]
+    assert TYPED_KEY not in text and "change-me" not in text and TYPED_KEY not in shown
+    assert re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\dZ", data["checked_at"])
+    # Without --report the doctor writes no file.
+    report.unlink()
+    _doctor("check", "--env-file", env, "--example", EXAMPLE)
+    assert not report.exists()

@@ -88,3 +88,81 @@ def test_the_route_is_served_behind_the_api_key():
     main = (Path(__file__).resolve().parents[2] / "src" / "api" / "main.py").read_text(encoding="utf-8")
     assert "app.include_router(setup_status_router, dependencies=_api_deps)" in main
     assert main.count("routers.setup_status import router as setup_status_router") == 2
+
+
+# ── U-11: the first-run guide ────────────────────────────────────────────────
+
+ON = {"state": "on", "reason": ""}
+
+
+def _doctor():
+    import importlib.util
+    from pathlib import Path
+    path = Path(__file__).resolve().parents[2] / "scripts" / "aria_doctor.py"
+    specification = importlib.util.spec_from_file_location("aria_doctor_for_setup", path)
+    module = importlib.util.module_from_spec(specification)
+    specification.loader.exec_module(module)
+    return module
+
+
+def test_the_checklist_reads_the_report_the_doctor_wrote(status, tmp_path):
+    found = [("FAIL", "DB_PASSWORD", "looks like a placeholder, not a key"),
+             ("WARN", "ARIA_API_KEY", "empty: a new instance gets a generated value here"),
+             ("OK", "DB_USER", "passed to aria-db")]
+    report = tmp_path / status.DOCTOR_REPORT_NAME
+    _doctor().write_report(report, found)
+    [doctor, models, *_, hello] = status.setup_steps(status.read_doctor_report(str(tmp_path)), ON, True, str(tmp_path))
+    assert doctor["done"] is False and doctor["detail"].startswith("1 FAIL (DB_PASSWORD), 1 WARN, checked 20")
+    assert models["done"] is True and hello == {"id": "first_conversation", "label": "You have said hello",
+                                                 "done": True, "detail": "", "href": "/chat/"}
+    _doctor().write_report(report, found[1:])
+    assert status.setup_steps(status.read_doctor_report(str(tmp_path)), ON, True, str(tmp_path))[0]["done"] is True
+
+    for unreadable in ("{not json", "[]", '{"counts": {"FAIL": "none", "WARN": 0}}'):
+        report.write_text(unreadable, encoding="utf-8")
+        assert status.read_doctor_report(str(tmp_path)) is None
+    assert status.read_doctor_report("") is None and status.read_doctor_report(str(tmp_path / "absent")) is None
+
+
+def test_a_new_instance_is_told_what_is_left_and_a_running_one_is_not_called_empty(status, tmp_path):
+    off = {"state": "off", "reason": "the local model server does not answer"}
+    nothing = {"conversations": False, "activities": False, "goals": False}
+    new = status.setup_answer(None, off, nothing, "")
+    assert new["empty"] == {"home": True, "work": True}
+    assert [step["id"] for step in new["steps"]] == ["doctor", "local_models", "allowance", "jobs", "first_conversation"]
+    steps = {step["id"]: step for step in new["steps"]}
+    assert steps["doctor"]["done"] is None and "ARIA_INSTANCE_PATH" in steps["doctor"]["detail"]
+    assert steps["local_models"]["done"] is False and steps["local_models"]["detail"] == off["reason"]
+    assert steps["first_conversation"]["done"] is False
+    assert all(step["href"].startswith("/") for step in new["steps"] if step["href"])
+    mounted = status.setup_answer(None, ON, nothing, str(tmp_path))["steps"][0]
+    assert mounted["done"] is None and f"check --report instance/{status.DOCTOR_REPORT_NAME}" in mounted["detail"]
+
+    everything = {"conversations": True, "activities": True, "goals": True}
+    assert status.setup_answer(None, ON, everything, "")["empty"] == {"home": False, "work": False}
+    # A store that could not be looked at is not called empty; a row anywhere settles it.
+    assert status.setup_answer(None, ON, {"conversations": False, "activities": None, "goals": None}, "")["empty"] == \
+        {"home": None, "work": None}
+    assert status.setup_answer(None, ON, {"conversations": None, "activities": True, "goals": False}, "")["empty"] == \
+        {"home": False, "work": True}
+
+
+def test_a_store_is_looked_at_with_one_row_and_a_failure_is_unknown(status):
+    from types import SimpleNamespace
+    from sqlalchemy.dialects import postgresql
+
+    class _Db:
+        def __init__(self, row):
+            self.row, self.sent = row, []
+
+        async def execute(self, statement):
+            self.sent.append(" ".join(str(statement.compile(dialect=postgresql.dialect())).split()))
+            if isinstance(self.row, Exception):
+                raise self.row
+            return SimpleNamespace(first=lambda: self.row)
+
+    held = _Db((1,))
+    assert asyncio.run(status._has_rows(held, status.Goal)) is True
+    assert "LIMIT" in held.sent[0] and "count(" not in held.sent[0].lower()
+    assert asyncio.run(status._has_rows(_Db(None), status.Goal)) is False
+    assert asyncio.run(status._has_rows(_Db(RuntimeError("no database")), status.Goal)) is None

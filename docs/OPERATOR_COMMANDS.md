@@ -8,6 +8,8 @@ plan first and acts only when told to.
 |------|---------|-------------------|
 | New env file | `python3 scripts/aria_doctor.py init` (`make env-init`) | writes `stacks/brain/.env` once; refuses if it exists |
 | Check the env file | `python3 scripts/aria_doctor.py check` (`make doctor`) | no |
+| Check it and leave the verdicts for the checklist of the home page | `python3 scripts/aria_doctor.py check --report instance/doctor_report.json` | writes that one file (no value in it); each run replaces it |
+| Keep the defaults an instance ran with, before `deploy/compose-safe-defaults.patch` is applied | `python3 scripts/aria_doctor.py pin`, then `pin --write` | `pin` no; `pin --write` appends to `stacks/brain/.env` the names it does not set |
 | Host services | `python3 deploy/templates/render.py --out <folder>` | writes unit files into `<folder>`; installs nothing |
 | Rotate backups | `bash scripts/aria_backup_rotate.sh --dry-run` | no (`--dry-run`); without it: copies and removes snapshots |
 | Export | `bash scripts/aria_export.sh` | no; with `--yes`: writes one archive |

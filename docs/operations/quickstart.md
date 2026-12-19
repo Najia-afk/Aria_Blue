@@ -26,6 +26,8 @@ curl -s http://localhost:8000/health    # 5. the API answers
 
 Two more commands belong to this path: `make env-init` sets up the settings file in place of step 1, and `make doctor` checks it after step 2, before anything starts. Both, with the other operator commands, are described in `docs/OPERATOR_COMMANDS.md`; upgrading an instance is `UPGRADING.md`.
 
+A new instance says so: the home page shows a set-up checklist and three things to say first, and the Sprint Board says that no goal exists yet. Both go away with the first conversation and the first goal. The checklist's first line is the doctor's verdict once the instance directory is mounted ([UPGRADING.md](../../UPGRADING.md#safe-defaults-and-the-instance-directory-prepared-not-applied)): `python3 scripts/aria_doctor.py check --report instance/doctor_report.json`.
+
 ## What each step does
 
 1. `make check-env` runs `scripts/first-run.sh --auto`. It checks that Docker and Compose answer, copies `stacks/brain/.env.example` to `stacks/brain/.env` and writes a generated value for each secret of the stack. It asks nothing, keeps the default ports, and does nothing when the file exists.
