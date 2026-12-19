@@ -90,6 +90,6 @@ async function loadMetrics(){
   }
 }
 loadMetrics();
-setInterval(loadMetrics,30000);
+pollWhenVisible(loadMetrics,30000);
 </script>
 {% endblock %}

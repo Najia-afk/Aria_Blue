@@ -402,6 +402,6 @@ async function loadAgentSessions(agentId) {
 
 // Auto-refresh
 refreshAgents();
-setInterval(refreshAgents, 15000);
+pollWhenVisible(refreshAgents, 15000);
 </script>
 {% endblock %}

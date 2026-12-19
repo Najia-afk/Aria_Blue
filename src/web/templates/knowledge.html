@@ -714,7 +714,7 @@ document.addEventListener('DOMContentLoaded', () => initEmptyState());
 // Only runs once the user has actually opted into a full/large view —
 // otherwise there's nothing rendered to refresh, and no point paying for
 // the query on every page visit.
-setInterval(() => {
+pollWhenVisible(() => {
     if (!overviewLoaded) return;
     const reload = activeRenderer === 'cytoscape' ? loadWithCytoscape : loadGraph;
     reload().catch(e => console.error('graph auto-refresh:', e));

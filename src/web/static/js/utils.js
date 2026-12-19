@@ -104,6 +104,39 @@ function showApiValue(id, value, format) {
     el.classList.toggle('unavailable', value == null || Number.isNaN(value));
 }
 
+// ── Polling ─────────────────────────────────────────────────────────────────
+
+// The one poller of the pages (S-192). `task` runs every `intervalMs` while the tab is shown.
+// In a hidden tab it runs on every HIDDEN_POLL_EVERY-th turn only; when the tab is shown again,
+// a task that missed a turn runs at once. Returns the handle stopPolling takes.
+const HIDDEN_POLL_EVERY = 10;
+const _polls = new Map();
+
+function pollWhenVisible(task, intervalMs) {
+    const poll = { task, missed: 0 };
+    const handle = setInterval(() => {
+        if (document.hidden && ++poll.missed < HIDDEN_POLL_EVERY) return;
+        poll.missed = 0;
+        task();
+    }, intervalMs);
+    _polls.set(handle, poll);
+    return handle;
+}
+
+function stopPolling(handle) {
+    clearInterval(handle);
+    _polls.delete(handle);
+}
+
+document.addEventListener('visibilitychange', () => {
+    if (document.hidden) return;
+    _polls.forEach(poll => {
+        if (!poll.missed) return;
+        poll.missed = 0;
+        setTimeout(poll.task, 0);
+    });
+});
+
 function showToast(message, type = 'info') {
     const existingToast = document.getElementById('toast');
     if (existingToast) {

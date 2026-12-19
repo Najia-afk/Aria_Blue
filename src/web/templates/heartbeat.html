@@ -1557,7 +1557,7 @@ async function triggerSingleJob(jobId) {
 }
 
 // Auto-refresh every 60 seconds
-setInterval(loadHeartbeatData, 60000);
+pollWhenVisible(loadHeartbeatData, 60000);
 
 // Initialize
 document.addEventListener('DOMContentLoaded', () => {

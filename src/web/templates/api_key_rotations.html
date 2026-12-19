@@ -247,6 +247,6 @@
     loadRotations();
     
     // Auto-refresh every 60 seconds
-    setInterval(loadRotations, 60000);
+    pollWhenVisible(loadRotations, 60000);
 </script>
 {% endblock %}

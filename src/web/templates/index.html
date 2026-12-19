@@ -745,6 +745,6 @@
     loadHomeQuestions();
     loadHomeOverview();
     updateHostStats();
-    setInterval(updateHostStats, 30000);
+    pollWhenVisible(updateHostStats, 30000);
 </script>
 {% endblock %}

@@ -1892,7 +1892,7 @@ async function autoRefreshDashboard() {
 document.getElementById('hours-filter').addEventListener('change', loadSkillStatsDashboard);
 applyTraceFlowOrder();
 loadSkillStatsDashboard();
-setInterval(() => {
+pollWhenVisible(() => {
     autoRefreshDashboard().catch(() => {
         // keep periodic refresh resilient to transient API errors
     });

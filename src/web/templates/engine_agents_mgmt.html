@@ -390,7 +390,7 @@
 
     document.addEventListener('DOMContentLoaded', () => {
         loadAgents();
-        pollInterval = setInterval(loadAgents, 15000); // Poll every 15s
+        pollInterval = pollWhenVisible(loadAgents, 15000); // Poll every 15s
     });
 
     async function loadAgents() {

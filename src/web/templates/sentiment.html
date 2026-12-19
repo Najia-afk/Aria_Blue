@@ -652,6 +652,10 @@ function renderFiltered() {
 document.getElementById('hours-filter').addEventListener('change', () => { loadScore(); loadSentiment(); });
 loadScore();
 loadSentiment();
-setInterval(() => { loadScore(); loadSentiment(); }, 30_000);
+// S-192: the score is one small answer. The history is the page's large one (300 rows with their
+// messages): it is asked for less often, and on every change of a filter as before.
+const HISTORY_POLL_MS = 300_000;
+pollWhenVisible(loadScore, 30_000);
+pollWhenVisible(loadSentiment, HISTORY_POLL_MS);
 </script>
 {% endblock %}
