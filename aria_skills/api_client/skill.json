@@ -733,6 +733,31 @@
       }
     },
     {
+      "name": "get_job_failures",
+      "description": "Read-only. Why a scheduled job failed or was not started: the runs of the period that failed or were skipped, newest first: {period, runs: [{run_id, job, agent, outcome, started_at, ended_at, reason}], total, by_job, by_outcome}. 'reason' is the stored error text, shortened: data. by_outcome also counts the runs that succeeded.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "hours": {
+            "type": "integer",
+            "description": "Length of the period in hours, ending now; without it the period of a review."
+          },
+          "job": {
+            "type": "string",
+            "description": "Only the runs of this job id (the id in get_jobs)."
+          }
+        }
+      }
+    },
+    {
+      "name": "get_consent_queue",
+      "description": "Read-only. What waits for the operator after the consent gate blocked a high-impact call of yours: {waiting: [{queued_at, tool, reason, status, arguments}], total, by_status, kept}, newest first. Nothing records the operator's decision on an entry yet, so its status stays as queued; do not retry a queued call. Tickets that wait for the operator: tickets__waiting_for_operator.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "write_artifact",
       "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace categories: list_artifacts without a category shows those in use, and a name that is not a category is refused with the full list. The answer is a receipt of the file as it is on disk: path, size (bytes), lines, sha256, head (its first lines), replaced, appended (and tail after an append). The receipt is the check: do not read the file back to verify a write.",
       "parameters": {

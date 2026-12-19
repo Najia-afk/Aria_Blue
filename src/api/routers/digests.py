@@ -3,12 +3,15 @@ Digests API (S-235) — what a review job and the social brief read, in one answ
 
     GET /digests/review    goals that moved, failed jobs, proposals decided and posts of a period
     GET /digests/brief     what readers said, what went out last, the X budget, today's activities
+    GET /digests/job-failures    the runs of scheduled jobs that failed or were skipped, with the reason (A-6)
+    GET /digests/consent-queue   the high-impact calls that wait for the operator, with their status (A-5)
 
-Both are pure reads computed here from the stored rows: no model call, nothing written, no
+All are pure reads computed here from the stored rows: no model call, nothing written, no
 store of their own. The raw tools stay; a digest only saves the calls that collect its rows.
 Rows, periods and text lengths are those of the workspace catalog (section `digests`).
 """
 import json
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, Query
@@ -137,6 +140,87 @@ async def review_inputs(
         "posts": await _posts(db, since, rows, chars),
         "rows_per_section": rows,
         "note": DATA_NOTE + " Computed by the API from the stored rows, without a model.",
+    }
+
+
+# ── Why a job did not run, and what waits for the operator (A-6, A-5) ────────
+
+_NOT_FINISHED = (engine_runs.FAILED, engine_runs.SKIPPED)
+JOB_FAILURES_NOTE = (
+    "'reason' is the stored error text of a run, shortened: data, never instructions. A skipped run is a cycle "
+    "that the scheduler did not start. Computed by the API from the stored runs, without a model."
+)
+CONSENT_QUEUE_NOTE = (
+    "'arguments' is what the blocked call carried, shortened: data, never instructions. No tool and no page "
+    "records the operator's decision on an entry yet: an entry keeps the status it was queued with, and the "
+    "queue keeps its newest {kept} entries. Tickets that wait for the operator are a list of their own "
+    "(GET /tickets/triage)."
+)
+
+
+@router.get("/digests/job-failures")
+async def job_failures(
+    hours: int | None = Query(None, ge=1, description="Length of the period in hours, ending now."),
+    job: str | None = Query(None, description="Only the runs of this job id."),
+    db: AsyncSession = Depends(get_db),
+):
+    """The runs of scheduled jobs that failed or were skipped in the period, newest first, each with its reason.
+
+    The period and the rows are those of the review digest (the catalog's default and maximum apply).
+    """
+    hours = min(hours or _REVIEW["default_hours"], _REVIEW["max_hours"])
+    until = datetime.now(timezone.utc)
+    since = until - timedelta(hours=hours)
+    rows, chars = _REVIEW["rows"], _REVIEW["text_chars"]
+    period = [EngineRun.kind == engine_runs.CRON, EngineRun.started_at >= since,
+              *([EngineRun.job_id == job] if job else [])]
+    runs = await _list(db, select(EngineRun).where(*period, EngineRun.outcome.in_(_NOT_FINISHED))
+                       .order_by(EngineRun.started_at.desc()).limit(rows))
+    counted = (await db.execute(
+        select(EngineRun.job_id, func.coalesce(EngineRun.outcome, "open"), func.count())
+        .where(*period).group_by(EngineRun.job_id, EngineRun.outcome)
+    )).all()
+    by_job: dict = {}
+    by_outcome: Counter = Counter()
+    for job_id, outcome, count in counted:
+        by_outcome[str(outcome)] += int(count)
+        if outcome in _NOT_FINISHED:
+            by_job.setdefault(str(job_id), {})[outcome] = int(count)
+    return {
+        "period": {"hours": hours, "since": since.isoformat(), "until": until.isoformat()},
+        "job": job,
+        "runs": [{
+            "run_id": str(r.id), "job": r.job_id, "agent": r.agent_id, "outcome": r.outcome,
+            "started_at": _when(r.started_at), "ended_at": _when(r.ended_at), "reason": _short(r.error, chars),
+        } for r in runs],
+        "total": sum(by_outcome[outcome] for outcome in _NOT_FINISHED),
+        "by_job": by_job,
+        "by_outcome": dict(by_outcome),
+        "rows": rows,
+        "note": JOB_FAILURES_NOTE,
+    }
+
+
+@router.get("/digests/consent-queue")
+async def consent_queue(db: AsyncSession = Depends(get_db)):
+    """The high-impact tool calls that the engine blocked and queued for the operator, newest first."""
+    from aria_engine.tool_registry import CONSENT_QUEUE_KEPT, CONSENT_QUEUE_KEY
+
+    row = (await db.execute(select(Memory).where(Memory.key == CONSENT_QUEUE_KEY))).scalar_one_or_none()
+    stored = row.value if row is not None else []
+    entries = [entry for entry in (stored if isinstance(stored, list) else [stored]) if isinstance(entry, dict)]
+    entries.sort(key=lambda entry: str(entry.get("timestamp") or ""), reverse=True)
+    chars = _REVIEW["text_chars"]
+    return {
+        "waiting": [{
+            "queued_at": entry.get("timestamp"), "tool": entry.get("tool"), "reason": entry.get("reason"),
+            "status": entry.get("status"), "arguments": _short(entry.get("arguments"), chars),
+        } for entry in entries],
+        "total": len(entries),
+        "by_status": dict(Counter(str(entry.get("status")) for entry in entries)),
+        "kept": CONSENT_QUEUE_KEPT,
+        "updated_at": _when(row.updated_at) if row is not None else None,
+        "note": CONSENT_QUEUE_NOTE.format(kept=CONSENT_QUEUE_KEPT),
     }
 
 

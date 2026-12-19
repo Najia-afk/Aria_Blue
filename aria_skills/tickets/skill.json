@@ -84,7 +84,7 @@
     },
     {
       "name": "waiting_for_operator",
-      "description": "Read the tickets that wait for the operator (proposals not decided, tickets blocked for the operator), oldest first, each with its age and the decisions open to the operator.",
+      "description": "Read the tickets that wait for the operator (proposals not decided, tickets blocked for the operator), oldest first, each with its age and the decisions open to the operator. The high-impact tool calls that were queued for the operator are a list of their own: api_client__get_consent_queue.",
       "parameters": {
         "type": "object",
         "properties": {}

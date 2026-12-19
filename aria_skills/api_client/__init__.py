@@ -1213,6 +1213,26 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Failed to get the allowance: {self._failure_reason(e)}")
 
+    async def get_job_failures(self, hours: int | None = None, job: str | None = None, **ignored: Any) -> SkillResult:
+        """Why a scheduled job failed or was skipped: the runs of the period that did not finish, with the reason (read-only)."""
+        try:
+            params = {name: value for name, value in (("hours", hours), ("job", job)) if value is not None}
+            resp = await self._request_with_retry("GET", "/digests/job-failures", params=params)
+            return SkillResult.ok(self._note_ignored(self.get_job_failures, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(
+                f"get_job_failures failed: {self._failure_reason(e)}. The last status of each job is still read "
+                f"with {self._use_instead('api_client__get_jobs')}."
+            )
+
+    async def get_consent_queue(self, **ignored: Any) -> SkillResult:
+        """The high-impact tool calls that were blocked and queued for the operator, with their status (read-only)."""
+        try:
+            resp = await self._request_with_retry("GET", "/digests/consent-queue")
+            return SkillResult.ok(self._note_ignored(self.get_consent_queue, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(f"get_consent_queue failed: {self._failure_reason(e)}. Call again later.")
+
     async def sync_jobs(self) -> SkillResult:
         """Sync jobs from scheduler."""
         try:
