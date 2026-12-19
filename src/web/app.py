@@ -5,11 +5,13 @@
 
 from flask import Flask, render_template, make_response, request, Response, send_from_directory, jsonify, redirect
 from flask_wtf.csrf import CSRFProtect
+import json
 import os
+import re
 import time
 import logging
 import requests as http_requests
-from urllib.parse import quote as url_quote
+from urllib.parse import quote as url_quote, urlsplit
 
 _logger = logging.getLogger("aria.web")
 
@@ -158,6 +160,67 @@ def nav_current(path):
     return {'nav_active': current, 'nav_group': group}
 
 
+# =============================================================================
+# Security headers (C-3). The content policy names the dashboard itself, what its pages need of
+# their own (inline script and style, the chat's socket) and the hosts of the libraries that are
+# still loaded from elsewhere: those are read from static/vendor/versions.json (S-193) and are
+# written nowhere else, so the policy narrows when a library becomes a file of the repository.
+# =============================================================================
+
+SECURITY_HEADERS = {
+    'X-Frame-Options': 'SAMEORIGIN',
+    'X-Content-Type-Options': 'nosniff',
+    'Referrer-Policy': 'same-origin',
+}
+_LIBRARIES = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'vendor', 'versions.json')
+# A host as a header or a setting may give it; anything else is never written into the policy.
+_HOST = re.compile(r'(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9.-]+)(:\d+)?')
+
+
+def remote_sources():
+    """The hosts the pages load a script, a style or a font from, by kind."""
+    with open(_LIBRARIES, encoding='utf-8') as handle:
+        remote = json.load(handle)['remote']
+    return {kind: sorted({host for entry in remote for host in entry.get(kind, ())})
+            for kind in ('script', 'style', 'font')}
+
+
+def origin_of(url):
+    """['scheme://host'] of an absolute http(s) URL; [] for a path, as API_BASE_URL is by default."""
+    parts = urlsplit(url)
+    absolute = parts.scheme in ('http', 'https') and _HOST.fullmatch(parts.netloc)
+    return [f'{parts.scheme}://{parts.netloc}'] if absolute else []
+
+
+def socket_sources(host, ws_base=''):
+    """ws and wss on the host name the page was asked on, any port (the chat falls back to the
+    API's port), and on WS_BASE_URL. A value that is not a host adds nothing."""
+    own = _HOST.fullmatch(host or '')
+    names = [own.group(1) + ':*'] if own else []
+    if _HOST.fullmatch(ws_base or ''):
+        names.append(ws_base)
+    return [f'{scheme}://{name}' for name in names for scheme in ('ws', 'wss')]
+
+
+def content_policy(remote, connect=()):
+    """The Content-Security-Policy of a page the dashboard renders: every page passes it as it is."""
+    directives = (
+        ('default-src', "'self'"),
+        ('script-src', "'self'", "'unsafe-inline'", *remote['script']),
+        ('style-src', "'self'", "'unsafe-inline'", *remote['style']),
+        ('font-src', "'self'", 'data:', *remote['font']),
+        # A Markdown image of a chat message may be anywhere: narrowing this is a decision, not made here.
+        ('img-src', "'self'", 'data:', 'blob:', 'http:', 'https:'),
+        ('connect-src', "'self'", *connect),
+        ('worker-src', "'self'", 'blob:'),
+        ('object-src', "'none'"),
+        ('base-uri', "'self'"),
+        ('form-action', "'self'"),
+        ('frame-ancestors', "'self'"),
+    )
+    return '; '.join(' '.join(directive) for directive in directives)
+
+
 def create_app():
     app = Flask(__name__,
                 template_folder='templates',
@@ -194,6 +257,10 @@ def create_app():
     # LiteLLM external port (for browser-side model router link)
     _litellm_port = os.environ.get('LITELLM_PORT', '18793')
 
+    # C-3: read once at startup, like the templates' own script tags
+    _remote_sources = remote_sources()
+    _api_origin = origin_of(api_base_url)
+
     # Computed once at startup — used as ?v= cache-buster for static assets
     _build_ts = int(time.time())
 
@@ -222,6 +289,17 @@ def create_app():
             response.headers['Cache-Control'] = 'no-store, no-cache, must-revalidate, max-age=0'
             response.headers['Pragma'] = 'no-cache'
             response.headers['Expires'] = '0'
+        return response
+
+    @app.after_request
+    def add_security_headers(response):
+        # C-3. An answer of the API keeps the headers the API gave it (it has a policy of its own
+        # for /api/docs); every other answer carries the dashboard's content policy.
+        for name, value in SECURITY_HEADERS.items():
+            response.headers.setdefault(name, value)
+        if request.endpoint != 'api_proxy':
+            connect = (*_api_origin, *socket_sources(request.host, _ws_base_url))
+            response.headers['Content-Security-Policy'] = content_policy(_remote_sources, connect)
         return response
 
     @app.route('/favicon.ico')
