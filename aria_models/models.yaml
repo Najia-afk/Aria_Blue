@@ -20,6 +20,20 @@ routing:
   timeout: 300
   retries: 2
 
+# Which model answered (19 December 2026). Every model call passes the LiteLLM service, and the
+# service returns the name that was asked for, not the model a provider's router chose (LiteLLM
+# issue 22709, present in the version installed). A provider that can say which model gave an
+# answer is named here by provider_label: it is asked about the answer's id, with its own key,
+# after each wait in turn (it knows an answer a few seconds late), and the usage row gets the
+# name. Not a model call. Remove an entry to stop asking; no restart (the loader rereads this file).
+answered_by:
+  openrouter:
+    url: https://openrouter.ai/api/v1/generation
+    id_param: id
+    field: data.model
+    wait_seconds: [5, 6]
+    timeout_seconds: 6
+
 # Daily allowance (S-147): how the requests one provider grants per UTC day are shared out.
 # The limit itself is never written here: the provider reports it (counter). Read with
 # load_catalog() at each decision, so a change takes effect within the loader's 300 s, no restart.

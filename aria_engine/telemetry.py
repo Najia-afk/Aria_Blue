@@ -50,6 +50,7 @@ def usage_row(
     session_id=None,
     request_class: str | None = None,
     run_id=None,
+    row_id=None,
 ):
     """The one place where a row of aria_data.model_usage is built; every writer calls it.
 
@@ -62,7 +63,7 @@ def usage_row(
     from db.models import ModelUsage
 
     return ModelUsage(
-        id=uuid.uuid4(),
+        id=row_id or uuid.uuid4(),
         model=model,
         provider=provider,
         response_model=stored_text(response_model),
@@ -93,8 +94,9 @@ async def log_model_usage(
     error_message: str | None = None,
     response_model: str | None = None,
     request_class: str | None = None,
+    row_id=None,
 ) -> None:
-    """Log an LLM call to aria_data.model_usage."""
+    """Log an LLM call to aria_data.model_usage. ``row_id``: the id the writer chose for the row."""
     try:
         row = usage_row(
             model=model or "unknown",
@@ -108,6 +110,7 @@ async def log_model_usage(
             error_message=error_message,
             response_model=response_model,
             request_class=request_class,
+            row_id=row_id,
             # session_id left NULL — FK targets aria_data.agent_sessions,
             # not aria_engine.chat_sessions
         )
@@ -187,3 +190,21 @@ def _parse_skill_from_tool(function_name: str) -> str:
     if "__" in function_name:
         return function_name.split("__")[0]
     return function_name
+
+
+async def name_the_answer(db_factory, row_id, response_model: str) -> None:
+    """Set the model that answered on a usage row written without one. Never raises.
+
+    The LiteLLM service returns the name that was asked for; the provider says a few seconds
+    later which model its router chose (LLMGateway._name_the_answer). Only an empty name is set.
+    """
+    try:
+        from sqlalchemy import update
+        from db.models import ModelUsage
+
+        async with db_factory() as db:
+            await db.execute(update(ModelUsage).where(ModelUsage.id == row_id, ModelUsage.response_model.is_(None))
+                             .values(response_model=stored_text(response_model)))
+            await db.commit()
+    except Exception as e:
+        logger.warning("telemetry.name_the_answer failed (non-fatal): %s", e)

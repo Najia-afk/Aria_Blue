@@ -283,7 +283,7 @@ Model `ModelUsage`.
 - Foreign keys: `session_id` → `aria_data.agent_sessions.id` (on delete SET NULL)
 - Unique: none
 - Indexes: `idx_model_usage_model` (model), `idx_model_usage_created` (created_at), `idx_model_usage_session` (session_id), `idx_model_usage_run` (run_id), `idx_model_usage_provider` (provider), `idx_model_usage_success` (success), `idx_model_usage_model_created` (model, created_at), `idx_model_usage_model_provider` (model, provider)
-- Written by: `aria_engine/telemetry.py` (insert); `src/api/routers/model_usage.py` (delete)
+- Written by: `aria_engine/telemetry.py` (insert, update); `src/api/routers/model_usage.py` (delete)
 - Clean-up: not stated in the model; rows are deleted by `src/api/routers/model_usage.py`
 
 ### aria_data.agent_performance

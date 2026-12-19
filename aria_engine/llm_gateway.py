@@ -17,6 +17,7 @@ import logging
 import os
 import re
 import time
+import uuid
 import warnings
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, TYPE_CHECKING
@@ -28,7 +29,7 @@ import litellm
 from litellm import acompletion, token_counter
 
 from aria_engine import guard_events
-from aria_engine.allowance import REFUSED_KIND, Allowance, guard_line, turn_class
+from aria_engine.allowance import REFUSED_KIND, Allowance, ask_provider, guard_line, turn_class
 from aria_engine.config import EngineConfig
 from aria_engine.env import env
 from aria_engine.circuit_breaker import CircuitBreaker
@@ -521,8 +522,12 @@ class LLMGateway:
         answer: LLMResponse | None = None,
         error: object = None,
         response_model: str | None = None,
+        answer_id: str | None = None,
     ) -> None:
         """Write one aria_data.model_usage row for one attempt. Never raises, never waits.
+
+        ``answer_id``: the id of an answer that came back without the name of the model that gave
+        it (through the LiteLLM service); the row is written at once and named afterwards.
 
         The kinds are in aria_engine/telemetry.py. latency_ms is this attempt alone, counted from
         ``started`` (NULL when nothing was sent); ``response_model`` is the model id in the
@@ -537,8 +542,14 @@ class LLMGateway:
             engine = self._db_engine
             if isinstance(error, BaseException):
                 error = f"{type(error).__name__}: {error}".rstrip(": ")
+            sessions = lambda: AsyncSession(engine, expire_on_commit=False)  # noqa: E731
+            row_id = uuid.uuid4()
+            if answer_id and not response_model and error is None:
+                safe_fire_and_forget(self._name_the_answer(sessions, row_id, candidate, answer_id),
+                                     name="telemetry-llm-answered-by")
             safe_fire_and_forget(log_model_usage(
-                lambda: AsyncSession(engine, expire_on_commit=False),
+                sessions,
+                row_id=row_id,
                 model=normalize_model_id(candidate or self.config.default_model),
                 input_tokens=int(getattr(answer, "input_tokens", 0) or 0),
                 output_tokens=int(getattr(answer, "output_tokens", 0) or 0),
@@ -552,6 +563,41 @@ class LLMGateway:
             ), name=f"telemetry-llm-{call_kind}")
         except Exception as exc:
             logger.warning("Usage row of a %s attempt was not written (non-fatal): %s", call_kind, exc)
+
+    async def _model_that_answered(self, alias: str | None, answer_id: str) -> str | None:
+        """Ask the provider which model gave the answer ``answer_id``. None when it does not say.
+
+        The catalog names, by ``provider_label``, the provider that can be asked and how
+        (``answered_by`` in aria_models/models.yaml). It is asked with its own key and no other
+        credential, after the waits the catalog gives: it knows an answer a few seconds late.
+        Not a model call: nothing here is counted against an allowance.
+        """
+        catalog = self._load_models()
+        entry = (catalog.get("models", {}) or {}).get(normalize_model_id(alias or self.config.default_model), {}) or {}
+        how = (catalog.get("answered_by") or {}).get(str(entry.get("provider_label") or ""))
+        key = self._resolve_model(alias or self.config.default_model)[1].get("api_key")
+        if not how or not key or not answer_id:
+            return None
+        url = f"{how['url']}?{how.get('id_param', 'id')}={answer_id}"
+        for wait in how.get("wait_seconds") or [5]:
+            await asyncio.sleep(float(wait))
+            status, body = await ask_provider(url, {"Authorization": f"Bearer {key}"}, float(how.get("timeout_seconds", 6)))
+            if status == 200:
+                value: Any = body
+                for part in str(how.get("field", "data.model")).split("."):
+                    value = value.get(part) if isinstance(value, dict) else None
+                return str(value) if value else None
+        return None
+
+    async def _name_the_answer(self, sessions, row_id, alias: str | None, answer_id: str) -> None:
+        """Set, on the usage row just written, the model the provider says answered. Never raises."""
+        try:
+            answered = await self._model_that_answered(alias, answer_id)
+            if answered:
+                from aria_engine.telemetry import name_the_answer
+                await name_the_answer(sessions, row_id, answered)
+        except Exception as exc:
+            logger.info("The model that answered %s was not learned (non-fatal): %s", answer_id, exc)
 
     def _refused(self, model: str | None, reason: str) -> LLMError:
         """The error of a call that was sent to no provider; its usage row is marked not_sent."""
@@ -826,6 +872,7 @@ class LLMGateway:
                 self._record_attempt(
                     candidate, call_kind or ("tool_iteration" if tool_calls else "final"),
                     started=start, answer=answer, response_model=self._answered_by(response, candidate, via_service),
+                    answer_id=str(getattr(response, "id", "") or "") if via_service else None,
                 )
                 return answer
 

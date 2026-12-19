@@ -70,3 +70,25 @@ async def test_complete_sends_the_turn_to_the_service_and_stores_no_name_the_ser
     # A provider asked directly names the model its router chose: that name is kept.
     assert LLMGateway._answered_by(_answer("maker/real-model:free"), "through", False) == "maker/real-model:free"
     assert LLMGateway._answered_by(_answer("maker/real-model:free"), "through", True) == "maker/real-model:free"
+
+
+@pytest.mark.asyncio
+async def test_the_provider_is_asked_which_model_answered_as_the_catalog_says(gateway, monkeypatch):
+    catalog = {**CATALOG, "answered_by": {"hosted": {"url": "https://provider.example/generation", "id_param": "id",
+                                                    "field": "data.model", "wait_seconds": [0, 0], "timeout_seconds": 1}}}
+    catalog["models"] = {**CATALOG["models"], "through": {**CATALOG["models"]["through"], "provider_label": "hosted"}}
+    monkeypatch.setattr(gateway, "_load_models", lambda: catalog)
+    asked, answers = [], [(404, None), (200, {"data": {"model": "maker/real-model:free"}})]
+
+    async def ask_provider(url, headers, timeout):
+        asked.append((url, headers))
+        return answers[len(asked) - 1]
+
+    monkeypatch.setattr("aria_engine.llm_gateway.ask_provider", ask_provider)
+    # It does not know the answer yet the first time; it is asked again, with the provider's own key.
+    assert await gateway._model_that_answered("through", "gen-1") == "maker/real-model:free"
+    assert asked == [("https://provider.example/generation?id=gen-1", {"Authorization": "Bearer provider-key"})] * 2
+    # A provider the catalog does not name is not asked, nor is anyone without an answer's id.
+    assert await gateway._model_that_answered("straight", "gen-1") is None
+    assert await gateway._model_that_answered("through", "") is None
+    assert len(asked) == 2
