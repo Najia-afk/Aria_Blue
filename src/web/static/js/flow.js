@@ -885,8 +885,8 @@
         if (a.slot === b.slot && a.outside === b.outside) return bow(plan.g, a, b, off);
         const forward = b.m >= a.m;
         const from = a.m + (forward ? a.hm : -a.hm), to = b.m + (forward ? -b.hm : b.hm), mid = (from + to) / 2;
-        // Two boxes of the row beside the layers with a box between them: the line dips beneath that box, not through it
-        // (her gateway calls a provider itself: its line does not pass the box of the LiteLLM service).
+        // Two boxes of the row beside the layers with a box between them (a model the catalog routes from her gateway
+        // straight to its provider): the line dips beneath that box, not through it.
         const dip = a.outside && b.outside && Math.abs(b.slot - a.slot) > 1 ? 2 * Math.max(a.hc, b.hc) + 20 : 0;
         return [['M', from, a.c + off], ['C', mid, a.c + off + dip, mid, b.c + off + dip, to, b.c + off]];
     }
