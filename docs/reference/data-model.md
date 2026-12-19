@@ -55,7 +55,7 @@ Model `ActivityLog`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_activity_action` (action), `idx_activity_skill` (skill), `idx_activity_created` (created_at), `idx_activity_action_created` (action, created_at), `idx_activity_skill_created` (skill, created_at), `idx_activity_details_gin` (details)
-- Written by: `aria_mind/startup.py` (insert); `src/api/gql/resolvers.py` (insert, delete); `src/api/routers/activities.py` (insert, update, delete)
+- Written by: `aria_mind/startup.py` (insert); `src/api/gql/resolvers.py` (insert, delete); `src/api/memory_guard.py` (insert); `src/api/routers/activities.py` (insert, update, delete); `src/api/routers/sentiment.py` (insert)
 - Clean-up: not stated in the model; rows are deleted by `src/api/gql/resolvers.py`, `src/api/routers/activities.py`
 
 ### aria_data.social_posts
@@ -218,7 +218,7 @@ Model `AgentSession`.
 
 Model `SessionMessage`.
 
-- Columns: `id` UUID, `session_id` UUID, `external_session_id` String(120), `agent_id` String(100), `role` String(20), `content` Text, `content_hash` String(64), `source_channel` String(50), `metadata` JSONB, `created_at` DateTime
+- Columns: `id` UUID, `session_id` UUID, `external_session_id` String(120), `agent_id` String(100), `role` String(20), `content` Text, `content_hash` String(64), `source_channel` String(50), `session_origin` String(50), `metadata` JSONB, `created_at` DateTime
 - Primary key: `id`
 - Foreign keys: `session_id` → `aria_data.agent_sessions.id` (on delete SET NULL)
 - Unique: (`external_session_id`, `role`, `content_hash`)
@@ -367,7 +367,7 @@ Model `Ticket`. One unit of work. A copied goal keeps its id, its goal_id (``tic
 - Foreign keys: `parent_id` → `aria_data.tickets.id`
 - Unique: `ticket_id`
 - Indexes: `idx_tickets_state` (state), `idx_tickets_status` (status), `idx_tickets_origin` (origin), `idx_tickets_parent` (parent_id), `idx_tickets_rank` (rank)
-- Written by: `src/api/routers/tickets.py` (insert, update); `src/api/tickets_migrate.py` (insert)
+- Written by: `src/api/routers/tickets.py` (insert, update); `src/api/ticket_mirror.py` (insert, update); `src/api/tickets_migrate.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_criteria
@@ -415,7 +415,7 @@ Model `TicketEvent`. What happened to a ticket, who did it and with which key. A
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`; `run_id` → `aria_data.ticket_runs.id`
 - Unique: none
 - Indexes: `idx_ticket_events_ticket` (ticket_id, created_at)
-- Written by: `src/api/routers/tickets.py` (insert); `src/api/tickets_migrate.py` (insert)
+- Written by: `src/api/routers/tickets.py` (insert); `src/api/ticket_mirror.py` (insert); `src/api/tickets_migrate.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_checks

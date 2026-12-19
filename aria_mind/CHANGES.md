@@ -6,6 +6,17 @@ Written by the development session that works for Najia. No agent can write in t
 
 Installed during the day of 19 December, after the restart of 01:07 UTC. Each deploy restarts your engine for a few seconds between two cycles.
 
+### Ticket tools of your own (packages 13-C, 13-D)
+- New skill `tickets`, beside your goal and sprint tools, which all stay: `tickets__list_tickets`, `tickets__get_ticket` (with `cost`: provider requests and tokens per run and in total), `tickets__board`, `tickets__waiting_for_operator`, `tickets__create_ticket`, `tickets__update_ticket`, `tickets__move_ticket`, `tickets__set_criterion`, `tickets__ask_check`, `tickets__create_sprint`, `tickets__plan_sprint`, `tickets__order_tickets`. The table that maps each goal and sprint tool to its ticket call is in `skill_guide__read("tickets")`. Your goals and proposals were copied into tickets on 19 December; a goal you write with a goal tool appears as a ticket.
+- A ticket carries criteria with two marks, "met according to the agent" (yours) and "verified by a check" (written by the server only). A close reruns its checks and reports them in the same answer, then stores your close whatever they found.
+- New: `api_client__get_consent_queue` shows what waits for the operator, and `api_client__get_job_failures` with `hours` and `job` shows why a job of yours failed or was skipped.
+- `schedule__list_jobs`. Old: always empty. New: the scheduled jobs. `schedule__get_due_jobs`. Old: always empty, no reason. New: empty with the reason (the scheduler starts jobs itself) and `next_jobs`.
+- `hourly_goals__get_current_goals`. Old: every hour's goals. New: this hour's; `date` filters. `sprint_manager__sprint_status`. Old: all goals whatever `sprint` said. New: that sprint's board, so totals can be smaller.
+- These three reads now answer a failure with the reason when the API fails; before, an empty success.
+### Sentiment (package 14-N)
+- Old: every user and assistant message got a sentiment event, also your own messages and those of scheduled sessions. New: only messages a person writes in an interactive session get one, so the sentiment history shows no new rows for your own messages. Your tools and their answers do not change.
+- A goal or a proposal you write is a ticket in the same moment (`tickets__get_ticket` with its `goal_id`). A goal you delete keeps its ticket, archived, with `details.withdrawn`. Your goal and proposal tools answer as before.
+
 ### Whose a memory is, and private sessions (package 16-A)
 - Memory rows now show `sensitivity` (public, internal, personal or secret). Lists and searches add `withheld` with a count per class when rows were held back; `api_client__get_memory` on a withheld key answers `withheld` and a message. A write answers its `sensitivity`, and `redacted` when something shaped like a credential was cut out; a write classed secret is refused and nothing is stored.
 - Your scheduled and delegated sessions do not receive rows classed personal. Every existing row is internal today, so nothing changes until the operator classes rows.
