@@ -16,10 +16,17 @@ One row for every document of the repository, with the question it answers.
 
 ## Running it
 
+How to run, deploy, back up and restore: one folder, `docs/operations/`.
+
 | Document | The question it answers |
 |---|---|
-| [DEPLOYMENT.md](../DEPLOYMENT.md) | How do I install, configure, deploy, back up and troubleshoot the stack? |
-| [docs/RUNBOOK.md](RUNBOOK.md) | Which command restarts a service, checks its health or rolls a patch back? |
+| [docs/operations/deploy.md](operations/deploy.md) | How does a change reach a running host, and what are the agents told afterwards? |
+| [docs/operations/backups-and-restore.md](operations/backups-and-restore.md) | What is backed up, when, and how is it checked and restored? |
+| [docs/operations/configuration.md](operations/configuration.md) | Which keys and settings does the stack need, how is the daily allowance shared, how are seeds loaded? |
+| [docs/operations/services.md](operations/services.md) | Which services run, from which images, on which ports? |
+| [docs/operations/host-services.md](operations/host-services.md) | Which model servers run on the host, and how do they start at login? |
+| [docs/operations/runbook.md](operations/runbook.md) | Which command checks health, restarts a service or finds an error? |
+| [DEPLOYMENT.md](../DEPLOYMENT.md) | Where did the deployment guide go? A pointer to the pages above. |
 | [deploy/README.md](../deploy/README.md) | What is in the `deploy/` folder? |
 | [deploy/mac/MLX_SETUP.md](../deploy/mac/MLX_SETUP.md) | How do I run the local MLX model server on an Apple Silicon host? |
 | [stacks/brain/ENV.md](../stacks/brain/ENV.md) | What does each environment variable of the stack mean? |
@@ -39,6 +46,19 @@ One row for every document of the repository, with the question it answers.
 | [docs/ANALYSIS_SYSTEM.md](ANALYSIS_SYSTEM.md) | How do sentiment and pattern analysis work? |
 | [docs/RPG_SYSTEM.md](RPG_SYSTEM.md) | How does the role-play engine work? |
 | `docs/reference/*.md` | Reference pages generated from code, when present. Never edited by hand. |
+
+## Decisions
+
+What the owner decided, written down once.
+
+| Document | The question it answers |
+|---|---|
+| [docs/decisions/README.md](decisions/README.md) | Which decisions are on record, and how is a new one written? |
+| [docs/decisions/0000-aria-is-autonomous-and-stays-autonomous.md](decisions/0000-aria-is-autonomous-and-stays-autonomous.md) | May a change take something from Aria, or overrule her? |
+| [docs/decisions/0007-open-source-and-free-commercial-use-possible.md](decisions/0007-open-source-and-free-commercial-use-possible.md) | Which licence may a dependency, an image, a model or a tool have? |
+| [docs/decisions/0008-modular-one-source-of-truth-nothing-hardcoded.md](decisions/0008-modular-one-source-of-truth-nothing-hardcoded.md) | Where does a fact live, and may it be typed twice? |
+| [docs/decisions/0009-every-store-states-its-retention-and-clean-up.md](decisions/0009-every-store-states-its-retention-and-clean-up.md) | What must a ticket that adds a store say? |
+| [docs/decisions/0010-every-model-call-goes-through-the-litellm-proxy.md](decisions/0010-every-model-call-goes-through-the-litellm-proxy.md) | May code call a model provider directly? |
 
 ## Skills
 
@@ -106,5 +126,7 @@ Records. Nothing here is maintained; each says so in its first line and points b
 | [docs/archive/MODEL_CENTRALISATION_SPRINT.md](archive/MODEL_CENTRALISATION_SPRINT.md) | The sprint prompt that moved every model name into the catalog | [MODELS.md](../MODELS.md) |
 | [docs/archive/P0_SANDBOX_AND_SKILL_LOADING_AUDIT.md](archive/P0_SANDBOX_AND_SKILL_LOADING_AUDIT.md) | The audit of the sandbox and of skill loading, 2026-03-12 | [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) |
 | [docs/archive/ARIA_COMPLETE_REFERENCE.md](archive/ARIA_COMPLETE_REFERENCE.md) | A development reference of February 2026 | this page |
+| [docs/archive/DEPLOYMENT_2026-12-18.md](archive/DEPLOYMENT_2026-12-18.md) | The parts of the deployment guide that no page took over: the deploy to a remote host, the variable tables, the script runner, the checklists | [docs/operations/deploy.md](operations/deploy.md) |
+| [docs/archive/STRUCTURE_2026-02-24.md](archive/STRUCTURE_2026-02-24.md) | The full directory tree with counts and module lists, last checked against the files on 2026-02-24 | [STRUCTURE.md](../STRUCTURE.md) |
 
 `docs/archive/system_prompt.txt` is a prompt of February 2026 that nothing reads.

@@ -54,38 +54,15 @@ All secrets and configuration live in `stacks/brain/.env`. **Never commit `.env`
 
 ## Architecture Rules
 
-Aria follows a strict **5-layer skill hierarchy**. These rules are enforced by `tests/check_architecture.py` and CI checks.
+The rules a change must keep are the hard constraints of the sprint prompt, [prompts/PO_SCRUM_SPRINT.md](prompts/PO_SCRUM_SPRINT.md) ("Hard Constraints"): six constraints on the data path, secrets, model names, Docker, the writable path and the soul, then the owner's standing rules, each with its dated record in [docs/decisions/](docs/decisions/README.md). `tests/check_architecture.py` checks the data path, and the pre-commit hook (`make hooks`) runs it.
 
-### Layer Hierarchy
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Layer 4 — Orchestration: goals, schedule, performance, ... │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 3 — Domain: research, moltbook, social, rpg, ...     │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 2 — Core Services: session_manager, sandbox, ...      │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 1 — Infrastructure: api_client, health, litellm       │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 0 — Security: input_guard (kernel, read-only)         │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### Key Rules
-
-1. **No cross-layer imports upward** — Lower layers never import from higher layers
-2. **No raw SQL** — All database access through SQLAlchemy ORM via `api_client` skill
-3. **No direct database access from skills** — Skills → `api_client` → FastAPI → ORM → PostgreSQL
-4. **No hardcoded model names** — All model references go through `aria_models/models.yaml`
-5. **No secrets in code** — All secrets in `.env`, accessed via `os.environ`
-6. **No soul modifications** — Files under `aria_mind/soul/` and `aria_mind/kernel/` are read-only
-
-### Data Flow
+Data flows one way:
 
 ```
 Skills → api_client → FastAPI → SQLAlchemy ORM → PostgreSQL
 ```
+
+How the layers are built: [ARCHITECTURE.md](ARCHITECTURE.md). Which skill sits in which layer: the `layer` field of its `skill.json`.
 
 ---
 
@@ -231,23 +208,7 @@ Examples:
 
 ## Project Structure Overview
 
-| Directory | Purpose |
-|-----------|---------|
-| `aria_engine/` | Async chat engine (25 modules) |
-| `aria_skills/` | Skill modules (40 skills) |
-| `aria_agents/` | Multi-agent orchestration |
-| `aria_mind/` | Engine workspace (soul, identity, prompts) |
-| `aria_models/` | Model configuration |
-| `aria_memories/` | Persistent memory storage |
-| `src/api/` | FastAPI backend (31 routers) |
-| `src/web/` | Flask dashboard (44 templates) |
-| `tests/` | Pytest test suite |
-| `scripts/` | Utility and deployment scripts |
-| `stacks/` | Docker deployment configurations |
-| `docs/` | Extended documentation |
-| `prompts/` | Prompt templates |
-
-See `STRUCTURE.md` for the complete directory layout.
+Which directory holds what: [STRUCTURE.md](STRUCTURE.md). Every document, with the question it answers: [docs/index.md](docs/index.md).
 
 ---
 
@@ -256,7 +217,8 @@ See `STRUCTURE.md` for the complete directory layout.
 - **Architecture questions**: See `ARCHITECTURE.md`
 - **Skill development**: See `aria_skills/SKILL_CREATION_GUIDE.md` and `aria_skills/SKILL_STANDARD.md`
 - **API reference**: See `API.md` and `docs/API_ENDPOINT_INVENTORY.md`
-- **Deployment**: See `DEPLOYMENT.md`
+- **Running and deploying**: See `docs/operations/`
+- **Decisions and standing rules**: See `docs/decisions/`
 - **Model routing**: See `MODELS.md`
 
 ---

@@ -123,21 +123,15 @@ INPUT → KERNEL decides → FOCUS activates → COGNITION processes
 
 All data access follows a strict layered pattern. Lower layers never import from higher layers. All database access flows through Layer 1.
 
-```
-┌─────────────────────────────────────────────────────────────────────────┐
-│  L4 — Orchestration: schedule, hourly_goals, performance, pipeline_skill│
-├─────────────────────────────────────────────────────────────────────────┤
-│  L3 — Domain Skills: research, moltbook, social, market_data, rpg,    │
-│         goals, agent_manager, working_memory, sandbox, …               │
-├─────────────────────────────────────────────────────────────────────────┤
-│  L2 — Core Services: moonshot, ollama, model_switcher, session_manager,│
-│         litellm, health                                                │
-├─────────────────────────────────────────────────────────────────────────┤
-│  L1 — Infrastructure: api_client, health, litellm, database            │
-├─────────────────────────────────────────────────────────────────────────┤
-│  L0 — Security: input_guard (runtime injection detection)              │
-└─────────────────────────────────────────────────────────────────────────┘
-```
+| Layer | Role |
+|---|---|
+| L4 | Orchestration |
+| L3 | Domain skills |
+| L2 | Core services |
+| L1 | Data access: `api_client`, the one skill that talks to the API |
+| L0 | Security: `input_guard` |
+
+Which skill sits in which layer is the `layer` field of its `aria_skills/<skill>/skill.json`, and nowhere else. [SKILLS.md](SKILLS.md) explains the layers.
 
 ### System Layers (non-skill)
 
@@ -309,11 +303,11 @@ Requires 2–12 agents; raises `EngineError` outside that range.
 
 | Database | Schema | Purpose |
 |----------|--------|---------|
-| `aria_warehouse` | `aria_data` | Knowledge, memories, goals, activities, social, logs, performance — all domain data (26 tables) |
-| `aria_warehouse` | `aria_engine` | Chat sessions, messages, cron jobs, agent state, config, LLM models, agent tools, circuit-breaker state, rate-limit windows — engine infrastructure (15 tables) |
+| `aria_warehouse` | `aria_data` | Knowledge, memories, goals, activities, social, logs, performance — all domain data |
+| `aria_warehouse` | `aria_engine` | Chat sessions, messages, cron jobs, agent state, config, LLM models, agent tools, circuit-breaker state, rate-limit windows — engine infrastructure |
 | `litellm` | `public` | LiteLLM Prisma tables (isolated to prevent migration conflicts) |
 
-All 41 ORM models have explicit schema annotations in `src/api/db/models.py`. No tables in `public` schema.
+Every ORM model has an explicit schema annotation in `src/api/db/models.py`. No tables in `public` schema.
 
 New tables added March 2026: `aria_engine.circuit_breaker_state` (R-01) and `aria_engine.rate_limit_windows` (R-02) — both created by `ensure_schema()` on startup and populated via SQLAlchemy ORM; no Alembic dependency.
 
@@ -345,19 +339,20 @@ Implementation details: `aria_mind/memory.py`, `aria_skills/working_memory/`, `a
 │  │  FastAPI   │    │ PostgreSQL │                                    │
 │  └────────────┘    └────────────┘                                    │
 │                                                                      │
-│  + aria-brain, prometheus, grafana, pgadmin,                         │
-│    tor-proxy, aria-browser, aria-sandbox, certs-init                  │
+│  + the other services of stacks/brain/docker-compose.yml             │
 │                                                                      │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
-Full service list and ports: see [DEPLOYMENT.md](DEPLOYMENT.md)
+Services, images and ports: [docs/operations/services.md](docs/operations/services.md). Their owner is `stacks/brain/docker-compose.yml`.
 
 ---
 
 ## Related
 
-- [DEPLOYMENT.md](DEPLOYMENT.md) — How to deploy and operate
+- [docs/operations/](docs/operations/) — How to run, deploy, back up and restore
+- [docs/decisions/](docs/decisions/README.md) — What the owner decided, one dated record each
+- [docs/index.md](docs/index.md) — The map of every document
 - [SKILLS.md](SKILLS.md) — Skill system and layer details
 - [MODELS.md](MODELS.md) — Model routing and tiers
 - [API.md](API.md) — REST API, GraphQL, and dashboard

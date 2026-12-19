@@ -33,7 +33,7 @@ Built on a native Python engine (`aria_engine`) with multi-model LLM routing via
 | **Reverse Proxy** | [Traefik](https://traefik.io/) — HTTPS, automatic TLS |
 | **Language** | Python 3.13 — async throughout, fully typed |
 
-Image versions are not repeated here: their source is the compose file, [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml), and the [Docker Stack](DEPLOYMENT.md#docker-stack) table lists them.
+Image versions are not repeated here: their source is the compose file, [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml), and [docs/operations/services.md](docs/operations/services.md) lists them.
 
 ---
 

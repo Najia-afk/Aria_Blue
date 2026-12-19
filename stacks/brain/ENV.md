@@ -343,7 +343,7 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 
 `scripts/first-run.sh` randomizes these automatically to avoid conflicts. Override only if you need stable ports.
 
-Three names of this table open no host port: the compose file does not read `DB_PORT` (which the first-run scripts leave alone) or `BROWSERLESS_PORT`, and it hands `LITELLM_PORT` to `aria-web` only. The published ports are stated once, in the Docker Stack table of [DEPLOYMENT.md](../../DEPLOYMENT.md#docker-stack).
+Three names of this table open no host port: the compose file does not read `DB_PORT` (which the first-run scripts leave alone) or `BROWSERLESS_PORT`, and it hands `LITELLM_PORT` to `aria-web` only. The published ports are stated once, in the Docker Stack table of [DEPLOYMENT.md](../../docs/operations/services.md#docker-stack).
 
 | Variable | Default | Service |
 |---|---|---|

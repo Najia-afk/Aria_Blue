@@ -3,7 +3,9 @@ holds a private network address, an account or a key path. Every prompt file is 
 files only; the one command it runs is `git ls-files`.
 S-196: every path the sprint prompt (its core and its modules) names exists.
 S-197: every relative link of every document resolves, the map (docs/index.md) lists every document,
-and a dated document is in docs/archive/ and points to the map."""
+and a dated document is in docs/archive/ and points to the map.
+S-199: running and deploying is one folder that the old guide points to, the pages on how Aria is built
+hold no command, and each standing rule of the owner is a dated record."""
 import fnmatch
 import posixpath
 import re
@@ -54,6 +56,10 @@ RUNTIME_STORE = "aria_memories/"
 LINKS_NOT_OURS = {("aria_mind/ARIA.md", "aria_models/models.yaml")}
 MAP = "docs/index.md"
 ARCHIVE = "docs/archive/"
+OPERATIONS = "docs/operations/"
+DECISIONS = "docs/decisions/"
+# What is run on a host: such a line belongs to docs/operations/, not to a page on how Aria is built.
+HOST_COMMAND = re.compile(r"docker (?:compose|restart|exec|logs)|launchctl|pg_dump")
 
 
 def _tracked(*patterns):
@@ -282,6 +288,26 @@ def test_a_dated_document_is_in_the_archive_and_points_to_the_map():
     lost = [name for name, text in archived
             if MAP not in [place for line, _, place, _ in _links(name, text) if line <= 3]]
     assert lost == [], "the first lines of a retired document say that it is one, and link to the map"
+
+
+def test_operations_are_one_folder_and_how_it_is_built_is_another():
+    pointer = (ROOT / "DEPLOYMENT.md").read_text(encoding="utf-8")
+    pages = {name for name, _ in _markdown() if name.startswith(OPERATIONS)}
+    assert len(pages) >= 6 and pages <= {place for _, _, place, _ in _links("DEPLOYMENT.md", pointer)}, \
+        "DEPLOYMENT.md points to every page of docs/operations/"
+    assert "```" not in pointer, "the pointer holds no procedure of its own"
+    built = {name: HOST_COMMAND.findall((ROOT / name).read_text(encoding="utf-8")) for name in ("ARCHITECTURE.md", "STRUCTURE.md")}
+    assert not any(built.values()), f"a command to run, deploy or restore belongs to docs/operations/: {built}"
+
+
+def test_each_standing_rule_is_a_dated_record_under_the_title_the_sprint_prompt_gives_it():
+    core = (ROOT / SPRINT_PROMPT[0]).read_text(encoding="utf-8")
+    titles = {int(number): title for number, title in re.findall(r"^(\d+)\. \*\*(.+?):\*\*", core, re.M)}
+    records = {int(name[len(DECISIONS):][:4]): text for name, text in _markdown() if re.match(DECISIONS + r"\d{4}-", name)}
+    assert {0, 7, 8, 9, 10} <= set(records), "decision 0 and rules 7 to 10 each have a record"
+    for number, text in records.items():
+        assert text.splitlines()[0] == f"# {number}. {titles[number]}", "a record carries the number and the title of its rule"
+        assert re.search(r"^- \*\*Date:\*\* 20\d\d-\d\d-\d\d$", text, re.M) and re.search(r"^- \*\*Status:\*\* \w", text, re.M)
 
 
 @pytest.mark.parametrize("text, named", [
