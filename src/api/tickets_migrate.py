@@ -2,6 +2,8 @@
 
     python tickets_migrate.py --dry-run    the whole copy in one transaction, then rolled back: no row is written
     python tickets_migrate.py              the same copy, committed when the counts are equal
+    python tickets_migrate.py --compare    the goals and proposals whose ticket is missing or differs, by field;
+                                           it writes nothing and exits 0 when every ticket answers as its old row
 
 Run it in the API container, from the directory of main.py, after a start has made the ticket
 tables. It only reads aria_data.goals and aria_data.improvement_proposals; it writes
@@ -75,6 +77,36 @@ def ticket_of(origin: str, row: dict, now: datetime) -> dict:
         details={name: _plain(value) for name, value in row.items() if name not in shared and name not in ("id", "goal_id")},
     )
     return values
+
+
+def held(origin: str) -> dict[str, tuple[str, bool]]:
+    """Where a ticket holds each column of an old row: (its name there, in a column of the ticket); else in ``details``.
+
+    ``ticket_of`` read backwards: what the comparison and the reads from tickets (S-13S) answer from.
+    """
+    renamed = {"goal_id": "ticket_id"}
+    own = {"id", *renamed, *_shared(SOURCES[origin])}
+    return {column.name: (renamed.get(column.name, column.name), column.name in own) for column in SOURCES[origin].__table__.c}
+
+
+def old_row_of(origin: str, ticket: dict) -> dict:
+    """The old row that a ticket row stands for."""
+    details = ticket.get("details") or {}
+    return {name: ticket.get(key) if own else details.get(key) for name, (key, own) in held(origin).items()}
+
+
+def differences(origin: str, row: dict, ticket: dict | None) -> dict:
+    """The fields in which a ticket would answer a read of its old row differently: name -> (the row's value, the ticket's)."""
+    if ticket is None:
+        return {"ticket": ("expected", "missing")}
+    stands_for = old_row_of(origin, ticket)
+    found = {name: (_plain(value), _plain(stands_for[name])) for name, value in row.items()
+             if _plain(value) != _plain(stands_for[name])}
+    if row.get("updated_at") and ticket.get("updated_at") and ticket["updated_at"] >= row["updated_at"]:
+        found.pop("updated_at", None)  # a ticket written after its row is not behind it
+    if catalog.withdrawn()["mark"] in (ticket.get("details") or {}):
+        found["ticket"] = ("expected", "withdrawn, and its old row is there")
+    return found
 
 
 def upsert(rows: list[dict]):
@@ -166,12 +198,53 @@ async def migrate(dry_run: bool, session_factory=None) -> tuple[bool, list[str]]
     return equal, lines
 
 
+def _short(value) -> str:
+    shown = repr(value)
+    return shown if len(shown) <= 40 else shown[:40] + "..."
+
+
+def _compared(origin: str, old: list[dict], tickets: dict) -> list[str]:
+    """One line per old row whose ticket is missing or differs, and per ticket that is not withdrawn while its old row is gone."""
+    lines = []
+    for row in old:
+        found = differences(origin, row, tickets.pop(row["id"], None))
+        if found:
+            fields = "; ".join(f"{name} {_short(ours)} | ticket {_short(theirs)}" for name, (ours, theirs) in found.items())
+            lines.append(f"  {row.get('goal_id') or row['id']}: {fields}")
+    mark = catalog.withdrawn()["mark"]
+    lines += [f"  {ticket['ticket_id']}: its old row is gone and the ticket is not withdrawn"
+              for ticket in tickets.values() if mark not in (ticket.get("details") or {})]
+    return lines
+
+
+async def compare(session_factory=None) -> tuple[bool, list[str]]:
+    """Read both old tables and their tickets; write nothing. Returns (every ticket answers as its old row, the report)."""
+    if session_factory is None:
+        from db.session import AsyncSessionLocal as session_factory
+    lines, differ = [], 0
+    async with session_factory() as db:
+        for origin, model in SOURCES.items():
+            old = [dict(row) for row in (await db.execute(select(model.__table__))).mappings().all()]
+            tickets = (await db.execute(select(Ticket.__table__).where(Ticket.origin == origin))).mappings().all()
+            found = _compared(origin, old, {ticket["id"]: dict(ticket) for ticket in tickets})
+            copied_from = catalog.load_catalog()["origins"][origin]["copied_from"]
+            lines += [f"{copied_from} and the tickets of origin {origin}: {len(old)} rows, {len(found)} differ", *found]
+            differ += len(found)
+        await db.rollback()
+    lines.append("Equal. Nothing was written." if not differ else
+                 f"NOT equal: {differ} rows. Nothing was written. A second run of the copy reads again the tickets that "
+                 "only the copy wrote; a ticket that a ticket route wrote since is decided by hand.")
+    return not differ, lines
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Copy the goals and the proposals into ticket rows.")
     parser.add_argument("--dry-run", action="store_true", help="do the whole copy, print the counts, write nothing")
+    parser.add_argument("--compare", action="store_true",
+                        help="print the goals and proposals whose ticket is missing or differs; write nothing")
     arguments = parser.parse_args(argv)
     try:
-        equal, lines = asyncio.run(migrate(arguments.dry_run))
+        equal, lines = asyncio.run(compare() if arguments.compare else migrate(arguments.dry_run))
     except Exception as exc:
         # The class of the error only: the text of a database error can quote a stored value.
         print(f"Stopped, no row was written: {type(exc).__name__}. "

@@ -282,3 +282,92 @@ def test_a_goal_that_the_database_refuses_is_refused_as_before(api):
         _client(api.goals.router, db).post("/goals", json={"title": "Write the note", "goal_id": "goal-7"})
 
     assert (db.commits, db.tickets, api.mirror.failures) == (0, {}, {})
+
+
+def test_the_board_settling_follows_the_goals_whose_ticket_is_behind_in_what_it_stores(api):
+    db = _Session(api)
+
+    _run(api.mirror.follow(db, "legacy_goal", None, ("board_column", "completed_at")))
+
+    assert "FROM aria_data.goals WHERE EXISTS (SELECT * FROM aria_data.tickets WHERE aria_data.tickets.id = aria_data.goals.id" in " ".join(db.sql[0].split())
+    assert db.sql[0].count("IS DISTINCT FROM") == 2 and api.mirror.failures == {}
+
+
+# ── The comparison command ───────────────────────────────────────────────────
+
+class _Tables:
+    """Stands in for the database of the command: the old rows and the ticket rows; it counts what is not a read."""
+
+    def __init__(self, api, goals, proposals):
+        copied = lambda origin, rows: [api.migration.ticket_of(origin, row, EARLIER + timedelta(days=1)) for row in rows]
+        self.old = {"goals": goals, "improvement_proposals": proposals}
+        self.tickets = copied("legacy_goal", goals) + copied("legacy_proposal", proposals)
+        self.sql, self.commits = [], 0
+
+    def __call__(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *error):
+        return False
+
+    async def rollback(self):
+        pass
+
+    async def commit(self):
+        self.commits += 1
+
+    async def execute(self, statement):
+        compiled = statement.compile(dialect=postgresql.dialect())
+        self.sql.append(str(compiled))
+        table = str(compiled).split("FROM ", 1)[1].split()[0].split(".")[-1]
+        if table == "tickets":
+            return _Result([ticket for ticket in self.tickets if ticket["origin"] == compiled.params["origin_1"]])
+        return _Result(self.old[table])
+
+
+def _proposal(**fields):
+    return {"id": uuid.uuid4(), "title": "t", "description": "d", "category": "cron", "risk_level": "low", "file_path": "a.py",
+            "current_code": "x = 1", "proposed_code": "x = 2", "rationale": "r", "status": "approved", "reviewed_by": "operator",
+            "reviewed_at": EARLIER, "decision_note": "yes", "outcome_by": None, "outcome_at": None, "outcome_note": None,
+            "created_at": EARLIER, **fields}
+
+
+def test_the_comparison_is_equal_after_the_copy_and_only_reads(api, monkeypatch, capsys):
+    store = _Tables(api, [_goal(), _goal(goal_id="goal-8", id=uuid.uuid4(), status="completed", completed_at=EARLIER)], [_proposal()])
+    store.tickets[0].update(state="review", updated_at=EARLIER + timedelta(days=3))  # a ticket route moved it: no field of the goal differs
+
+    equal, lines = _run(api.migration.compare(store))
+
+    assert equal and lines[-1] == "Equal. Nothing was written." and store.commits == 0
+    assert lines[0] == "aria_data.goals and the tickets of origin legacy_goal: 2 rows, 0 differ"
+    assert len(store.sql) == 4 and all(sql.startswith("SELECT") for sql in store.sql)
+    compare = api.migration.compare
+    monkeypatch.setattr(api.migration, "compare", lambda: compare(store))
+    assert api.migration.main(["--compare"]) == 0 and capsys.readouterr().out.splitlines()[-1] == "Equal. Nothing was written."
+
+
+def test_the_comparison_names_each_row_whose_ticket_is_missing_or_differs_by_field_and_exits_1(api, monkeypatch, capsys):
+    goals = [_goal(goal_id=f"goal-{n}", id=uuid.uuid4()) for n in range(4)]
+    store = _Tables(api, goals, [_proposal()])
+    del store.tickets[0]                                                       # never copied
+    goals[1].update(status="completed", board_column="done")                    # written after the copy, by no route
+    store.old["goals"] = goals[:3]                                             # goal-3 was deleted before the write-through
+    store.old["improvement_proposals"][0]["decision_note"] = "no, " + "x" * 80
+    compare = api.migration.compare
+    monkeypatch.setattr(api.migration, "compare", lambda: compare(store))
+
+    assert api.migration.main(["--compare"]) == 1
+
+    printed = capsys.readouterr().out.splitlines()
+    assert printed[0].endswith("3 rows, 3 differ") and "  goal-0: ticket 'expected' | ticket 'missing'" in printed
+    assert "  goal-1: status 'completed' | ticket 'active'; board_column 'done' | ticket 'doing'" in printed
+    assert "  goal-3: its old row is gone and the ticket is not withdrawn" in printed
+    assert any("decision_note 'no, " in line and line.endswith("... | ticket 'yes'") for line in printed) and "x" * 60 not in "".join(printed)
+    assert printed[-1].startswith("NOT equal: 4 rows. Nothing was written.") and store.commits == 0
+
+    withdrawn = next(ticket for ticket in store.tickets if ticket["ticket_id"] == "goal-3")
+    withdrawn["details"] = {api.catalog.withdrawn()["mark"]: {"state": "ready"}}
+    assert "goal-3" not in "".join(_run(compare(store))[1])  # its goal was deleted through the route: nothing to compare
