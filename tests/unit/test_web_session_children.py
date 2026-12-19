@@ -107,3 +107,28 @@ def test_the_private_box_has_a_line_of_its_own_and_its_words_are_whole():
     assert 'title="The next chat is not kept: its messages are deleted when it ends"' in label
     assert '<input type="checkbox" id="privateNext" onchange="createNewSession()"> 🔒 Private session (not kept)' in label
     assert "nowrap" not in label and "nowrap" not in _between(CHAT, ".sidebar-private-next {", ".sidebar-filters {")
+
+
+def test_the_chat_list_can_be_grouped_by_job_or_by_agent_from_what_it_already_holds(dashboard):
+    html = dashboard.client.get("/chat/").get_data(as_text=True)
+    choice = html[html.index('<select id="sessionGroupBy"'):]
+    choice = choice[:choice.index("</select>")]
+    assert re.findall(r'<option value="(\w+)">(\w+)</option>', choice) == [("time", "Time"), ("job", "Job"), ("agent", "Agent")]
+    # The filters that were there are there, as they were.
+    for kept in ('id="agentSelector" aria-label="Filter sessions by agent" class="sidebar-select" onchange="filterSessions()"',
+                 'id="showAgentSessions" onchange="loadSessions()"', 'id="showArchivedSessions" onchange="filterSessions()"'):
+        assert kept in html
+    block = _between(CHAT, "// ── Group by:", "// ── The session that started another")
+    assert "fetch(" not in block and "innerHTML" not in block        # no request; a name is written as text
+    assert "localStorage.getItem(GROUP_BY_KEY)" in block and "localStorage.setItem(GROUP_BY_KEY, sessionGrouping)" in block
+    assert "Array.from(select.options).map(option => option.value)" in block   # the choices are typed once, in the select
+    assert "const NOT_SCHEDULED = 'Not scheduled';" in block
+    assert "const name = sessionGrouping === 'job' ? jobOfSession(s) : (s.agent_id || 'main');" in block
+    assert "header.textContent = `${items.hidden ? '▸' : '▾'} ${name} (${rows.length})`;" in block
+    assert "sessionGrouping === 'job' && name !== NOT_SCHEDULED && !rows.some(s => s.id === sessionId)" in block
+    # By time, the default, the list is drawn by the lines that drew it before; sub-sessions fold in every grouping.
+    drawn = _between(CHAT, "    function renderSessionList(sessions) {", "    // ── Sub-sessions: what a session started")
+    assert "let sessionGrouping = 'time';" in CHAT
+    assert "const named = sessionGrouping === 'time' ? null : namedGroups(sessions);" in drawn
+    assert 'html += `<div class="session-group-header">${groupName}</div>`;' in drawn and drawn.count("innerHTML") == 2
+    assert drawn.index("if (named) named.draw(container);") < drawn.index("showSubSessions(container, sessions);")
