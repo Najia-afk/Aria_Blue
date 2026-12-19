@@ -351,6 +351,18 @@ class ToolRegistry:
         except Exception:
             pass
 
+    def _replaced_by(self, function_name: str) -> dict[str, Any]:
+        """Z-39: a name that is no tool any more answers with the tools a manifest names for it (``replaces``)."""
+        for skill_name, manifest in self._manifests.items():
+            named = (manifest.get("replaces") or {}).get(function_name)
+            if named:
+                tools = [self._qualified_name(skill_name, tool) for tool in named]
+                return {"replaced_by": tools, "instruction": (
+                    f"{function_name} was retired. Call {' or '.join(tools)} instead, with the arguments "
+                    "of the supplied tool definitions."
+                )}
+        return {}
+
     @staticmethod
     def _qualified_name(skill_name: str, function_name: str) -> str:
         prefix = f"{skill_name}__"
@@ -893,6 +905,7 @@ class ToolRegistry:
                     "error": f"Unknown tool: {function_name}",
                     "available_matches": difflib.get_close_matches(function_name, self._tools, n=3),
                     "instruction": "Use only the exact tool names and arguments in the supplied tool definitions.",
+                    **self._replaced_by(function_name),
                 }),
                 success=False,
                 error_type="UnknownToolError",

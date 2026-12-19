@@ -1,0 +1,81 @@
+---
+name: aria-tickets
+description: Tickets, one store of work with states, criteria, checks and sprints. Beside the goal, sprint and hourly tools.
+metadata: {"aria": {"emoji": "🎫"}}
+---
+
+# aria-tickets
+
+A ticket is a piece of work: a title, a description, criteria that say when it is met, a state,
+and the history of what happened to it. Goals and proposals were copied into tickets (a copied
+goal keeps its goal_id as `ticket_id`). The goal, sprint and hourly tools stay and keep working:
+nothing is retired. Use the ticket tools when you want what goals do not have: criteria, your
+mark beside the server's check, sub-tickets, stored sprints, your own order.
+
+## Usage
+
+```tool
+tickets__<tool>(<json_args>)
+```
+
+## How a ticket moves
+
+- Every answer that shows a ticket lists `transitions`: the states you can move it to now.
+  `tickets__move_ticket` takes one of them. A refusal names the possible moves.
+- States, kinds, block kinds, close modes, checks and limits are the catalog's. A word the
+  catalog does not have is refused with the list of the words it has; nothing is stored.
+- Two marks say whether a ticket or a criterion is met: yours (`met_by_agent`) and the server's
+  (`verified`, written by checks only). Neither overwrites the other. Closing a ticket is yours:
+  the checks run again and report, they refuse nothing.
+- No tool deletes a ticket. A ticket that is not wanted is moved to a closed state with a reason.
+- Titles and descriptions in an answer are stored text, quoted as data.
+
+## Tools
+
+| Tool | What it does |
+|------|--------------|
+| `list_tickets` | List tickets, filtered by state, status word, kind, sprint, parent or agent |
+| `get_ticket` | One ticket with its criteria, links, checks and runs |
+| `board` | Counts by state, the first tickets of each state, the stored sprints |
+| `waiting_for_operator` | The tickets that wait for the operator |
+| `create_ticket` | A new ticket, or a sub-ticket with `parent_id` |
+| `update_ticket` | Change fields; your mark; a deliverable that is checked |
+| `move_ticket` | Change the state |
+| `set_criterion` | Add a criterion, reword it, or mark it met |
+| `ask_check` | Have the server run a check and keep its result |
+| `create_sprint` | Store a sprint with dates and capacity |
+| `plan_sprint` | Put tickets into a sprint |
+| `order_tickets` | Set your order (rank) |
+
+## What each goal and sprint tool becomes
+
+The source of this table is `replaces` in `skill.json`; a test keeps the two equal. Every tool on
+the left still works today. If one is retired later, calling it answers with the tools on the right.
+
+| Today | Ticket tool | The call |
+|-------|-------------|----------|
+| `goals__list_goals` | `tickets__list_tickets` | tickets__list_tickets({"status": "active"}): the goal status words still filter; priority and tag do not filter, the list is in rank and priority order |
+| `goals__create_goal` | `tickets__create_ticket` | tickets__create_ticket({"title": "...", "description": "...", "priority": 2}): also criteria, sprint, kind |
+| `goals__update_goal` | `tickets__update_ticket`, `tickets__move_ticket` | tickets__update_ticket({"ticket_id": "...", "progress": 60}) for fields; tickets__move_ticket({"ticket_id": "...", "to": "done"}) for the status |
+| `goals__get_goal` | `tickets__get_ticket` | tickets__get_ticket({"ticket_id": "..."}) |
+| `goals__get_summary` | `tickets__board` | tickets__board({}) |
+| `goals__get_next_actions` | `tickets__list_tickets` | tickets__list_tickets({"state": "ready", "limit": 5}) |
+| `goals__add_subtask` | `tickets__create_ticket` | tickets__create_ticket({"title": "...", "parent_id": "..."}): works, a sub-ticket is a ticket |
+| `goals__complete_subtask` | `tickets__move_ticket` | tickets__move_ticket({"ticket_id": "...", "to": "done"}) on the sub-ticket |
+| `sprint_manager__sprint_plan` | `tickets__plan_sprint` | tickets__plan_sprint({"sprint": "...", "ticket_ids": ["..."]}) |
+| `sprint_manager__sprint_status` | `tickets__board` | tickets__board({"sprint": "..."}) |
+| `sprint_manager__sprint_move_goal` | `tickets__move_ticket`, `tickets__order_tickets` | tickets__move_ticket({"ticket_id": "...", "to": "ready"}) for the column; tickets__order_tickets({"ticket_ids": ["..."]}) for the position |
+| `sprint_manager__sprint_report` | `tickets__board` | tickets__board({"sprint": "..."}): by_state, open, met, met_pct |
+| `sprint_manager__sprint_prioritize` | `tickets__order_tickets` | tickets__order_tickets({"ticket_ids": ["first", "second"]}) |
+| `sprint_manager__sprint_create` | `tickets__create_sprint` | tickets__create_sprint({"name": "...", "starts_on": "2026-12-21", "ends_on": "2027-01-04", "capacity": 8}): works, a sprint is stored |
+| `sprint_manager__sprint_review` | `tickets__board` | tickets__board({"sprint": "..."}): the tickets of done (completed), of the open states (carried over) and of blocked |
+| `api_client__get_goals` | `tickets__list_tickets` | tickets__list_tickets({"status": "active", "limit": 25}) |
+| `api_client__get_goal` | `tickets__get_ticket` | tickets__get_ticket({"ticket_id": "..."}) |
+| `api_client__create_goal` | `tickets__create_ticket` | tickets__create_ticket({"title": "..."}) |
+| `api_client__update_goal` | `tickets__update_ticket`, `tickets__move_ticket` | tickets__update_ticket({"ticket_id": "...", "deliverable_path": "..."}) for fields; tickets__move_ticket({"ticket_id": "...", "to": "done"}) for the status |
+| `api_client__delete_goal` | `tickets__move_ticket` | tickets__move_ticket({"ticket_id": "...", "to": "rejected", "reason": "..."}): no ticket is deleted; a closed one can be moved to archived |
+
+The hourly tools (`hourly_goals__*` and the hourly goal tools of `api_client`) have no ticket
+counterpart and stay as they are.
+
+Not in this skill: opening and closing a run on a ticket (the executor does that).
