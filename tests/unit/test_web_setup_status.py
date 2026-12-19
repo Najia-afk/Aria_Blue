@@ -9,7 +9,7 @@ pytest.importorskip("requests")
 from tests.unit.test_soul_and_swarm_pages import STATIC, dashboard  # noqa: E402, F401
 
 
-@pytest.mark.parametrize("path", ["/", "/sprint-board", "/operations"])
+@pytest.mark.parametrize("path", ["/", "/sprint-board", "/operations/cron/"])
 def test_every_page_carries_the_hidden_line_and_its_script(dashboard, path):
     html = dashboard.client.get(path).get_data(as_text=True)
     assert html.count('<div id="degraded-banner" class="degraded-banner" role="status" hidden></div>') == 1
