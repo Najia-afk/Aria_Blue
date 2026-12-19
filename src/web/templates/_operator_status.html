@@ -54,6 +54,17 @@
         width: 100%;
         border-collapse: collapse;
     }
+    /* Labels and links as readable as the text around them: the muted and the accent colour are
+       below 4.5:1 on a card (measured in both themes). A link keeps its underline. */
+    .status-table th {
+        color: var(--text-secondary);
+        font-weight: 600;
+    }
+    .status-source a,
+    .status-figures dt a {
+        color: inherit;
+        text-decoration: underline;
+    }
     .status-table th,
     .status-table td {
         padding: 8px;

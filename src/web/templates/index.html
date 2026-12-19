@@ -551,6 +551,12 @@
             fetch(`${base}/memories?limit=30&page=1`).then(r => r.json()),
         ]);
 
+        // First: the digest needs the two answers only, not the charts drawn from them below.
+        showHomeDigest(
+            timelineRes.status === 'fulfilled' ? timelineRes.value : null,
+            activitiesRes.status === 'fulfilled' ? activitiesRes.value : null,
+        );
+
         if (timelineRes.status === 'fulfilled') {
             renderActivityTimeline(timelineRes.value);
         }
@@ -601,10 +607,6 @@
                 ['#22c55e', '#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#f97316']
             );
         }
-        showHomeDigest(
-            timelineRes.status === 'fulfilled' ? timelineRes.value : null,
-            activitiesRes.status === 'fulfilled' ? activitiesRes.value : null,
-        );
     }
 
     // ── S-184: the three questions ──────────────────────────────────────────

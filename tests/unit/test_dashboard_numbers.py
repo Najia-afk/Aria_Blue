@@ -382,8 +382,81 @@ def test_allowance_page_labels_every_figure_and_types_no_number_and_no_markup(da
         assert "innerHTML" not in written.read_text(encoding="utf-8")
 
 
+ALLOWANCE_API = {
+    "/engine/allowance": {
+        "enforce": True, "limit": 1000, "basis": "provider", "used": 420, "remaining": 580, "blocked_until": None,
+        "reset_at": "2026-06-16T00:00:00Z", "start": True, "text": "Yours now: 37 requests; 437 are still yours today.",
+        "reserves": {"operator_chat": {"share": 0.1, "size": 100, "used": 7}, "operator_jobs": {"share": 0.05, "size": 50, "used": 0}},
+        "agent": {"share": 850, "spent": 413, "left_now": 37, "left_today": 437}},
+    "/engine/cron": {"total": 3, "scheduler_running": True, "jobs": [
+        {"id": "j1", "name": "social_post", "last_status": "failed", "last_run_at": None, "run_count": 12, "fail_count": 5,
+         "last_error": "All configured LLM candidates are in quota cooldown"},
+        {"id": "j2", "name": "work_cycle", "last_status": "skipped", "last_error": "Allowance: cycle not started."},
+        {"id": "j3", "name": "memory_sync", "last_status": "success", "last_error": None, "run_count": 40, "fail_count": 0}]},
+    # An API that has not been restarted ignores the status filter and answers the healthy rows too.
+    "/heartbeat": {"count": 3, "heartbeats": [
+        {"job_name": "social_post", "status": "error", "details": {"raw": "Timeout after 300s"}, "executed_at": None},
+        {"job_name": "work_cycle", "status": "skipped", "details": {"raw": "Allowance: cycle not started."}},
+        {"job_name": "memory_sync", "status": "success", "details": {}}]},
+}
+ALLOWANCE_LOADED = "document.getElementById('status-read-at').textContent !== '-'"
+TABLE_ROWS = "id => [...document.querySelectorAll('#' + id + ' tr')].map(row => [...row.children].map(cell => cell.textContent))"
+
+
+def test_allowance_page_shows_the_figures_of_the_api_and_each_job_that_did_not_run_with_its_reason(viewer, dashboard):
+    dashboard.api.update(ALLOWANCE_API)
+    seen = open_page(viewer, dashboard, "/operations/allowance/")
+    settle(viewer, ALLOWANCE_LOADED)
+
+    assert texts(viewer, *ALLOWANCE_FIGURES, "allowance-text") == {
+        "allowance-limit": "1000", "allowance-used": "420", "allowance-basis": "provider", "allowance-hers-now": "37",
+        "allowance-hers-today": "437", "allowance-blocked-until": "not blocked",
+        # Midnight UTC is noon for the viewer.
+        "allowance-reset-at": "16/06/2026, 12:00:00", "allowance-enforce": "on",
+        "allowance-text": "Yours now: 37 requests; 437 are still yours today."}
+    assert viewer.evaluate(TABLE_ROWS, "allowance-reserves") == [["operator chat", "7", "100"], ["operator jobs", "0", "50"]]
+    assert viewer.evaluate(TABLE_ROWS, "jobs-not-run") == [
+        ["social_post", "failed", "All configured LLM candidates are in quota cooldown", "not available", "5 of 12"],
+        ["work_cycle", "skipped", "Allowance: cycle not started.", "not available", "not available"]]
+    assert viewer.evaluate(TABLE_ROWS, "runs-not-done") == [
+        ["not available", "social_post", "error", "Timeout after 300s"],
+        ["not available", "work_cycle", "skipped", "Allowance: cycle not started."]]
+
+    assert "/api/heartbeat?status=error,skipped&limit=20" in seen.requests
+    assert {call["method"] for call in dashboard.sent} == {"GET"}
+    for call in dashboard.sent:
+        assert call["headers"].get("X-API-Key") == STANDARD and ADMIN not in call["headers"].values()
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_allowance_page_says_not_available_where_the_api_answers_no_figure(viewer, dashboard, theme):
+    seen = open_page(viewer, dashboard, "/operations/allowance/", theme)
+    settle(viewer, ALLOWANCE_LOADED)
+
+    assert set(texts(viewer, *ALLOWANCE_FIGURES, "allowance-text").values()) == {"not available"}
+    assert [viewer.evaluate(TABLE_ROWS, body) for body in STATUS_TABLES] == [[["not available"]]] * 3
+    for words in ("#allowance-limit", "#jobs-not-run td", ".status-table th", ".status-figures dt"):
+        assert viewer.evaluate(CONTRAST, words) >= 4.5
+    assert seen.errors == []
+
+
 # ── / (home) ─────────────────────────────────────────────────────────────────
 
+HOME_API = {
+    "/health": {"status": "healthy", "database": "connected"},
+    "/status": {"postgres": {"status": "up"}, "litellm": {"status": "up"}, "ollama": {"status": "down"},
+                "grafana": {"status": "down", "optional": True}},
+    "/model-usage/stats": {"period_hours": 24, "total_requests": 1000},
+    "/proposals": {"items": [], "total": 25, "page": 1, "limit": 1, "pages": 25},
+    # Two entries still wait; the queue keeps what was decided as well.
+    "/memories/pending_consent_actions": {"key": "pending_consent_actions", "value": [
+        {"status": "pending_human_consent", "tool": "a"}, {"status": "pending_human_consent", "tool": "b"}, {"status": "done"}]},
+    "/activities/timeline": [{"day": "2026-06-14", "count": 12}, {"day": "2026-06-15", "count": 34}],
+    "/activities": {"items": [{"id": "a1", "action": "goal_work", "description": "worked on a goal",
+                               "created_at": "2026-06-15T09:15:00+00:00"}]},
+    "/thoughts": {"items": []}, "/memories": {"items": []},
+}
 HOME_FIGURES = ("home-api-status", "home-database", "home-services-up", "home-scheduler", "home-hers-now",
                 "home-blocked-until", "home-activities-day", "home-model-requests", "home-latest-activity",
                 "home-latest-activity-at", "home-proposals-waiting", "home-consent-queue", "home-jobs-failed",
@@ -405,6 +478,42 @@ def test_home_asks_the_three_questions_first_and_types_no_answer(dashboard):
     # What needs the operator leads to the page where it is decided, or explained.
     assert page.count('<a href="/proposals">') == 1 and page.count('<a href="/operations/allowance/">') == 2
     assert "/static/js/operator-status.js?v=" in html
+
+
+def test_home_answers_the_three_questions_from_the_routes_that_hold_them(viewer, dashboard):
+    dashboard.api.update({**ALLOWANCE_API, **HOME_API})
+    seen = open_page(viewer, dashboard, "/")
+    settle(viewer, "!['home-jobs-failed', 'home-latest-activity'].some(id => document.getElementById(id).textContent === '-')")
+
+    assert texts(viewer, *HOME_FIGURES, "stat-status", "home-activity-day", "home-requests-period") == {
+        # Is she healthy: ollama is required and down, grafana is optional.
+        "home-api-status": "healthy", "home-database": "connected", "home-services-up": "2 of 3",
+        "home-scheduler": "running", "home-hers-now": "37", "home-blocked-until": "not blocked", "stat-status": "HEALTHY",
+        # What did she do: the latest day the timeline reports, the period the usage route states.
+        "home-activity-day": "2026-06-15", "home-activities-day": "34", "home-requests-period": ", last 24 h",
+        "home-model-requests": "1000", "home-latest-activity": "goal_work: worked on a goal",
+        "home-latest-activity-at": "15/06/2026, 21:15:00",
+        # What needs the operator.
+        "home-proposals-waiting": "25", "home-consent-queue": "2", "home-jobs-failed": "1", "home-jobs-skipped": "1"}
+    assert viewer.evaluate("[...document.querySelectorAll('dd.problem')].map(cell => cell.id)") == [
+        "home-services-up", "home-jobs-failed"]
+    assert "/api/proposals?status=proposed&per_page=1&lean=true" in seen.requests
+    assert len([request for request in seen.requests if request == "/api/status"]) == 2   # the header's and the page's
+    assert {call["method"] for call in dashboard.sent} == {"GET"}
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_home_says_not_available_for_every_answer_the_api_does_not_give(viewer, dashboard, theme):
+    dashboard.api.update({"/thoughts": {"items": []}, "/memories": {"items": []}, "/activities": {"items": []}})
+    seen = open_page(viewer, dashboard, "/", theme)
+    settle(viewer, "!['home-jobs-failed', 'home-latest-activity'].some(id => document.getElementById(id).textContent === '-')")
+
+    assert set(texts(viewer, *HOME_FIGURES, "stat-status").values()) == {"not available"}
+    assert viewer.evaluate("document.querySelectorAll('dd.problem').length") == 0
+    for words in ("#home-api-status", ".home-questions dt", ".home-questions dt a"):
+        assert viewer.evaluate(CONTRAST, words) >= 4.5
+    assert seen.errors == []
 
 
 def test_home_shows_the_time_of_each_row_and_the_date_of_the_last_activity(viewer, dashboard):
@@ -443,6 +552,12 @@ MARKED = {
         "/skills/health/dashboard": {"hours": MARKUP, "overall": {"skills_monitored": MARKUP, "total_failures": MARKUP}},
         "/model-usage/stats": {"period_hours": MARKUP, "total_requests": 1, "total_tokens": MARKUP, "avg_latency_ms": MARKUP},
     }, HUB_LOADED, ["#statSessions", "#statCron", "#qsTokens", "#qsErrorsPeriod"]),
+    "/operations/allowance/": ({
+        "/engine/allowance": {"limit": MARKUP, "used": MARKUP, "basis": MARKUP, "text": MARKUP, "agent": {"left_now": MARKUP},
+                              "reserves": {"operator_chat": {"used": MARKUP, "size": MARKUP}}},
+        "/engine/cron": {"jobs": [{"name": MARKUP, "last_status": "failed", "last_error": MARKUP}]},
+        "/heartbeat": {"heartbeats": [{"job_name": MARKUP, "status": "error", "details": {"raw": MARKUP}}]},
+    }, ALLOWANCE_LOADED, ["#allowance-limit", "#allowance-text", "#allowance-reserves", "#jobs-not-run", "#runs-not-done"]),
     "/sessions": ({**SESSIONS_API, "/engine/sessions/stats": {"ghost_sessions": MARKUP},
                    "/sessions/hourly": {"hours": MARKUP, "items": []}}, SESSIONS_LOADED, ["#stat-ghosts"]),
     "/memory-cache": ({"/memory-cache/analytics": {"period_hours": MARKUP, "memory_totals": {"total": 1}}},
