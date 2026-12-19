@@ -1,7 +1,7 @@
 """S-195: no document and no make target offers pytest on the whole tests/ directory, and no document
-holds a private network address. Reads tracked files only; the one command it runs is `git ls-files`.
-S-196: the sprint prompt (its core and its modules) is read too; it holds no account and no key path,
-and every path it names exists."""
+holds a private network address, an account or a key path. Every prompt file is read. Reads tracked
+files only; the one command it runs is `git ls-files`.
+S-196: every path the sprint prompt (its core and its modules) names exists."""
 import fnmatch
 import re
 import shutil
@@ -17,9 +17,9 @@ if not (GIT and MAKEFILE.is_file() and (ROOT / ".git").exists()):
     # The nightly job runs this directory inside aria-engine, where the checkout is not mounted.
     pytest.skip("this tree is not a git checkout with its root documents", allow_module_level=True)
 
-# The agent's own files and the prompts are corrected by other tickets.
-EXCLUDED = ("aria_mind/", "aria_souvenirs/", "aria_memories/", "prompts/")
-# Corrected by S-196 and read again: the core of the sprint prompt and the modules it names.
+# The agent's own files have their own tickets; the dated souvenirs and her runtime store are no documents.
+EXCLUDED = ("aria_mind/", "aria_souvenirs/", "aria_memories/")
+# The core of the sprint prompt and the modules it names.
 SPRINT_PROMPT = ("prompts/PO_SCRUM_SPRINT.md", "prompts/sprint/")
 # pytest, any options, then the directory itself: `pytest tests/ -v`, `python -m pytest -q tests`.
 WHOLE_DIRECTORY = re.compile(
@@ -31,8 +31,9 @@ EXPLICIT_PATH = re.compile(r"pytest\b.*[ \t]tests/[\w.]")
 PRIVATE_ADDRESS = re.compile(
     r"(?<![\w.])(?:10\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.[\dx*]{1,3})"
     r"\.[\dx*]{1,3}(?!\d|\.\d)")
-# An account in a home path, a key file, an SSH line with a real key. A <placeholder> is none of them.
-HOST_DETAIL = re.compile(r"/(?:Users|home)/\w|\.ssh/\w|ssh[ \t]+-i[ \t]+[^<\s]")
+# An account in a home path, a key file, an SSH line with a real key. A <placeholder> or a [placeholder]
+# is none of them, and neither is the list of the keys that may log in.
+HOST_DETAIL = re.compile(r"/(?:Users|home)/\w|\.ssh/(?!authorized_keys\b)\w|ssh[ \t]+-i[ \t]+[^<\[\s]")
 # A word that can be a path of this repository; <placeholders> and * are part of the word.
 PATH_WORD = re.compile(r"[\w.<>*-]+(?:/[\w.<>*-]+)*/?")
 # Named on purpose although git never tracks it: the operator keeps it on the host.
@@ -47,8 +48,8 @@ def _tracked(*patterns):
 
 
 def _documents():
-    """(name, text) of every tracked Markdown file outside the excluded folders, and of the sprint prompt."""
-    names = [name for name in _tracked("*.md") if name.startswith(SPRINT_PROMPT) or not name.startswith(EXCLUDED)]
+    """(name, text) of every tracked Markdown file outside the excluded folders."""
+    names = [name for name in _tracked("*.md") if not name.startswith(EXCLUDED)]
     return [(name, (ROOT / name).read_text(encoding="utf-8", errors="replace"))
             for name in names if (ROOT / name).is_file()]
 
@@ -131,21 +132,25 @@ def test_private_addresses_are_recognised(text, held):
 
 def test_no_document_holds_a_private_network_address():
     found = [hit for name, text in _documents() for hit in _found(PRIVATE_ADDRESS, name, text)]
-    assert found == [], "write <host>: the operator keeps the real value in the untracked stacks/brain/.env"
+    assert found == [], "write [address]: the operator keeps the real value in the untracked stacks/brain/.env"
 
 
 @pytest.mark.parametrize("text, held", [
     ("checkout at `/Users/someone/aria`", True), ("SSH key at `~/.ssh/some_key`", True),
     ("ssh -i some_key someone@server", True), ("logs under /home/someone/aria", True),
     ("`<user>@<host>`, SSH key at `<key>`", False), ("ssh -i <key> <user>@<host>", False),
-    ("/Users/<user>/aria", False), ("venv at `.venv/`", False)])
+    ("/Users/<user>/aria", False), ("venv at `.venv/`", False),
+    ("ssh -i [key] [account]@[address]", False), ("checkout at `/Users/[account]/aria`", False),
+    ("the login key stays in `~/.ssh/authorized_keys`", False)])
 def test_host_details_are_recognised(text, held):
     assert bool(HOST_DETAIL.search(text)) is held
 
 
-def test_the_sprint_prompt_holds_no_account_and_no_key_path():
-    found = [hit for name, text in _sprint_prompt() for hit in _found(HOST_DETAIL, name, text)]
-    assert found == [], "write <user>, <host>, <key>: the operator keeps the real values in stacks/brain/.env"
+def test_no_document_holds_an_account_or_a_key_path():
+    documents = _documents()
+    assert any(name.startswith("prompts/") for name, _ in documents), "the prompt files were not read"
+    found = [hit for name, text in documents for hit in _found(HOST_DETAIL, name, text)]
+    assert found == [], "write [account], [address], [key]: the operator keeps the real values in stacks/brain/.env"
 
 
 @pytest.mark.parametrize("text, named", [

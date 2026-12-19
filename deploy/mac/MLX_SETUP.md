@@ -126,7 +126,7 @@ cat > ~/Library/LaunchAgents/com.aria.mlx-server.plist << 'EOF'
     <key>ProgramArguments</key>
     <array>
         <!-- Full path to the Python in your venv -->
-        <string>/Users/YOUR_USER/.venvs/mlx-server/bin/python3</string>
+        <string>/Users/[account]/.venvs/mlx-server/bin/python3</string>
         <string>-m</string>
         <string>mlx_lm.server</string>
         <string>--model</string>
@@ -157,7 +157,7 @@ cat > ~/Library/LaunchAgents/com.aria.mlx-server.plist << 'EOF'
 EOF
 ```
 
-> **Important:** Replace `YOUR_USER` with your macOS username.
+> **Important:** Replace `[account]` with your macOS username.
 
 Load / manage the service:
 

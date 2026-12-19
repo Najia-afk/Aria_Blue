@@ -196,12 +196,12 @@ Synthesize Loop 1 facts and Loop 2 debate into:
 
 ```bash
 # Create a dedicated review session:
-curl -X POST 'http://192.168.1.53/api/engine/chat/sessions' \
+curl -X POST 'http://[address]/api/engine/chat/sessions' \
   -H "Content-Type: application/json" \
   -d '{"title": "AAA+++ System Review — 2026-03-XX", "session_type": "interactive"}'
 
 # Ask Aria your question (use the session_id from above):
-curl -X POST 'http://192.168.1.53/api/engine/chat' \
+curl -X POST 'http://[address]/api/engine/chat' \
   -H "Content-Type: application/json" \
   -d '{"message": "[YOUR QUESTION]", "session_id": "[SESSION_ID]"}'
 ```
@@ -210,19 +210,19 @@ curl -X POST 'http://192.168.1.53/api/engine/chat' \
 
 ```bash
 # Last 20 activities:
-curl 'http://192.168.1.53/api/activities?limit=20'
+curl 'http://[address]/api/activities?limit=20'
 
 # Recent goals:
-curl 'http://192.168.1.53/api/goals?status=in_progress&limit=10'
+curl 'http://[address]/api/goals?status=in_progress&limit=10'
 
 # Completed goals:
-curl 'http://192.168.1.53/api/goals?status=done&limit=10'
+curl 'http://[address]/api/goals?status=done&limit=10'
 
 # Semantic memory count and sample:
-curl 'http://192.168.1.53/api/memories/semantic?limit=5'
+curl 'http://[address]/api/memories/semantic?limit=5'
 
 # Active sessions overview:
-curl 'http://192.168.1.53/api/engine/sessions?limit=20'
+curl 'http://[address]/api/engine/sessions?limit=20'
 ```
 
 ### Step C — Read Her Logs
@@ -239,20 +239,20 @@ cat aria_memories/logs/$(ls -t aria_memories/logs/ | head -1)
 ls aria_memories/bugs/ 2>/dev/null | head -10
 
 # Her recent thoughts:
-curl 'http://192.168.1.53/api/thoughts?limit=10'
+curl 'http://[address]/api/thoughts?limit=10'
 ```
 
 ### Step D — Check Her Health
 
 ```bash
 # API health:
-curl 'http://192.168.1.53/api/health'
+curl 'http://[address]/api/health'
 
 # Is the engine running?
 docker ps | grep aria-engine
 
 # Security events:
-curl 'http://192.168.1.53/api/security-events?limit=10'
+curl 'http://[address]/api/security-events?limit=10'
 ```
 
 **If Aria is not running:** Note it. All analysis becomes code-only. But try to bring her up first — `cd stacks/brain && docker compose up -d`.
@@ -452,17 +452,17 @@ Sources: Thoughts + Activities + Archived Sessions
 
 | Component | Value |
 |-----------|-------|
-| Production host | `192.168.1.53` (Mac Mini M4) |
-| API base | `http://192.168.1.53` (via Traefik) |
-| API direct | `http://192.168.1.53:8000` |
-| Web dashboard | `http://192.168.1.53:5000` |
+| Production host | `[address]` (Mac Mini M4) |
+| API base | `http://[address]` (via Traefik) |
+| API direct | `http://[address]:8000` |
+| Web dashboard | `http://[address]:5000` |
 | Docker stack | `stacks/brain/docker-compose.yml` |
 | Engine logs | `docker logs aria-engine -f` |
 | Aria's memory | `aria_memories/` |
 | Soul (immutable) | `aria_mind/soul/` |
 | Models config | `aria_models/models.yaml` |
 | Cron config | `aria_mind/cron_jobs.yaml` |
-| Tests | `pytest tests/ -v` |
+| Tests | `make test` (the host suite: explicit paths, no container) |
 
 ---
 
@@ -549,7 +549,7 @@ Before any agent begins:
 - [ ] Create review session: POST to `/api/engine/chat/sessions`
 - [ ] Ask Aria: "I'm starting a deep system review. What would you like me to know about your current state?"
 - [ ] Watch: `docker logs aria-engine --tail=50`
-- [ ] Run: `curl 'http://192.168.1.53/api/health'`
+- [ ] Run: `curl 'http://[address]/api/health'`
 - [ ] Spawn all 5 agents in parallel (Loop 1)
 - [ ] Collect Discovery Matrices
 - [ ] Run Loop 2 debate with all 5 agents cross-reading

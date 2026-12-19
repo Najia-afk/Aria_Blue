@@ -712,7 +712,7 @@ docker compose up -d
 
 ```bash
 # SSH to server
-ssh -i najia_mac_key najia@$MAC_HOST
+ssh -i [key] [account]@$MAC_HOST
 
 # Deploy
 cd ~/aria-blue/stacks/brain

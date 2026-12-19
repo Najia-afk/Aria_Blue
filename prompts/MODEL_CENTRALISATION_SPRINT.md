@@ -1183,7 +1183,7 @@ docker compose up -d
 # EXPECTED: all services start without import errors
 
 # Run existing tests:
-python -m pytest tests/ -x -q
+make test    # the host suite: explicit paths, no container
 # EXPECTED: all pass
 ```
 

@@ -2336,7 +2336,7 @@ grep -roh "\[.*\]([^)]*\.md[^)]*)" *.md docs/*.md 2>/dev/null
 python3 tests/check_architecture.py
 
 # Run all tests
-pytest tests/ -v --timeout=60
+make test    # the host suite: explicit paths, no container
 
 # Smoke check
 python3 tests/e2e/runtime_smoke_check.py
