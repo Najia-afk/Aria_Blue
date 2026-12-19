@@ -1,4 +1,4 @@
-{# The architecture flow (14-V, 14-Z): one block, drawn by static/js/flow.js from the answers of GET /flow
+{# The architecture flow (14-V, 14-Z, 16-T): one block, drawn by static/js/flow.js from the answers of GET /flow
    and, for a box that was opened, GET /flow/node/{id}. Nothing is typed here but its headings: boxes,
    lines, legend, periods, the panel and the figures are the API's.
    A page that includes it includes _operator_status.html first (the card, the figure and the table styles).
@@ -422,6 +422,121 @@
         height: 100%;
         max-height: none;
     }
+    /* The filter of a trace (16-T) and the one switch for what had no traffic. */
+    .flow-filter {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px 10px;
+        margin: 10px 0;
+        font-size: 13px;
+    }
+    .flow-filter-box {
+        position: relative;
+        flex: 1 1 220px;
+        max-width: 440px;
+        min-width: 0;
+    }
+    .flow-filter-input {
+        width: 100%;
+        box-sizing: border-box;
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        padding: 6px 10px;
+        font-size: 13px;
+    }
+    .flow-filter-list {
+        position: absolute;
+        z-index: 20;
+        left: 0;
+        right: 0;
+        top: 100%;
+        margin: 2px 0 0;
+        padding: 4px;
+        list-style: none;
+        background: var(--bg-primary);
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        max-height: 320px;
+        overflow: auto;
+    }
+    .flow-filter-list[hidden] {
+        display: none;
+    }
+    .flow-filter-item {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 2px 8px;
+        align-items: baseline;
+        padding: 6px 8px;
+        border-radius: 4px;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+    }
+    .flow-filter-item[aria-selected="true"],
+    .flow-filter-item:hover {
+        background: var(--bg-tertiary);
+    }
+    .flow-filter-kind {
+        font-size: 11px;
+        color: var(--text-secondary);
+        text-transform: uppercase;
+    }
+    .flow-filter-note {
+        padding: 6px 8px;
+        font-size: 12px;
+        color: var(--text-secondary);
+    }
+    .flow-idle {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        margin-left: auto;
+        color: var(--text-secondary);
+        cursor: pointer;
+    }
+    /* What had no traffic in the period is muted; in a trace all but its path is. */
+    .flow-node.is-quiet {
+        opacity: 0.55;
+    }
+    .flow-svg.is-tracing .flow-edge {
+        opacity: 0.1;
+    }
+    .flow-svg.is-tracing .flow-node:not(.is-traced) {
+        opacity: 0.28;
+    }
+    .flow-trace-line {
+        fill: none;
+        stroke: var(--flow-colour);
+        stroke-width: 2.4;
+    }
+    .flow-trace-step.is-declared .flow-trace-line {
+        stroke-width: 1.8;
+        stroke-dasharray: 6 5;
+    }
+    .flow-trace-head {
+        fill: var(--flow-colour);
+    }
+    .flow-trace-guard {
+        fill: var(--text-primary);
+        font-size: 10px;
+        text-anchor: middle;
+        dominant-baseline: central;
+    }
+    .flow-panel-trace {
+        margin-bottom: 12px;
+        padding-bottom: 8px;
+        border-bottom: 1px solid var(--border-color);
+    }
+    .flow-legend-note {
+        flex-wrap: wrap;
+    }
+    .flow-legend-trace {
+        flex: 1 1 100%;
+        margin-top: 4px;
+    }
     /* On a phone the drawing takes the whole width of the card. */
     @media (max-width: 600px) {
         .flow-stage {
@@ -431,29 +546,30 @@
             border-radius: 0;
         }
     }
-    /* The colour of a kind, readable on the dark and on the light surface. */
-    .flow-kind-chat { --flow-colour: #c084fc; }
-    .flow-kind-schedule { --flow-colour: #fbbf24; }
-    .flow-kind-delegation { --flow-colour: #f472b6; }
-    .flow-kind-tool { --flow-colour: #22d3ee; }
-    .flow-kind-model { --flow-colour: #a78bfa; }
-    .flow-kind-embedding { --flow-colour: #2dd4bf; }
-    .flow-kind-recall { --flow-colour: #4ade80; }
-    .flow-kind-write { --flow-colour: #60a5fa; }
-    .flow-kind-post { --flow-colour: #fb923c; }
-    .flow-kind-ticket { --flow-colour: #facc15; }
-    .flow-kind-result { --flow-colour: #a3e635; }
-    [data-theme="light"] .flow-kind-chat { --flow-colour: #7e22ce; }
-    [data-theme="light"] .flow-kind-schedule { --flow-colour: #b45309; }
-    [data-theme="light"] .flow-kind-delegation { --flow-colour: #be185d; }
-    [data-theme="light"] .flow-kind-tool { --flow-colour: #0e7490; }
-    [data-theme="light"] .flow-kind-model { --flow-colour: #6d28d9; }
-    [data-theme="light"] .flow-kind-embedding { --flow-colour: #0f766e; }
-    [data-theme="light"] .flow-kind-recall { --flow-colour: #15803d; }
-    [data-theme="light"] .flow-kind-write { --flow-colour: #1d4ed8; }
-    [data-theme="light"] .flow-kind-post { --flow-colour: #c2410c; }
-    [data-theme="light"] .flow-kind-ticket { --flow-colour: #a16207; }
-    [data-theme="light"] .flow-kind-result { --flow-colour: #4d7c0f; }
+    /* The colours of the lines by token, readable on the dark and on the light surface. Which kind of
+       line takes which token is the answer's (the catalog, flow.kinds and flow.trace.kinds). */
+    .flow-colour-purple { --flow-colour: #c084fc; }
+    .flow-colour-amber { --flow-colour: #fbbf24; }
+    .flow-colour-pink { --flow-colour: #f472b6; }
+    .flow-colour-cyan { --flow-colour: #22d3ee; }
+    .flow-colour-violet { --flow-colour: #a78bfa; }
+    .flow-colour-teal { --flow-colour: #2dd4bf; }
+    .flow-colour-green { --flow-colour: #4ade80; }
+    .flow-colour-blue { --flow-colour: #60a5fa; }
+    .flow-colour-orange { --flow-colour: #fb923c; }
+    .flow-colour-yellow { --flow-colour: #facc15; }
+    .flow-colour-lime { --flow-colour: #a3e635; }
+    [data-theme="light"] .flow-colour-purple { --flow-colour: #7e22ce; }
+    [data-theme="light"] .flow-colour-amber { --flow-colour: #b45309; }
+    [data-theme="light"] .flow-colour-pink { --flow-colour: #be185d; }
+    [data-theme="light"] .flow-colour-cyan { --flow-colour: #0e7490; }
+    [data-theme="light"] .flow-colour-violet { --flow-colour: #6d28d9; }
+    [data-theme="light"] .flow-colour-teal { --flow-colour: #0f766e; }
+    [data-theme="light"] .flow-colour-green { --flow-colour: #15803d; }
+    [data-theme="light"] .flow-colour-blue { --flow-colour: #1d4ed8; }
+    [data-theme="light"] .flow-colour-orange { --flow-colour: #c2410c; }
+    [data-theme="light"] .flow-colour-yellow { --flow-colour: #a16207; }
+    [data-theme="light"] .flow-colour-lime { --flow-colour: #4d7c0f; }
 </style>
 <section class="status-card flow-card" id="flow" aria-labelledby="flow-heading">
     <div class="flow-header">
@@ -474,6 +590,18 @@
                 <button type="button" class="flow-button" id="flow-full" aria-pressed="false">Full screen</button>
             </div>
         </div>
+    </div>
+    <div class="flow-filter" role="search" aria-label="Trace a path through the layers">
+        <label for="flow-filter">Trace</label>
+        <div class="flow-filter-box">
+            <input type="search" id="flow-filter" class="flow-filter-input" role="combobox" aria-expanded="false"
+                   aria-controls="flow-filter-list" aria-autocomplete="list" autocomplete="off" spellcheck="false"
+                   placeholder="a job, an agent, a skill, a tool, a route or a table">
+            <ul class="flow-filter-list" id="flow-filter-list" role="listbox" aria-label="What can be traced" hidden></ul>
+        </div>
+        <button type="button" class="flow-button" id="flow-trace-clear" hidden>Clear</button>
+        <span class="flow-read" id="flow-trace-state" role="status"></span>
+        <label class="flow-idle"><input type="checkbox" id="flow-hide-idle"> Hide idle</label>
     </div>
     <div class="flow-body">
         <div class="flow-stage" id="flow-stage">
