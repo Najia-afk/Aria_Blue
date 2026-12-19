@@ -1050,7 +1050,8 @@ def _api_inside(app, callers: list[dict] | None = None) -> dict:
                     _figure("Requests on no route of a router", elsewhere[0])],
         "groups": [_group("routers", "Routers", f"{what} and the requests the API served on them in the period, with those it "
                           f"refused or that failed ({_t(RequestLog)}).", routers)],
-        "children": [_child(f"router:{row['label']}", row["label"], sub(row), row["count"], role="router", failures=row["failures"])
+        "children": [_child(f"router:{row['label']}", row["label"], sub(row), row["count"], role="router", failures=row["failures"],
+                            **({"title": f"{row['count']} requests, {row['failures']} of them refused or failed"} if row["failures"] else {}))
                      for row in routers],
     }
 

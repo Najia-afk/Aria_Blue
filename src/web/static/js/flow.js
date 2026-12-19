@@ -574,7 +574,8 @@
             const label = make('text', { class: 'flow-node-label', x: box.x + 9, y: middle, 'dominant-baseline': 'central', 'font-size': plan.g.label - 1 }, node.label || node.id);
             const sub = make('text', { class: 'flow-node-sub', x: box.x + box.width - 9, y: middle, 'dominant-baseline': 'central', 'text-anchor': 'end', 'font-size': plan.g.sub - 1 }, [subLine(node), mark].filter(Boolean).join(' '));
             group.append(frame, label, sub);
-            fit(sub, box.width * 0.45);
+            // A child that says its failures too keeps more of its line for its figures.
+            fit(sub, box.width * (node.failures > 0 ? 0.62 : 0.45));
             fit(label, box.width - 24 - sub.getComputedTextLength());
         } else {
             const label = make('text', { class: 'flow-node-label', x: box.x + 10, y: box.y + box.height / 2 - 3, 'font-size': plan.g.label }, node.label || node.id);

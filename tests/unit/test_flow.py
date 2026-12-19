@@ -614,6 +614,7 @@ def test_what_the_request_log_measured_is_on_the_lines_and_on_the_routers_and_th
     assert groups["routers"] == [{"label": "flow", "count": 14, "failures": 2, "sub": "3 routes"}]
     assert [(child["id"], child["count"], child["failures"], child["sub"], "no_count" in child) for child in node["children"]] == [
         ("router:flow", 14, 2, "14 · 2 failed", False)] and node["idle"] == 0
+    assert node["children"][0]["title"] == "14 requests, 2 of them refused or failed"
     _recording(monkeypatch, flow, [])
     assert client.get("/flow/node/api").json()["idle"] == 1
     # A log that cannot be read is said, and the lines are what they were.
