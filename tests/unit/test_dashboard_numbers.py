@@ -611,8 +611,8 @@ def test_home_opens_with_the_headline_figures_beside_the_ticket_activity_and_the
     # Her health, what is hers, what waits; then the Quick Stats of the hub, each from its route.
     assert texts(viewer, *HEADLINE) == {
         "home-head-health": "healthy", "home-head-hers-now": "37", "home-head-proposals": "25", "home-head-consent": "2",
-        "home-head-messages": "3500", "home-head-cron-runs": "not available", "home-head-skill-errors": "6",
-        "home-head-tokens": "2500000", "home-head-latency": "4200 ms", "home-head-db-size": "not available"}
+        "home-head-messages": "3,500", "home-head-cron-runs": "not available", "home-head-skill-errors": "6",
+        "home-head-tokens": "2.5 M", "home-head-latency": "4.2 s", "home-head-db-size": "not available"}
     assert viewer.evaluate(ALL_TEXTS, ".home-headline dt") == [
         "Her health (API status)", "Model requests that are hers now", "Proposals that wait for the operator",
         "Actions that wait for consent", "Worked on now", "Kept for later", "Messages (all sessions)", "Cron runs today",
@@ -654,6 +654,78 @@ def test_home_stacks_on_a_phone_and_says_not_available_for_each_headline_figure_
     for words in ("#home-head-health", ".home-headline dt", ".home-headline dt a"):
         assert viewer.evaluate(CONTRAST, words) >= 4.5, words
     assert seen.errors == []
+
+
+# 15-H: the two figures GET /stats holds, figures that read well, and the colours of the panel.
+STORED_API = {"/stats": {
+    "activities_count": 9001, "thoughts_count": 9002, "memories_count": 9003, "last_activity": None,
+    "cron_runs_today": {"since": "2026-06-15T00:00:00+00:00", "total": 46,
+                        "by_outcome": {"success": 40, "failed": 2, "skipped": 3, "open": 1, "cut": 0}},
+    "database_size_bytes": 1288490188}}
+CLASSES = "selector => [...document.querySelectorAll(selector)].map(element => [element.textContent, element.className])"
+COLOUR = "selector => getComputedStyle(document.querySelector(selector)).color"
+ACCENT_SURFACE = "rgb(91, 94, 238)"  # --accent-solid
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_home_shows_the_runs_of_today_and_the_size_of_the_database_and_each_figure_in_the_colour_of_what_it_says(viewer, dashboard, theme):
+    dashboard.api.update({**ALLOWANCE_API, **HOME_API, **HEADLINE_API, **STORED_API})
+    viewer.set_viewport_size({"width": 1440, "height": 900})
+    seen = open_page(viewer, dashboard, "/", theme)
+    settle(viewer, HEADLINE_LOADED)
+    settle(viewer, "document.getElementById('home-head-db-size').textContent !== '-'")
+
+    assert texts(viewer, "home-head-db-size", "home-head-cron-runs", "home-head-tokens", "home-head-latency", "home-head-messages") == {
+        "home-head-db-size": "1.2 GB", "home-head-cron-runs": "46 40 success · 2 failed · 3 skipped · 1 open",
+        "home-head-tokens": "2.5 M", "home-head-latency": "4.2 s", "home-head-messages": "3,500"}
+    # A shorter form keeps the whole number in its title.
+    assert viewer.evaluate("['home-head-db-size', 'home-head-tokens', 'home-head-latency'].map(id => document.getElementById(id).title)") == [
+        "1,288,490,188 bytes", "2,500,000", "4,200 ms"]
+    assert viewer.evaluate("""[formatFigure(53524642), formatFigure(53524642, 'compact'), formatFigure(999999, 'compact'),
+        formatFigure(17934, 'ms'), formatFigure(850, 'ms'), formatFigure(5 * 1024 * 1024, 'bytes'), formatFigure(null),
+        waitingTone(0), waitingTone(3)]""") == [
+        "53,524,642", "53.5 M", "999,999", "17.9 s", "850 ms", "5.0 MB", "not available", "zero", "warn"]
+    # Health in its state colour, what waits for the operator in the warning colour, a failed run in the danger colour.
+    assert viewer.evaluate(CLASSES, "#home-head-health, #home-head-proposals, #home-head-consent, #home-head-skill-errors, #home-head-hers-now") == [
+        ["healthy", "figure-light figure-good"], ["37", "figure-live"], ["25", "figure-warn"], ["2", "figure-warn"], ["6", "figure-warn"]]
+    assert viewer.evaluate(CLASSES, "#home-head-cron-runs span") == [
+        ["46", "figure-live"], ["40 success", "figure-zero"], ["2 failed", "figure-bad"], ["3 skipped", "figure-warn"], ["1 open", "figure-zero"]]
+    white = viewer.evaluate(COLOUR, ".home-headline h2")
+    coloured = ["#home-head-health", "#home-head-proposals", "#home-head-hers-now", "#home-head-db-size",
+                "#home-head-cron-runs .figure-bad", "#home-head-cron-runs .figure-warn", "#home-head-cron-runs .figure-zero"]
+    assert len({viewer.evaluate(COLOUR, selector) for selector in coloured} - {white}) == 5
+    for selector in (*coloured, "#home-tickets-by-state .ticket-state", "#home-tickets-by-state dd"):
+        assert viewer.evaluate(CONTRAST, selector) >= 4.5, selector
+    # Each state that holds a ticket has its part of the bar, in the colour the catalog gives it.
+    bar = viewer.evaluate("[...document.querySelectorAll('#home-state-bar span')].map(part => [part.title, getComputedStyle(part).backgroundColor])")
+    assert [title for title, _ in bar] == ["Worked on now: 3", "Kept for later: 4"] and bar[1][1] == "rgb(63, 185, 80)"
+    # Beside its name each state has the dot and the ring of that colour, as on the ticket board.
+    assert viewer.evaluate("""(chip => [getComputedStyle(chip, '::before').backgroundColor, getComputedStyle(chip).boxShadow.slice(0, 16)])(
+        document.querySelectorAll('#home-tickets-by-state .ticket-state')[1])""") == ["rgb(63, 185, 80)", "rgb(63, 185, 80)"]
+    assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("path, current", [
+    ("/agents", ".agents-tab.active"), ("/models", ".models-tab.active"), ("/tickets", ".tickets-views button[aria-pressed='true']")])
+def test_the_tab_that_is_shown_is_white_on_the_accent_and_reads_in_both_themes(viewer, dashboard, path, current, theme):
+    open_page(viewer, dashboard, path, theme)
+    viewer.wait_for_selector(current)
+    shown = [current, *([".family-tab[aria-current='page']"] if viewer.locator(".family-tab[aria-current='page']").count() else [])]
+    for selector in shown:
+        assert viewer.evaluate("selector => getComputedStyle(document.querySelector(selector)).backgroundColor", selector) == ACCENT_SURFACE
+        assert viewer.evaluate(CONTRAST, selector) >= 4.5, selector
+
+
+def test_agents_fits_a_phone_on_each_tab_and_no_tab_breaks_inside_its_name(viewer, dashboard):
+    viewer.set_viewport_size({"width": 390, "height": 900})
+    open_page(viewer, dashboard, "/agents")
+    for name in ("agents", "loaded", "performance"):
+        viewer.click(f".agents-tab[data-tab='{name}']")
+        viewer.wait_for_selector(f".agents-tab.active[data-tab='{name}']")
+        assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), name
+    # One box for a tab: its name stands on one line.
+    assert viewer.evaluate("[...document.querySelectorAll('.agents-tab')].map(tab => tab.getClientRects().length)") == [1, 1, 1]
 
 
 def test_home_never_shows_a_record_written_out_as_the_latest_activity(viewer, dashboard):

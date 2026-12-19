@@ -26,7 +26,7 @@ REQUESTS = {
     ],
     "engine_agents_mgmt.html": [
         "const API = API_BASE_URL + '/engine';", "fetch(`${API}/agents`)", "fetch(`${API}/focus`)",
-        "fetch(`${API}/agents/${agentId}/${action}`, { method: 'POST' })", "fetch(`${API}/agents/${agentId}`, {",
+        "fetch(`${API_BASE_URL}/agents/db/${encodeURIComponent(agentId)}/${action}`, { method: 'POST' })", "fetch(`${API}/agents/${agentId}`, {",
         "fetch('/api/models/available')", "fetch('/api/skills')",
         "fetch(`/api/engine/sessions?agent_id=${encodeURIComponent(agentId)}&limit=10`)",
     ],
@@ -36,7 +36,7 @@ CONTROLS = [
     'onclick="openAddModal()"', 'onclick="syncFromMd()"', 'onclick="loadAgents()"', 'id="filterType"', 'id="filterFocus"',
     'id="filterStatus"', 'id="filterEnabled"', "openEditModal('${a.agent_id}')", "toggleEnabled('${a.agent_id}', ${!a.enabled})",
     "deleteAgent('${a.agent_id}')", 'onsubmit="return saveAgent(event)"',
-    'onclick="loadPoolAgents()"', "setView('card', this)", "setView('list', this)", "agentAction('${a.agent_id}', 'restart')",
+    'onclick="loadPoolAgents()"', "setView('card', this)", "setView('list', this)",
     "agentAction('${a.agent_id}', 'enable')", "agentAction('${a.agent_id}', 'disable')", "openPanel('${a.agent_id}')",
     'onclick="saveAgentConfig()"', 'id="poolStatus"', 'onchange="selectPoolAgent(this.value)"', 'id="poolDetailSessions"',
 ]
@@ -92,6 +92,18 @@ def test_the_added_blocks_keep_their_rules_to_themselves_and_write_no_answer_int
     added = loaded[loaded.index("// ── Pool status, last activity"):loaded.index("// ── Agent Actions")]
     assert "innerHTML" not in added and "innerHTML" not in _source("engine_agent_dashboard.html")
     assert loaded.count("innerHTML") == 7   # the pool block as it was, not one more
+
+
+def test_loaded_now_draws_no_control_without_a_route_and_enables_as_the_agents_tab_does():
+    """15-H: the API has no POST under /engine/agents but /delegate; an agent is enabled and disabled by its row."""
+    engine = (ROOT / "src" / "api" / "routers" / "engine_agents.py").read_text(encoding="utf-8")
+    rows = (ROOT / "src" / "api" / "routers" / "agents_crud.py").read_text(encoding="utf-8")
+    assert re.findall(r'@router\.post\("([^"]*)"', engine) == ["/delegate"]
+    assert sorted(re.findall(r'@router\.post\("[^"]*/\{agent_id\}/(\w+)"', rows)) == ["disable", "enable"]
+    loaded = _source("engine_agents_mgmt.html")
+    assert "${API}/agents/${agentId}/${action}" not in loaded and "'restart'" not in loaded and "↻ Restart" not in loaded
+    assert re.findall(r"agentAction\('\$\{a\.agent_id\}', '(\w+)'\)", loaded) == ["enable", "disable"]
+    assert "if (!resp.ok) throw new Error(`HTTP ${resp.status}`);" in loaded
 
 
 def test_never_is_said_only_of_an_agent_without_any_session():

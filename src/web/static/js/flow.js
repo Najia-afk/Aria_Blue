@@ -75,6 +75,11 @@
                 add({ id: `${node.id}:more`, layer: node.layer, role: 'more', label: `${detail.more_children} more`,
                       sub: 'in the panel', child: true, more: node.id }, depth + 1, node.id);
             }
+            // The last line under an open node: what the read counts as not called in the period.
+            if (detail.not_called > 0) {
+                add({ id: `${node.id}:idle`, layer: node.layer, role: 'more', label: `${detail.not_called} not called`,
+                      sub: '', child: true, more: node.id }, depth + 1, node.id);
+            }
         };
         answer.nodes.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });
         // Parents that name each other have no root: such agents are drawn as roots.
@@ -321,7 +326,13 @@
     }
 
     function figure(value) {
-        return value == null || Number.isNaN(value) ? 'not available' : String(value);
+        if (value == null || Number.isNaN(value)) return 'not available';
+        return typeof value === 'number' ? formatFigure(value) : String(value);
+    }
+
+    // A count in the panel and the table: the muted colour at zero, the live one above it.
+    function countTone(value) {
+        return typeof value !== 'number' ? null : value > 0 ? 'live' : 'zero';
     }
 
     // A class name is made of a key of the answer only when the key is a plain word.
@@ -496,7 +507,7 @@
     function showCount(drawing) {
         const { edge, line, label } = drawing;
         const shown = edge.count > 0;
-        label.textContent = shown ? String(edge.count) : '';
+        label.textContent = shown ? figure(edge.count) : '';
         if (!shown) return;
         const point = line.getPointAtLength(line.getTotalLength() / 2);
         label.setAttribute('x', point.x.toFixed(1));
@@ -638,10 +649,11 @@
 
     function figureList(pairs) {
         const list = html('dl', 'status-figures');
-        pairs.forEach(([term, value, missing]) => {
+        pairs.forEach(([term, value, missing, tone]) => {
             const name = term instanceof Node ? term : html('dt', '', term);
             const held = html('dd', '', value);
             held.classList.toggle('unavailable', Boolean(missing));
+            toneFigure(held, missing ? null : tone);
             list.append(name, held);
         });
         return list;
@@ -668,8 +680,21 @@
         if (group.what) block.append(html('p', 'status-source', group.what));
         if (group.rows == null) block.append(html('p', 'status-source', 'not available'));
         else if (!group.rows.length) block.append(html('p', 'status-source', 'none'));
-        else block.append(figureList(group.rows.map(row => [rowTerm(row), 'count' in row ? figure(row.count) : '', 'count' in row && row.count == null])));
+        else block.append(figureList(group.rows.map(row => [rowTerm(row), 'count' in row ? figure(row.count) : '', 'count' in row && row.count == null, countTone(row.count)])));
         if (group.more > 0) block.append(html('p', 'status-source', `and ${group.more} more`));
+        return block;
+    }
+
+    // The tools of a pressed skill that were called in the period, most-called first, as the read
+    // bounds them: each with its calls and, in the warning colour, its failures.
+    function calledTools(inside) {
+        const block = html('section', 'flow-panel-group flow-panel-called');
+        const tools = Array.isArray(inside.children) ? inside.children : [];
+        block.append(html('h4', '', 'Tools called in the period'));
+        if (!tools.length) block.append(html('p', 'status-source', 'none'));
+        else block.append(figureList(tools.map(tool => [
+            rowTerm({ label: tool.label, failures: tool.failures }), figure(tool.count), tool.count == null, countTone(tool.count)])));
+        if (inside.more_children > 0) block.append(html('p', 'status-source', `and ${inside.more_children} more`));
         return block;
     }
 
@@ -709,12 +734,15 @@
         const title = html('h3', '', (inside && inside.label) || (node && node.label) || id);
         title.id = 'flow-panel-title';
         head.append(title, close);
-        const parts = [head, html('p', 'status-source', inside ? inside.sub || '' : subLine(node))];
-        if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null])));
+        const isSkill = Boolean(inside && inside.kind === 'skill');
+        const words = isSkill ? ['Skill', inside.sub].filter(Boolean).join(' · ') : inside ? inside.sub || '' : subLine(node);
+        const parts = [head, html('p', 'status-source', words)];
+        if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null, one.time ? null : countTone(one.value)])));
         else if (canRead(id)) parts.push(html('p', 'status-source', 'The inside of this node is not available: the API did not answer it.'));
+        if (isSkill) parts.push(calledTools(inside));
         const lines = linesOf(id);
         [...(lines ? [lines] : []), ...(inside ? inside.groups : [])].forEach(group => parts.push(groupBlock(group)));
-        if (inside && inside.more_children > 0) parts.push(html('p', 'status-source', `${inside.more_children} more are in the lists above and not drawn.`));
+        if (inside && !isSkill && inside.more_children > 0) parts.push(html('p', 'status-source', `${inside.more_children} more are in the lists above and not drawn.`));
         const missing = inside && Array.isArray(inside.unavailable) ? inside.unavailable : [];
         if (missing.length) parts.push(html('p', 'status-source', `Not available now: ${missing.join(', ')}.`));
         if (inside) parts.push(linkLine(inside.link));
@@ -772,6 +800,7 @@
             const row = html('tr');
             const count = html('td', 'flow-figure', figure(edge.count));
             count.classList.toggle('unavailable', edge.count == null);
+            toneFigure(count, countTone(edge.count));
             row.append(html('td', '', nameOf(edge.source)), html('td', '', nameOf(edge.target)), count);
             if (edge.count === 0) {
                 row.hidden = !shown;

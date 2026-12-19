@@ -109,7 +109,7 @@
         color: var(--text-secondary);
     }
     .flow-row-words.has-failures {
-        color: var(--text-primary);
+        color: var(--warning);
     }
     .flow-row-button {
         padding: 0;
@@ -124,12 +124,24 @@
     .flow-panel-link {
         margin-top: 12px;
     }
+    /* Beside the drawing the panel is as high as the drawing and scrolls inside itself: it has no
+       size of its own in the row (contain), so the drawing alone sets the height of the row. */
+    .flow-card.has-panel .flow-panel {
+        align-self: stretch;
+        contain: size;
+        max-height: none;
+    }
     @media (max-width: 900px) {
         .flow-card.has-panel .flow-body {
             grid-template-columns: minmax(0, 1fr);
         }
         .flow-panel {
             max-height: none;
+        }
+        /* Beneath the drawing, at its own height. */
+        .flow-card.has-panel .flow-panel {
+            align-self: auto;
+            contain: none;
         }
     }
     .flow-stage {

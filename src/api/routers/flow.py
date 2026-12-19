@@ -29,7 +29,7 @@ from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_models import workspace as workspace_catalog
 from db.models import (
-    ActivityLog, AgentSession, EngineChatMessage, EngineChatSession, EngineCronJob, EngineRun, Goal, HeartbeatLog,
+    ActivityLog, AgentSession, EngineChatMessage, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
     ImprovementProposal, KnowledgeEntity, KnowledgeRelation, LessonLearned, Memory, ModelUsage, RecallLog,
     SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
     TicketRun, WebsiteSource, WorkingMemory,
@@ -47,7 +47,7 @@ _PUBLISHED = workspace_catalog.value("digests", "brief")["published_platforms"]
 # the agents down to the database. The models are beside them, not one of them.
 LAYERS = (
     ("operator", "Operator"), ("engine", "Engine"), ("agents", "Agents"), ("skills", "Skills"),
-    ("api_client", "api_client"), ("api", "API"), ("orm", "ORM"), ("database", "Database"),
+    ("api_client", "API client"), ("api", "API"), ("orm", "ORM"), ("database", "Database"),
 )
 OUTSIDE_LAYER = ("models", "Models")
 
@@ -364,7 +364,7 @@ def _nodes(agents: _Agents) -> list[dict]:
         one("engine", "engine", "Engine", "scheduler, sessions"),
         *agents.nodes(),
         one("skills", "skills", "Skills", "tools of the agents"),
-        one("api_client", "api_client", "api_client", "the skills' way in"),
+        one("api_client", "api_client", "API client", "how every skill reaches the API"),
         one("api", "api", "API", "FastAPI routes"),
         one("orm", "orm", "ORM", "SQLAlchemy models"),
         *stores,
@@ -504,6 +504,28 @@ def _tool_calls(*columns, where=()):
     return _grouped((*columns, SkillInvocation.success), *where)
 
 
+NEVER = "never"
+
+
+def _newest(column, *where):
+    return select(func.max(column)).where(*where)
+
+
+async def _last_activity(agent_id: str, source: _Source) -> str | None:
+    """The newest moment stored for an agent: of its sessions, live and archived, and of its tool
+    calls. The pool's own figure is not read: it stands still while the agent works. None: neither
+    could be read. NEVER: what could be read holds nothing of the agent."""
+    sessions = await source.rows("the agent's sessions", union_all(
+        _newest(EngineChatSession.updated_at, EngineChatSession.agent_id == agent_id),
+        _newest(EngineChatSessionArchive.updated_at, EngineChatSessionArchive.agent_id == agent_id)))
+    calls = await source.rows("the agent's tool calls", _newest(SkillInvocation.created_at, SkillInvocation.agent_id == agent_id))
+    if sessions is None and calls is None:
+        return None
+    moments = [moment if moment.tzinfo else moment.replace(tzinfo=timezone.utc)
+               for moment, *_ in [*(sessions or []), *(calls or [])] if isinstance(moment, datetime)]
+    return max(moments).isoformat() if moments else NEVER
+
+
 async def _agent_inside(node_id: str, source: _Source, since: datetime, agents: _Agents) -> dict | None:
     agent = next((agent for agent in agents.listed or [] if f"agent:{agent['agent_id']}" == node_id), None)
     if agent is None:
@@ -514,6 +536,7 @@ async def _agent_inside(node_id: str, source: _Source, since: datetime, agents: 
     pairs = await source.rows("delegations", _delegations(since))
     sessions = _by(await source.rows("sessions", _grouped(
         (EngineChatSession.session_type,), EngineChatSession.agent_id == agent_id, EngineChatSession.created_at >= since)), 0)
+    last = await _last_activity(agent_id, source)
     subs = [other for other in agents.listed if agents.parent(other) == node_id]
     held = list(agent.get("skills") or [])
     skills = [_row(name, node=f"skill:{name}", count=None if calls is None else calls.get(name, [0, 0])[0],
@@ -530,7 +553,7 @@ async def _agent_inside(node_id: str, source: _Source, since: datetime, agents: 
         "sub": " · ".join(filter(None, ["isolated" if agent.get("isolated") else "", agent.get("focus_type") or ""])),
         "figures": [
             _figure("Model", agent.get("model") or None), _figure("State", agent.get("status") or None),
-            _figure("Last activity", agent.get("last_active_at"), time=True),
+            _figure("Last activity", last, time=last not in (None, NEVER)),
             _figure("Sub-agents", len(subs)), _figure("Sessions of the period", None if sessions is None else sum(sessions.values())),
             _figure("Tool calls of the period", _total(calls)), _figure("Failed tool calls", _total(calls, 1)),
         ],
@@ -601,6 +624,8 @@ async def _skills_inside(source: _Source, since: datetime, agents: _Agents) -> d
         "children": [_child(row["node"], row["label"], f"{row['count']} calls", row["count"], role="skill", read=True)
                      for row in skills if row["count"]],
         "edges": [_edge(node, f"skill:{skill}", "tool", None, what, count=count) for (node, skill), count in by_pair.items()],
+        # The skills of the manifests that no row of the period names: one line under the open box.
+        "not_called": None if registry is None or calls is None else sum(1 for name in declared if not calls.get(name, [0])[0]),
     }
 
 
@@ -630,7 +655,10 @@ async def _skill_inside(name: str, source: _Source, since: datetime, agents: _Ag
             _group("agents", "Agents that hold it", "Agents whose row lists the skill (aria_engine.agent_state).",
                    [_row(agent) for agent in held]),
         ],
-        "children": [], "edges": [],
+        # The tools that were called, busiest first: what the panel of a pressed skill lists first.
+        "children": [_child(f"tool:{name}:{row['label']}", row["label"], f"{row['count']} calls", row["count"],
+                            role="tool", failures=row["failures"]) for row in _busiest(tools) if row["count"]],
+        "edges": [],
     }
 
 

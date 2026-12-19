@@ -181,6 +181,41 @@
     @media (max-width: 900px) {
         .home-top { grid-template-columns: minmax(0, 1fr); }
     }
+    /* 15-H: the figures of the panel "Now" are larger than their labels, each in the colour of what it says. */
+    .home-headline .status-figures {
+        align-items: baseline;
+    }
+    .home-headline .status-figures dd {
+        font-size: 15px;
+        font-variant-numeric: tabular-nums;
+    }
+    .home-headline h3 {
+        padding-left: 8px;
+        border-left: 3px solid var(--accent-primary);
+    }
+    .home-run-outcomes {
+        display: block;
+        font-size: 11.5px;
+    }
+    .home-run-outcomes span {
+        white-space: nowrap;
+    }
+    .home-headline #home-tickets-by-state {
+        row-gap: 9px;
+    }
+    /* The tickets of each state as a share of all, in the colour of the state. */
+    .home-state-bar {
+        display: flex;
+        gap: 2px;
+        height: 8px;
+        margin: 0 0 10px;
+        border-radius: 4px;
+        overflow: hidden;
+    }
+    .home-state-bar span {
+        min-width: 2px;
+        background: var(--ticket-state-colour, var(--text-secondary));
+    }
     .home-chart-holder {
         height: 260px;
     }
@@ -238,6 +273,7 @@
             <dd id="home-head-consent">-</dd>
         </dl>
         <h3>Tickets by state</h3>
+        <div class="home-state-bar" id="home-state-bar" role="img" aria-label="Share of the tickets in each state" hidden></div>
         <dl class="status-figures" id="home-tickets-by-state"></dl>
         <h3>Sessions, skills and models</h3>
         <dl class="status-figures">
@@ -770,6 +806,9 @@
     // Every figure is a value of an API answer, or the words "not available" (showApiValue).
     const DIGEST_HOURS = 24;
     const PROPOSAL_WAITING = 'proposed';
+    const API_HEALTHY = 'healthy';
+    // The state of a ticket that waits for the operator: its count is in the warning colour.
+    const TICKET_BLOCKED = 'blocked';
 
     function markProblem(id, problem) {
         document.getElementById(id).classList.toggle('problem', Boolean(problem));
@@ -780,7 +819,7 @@
         showApiValue('home-api-status', status);
         showApiValue('home-database', health && health.database);
         showApiValue('stat-status', status, word => String(word).toUpperCase());
-        document.getElementById('stat-status').classList.toggle('status-online', status === 'healthy');
+        document.getElementById('stat-status').classList.toggle('status-online', status === API_HEALTHY);
 
         const required = services ? Object.values(services).filter(service => service && !service.optional) : [];
         const up = required.filter(service => service.status === 'up').length;
@@ -875,34 +914,80 @@
     // The first four figures are answers the three blocks below read too; the last six are the
     // Quick Stats of the Operations Hub, each from the route that holds it.
     function showHeadline(health, allowance, proposals, consent, usage, sessions, skills) {
-        showApiValue('home-head-health', health && health.status);
-        showApiValue('home-head-hers-now', allowance && allowance.agent && allowance.agent.left_now);
-        showApiValue('home-head-proposals', proposals && proposals.total);
-        showApiValue('home-head-consent', consent && consent.length);
-        showApiValue('home-head-messages', sessions && sessions.total_messages);
-        showApiValue('home-head-skill-errors', skills && skills.overall && skills.overall.total_failures);
-        showApiValue('home-head-tokens', usage && usage.total_tokens);
+        const status = health && health.status;
+        const light = document.getElementById('home-head-health');
+        showApiValue('home-head-health', status);
+        light.classList.toggle('figure-light', status != null);
+        toneFigure(light, status == null ? null : status === API_HEALTHY ? 'good' : 'bad');
+        showFigure('home-head-hers-now', allowance && allowance.agent && allowance.agent.left_now, 'count', 'live');
+        showFigure('home-head-proposals', proposals && proposals.total, 'count', waitingTone);
+        showFigure('home-head-consent', consent && consent.length, 'count', waitingTone);
+        showFigure('home-head-messages', sessions && sessions.total_messages, 'count', 'live');
+        showFigure('home-head-skill-errors', skills && skills.overall && skills.overall.total_failures, 'count', waitingTone);
+        showFigure('home-head-tokens', usage && usage.total_tokens, 'compact', 'live');
         // Without a request in the period the route answers 0 for the average: that is no latency.
-        showApiValue('home-head-latency', usage && usage.total_requests ? usage.avg_latency_ms : null, ms => `${ms} ms`);
-        // No route counts the cron runs of a day or answers the size of the database.
-        showApiValue('home-head-cron-runs', null);
-        showApiValue('home-head-db-size', null);
+        showFigure('home-head-latency', usage && usage.total_requests ? usage.avg_latency_ms : null, 'ms', 'live');
         document.getElementById('home-head-skill-errors-period').textContent = periodText(skills && skills.hours);
         ['home-head-tokens-period', 'home-head-latency-period'].forEach(id => {
             document.getElementById(id).textContent = periodText(usage && usage.period_hours);
         });
     }
-
+    // 15-H: the runs of scheduled jobs started today (UTC): their number, then each outcome with its
+    // count. A failed one is in the danger colour, a skipped one in the warning colour.
+    const OUTCOME_TONES = { [JOB_FAILED]: 'bad', [JOB_SKIPPED]: 'warn' };
+    function showCronRuns(runs) {
+        const counts = runs && runs.by_outcome && typeof runs.by_outcome === 'object' ? runs.by_outcome : null;
+        if (!counts || runs.total == null) return showFigure('home-head-cron-runs', null);
+        const held = document.getElementById('home-head-cron-runs');
+        const outcomes = Object.keys(counts).filter(outcome => counts[outcome] > 0).flatMap((outcome, at) => {
+            const part = ticketElement('span', '', `${formatFigure(counts[outcome])} ${outcome}`);
+            toneFigure(part, OUTCOME_TONES[outcome] || 'zero');
+            return at ? [' · ', part] : [part];
+        });
+        held.classList.remove('unavailable');
+        held.replaceChildren(ticketElement('span', 'figure-live', formatFigure(runs.total)), ' ',
+            ticketElement('small', 'home-run-outcomes', ...outcomes));
+        if (runs.since) held.title = `Started since ${runs.since}`;
+    }
+    // What GET /stats holds: the counters of the tiles, and the two figures of the panel that have a
+    // source of their own (null in the answer when that source failed).
+    function showStored(stats) {
+        if (stats) {
+            document.getElementById('stat-thoughts').textContent = stats.thoughts_count || 0;
+            document.getElementById('stat-activities').textContent = stats.activities_count || 0;
+            // S-185: with its date when it is not today; a time alone reads as today.
+            if (stats.last_activity) document.getElementById('stat-last').textContent = formatTimeOfDay(stats.last_activity) || '-';
+        }
+        showCronRuns(stats && stats.cron_runs_today);
+        showFigure('home-head-db-size', stats && stats.database_size_bytes, 'bytes', 'live');
+    }
     // One row for each state the API counts, under the name and the colour the catalog gives it.
     function showTicketsByState(catalog, board) {
         const counts = board && board.by_state && typeof board.by_state === 'object' ? board.by_state : null;
         const rows = counts
-            ? Object.keys(counts).flatMap(state => [
-                ticketElement('dt', '', stateBadge(catalog, state)), ticketElement('dd', '', counts[state])])
+            ? Object.keys(counts).flatMap(state => {
+                const held = ticketElement('dd', '', counts[state]);
+                toneFigure(held, state === TICKET_BLOCKED ? waitingTone(counts[state]) : counts[state] > 0 ? null : 'zero');
+                return [ticketElement('dt', '', stateBadge(catalog, state)), held];
+            })
             : [ticketElement('dt', 'unavailable', null)];
         document.getElementById('home-tickets-by-state').replaceChildren(...rows);
+        showStateBar(catalog, counts || {});
     }
-
+    // One part for each state that holds a ticket, as wide as its share, in the colour of the catalog.
+    function showStateBar(catalog, counts) {
+        const bar = document.getElementById('home-state-bar');
+        const parts = Object.keys(counts).filter(state => counts[state] > 0).map(state => {
+            const part = document.createElement('span');
+            const colour = catalogEntry(catalog, 'states', state).colour;
+            if (TICKET_COLOUR.test(colour || '')) part.style.setProperty('--ticket-state-colour', colour);
+            part.style.flex = `${Number(counts[state])} 0 0`;
+            part.title = `${catalogLabel(catalog, 'states', state)}: ${formatFigure(counts[state])}`;
+            return part;
+        });
+        bar.replaceChildren(...parts);
+        bar.hidden = !parts.length;
+    }
     async function loadHomeTickets() {
         const [catalog, board] = await Promise.all([readTicketCatalog(), readApi('/tickets/board')]);
         showTicketsByState(catalog, board);
@@ -910,16 +995,17 @@
     }
 
     async function loadHomeQuestions() {
-        const [health, services, cron, allowance, usage, proposals, consent, sessions, skills] = await Promise.all([
+        const [health, services, cron, allowance, usage, proposals, consent, sessions, skills, stats] = await Promise.all([
             readApi('/health'), readApi('/status'), readApi('/engine/cron'), readApi('/engine/allowance'),
             readApi(`/model-usage/stats?hours=${DIGEST_HOURS}`),
             readApi(`/proposals?status=${PROPOSAL_WAITING}&per_page=1&lean=true`), readConsentQueue(),
-            readApi('/engine/sessions/stats'), readApi(`/skills/health/dashboard?hours=${DIGEST_HOURS}`),
+            readApi('/engine/sessions/stats'), readApi(`/skills/health/dashboard?hours=${DIGEST_HOURS}`), readApi('/stats'),
         ]);
         showHomeHealth(health, services, cron, allowance);
         showHomeUsage(usage);
         showHomeNeeds(proposals, consent, cron);
         showHeadline(health, allowance, proposals, consent, usage, sessions, skills);
+        showStored(stats);
         showServiceTiles(services);
     }
 
@@ -955,19 +1041,6 @@
                 document.getElementById('host-hostname').textContent = 'Offline';
             });
     }
-
-    // Load stats
-    fetch(`${window.ARIA_API_BASE_URL}/stats`)
-        .then(r => r.json())
-        .then(data => {
-            document.getElementById('stat-thoughts').textContent = data.thoughts_count || 0;
-            document.getElementById('stat-activities').textContent = data.activities_count || 0;
-            if (data.last_activity) {
-                // S-185: with its date when it is not today; a time alone reads as today.
-                document.getElementById('stat-last').textContent = formatTimeOfDay(data.last_activity) || '-';
-            }
-        })
-        .catch(() => {});
 
     loadHomeQuestions();
     loadHomeTickets();

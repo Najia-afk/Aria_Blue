@@ -93,19 +93,7 @@
         white-space: normal;
         overflow-wrap: anywhere;
     }
-    /* The colour of a state is a dot: the words keep the colour of the text around them. */
-    .ticket-state {
-        white-space: nowrap;
-    }
-    .ticket-state::before {
-        content: '';
-        display: inline-block;
-        width: 8px;
-        height: 8px;
-        margin-right: 6px;
-        border-radius: 50%;
-        background: var(--ticket-state-colour, var(--text-secondary));
-    }
+    /* The chip of a state (.ticket-state) is in components.css: Home draws it too. */
     #tickets-board-view > h2,
     .ticket-title {
         font-size: 16px;
@@ -173,8 +161,11 @@
         gap: 8px;
         margin-right: 8px;
     }
-    .tickets-kinds button[aria-pressed="true"] {
-        border-color: var(--text-primary);
+    .tickets-kinds button[aria-pressed="true"],
+    .tickets-views button[aria-pressed="true"] {
+        border-color: var(--accent-solid);
+        background: var(--accent-solid);
+        color: #fff;
         font-weight: 600;
     }
     .ticket-copied-from {

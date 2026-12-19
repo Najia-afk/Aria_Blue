@@ -22,6 +22,7 @@ from config import (
     OPTIONAL_SERVICE_IDS,
 )
 from db.session import async_engine
+from aria_engine import runs as engine_runs
 from db.models import ActivityLog, Thought, Memory
 from deps import get_db
 
@@ -119,6 +120,9 @@ class StatsResponse(BaseModel):
     thoughts_count: int
     memories_count: int
     last_activity: str | None
+    # 15-H: each has a source of its own; None when that source failed (the page says "not available").
+    cron_runs_today: dict | None = None      # {"since", "total", "by_outcome"}: runs of scheduled jobs since midnight UTC
+    database_size_bytes: int | None = None   # pg_database_size of the current database
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -284,6 +288,28 @@ async def api_status_service(service_id: str):
         return {"status": "offline", "code": None}
 
 
+async def _own_figure(db: AsyncSession, statement, read):
+    """A figure of GET /stats read from a source of its own, inside a savepoint: None when the
+    source fails, and the figures read after it are still answered."""
+    try:
+        async with db.begin_nested():
+            return read(await db.execute(statement))
+    except Exception as e:
+        logger.warning("GET /stats: a figure could not be read: %s", str(e)[:200])
+        return None
+
+
+async def _cron_runs_today(db: AsyncSession) -> dict | None:
+    """The runs of scheduled jobs started since midnight UTC, by outcome."""
+    since = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+    counted = await _own_figure(
+        db, engine_runs.cron_runs_since(since),
+        lambda result: {str(outcome): int(count) for outcome, count in result.all()})
+    if counted is None:
+        return None
+    return {"since": since.isoformat(), "total": sum(counted.values()), "by_outcome": counted}
+
+
 @router.get("/stats", response_model=StatsResponse)
 async def api_stats(db: AsyncSession = Depends(get_db)):
     activities = (await db.execute(select(func.count(ActivityLog.id)))).scalar() or 0
@@ -295,6 +321,9 @@ async def api_stats(db: AsyncSession = Depends(get_db)):
         thoughts_count=thoughts,
         memories_count=memories,
         last_activity=_dt_iso_utc(last),
+        cron_runs_today=await _cron_runs_today(db),
+        database_size_bytes=await _own_figure(
+            db, select(func.pg_database_size(func.current_database())), lambda result: result.scalar()),
     )
 
 
