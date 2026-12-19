@@ -26,6 +26,9 @@ from aria_engine.deferred import is_on, reference_index, split_mind_file
 
 logger = logging.getLogger("aria.engine.prompts")
 
+# The states of a goal she works on: the goals of the prompt, and the goal a scheduled turn recalls by (S-156).
+ACTIVE_GOAL_STATUSES = ["active", "doing", "in_progress"]
+
 # A mind file is named as aria_mind/AGENTS.md names it: one bare file name such as SOUL.md.
 # No separator, no "..", nothing absolute or hidden: the list is stored in a row that a route
 # can edit, and the file it names is loaded into a prompt.
@@ -348,7 +351,7 @@ class PromptAssembler:
                 from db.models import Goal
                 goal_result = await db.execute(
                     select(Goal.title)
-                    .where(Goal.status.in_(["active", "doing", "in_progress"]))
+                    .where(Goal.status.in_(ACTIVE_GOAL_STATUSES))
                     .order_by(Goal.priority.asc())
                     .limit(10)
                 )

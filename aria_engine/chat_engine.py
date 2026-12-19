@@ -1014,7 +1014,7 @@ class ChatEngine:
         # ── Semantic memory injection (shared with streaming path) ────────
         try:
             from aria_engine.memory_cache import retrieve_semantic_memories
-            memory_block = await retrieve_semantic_memories(db, current_content, agent_id=session.agent_id)
+            memory_block = await retrieve_semantic_memories(db, session=session, user_message=current_content, agent_id=session.agent_id)
             if memory_block:
                 messages.append({"role": "system", "content": memory_block})
         except Exception:
@@ -1025,7 +1025,7 @@ class ChatEngine:
         # current user message, so Aria can recall prior exchanges.
         try:
             from aria_engine.memory_cache import retrieve_archived_conversations
-            archive_block = await retrieve_archived_conversations(db, current_content, agent_id=session.agent_id)
+            archive_block = await retrieve_archived_conversations(db, session=session, user_message=current_content, agent_id=session.agent_id)
             if archive_block:
                 messages.append({"role": "system", "content": archive_block})
         except Exception:

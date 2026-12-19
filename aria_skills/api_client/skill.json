@@ -905,6 +905,71 @@
       }
     },
     {
+      "name": "supersede_memory",
+      "description": "Mark a semantic memory as superseded by a correction. The memory is kept and stays readable; every search result of it shows superseded_by; recall sends the correction in its place. Give correction (the text; it is stored as a semantic memory of category correction, so a search finds it) or superseded_by (the id of a stored memory), one of the two. A memory that is already marked answers 409: mark the row it points to, or contest the mark.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "id of the semantic memory that is no longer valid"
+          },
+          "correction": {
+            "type": "string",
+            "description": "The text that replaces it"
+          },
+          "superseded_by": {
+            "type": "string",
+            "description": "Instead of correction: id of a stored semantic memory that replaces it"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why it is no longer valid (kept with the mark)"
+          }
+        },
+        "required": ["memory_id"]
+      }
+    },
+    {
+      "name": "contest_memory_mark",
+      "description": "Contest the superseded mark on a semantic memory, with your evidence. The mark stays and reads as contested; recall sends the memory to you again, labelled; every contest and its evidence is kept in the memory's metadata.validity.contests.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "memory_id": {
+            "type": "string",
+            "description": "id of the marked semantic memory"
+          },
+          "evidence": {
+            "type": "string",
+            "description": "What shows that the memory is still valid: a file, a commit, a row, a result"
+          }
+        },
+        "required": ["memory_id", "evidence"]
+      }
+    },
+    {
+      "name": "get_recall_log",
+      "description": "Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sent, nothing_found, off_by_policy, isolated_agent), query_from (message, goal or job), and items: the ids and similarities of what was sent, never its text. kept_days says how long a row is kept.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Rows to return (default: 20)"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Only the rows of this session"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Only semantic or only archive"
+          }
+        }
+      }
+    },
+    {
       "name": "detect_patterns",
       "description": "Run pattern detection on semantic memories. Finds recurring themes, behaviors, and anomalies.",
       "parameters": {

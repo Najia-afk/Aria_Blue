@@ -400,6 +400,17 @@ def get_memory_cache() -> MemoryCacheManager:
 
 SEMANTIC_MEMORY_LIMIT = 5
 SEMANTIC_MEMORY_MIN_SIMILARITY = 0.3
+# S-155: the mark on a semantic memory is `superseded_by` on its row; under this key of its metadata
+# are who put the mark, when and why, and every contest of the mark with its evidence.
+VALIDITY_KEY = "validity"
+CONTESTS_KEY = "contests"
+# A correction can itself be corrected: how many marks are followed from one row.
+SUPERSEDED_CHAIN_MAX = 5
+
+
+def mark_is_contested(validity) -> bool:
+    """Whether the mark described by a row's metadata.validity was contested."""
+    return isinstance(validity, dict) and bool(validity.get(CONTESTS_KEY))
 
 
 def no_memory_for_isolated_agents(recall):
@@ -407,27 +418,51 @@ def no_memory_for_isolated_agents(recall):
 
     An isolated agent reads text written by strangers and writes to public
     platforms, so no recalled memory enters its context and no query is issued.
+
+    S-156: a caller that names the session of the turn gets the recall its policy says
+    (aria_engine.recall_policy) and a row in the recall log. The policy is read after this
+    rule: no setting gives memory to an isolated agent.
     """
     import functools
 
     @functools.wraps(recall)
-    async def guarded(db, user_message: str, *, agent_id: str | None) -> str | None:
+    async def guarded(db, user_message: str, *, agent_id: str | None, session=None) -> str | None:
         from aria_engine.tool_registry import is_agent_isolated
 
         if await is_agent_isolated(db, agent_id):
             logger.info("Recall skipped: agent %s is isolated", agent_id)
+            if session is not None:
+                from aria_engine.recall_policy import ISOLATED, KINDS, log_recall
+                await log_recall(db, session, KINDS[recall.__name__], ISOLATED)
             return None
-        return await recall(db, user_message)
+        if session is None:
+            return await recall(db, user_message)
+        try:
+            from aria_engine.recall_policy import recall_by_policy
+            return await recall_by_policy(db, session, user_message, recall)
+        except Exception as exc:
+            logger.warning("Recall by policy failed (%s), this turn gets no block of it: %s", recall.__name__, type(exc).__name__)
+            return None
     return guarded
 
 
+def _report(sent: list | None, entries) -> None:
+    """S-156: tell the caller what a block holds: ids and similarities, never text."""
+    for entry in entries if sent is not None else ():
+        item = {key: entry[key] for key in ("id", "similarity", "replaces") if entry.get(key) is not None}
+        if "similarity" in item:
+            item["similarity"] = round(item["similarity"], 4)
+        sent.append(item)
+
+
 @no_memory_for_isolated_agents
-async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
+async def retrieve_semantic_memories(db, user_message: str, sent: list | None = None) -> Optional[str]:
     """Query pgvector for memories similar to *user_message*.
 
     Returns a formatted system-message string, or ``None``.
     Both ``ChatEngine`` (REST / cron) and ``StreamingChatEngine`` (WS)
     call this so every path benefits from the cache.
+    ``sent``, when given, receives the id and similarity of every memory of the block.
     """
     if not user_message or len(user_message.strip()) < 10:
         return None
@@ -455,13 +490,16 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
             )
             if not cached:
                 return None
+            _report(sent, cached)
             return _format_memory_block(cached)
 
         # DB query (pgvector cosine distance)
         distance_col = SemanticMemory.embedding.cosine_distance(query_embedding).label("distance")
         stmt = (
             select(SemanticMemory.content, SemanticMemory.category,
-                   SemanticMemory.importance, distance_col)
+                   SemanticMemory.importance, distance_col,
+                   SemanticMemory.id, SemanticMemory.superseded_by,
+                   SemanticMemory.metadata_json[VALIDITY_KEY])
             .where(SemanticMemory.category != "sentiment_reference")
             .where(SemanticMemory.metadata_json["is_reference"].astext.is_distinct_from("true"))
             .where(SemanticMemory.metadata_json["is_fallback_embedding"].astext.is_distinct_from("true"))
@@ -481,17 +519,18 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
             )
             return None
 
-        relevant = []
+        relevant: list[dict] = []
         seen_content: set[str] = set()
-        for content, category, importance, distance in rows:
+        for content, category, importance, distance, *mark in rows:
             if (distance is None or not math.isfinite(distance)
                     or 1 - distance < SEMANTIC_MEMORY_MIN_SIMILARITY
                     or content in seen_content):
                 continue
             seen_content.add(content)
-            relevant.append((content, category, importance, 1 - distance))
+            relevant.append(_recall_entry(content, category, importance, 1 - distance, *mark))
             if len(relevant) == SEMANTIC_MEMORY_LIMIT:
                 break
+        relevant = await _in_force(db, relevant)
 
         if not relevant:
             _mcache.put_semantic_results(
@@ -502,10 +541,7 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
             )
             return None
 
-        cache_entries = [
-            {"content": c, "category": cat, "importance": float(imp), "similarity": float(sim)}
-            for c, cat, imp, sim in relevant
-        ]
+        cache_entries = relevant
         _mcache.put_semantic_results(
             query_embedding, cache_entries, SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY,
         )
@@ -515,8 +551,9 @@ async def retrieve_semantic_memories(db, user_message: str) -> Optional[str]:
 
         logger.info(
             "Semantic memory injection: %d memories retrieved (top similarity=%.3f)",
-            len(relevant), relevant[0][3] if relevant else 0,
+            len(relevant), relevant[0]["similarity"] if relevant else 0,
         )
+        _report(sent, cache_entries)
         return _format_memory_block(cache_entries)
 
     except Exception as exc:
@@ -529,16 +566,102 @@ def _format_memory_block(memories: list[dict]) -> str:
     for mem in memories:
         text = mem["content"]
         truncated = text[:500] + "..." if len(text) > 500 else text
-        lines.append(f"- [{mem['category']}] {truncated}")
+        lines.append(f"- [{mem['category']}]{_mark_label(mem)} {truncated}")
     return "\n".join(lines)
 
 
+def _mark_label(memory: dict) -> str:
+    """S-155: what a recalled line says about a mark on its memory; nothing for a memory without one."""
+    if not memory.get("superseded_by"):
+        return ""
+    return " (marked superseded, the mark is contested)" if memory.get("contested") else " (marked superseded)"
+
+
+def _recall_entry(content, category, importance, similarity, memory_id=None, superseded_by=None, validity=None) -> dict:
+    """One recalled memory as it is cached, sent and logged."""
+    entry = {"id": str(memory_id) if memory_id else None, "content": content, "category": category,
+             "importance": float(importance), "similarity": float(similarity)}
+    if superseded_by is not None:
+        entry.update(superseded_by=str(superseded_by), contested=mark_is_contested(validity))
+    return entry
+
+
+def _held_back(entry: dict) -> bool:
+    return bool(entry.get("superseded_by")) and not entry.get("contested")
+
+
+async def _in_force(db, entries: list[dict]) -> list[dict]:
+    """S-155: a memory marked superseded is not sent; the memory that replaced it is, in its place.
+
+    A contested mark holds nothing back: that memory is sent, labelled. No memory is sent twice. A
+    marked memory whose replacement cannot be read is sent, labelled.
+    """
+    pointers = {entry["superseded_by"] for entry in entries if _held_back(entry)}
+    replacements = await _rows_in_force(db, pointers) if pointers else {}
+    sent: list[dict] = []
+    for entry in entries:
+        if _held_back(entry) and entry["superseded_by"] in replacements:
+            entry = {**replacements[entry["superseded_by"]], "similarity": entry["similarity"], "replaces": entry["id"]}
+        if entry["id"] is None or all(entry["id"] != other["id"] for other in sent):
+            sent.append(entry)
+    return sent
+
+
+async def _rows_in_force(db, pointers: set[str]) -> dict[str, dict]:
+    """For each id a mark points to: the memory in force, behind the marks of corrected corrections."""
+    import uuid
+
+    from db.models import SemanticMemory
+    from sqlalchemy import select
+
+    found: dict[str, dict] = {}
+    pending = {pointer: [pointer] for pointer in pointers}   # row to read → the pointers it answers
+    for _ in range(SUPERSEDED_CHAIN_MAX):
+        if not pending:
+            break
+        result = await in_savepoint(db, "recall_corrections", select(
+            SemanticMemory.content, SemanticMemory.category, SemanticMemory.importance,
+            SemanticMemory.id, SemanticMemory.superseded_by, SemanticMemory.metadata_json[VALIDITY_KEY],
+        ).where(SemanticMemory.id.in_([uuid.UUID(row_id) for row_id in pending])))
+        following: dict[str, list[str]] = {}
+        for content, category, importance, memory_id, superseded_by, validity in (result.all() if result is not None else []):
+            answers = pending.get(str(memory_id), [])
+            if superseded_by is not None and not mark_is_contested(validity):
+                following.setdefault(str(superseded_by), []).extend(answers)
+                continue
+            for pointer in answers:
+                found[pointer] = _recall_entry(content, category, importance, 0.0, memory_id, superseded_by, validity)
+        pending = following
+    return found
+
+
+async def in_savepoint(db, name: str, statement):
+    """Run one statement on the session of a chat turn; None when the database refused it.
+
+    The turn's transaction holds the user's message. An error outside a savepoint aborts that
+    transaction and loses the turn, so the statement is undone alone and the turn goes on.
+    """
+    from sqlalchemy import text
+    from sqlalchemy.exc import DBAPIError
+    await db.execute(text(f"SAVEPOINT {name}"))
+    try:
+        result = await db.execute(statement)
+    except DBAPIError as exc:
+        await db.execute(text(f"ROLLBACK TO SAVEPOINT {name}"))
+        await db.execute(text(f"RELEASE SAVEPOINT {name}"))
+        logger.warning("A statement of the turn was refused and undone (%s): %s", name, type(exc.orig).__name__)
+        return None
+    await db.execute(text(f"RELEASE SAVEPOINT {name}"))
+    return result
+
+
 @no_memory_for_isolated_agents
-async def retrieve_archived_conversations(db, user_message: str) -> Optional[str]:
+async def retrieve_archived_conversations(db, user_message: str, sent: list | None = None) -> Optional[str]:
     """Search archived conversations for messages matching *user_message*.
 
     Returns a formatted system-message string with matching archived
     conversation excerpts, or ``None`` if nothing relevant is found.
+    ``sent``, when given, receives the id of every archived message of the block.
     """
     if not user_message or len(user_message.strip()) < 10:
         return None
@@ -557,6 +680,7 @@ async def retrieve_archived_conversations(db, user_message: str) -> Optional[str
                 EngineChatMessageArchive.content,
                 EngineChatMessageArchive.created_at,
                 EngineChatSessionArchive.title,
+                EngineChatMessageArchive.id,
             )
             .join(
                 EngineChatSessionArchive,
@@ -575,7 +699,8 @@ async def retrieve_archived_conversations(db, user_message: str) -> Optional[str
             return None
 
         lines = ["[Recalled Past Conversations — excerpts from archived sessions]"]
-        for role, content, created_at, title in rows:
+        for role, content, created_at, title, *message_id in rows:
+            _report(sent, [{"id": str(message_id[0])}] if message_id else [])
             ts = created_at.strftime("%Y-%m-%d") if created_at else "unknown"
             session_label = title or "untitled session"
             truncated = (content or "")[:400]
