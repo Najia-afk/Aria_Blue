@@ -26,7 +26,8 @@ from aria_engine.tool_registry import ToolRegistry
 from aria_skills.agent_manager import AgentManagerSkill
 from aria_skills.api_client import AriaAPIClient
 from aria_skills.base import SkillConfig
-from aria_skills.turn_identity import SESSION_HEADER, begin_turn
+from aria_skills import turn_identity
+from aria_skills.turn_identity import AGENT_HEADER, SESSION_HEADER, begin_turn, turn_headers
 from routers import engine_chat, engine_sessions
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -212,6 +213,58 @@ def test_the_caller_cannot_be_named_in_the_query_or_by_a_browser_header(client, 
     as_another = client.get(f"/engine/sessions/{DELEGATE}/transcript", params=claims, headers={SESSION_HEADER: OTHER})
 
     assert [(r.status_code, r.json()) for r in (by_query, by_trace_header, as_another)] == [(404, REFUSED)] * 3
+    assert sessions.reads == []
+
+
+# ── The same agent, in a later session (S-220) ───────────────────────────────
+
+LATER = "88888888-0000-4000-8000-000000000008"
+
+
+@pytest.fixture
+def signed(monkeypatch):
+    """Headers of a turn as the engine signs them; the API holds the same key."""
+    monkeypatch.setattr(turn_identity, "_signing_key", b"the key of this test")
+
+    def _headers(agent, session=LATER):
+        def turn():
+            begin_turn(agent, session)
+            return turn_headers()
+        return contextvars.copy_context().run(turn)
+
+    return _headers
+
+
+def test_the_agent_that_delegated_reads_the_transcript_in_a_later_session(client, sessions, signed):
+    response = client.get(f"/engine/sessions/{DELEGATE}/transcript", headers=signed("aria"))
+
+    assert response.status_code == 200
+    assert (response.json()["session_id"], response.json()["total_messages"]) == (DELEGATE, 7)
+
+
+def test_a_later_session_reads_nothing_without_a_verified_name_of_the_agent_that_delegated(
+    client, sessions, signed, monkeypatch,
+):
+    sessions.add(OTHER, {"origin": "scheduler"}, agent_id="creator")
+    as_aria = signed("aria")
+    refused = [
+        (DELEGATE, {AGENT_HEADER: "aria", SESSION_HEADER: LATER}),  # her name, unsigned: as before S-220
+        (DELEGATE, {**signed("creator"), AGENT_HEADER: "aria"}),    # another agent's signature under her name
+        (DELEGATE, signed("creator")),                              # another agent: the delegate's own
+        (OTHERS_DELEGATE, as_aria),                                 # started by a session of another agent
+        (BEFORE_DEPLOY, as_aria),                                   # no recorded starter
+        (OPERATOR_CHAT, as_aria),                                   # started outside a turn
+        (UNKNOWN, as_aria),                                         # no such session
+    ]
+    for session_id, headers in refused:
+        response = client.get(f"/engine/sessions/{session_id}/transcript", headers=headers)
+        assert (response.status_code, response.json()) == (404, REFUSED), (session_id, headers)
+    assert client.get(f"/engine/sessions/{OTHERS_DELEGATE}/transcript", headers=signed("creator")).status_code == 200
+    sessions.reads.clear()
+
+    monkeypatch.setattr(turn_identity, "_signing_key", b"a key this API does not hold")
+    response = client.get(f"/engine/sessions/{DELEGATE}/transcript", headers=as_aria)
+    assert (response.status_code, response.json()) == (404, REFUSED)
     assert sessions.reads == []
 
 

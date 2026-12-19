@@ -1,22 +1,35 @@
-"""Who is acting: the agent and the chat session whose turn is running (S-220a).
+"""Who is acting: the agent and the chat session whose turn is running (S-220a, S-220).
 
 The engine calls ``begin_turn`` when a turn starts. ``api_client`` then sends both names with
 every request of that turn, and ``src/api/deps.py`` is the only reader on the API side. The
 names never come from a tool argument: the model writes those.
 
-They are not a proof of identity yet. Any caller that holds the API key can send the headers;
-the dashboard proxy drops them (``src/web/app.py``). Signing them is S-220. Until then a route
-may use them to refuse (no caller, or not a registered agent), never to grant more than the
-API key already grants.
+The names alone are not a proof of identity. Any caller that holds the API key can send the
+headers; the dashboard proxy drops them (``src/web/app.py``). On the names alone a route may
+refuse (no caller, or not a registered agent), never grant more than the API key already grants.
+
+S-220: a process that holds the signing key (``use_signing_key``; read from its database row by
+aria_engine/turn_signing.py) also sends the time and a signature over agent, session and time.
+``verified_turn`` is the proof, and a route may grant on it. Without the key, without a
+signature, or with a bad or an old one, the names are what they were: good to refuse on.
 """
+import hashlib
+import hmac
+import time
 from contextvars import ContextVar
 
 AGENT_HEADER = "X-Aria-Agent"
 SESSION_HEADER = "X-Aria-Caller-Session"
+SIGNED_AT_HEADER = "X-Aria-Signed-At"
+SIGNATURE_HEADER = "X-Aria-Signature"
+# Seconds a signature is accepted before and after its time: signer and verifier share a clock.
+SIGNATURE_MAX_AGE_SECONDS = 300
 _MAX_LENGTH = 100
+_SIGNED_FORMAT = "aria-turn-v1"
 
 _acting_agent: ContextVar[str] = ContextVar("aria_acting_agent", default="")
 _acting_session: ContextVar[str] = ContextVar("aria_acting_session", default="")
+_signing_key = b""
 
 
 def _header_value(value) -> str:
@@ -41,7 +54,47 @@ def acting_session() -> str:
     return _acting_session.get()
 
 
+def use_signing_key(secret) -> None:
+    """Sign and verify with ``secret`` (text or bytes) from now on; an empty value means no key."""
+    global _signing_key
+    _signing_key = secret.encode() if isinstance(secret, str) else bytes(secret or b"")
+
+
+def has_signing_key() -> bool:
+    """Whether this process can sign and verify."""
+    return bool(_signing_key)
+
+
+def _signature(agent: str, session: str, signed_at: str) -> str:
+    """The MAC over the names of one turn and one time. No signed value holds a line break."""
+    message = "\n".join((_SIGNED_FORMAT, agent, session, signed_at)).encode()
+    return hmac.new(_signing_key, message, hashlib.sha256).hexdigest()
+
+
 def turn_headers() -> dict[str, str]:
-    """The headers that name the running turn; empty outside a turn."""
-    headers = {AGENT_HEADER: _acting_agent.get(), SESSION_HEADER: _acting_session.get()}
+    """The headers that name the running turn, signed when this process holds the key; empty outside a turn."""
+    agent, session = _acting_agent.get(), _acting_session.get()
+    headers = {AGENT_HEADER: agent, SESSION_HEADER: session}
+    if _signing_key and (agent or session):
+        signed_at = str(int(time.time()))
+        headers |= {SIGNED_AT_HEADER: signed_at, SIGNATURE_HEADER: _signature(agent, session, signed_at)}
     return {name: value for name, value in headers.items() if value}
+
+
+def verified_turn(headers, now: float | None = None) -> tuple[str, str] | None:
+    """(agent, session) when ``headers`` carry a good signature made with this process's key, else None.
+
+    None also when this process holds no key, and for a signature whose time is further than
+    SIGNATURE_MAX_AGE_SECONDS from now. The names are compared as they were sent; the caller
+    reads them in its own form afterwards. ``headers`` is any mapping with ``get``.
+    """
+    agent, session, signed_at, signature = (
+        (headers.get(name) or "").strip()
+        for name in (AGENT_HEADER, SESSION_HEADER, SIGNED_AT_HEADER, SIGNATURE_HEADER)
+    )
+    if not (_signing_key and signature.isascii() and signed_at.isascii() and signed_at.isdigit()):
+        return None
+    if len(signed_at) > 12 or not hmac.compare_digest(signature, _signature(agent, session, signed_at)):
+        return None
+    age = (time.time() if now is None else now) - int(signed_at)
+    return (agent, session) if abs(age) <= SIGNATURE_MAX_AGE_SECONDS else None

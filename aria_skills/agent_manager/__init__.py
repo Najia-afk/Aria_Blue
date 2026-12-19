@@ -452,11 +452,11 @@ class AgentManagerSkill(BaseSkill):
         "unfinished."
     )
     TRANSCRIPT_REFUSED = (
-        "No transcript: the session you are in did not start this session, or the id names no "
-        "session. A transcript is read from the session that delegated it (the same work cycle, "
-        "the same chat), with the session_id that agent_manager__spawn_focused_agent returned "
-        "there. A session delegated before this tool existed has no recorded starter and is "
-        "refused too."
+        "No transcript: no session of yours started this session, or the id names no session. "
+        "A transcript is read by the agent that delegated it, in the session that delegated it "
+        "or in a later one (a later work cycle, a later chat), with the session_id that "
+        "agent_manager__spawn_focused_agent returned. A session that another agent delegated is "
+        "refused, and so is one delegated before this tool existed: it has no recorded starter."
     )
     TRANSCRIPT_ARGUMENTS = (
         "No transcript: session_id must be the session UUID that "
@@ -791,16 +791,18 @@ class AgentManagerSkill(BaseSkill):
     async def read_delegate_transcript(
         self, session_id: str, offset: int = 0, limit: int | None = None, **ignored: Any,
     ) -> SkillResult:
-        """Read the stored messages of a session that the calling session delegated, in pages.
+        """Read the stored messages of a session that the calling agent delegated, in pages.
 
         Args:
-            session_id: The session UUID that spawn_focused_agent returned in this session.
+            session_id: The session UUID that spawn_focused_agent returned, in this session or
+                in an earlier session of the same agent.
             offset: First character of message text to return (default 0); pass the
                 next_offset of the previous answer to read on.
             limit: Characters to return; the API caps a page and reports the limit it used.
 
-        The API answers only for a session that the calling session started. The engine names
-        the calling session on the request (aria_skills/turn_identity.py); no argument can.
+        The API answers for a session that the calling session started, and for one that an
+        earlier session of the same agent started. The engine names and signs the calling agent
+        and session on the request (aria_skills/turn_identity.py); no argument can.
         """
         if not self._api:
             return SkillResult.fail("Not initialized")
@@ -816,7 +818,7 @@ class AgentManagerSkill(BaseSkill):
         result = await self._api.get(path, params=params)
         if result is None or not result.success:
             detail = (getattr(result, "error", None) or "the API gave no answer").splitlines()[0]
-            # 404 is the API's one answer for a session that the calling session did not start.
+            # 404 is the API's one answer for a session that no session of the calling agent started.
             if "'404 Not Found'" in detail:
                 return SkillResult.fail(self.TRANSCRIPT_REFUSED)
             self._log_usage("read_delegate_transcript", False, error=detail)

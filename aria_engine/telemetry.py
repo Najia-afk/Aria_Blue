@@ -49,13 +49,16 @@ def usage_row(
     response_model: str | None = None,
     session_id=None,
     request_class: str | None = None,
+    run_id=None,
 ):
     """The one place where a row of aria_data.model_usage is built; every writer calls it.
 
     call_kind is required: a row without a kind was written before the column existed.
     request_class is the class of the turn that made the request (aria_engine/allowance.py);
-    only the gateway knows one.
+    only the gateway knows one. run_id is the run of the task that writes the row
+    (aria_engine/runs.py), unless the writer names one.
     """
+    from aria_engine.runs import current_run_id
     from db.models import ModelUsage
 
     return ModelUsage(
@@ -72,6 +75,7 @@ def usage_row(
         error_message=stored_text(error_message),
         session_id=session_id,
         request_class=request_class,
+        run_id=run_id if run_id is not None else current_run_id(),
     )
 
 

@@ -31,6 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError
 from aria_engine.llm_gateway import LLMGateway, LLMResponse
+from aria_engine.runs import ends_its_run
 from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult
@@ -307,6 +308,7 @@ class ChatEngine:
             logger.info("Ended session %s", sid)
             return self._session_to_dict(session)
 
+    @ends_its_run
     async def send_message(
         self,
         session_id: str | uuid.UUID,
@@ -359,6 +361,9 @@ class ChatEngine:
             # S-147: the provider requests of this turn carry the class of its session.
             from aria_engine.allowance import begin_turn as begin_allowance_turn
             begin_allowance_turn(session)
+            # DA-4: the turn of a scheduled or a delegated session belongs to a run.
+            from aria_engine.runs import begin_turn as begin_run_turn
+            await begin_run_turn(self._db_factory, session)
             if session.status == "ended":
                 raise SessionError(f"Session {sid} has ended — create a new session")
 

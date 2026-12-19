@@ -10,6 +10,7 @@ import pytest
 
 from aria_skills import turn_identity
 from aria_skills.turn_identity import AGENT_HEADER, SESSION_HEADER, begin_turn, turn_headers
+from aria_skills.turn_identity import SIGNATURE_HEADER, SIGNED_AT_HEADER
 
 ROOT = Path(__file__).resolve().parents[2]
 SESSION = "3f2b1c9e-8d47-4c1a-9b6e-0a1d2c3e4f50"
@@ -129,9 +130,145 @@ async def test_a_caller_is_a_registered_agent_or_nobody(name, row, expected, mon
         db.execute.assert_not_awaited()
 
 
+# ── S-220: the names are signed, and the API verifies them ───────────────────
+
+KEY = "0f" * 32
+
+
+@pytest.fixture
+def signing(monkeypatch):
+    """A process that holds the signing key, for one test."""
+    monkeypatch.setattr(turn_identity, "_signing_key", KEY.encode())
+
+
+def _signed_turn(agent="aria", session=SESSION):
+    def turn():
+        begin_turn(agent, session)
+        return turn_headers()
+    return _in_a_fresh_task(turn)
+
+
+def test_a_turn_is_signed_when_the_process_holds_the_key(signing):
+    headers = _signed_turn()
+    assert set(headers) == {AGENT_HEADER, SESSION_HEADER, SIGNED_AT_HEADER, SIGNATURE_HEADER}
+    assert turn_identity.verified_turn(headers) == ("aria", SESSION)
+    assert KEY not in "".join(headers.values())
+    assert turn_identity.verified_turn(_signed_turn(agent=None)) == ("", SESSION)  # a session without an agent
+
+
+@pytest.mark.parametrize("change", [
+    {AGENT_HEADER: "creator"},                       # another agent under her signature
+    {AGENT_HEADER: ""},                              # the agent left out
+    {SESSION_HEADER: SESSION.replace("3", "4", 1)},  # another session
+    {SIGNED_AT_HEADER: "1700000000"},                # another time
+    {SIGNED_AT_HEADER: "soon"},
+    {SIGNATURE_HEADER: "0" * 64},                    # a guess
+    {SIGNATURE_HEADER: "\u00e9" * 64},
+    {SIGNATURE_HEADER: ""},                          # no signature: the request of before S-220
+])
+def test_a_changed_or_unsigned_name_is_not_verified(signing, change):
+    assert turn_identity.verified_turn({**_signed_turn(), **change}) is None
+
+
+def test_a_signature_holds_for_a_short_time_and_only_under_the_same_key(signing, monkeypatch):
+    headers = _signed_turn()
+    made, limit = int(headers[SIGNED_AT_HEADER]), turn_identity.SIGNATURE_MAX_AGE_SECONDS
+    assert turn_identity.verified_turn(headers, now=made + limit) == ("aria", SESSION)
+    assert turn_identity.verified_turn(headers, now=made + limit + 1) is None
+    assert turn_identity.verified_turn(headers, now=made - limit - 1) is None
+    for key in (b"another key", b""):  # another holder of the API key; a process without the key
+        monkeypatch.setattr(turn_identity, "_signing_key", key)
+        assert turn_identity.verified_turn(headers, now=made) is None
+
+
+def test_api_client_signs_every_request_of_the_turn_and_a_tool_cannot_pass_a_signature(signing):
+    async def turn():
+        client = _client()
+        begin_turn("creator", SESSION)
+        await client._request_with_retry("GET", "/goals", headers={SIGNATURE_HEADER: "forged", SIGNED_AT_HEADER: "1"})
+        return client._client.request.await_args.kwargs["headers"]
+    assert turn_identity.verified_turn(asyncio.run(turn())) == ("creator", SESSION)
+
+
+def test_the_api_offers_a_verified_caller_for_a_good_signature_and_for_the_operator_key(signing, monkeypatch):
+    import auth
+    import deps
+    from aria_engine import turn_signing
+
+    monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", "admin-key")
+    read = AsyncMock(return_value=True)
+    monkeypatch.setattr(turn_signing, "ensure_signing_key", read)
+    caller = lambda headers: asyncio.run(deps.verified_caller(_request(headers)))
+    signed = _signed_turn("creator", SESSION.upper())
+
+    assert caller(signed) == deps.VerifiedCaller(agent="creator", session=SESSION)
+    assert caller({**signed, AGENT_HEADER: "aria"}) == deps.VerifiedCaller()  # a name changed after signing
+    assert read.await_count == 2
+    assert caller({AGENT_HEADER: "creator", SESSION_HEADER: SESSION}) == deps.VerifiedCaller()  # unsigned: as before
+    assert read.await_count == 2  # the key is asked for only when a signature came
+    assert caller({"X-Operator-Key": "admin-key"}) == deps.VerifiedCaller(operator=True)
+    assert caller({"X-Operator-Key": "a guess", **signed}) == deps.VerifiedCaller(agent="creator", session=SESSION)
+    assert deps.calling_session_id(_request(signed)) == SESSION  # today's readers answer as they did
+
+
+class _KeyRow:
+    """Stands in for a session factory: one session whose SELECT gives the stored key or fails."""
+
+    def __init__(self, secret=None, error=None):
+        self.secret, self.error, self.reads = secret, error, 0
+
+    def __call__(self):
+        return self
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        return False
+
+    async def execute(self, statement):
+        self.reads += 1
+        if self.error:
+            raise self.error
+        return SimpleNamespace(scalar_one_or_none=lambda: self.secret)
+
+
+def test_the_key_is_read_once_from_its_row_and_a_failed_read_waits(monkeypatch, caplog):
+    import sys
+    import sqlalchemy
+    from aria_engine import turn_signing
+
+    monkeypatch.setitem(sys.modules, "db.models", SimpleNamespace(EngineSigningKey=MagicMock()))
+    monkeypatch.setattr(sqlalchemy, "select", MagicMock())
+    monkeypatch.setattr(turn_identity, "_signing_key", b"")
+    monkeypatch.setattr(turn_signing, "_next_read", 0.0)
+    read = lambda store: asyncio.run(turn_signing.ensure_signing_key(store))
+
+    away = _KeyRow(error=RuntimeError("password=hunter2"))
+    assert read(away) is False and read(away) is False
+    assert away.reads == 1 and "hunter2" not in caplog.text  # not asked again at once; no error text in the log
+    assert _signed_turn() == {AGENT_HEADER: "aria", SESSION_HEADER: SESSION}  # the turn runs, unsigned
+
+    monkeypatch.setattr(turn_signing, "_next_read", 0.0)
+    stored = _KeyRow(secret=KEY)
+    assert read(stored) is True and read(stored) is True and stored.reads == 1
+    assert turn_identity.verified_turn(_signed_turn()) == ("aria", SESSION)
+
+
+def test_the_key_row_is_read_in_one_place_and_served_by_no_route_tool_or_skill():
+    readers = sorted(
+        str(path.relative_to(ROOT)) for folder in ("src", "aria_engine", "aria_skills", "aria_mind", "aria_agents")
+        for path in (ROOT / folder).rglob("*.py")
+        if "EngineSigningKey" in path.read_text(encoding="utf-8", errors="ignore")
+    )
+    assert readers == ["aria_engine/turn_signing.py", "src/api/db/models.py", "src/api/db/session.py"]
+    assert "signing_keys" not in (ROOT / "src/api/routers/records.py").read_text()
+
+
 def test_a_browser_cannot_send_the_identity_headers_through_the_dashboard():
-    """The dashboard proxy forwards only its listed X-Aria-* headers: these two are not on the list."""
+    """The dashboard proxy forwards only its listed X-Aria-* headers: these four are not on the list."""
     source = (ROOT / "src/web/app.py").read_text()
     listed = source.split("_browser_aria_headers = frozenset({", 1)[1].split("})", 1)[0].lower()
     assert AGENT_HEADER.lower() not in listed and SESSION_HEADER.lower() not in listed
+    assert SIGNATURE_HEADER.lower() not in listed and SIGNED_AT_HEADER.lower() not in listed
     assert "startswith('x-aria-')" in source

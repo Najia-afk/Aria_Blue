@@ -29,8 +29,10 @@ from prometheus_fastapi_instrumentator import Instrumentator
 from fastapi import Depends
 try:
     from .auth import require_api_key, require_admin_key
+    from .operator_log import log_admin_action, log_operator_action
 except ImportError:
     from auth import require_api_key, require_admin_key
+    from operator_log import log_admin_action, log_operator_action
 
 # Import-path compatibility for mixed absolute/relative imports across src/api.
 _API_DIR = str(Path(__file__).resolve().parent)
@@ -113,6 +115,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"⚠️  Database init failed: {e}")
         _logger.error("Schema bootstrap did not complete: %s", e)
+
+    # S-220: the key that signs the caller identity, from the row the schema steps made.
+    from aria_engine.turn_signing import load_signing_key
+    from sqlalchemy.ext.asyncio import AsyncSession
+    await load_signing_key(lambda: AsyncSession(async_engine, expire_on_commit=False))
 
     # ── Phase 1: Seed DB tables (models + agents) BEFORE engine pool loads ──
     # Models must be in DB before LLM gateway resolves them.
@@ -667,8 +674,9 @@ except ImportError:
 
 app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 # S-103: All data routers require API key
-_api_deps = [Depends(require_api_key)]
-_admin_deps = [Depends(require_admin_key)]
+# C-9: both lists end with the operator log, which records what an operator or admin key did.
+_api_deps = [Depends(require_api_key), Depends(log_operator_action)]
+_admin_deps = [Depends(require_admin_key), Depends(log_admin_action)]
 app.include_router(activities_router, dependencies=_api_deps)
 app.include_router(thoughts_router, dependencies=_api_deps)
 app.include_router(memories_router, dependencies=_api_deps)

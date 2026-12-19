@@ -83,6 +83,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import select, insert, update, delete, func
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine, async_sessionmaker
 
+from aria_engine import runs
 from aria_engine.allowance import AGENT, CLASS_KEY, REFUSAL_MARK, SKIP_MARK, job_class
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SchedulerError
@@ -326,6 +327,7 @@ class EngineScheduler:
         # If engine restarted while jobs were mid-flight, `last_status=running`
         # can be left behind even though no execution is active anymore.
         await self._recover_stale_running_jobs()
+        await runs.end_open_runs(self._run_store(), runs.CRON)
 
         # Load and register all enabled jobs from the DB
         await self._load_jobs_from_db()
@@ -581,6 +583,10 @@ class EngineScheduler:
 
         logger.info("Loaded %d/%d enabled cron jobs", registered, len(rows))
 
+    def _run_store(self):
+        """The session factory that aria_engine/runs.py writes with; None when this scheduler has none."""
+        return getattr(self, "_session_factory", None)
+
     async def _execute_job(
         self,
         job_id: str,
@@ -601,6 +607,7 @@ class EngineScheduler:
             skip_reason = await self._allowance_skip(job_id, payload_type)
             if skip_reason:
                 await self._record_skip(job_id, job_name, skip_reason)
+                await runs.record_skipped(self._run_store(), job_id=job_id, agent_id=agent_id, reason=skip_reason)
                 return
             attempt = 0
             max_attempts = retry_count + 1
@@ -610,6 +617,8 @@ class EngineScheduler:
 
             while attempt < max_attempts:
                 start_time = time.monotonic()
+                # DA-4: each attempt is a run; the usage rows of its turn carry its id.
+                await runs.open_run(self._run_store(), kind=runs.CRON, job_id=job_id, agent_id=agent_id)
                 try:
                     # Update state: running
                     await self._update_job_state(
@@ -631,6 +640,7 @@ class EngineScheduler:
                         ),
                         timeout=max_duration,
                     ) or {}
+                    await runs.end_run(self._run_store(), runs.outcome_of(dispatch_result))
 
                     elapsed_ms = int((time.monotonic() - start_time) * 1000)
 
@@ -679,6 +689,7 @@ class EngineScheduler:
                         "Job %s failed (attempt %d): %s", job_id, attempt + 1, e
                     )
 
+                await runs.end_run(self._run_store(), runs.FAILED, last_error)
                 attempt += 1
                 if REFUSAL_MARK in (last_error or ""):
                     break  # the allowance kept a request back: a second session would end the same way
@@ -898,7 +909,7 @@ class EngineScheduler:
             _title = f"⏱ {display_job_name} · {_time_label}" if display_job_name else None
             session_body: dict = {
                 "agent_id": agent_id,
-                "session_type": "cron",
+                "session_type": runs.SCHEDULED_SESSION_TYPE,
                 "title": _title,
                 "metadata": {
                     "cron_job_id": job_id,
@@ -921,6 +932,8 @@ class EngineScheduler:
                     )
                 session_data = await create_resp.json()
             session_id = session_data["id"]
+            # DA-4: the run names its session before the turn starts; the engine finds the run by it.
+            await runs.attach_session(self._run_store(), session_id)
 
             logger.info(
                 "Job %s: created session %s (agent=%s)",

@@ -159,6 +159,23 @@ async def _run_isolated(conn, label: str, sql):
         return False
 
 
+def _signing_key_row():
+    """The step that makes the key signing the caller identity (S-220): a fresh random value.
+
+    A row that is there is kept as it is. The value travels as a parameter: the text of the
+    statement, which a failed step logs, does not hold it.
+    """
+    import secrets
+
+    from sqlalchemy.dialects.postgresql import insert
+
+    from .models import EngineSigningKey
+
+    return insert(EngineSigningKey).values(
+        purpose=EngineSigningKey.TURN_IDENTITY, secret=secrets.token_hex(32),
+    ).on_conflict_do_nothing(index_elements=["purpose"])
+
+
 async def ensure_schema() -> None:
     """Create all tables and indexes if they don't exist.
 
@@ -199,6 +216,9 @@ async def ensure_schema() -> None:
             )
             (created if ok else failed).append(table.name)
 
+        # The signing key of the caller identity (S-220): one row, made at the first start.
+        await _run_isolated(conn, "turn_signing_key", _signing_key_row())
+
         # ── Column migrations (add columns to existing tables) ─────────
         _column_migrations = [
             # (table, column, type_sql, default)
@@ -223,6 +243,8 @@ async def ensure_schema() -> None:
             # model_usage — one row per provider attempt: the answering model and the kind of row
             ("aria_data.model_usage", "response_model", "VARCHAR(200)", None),
             ("aria_data.model_usage", "call_kind", "VARCHAR(30)", None),
+            # model_usage — the run the row belongs to (DA-4); no key: run and usage row outlive each other
+            ("aria_data.model_usage", "run_id", "UUID", None),
             # model_usage — the class of the request, set from the session's origin (S-147)
             ("aria_data.model_usage", "request_class", "VARCHAR(20)", None),
         ]
