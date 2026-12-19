@@ -207,7 +207,7 @@
     },
     {
       "name": "delete_memory",
-      "description": "Delete a memory by key.",
+      "description": "Delete a memory by key. When no memory has the key, nothing is deleted and the call fails with that reason.",
       "parameters": {
         "type": "object",
         "properties": {

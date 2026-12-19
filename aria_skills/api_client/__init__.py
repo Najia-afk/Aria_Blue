@@ -405,11 +405,13 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.fail(self._artifact_error("set memory", e))
     
     async def delete_memory(self, key: str) -> SkillResult:
-        """Delete a memory."""
+        """Delete a memory. A key that holds no memory deletes nothing, and the answer says so."""
         try:
             resp = await self._request_with_retry("DELETE", f"/memories/{key}")
             return SkillResult.ok({"deleted": True, "key": key})
         except Exception as e:
+            if getattr(getattr(e, "response", None), "status_code", None) == 404:
+                return SkillResult.fail(f"Nothing was deleted: {self._failure_reason(e)}")
             return SkillResult.fail(f"Failed to delete memory: {e}")
     
     # ========================================

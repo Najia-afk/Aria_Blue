@@ -172,3 +172,34 @@ async def test_projection_methods_return_finite_points(method):
     assert all(math.isfinite(point[coordinate]) for point in response["points"] for coordinate in ("x", "y"))
     assert response["sampling"] == "category_stratified"
     assert "row_number() OVER" in str(database.execute.await_args.args[0])
+
+
+@pytest.mark.asyncio
+async def test_delete_of_a_missing_key_answers_404_and_writes_nothing():
+    from fastapi import HTTPException
+
+    database = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(rowcount=0)), commit=AsyncMock())
+    with pytest.raises(HTTPException) as refused:
+        await memories.delete_memory("no-such-key", db=database)
+    assert (refused.value.status_code, refused.value.detail) == (404, "No memory has this key")
+    database.commit.assert_not_called()
+
+    database.execute.return_value = SimpleNamespace(rowcount=1)
+    assert await memories.delete_memory("a-key", db=database) == {"deleted": True, "key": "a-key"}
+    database.commit.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_delete_tool_says_that_nothing_was_deleted():
+    from aria_skills.api_client import AriaAPIClient
+    from aria_skills.base import SkillConfig
+
+    client = AriaAPIClient(SkillConfig(name="api_client"))
+    missing = httpx.HTTPStatusError(
+        "404", request=httpx.Request("DELETE", "http://api/memories/no-such-key"),
+        response=httpx.Response(404, json={"detail": "No memory has this key"}),
+    )
+    client._request_with_retry = AsyncMock(side_effect=missing)
+    answer = await client.delete_memory("no-such-key")
+    assert not answer.success
+    assert answer.error == "Nothing was deleted: the API answered HTTP 404: No memory has this key"

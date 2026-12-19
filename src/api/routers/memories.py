@@ -898,7 +898,9 @@ async def get_memory_by_key(key: str, db: AsyncSession = Depends(get_db)):
 
 @router.delete("/memories/{key}")
 async def delete_memory(key: str, db: AsyncSession = Depends(get_db)):
-    await db.execute(delete(Memory).where(Memory.key == key))
+    result = await db.execute(delete(Memory).where(Memory.key == key))
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="No memory has this key")
     await db.commit()
     return {"deleted": True, "key": key}
 
