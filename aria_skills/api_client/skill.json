@@ -809,6 +809,32 @@
       }
     },
     {
+      "name": "artifact_history",
+      "description": "Read-only. The history of one file of your workspace: what changed, when, and which agent wrote it. Returns {path, kept, entries: [{commit, when, agent, agent_proven, action: 'create'|'replace'|'append'|'delete'|'found', lines_added, lines_removed}], count}, newest first; 'found' is the file as the API found it before a change that was not made through write_artifact. Pass a 'commit' of the entries to get its 'diff'. A deleted file keeps its history under the path it had. Every write_artifact and delete_artifact of a file in a category that lives forever is recorded by the API with the calling agent as author (the write answers with 'commit'); when no history is kept the answer says why in 'note'. It cannot restore a file: write the content you want with write_artifact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Category of the file, as in read_artifact, e.g. 'plans'"
+          },
+          "filename": {
+            "type": "string",
+            "description": "Path of the file inside the category, as list_artifacts returns it, e.g. 'sprint/S-12.md'"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Changes to return, newest first (omit it for the default)"
+          },
+          "commit": {
+            "type": "string",
+            "description": "Optional: a 'commit' of the entries; the answer adds 'diff', what that change did to the file"
+          }
+        },
+        "required": ["category", "filename"]
+      }
+    },
+    {
       "name": "delete_artifact",
       "description": "Delete a file artifact from aria_memories/. Use carefully.",
       "parameters": {

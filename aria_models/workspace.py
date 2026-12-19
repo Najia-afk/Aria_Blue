@@ -29,6 +29,8 @@ _NUMBERS = (
     "artifacts.listing.route.limit", "artifacts.listing.tool.limit",
     "artifacts.read.default_lines", "artifacts.read.max_lines", "artifacts.read.max_chars",
     "artifacts.receipt.head_lines", "artifacts.receipt.head_chars",
+    "artifacts.history.max_file_bytes", "artifacts.history.default_entries", "artifacts.history.max_entries",
+    "artifacts.history.diff_chars", "artifacts.history.seconds",
     "source.max_path_chars", "source.tree.max_entries", "source.tree.max_scan",
     "source.read.default_lines", "source.read.max_lines", "source.read.max_file_bytes",
     "source.read.max_line_chars", "source.read.max_content_chars",

@@ -17,6 +17,7 @@ from urllib.parse import unquote
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
+import workspace_history
 from aria_models import workspace as workspace_catalog
 
 router = APIRouter(tags=["Artifacts"])
@@ -179,7 +180,7 @@ def _write_receipt(filepath: Path, with_tail: bool = False) -> dict:
 
 
 @router.post("/artifacts")
-async def write_artifact(body: ArtifactWriteRequest):
+async def write_artifact(body: ArtifactWriteRequest, request: Request):
     """Write a file artifact to aria_memories/<category>/<subfolder>/<filename>.
 
     The returned ``path`` (relative to aria_memories/) and ``filename``
@@ -189,7 +190,8 @@ async def write_artifact(body: ArtifactWriteRequest):
     The answer is a receipt of the file as it is on disk: ``size`` (bytes), ``lines``,
     ``sha256``, ``head`` and whether an existing file was ``replaced`` or ``appended`` to.
     ``mode`` is optional: ``create`` refuses to overwrite, ``append`` adds to the end,
-    ``replace`` (and no mode at all) overwrites.
+    ``replace`` (and no mode at all) overwrites. ``commit`` is there when the change was recorded
+    in the history of the file (GET /workspace/history), with the calling agent as author.
     """
     if body.mode is not None and body.mode not in WRITE_MODES:
         raise HTTPException(
@@ -270,11 +272,19 @@ async def write_artifact(body: ArtifactWriteRequest):
                 detail=f"Failed to create storage folder: {folder.relative_to(ARIA_MEMORIES_PATH)}",
             )
 
+        rel_path = filepath.relative_to(ARIA_MEMORIES_PATH).as_posix()
+        if existed:
+            # What is on disk now goes into the history first, when a change outside this API left it unrecorded.
+            await workspace_history.record(_storage_root(), rel_path, (workspace_history.SERVER, True), workspace_history.FOUND)
+
         logger.debug("Writing to filepath: %s", filepath)
         with open(filepath, "a" if appending else "w", encoding="utf-8") as f:
             f.write(body.content)
 
-        rel_path = filepath.relative_to(ARIA_MEMORIES_PATH).as_posix()
+        commit = await workspace_history.record(
+            _storage_root(), rel_path, await workspace_history.author_of(request),
+            "append" if appending else "replace" if existed else "create",
+        )
         result = {
             "success": True,
             "path": rel_path,
@@ -284,6 +294,8 @@ async def write_artifact(body: ArtifactWriteRequest):
             "category": body.category,
             "filename": "/".join(parts),
         }
+        if commit:
+            result["commit"] = commit
         requested = Path(body.category, body.subfolder or "", body.filename).as_posix()
         if requested != rel_path:
             # Tell the caller the file is not where a plain join would put it.
@@ -549,7 +561,7 @@ async def list_artifacts(
 # ── Delete Artifact ──────────────────────────────────────────────────────────
 
 @router.delete("/artifacts/{category}/{filename:path}")
-async def delete_artifact(category: str, filename: str):
+async def delete_artifact(category: str, filename: str, request: Request):
     """Delete a file artifact from aria_memories.
 
     The path is taken exactly as given (no rescue of near misses): a delete
@@ -570,8 +582,12 @@ async def delete_artifact(category: str, filename: str):
         raise HTTPException(status_code=400, detail="Not a file")
 
     try:
+        rel_path = filepath.relative_to(ARIA_MEMORIES_PATH).as_posix()
+        await workspace_history.record(_storage_root(), rel_path, (workspace_history.SERVER, True), workspace_history.FOUND)
         filepath.unlink()
-        return {"success": True, "deleted": f"{category}/{filename}"}
+        commit = await workspace_history.record(
+            _storage_root(), rel_path, await workspace_history.author_of(request), "delete")
+        return {"success": True, "deleted": f"{category}/{filename}", **({"commit": commit} if commit else {})}
     except Exception as e:
         logger.warning("Artifact delete failed: %s", e)
         raise HTTPException(status_code=500, detail=f"Failed to delete: {e}")

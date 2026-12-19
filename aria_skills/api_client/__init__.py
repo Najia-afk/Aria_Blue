@@ -1642,6 +1642,21 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(self._artifact_error("search workspace", e))
 
+    async def artifact_history(
+        self, category: str, filename: str, limit: int | None = None, commit: str | None = None, **ignored: Any,
+    ) -> SkillResult:
+        """What changed in one file of the workspace, when and by which agent; with commit, its diff (read-only)."""
+        try:
+            params: dict = {"category": category or "", "filename": filename or ""}
+            if limit is not None:
+                params["limit"] = int(limit)
+            if commit:
+                params["commit"] = commit
+            resp = await self._request_with_retry("GET", "/workspace/history", params=params)
+            return SkillResult.ok(self._note_ignored(self.artifact_history, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(self._artifact_error("read the history of an artifact", e))
+
     # ── Digests (S-235) — pure reads computed by the API ───────────
 
     async def review_inputs(self, hours: int | None = None, **ignored: Any) -> SkillResult:
