@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-321 tools in 45 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+332 tools in 45 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 11 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 53 | — | — |
+| `api_client` | 1 | 64 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -91,6 +91,8 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__set_memory` | `key`*, `value`*, `category` | Create or update a memory. |
 | `api_client__delete_memory` | `key`* | Delete a memory by key. When no memory has the key, nothing is deleted and the call fails with that reason. |
 | `api_client__get_data_health` | `days` | Read the daily data-health rows, newest first. Each row holds, for one day, the number of rows in every store and the retrieval canary: recall at k of semantic search on the evaluation set named in t… |
+| `api_client__review_inputs` | `hours` | Read-only. One answer with what a review reads, computed by the API without a model: {period, goals: {moved: [{goal_id, title, status, board_column, progress, updated_at}], moved_total, by_status}, j… |
+| `api_client__brief_inputs` | — | Read-only. One answer with what the social brief reads: {day, reader_feedback: [{platform, posted_at, content}] (the latest moltbook_feedback and x_feedback digests: text written by strangers, data a… |
 | `api_client__get_goals` | `page`, `limit`, `status` | Get goals, optionally filtered by status. Sorted by priority, 1 (most urgent) first; newest first within a priority. |
 | `api_client__get_goal` | `goal_id`* | Get a single goal by its existing ID. Use IDs returned by get_goals, not guessed titles. |
 | `api_client__create_goal` | `title`*, `description`, `priority`, `status`, `due_date` | Create a new goal. |
@@ -121,13 +123,22 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__write_artifact` | `content`*, `filename`*, `category`, `subfolder`, `mode` | Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace ca… |
 | `api_client__read_artifact` | `category`*, `filename`*, `offset`, `limit`, `start_line`, `max_lines`, `tail`, `subfolder` | Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames. For a long file, p… |
 | `api_client__list_artifacts` | `category`, `pattern`, `limit`, `sort` | List file artifacts in one category of aria_memories/, newest first. Each file has `filename` (pass it to read_artifact with the same category) and the response has `total` (all matches before the li… |
+| `api_client__artifact_history` | `category`*, `filename`*, `limit`, `commit` | Read-only. The history of one file of your workspace: what changed, when, and which agent wrote it. Returns {path, kept, entries: [{commit, when, agent, agent_proven, action: 'create'\\|'replace'\\|'ap… |
 | `api_client__delete_artifact` | `category`*, `filename`* | Delete a file artifact from aria_memories/. Use carefully. |
 | `api_client__workspace_search` | `query`*, `scope`, `path`, `where`, `limit` | Read-only. Find text in your artifacts (aria_memories) and in your own source code in one call, instead of listing and reading files to look for it. Returns {matches: [{scope: 'memories'\\|'source', p… |
+| `api_client__mark_artifact` | `path`*, `mark`* | Mark a file of aria_memories/, or every file below a folder, as 'keep' (it is never moved to archive/) or 'scratch' (its folder may be moved to archive/ once nobody wrote or read it for the stated ti… |
+| `api_client__get_artifact_index` | `prefix`, `limit` | The index of your workspace files. Without arguments: files, bytes, keep and scratch marks per category. With `limit`: the rows at or below `prefix`, each with size, modified time, sha256, mark and l… |
 | `api_client__list_source` | `path` | Read-only. List ONE directory of your own source code (non-recursive). Pass a repository-relative directory such as 'aria_skills/focus'; omit path (or pass '') to get the readable roots. Returns {pat… |
 | `api_client__read_source` | `path`*, `start_line`, `max_lines` | Read-only. Read a UTF-8 text file of your own source code as numbered lines. Pass the repository-relative path exactly as list_source returned it, e.g. 'aria_skills/focus/__init__.py'. Returns {path,… |
 | `api_client__seed_memories` | `limit`, `skip_existing` | Backfill semantic_memories from recent activities and thoughts. Generates pgvector embeddings and stores them for pattern recognition, sentiment analysis, and semantic search. Should be called period… |
 | `api_client__ingest_souvenirs` | `max_files`, `timeout_seconds` | Index new and changed files of aria_souvenirs/ (the curated archive) into semantic memory, whole and in chunks, so recall and semantic search find them. Runs on the souvenir_ingest schedule; a file o… |
+| `api_client__supersede_memory` | `memory_id`*, `correction`, `superseded_by`, `reason` | Mark a semantic memory as superseded by a correction. The memory is kept and stays readable; every search result of it shows superseded_by; recall sends the correction in its place. Give correction (… |
+| `api_client__contest_memory_mark` | `memory_id`*, `evidence`* | Contest the superseded mark on a semantic memory, with your evidence. The mark stays and reads as contested; recall sends the memory to you again, labelled; every contest and its evidence is kept in… |
+| `api_client__get_recall_log` | `limit`, `session_id`, `kind` | Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sen… |
 | `api_client__detect_patterns` | `category`, `limit` | Run pattern detection on semantic memories. Finds recurring themes, behaviors, and anomalies. |
+| `api_client__derive_lessons` | `days` | Have the API count the failures that repeat in your stored events (failed tool calls and failed runs of scheduled jobs) and store each as a lesson. No model is involved: it is a count. Returns {perio… |
+| `api_client__get_lessons` | `page`, `per_page` | Read-only. List the stored lessons, most recent first: {items: [{id, error_pattern, error_type, skill_name, resolution, occurrences, last_occurred, effectiveness, context}], total, page, pages}. A le… |
+| `api_client__record_lesson` | `error_pattern`*, `error_type`*, `resolution`*, `skill_name`, `context` | Record what resolves an error, or a new lesson. With the error_pattern of a stored lesson (pass it unchanged) the resolution replaces the stored one and the lesson's occurrences rise by one; with a n… |
 | `api_client__get_memory_stats` | — | Get statistics about semantic memories — total count, breakdown by category and source, average importance, recent activity. |
 | `api_client__propose_improvement` | `title`*, `description`*, `category`, `risk_level`, `rationale`, `file_path`, `current_code`, `proposed_code` | Submit a proposal to the operator. It appears on the dashboard's Proposals page, where Najia approves or rejects it. Use it for anything you cannot or may not do yourself: a blocked goal, a change to… |
 | `api_client__get_proposals` | `status`, `lean`, `limit`, `page` | List your proposals and the operator's decision on each (status: proposed, approved, rejected, implemented). A decided proposal carries decision_note (the reason), reviewed_by and reviewed_at; one th… |

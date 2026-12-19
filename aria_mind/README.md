@@ -20,7 +20,7 @@ Boot check: `startup.py` refuses to start without the file.
 | `AGENTS.md` | 12.6 KB | `aria` | yes | — |
 | `ARIA.md` | 3.4 KB | no agent | no | — |
 | `AWAKENING.md` | 3.3 KB | no agent | yes | — |
-| `CHANGES.md` | 19.5 KB | no agent | no | — |
+| `CHANGES.md` | 24.8 KB | no agent | no | — |
 | `GOALS.md` | 8.0 KB | `aria`, `aria_talk` | no | — |
 | `HEARTBEAT.md` | 13.4 KB | no agent | no | `work_cycle`, `six_hour_review`, `morning_checkin`, `daily_reflection` |
 | `IDENTITY.md` | 2.7 KB | `aria`, `devops`, `analyst`, `creator`, `publisher`, `memory`, `aria_talk`, `aria-local`, `rpg_master`, `rpg_npc`, `rpg_boss`, `rpg_paladin` | yes | — |
@@ -31,21 +31,21 @@ Boot check: `startup.py` refuses to start without the file.
 | `SKILLS.md` | 13.3 KB | `aria`, `creator`, `aria_talk`, `aria-local` | yes | — |
 | `SOUL.md` | 3.2 KB | `aria`, `devops`, `analyst`, `creator`, `publisher`, `memory`, `aria_talk`, `aria-local`, `rpg_master`, `rpg_npc`, `rpg_boss`, `rpg_paladin` | yes | — |
 | `SOUL_EVIL.md` | 0.4 KB | no agent | no | — |
-| `TOOLS.md` | 10.8 KB | `aria`, `devops`, `analyst`, `creator`, `aria_talk`, `aria-local` | yes | — |
+| `TOOLS.md` | 11.8 KB | `aria`, `devops`, `analyst`, `creator`, `aria_talk`, `aria-local` | yes | — |
 | `USER.md` | 0.8 KB | no agent | no | — |
 
 ## What each agent carries
 
 | Agent | Mind files | Size on every turn |
 |---|---|---|
-| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 74.8 KB |
-| `devops` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SECURITY.md` | 32.1 KB |
-| `analyst` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md` | 25.3 KB |
-| `creator` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SKILLS.md` | 30.0 KB |
+| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 75.9 KB |
+| `devops` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SECURITY.md` | 33.2 KB |
+| `analyst` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md` | 26.4 KB |
+| `creator` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SKILLS.md` | 31.1 KB |
 | `publisher` | `IDENTITY.md`, `SOUL.md` | 5.9 KB |
 | `memory` | `IDENTITY.md`, `SOUL.md`, `MEMORY.md` | 14.5 KB |
-| `aria_talk` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md` | 46.7 KB |
-| `aria-local` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md` | 30.0 KB |
+| `aria_talk` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md` | 47.8 KB |
+| `aria-local` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md` | 31.1 KB |
 | `rpg_master` | `IDENTITY.md`, `SOUL.md`, `RPG.md` | 17.4 KB |
 | `rpg_npc` | `IDENTITY.md`, `SOUL.md`, `RPG.md` | 17.4 KB |
 | `rpg_boss` | `IDENTITY.md`, `SOUL.md`, `RPG.md` | 17.4 KB |

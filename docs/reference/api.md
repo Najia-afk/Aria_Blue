@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-293 routes. Every path is below the root path `/api` of the app.
+320 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -81,6 +81,14 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/analysis/compression/auto-run` | `run_auto_compression` | api |
 | POST | `/analysis/seed-memories` | `seed_semantic_memories` | api |
 
+## src/api/routers/artifact_index.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/artifact-index` | `read_artifact_index` | api |
+| PUT | `/artifact-index/mark` | `mark_artifact` | api |
+| POST | `/artifact-index/reconcile` | `reconcile_artifact_index` | api |
+
 ## src/api/routers/artifacts.py
 
 | Method | Path | Handler | Key |
@@ -96,6 +104,13 @@ Included without a route of its own in `src/api/routers/`:
 |---|---|---|---|
 | GET | `/data-health` | `get_data_health` | api |
 | POST | `/data-health/run` | `run_data_health` | api |
+
+## src/api/routers/digests.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/digests/review` | `review_inputs` | api |
+| GET | `/digests/brief` | `brief_inputs` | api |
 
 ## src/api/routers/engine_agent_metrics.py
 
@@ -226,6 +241,12 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/stats` | `api_stats` | none |
 | GET | `/health/db` | `database_health` | none |
 
+## src/api/routers/history.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/workspace/history` | `artifact_history` | api |
+
 ## src/api/routers/knowledge.py
 
 | Method | Path | Handler | Key |
@@ -255,6 +276,7 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/lessons/check` | `check_known_errors` | api |
 | GET | `/lessons` | `list_lessons` | api |
 | POST | `/lessons/seed` | `seed_lessons` | api |
+| POST | `/lessons/derive` | `derive_lessons` | api |
 | GET | `/lessons/dashboard` | `get_lessons_dashboard` | api |
 | DELETE | `/lessons/{lesson_id}` | `delete_lesson` | api |
 | PATCH | `/lessons/{lesson_id}` | `update_lesson` | api |
@@ -294,6 +316,13 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/memory-cache/analytics` | `memory_cache_analytics` | api |
 | POST | `/memory-cache/invalidate` | `invalidate_memory_cache` | api |
 | POST | `/memory-cache/warmup` | `warmup_memory_cache` | api |
+
+## src/api/routers/memory_validity.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| POST | `/memories/semantic/{memory_id}/supersede` | `supersede_memory` | api |
+| POST | `/memories/semantic/{memory_id}/contest` | `contest_memory_mark` | api |
 
 ## src/api/routers/model_usage.py
 
@@ -366,6 +395,12 @@ Included without a route of its own in `src/api/routers/`:
 |---|---|---|---|
 | GET | `/providers/balances` | `api_provider_balances` | api |
 
+## src/api/routers/recall_log.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/recall-log` | `read_recall_log` | api |
+
 ## src/api/routers/records.py
 
 | Method | Path | Handler | Key |
@@ -418,6 +453,13 @@ Included without a route of its own in `src/api/routers/`:
 | PATCH | `/sessions/{session_id}` | `update_agent_session` | api |
 | DELETE | `/sessions/{session_id}` | `delete_agent_session` | api |
 | GET | `/sessions/stats` | `get_session_stats` | api |
+
+## src/api/routers/setup_status.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/health/degraded` | `degraded` | api |
+| GET | `/health/setup` | `setup` | api |
 
 ## src/api/routers/skills.py
 
@@ -487,6 +529,26 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/thoughts` | `create_thought` | api |
 | DELETE | `/thoughts/{thought_id}` | `delete_thought` | api |
 | PATCH | `/thoughts/{thought_id}` | `update_thought` | api |
+
+## src/api/routers/tickets.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/tickets/metadata` | `ticket_metadata` | api |
+| GET | `/tickets/sprints` | `list_sprints` | api |
+| POST | `/tickets/sprints` | `create_sprint` | api |
+| GET | `/tickets` | `list_tickets` | api |
+| POST | `/tickets` | `create_ticket` | api |
+| GET | `/tickets/{ticket_id}` | `get_ticket` | api |
+| GET | `/tickets/{ticket_id}/packet` | `ticket_packet` | api |
+| GET | `/tickets/{ticket_id}/events` | `ticket_events` | api |
+| PATCH | `/tickets/{ticket_id}` | `update_ticket` | api |
+| POST | `/tickets/{ticket_id}/transitions` | `move_ticket` | api |
+| POST | `/tickets/{ticket_id}/criteria` | `add_criterion` | api |
+| PATCH | `/tickets/{ticket_id}/criteria/{criterion_id}` | `update_criterion` | api |
+| POST | `/tickets/{ticket_id}/links` | `add_link` | api |
+| POST | `/tickets/{ticket_id}/runs` | `open_run` | api |
+| PATCH | `/tickets/{ticket_id}/runs/{run_id}` | `close_run` | api |
 
 ## src/api/routers/working_memory.py
 

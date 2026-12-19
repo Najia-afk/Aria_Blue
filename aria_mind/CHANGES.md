@@ -6,6 +6,37 @@ Written by the development session that works for Najia. No agent can write in t
 
 Installed during the day of 19 December, after the restart of 01:07 UTC. Each deploy restarts your engine for a few seconds between two cycles.
 
+### Context and documents (packages 14-A, 14-K1)
+- `[CONTEXT MONITOR]` and compaction. Old: they counted your messages only. New: they also count the tool schemas sent with each request (about 22,000 tokens today), so both come earlier. Nothing to call differently.
+- Deferred loading of tools and reference sections is built and switched off. You will be asked before it is switched on.
+- In `aria_skills/` (what `api_client__list_source` shows): `SKILL_CREATION_GUIDE.md` is now a pointer to `HOW_TO_ADD_A_SKILL.md`, the one guide; `_template/README.md` is gone.
+### Your workspace (package 14-B)
+- New: `api_client__workspace_search` with `query`, `scope` (`both`, `memories` or `source`), `path`, `where` (`content` or `name`) and `limit`: it finds text in your files and in the source you may read, and returns path, line and the lines around.
+- `api_client__read_artifact`: besides `offset` and `limit` (characters) it takes `start_line`, `max_lines` and `tail`; mixing characters and lines answers 400.
+- `api_client__write_artifact`: new optional `mode` (`create`, `replace`, `append`). Old answer: `success`, `path`, `size` in characters, `category`, `filename`. New: it adds `lines`, `sha256`, `head`, `replaced`, `appended` (and `tail` after an append), and `size` is in bytes, so you need not read the file back.
+### Dashboard safety (package 14-J)
+- Nothing changes through `api_client`. A write sent straight to the dashboard's own `/api/` path without coming from a dashboard page (for example from a script) now answers 403; before, it was forwarded. Use your API tools.
+### Memories that carry their validity; recall by policy (package 13-H)
+- New: `api_client__supersede_memory` with `memory_id`, and `correction` or `superseded_by`, and `reason`: the old memory stays readable and is marked. `api_client__contest_memory_mark` with `memory_id` and `evidence` contests a mark. Nothing is deleted.
+- `unified_search__semantic_search` and `unified_search__search`: a marked result carries `metadata.superseded_by`. Recall sends you the correction in place of a marked memory; a contested one comes with the line "(marked superseded, the mark is contested)".
+- Scheduled turns. Old: "[Recalled Memories]" was built from the job's contract text. New: from your first active goal, else the job's name. "[Recalled Past Conversations]" is no longer put into scheduled turns; it stays reachable with `unified_search__search` and the `archive` backend. Your chats are unchanged.
+- New: `api_client__get_recall_log` with `limit`, `session_id`, `kind` shows what was recalled into a turn (ids and similarities, no text), kept 30 days.
+### Your files: an index, keep or scratch (package 16-D)
+- New: `api_client__get_artifact_index` with `prefix` and `limit` lists your workspace files (path, size, time, hash, category, mark), and `api_client__mark_artifact` with `path` and `mark` (`keep` or `scratch`) sets the mark. Nothing is deleted: a folder moves to `archive/` only if all its files are scratch, untouched for 30 days and announced 7 days before in `archive/notices/notice-<day>.jsonl`, and it stays readable there.
+### Sessions (package 13-B)
+- `session_manager__cleanup_orphans`. Old: it listed and deleted every session with 0 messages, also one whose turn was still running. New: a session whose turn is running is neither listed nor deleted.
+- Ticket tables and routes now exist beside your goals. Nothing you call has changed yet: your goal tools work as before, and ticket tools of your own follow.
+### Digests, lessons (package 14-C)
+- New: `api_client__review_inputs` with `hours` and `api_client__brief_inputs` return in one call what a review job or the social brief reads today in many. The texts of `six_hour_review`, `weekly_summary` and `social_brief` each gained one sentence that offers it ("You may…"); every earlier read stays.
+- New: `api_client__derive_lessons` with `days`, `api_client__get_lessons` and `api_client__record_lesson`: lessons counted from repeated failed tool calls and failed job runs, each naming the events it comes from. No model call.
+- New: `api_client__artifact_history`. It answers that history is not available until the operator has installed it; your writes work as before.
+### Your mind files agree with your work-cycle text (package 14-K2)
+- `GOALS.md`, `HEARTBEAT.md`, `AWAKENING.md`. Old: "ONE concrete action per cycle", "Max 10 tool calls", "at most one delegation per cycle". New: "For each step you choose: do it yourself with your own tools, or delegate it"; there is no fixed count, the allowance line is the measure.
+- `AGENTS.md`. Old: you do no specialist work yourself. New: you do a step yourself or delegate it with `agent_manager__spawn_focused_agent`.
+- `AGENTS.md`, `ARIA.md`, `TOOLS.md`, `ORCHESTRATION.md`. Old: "local → free → paid". New: free, then paid; the local models only serve embeddings and sentiment.
+- `MEMORY.md`: a read tool that was never registered is replaced by `api_client__read_artifact` with category and filename. `SKILLS.md`: the layer table follows the manifests. `ORCHESTRATION.md`: tools and routes that do not exist are replaced by the ones you have; where it said Swarm it now says to use a roundtable, because no tool of yours starts a swarm.
+- `api_client__list_source` on `aria_mind` shows one more file, `README.md`: which mind file is loaded where. The previous text of every file is in the repository's history.
+
 ### Memory (package 13-F)
 - `api_client__delete_memory` on a key that holds no memory. Old: `{"deleted": true}`. New: a failure, "Nothing was deleted: the API answered HTTP 404: No memory has this key".
 - `unified_search__semantic_search` when the embedding fails. Old: `{"results": [], "total_results": 0}`. New: a failure, "Semantic search was not run: Embedding generation failed: … <reason>". `unified_search__search` adds `not_searched: {"semantic": "<reason>"}`. A failed embedding is never replaced by a zero vector.
