@@ -416,6 +416,17 @@ def test_a_sprint_with_its_dates_and_a_sub_ticket_with_its_parent_are_stored(api
     assert _client(api, _Db()).post("/tickets", json={"title": "t"}).json()["parent_id"] is None  # the link is optional
 
 
+def test_a_run_names_its_model_by_an_id_of_the_model_catalog_only(api):
+    from fastapi import HTTPException
+    from aria_models.loader import load_catalog
+
+    model_id = next(iter(load_catalog()["models"]))
+    assert api.routes._catalog_model(model_id) == model_id and api.routes._catalog_model(None) is None
+    with pytest.raises(HTTPException) as refused:
+        api.routes._catalog_model("a-provider/a-model-that-is-not-in-the-catalog")
+    assert refused.value.status_code == 422 and "aria_models/models.yaml" in refused.value.detail
+
+
 def test_unfinished_runs_are_information_and_her_threshold_changes_no_state(api):
     ended = lambda sql: [("released", 2), ("failed", 1), ("finished", 4)] if "count(" in sql else []
     ticket = _ticket(api, attention_after_runs=3)
