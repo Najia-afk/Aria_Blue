@@ -594,85 +594,47 @@ async def metrics():
 
 # ── REST routers ─────────────────────────────────────────────────────────────
 
-try:
-    from .routers.health import router as health_router
-    from .routers.activities import router as activities_router
-    from .routers.thoughts import router as thoughts_router
-    from .routers.memories import router as memories_router, persist_memory_cache_snapshot
-    from .routers.goals import router as goals_router, goal_board_settle_loop
-    from .routers.sessions import router as sessions_router
-    from .routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
-    from .routers.litellm import router as litellm_router
-    from .routers.providers import router as providers_router
-    from .routers.security import router as security_router
-    from .routers.knowledge import router as knowledge_router
-    from .routers.social import router as social_router
-    from .routers.operations import router as operations_router
-    from .routers.records import router as records_router
-    from .routers.admin import router as admin_router, files_router
-    from .routers.models_config import router as models_config_router
-    from .routers.models_crud import router as models_crud_router
-    from .routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
-    from .routers.data_health import router as data_health_router, data_health_loop
-    from .routers.skills import router as skills_router
-    from .routers.lessons import router as lessons_router
-    from .routers.proposals import router as proposals_router
-    from .routers.analysis import router as analysis_router
-    from .routers.sentiment import router as sentiment_router
-    from .routers.engine_cron import router as engine_cron_router
-    from .routers.engine_allowance import router as engine_allowance_router, admin_router as engine_allowance_admin_router, configure_allowance
-    from .routers.engine_sessions import router as engine_sessions_router
-    from .routers.engine_agents import router as engine_agents_router
-    from .routers.engine_agent_metrics import router as engine_agent_metrics_router
-    from .routers.agents_crud import router as agents_crud_router
-    from .routers.engine_focus import router as engine_focus_router
-    from .routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
-    from .routers.engine_chat import register_engine_chat, configure_engine
-    from .routers.artifacts import router as artifacts_router
-    from .routers.source import router as source_code_router
-    from .routers.workspace import router as workspace_router
-    from .routers.rpg import router as rpg_router
-    from .routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
-except ImportError:
-    from routers.health import router as health_router
-    from routers.activities import router as activities_router
-    from routers.thoughts import router as thoughts_router
-    from routers.memories import router as memories_router, persist_memory_cache_snapshot
-    from routers.goals import router as goals_router, goal_board_settle_loop
-    from routers.sessions import router as sessions_router
-    from routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
-    from routers.litellm import router as litellm_router
-    from routers.providers import router as providers_router
-    from routers.security import router as security_router
-    from routers.knowledge import router as knowledge_router
-    from routers.social import router as social_router
-    from routers.sources import router as sources_router
-    from routers.operations import router as operations_router
-    from routers.records import router as records_router
-    from routers.admin import router as admin_router, files_router
-    from routers.models_config import router as models_config_router
-    from routers.models_crud import router as models_crud_router
-    from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
-    from routers.data_health import router as data_health_router, data_health_loop
-    from routers.skills import router as skills_router
-    from routers.lessons import router as lessons_router
-    from routers.proposals import router as proposals_router
-    from routers.analysis import router as analysis_router
-    from routers.sentiment import router as sentiment_router
-    from routers.engine_cron import router as engine_cron_router
-    from routers.engine_allowance import router as engine_allowance_router, admin_router as engine_allowance_admin_router, configure_allowance
-    from routers.engine_sessions import router as engine_sessions_router
-    from routers.engine_agents import router as engine_agents_router
-    from routers.engine_agent_metrics import router as engine_agent_metrics_router
-    from routers.agents_crud import router as agents_crud_router
-    from routers.engine_focus import router as engine_focus_router
-    from routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
-    from routers.engine_chat import register_engine_chat, configure_engine
-    from routers.artifacts import router as artifacts_router
-    from routers.source import router as source_code_router
-    from routers.workspace import router as workspace_router
-    from routers.rpg import router as rpg_router
-    from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
+# S-258: the routers are imported here once, by the path the container starts with
+# (`uvicorn main:app`, src/api/entrypoint.sh). The auth level of each is on its include line below.
+from routers.health import router as health_router
+from routers.activities import router as activities_router
+from routers.thoughts import router as thoughts_router
+from routers.memories import router as memories_router, persist_memory_cache_snapshot
+from routers.goals import router as goals_router, goal_board_settle_loop
+from routers.sessions import router as sessions_router
+from routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
+from routers.litellm import router as litellm_router
+from routers.providers import router as providers_router
+from routers.security import router as security_router
+from routers.knowledge import router as knowledge_router
+from routers.social import router as social_router
+from routers.sources import router as sources_router
+from routers.operations import router as operations_router
+from routers.records import router as records_router
+from routers.admin import router as admin_router, files_router
+from routers.models_config import router as models_config_router
+from routers.models_crud import router as models_crud_router
+from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
+from routers.data_health import router as data_health_router, data_health_loop
+from routers.skills import router as skills_router
+from routers.lessons import router as lessons_router
+from routers.proposals import router as proposals_router
+from routers.analysis import router as analysis_router
+from routers.sentiment import router as sentiment_router
+from routers.engine_cron import router as engine_cron_router
+from routers.engine_allowance import router as engine_allowance_router, admin_router as engine_allowance_admin_router, configure_allowance
+from routers.engine_sessions import router as engine_sessions_router
+from routers.engine_agents import router as engine_agents_router
+from routers.engine_agent_metrics import router as engine_agent_metrics_router
+from routers.agents_crud import router as agents_crud_router
+from routers.engine_focus import router as engine_focus_router
+from routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
+from routers.engine_chat import register_engine_chat, configure_engine
+from routers.artifacts import router as artifacts_router
+from routers.source import router as source_code_router
+from routers.workspace import router as workspace_router
+from routers.rpg import router as rpg_router
+from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 
 app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 # S-103: All data routers require API key
