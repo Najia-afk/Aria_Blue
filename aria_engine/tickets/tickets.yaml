@@ -12,6 +12,9 @@ retention:
   ticket_links: kept
   ticket_runs: kept
   sprints: kept
+  # S-222: a check result is kept with its ticket; a register entry is the record of an operator's decision.
+  ticket_checks: kept
+  ticket_register: kept
 
 # Who makes a move: an agent (any caller that is not the operator) or the operator (the operator key).
 roles: [agent, operator]
@@ -100,17 +103,31 @@ status_words:
 
 # agent_transitions: where it is given, an agent makes only these moves and claims only from these
 # states; the operator makes every move. The operator decides a proposal, an agent carries an
-# approved one out. (The evidence check of each kind is added here with the completion rules.)
+# approved one out.
+# evidence: the proof (proofs, below) that the kind promises. It is information for the server's
+# mark; no kind's evidence refuses a move.
+# S-224, on a proposal: fields are its own, kept in `details`; guarded_path is the field that the
+# gate of POST /proposals reads; a move to a state of reason_needed names its reason; written_back
+# is the note, who and when of S-283, written into `details` by the move (decision: the
+# operator's; outcome: whoever carried it out, or the name the operator gives in done_by).
+# No route applies the code of a proposal (B-45).
 kinds:
   goal:       {label: Goal, status_words: goal}
-  document:   {label: Document, status_words: goal}
-  operations: {label: Operations, status_words: goal}
-  code:       {label: Code, status_words: goal}
+  document:   {label: Document, status_words: goal, evidence: artifact}
+  operations: {label: Operations, status_words: goal, evidence: live}
+  code:       {label: Code, status_words: goal, evidence: live}
   judgment:   {label: Judgment, status_words: goal}
   proposal:
     label: Proposal
     status_words: proposal
+    evidence: live
     agent_transitions: {ready: [done], review: [ready, done]}
+    fields: [category, risk_level, file_path, current_code, proposed_code, rationale]
+    guarded_path: file_path
+    reason_needed: [rejected]
+    written_back:
+      decision: {roles: [operator], to: [ready, rejected], note: decision_note, by: reviewed_by, at: reviewed_at, clears: [outcome_by, outcome_at, outcome_note]}
+      outcome:  {to: [done], note: outcome_note, by: outcome_by, at: outcome_at, named_in_body: done_by}
 default_kind: goal
 
 origins:
@@ -129,8 +146,98 @@ marks:
     values:
       passed: {label: The check passed}
       failed: {label: The check failed}
+      not_verified: {label: "The ticket promises a change to the running system and no check of the running system passed"}
       not_run_before_module: {label: "Check not run, before the module"}
   legacy_verified: not_run_before_module
+  # The two results of a check (S-222).
+  check_passed: passed
+  check_failed: failed
+
+# ── Evidence (S-222) ─────────────────────────────────────────────────────────
+# What a check can prove. unproven: the server's mark of a ticket whose kind promises this proof
+# while none of its passed checks gives it (S-173: a document is not a live change). Information.
+proofs:
+  artifact: {label: a file under aria_memories}
+  live:     {label: a change to the running system, unproven: not_verified}
+
+# The closed list of checks (B-133). A check reads; it starts no program, makes no request and
+# calls no model. Every parameter is named here and is of one of these types (Z-29); a check
+# takes exactly its parameters. A new kind is proposed (check_kind_proposal) and decided by the operator.
+check_param_types:
+  artifact_path: {label: path of a file under aria_memories}
+  text:          {label: printable text}
+  choice:        {label: word of its list}
+  route_path:    {label: "route path that starts with /", pattern: "/[A-Za-z0-9_./{}:-]*"}
+  name:          {label: "name of letters, digits and _ . : -", pattern: "[A-Za-z0-9_.:-]+"}
+checks:
+  artifact_exists:
+    label: A non-empty file is there under aria_memories
+    proves: artifact
+    params: {path: {type: artifact_path}}
+  artifact_contains:
+    label: A file under aria_memories holds a text
+    proves: artifact
+    params: {path: {type: artifact_path}, text: {type: text}}
+  artifact_written_since:
+    label: A file under aria_memories was written after the ticket was made
+    proves: artifact
+    params: {path: {type: artifact_path}}
+  api_route_served:
+    label: The running API serves a route
+    proves: live
+    params: {method: {type: choice, among: [GET, POST, PATCH, PUT, DELETE]}, path: {type: route_path}}
+  schema_step_ran:
+    label: The record of schema steps of the database holds a step
+    proves: live
+    params: {step: {type: name}}
+check_kind_proposal: {kind: proposal, details: {category: check_kind}, why_field: rationale}
+check_occasions:
+  asked:       {label: A caller asked for it}
+  close:       {label: Run again before a close was stored}
+  deliverable: {label: The file a write named in deliverable_path}
+# The deliverable gate of PATCH /goals (S-122), held by the ticket routes: a file that is there
+# is kept as a result of this check.
+deliverable_gate: {check: artifact_exists, param: path}
+
+# How a ticket is closed (B-31). The agent closes her own tickets on her mark (met) or as
+# specified_not_live; neither waits for a check. as_is is the operator's, and only on a ticket
+# whose kind claims a live change. roles: who may; none given: every role.
+close_modes:
+  met:                {label: Met according to whoever closes it, marks_met: true}
+  specified_not_live: {label: "Specified, not live", marks_met: false}
+  as_is:              {label: Closed as is by the operator, marks_met: false, roles: [operator], needs_proof: live, settles_for: agent}
+default_close_mode: met
+
+# A disagreement: the agent's mark said met and a check of the same ticket or criterion failed.
+# It is counted for whoever was right (GET /tickets/checks/score): the operator says so, a close
+# as is says the agent was, and a mark she takes back says the check was.
+disagreement:
+  right:
+    agent: {label: The agent was right}
+    check: {label: The check was right}
+  mark_withdrawn: check
+
+# Hints at creation: tickets in these states whose normalised title is at least this much the same.
+similar:
+  threshold: 0.7
+  states: [triage, ready, running, review, blocked, rejected]
+
+# The informing register (B-33). Only an operator's decision makes an entry: the operator's move
+# into one of on_states, or POST /tickets/<id>/register. exact: the server's hash of the
+# normalised title is equal. The register refuses nothing: the ticket is stored and flagged.
+register:
+  on_states: [rejected]
+  matches:
+    exact:   {label: "The operator decided this idea before; the decision and its reason are quoted. The ticket is stored and flagged."}
+    changed: {label: "The operator decided an idea like this one before; this one is worded differently. The ticket is stored and flagged."}
+
+# B-36: what waits for the operator, in one list (GET /tickets/triage).
+triage:
+  waiting:
+    - {kind: proposal, state: triage}
+    - {state: blocked, block_kind: needs_operator}
+  fields: [ticket_id, kind, title, state, block_kind, status, priority, assigned_to, created_at, updated_at]
+  details_fields: [category, risk_level, file_path, register]
 
 # parent is not a relation: it is the column tickets.parent_id.
 relation_kinds:
@@ -139,7 +246,8 @@ relation_kinds:
   duplicates:      {label: Duplicates}
   supersedes:      {label: Supersedes}
 
-events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated]
+events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
+         check_run, check_settled, registered]
 
 # private: kept from an isolated agent (the publisher), from public posts, from exports and from
 # the repository. The agent a private ticket is assigned to, the coordinator and the operator read it.
@@ -153,6 +261,15 @@ limits:
   criterion_chars: 2000
   criteria_per_ticket: 30
   note_chars: 2000
+  check_param_chars: 300
+  check_evidence_chars: 500
+  check_read_bytes: 1000000
+  checks_read: 200
+  checks_at_close: 10
+  similar_scan: 500
+  similar_hints: 3
+  register_scan: 500
+  triage_rows: 200
   packet_description_chars: 4000
   packet_criteria: 20
   packet_links: 20
