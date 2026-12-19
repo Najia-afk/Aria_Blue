@@ -627,11 +627,10 @@ async def _skills_inside(source: _Source, since: datetime, agents: _Agents) -> d
         "groups": [_group("skills", "Skills", "Each skill of the manifests (aria_skills/*/skill.json): layer, tools, agents whose row "
                           "lists it, with its tool calls and failures of the period (aria_data.skill_invocations).",
                           None if registry is None and calls is None else skills)],
-        "children": [_child(row["node"], row["label"], f"{row['count']} calls", row["count"], role="skill", read=True)
-                     for row in skills if row["count"]],
+        # Every skill, what moved first (16-T): a skill no row of the period names is drawn too, as idle.
+        "children": [_child(row["node"], row["label"], "not available" if row["count"] is None else f"{row['count']} calls",
+                            row["count"], role="skill", read=True) for row in skills],
         "edges": [_edge(node, f"skill:{skill}", "tool", None, what, count=count) for (node, skill), count in by_pair.items()],
-        # The skills of the manifests that no row of the period names: one line under the open box.
-        "not_called": None if registry is None or calls is None else sum(1 for name in declared if not calls.get(name, [0])[0]),
     }
 
 
@@ -668,10 +667,15 @@ async def _skill_inside(name: str, source: _Source, since: datetime, agents: _Ag
     }
 
 
-async def _engine_inside(source: _Source, agents: _Agents) -> dict:
+async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> dict:
     jobs = await source.rows("scheduled jobs", select(
         EngineCronJob.id, EngineCronJob.name, EngineCronJob.agent_id, EngineCronJob.enabled,
         EngineCronJob.last_run_at, EngineCronJob.last_status))
+    # The runs of each job in the period: a job without one is idle (16-T).
+    ran = _by(await source.rows("scheduled runs", _grouped(
+        (EngineRun.job_id,), EngineRun.kind == engine_runs.CRON, EngineRun.started_at >= since,
+        EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED))), 0)
+    runs_of = lambda job: None if ran is None else ran.get(_name(job[0]), 0)  # noqa: E731
     runs = await source.rows("open runs", _grouped((EngineRun.agent_id, EngineRun.kind), EngineRun.ended_at.is_(None)))
     busy = None if agents.listed is None else [agent for agent in agents.listed if agent.get("current_session_id")]
     never = datetime.min.replace(tzinfo=timezone.utc)
@@ -696,7 +700,8 @@ async def _engine_inside(source: _Source, agents: _Agents) -> dict:
                    None if runs is None else _busiest([_row(f"{agents.name(agent_id)} · {_name(kind)}", count=int(count))
                                                        for agent_id, kind, count in runs])),
         ],
-        "children": [_child(f"job:{job[0]}", job[1] or job[0], state(job), None, role="job") for job in ordered or []],
+        "children": [_child(f"job:{job[0]}", job[1] or job[0], state(job), runs_of(job), role="job")
+                     for job in sorted(ordered or [], key=lambda job: -(runs_of(job) or 0))],
         "edges": [],
     }
 
@@ -817,7 +822,7 @@ async def _inside(node_id: str, source: _Source, since: datetime, agents: _Agent
     if node_id.startswith("skill:"):
         return await _skill_inside(node_id.split(":", 1)[1], source, since, agents)
     if node_id == "engine":
-        return await _engine_inside(source, agents)
+        return await _engine_inside(source, agents, since)
     if node_id in ("gateway", "provider"):
         return await _models_inside(node_id, source, since)
     if node_id == "api":
@@ -831,7 +836,9 @@ def _drawn(inside: dict) -> dict:
     """The children a page draws under the open node, within the catalog's number, and the edges that reach them."""
     kept = inside["children"][:_FLOW["children"]]
     ids = {child["id"] for child in kept}
+    # idle: the children with a count of the period that is 0, drawn or not: what "Hide idle" of a page hides.
     return {"children": kept, "more_children": len(inside["children"]) - len(kept),
+            "idle": sum(1 for child in inside["children"] if child.get("count") == 0),
             "edges": [edge for edge in inside["edges"] if edge["target"] in ids and edge["count"]]}
 
 
@@ -871,15 +878,18 @@ BASES = (
      "Read from the code or a registry, not counted: which route a tool call reached and which table a request "
      "touched is stored nowhere."),
 )
-# The kinds of a step in the order of the layers: its words, and the kind of line of GET /flow it is drawn as.
+# The kinds of a step in the order of the layers: its words, the kind of line of GET /flow it is drawn as, the
+# box its line passes through, and whether it is drawn back from its target (a read comes back from the database).
 STEP_KINDS = (
-    ("schedule", "Scheduled run", "schedule"), ("delegation", "Delegation", "delegation"), ("tool", "Tool call", "tool"),
-    ("holds", "Holds the skill", "tool"), ("request", "Request to the API", "tool"),
-    ("write", "Write: towards the database", "write"), ("read", "Read: back from the database", "recall"),
+    ("schedule", "Scheduled run", "schedule", None, False), ("delegation", "Delegation", "delegation", None, False),
+    ("tool", "Tool call", "tool", None, False), ("holds", "Holds the skill", "tool", None, False),
+    ("request", "Request to the API", "tool", "api_client", False),
+    ("write", "Write: towards the database", "write", "orm", False), ("read", "Read: back from the database", "recall", "orm", True),
 )
 # The groups of a path in the order a page lists them, by the kind of their nodes.
 PATH = (("job", "Jobs"), ("agent", "Agents"), ("tool", "Tools"), ("route", "Routes"), ("table", "Tables"))
 BY_AGENT = "by agent and time"
+SESSION_BASES = {MEASURED: "measured from the rows of this conversation"}
 _TRACE = _FLOW["trace"]
 TRACE_NOTE = (
     "A measured step is counted from stored rows of the period and carries its count. A declared step is read from "
@@ -887,8 +897,8 @@ TRACE_NOTE = (
     "not that anything went."
 )
 _WHAT = {
-    "run": "Runs of this job the scheduler started for this agent in the period (aria_engine.runs; a skipped cycle is not counted).",
-    "delegation": "Sessions a session of the first agent started for the second in the period (sessions that name their starter).",
+    "run": "Runs of this job the scheduler started for this agent (aria_engine.runs; a skipped cycle is not counted).",
+    "delegation": "Sessions a session of the first agent started for the second (sessions that name their starter).",
     "tool": "Calls of this tool stored with the messages of the sessions (aria_engine.chat_messages and its archive).",
     "gone": "Calls of this tool by this agent between the start and the end of the runs (aria_data.skill_invocations). "
             "The messages of the session are gone and the row names the agent, not the session: this is by agent and time.",
@@ -961,8 +971,21 @@ def _runs(since, *where):
     """Runs by job, agent and session, with their first start, their last end and their number."""
     return (select(EngineRun.job_id, EngineRun.agent_id, EngineRun.session_id, EngineRun.kind, func.min(EngineRun.started_at),
                    func.max(func.coalesce(EngineRun.ended_at, func.now())), func.count())
-            .where(EngineRun.started_at >= since, EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED), *where)
+            .where(*([EngineRun.started_at >= since] if since is not None else []),
+                   EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED), *where)
             .group_by(EngineRun.job_id, EngineRun.agent_id, EngineRun.session_id, EngineRun.kind).limit(_TRACE["runs"]))
+
+
+def _session(session_id):
+    """One session, live or archived: its agent, when it began and was last written, and whether it is
+    private. A private session is never archived."""
+    from aria_engine import private_session
+
+    def one(model, private):
+        return select(model.agent_id, model.created_at, model.updated_at, private).where(model.id == session_id)
+
+    return union_all(one(EngineChatSession, EngineChatSession.privacy_mode == private_session.PRIVATE),
+                     one(EngineChatSessionArchive, literal(False)))
 
 
 def _tool_messages(since, sessions=None, agent=None, text=None):
@@ -1018,6 +1041,7 @@ class _Trace:
         self.nodes: dict[str, dict] = {}
         self.steps: dict[tuple, dict] = {}
         self.cut: list[str] = []
+        self.label: str | None = None
 
     # The nodes of a path: each names the boxes of the drawing it stands in, nearest first.
     def node(self, node_id: str, kind: str, label, sub: str = "", at=()) -> str:
@@ -1104,7 +1128,7 @@ class _Trace:
             if not level:
                 return
             called = await self.calls(sessions=level)
-            if depth == 0:
+            if depth == 0 and runs:
                 await self.gone(level, called, runs)
             if depth == _TRACE["depth"]:
                 return
@@ -1159,6 +1183,29 @@ class _Trace:
             if starter == agent_id and started != agent_id:
                 self.step(start, self.agent(started), "delegation", MEASURED, _WHAT["delegation"], count, _TURN_GUARDS)
         await self.calls(agent=agent_id)
+
+    async def from_session(self, session_id: str) -> bool:
+        """One conversation, from its own rows whatever the period (the trace has no ``since``): the job
+        whose run names it, the session that started it, the tools it called and the sessions it started.
+        False: no such session, or a private one, whose content is never read."""
+        ids = _uuids([session_id])
+        found = await self.source.rows("the session", _session(ids[0])) if ids else None
+        if not found or found[0][3]:
+            return False
+        agent_id, began, last, _ = found[0]
+        sessions = {str(ids[0]): self.agent(agent_id)}
+        self.label = f"Conversation of {self.agents.name(agent_id)}"
+        await self.up(sessions)
+        await self.down(sessions, [])
+        # Whether a call failed is stored by agent, not by session (aria_data.skill_invocations).
+        failed = await self.source.rows("failed tool calls by agent", _grouped(
+            (SkillInvocation.skill_name, SkillInvocation.tool_name), SkillInvocation.agent_id == agent_id,
+            SkillInvocation.success.is_(False), SkillInvocation.created_at >= began, SkillInvocation.created_at <= last))
+        for skill, tool, count in failed or []:
+            step = self.steps.get(("tool", sessions[str(ids[0])], f"tool:{_name(skill)}:{_name(tool)}", MEASURED))
+            if step is not None:
+                step.update(failures=int(count), failures_by=BY_AGENT)
+        return True
 
     async def callers(self, wanted, text=None) -> dict:
         """Who called these tools in the period: the agents, and the jobs behind their sessions."""
@@ -1286,6 +1333,11 @@ async def _follow(start: str, trace: _Trace) -> bool:
         if tools:
             await trace.callers(tools.__contains__)
         trace.holders(tools)
+    elif kind == "session":
+        if not await trace.from_session(rest):
+            return False
+        trace.onward()
+        return True
     else:
         return False
     trace.scheduled()
@@ -1314,7 +1366,8 @@ def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
 async def flow_trace(
     start: str | None = Query(None, alias="from", max_length=300, description=(
         "What to trace: job:<id>, agent:<id>, skill:<name>, tool:<skill>:<tool>, router:<name>, "
-        "route:<METHOD> <path>, table:<schema.table> or store:<group>. Without it: the list of what can be traced.")),
+        "route:<METHOD> <path>, table:<schema.table>, store:<group>, or session:<id> for one conversation "
+        "(from its own rows, whatever the period). Without it: the list of what can be traced.")),
     minutes: int | None = Query(None, ge=1, description="Length of the period in minutes, ending now."),
     db: AsyncSession = Depends(get_db),
     listed: list | None = Depends(agent_list),
@@ -1322,7 +1375,7 @@ async def flow_trace(
 ):
     """One item followed through every layer, in both directions. Every step says its ``basis``:
     ``measured`` (stored rows of the period, with a ``count``) or ``declared`` (read from the code, no count).
-    Reads only, within the catalog's limits. 404: nothing the flow knows by that id."""
+    Reads only, within the catalog's limits. 404: nothing the flow knows by that id, or a private session."""
     minutes, since, until = _period(minutes)
     source, agents = _Source(db), _Agents(listed)
     rows = await source.rows("scheduled jobs", select(EngineCronJob.id, EngineCronJob.name, EngineCronJob.agent_id, EngineCronJob.enabled))
@@ -1330,19 +1383,24 @@ async def flow_trace(
     whole = {
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         "bases": [{"key": key, "label": label, "what": what} for key, label, what in BASES],
-        "kinds": [{"key": key, "label": label, "drawn_as": drawn} for key, label, drawn in STEP_KINDS],
+        "kinds": [{"key": key, "label": label, "drawn_as": drawn, "through": through, "back": back}
+                  for key, label, drawn, through, back in STEP_KINDS],
         "note": TRACE_NOTE,
     }
     missing = [*([] if listed is not None else ["the agent list"]), *mapped["unavailable"]]
     if not start:
         return {**whole, "items": _traceable(mapped, agents, jobs), "matches": _TRACE["matches"],
                 "unavailable": [*missing, *source.unavailable]}
-    trace = _Trace(source, agents, mapped, since, jobs)
+    kind, _, rest = start.partition(":")
+    one = kind == "session"
+    trace = _Trace(source, agents, mapped, None if one else since, jobs)
     if not await _follow(start, trace):
         raise HTTPException(status_code=404, detail=f"Nothing to trace by '{start}'.")
-    kind, _, rest = start.partition(":")
+    if one:  # a conversation is measured from its own rows, not from those of a period
+        whole = {**whole, "period": None, "bases": [{"key": key, "label": SESSION_BASES.get(key, label), "what": what}
+                                                      for key, label, what in BASES]}
     return {
-        "from": {"id": start, "kind": kind, "label": (trace.nodes.get(start) or {}).get("label") or rest},
+        "from": {"id": start, "kind": kind, "label": trace.label or (trace.nodes.get(start) or {}).get("label") or rest},
         **whole, **trace.answer(), "cut": trace.cut, "unavailable": [*missing, *source.unavailable],
     }
 

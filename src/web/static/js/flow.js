@@ -8,6 +8,10 @@
  * when the parent is open; closed, the parent carries the lines of its agents as one line with
  * their sum. Dots move along a line that had traffic in the period. SVG and text nodes only: no
  * library, no markup made from an answer, no other host.
+ *
+ * A trace (16-T) is the answer of GET /flow/trace?from=<id>: its steps are drawn over the boxes they
+ * join, a measured step solid with its count, a declared step dashed with none, and listed in the
+ * panel. What had no traffic in the period is drawn muted after what moved, or hidden by one switch.
  */
 (function () {
     // `main` runs along the layers (x in columns, y when stacked), `cross` across them.
@@ -40,11 +44,22 @@
     // The nodes and edges to draw. `details` maps a node id to the answer of its inside, `open` holds
     // the ids that are open. Each node carries its depth under its parent; a hidden agent's lines go
     // to the nearest agent that is drawn, and lines of one kind between the same two nodes are one.
-    function graph(answer, details, open) {
+    function graph(answer, details, open, hideIdle) {
         const byId = new Map(answer.nodes.map(node => [node.id, node]));
         const parentOf = node => (node.parent != null && node.parent !== node.id && byId.has(node.parent) ? node.parent : null);
-        const under = id => answer.nodes.filter(other => parentOf(other) === id);
+        // One rule for what had no traffic in the period (16-T): an agent that no line with a count touches,
+        // itself or under it, and a child whose count is 0. It is drawn after what moved, or hidden behind
+        // one line. A count that is not available makes nothing idle.
+        const ends = edges => new Set(edges.flatMap(edge => [edge.source, edge.target]));
+        const busy = ends(answer.edges.filter(edge => edge.count > 0));
+        const unknown = ends(answer.edges.filter(edge => edge.count == null));
+        const moved = (node, met = new Set()) => busy.has(node.id) || unknown.has(node.id) || (!met.has(node.id) && Boolean(met.add(node.id))
+            && answer.nodes.some(other => parentOf(other) === node.id && moved(other, met)));
+        const isIdle = node => node.role === 'agent' && !moved(node);
+        const ordered = [...answer.nodes].sort((a, b) => Number(isIdle(a)) - Number(isIdle(b)));
+        const under = id => ordered.filter(other => parentOf(other) === id);
         const nodes = [];
+        let idleAgents = 0, agentLayer = null;
         const drawn = new Set();
         const stands = new Map();
         const seen = new Set();
@@ -60,30 +75,50 @@
         };
         const show = (node, depth, parent) => {
             if (seen.has(node.id)) return;
+            const idle = isIdle(node);
+            if (idle && hideIdle) {
+                const before = seen.size;
+                agentLayer = agentLayer || node.layer;
+                hide(node, null);
+                idleAgents += seen.size - before;
+                return;
+            }
             seen.add(node.id);
-            add(node, depth, parent);
+            add(idle ? { ...node, idle: true } : node, depth, parent);
             stands.set(node.id, node.id);
             const isOpen = open.has(node.id);
             under(node.id).forEach(other => (isOpen ? show(other, depth + 1, node.id) : hide(other, node.id)));
             const detail = isOpen ? details.get(node.id) : null;
             if (!detail) return;
+            let hidden = 0;
             (detail.children || []).forEach(child => {
                 if (drawn.has(child.id) || byId.has(child.id)) return;
-                add({ role: 'child', sub: '', ...child, layer: node.layer, child: true }, depth + 1, node.id);
+                const quiet = child.count === 0;
+                if (quiet && hideIdle) {
+                    hidden += 1;
+                    return;
+                }
+                add({ role: 'child', sub: '', ...child, layer: node.layer, child: true, ...(quiet ? { idle: true } : {}) }, depth + 1, node.id);
             });
-            if (detail.more_children > 0) {
-                add({ id: `${node.id}:more`, layer: node.layer, role: 'more', label: `${detail.more_children} more`,
+            // Beyond the children the read draws; with the idle hidden, those of them that are not idle.
+            const quietOnes = detail.idle > 0 ? detail.idle : 0;
+            const beyond = (detail.more_children || 0) - (hideIdle ? Math.max(0, quietOnes - hidden) : 0);
+            if (beyond > 0) {
+                add({ id: `${node.id}:more`, layer: node.layer, role: 'more', label: `${beyond} more`,
                       sub: 'in the panel', child: true, more: node.id }, depth + 1, node.id);
             }
-            // The last line under an open node: what the read counts as not called in the period.
-            if (detail.not_called > 0) {
-                add({ id: `${node.id}:idle`, layer: node.layer, role: 'more', label: `${detail.not_called} not called`,
+            // The last line under an open node whose idle children are hidden: how many the read counts.
+            if (hideIdle && quietOnes > 0) {
+                add({ id: `${node.id}:idle`, layer: node.layer, role: 'more', label: `${quietOnes} idle`,
                       sub: '', child: true, more: node.id }, depth + 1, node.id);
             }
         };
-        answer.nodes.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });
+        ordered.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });
         // Parents that name each other have no root: such agents are drawn as roots.
-        answer.nodes.forEach(node => show(node, 0, null));
+        ordered.forEach(node => show(node, 0, null));
+        if (idleAgents > 0) {
+            add({ id: 'agents:idle', layer: agentLayer, role: 'more', label: `${idleAgents} idle`, sub: '', child: true, more: 'agents:idle' }, 0, null);
+        }
 
         // The lines to the children of an open node are taken off the line to the node itself.
         const whole = answer.edges.map(edge => ({ ...edge }));
@@ -308,8 +343,11 @@
     const state = {
         minutes: null, answer: null, drawing: null, drawn: '', view: { k: 1, x: 0, y: 0 }, poll: null,
         edges: new Map(), nodes: new Map(), details: new Map(), open: new Set(), selected: null, focus: null,
-        quiet: new Set(),
+        quiet: new Set(), trace: null, plan: null, items: null, reading: null, matches: 12, hideIdle: false,
     };
+    // Between the line of a read and the line of a write of the same two boxes.
+    const TRACE_PAIR = 6;
+    const SESSION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     function make(name, attributes, ...children) {
         const element = document.createElementNS(SVG, name);
@@ -345,8 +383,10 @@
         return moment && !Number.isNaN(moment.getTime()) ? moment.toLocaleString() : '';
     }
 
-    async function read(path) {
-        const query = state.minutes ? `?minutes=${encodeURIComponent(state.minutes)}` : '';
+    async function read(path, more) {
+        const asked = new URLSearchParams(more || {});
+        if (state.minutes) asked.set('minutes', state.minutes);
+        const query = asked.toString() ? `?${asked}` : '';
         try {
             const response = await fetch(`${window.ARIA_API_BASE_URL}${path}${query}`);
             return response.ok ? await response.json() : null;
@@ -429,7 +469,7 @@
 
     function spoken(node) {
         const opened = node.opens ? (state.open.has(node.id) ? 'open' : 'closed, press to open') : '';
-        return [node.label || node.id, subLine(node), opened].filter(Boolean).join(', ');
+        return [node.label || node.id, subLine(node), opened, node.idle ? 'no traffic in the period' : ''].filter(Boolean).join(', ');
     }
 
     // A node is a button: a press opens or closes it and shows it in the panel.
@@ -439,7 +479,7 @@
         const role = ICONS[node.role] ? node.role : 'unknown';
         const open = state.open.has(node.id);
         const classes = ['flow-node', `flow-role-${role}`, node.isolated ? 'is-isolated' : '', node.depth > 0 ? 'is-child' : '',
-            node.more ? 'is-more' : '', open ? 'is-open' : ''].filter(Boolean).join(' ');
+            node.more ? 'is-more' : '', open ? 'is-open' : '', node.idle ? 'is-quiet' : ''].filter(Boolean).join(' ');
         const group = make('g', { class: classes, tabindex: '0', role: 'button', 'aria-label': spoken(node), 'data-node': node.id });
         if (node.opens) group.setAttribute('aria-expanded', String(open));
         const mark = node.opens ? (open ? '▾' : '▸') : '';
@@ -547,7 +587,7 @@
     function draw() {
         const answer = state.answer;
         const stacked = isStacked();
-        const drawing = graph(answer, state.details, state.open);
+        const drawing = graph(answer, state.details, state.open, state.hideIdle);
         const wanted = shape(answer, drawing, stacked);
         state.drawing = drawing;
         if (wanted === state.drawn) {
@@ -557,9 +597,11 @@
                 else if (held) held.edge = edge;
             });
             markSelected();
+            drawTrace();
             return;
         }
         const plan = layout(drawing, answer.layers, stacked);
+        state.plan = plan;
         const edges = make('g'), nodes = make('g');
         const view = make('g', { class: 'flow-view' }, edges, nodes);
         state.edges.clear();
@@ -575,6 +617,7 @@
         state.view = { k: 1, x: 0, y: 0 };
         applyView();
         markSelected();
+        drawTrace();
         // The node that was pressed is a new element after the drawing is made again: it keeps the focus.
         const pressed = state.focus && state.nodes.get(state.focus);
         state.focus = null;
@@ -643,6 +686,295 @@
             state.open.add(node.parent);
         }
         select(id, true);
+    }
+
+    // ── The trace (16-T): one item followed through the layers, both ways ───
+
+    // What a trace can start from: an id of the answers, by its kind.
+    function traceable(id) {
+        return /^(job|agent|skill|tool|router|route|table|store|session):./.test(String(id)) && !/:(more|idle|other)$/.test(String(id));
+    }
+
+    async function readTrace(id) {
+        const answer = await read('/flow/trace', { from: id });
+        const whole = answer && answer.from && ['steps', 'nodes', 'groups'].every(key => Array.isArray(answer[key]));
+        return whole ? answer : null;
+    }
+
+    function showTraceState() {
+        const tracing = state.trace;
+        document.getElementById('flow-trace-clear').hidden = !tracing;
+        document.getElementById('flow-trace-state').textContent = !tracing ? ''
+            : tracing.answer ? `Tracing ${tracing.answer.from.label}` : 'This trace is not available.';
+    }
+
+    async function trace(id) {
+        hideTip();
+        state.trace = { id, answer: await readTrace(id) };
+        if (state.answer) draw();
+        showTraceState();
+        showPanel();
+        panel.scrollTop = 0;
+    }
+
+    function clearTrace() {
+        state.trace = null;
+        document.getElementById('flow-filter').value = '';
+        drawTrace();
+        showTraceState();
+        showPanel();
+    }
+
+    // The box of the drawing a node of a trace stands in: the nearest of those it names that is drawn,
+    // and for an agent under a closed agent the nearest agent above it.
+    function standIn(node) {
+        const drawn = id => state.plan.places.has(id);
+        const named = node ? (node.at || []).find(drawn) : null;
+        if (named || !node) return named || null;
+        const byId = new Map(state.answer.nodes.map(other => [other.id, other]));
+        const met = new Set();
+        for (let at = byId.get((node.at || [])[0]); at && !met.has(at.id); at = byId.get(at.parent)) {
+            met.add(at.id);
+            if (drawn(at.id)) return at.id;
+        }
+        return null;
+    }
+
+    function tracePath(plan, s, t, off) {
+        const a = plan.places.get(s), b = plan.places.get(t);
+        if (a.slot === b.slot && a.outside === b.outside) return bow(plan.g, a, b, off);
+        const forward = b.m >= a.m;
+        const from = a.m + (forward ? a.hm : -a.hm), to = b.m + (forward ? -b.hm : b.hm), mid = (from + to) / 2;
+        return [['M', from, a.c + off], ['C', mid, a.c + off, mid, b.c + off, to, b.c + off]];
+    }
+
+    // One line of a trace: solid with its figure when measured, dashed without one when declared; its
+    // head points the way it goes; ◆ marks a guard on it.
+    function drawTraceLine(plan, line, kinds, guards, layer) {
+        const kind = kinds.get(line.kind) || {};
+        const measured = line.basis === 'measured';
+        const off = kind.back ? TRACE_PAIR : measured ? 0 : -TRACE_PAIR / 2;
+        const path = make('path', { class: 'flow-trace-line', d: pathData(plan, tracePath(plan, line.s, line.t, off)) });
+        const words = `${nameOf(line.s)} to ${nameOf(line.t)}, ${kind.label || line.kind}, ${line.basis}${measured ? `: ${figure(line.count)}` : ', not counted'}`;
+        const group = make('g', {
+            class: `flow-trace-step flow-kind-${word(kind.drawn_as)} is-${word(line.basis)} is-kind-${word(line.kind)}`,
+            role: 'img', 'aria-label': words,
+        }, make('title', {}, `${words}. ${line.what || ''}`), path);
+        layer.append(group);
+        const length = path.getTotalLength();
+        const at = share => {
+            const point = path.getPointAtLength(length * share);
+            return { x: point.x.toFixed(1), y: point.y.toFixed(1) };
+        };
+        const end = path.getPointAtLength(length), before = path.getPointAtLength(Math.max(0, length - 6));
+        const angle = (Math.atan2(end.y - before.y, end.x - before.x) * 180) / Math.PI;
+        group.append(make('path', { class: 'flow-trace-head', d: 'M0 0L-9 -4.5L-9 4.5Z',
+            transform: `translate(${end.x.toFixed(1)} ${end.y.toFixed(1)}) rotate(${angle.toFixed(1)})` }));
+        if (measured) group.append(make('text', { class: 'flow-count flow-trace-count', ...at(0.5) }, figure(line.count)));
+        if (line.guards.size) {
+            const mark = make('text', { class: 'flow-trace-guard', ...at(0.25) }, '◆');
+            mark.append(make('title', {}, `Guard: ${[...line.guards].map(name => guards[name] || name).join('; ')}`));
+            group.append(mark);
+        }
+    }
+
+    // The steps of the trace over the drawing: each between the boxes its two ends stand in, steps of
+    // one kind and basis between the same two boxes as one line. The rest of the drawing is dimmed.
+    function drawTrace() {
+        svg.querySelectorAll('.flow-trace').forEach(layer => layer.remove());
+        state.nodes.forEach(group => group.classList.remove('is-traced'));
+        const answer = state.trace && state.trace.answer;
+        const view = svg.querySelector('.flow-view');
+        const drawn = Boolean(answer && view && state.plan && state.answer);
+        svg.classList.toggle('is-tracing', drawn);
+        if (!drawn) return;
+        const plan = state.plan;
+        const nodes = new Map(answer.nodes.map(node => [node.id, node]));
+        const kinds = new Map((answer.kinds || []).map(kind => [kind.key, kind]));
+        const lines = new Map();
+        const lit = new Set([standIn(nodes.get(answer.from.id)), plan.places.has(answer.from.id) ? answer.from.id : null].filter(Boolean));
+        answer.steps.forEach(step => {
+            const a = standIn(nodes.get(step.source)), b = standIn(nodes.get(step.target));
+            if (!a || !b) return;
+            const through = (kinds.get(step.kind) || {}).through;
+            const middle = through && plan.places.has(through) && through !== a && through !== b ? through : null;
+            [a, b, middle].filter(Boolean).forEach(id => lit.add(id));
+            (middle ? [[a, middle], [middle, b]] : [[a, b]]).forEach(([from, to]) => {
+                if (from === to) return;
+                const [s, t] = (kinds.get(step.kind) || {}).back ? [to, from] : [from, to];
+                const key = [step.kind, step.basis, s, t].join('|');
+                const held = lines.get(key) || { kind: step.kind, basis: step.basis, s, t, count: 0, guards: new Set(), what: step.what };
+                if (step.basis === 'measured') held.count += step.count;
+                (step.guards || []).forEach(guard => held.guards.add(guard));
+                lines.set(key, held);
+            });
+        });
+        const layer = make('g', { class: 'flow-trace' });
+        view.insertBefore(layer, view.lastChild);
+        lines.forEach(line => drawTraceLine(plan, line, kinds, answer.guards || {}, layer));
+        lit.forEach(id => { if (state.nodes.has(id)) state.nodes.get(id).classList.add('is-traced'); });
+    }
+
+    function traceTerm(row) {
+        const term = html('dt');
+        const button = html('button', 'flow-row-button', row.label);
+        button.type = 'button';
+        button.dataset.trace = row.id;
+        button.addEventListener('click', () => trace(row.id));
+        term.append(button);
+        const words = [row.sub, (row.guards || []).length ? `◆ ${row.guards.join(', ')}` : ''].filter(Boolean);
+        if (words.length) term.append(html('small', 'flow-row-words', words.join(' · ')));
+        return term;
+    }
+
+    // The path of the trace as steps in the order of the layers: each row is pressed to trace from
+    // there; a group says once whether it was measured or is declared.
+    function traceBlock(alone) {
+        const { id, answer } = state.trace;
+        const block = html('section', 'flow-panel-trace');
+        const head = html('div', 'flow-panel-head');
+        const title = html('h3', '', `Trace: ${answer ? answer.from.label : id}`);
+        if (alone) title.id = 'flow-panel-title';
+        const clear = html('button', 'flow-button', 'Clear');
+        clear.type = 'button';
+        clear.addEventListener('click', clearTrace);
+        head.append(title, clear);
+        block.append(head);
+        if (!answer) {
+            block.append(html('p', 'status-source', 'This trace is not available: the API did not answer it.'));
+            return block;
+        }
+        const bases = new Map((answer.bases || []).map(basis => [basis.key, basis.label]));
+        const groups = answer.groups.filter(group => Array.isArray(group.rows) && group.rows.length);
+        if (!groups.length) block.append(html('p', 'status-source', 'Nothing was found on this path.'));
+        groups.forEach(group => {
+            const part = html('section', 'flow-panel-group');
+            part.dataset.group = word(group.key);
+            part.append(html('h4', '', group.label),
+                html('p', 'status-source flow-trace-basis', (group.bases || []).map(key => bases.get(key) || key).join(', then ')),
+                figureList(group.rows.map(row => {
+                    const measured = row.basis === 'measured';
+                    return [traceTerm(row), measured ? figure(row.count) : '', false, measured ? countTone(row.count) : null];
+                })));
+            if (group.more > 0) part.append(html('p', 'status-source', `and ${group.more} more`));
+            block.append(part);
+        });
+        Object.entries(answer.guards || {}).forEach(([name, words]) => block.append(html('p', 'status-source flow-trace-guards', `◆ ${name}: ${words}`)));
+        const label = node => (answer.nodes.find(other => other.id === node) || {}).label || node;
+        const failed = answer.steps.filter(step => step.failures > 0);
+        if (failed.length) {
+            block.append(html('p', 'status-source flow-row-words has-failures',
+                `Failed calls, ${failed[0].failures_by}: ${failed.map(step => `${label(step.target)} ${step.failures}`).join(', ')}.`));
+        }
+        if ((answer.cut || []).length) block.append(html('p', 'status-source', `Read in part: ${answer.cut.join('; ')}.`));
+        if ((answer.unavailable || []).length) block.append(html('p', 'status-source', `Not available now: ${answer.unavailable.join(', ')}.`));
+        if (answer.note) block.append(html('p', 'status-source', answer.note));
+        return block;
+    }
+
+    // Everything a trace can start from, read once, when the filter is first used.
+    function readItems() {
+        if (state.items || state.reading) return state.reading;
+        state.reading = (async () => {
+            const index = await read('/flow/trace');
+            state.reading = null;
+            if (!index || !Array.isArray(index.items)) return;
+            state.items = index.items;
+            if (index.matches > 0) state.matches = index.matches;
+        })();
+        return state.reading;
+    }
+
+    // The filter: type to find a job, an agent, a skill, a tool, a route or a table by the names of the
+    // answer; choosing one traces it. The id of a conversation is pasted whole: they are not listed.
+    function watchFilter() {
+        const input = document.getElementById('flow-filter');
+        const list = document.getElementById('flow-filter-list');
+        let active = -1;
+        const options = () => [...list.querySelectorAll('[role="option"]')];
+        const close = () => {
+            list.hidden = true;
+            list.replaceChildren();
+            input.setAttribute('aria-expanded', 'false');
+            input.removeAttribute('aria-activedescendant');
+            active = -1;
+        };
+        const choose = item => {
+            input.value = item.label;
+            close();
+            trace(item.id);
+        };
+        const mark = at => {
+            const all = options();
+            if (!all.length) return;
+            active = (at + all.length) % all.length;
+            all.forEach((option, index) => option.setAttribute('aria-selected', String(index === active)));
+            input.setAttribute('aria-activedescendant', all[active].id);
+            all[active].scrollIntoView({ block: 'nearest' });
+        };
+        const show = () => {
+            const words = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+            if (!words.length) {
+                close();
+                return;
+            }
+            const found = (state.items || []).filter(item => {
+                const text = `${item.kind} ${item.label} ${item.sub || ''} ${item.id}`.toLowerCase();
+                return words.every(one => text.includes(one));
+            });
+            const kept = found.slice(0, state.matches);
+            const lines = kept.map((item, at) => {
+                const line = html('li', 'flow-filter-item');
+                line.id = `flow-filter-option-${at}`;
+                line.setAttribute('role', 'option');
+                line.setAttribute('aria-selected', 'false');
+                line.append(html('span', 'flow-filter-kind', item.kind), html('span', '', item.label));
+                if (item.sub) line.append(html('small', 'flow-row-words', item.sub));
+                line.addEventListener('pointerdown', event => {
+                    event.preventDefault();
+                    choose(item);
+                });
+                line.item = item;
+                return line;
+            });
+            const note = !state.items ? 'The list of what can be traced is not available.'
+                : !found.length ? 'Nothing by that name.' : found.length > kept.length ? `${found.length - kept.length} more: type more of the name.` : '';
+            if (note) {
+                const last = html('li', 'flow-filter-note', note);
+                last.setAttribute('role', 'presentation');
+                lines.push(last);
+            }
+            list.replaceChildren(...lines);
+            list.hidden = false;
+            input.setAttribute('aria-expanded', 'true');
+            active = -1;
+        };
+        input.addEventListener('focus', readItems);
+        input.addEventListener('input', async () => {
+            await readItems();
+            show();
+        });
+        input.addEventListener('keydown', event => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                event.preventDefault();
+                if (list.hidden) show();
+                mark(active + (event.key === 'ArrowDown' ? 1 : -1));
+            } else if (event.key === 'Enter') {
+                event.preventDefault();
+                const all = options(), typed = input.value.trim();
+                if (all.length) choose((all[active] || all[0]).item);
+                else if (SESSION_ID.test(typed)) trace(`session:${typed}`);
+                else if (traceable(typed)) trace(typed);
+            } else if (event.key === 'Escape') {
+                close();
+            }
+        });
+        input.addEventListener('blur', close);
+        document.getElementById('flow-trace-clear').addEventListener('click', clearTrace);
+        document.getElementById('flow-hide-idle').addEventListener('change', event => {
+            state.hideIdle = event.target.checked;
+            redraw();
+        });
     }
 
     // ── The panel: the figures of the node that was pressed ─────────────────
@@ -721,11 +1053,18 @@
         const id = state.selected;
         const node = id ? nodeOf(id) : null;
         const inside = id ? state.details.get(id) : null;
-        const shown = Boolean(id && state.answer && (node || inside));
+        const picked = Boolean(id && state.answer && (node || inside));
+        const tracing = Boolean(state.trace && state.answer);
+        const shown = picked || tracing;
         const was = panel.hidden;
         panel.hidden = !shown;
         card.classList.toggle('has-panel', shown);
         if (!shown) return;
+        if (!picked) {
+            panel.replaceChildren(traceBlock(true));
+            if (was) panel.scrollTop = 0;
+            return;
+        }
         const close = html('button', 'flow-button', '×');
         close.type = 'button';
         close.setAttribute('aria-label', 'Close the panel');
@@ -733,7 +1072,11 @@
         const head = html('div', 'flow-panel-head');
         const title = html('h3', '', (inside && inside.label) || (node && node.label) || id);
         title.id = 'flow-panel-title';
-        head.append(title, close);
+        // A box or a child that a trace can start from has the action in its panel.
+        const go = html('button', 'flow-button flow-trace-go', 'Trace');
+        go.type = 'button';
+        go.addEventListener('click', () => trace(id));
+        head.append(title, ...(traceable(id) ? [go] : []), close);
         const isSkill = Boolean(inside && inside.kind === 'skill');
         const words = isSkill ? ['Skill', inside.sub].filter(Boolean).join(' · ') : inside ? inside.sub || '' : subLine(node);
         const parts = [head, html('p', 'status-source', words)];
@@ -746,7 +1089,7 @@
         const missing = inside && Array.isArray(inside.unavailable) ? inside.unavailable : [];
         if (missing.length) parts.push(html('p', 'status-source', `Not available now: ${missing.join(', ')}.`));
         if (inside) parts.push(linkLine(inside.link));
-        panel.replaceChildren(...parts);
+        panel.replaceChildren(...(tracing ? [traceBlock(false)] : []), ...parts);
         if (was) panel.scrollTop = 0;
     }
 
@@ -779,6 +1122,7 @@
             return entry;
         });
         entries.push(html('li', 'flow-legend-note', 'A figure on a line: what moved along it in the period; more dots, moving faster: more. A faint line: none. A dotted line: not available. ▸: a box that opens.'));
+        entries[entries.length - 1].append(html('span', 'flow-legend-trace', 'A muted box: no traffic in the period. In a trace, a solid line with a figure was measured in the period; a dashed line without a figure is declared in the code and was not counted. Its head points towards the database for a write and back from it for a read. ◆: a guard stands on the step.'));
         document.getElementById('flow-legend').replaceChildren(...entries);
     }
 
@@ -870,7 +1214,9 @@
         if (answer) {
             state.answer = answer;
             await readInsides();
+            if (state.trace) state.trace.answer = await readTrace(state.trace.id);
         }
+        showTraceState();
         refresh.removeAttribute('aria-busy');
         hideTip();
         showRead(answer);
@@ -1104,6 +1450,10 @@
 
     watchGestures();
     watchTools();
+    watchFilter();
+    // A link can lead to a trace: /architecture?trace=<id>, the id of anything a trace can start from.
+    const linked = new URLSearchParams(window.location.search).get('trace');
+    if (linked && traceable(linked)) state.trace = { id: linked, answer: null };
     load();
     follow(0);
 })();

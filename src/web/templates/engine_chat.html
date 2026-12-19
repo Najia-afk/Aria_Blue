@@ -1157,6 +1157,7 @@
                 <button id="sidebarToggle" class="page-btn" title="Toggle sessions"
                         style="padding:6px 10px;font-size:1rem;" onclick="toggleSidebar()">☰</button>
                 <h2 id="chatTitle">New Chat</h2>
+                <a id="chatOnDiagram" href="/architecture" hidden style="flex:0 1 auto;min-width:0;font-size:0.78rem;line-height:1.15;">On the architecture diagram</a>
             </div>
             <div class="chat-status">
                 <span class="dot" id="statusDot"></span>
@@ -1871,6 +1872,13 @@
     // ── State ───────────────────────────────────────────────────
     let ws = null;
     let sessionId = '{{ session_id or "" }}';
+    // 16-T: the link of the header leads to the open conversation on the architecture diagram. The
+    // title is written whenever a conversation opens or a new one begins: the link follows it.
+    new MutationObserver(() => {
+        const link = document.getElementById('chatOnDiagram');
+        link.hidden = !sessionId;
+        link.href = sessionId ? `/architecture?trace=session:${encodeURIComponent(sessionId)}` : '/architecture';
+    }).observe(document.getElementById('chatTitle'), { childList: true });
     let currentModel = '';
     let isStreaming = false;
     let streamingMessageEl = null;

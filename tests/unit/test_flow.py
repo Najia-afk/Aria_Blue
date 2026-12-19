@@ -291,16 +291,17 @@ def test_skills_opens_on_the_skills_of_the_registry_with_their_calls_and_a_skill
     goals, tickets = groups["skills"][:2]
     assert (goals["layer"], goals["tools"], goals["agents"], goals["sub"]) == ("L2", 2, ["Aria"], "L2 · 2 tools · held by 1")
     assert tickets["agents"] == ["Aria", "analyst"] and groups["skills"][3]["tools"] is None
-    # Drawn under the node: the skills that were called, busiest first, and the line of each agent that called one.
-    assert [(child["id"], child["read"]) for child in body["children"]] == [("skill:goals", True), ("skill:tickets", True), ("skill:health", True)]
+    # Drawn under the node: every skill, what moved first and the idle after it (16-T), and the line of each agent that called one.
+    assert [(child["id"], child["read"], child["count"]) for child in body["children"]] == [
+        ("skill:goals", True, 7), ("skill:tickets", True, 3), ("skill:health", True, 1), ("skill:idle", True, 0)]
     assert {(edge["source"], edge["target"]): edge["count"] for edge in body["edges"]} == {
         ("agent:aria", "skill:goals"): 7, ("agent:analyst", "skill:tickets"): 3, ("agent:other", "skill:health"): 1}
     assert body["more_children"] == 0 and body["link"] == FLOW["links"]["skills"]
-    # The skills of the registry that no row of the period names are counted by the read: "idle".
-    assert body["not_called"] == 1
+    # One rule for what had no traffic (16-T): it is a child like the others, and the read counts the idle, drawn or not.
+    assert body["idle"] == 1 and "not_called" not in body
     monkeypatch.setitem(flow._FLOW, "children", 2)
     body, _, _ = _node(client, "skills")
-    assert len(body["children"]) == 2 and body["more_children"] == 1 and len(body["edges"]) == 2
+    assert len(body["children"]) == 2 and body["more_children"] == 2 and len(body["edges"]) == 2 and body["idle"] == 1
     # One skill: the tools of its manifest and those its rows name, with calls and failures.
     session.rows["calls"] = [("a", True, 4), ("a", False, 2), ("zz", True, 1)]
     body, figures, groups = _node(client, "skill:goals")
@@ -334,6 +335,11 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert groups["running"] == [{"label": "Aria", "node": "agent:aria", "sub": "busy"}]
     assert groups["runs"] == [{"label": "Aria · cron", "count": 1}]
     assert [child["id"] for child in body["children"]] == ["job:j1", "job:j2"] and body["edges"] == []
+    # A job without a run in the period is idle (16-T): its count is 0, and the read says how many are.
+    assert [child["count"] for child in body["children"]] == [0, 0] and body["idle"] == 2
+    session.rows["aria_engine.runs"] = [("j2", 4)]
+    body, _, _ = _node(client, "engine")
+    assert [(child["id"], child["count"]) for child in body["children"]] == [("job:j2", 4), ("job:j1", 0)] and body["idle"] == 1
     # The models are named as the catalog names them, else as their usage rows do; no name is typed in the code.
     monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One"})
     body, figures, groups = _node(client, "gateway")
@@ -444,6 +450,8 @@ def _trace_reads(sql: str) -> str:
         return "invocations"
     if "DISTINCT" in sql:
         return "kept"
+    if "privacy_mode" in sql:
+        return "session"
     if "started_by_session" in sql or "metadata" in sql:
         return "delegations" if "GROUP BY" in sql else "starters" if " JOIN " in sql else "started"
     return "other"
@@ -616,3 +624,36 @@ def test_the_declared_map_of_this_code_names_the_models_that_exist_and_the_table
     # The gate is the engine's own: a tool it holds carries its name, a safe one does not.
     assert mapped["tools"]["tool:api_client:create_thought"]["guards"] == []
     assert any(tool["guards"] == ["consent_gate"] for tool in mapped["tools"].values())
+
+
+def test_one_conversation_is_traced_from_its_own_rows_whatever_the_period(traced):
+    client, session, _, flow = traced
+    session.rows.update({"session": [("aria", T0, T0 + timedelta(minutes=9), False)], "invocations": [("goals", "a", 1), ("x", "y", 3)]})
+    body = client.get("/flow/trace", params={"from": f"session:{S1}"}).json()
+    steps = _steps(body)
+
+    assert body["from"] == {"id": f"session:{S1}", "kind": "session", "label": "Conversation of Aria"} and body["period"] is None
+    assert {key: step["count"] for key, step in steps.items() if step["basis"] == "measured"} == {
+        ("schedule", "job:job-1", "agent:aria"): 3, ("tool", "agent:aria", "tool:goals:a"): 2, ("tool", "agent:aria", "tool:goals:b"): 1,
+        ("delegation", "agent:aria", "agent:analyst"): 1, ("tool", "agent:analyst", "tool:tickets:t"): 1}
+    # Failures are stored by agent, without a session: they say so; a tool with none carries no figure.
+    assert (steps["tool", "agent:aria", "tool:goals:a"]["failures"], steps["tool", "agent:aria", "tool:goals:a"]["failures_by"]) == (1, flow.BY_AGENT)
+    assert "failures" not in steps["tool", "agent:aria", "tool:goals:b"]
+    assert ("write", "route:POST /goals", "table:aria_data.goals") in steps and "count" not in steps["write", "route:POST /goals", "table:aria_data.goals"]
+    assert body["bases"][0]["label"] == "measured from the rows of this conversation"
+    # Its messages and runs are read by its id, not by a period; a declared job of its agent is not added.
+    for sql, _ in session.sent:
+        if _trace_reads(sql) in ("messages", "runs", "started"):
+            assert "created_at >=" not in sql and "started_at >=" not in sql and "LIMIT" in sql, sql
+    assert not any(step["basis"] == "declared" and step["kind"] == "schedule" for step in body["steps"])
+
+
+def test_a_private_or_unknown_session_is_404_and_none_of_its_messages_is_read(traced):
+    client, session, _, _ = traced
+    session.rows["session"] = [("aria", T0, T0, True)]
+    assert client.get("/flow/trace", params={"from": f"session:{S1}"}).status_code == 404
+    session.rows["session"] = []
+    assert client.get("/flow/trace", params={"from": f"session:{S2}"}).status_code == 404
+    assert client.get("/flow/trace", params={"from": "session:not-an-id"}).status_code == 404
+    assert not any(_trace_reads(sql) in ("messages", "started", "invocations", "runs") for sql, _ in session.sent)
+    assert f"session:{S1}" not in {item["id"] for item in client.get("/flow/trace").json()["items"]}

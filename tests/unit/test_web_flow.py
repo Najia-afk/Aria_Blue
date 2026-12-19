@@ -408,7 +408,7 @@ def test_idle_lines_of_the_table_wait_behind_one_control_and_the_home_page_has_n
     assert page.locator("#flow-table").count() == 0 and page.locator(".flow-node").count() == len(FLOW["nodes"])
 
 
-# 15-H: a skill under the open Skills box opens in the panel; the skills that were not called are one line.
+# 15-H: a skill under the open Skills box opens in the panel. 16-T: the skills that were not called are drawn, muted.
 SKILL = {
     "id": "skill:goals", "kind": "skill", "label": "goals", "sub": "L2",
     "figures": [{"label": "Tools", "value": 5}, {"label": "Tool calls of the period", "value": 1234}],
@@ -423,15 +423,26 @@ SIZES = """() => { const box = id => document.getElementById(id).getBoundingClie
     return [box('flow-stage').top, box('flow-stage').bottom, box('flow-panel').top, box('flow-panel').bottom, panel.scrollHeight, panel.clientHeight]; }"""
 
 
-def test_a_pressed_skill_shows_its_called_tools_in_the_panel_and_skills_says_how_many_were_not_called(page, dashboard):
-    _serve(dashboard, **{**INSIDES, "skills": {**INSIDES["skills"], "not_called": 27}, "skill:goals": SKILL})
+def test_a_pressed_skill_shows_its_called_tools_in_the_panel_and_idle_skills_are_muted_or_hidden_by_one_switch(page, dashboard):
+    quiet = {"id": "skill:quiet", "label": "quiet", "sub": "0 calls", "count": 0, "role": "skill", "read": True}
+    skills = {**INSIDES["skills"], "children": [*INSIDES["skills"]["children"], quiet], "more_children": 3, "idle": 3}
+    _serve(dashboard, **{**INSIDES, "skills": skills, "skill:goals": SKILL})
     seen = _open(page, dashboard, answer=TREE)
     page.locator('[data-node="skills"]').click()
     page.wait_for_selector('[data-node="skill:goals"]')
-    # Under the open box: the skills that were called, those not drawn, and last the count the read gives of those not called.
+    # One rule (16-T): what had no traffic is drawn, muted, after what moved; no "not called" line.
+    assert _ids(page)[2:6] == ["skills", "skill:goals", "skill:quiet", "skills:more"]
+    assert "is-quiet" in page.locator('[data-node="skill:quiet"]').get_attribute("class")
+    assert "is-quiet" not in page.locator('[data-node="skill:goals"]').get_attribute("class")
+    assert "not called" not in page.locator("#flow-svg").text_content()
+    # "Hide idle" hides it and leaves one line with the number the read gives; what is beyond is what is not idle.
+    page.check("#flow-hide-idle")
     assert _ids(page)[2:6] == ["skills", "skill:goals", "skills:more", "skills:idle"]
     idle = page.locator('[data-node="skills:idle"]')
-    assert "27 not called" in idle.get_attribute("aria-label") and "is-more" in idle.get_attribute("class")
+    assert "3 idle" in idle.get_attribute("aria-label") and "is-more" in idle.get_attribute("class")
+    assert "1 more" in page.locator('[data-node="skills:more"]').get_attribute("aria-label")
+    page.uncheck("#flow-hide-idle")
+    page.wait_for_selector('[data-node="skill:quiet"]')
     # A press on the skill marks it, and the panel is the skill's: its name, then its tools that were called.
     page.locator('[data-node="skill:goals"]').click()
     page.wait_for_function("document.querySelector('#flow-panel h3').textContent === 'goals'")
@@ -474,3 +485,167 @@ def test_on_a_phone_the_panel_is_beneath_the_drawing(page, dashboard):
                     for name in ("flow-stage", "flow-panel"))
     assert panel[0] >= stage[1] and page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
     assert seen.errors == []
+
+
+# ── PKG 16-T: a trace is drawn over the boxes and listed in the panel; idle is one rule ──────────
+
+def _trace_node(node_id, kind, label, at, basis, count=None, guards=(), sub=""):
+    return {"id": node_id, "kind": kind, "label": label, "sub": sub, "at": at, "basis": basis, "guards": list(guards),
+            **({"count": count} if basis == "measured" else {})}
+
+
+def _step(kind, source, target, basis, count=None, guards=(), **more):
+    return {"id": f"{kind}:{source}>{target}", "source": source, "target": target, "kind": kind, "basis": basis,
+            "what": f"What a {kind} step says.", "guards": list(guards), **({"count": count} if basis == "measured" else {}), **more}
+
+
+_TRACED = [
+    _trace_node("job:j1", "job", "Morning", ["job:j1", "engine"], "measured", 3),
+    _trace_node("agent:aria", "agent", "Aria", ["agent:aria"], "measured", 3, ["allowance"]),
+    _trace_node("agent:analyst", "agent", "analyst", ["agent:analyst"], "measured", 1),
+    _trace_node("tool:goals:add_goal", "tool", "add_goal", ["skill:goals", "skills"], "measured", 5, ["consent_gate"], sub="goals"),
+    _trace_node("route:POST /goals", "route", "POST /goals", ["router:goals", "api"], "declared", guards=["signed_identity"], sub="goals"),
+    _trace_node("route:GET /goals", "route", MARKUP, ["router:goals", "api"], "declared"),
+    _trace_node("table:aria_data.goals", "table", "aria_data.goals", ["table:aria_data.goals", "store:memory"], "declared"),
+]
+TRACE = {
+    "from": {"id": "job:j1", "kind": "job", "label": "Morning"}, "period": {"minutes": 60},
+    "bases": [{"key": "measured", "label": "measured in the period", "what": ""}, {"key": "declared", "label": "declared in the code", "what": ""}],
+    "kinds": [{"key": key, "label": label, "drawn_as": drawn, "through": through, "back": back} for key, label, drawn, through, back in (
+        ("schedule", "Scheduled run", "schedule", None, False), ("delegation", "Delegation", "delegation", None, False),
+        ("tool", "Tool call", "tool", None, False), ("request", "Request to the API", "tool", "api_client", False),
+        ("write", "Write", "write", "orm", False), ("read", "Read", "recall", "orm", True))],
+    "steps": [
+        _step("schedule", "job:j1", "agent:aria", "measured", 3, ["allowance"]),
+        _step("tool", "agent:aria", "tool:goals:add_goal", "measured", 5, ["consent_gate"]),
+        _step("delegation", "agent:aria", "agent:analyst", "measured", 1),
+        _step("request", "tool:goals:add_goal", "route:POST /goals", "declared", guards=["signed_identity"], via="direct"),
+        _step("request", "tool:goals:add_goal", "route:GET /goals", "declared", via="direct"),
+        _step("write", "route:POST /goals", "table:aria_data.goals", "declared", how="add"),
+        _step("read", "route:GET /goals", "table:aria_data.goals", "declared", how="select"),
+    ],
+    "nodes": _TRACED,
+    "groups": [{"key": kind, "label": label, "bases": bases, "more": 0, "rows": [node for node in _TRACED if node["kind"] == kind]}
+               for kind, label, bases in (("job", "Jobs", ["measured"]), ("agent", "Agents", ["measured"]), ("tool", "Tools", ["measured"]),
+                                          ("route", "Routes", ["declared"]), ("table", "Tables", ["declared"]))],
+    "guards": {"allowance": "the allowance at the model gateway", "consent_gate": "the consent gate", "signed_identity": "the signed caller"},
+    "cut": [], "unavailable": [], "note": "A declared step is read from the code and carries no count.",
+    # The same path answers the list of what can be traced.
+    "items": [{"id": "job:j1", "kind": "job", "label": "Morning", "sub": "Aria"},
+              {"id": "table:aria_data.goals", "kind": "table", "label": "aria_data.goals", "sub": ""},
+              {"id": "tool:goals:add_goal", "kind": "tool", "label": MARKUP, "sub": "goals"},
+              {"id": "skill:goals", "kind": "skill", "label": "goals", "sub": "2 tools"}],
+    "matches": 2,
+}
+TRACE_LINES = """() => [...document.querySelectorAll('.flow-trace-step')].map(step => [step.getAttribute('aria-label'),
+    step.classList.contains('is-declared'), step.querySelectorAll('.flow-trace-count').length,
+    getComputedStyle(step.querySelector('.flow-trace-line')).strokeDasharray !== 'none', step.querySelectorAll('.flow-trace-guard').length,
+    [...step.classList].find(name => name.startsWith('flow-kind-'))])"""
+TRACED = "() => [...document.querySelectorAll('.flow-node.is-traced')].map(node => node.dataset.node)"
+
+
+def _traces(seen):
+    return [request for request in seen.requests if "/flow/trace" in request]
+
+
+def test_the_filter_traces_what_is_chosen_measured_lines_are_solid_with_a_count_declared_ones_dashed_without(page, dashboard):
+    dashboard.api["/flow/trace"] = TRACE
+    seen = _open(page, dashboard, answer=TREE)
+    # Nothing is asked of the trace until the filter is used; no trace, no line, no Clear.
+    assert _traces(seen) == [] and page.locator(".flow-trace-step").count() == 0 and page.locator("#flow-trace-clear").is_hidden()
+    page.fill("#flow-filter", "morn")
+    page.wait_for_selector("#flow-filter-list [role=option]")
+    assert [option.inner_text().split("\n")[:2] for option in page.locator("#flow-filter-list [role=option]").all()] == [["JOB", "Morning"]]
+    # A name of the answer is text in the list too, and the list keeps the number of lines the answer gives.
+    page.fill("#flow-filter", "goals")
+    assert page.locator("#flow-filter-list [role=option]").count() == 2 and page.locator("#flow-filter-list img").count() == 0
+    assert "1 more" in page.locator(".flow-filter-note").inner_text()
+    page.fill("#flow-filter", "morn")
+    page.press("#flow-filter", "ArrowDown")
+    assert page.get_attribute("#flow-filter", "aria-activedescendant") == "flow-filter-option-0"
+    page.press("#flow-filter", "Enter")
+    page.wait_for_selector(".flow-trace-step")
+    assert _traces(seen) == ["/api/flow/trace", "/api/flow/trace?from=job%3Aj1"]
+    # Each line of the trace: [words, declared, figures on it, dashed, guard marks, the colour it takes].
+    assert page.evaluate(TRACE_LINES) == [
+        ["Engine to Aria, Scheduled run, measured: 3", False, 1, False, 1, "flow-kind-schedule"],
+        ["Aria to Skills, Tool call, measured: 5", False, 1, False, 1, "flow-kind-tool"],
+        ["Skills to API, Request to the API, declared, not counted", True, 0, True, 1, "flow-kind-tool"],
+        ["API to Memory, Write, declared, not counted", True, 0, True, 0, "flow-kind-write"],
+        ["Memory to API, Read, declared, not counted", True, 0, True, 0, "flow-kind-recall"],
+    ]
+    assert page.locator(".flow-trace-step.is-measured .flow-trace-count").all_text_contents() == ["3", "5"]
+    # The path is lit across the layers and the rest is dimmed; a hidden agent stands in its parent.
+    assert sorted(page.evaluate(TRACED)) == ["agent:aria", "api", "engine", "skills", "store:memory"]
+    assert "is-tracing" in page.get_attribute("#flow-svg", "class") and page.locator("#flow-trace-state").inner_text() == "Tracing Morning"
+    dimmed = "node => Number(getComputedStyle(document.querySelector(`[data-node='${node}']`)).opacity)"
+    page.wait_for_function(f"({dimmed})('gateway') < 0.5", timeout=3000)
+    assert page.evaluate(dimmed, "engine") == 1
+    # The panel lists the path in the order of the layers and says once per group how it is known.
+    assert page.locator("#flow-panel-title").inner_text() == "Trace: Morning"
+    assert page.evaluate("[...document.querySelectorAll('.flow-panel-trace [data-group]')].map(group => "
+                         "[group.dataset.group, group.querySelector('.flow-trace-basis').textContent, group.querySelectorAll('dt').length])") == [
+        ["job", "measured in the period", 1], ["agent", "measured in the period", 2], ["tool", "measured in the period", 1],
+        ["route", "declared in the code", 2], ["table", "declared in the code", 1]]
+    figures = page.evaluate("[...document.querySelectorAll('.flow-panel-trace dd')].map(cell => cell.textContent)")
+    assert figures == ["3", "3", "1", "5", "", "", ""]
+    assert page.locator(".flow-panel-trace img").count() == 0 and "◆ consent_gate: the consent gate" in page.locator("#flow-panel").inner_text()
+    assert "measured in the period" in page.locator("#flow-legend").inner_text() and "declared in the code" in page.locator("#flow-legend").inner_text()
+    # A step is pressed to trace from there; a box in the panel has the action too; Clear ends it.
+    page.click('.flow-panel-trace [data-trace="table:aria_data.goals"]')
+    page.wait_for_function("document.querySelectorAll('.flow-trace-step').length > 0")
+    assert _traces(seen)[-1] == "/api/flow/trace?from=table%3Aaria_data.goals"
+    page.locator('[data-node="agent:aria"]').click()
+    page.wait_for_selector(".flow-trace-go")
+    page.click(".flow-trace-go")
+    page.wait_for_timeout(200)
+    assert _traces(seen)[-1] == "/api/flow/trace?from=agent%3Aaria"
+    page.click("#flow-trace-clear")
+    assert page.locator(".flow-trace-step").count() == 0 and "is-tracing" not in (page.get_attribute("#flow-svg", "class") or "")
+    assert page.locator("#flow-trace-clear").is_hidden() and page.locator(".flow-panel-trace").count() == 0
+    assert {call["method"] for call in dashboard.sent} == {"GET"} and seen.errors == []
+
+
+def test_a_link_opens_the_page_on_a_trace_also_of_one_conversation_and_on_a_phone_nothing_is_wider_than_the_screen(page, dashboard):
+    dashboard.api["/flow/trace"] = {**TRACE, "from": {"id": "session:s", "kind": "session", "label": "Conversation of Aria"}, "period": None}
+    session = "0f8fad5b-d9cb-469f-a165-70867728950e"
+    seen = _open(page, dashboard, path=f"/architecture?trace=session:{session}", width=390)
+    page.wait_for_selector(".flow-trace-step")
+    assert _traces(seen) == [f"/api/flow/trace?from=session%3A{session}"]
+    assert page.locator("#flow-panel-title").inner_text() == "Trace: Conversation of Aria" and not page.locator("#flow-trace-clear").is_hidden()
+    assert page.locator(".flow-trace-step.is-declared .flow-trace-count").count() == 0
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # The panel is beneath the drawing, and the filter is reached and used with the keyboard alone.
+    stage, panel = page.locator("#flow-stage").bounding_box(), page.locator("#flow-panel").bounding_box()
+    assert panel["y"] >= stage["y"] + stage["height"] - 1
+    page.click("#flow-trace-clear")
+    page.focus("#flow-filter")
+    page.keyboard.type(session.upper())
+    page.keyboard.press("Enter")
+    page.wait_for_selector(".flow-trace-step")
+    # A conversation is not in the list: its id is pasted whole.
+    assert _traces(seen)[-1] == f"/api/flow/trace?from=session%3A{session.upper()}" and seen.errors == []
+
+
+def test_hide_idle_hides_the_agents_without_traffic_behind_one_line():
+    answer = {**TREE, "nodes": [*TREE["nodes"], _node("agent:sleeper", "agents", "sleeper", "agent", parent=None, opens=False),
+                                _node("agent:unknown", "agents", "unknown", "agent", parent=None, opens=False)],
+              "edges": [*TREE["edges"], _edge("engine", "agent:sleeper", "schedule", 0), _edge("engine", "agent:unknown", "schedule", None)]}
+    shown = _pure("flow.graph(args[0], new Map(), new Set(), false)", answer)
+    agents = [(node["id"], node.get("idle", False)) for node in shown["nodes"] if node["id"].startswith("agent")]
+    # A count that is not available makes nobody idle; the idle agent is drawn after those that moved.
+    assert agents == [("agent:aria", False), ("agent:unknown", False), ("agent:sleeper", True)]
+    hidden = _pure("flow.graph(args[0], new Map(), new Set(), true)", answer)
+    assert [node["id"] for node in hidden["nodes"] if node["layer"] == "agents"] == ["agent:aria", "agent:unknown", "agents:idle"]
+    assert next(node["label"] for node in hidden["nodes"] if node["id"] == "agents:idle") == "1 idle"
+    assert not any("sleeper" in edge["id"] for edge in hidden["edges"])
+
+
+def test_the_chat_header_has_one_link_to_the_open_conversation_on_the_diagram():
+    chat = (WEB / "templates/engine_chat.html").read_text(encoding="utf-8")
+    assert chat.count('id="chatOnDiagram"') == 1 and chat.count("On the architecture diagram") == 1
+    header = chat[chat.index('<div class="chat-header">'):chat.index('<div class="chat-status">')]
+    assert '<a id="chatOnDiagram" href="/architecture" hidden' in header
+    assert "`/architecture?trace=session:${encodeURIComponent(sessionId)}`" in chat and "link.hidden = !sessionId" in chat
+    # The diagram is not embedded in the chat page.
+    assert "_flow.html" not in chat and "flow.js" not in chat
