@@ -6,9 +6,9 @@ Aria is an autonomous AI agent. She runs on her owner's machine as a set of Dock
 
 This repository holds what she is made of: the engine that runs her agents, her skills (the tools she calls), the API with its database schema, the dashboard, the files that tell each agent who it is, the Docker Compose stack, the tests and the documents.
 
-![The live architecture diagram of the dashboard: the parts of Aria as boxes in layers, the models beside them, and lines between the parts that call each other](docs/images/architecture.png)
+![The live architecture diagram of the dashboard over seven days: the two triggers, the chat engine, the agents and their delegations, the skills, the API client, the security and guards at the API's entrance, the ORM, the stores of the database, the endpoints outside, and the model path beneath](docs/images/architecture.png)
 
-*The Architecture page of the dashboard. It is drawn from what the API answers at `GET /flow`: the boxes are the parts that run, and the lines carry the calls counted in the chosen period.*
+*The Architecture page of the dashboard, seven days of a running instance. Every box and every figure is read from the API (`GET /flow`): who triggered a turn, which agent called which skill or delegated to which agent, what went through the API's guards to which store, what left for the web, the code sandbox or a social platform, and every model call. A solid line with a figure was measured; a dashed line is declared in the code. Pressing an item lights its path across the layers (`GET /flow/trace`).*
 
 ![The activity chart of the Tickets page: tickets by day and state, as stacked bars](docs/images/tickets-activity.png)
 
