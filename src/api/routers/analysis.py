@@ -3,8 +3,8 @@ Analysis endpoints — Patterns, Compression, Seed.
 
 Provides REST endpoints that integrate with
 aria_skills/{pattern_recognition,memory_compression}.
-All heavy lifting is done in the skills; these endpoints serve as a thin
-HTTP façade for the web dashboard and external callers.
+Compression is done in its skill. Pattern detection reads tables, so it runs here
+(pattern_detection.py) and keeps its findings in their own store (pattern_findings.py).
 
 Sentiment endpoints have been extracted to routers/sentiment.py.
 """
@@ -13,7 +13,7 @@ import hashlib
 import logging
 from typing import Any
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from aria_engine import memory_scope
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -29,6 +29,8 @@ from db.models import (
     WorkingMemory,
 )
 from deps import get_db
+import pattern_detection
+import pattern_findings
 
 # S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
 from aria_engine.embeddings import embed_text as _generate_embedding
@@ -116,6 +118,9 @@ class PatternDetectionRequest(BaseModel):
     memories: list[dict[str, Any]] | None = None
     min_confidence: float = Field(0.3, ge=0, le=1)
     store: bool = True
+    # What api_client__detect_patterns sends: only the memories of this category, at most this many.
+    category: str | None = None
+    limit: int | None = None
 
 
 class CompressionRequest(BaseModel):
@@ -131,118 +136,32 @@ class SessionCompressionRequest(BaseModel):
 
 @router.post("/patterns/detect")
 async def detect_patterns(req: PatternDetectionRequest, db: AsyncSession = Depends(get_db)):
-    """Run pattern detection on memories."""
-    from aria_skills.pattern_recognition import PatternRecognizer, MemoryItem
+    """Find what recurs in the tickets, the job runs, the tool calls and the memories (15-P).
 
-    memories = req.memories
-    if not memories:
-        # Fetch from semantic memory
-        stmt = (
-            select(SemanticMemory)
-            .order_by(SemanticMemory.created_at.desc())
-            .limit(200)
-        )
-        result = await db.execute(stmt)
-        items = result.scalars().all()
-        memories = [
-            {
-                "id": str(m.id),
-                "content": m.content,
-                "category": m.category,
-                "timestamp": m.created_at.isoformat() if m.created_at else None,
-                "metadata": m.metadata_json or {},
-            }
-            for m in items
-        ]
-
-    if len(memories) < 10:
-        return {"patterns_found": 0, "patterns": [],
-                "message": "Need >= 10 memories for pattern detection"}
-
-    recognizer = PatternRecognizer(window_days=30)
-    mem_items = [MemoryItem.from_dict(m) for m in memories]
-    detection = await recognizer.analyze(mem_items, min_confidence=req.min_confidence)
-
-    # Store in semantic memory if requested (dedup: update existing patterns)
-    stored_ids = []
-    if req.store:
-        for p in detection.patterns_found[:20]:
-            content_text = (f"Pattern: {p.type.value} — {p.subject} "
-                           f"(confidence={p.confidence:.2f})")
-            new_meta = {
-                "pattern_type": p.type.value,
-                "subject": p.subject,
-                "confidence": p.confidence,
-                "evidence": p.evidence[:5],
-            }
-            try:
-                embedding = await _generate_embedding(content_text)
-            except Exception:
-                logger.warning("Embedding generation failed for pattern %s — skipping", p.subject)
-                continue
-
-            # Check for existing pattern with same type+subject
-            existing_stmt = (
-                select(SemanticMemory)
-                .where(SemanticMemory.category == "pattern_detection")
-                .where(SemanticMemory.metadata_json["pattern_type"].astext == p.type.value)
-                .where(SemanticMemory.metadata_json["subject"].astext == p.subject)
-                .limit(1)
-            )
-            existing = (await db.execute(existing_stmt)).scalar_one_or_none()
-            if existing:
-                existing.content = content_text
-                existing.summary = content_text[:100]
-                existing.importance = p.confidence
-                existing.metadata_json = new_meta
-                existing.embedding = embedding
-            else:
-                mem = SemanticMemory(
-                    content=content_text,
-                    summary=content_text[:100],
-                    category="pattern_detection",
-                    embedding=embedding,
-                    importance=p.confidence,
-                    source="analysis_api",
-                    metadata_json=new_meta,
-                )
-                db.add(mem)
-        await db.commit()
-
-    return {
-        "patterns_found": len(detection.patterns_found),
-        "patterns": [p.to_dict() for p in detection.patterns_found],
-        "new_patterns": detection.new_patterns,
-        "persistent_patterns": detection.persistent_patterns,
-        "memories_analyzed": detection.total_memories_analyzed,
-    }
-
-
-@router.get("/patterns/history")
-async def get_pattern_history(limit: int = 50, db: AsyncSession = Depends(get_db)):
-    """Get stored pattern detections from semantic memory."""
-    stmt = (
-        select(SemanticMemory)
-        .where(SemanticMemory.category == "pattern_detection")
-        .order_by(SemanticMemory.created_at.desc())
-        .limit(limit)
+    ``store`` keeps the findings in aria_data.pattern_findings, one row per kind and subject;
+    nothing is written to semantic memory. ``memories``, ``category`` and ``limit`` change what
+    the subject detector reads; its findings are then answered and not kept.
+    """
+    return await pattern_detection.detect(
+        db, memories=req.memories, category=req.category, limit=req.limit,
+        min_confidence=req.min_confidence, keep=req.store,
     )
-    result = await db.execute(stmt)
-    items = result.scalars().all()
-    return {
-        "items": [
-            {
-                "id": str(m.id),
-                "content": m.content,
-                "category": m.category,
-                "importance": m.importance,
-                "metadata": m.metadata_json,
-                "created_at": m.created_at.isoformat() if m.created_at else None,
-            }
-            for m in items
-        ],
-        "total": len(items),
-    }
+
+
+@router.get("/patterns/findings")
+@router.get("/patterns/history")  # the path the page asked before the store; the same answer
+async def list_pattern_findings(
+    kind: str | None = None,
+    trend: str | None = None,
+    min_frequency: float | None = Query(None, ge=0),
+    min_growth_rate: float | None = Query(None, ge=0),
+    limit: int = Query(100, ge=1),
+    db: AsyncSession = Depends(get_db),
+):
+    """The findings store, ranked, with what it holds by kind and by trend and when detection last ran."""
+    return await pattern_findings.listed(
+        db, kind=kind, trend=trend, min_frequency=min_frequency, min_growth_rate=min_growth_rate, limit=limit,
+    )
 
 
 # ── Compression Endpoints ──────────────────────────────────────────────────

@@ -7,38 +7,21 @@ metadata: {"aria": {"emoji": "🔍"}}
 
 # aria-pattern-recognition
 
-Behavioral pattern detection engine. Analyzes memory streams to find
-recurring topics, temporal habits, sentiment drift, emerging interests,
-and knowledge gaps. Stores detected patterns in semantic memory.
+Her tools over the findings store. Detection reads tables, so it runs in the API
+(`POST /analysis/patterns/detect`, through `api_client`); what it finds is kept in
+`aria_data.pattern_findings`, one finding per kind and subject, and is no semantic memory.
 
-## Architecture
+## Kinds of finding
 
-```
-Memory stream (list of memory dicts)
-    ↓
-TopicExtractor (9 keyword domains + entity regex + tech regex)
-    ↓
-FrequencyTracker (sliding window, default 30 days)
-    ↓
-PatternRecognizer
-    ├── Topic recurrence (repeated subjects)
-    ├── Interest emergence (growth rate analysis)
-    ├── Temporal patterns (peak hours, active days)
-    ├── Sentiment drift (valence trend over time)
-    └── Knowledge gaps (repeated questions)
-    ↓
-SemanticMemory (category: pattern_detection)
-```
-
-## Pattern Types
-
-| Type | Description | Detection Method |
-|------|-------------|-----------------|
-| `topic_recurrence` | Same topic appears repeatedly | Frequency ≥ min threshold |
-| `interest_emergence` | New topic growing rapidly | Recent/historical ratio ≥ growth rate |
-| `temporal` | Usage patterns by hour/day | Peak hour and active day analysis |
-| `sentiment_drift` | Emotional trend over time | Linear regression on valence |
-| `knowledge_gap` | Same question asked repeatedly | Question mark + recurrence |
+| Kind | What it counts, over the last 30 days |
+|------|----------------------------------------|
+| `ticket_blocked` | Tickets of one kind moved to a blocked state |
+| `ticket_reopened` | Tickets of one kind closed and then opened again |
+| `ticket_title_repeated` | A ticket title that was made again |
+| `job_failure` | A scheduled job that failed again with the same error |
+| `tool_failure` | A tool that failed repeatedly for one agent |
+| `knowledge_gap` | A search or read tool that answered no rows repeatedly for one agent |
+| `topic_recurrence` | A subject that recurs in the memories, the words of job names and activity actions left out |
 
 ## Usage
 
@@ -62,31 +45,28 @@ pattern_recognition__get_pattern_stats({})
 ## Functions
 
 ### detect_patterns
-Run full pattern detection on a list of memories. If no memories provided,
-auto-fetches from semantic memory via api_client. Stores top 20 detected
-patterns back into semantic memory with confidence scores.
+Asks the API to detect (POST /analysis/patterns/detect). The API reads the tickets and their
+events, the runs of jobs, the tool calls and the memories of the last 30 days and keeps what
+recurs in the findings store (aria_data.pattern_findings), one finding per kind and subject.
+Nothing is written to semantic memory. Kinds: `ticket_blocked`, `ticket_reopened`,
+`ticket_title_repeated`, `job_failure`, `tool_failure`, `knowledge_gap`, `topic_recurrence`.
+Confidence = support / (support + minimum support); the trend compares the two halves of the period.
 
 ### get_recurring
-Get topics that appear with frequency above a threshold (events per day).
-Uses the internal frequency tracker's sliding window.
+Reads the store: the findings that recur at least `min_frequency` times a day.
 
 ### get_emerging
-Get topics that are growing rapidly (recent frequency ÷ historical
-frequency ≥ growth rate multiplier).
+Reads the store: the findings whose later half of the period holds `min_growth_rate` times the
+events of the earlier half, and the new ones.
 
 ### get_pattern_stats
-Get statistics from the last detection run — pattern counts by type,
-new vs persistent patterns, analysis window.
+Reads the store: findings by kind and by trend, and when detection last ran.
 
 ## Web Dashboard
 
-Available at `/patterns` in the Aria web UI. Features:
-- Chart.js doughnut chart (patterns by type)
-- Confidence distribution bar chart
-- Pattern list with color-coded type indicators
-- Type filter dropdown
-- "Run Detection" button
+Available at `/patterns` in the Aria web UI: the findings ranked by how often they recur, with
+their trend and links to the tickets or events behind them.
 
 ## Dependencies
-- `api_client` (semantic memory for storage and retrieval)
+- `api_client` (the detect route and the findings store)
 ```

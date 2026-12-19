@@ -310,6 +310,19 @@ def test_the_operator_log_table_is_made_at_start(session, monkeypatch):
     assert "REFERENCES" not in table and report["failed"] == []
 
 
+def test_the_findings_store_is_made_at_start_with_one_row_per_kind_and_subject(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch)
+    made = [s for s, _ in conn.statements if "pattern_findings" in s]
+    table = next(s for s in made if s.startswith("CREATE TABLE IF NOT EXISTS aria_data.pattern_findings "))
+    columns = ("kind", "subject", "support", "recent", "period_days", "trend", "confidence", "evidence",
+               "first_seen", "last_seen", "detected_at")
+    assert all(f"{column} " in table for column in columns) and "REFERENCES" not in table and "vector" not in table.lower()
+    unique = next(s for s in made if s.startswith("CREATE UNIQUE INDEX IF NOT EXISTS uq_pattern_findings_kind_subject "))
+    assert " ".join(unique.split()).endswith("ON aria_data.pattern_findings (kind, subject)")
+    # A new table and its indexes, nothing on a table that was there.
+    assert not [s for s in made if s.startswith(("ALTER", "DROP", "DELETE", "UPDATE"))] and report["failed"] == []
+
+
 def test_the_ticket_tables_are_made_at_start_beside_the_old_tables_which_no_step_touches(session, monkeypatch):
     conn, report = _bootstrap(session, monkeypatch)
     sql = [statement for statement, _ in conn.statements]

@@ -1,20 +1,19 @@
 # aria_skills/pattern_recognition/__init__.py
 """
-Behavioural Pattern Recognition — Full Production Implementation.
+Pattern recognition: her tools over the findings store (package 15-P).
 
-Detects five pattern types in memory stream:
-  TOPIC_RECURRENCE    — subjects that come up repeatedly
-  TEMPORAL_PATTERN    — time-based activity clusters
-  SENTIMENT_DRIFT     — emotional trend changes
-  INTEREST_EMERGENCE  — new topics gaining frequency
-  KNOWLEDGE_GAP       — repeated questions on same subject
+Detection reads tables (the tickets and their events, the runs of jobs, the tool calls, the
+memories), so it runs in the API: POST /analysis/patterns/detect, reached through api_client.
+What it finds is kept in aria_data.pattern_findings, one finding per kind and subject, and is no
+semantic memory. The four tools keep their names and arguments: detect_patterns asks the API to
+detect, get_recurring, get_emerging and get_pattern_stats read the store.
 
-Pipeline:
-  1. Extract topics from memories (keyword + entity + category)
-  2. Track frequency over sliding time windows
-  3. Statistical pattern detection
-  4. Optional LLM augmentation for semantic patterns
-  5. Store detected patterns in semantic memory via api_client
+TopicExtractor names the subjects of memories; the API's subject detector uses it.
+FrequencyTracker and PatternRecognizer count the topics of a list held in memory; no tool calls
+them. Three detectors that found nothing are gone: active hours and days (they measured when the
+seed job writes memories), sentiment drift (no memory carries a valence; sentiment has its own
+store) and repeated questions (a memory is a record, not a question). What stood behind the last
+is now counted from the tool calls: a search or read tool that answers no rows, as knowledge_gap.
 
 All DB access via api_client → FastAPI → PostgreSQL.
 """
@@ -23,7 +22,7 @@ import hashlib
 import json
 import os
 import re
-from collections import Counter, defaultdict
+from collections import defaultdict
 from dataclasses import dataclass, field, asdict
 from datetime import datetime, timezone, timedelta
 from enum import Enum
@@ -36,6 +35,10 @@ from aria_skills.registry import SkillRegistry
 # ═══════════════════════════════════════════════════════════════════
 # Data Models
 # ═══════════════════════════════════════════════════════════════════
+
+# Memories that are no observations: a finding of the detection before the findings store, a reference example.
+DERIVED_CATEGORIES = frozenset({"pattern_detection", "sentiment_reference"})
+
 
 class PatternType(Enum):
     TOPIC_RECURRENCE = "topic_recurrence"
@@ -158,7 +161,13 @@ class TopicExtractor:
         "input", "check", "set", "get", "post", "init", "start", "stop",
     })
 
-    def extract(self, memories: list[MemoryItem]) -> list[TopicMention]:
+    @staticmethod
+    def _left_out(topic: str, leave_out: frozenset) -> bool:
+        """Whether every part of a topic is a word to leave out, in the plural or not."""
+        return all(part in leave_out or part.rstrip("s") in leave_out for part in topic.split("_"))
+
+    def extract(self, memories: list[MemoryItem], leave_out: frozenset = frozenset()) -> list[TopicMention]:
+        """The topics the memories name. ``leave_out``: words that are no topic and match no topic (15-P)."""
         mentions: list[TopicMention] = []
         for mem in memories:
             memory_id = mem.id or hashlib.sha256(mem.content.encode("utf-8")).hexdigest()
@@ -172,7 +181,7 @@ class TopicExtractor:
             # 2. Keyword-based
             lower = mem.content.lower()
             for topic, kws in self.TOPIC_KEYWORDS.items():
-                if any(kw in lower for kw in kws):
+                if any(kw in lower for kw in kws if kw not in leave_out):
                     mentions.append(TopicMention(
                         topic=topic, timestamp=mem.timestamp,
                         memory_id=memory_id, category=mem.category))
@@ -192,6 +201,8 @@ class TopicExtractor:
 
         # Filter out noise topics
         mentions = [m for m in mentions if m.topic not in self.NOISE_TOPICS]
+        if leave_out:
+            mentions = [m for m in mentions if m.topic not in leave_out and not self._left_out(m.topic, leave_out)]
         return mentions
 
 
@@ -298,7 +309,7 @@ class PatternRecognizer:
     async def analyze(self, memories: list[MemoryItem],
                       min_confidence: float = 0.3) -> PatternDetectionResult:
         memories = [memory for memory in memories
-                if memory.category not in {"pattern_detection", "sentiment_reference"}
+                if memory.category not in DERIVED_CATEGORIES
                 and not memory.metadata.get("is_reference")]
         if len(memories) < 10:
             return PatternDetectionResult(
@@ -332,15 +343,6 @@ class PatternRecognizer:
                 frequency_per_day=em.get("recent_freq_per_day", 0),
             ))
 
-        # 4. Temporal patterns
-        patterns.extend(self._detect_temporal(memories))
-
-        # 5. Sentiment drift
-        patterns.extend(self._detect_sentiment_drift(memories))
-
-        # 6. Knowledge gaps
-        patterns.extend(self._detect_knowledge_gaps(memories))
-
         # Filter, deduplicate, track
         patterns = [p for p in patterns if p.confidence >= min_confidence]
         unique = self._deduplicate(patterns)
@@ -357,90 +359,6 @@ class PatternRecognizer:
             analysis_window_days=self.window_days,
             new_patterns=new_count, persistent_patterns=persistent_count,
         )
-
-    def _detect_temporal(self, memories: list[MemoryItem]) -> list[Pattern]:
-        patterns: list[Pattern] = []
-        if len(memories) < 10:
-            return patterns
-
-        hours = [m.timestamp.hour for m in memories]
-        total = len(hours)
-        for hour, count in Counter(hours).items():
-            if count / total >= 0.25:
-                patterns.append(Pattern(
-                    type=PatternType.TEMPORAL_PATTERN,
-                    subject=f"active_hour_{hour:02d}",
-                    confidence=count / total,
-                    evidence=[f"{count} events during hour {hour}"],
-                    metadata={"hour": hour, "count": count},
-                ))
-
-        days = ["monday", "tuesday", "wednesday", "thursday", "friday", "saturday", "sunday"]
-        for day_idx, count in Counter(m.timestamp.weekday() for m in memories).items():
-            if count / total >= 0.3:
-                patterns.append(Pattern(
-                    type=PatternType.TEMPORAL_PATTERN,
-                    subject=f"active_day_{days[day_idx]}",
-                    confidence=count / total,
-                    evidence=[f"{count} events on {days[day_idx].title()}"],
-                    metadata={"weekday": day_idx, "day_name": days[day_idx]},
-                ))
-        return patterns
-
-    def _detect_sentiment_drift(self, memories: list[MemoryItem]) -> list[Pattern]:
-        scored: list[tuple] = []
-        for m in memories:
-            val = m.metadata.get("valence")  # prefer valence from sentiment analysis
-            if val is None:
-                s = m.metadata.get("sentiment")
-                if isinstance(s, (int, float)):
-                    val = s
-                elif isinstance(s, dict):
-                    val = s.get("valence") or s.get("score")
-            if isinstance(val, (int, float)):
-                scored.append((m, float(val)))
-        if len(scored) < 5:
-            return []
-
-        scored.sort(key=lambda pair: pair[0].timestamp)
-        mid = len(scored) // 2
-        avg_first = sum(v for _, v in scored[:mid]) / mid
-        avg_second = sum(v for _, v in scored[mid:]) / (len(scored) - mid)
-        diff = avg_second - avg_first
-
-        if abs(diff) >= 0.3:
-            return [Pattern(
-                type=PatternType.SENTIMENT_DRIFT, subject="conversation_tone",
-                confidence=min(1.0, abs(diff) * 2),
-                evidence=[f"First half avg: {avg_first:.2f}", f"Second half avg: {avg_second:.2f}"],
-                metadata={"direction": "improving" if diff > 0 else "declining",
-                          "first_half_avg": avg_first, "second_half_avg": avg_second},
-            )]
-        return []
-
-    def _detect_knowledge_gaps(self, memories: list[MemoryItem]) -> list[Pattern]:
-        questions = [m for m in memories if m.content.strip().endswith("?")]
-        if len(questions) < 2:
-            return []
-
-        topics: dict[str, list[MemoryItem]] = defaultdict(list)
-        for q in questions:
-            words = q.content.lower().split()[:3]
-            key = " ".join(words)
-            topics[key].append(q)
-
-        patterns: list[Pattern] = []
-        for topic, qs in topics.items():
-            if len(qs) >= 2:
-                span_h = (qs[-1].timestamp - qs[0].timestamp).total_seconds() / 3600
-                if span_h > 1:
-                    patterns.append(Pattern(
-                        type=PatternType.KNOWLEDGE_GAP, subject=topic,
-                        confidence=min(1.0, len(qs) / 5),
-                        evidence=[f"Asked {len(qs)} times over {span_h:.1f}h"],
-                        metadata={"question_count": len(qs)},
-                    ))
-        return patterns
 
     def _deduplicate(self, patterns: list[Pattern]) -> list[Pattern]:
         seen: set = set()
@@ -461,20 +379,20 @@ class PatternRecognizer:
 @SkillRegistry.register
 class PatternRecognitionSkill(BaseSkill):
     """
-    Behavioural pattern detection in memory streams.
+    What recurs in what happened, read from the findings store.
 
     Tools:
-      detect_patterns   — Run full pattern detection on memories
-      get_recurring     — Get recurring topic patterns
-      get_emerging      — Get newly emerging topics
-      get_pattern_stats — Stats from last detection run
+      detect_patterns   — Have the API detect, and keep what it finds in the store
+      get_recurring     — The findings that recur at least so often a day
+      get_emerging      — The findings that are new or growing
+      get_pattern_stats — What the store holds, by kind and by trend
     """
 
     def __init__(self, config: SkillConfig | None = None):
         super().__init__(config or SkillConfig(name="pattern_recognition"))
         self._api = None
         self._recognizer: PatternRecognizer | None = None
-        self._last_result: PatternDetectionResult | None = None
+        self._last_result: dict | None = None  # the answer of the last detection this process asked for
 
     @property
     def name(self) -> str:
@@ -500,153 +418,113 @@ class PatternRecognitionSkill(BaseSkill):
             self._status = SkillStatus.UNAVAILABLE
         return self._status
 
+    @staticmethod
+    def _answer(result) -> tuple[dict | None, str]:
+        """The object an API call answered, or None and why."""
+        data = getattr(result, "data", None)
+        if getattr(result, "success", False) is True and isinstance(data, dict):
+            return data, ""
+        error = getattr(result, "error", None)
+        return None, error if isinstance(error, str) and error else "the API answered no object"
+
+    async def _findings(self, **filters) -> tuple[dict | None, str]:
+        """The findings store as the API lists it, or None and why it could not be read."""
+        if not self._api:
+            return None, "the API client is not available"
+        try:
+            result = await self._api.get(
+                "/analysis/patterns/findings", params={k: v for k, v in filters.items() if v is not None})
+        except Exception as e:
+            return None, str(e)
+        return self._answer(result)
+
     @logged_method()
     async def detect_patterns(self, memories: list[dict[str, Any]] | None = None,
                                min_confidence: float = 0.3,
                                store: bool = True, **kwargs) -> SkillResult:
-        """Run full pattern detection on a list of memories."""
-        memories = memories or kwargs.get("memories", [])
-        if not memories:
-            # Try to fetch from semantic memory
-            if self._api:
-                try:
-                    r = await self._api.list_semantic_memories(limit=200)
-                    if r.success:
-                        items = r.data if isinstance(r.data, list) else (r.data or {}).get("items", [])
-                        memories = items
-                except Exception:
-                    pass
+        """Have the API find what recurs in what happened, and keep it in the findings store.
 
-            # ── DB fallback: pull from activities + thoughts when semantic_memories empty ──
-            if (not memories or len(memories) < 10) and self._api:
-                fallback_items: list[dict[str, Any]] = []
-                try:
-                    r = await self._api.get_activities(limit=150)
-                    if r.success:
-                        acts = r.data if isinstance(r.data, list) else (r.data or {}).get("items", [])
-                        for a in (acts or []):
-                            details = a.get("details", {}) or {}
-                            content = (
-                                f"{a.get('action', '')} | {a.get('skill', '')} "
-                                f"| {details.get('result_preview', '')[:200]}"
-                            ).strip()
-                            if len(content) > 10:
-                                fallback_items.append({
-                                    "content": content,
-                                    "category": a.get("action", "activity"),
-                                    "created_at": a.get("created_at", ""),
-                                    "id": str(a.get("id", "")),
-                                    "importance": 0.4,
-                                    "source": "activity_log_fallback",
-                                })
-                except Exception:
-                    pass
-                try:
-                    r = await self._api.get_thoughts(limit=80)
-                    if r.success:
-                        tlist = r.data if isinstance(r.data, list) else (r.data or {}).get("items", [])
-                        for t in (tlist or []):
-                            content = (t.get("content") or "").strip()
-                            if len(content) > 10:
-                                fallback_items.append({
-                                    "content": content,
-                                    "category": t.get("category", "thought"),
-                                    "created_at": t.get("created_at", ""),
-                                    "id": str(t.get("id", "")),
-                                    "importance": 0.6,
-                                    "source": "thoughts_fallback",
-                                })
-                except Exception:
-                    pass
-                if fallback_items:
-                    memories = (memories or []) + fallback_items
-
-            if not memories:
-                return SkillResult.fail("No memories provided and could not fetch from API")
-
-        mem_items = [MemoryItem.from_dict(m) for m in memories]
-        result = await self._recognizer.analyze(mem_items, min_confidence=min_confidence)
-        self._last_result = result
-
-        # Store patterns in semantic memory
-        stored_ids: list[str] = []
-        if store and self._api:
-            for p in result.patterns_found[:20]:  # Top 20 patterns
-                try:
-                    r = await self._api.store_memory_semantic(
-                        content=f"Pattern detected: {p.type.value} — {p.subject} "
-                                f"(confidence={p.confidence:.2f}, freq={p.frequency_per_day:.2f}/day)",
-                        category="pattern_detection",
-                        importance=p.confidence,
-                        source="pattern_recognition",
-                        metadata={
-                            "pattern_type": p.type.value,
-                            "subject": p.subject,
-                            "confidence": p.confidence,
-                            "frequency": p.frequency_per_day,
-                            "evidence": p.evidence[:5],
-                        },
-                    )
-                    if r.success and isinstance(r.data, dict):
-                        stored_ids.append(r.data.get("id", ""))
-                except Exception:
-                    pass
-
+        ``memories``: read these for the subject detector instead of the stored memories; subjects
+        found in a given list are answered and not kept.
+        """
+        if not self._api:
+            return SkillResult.fail("Pattern detection runs in the API and the API client is not available")
+        try:
+            result = await self._api.detect_patterns(
+                memories=memories or None, min_confidence=min_confidence, store=store)
+        except Exception as e:
+            return SkillResult.fail(f"Pattern detection failed: {e}")
+        data, why = self._answer(result)
+        if data is None:
+            return SkillResult.fail(f"Pattern detection failed: {why}")
+        self._last_result = data
         return SkillResult.ok({
-            "patterns_found": len(result.patterns_found),
-            "patterns": [p.to_dict() for p in result.patterns_found],
-            "new_patterns": result.new_patterns,
-            "persistent_patterns": result.persistent_patterns,
-            "memories_analyzed": result.total_memories_analyzed,
-            "window_days": result.analysis_window_days,
-            "semantic_ids_stored": stored_ids,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            **data,
+            "window_days": data.get("period_days"),
+            "semantic_ids_stored": [],  # a finding is no semantic memory any more: the store is in "stored"
+            "timestamp": data.get("detected_at"),
         })
 
     @logged_method()
     async def get_recurring(self, min_frequency: float = 0.3, **kwargs) -> SkillResult:
-        """Get recurring topic patterns from tracker."""
-        if not self._recognizer:
-            return SkillResult.fail("Pattern recognizer not initialized")
-
-        all_topics = list(self._recognizer.frequency_tracker.topic_history.keys())
-        recurring = self._recognizer.frequency_tracker.find_recurring(
-            all_topics, min_frequency=min_frequency)
+        """The findings of the store that recur at least ``min_frequency`` times a day, the most frequent first."""
+        data, why = await self._findings(min_frequency=min_frequency)
+        if data is None:
+            return SkillResult.fail(f"The findings store could not be read: {why}")
         return SkillResult.ok({
-            "recurring_topics": recurring,
-            "total_tracked_topics": len(all_topics),
+            "recurring_topics": [{
+                "topic": item["subject"], "kind": item["kind"],
+                "frequency_per_day": item["frequency_per_day"], "total_mentions": item["support"],
+                "period_days": item["period_days"], "is_newly_recurring": item["earlier"] == 0,
+                "trend": item["trend"], "confidence": item["confidence"], "evidence": item["evidence"],
+                "first_seen": item["first_seen"], "last_seen": item["last_seen"],
+            } for item in data.get("items", [])],
+            "total_tracked_topics": data.get("in_store"),
+            "min_frequency": min_frequency,
+            "last_detected_at": data.get("last_detected_at"),
+            "kinds": data.get("kinds"), "trends": data.get("trends"),
         })
 
     @logged_method()
     async def get_emerging(self, min_growth_rate: float = 2.0, **kwargs) -> SkillResult:
-        """Get newly emerging topics."""
-        if not self._recognizer:
-            return SkillResult.fail("Pattern recognizer not initialized")
-
-        emerging = self._recognizer.frequency_tracker.find_emerging(
-            min_growth_rate=min_growth_rate)
-        return SkillResult.ok({"emerging_topics": emerging})
+        """The findings whose later half of the period holds ``min_growth_rate`` times the earlier half, and the new ones."""
+        data, why = await self._findings(min_growth_rate=min_growth_rate)
+        if data is None:
+            return SkillResult.fail(f"The findings store could not be read: {why}")
+        return SkillResult.ok({
+            "emerging_topics": [{
+                "topic": item["subject"], "kind": item["kind"],
+                "recent_mentions": item["recent"], "older_mentions": item["earlier"],
+                "growth_rate": item["growth_rate"], "is_new": item["earlier"] == 0,
+                "trend": item["trend"], "period_days": item["period_days"], "evidence": item["evidence"],
+                "first_seen": item["first_seen"], "last_seen": item["last_seen"],
+            } for item in data.get("items", [])],
+            "min_growth_rate": min_growth_rate,
+            "last_detected_at": data.get("last_detected_at"),
+            "kinds": data.get("kinds"), "trends": data.get("trends"),
+        })
 
     @logged_method()
     async def get_pattern_stats(self, **kwargs) -> SkillResult:
-        """Get statistics from the last pattern detection run."""
-        if self._last_result is None:
-            return SkillResult.ok({"has_data": False, "message": "No detection run yet."})
-
-        r = self._last_result
-        by_type: dict[str, int] = {}
-        for p in r.patterns_found:
-            by_type[p.type.value] = by_type.get(p.type.value, 0) + 1
-
+        """What the findings store holds, by kind and by trend, and when detection last ran."""
+        data, why = await self._findings(limit=1)
+        if data is None:
+            return SkillResult.ok({"has_data": False, "message": f"The findings store could not be read: {why}."})
+        if not data.get("in_store"):
+            return SkillResult.ok({"has_data": False, "last_detected_at": data.get("last_detected_at"),
+                                   "message": "The findings store is empty: no detection has kept a finding yet."})
+        last = self._last_result or {}
         return SkillResult.ok({
             "has_data": True,
-            "patterns_found": len(r.patterns_found),
-            "new_patterns": r.new_patterns,
-            "persistent_patterns": r.persistent_patterns,
-            "by_type": by_type,
-            "memories_analyzed": r.total_memories_analyzed,
-            "window_days": r.analysis_window_days,
-            "history_size": len(self._recognizer.pattern_history) if self._recognizer else 0,
+            "patterns_found": data["in_store"],
+            "by_type": data.get("by_kind"), "by_trend": data.get("by_trend"),
+            "window_days": data.get("period_days"), "min_support": data.get("min_support"),
+            "last_detected_at": data.get("last_detected_at"),
+            "history_size": data["in_store"],
+            # Of the last detection this process asked for; None when it asked for none since its start.
+            "new_patterns": last.get("new_patterns"), "persistent_patterns": last.get("persistent_patterns"),
+            "memories_analyzed": last.get("memories_analyzed"),
+            "kinds": data.get("kinds"), "trends": data.get("trends"),
         })
 
     async def close(self) -> None:

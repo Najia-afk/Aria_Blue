@@ -956,6 +956,41 @@ if HAS_PGVECTOR:
     Index("idx_semantic_embedding_hnsw", SemanticMemory.embedding, postgresql_using="hnsw", postgresql_with={"m": 16, "ef_construction": 64}, postgresql_ops={"embedding": "vector_cosine_ops"})
 
 
+# ── Pattern findings (package 15-P) ──────────────────────────────────────────
+
+class PatternFinding(Base):
+    """What detection found to recur: one row per kind and subject, brought up to date by each detection.
+
+    Written by pattern_findings.py only and read by the analysis routes. It is no semantic memory:
+    no row is embedded and no recall reads the table. ``support`` counts the events of the last
+    ``period_days`` and ``recent`` those of the later half of that period; ``evidence`` holds ids
+    of the rows counted (tickets, runs, calls, memories), never their text.
+    Clean-up rule: a finding that no detection found again for PATTERN_FINDING_KEEP_DAYS (90 by
+    default) is removed by the next detection. The rows it counted stay where they are.
+    """
+    __tablename__ = "pattern_findings"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)      # the kinds: pattern_findings.KINDS
+    subject: Mapped[str] = mapped_column(String(300), nullable=False)
+    support: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    recent: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    period_days: Mapped[int] = mapped_column(Integer, nullable=False)
+    trend: Mapped[str] = mapped_column(String(20), nullable=False)     # the trends: pattern_findings.TRENDS
+    confidence: Mapped[float] = mapped_column(Float, nullable=False)   # from the support, never a constant
+    evidence: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    detected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+Index("uq_pattern_findings_kind_subject", PatternFinding.kind, PatternFinding.subject, unique=True)
+Index("idx_pattern_findings_support", PatternFinding.support.desc())
+
+
 # ── Recall log (S-156) ───────────────────────────────────────────────────────
 
 class RecallLog(Base):

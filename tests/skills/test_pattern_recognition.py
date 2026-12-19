@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import pytest
 from datetime import datetime, timezone, timedelta
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 from aria_skills.base import SkillConfig, SkillResult, SkillStatus
 from aria_skills.pattern_recognition import (
@@ -208,6 +208,87 @@ async def test_skill_get_pattern_stats_no_data():
     result = await skill.get_pattern_stats()
     assert result.success
     assert result.data["has_data"] is False
+
+
+# The findings store as GET /analysis/patterns/findings answers it (package 15-P).
+_SEEN = {"period_days": 30, "evidence": {"runs": ["r1"]}, "details": {},
+         "first_seen": "2026-11-25T00:00:00+00:00", "last_seen": "2026-12-19T00:00:00+00:00"}
+STORE = {
+    "items": [
+        {**_SEEN, "kind": "job_failure", "subject": "memory_bridge: Timeout after # s", "support": 12,
+         "frequency_per_day": 0.4, "recent": 9, "earlier": 3, "growth_rate": 3.0, "trend": "rising", "confidence": 0.8},
+        {**_SEEN, "kind": "tool_failure", "subject": "tickets__close by aria", "support": 9,
+         "frequency_per_day": 0.3, "recent": 9, "earlier": 0, "growth_rate": None, "trend": "new", "confidence": 0.75},
+    ],
+    "total": 2, "in_store": 5, "by_kind": {"job_failure": 2, "tool_failure": 3},
+    "by_trend": {"rising": 1, "new": 1, "quiet": 3}, "last_detected_at": "2026-12-19T05:00:00+00:00",
+    "period_days": 30, "min_support": 3, "kinds": {"job_failure": "…"}, "trends": {"quiet": "…"},
+}
+
+
+def _skill_on(api) -> PatternRecognitionSkill:
+    skill = PatternRecognitionSkill(SkillConfig(name="pattern_recognition"))
+    skill._api = api
+    return skill
+
+
+@pytest.mark.asyncio
+async def test_detect_patterns_asks_the_api_to_detect_and_writes_no_semantic_memory():
+    api = AsyncMock()
+    api.detect_patterns.return_value = SkillResult.ok({
+        "patterns_found": 1, "patterns": [{"kind": "job_failure"}], "new_patterns": 1, "persistent_patterns": 0,
+        "memories_analyzed": 40, "period_days": 30, "detected_at": "2026-12-19T05:00:00+00:00", "stored": {"stored": 1},
+    })
+    result = await _skill_on(api).detect_patterns(min_confidence=0.5, store=False)
+    api.detect_patterns.assert_awaited_once_with(memories=None, min_confidence=0.5, store=False)
+    assert not (api.store_memory_semantic.called or api.list_semantic_memories.called or api.get_activities.called)
+    assert result.success and result.data["patterns_found"] == 1 and result.data["stored"] == {"stored": 1}
+    assert (result.data["window_days"], result.data["semantic_ids_stored"], result.data["timestamp"]) == (
+        30, [], "2026-12-19T05:00:00+00:00")
+
+
+@pytest.mark.asyncio
+async def test_recurring_emerging_and_stats_read_the_findings_store():
+    api = AsyncMock()
+    api.get.return_value = SkillResult.ok(STORE)
+    skill = _skill_on(api)
+    recurring = (await skill.get_recurring(min_frequency=0.3)).data
+    api.get.assert_awaited_with("/analysis/patterns/findings", params={"min_frequency": 0.3})
+    first, second = recurring["recurring_topics"]
+    assert (first["topic"], first["kind"], first["frequency_per_day"], first["total_mentions"], first["trend"]) == (
+        "memory_bridge: Timeout after # s", "job_failure", 0.4, 12, "rising")
+    assert (first["is_newly_recurring"], second["is_newly_recurring"], recurring["total_tracked_topics"]) == (False, True, 5)
+    emerging = (await skill.get_emerging(min_growth_rate=2.0)).data
+    api.get.assert_awaited_with("/analysis/patterns/findings", params={"min_growth_rate": 2.0})
+    assert [(topic["topic"], topic["recent_mentions"], topic["older_mentions"], topic["growth_rate"], topic["is_new"])
+            for topic in emerging["emerging_topics"]] == [
+        ("memory_bridge: Timeout after # s", 9, 3, 3.0, False), ("tickets__close by aria", 9, 0, None, True)]
+    stats = (await skill.get_pattern_stats()).data
+    assert (stats["has_data"], stats["patterns_found"], stats["by_type"], stats["by_trend"]["quiet"]) == (
+        True, 5, {"job_failure": 2, "tool_failure": 3}, 3)
+    assert stats["last_detected_at"] == "2026-12-19T05:00:00+00:00" and stats["new_patterns"] is None
+    # A store that cannot be read is said, and an empty store holds no data.
+    api.get.return_value = SkillResult.fail("GET /analysis/patterns/findings failed: timeout")
+    unread = await skill.get_recurring()
+    assert not unread.success and "timeout" in unread.error
+    api.get.return_value = SkillResult.ok({**STORE, "items": [], "in_store": 0})
+    empty = await skill.get_pattern_stats()
+    assert empty.success and empty.data["has_data"] is False
+
+
+@pytest.mark.asyncio
+async def test_the_client_sends_the_detect_route_only_what_was_given():
+    from aria_skills.api_client import AriaAPIClient
+
+    client = AriaAPIClient.__new__(AriaAPIClient)
+    answered = MagicMock()
+    answered.json.return_value = {"patterns_found": 0}
+    client._request_with_retry = AsyncMock(return_value=answered)
+    assert (await client.detect_patterns()).data == {"patterns_found": 0}
+    client._request_with_retry.assert_awaited_with("POST", "/analysis/patterns/detect", json={})
+    await client.detect_patterns(category="activity", limit=50, memories=[{"content": "x"}], min_confidence=0.4, store=False)
+    client._request_with_retry.assert_awaited_with("POST", "/analysis/patterns/detect", json={
+        "category": "activity", "limit": 50, "memories": [{"content": "x"}], "min_confidence": 0.4, "store": False})
 
 
 @pytest.mark.asyncio
