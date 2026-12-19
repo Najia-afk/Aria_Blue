@@ -29,6 +29,7 @@ from sqlalchemy import select, update, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine.config import EngineConfig
+from aria_engine.deferred import tools_for_turn
 from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError
 from aria_engine.llm_gateway import LLMGateway, LLMResponse
 from aria_engine.runs import ends_its_run
@@ -442,6 +443,11 @@ class ChatEngine:
                 if enable_tools
                 else None
             )
+            # S-271: what this turn carries. The registry's own list, skills and execute while the setting is off.
+            turn_tools = await tools_for_turn(
+                self.config, self.tools, self._db_factory, session.agent_id, tools_for_llm, allowed_skills,
+            )
+            tools_for_llm, allowed_skills = turn_tools.carried, turn_tools.allowed_skills
             accumulated_tool_calls: list[dict[str, Any]] = []
             accumulated_tool_results: list[dict[str, Any]] = []
             # Per-tool failure tracking (P0 — prevent infinite retry loops)
@@ -687,13 +693,13 @@ class ChatEngine:
                                 error_type="CapabilityDenied",
                             )
                         else:
-                            tool_result = await self.tools.execute(
+                            tool_result = await turn_tools.execute(
                                 tool_call_id=tc["id"],
                                 function_name=fn_name,
                                 arguments=tc["function"]["arguments"],
                             )
                     else:
-                        tool_result = await self.tools.execute(
+                        tool_result = await turn_tools.execute(
                             tool_call_id=tc["id"],
                             function_name=fn_name,
                             arguments=tc["function"]["arguments"],

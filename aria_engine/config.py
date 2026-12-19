@@ -81,6 +81,15 @@ if HAS_PYDANTIC:
             default="memory/operator_notice_answers",
             alias="ARIA_OPERATOR_NOTICE_ANSWER_DIR",
         )
+        # Deferred loading (S-271, aria_engine/deferred.py): off unless set. The days of an agent's
+        # own calls that decide which tools a request carries, and the words that keep a reference
+        # section of a mind file in the prompt.
+        deferred_loading: bool = Field(default=False, alias="ARIA_DEFERRED_LOADING")
+        deferred_window_days: int = Field(default=7, alias="ARIA_DEFERRED_WINDOW_DAYS")
+        always_loaded_words: str = Field(
+            default="rule,operator,consent,instructions",
+            alias="ARIA_ALWAYS_LOADED_WORDS",
+        )
 
         # WebSocket
         ws_ping_interval: int = 30
@@ -184,6 +193,16 @@ else:
         )))
         operator_notice_answer_dir: str = field(default_factory=lambda: os.environ.get(
             "ARIA_OPERATOR_NOTICE_ANSWER_DIR", "memory/operator_notice_answers"
+        ))
+        # Deferred loading (S-271): see the validated class above.
+        deferred_loading: bool = field(default_factory=lambda: os.environ.get(
+            "ARIA_DEFERRED_LOADING", "false"
+        ).lower() in ("true", "1", "yes"))
+        deferred_window_days: int = field(default_factory=lambda: int(os.environ.get(
+            "ARIA_DEFERRED_WINDOW_DAYS", "7"
+        )))
+        always_loaded_words: str = field(default_factory=lambda: os.environ.get(
+            "ARIA_ALWAYS_LOADED_WORDS", "rule,operator,consent,instructions"
         ))
 
         # WebSocket

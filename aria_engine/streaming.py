@@ -41,6 +41,7 @@ from typing import Any
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from aria_engine.config import EngineConfig
+from aria_engine.deferred import tools_for_turn
 from aria_engine.exceptions import SessionError, LLMError, safe_fire_and_forget
 from aria_engine.llm_gateway import LLMGateway, StreamChunk, unwrap_json_message_envelope
 from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
@@ -707,6 +708,11 @@ class StreamManager:
                 allowed_skills = await self.tools.get_allowed_skills(db, session.agent_id)
 
             tools_for_llm = self.tools.get_tools_for_llm(filter_skills=allowed_skills) if enable_tools else None
+            # S-271: what this turn carries. The registry's own list, skills and execute while the setting is off.
+            turn_tools = await tools_for_turn(
+                self.config, self.tools, self._db_factory, session.agent_id, tools_for_llm, allowed_skills,
+            )
+            tools_for_llm, allowed_skills = turn_tools.carried, turn_tools.allowed_skills
             turn_state = TurnStateMachine()
             turn_state.transition("streaming")
             context_compaction_meta: dict[str, Any] | None = None
@@ -1136,14 +1142,14 @@ class StreamManager:
                                     error_type="CapabilityDenied",
                                 )
                             else:
-                                tool_result = await self.tools.execute(
+                                tool_result = await turn_tools.execute(
                                     tool_call_id=tc["id"],
                                     function_name=fn_name,
                                     arguments=tc["function"]["arguments"],
                                 )
                         else:
                             # No capability filtering configured — execute directly
-                            tool_result = await self.tools.execute(
+                            tool_result = await turn_tools.execute(
                                 tool_call_id=tc["id"],
                                 function_name=fn_name,
                                 arguments=tc["function"]["arguments"],
