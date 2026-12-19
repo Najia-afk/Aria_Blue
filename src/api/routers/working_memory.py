@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 from pydantic import BaseModel
 from sqlalchemy import select, delete, update, func
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -240,14 +240,29 @@ async def list_working_memory(
 
 # ── Weighted Context Retrieval ───────────────────────────────────────────────
 
+async def _record_context_access(ids: list, when: datetime) -> None:
+    """The access record of one context read: one statement, after the answer, in its own transaction (S-181a)."""
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(WorkingMemory).where(WorkingMemory.id.in_(ids))
+                .values(access_count=func.coalesce(WorkingMemory.access_count, 0) + 1, accessed_at=when)
+                .execution_options(synchronize_session=False)
+            )
+            await db.commit()
+    except Exception as exc:
+        logger.warning("Access record of a context read not written (%d rows): %s", len(ids), type(exc).__name__)
+
+
 @router.get("/working-memory/context")
 async def get_working_memory_context(
     limit: int = 20,
     weight_recency: float = 0.4,
     weight_importance: float = 0.4,
     weight_access: float = 0.2,
-    touch_access: bool = True,
+    touch_access: bool = False,
     category: str = None,
+    background_tasks: BackgroundTasks = None,
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -260,6 +275,11 @@ async def get_working_memory_context(
     where:
             recency_score = 1.0 / (1.0 + hours_since_updated)
       access_score  = min(1.0, access_count / 10)
+
+    The read writes nothing (S-181a). With ``touch_access=true`` this route records the access:
+    after the answer, one statement adds 1 to ``access_count`` and sets ``accessed_at`` on the
+    rows returned, and the answer shows both as recorded. The access share of the ranking reads
+    that count, so a caller whose reads should count asks for the record.
     """
     stmt = select(WorkingMemory)
     if category:
@@ -293,17 +313,19 @@ async def get_working_memory_context(
     scored.sort(key=lambda x: x[0], reverse=True)
     top = scored[:limit]
 
-    # Optionally bump access stats for returned items.
-    # UI polling should pass touch_access=false to avoid distorting relevance.
-    if touch_access and top:
-        for _, row in top:
-            row.access_count = (row.access_count or 0) + 1
-            row.accessed_at = now
-        await db.commit()
+    # Record the access only for a caller that asks, and only after the answer.
+    # UI polling leaves touch_access false, so it does not distort relevance.
+    record = bool(touch_access and top and background_tasks is not None)
+    if record:
+        background_tasks.add_task(_record_context_access, [row.id for _, row in top], now)
+
+    def counted(row) -> dict:
+        # The two columns as the record leaves them: the answer this route gave when it wrote first.
+        return {"access_count": (row.access_count or 0) + 1, "accessed_at": now.isoformat()} if record else {}
 
     return {
         "context": [
-            {**r.to_dict(), "relevance": round(score, 4)}
+            {**r.to_dict(), **counted(r), "relevance": round(score, 4)}
             for score, r in top
         ],
         "count": len(top),

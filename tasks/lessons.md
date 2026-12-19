@@ -533,8 +533,8 @@ throwing `tool_call_id ":0" has no response message`.
   that were never analysed was wrong by a factor of ten (17 against 184 entities,
   0 against 157 lessons, 1,401 against 902 goals).
 - **A GET is not always a read.** `/memories/search`, `/working-memory/context`,
-  `/memory-cache/analytics` and `/goals/board` write. Read the handler before
-  calling a route during a review.
+  `/memory-cache/analytics` and `/goals/board` wrote on every call until S-181a;
+  another handler may still. Read the handler before calling a route during a review.
 - **Read the code that records a metric before quoting it.** `latency_ms` is the
   time since the turn began, not the duration of a call (119.8 s recorded against
   17.1 s real).

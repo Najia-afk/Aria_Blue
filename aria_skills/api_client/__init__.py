@@ -1372,7 +1372,8 @@ class AriaAPIClient(BaseSkill):
                                           category: str | None = None) -> SkillResult:
         """Get weighted-ranked context for LLM injection."""
         try:
-            params: dict[str, Any] = {"limit": limit}
+            # touch_access: this read counts as an access; the route records it after it answered.
+            params: dict[str, Any] = {"limit": limit, "touch_access": True}
             if category:
                 params["category"] = category
             resp = await self._request_with_retry("GET", "/working-memory/context", params=params)
@@ -1724,7 +1725,8 @@ class AriaAPIClient(BaseSkill):
     ) -> SkillResult:
         """Search memories by semantic similarity."""
         try:
-            params: dict[str, Any] = {"query": query, "limit": limit}
+            # touch_access: this search counts as an access; the route records it after it answered.
+            params: dict[str, Any] = {"query": query, "limit": limit, "touch_access": True}
             if category:
                 params["category"] = category
             if min_importance > 0:

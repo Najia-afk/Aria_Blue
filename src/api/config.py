@@ -128,3 +128,9 @@ DELEGATE_TRANSCRIPT_PAGE_CHARS = int(os.getenv("DELEGATE_TRANSCRIPT_PAGE_CHARS",
 WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS = int(os.getenv("WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS", "3600"))
 # Retention of aria_data.working_memory_checkpoints: the newest N copies are kept, never fewer than 1.
 WORKING_MEMORY_CHECKPOINTS_KEPT = max(1, int(os.getenv("WORKING_MEMORY_CHECKPOINTS_KEPT", "20")))
+
+# ── Goals board (S-181a) ──────────────────────────────────────────────────────
+# Seconds between two runs that store the board columns (the column of a status, completed_at,
+# the archive 24 hours after completion). GET /goals/board computes them and writes nothing.
+# The first run is one period after the API starts. 0 switches the storing off.
+GOAL_BOARD_SETTLE_INTERVAL_SECONDS = int(os.getenv("GOAL_BOARD_SETTLE_INTERVAL_SECONDS", "300"))

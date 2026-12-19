@@ -404,16 +404,28 @@ async def lifespan(app: FastAPI):
     wm_cleanup_task = asyncio.create_task(working_memory_cleanup_loop())
     print("🧹 Working-memory clean-up launched (export, then delete; first run one period after start)")
 
+    # S-181a: GET /goals/board no longer stores the board columns when it is read; this task does,
+    # on its period (GOAL_BOARD_SETTLE_INTERVAL_SECONDS), and only the rows whose value changes.
+    board_settle_task = asyncio.create_task(goal_board_settle_loop())
+    print("🧹 Goals-board settling launched (first run one period after start)")
+
     yield
 
     # Graceful shutdown
-    for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, wm_cleanup_task):
+    for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, wm_cleanup_task, board_settle_task):
         task.cancel()
         try:
             await task
         except asyncio.CancelledError:
             pass
-    print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up)")
+    print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up + goals-board settling)")
+
+    # S-181a: the memory-cache counters live in this process. They are kept here, once, for the
+    # dashboard of the next start; GET /memory-cache/analytics no longer writes them.
+    try:
+        await persist_memory_cache_snapshot()
+    except Exception as exc:
+        _logger.warning("Memory-cache snapshot at shutdown not written: %s", type(exc).__name__)
 
     await async_engine.dispose()
     print("🔌 Database engine disposed")
@@ -571,8 +583,8 @@ try:
     from .routers.health import router as health_router
     from .routers.activities import router as activities_router
     from .routers.thoughts import router as thoughts_router
-    from .routers.memories import router as memories_router
-    from .routers.goals import router as goals_router
+    from .routers.memories import router as memories_router, persist_memory_cache_snapshot
+    from .routers.goals import router as goals_router, goal_board_settle_loop
     from .routers.sessions import router as sessions_router
     from .routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
     from .routers.litellm import router as litellm_router
@@ -607,8 +619,8 @@ except ImportError:
     from routers.health import router as health_router
     from routers.activities import router as activities_router
     from routers.thoughts import router as thoughts_router
-    from routers.memories import router as memories_router
-    from routers.goals import router as goals_router
+    from routers.memories import router as memories_router, persist_memory_cache_snapshot
+    from routers.goals import router as goals_router, goal_board_settle_loop
     from routers.sessions import router as sessions_router
     from routers.model_usage import router as model_usage_router, admin_router as model_usage_admin_router
     from routers.litellm import router as litellm_router

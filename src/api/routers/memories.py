@@ -14,8 +14,8 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy import cast, func, or_, select, delete, String
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
+from sqlalchemy import cast, func, or_, select, delete, update, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import Memory, SemanticMemory, WorkingMemory, Thought, LessonLearned, CacheMetricSnapshot, EngineChatMessageArchive, EngineChatSessionArchive
@@ -459,6 +459,22 @@ async def _vector_rows(db: AsyncSession, stmt, wanted: int, filtered: bool, what
     return rows_by_distance(rows)
 
 
+async def _record_semantic_access(ids: list, when: datetime) -> None:
+    """The access record of one search: one statement, after the answer, in its own transaction (S-181a)."""
+    from db.session import AsyncSessionLocal
+
+    try:
+        async with AsyncSessionLocal() as db:
+            await db.execute(
+                update(SemanticMemory).where(SemanticMemory.id.in_(ids))
+                .values(accessed_at=when, access_count=func.coalesce(SemanticMemory.access_count, 0) + 1)
+                .execution_options(synchronize_session=False)
+            )
+            await db.commit()
+    except Exception as exc:
+        logger.warning("Access record of a memory search not written (%d rows): %s", len(ids), type(exc).__name__)
+
+
 @router.get("/memories/search")
 async def search_memories(
     query: str,
@@ -467,9 +483,17 @@ async def search_memories(
     source: str = None,
     origin: str = None,
     min_importance: float = 0.0,
+    touch_access: bool = False,
+    background_tasks: BackgroundTasks = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Search memories by semantic similarity using pgvector cosine distance."""
+    """Search memories by semantic similarity using pgvector cosine distance.
+
+    The search writes nothing (S-181a). With ``touch_access=true`` this route records the access:
+    after the answer, one statement sets ``accessed_at`` and adds 1 to ``access_count`` on the rows
+    returned, and the answer shows both as recorded. ``effective_importance`` and the most-accessed
+    lists read these two columns, so a caller whose reads should count asks for the record.
+    """
     try:
         query_embedding = await generate_embedding(query)
     except Exception as e:
@@ -494,11 +518,12 @@ async def search_memories(
     rows = await _vector_rows(db, stmt, limit, filtered, "GET /memories/search")
     memories = []
     now = datetime.now(timezone.utc)
+    record = bool(touch_access and rows and background_tasks is not None)
     for mem, dist in rows:
         last_access = mem.accessed_at or mem.created_at or now
-        mem.accessed_at = now
-        mem.access_count = int(mem.access_count or 0) + 1
         d = mem.to_dict()
+        if record:
+            d.update(accessed_at=now.isoformat(), access_count=int(mem.access_count or 0) + 1)
         d["similarity"] = round(1 - dist, 4)
         # P2-1: Time-decayed effective importance (0.95^days since last access)
         age_days = max((now - last_access).total_seconds() / 86400, 0)
@@ -506,7 +531,8 @@ async def search_memories(
             float(mem.importance or 0.5) * (0.95 ** age_days), 4
         )
         memories.append(d)
-    await db.commit()
+    if record:
+        background_tasks.add_task(_record_semantic_access, [mem.id for mem, _ in rows], now)
     return {"memories": memories, "query": query}
 
 
@@ -1576,6 +1602,44 @@ async def get_memory_consolidation_dashboard(
 # ===========================================================================
 
 
+async def persist_memory_cache_snapshot() -> bool:
+    """Keep the cache counters of this process for the dashboard of the next start (S-181a).
+
+    Called once, when the API stops. GET /memory-cache/analytics shows the newest snapshot while
+    the counters of a fresh process are still empty; it no longer writes one on every look.
+    Returns False when there is nothing to keep.
+    """
+    from aria_engine.memory_cache import get_memory_cache
+    from db.session import AsyncSessionLocal
+
+    cache = get_memory_cache()
+    cache_stats = cache.stats
+    if not cache_stats or (cache_stats.get("total_hits", 0) + cache_stats.get("total_misses", 0)) == 0:
+        return False
+    latency_stats = cache.get_latency_stats()
+    emb_lat = (latency_stats or {}).get("embedding", {}).get("all", {})
+    snap = CacheMetricSnapshot(
+        cache_type="memory",
+        total_hits=cache_stats.get("total_hits", 0),
+        total_misses=cache_stats.get("total_misses", 0),
+        total_items=cache_stats.get("total_items", 0),
+        hit_rate=cache_stats.get("overall_hit_rate", 0.0),
+        latency_p50=emb_lat.get("p50"),
+        latency_p95=emb_lat.get("p95"),
+        latency_p99=emb_lat.get("p99"),
+        details={
+            "cache_stats": cache_stats,
+            "latency_stats": latency_stats,
+            "vector_health": cache.get_vector_health(),
+            "timeseries_tail": cache.get_timeseries(last_n=60),
+        },
+    )
+    async with AsyncSessionLocal() as db:
+        db.add(snap)
+        await db.commit()
+    return True
+
+
 @router.get("/memory-cache/analytics")
 async def memory_cache_analytics(
     hours: int = Query(24, ge=1, le=720),
@@ -1605,35 +1669,8 @@ async def memory_cache_analytics(
     except Exception:
         pass
 
-    # ── 1b. Persist snapshot to DB (debounced: max once per 60s) ─────────
-    if cache_stats and (cache_stats.get("total_hits", 0) + cache_stats.get("total_misses", 0)) > 0:
-        last_snap = (await db.execute(
-            select(CacheMetricSnapshot.created_at)
-            .where(CacheMetricSnapshot.cache_type == "memory")
-            .order_by(CacheMetricSnapshot.created_at.desc())
-            .limit(1)
-        )).scalar()
-        should_write = last_snap is None or (datetime.now(timezone.utc) - last_snap).total_seconds() > 60
-        if should_write:
-            emb_lat = (latency_stats or {}).get("embedding", {}).get("all", {})
-            snap = CacheMetricSnapshot(
-                cache_type="memory",
-                total_hits=cache_stats.get("total_hits", 0),
-                total_misses=cache_stats.get("total_misses", 0),
-                total_items=cache_stats.get("total_items", 0),
-                hit_rate=cache_stats.get("overall_hit_rate", 0.0),
-                latency_p50=emb_lat.get("p50"),
-                latency_p95=emb_lat.get("p95"),
-                latency_p99=emb_lat.get("p99"),
-                details={
-                    "cache_stats": cache_stats,
-                    "latency_stats": latency_stats,
-                    "vector_health": vector_health,
-                    "timeseries_tail": timeseries[-5:] if timeseries else [],
-                },
-            )
-            db.add(snap)
-            await db.commit()
+    # ── 1b. The snapshot is written when the API stops (persist_memory_cache_snapshot): a look
+    #        at this page writes nothing (S-181a).
 
     # ── 1c. DB fallback when in-process data is empty (post-restart) ─────
     if cache_stats is None or (cache_stats.get("total_hits", 0) + cache_stats.get("total_misses", 0)) == 0:

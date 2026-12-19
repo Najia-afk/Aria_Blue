@@ -2,18 +2,20 @@
 Goals + hourly goals endpoints.
 """
 
+import asyncio
 import logging
 import os
 import re
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import String, cast, func, or_, select, update, delete
+from sqlalchemy import String, and_, case, cast, false, func, or_, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import is_operator_request
+from config import GOAL_BOARD_SETTLE_INTERVAL_SECONDS
 from db.models import Goal, HourlyGoal
 from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
@@ -172,14 +174,102 @@ async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Dep
 
 # ── Sprint Board (S3-02) ────────────────────────────────────────────────────
 
+# Goals created by cron/agents set status but never update board_column: the column of these
+# statuses follows the status. GET /goals/board computes it; settle_goal_board() stores it.
+_STATUS_COLUMN = {
+    # NOTE: 'in_progress' is intentionally NOT here — users/agents place
+    # in_progress goals across columns manually (backlog/todo/doing).
+    "completed": "done",
+    "paused": "on_hold",
+    "on_hold": "on_hold",
+    "cancelled": "done",
+}
+_FINISHED = ("completed", "cancelled")
+# A finished goal leaves the board (column "archived") this long after it was completed.
+_ARCHIVE_AFTER = timedelta(hours=24)
+
+
+def _settled_column(cutoff: datetime):
+    """The board column of a goal once its status and its age are applied, as SQL (S-181a).
+
+    What GET /goals/board wrote into board_column on every read, as one expression for a row
+    that has a column: a finished goal completed before ``cutoff`` is archived; otherwise the
+    column of its status, or the stored column.
+    """
+    by_status = [(Goal.status == status, column) for status, column in _STATUS_COLUMN.items()]
+    old = and_(Goal.status.in_(_FINISHED), Goal.completed_at.isnot(None), Goal.completed_at < cutoff)
+    return case((old, "archived"), *by_status, else_=Goal.board_column)
+
+
+async def settle_goal_board() -> int:
+    """Store what the board shows: the column of a status, completed_at, the archive after 24 hours.
+
+    GET /goals/board ran these statements on every read. A read writes nothing now (S-181a): the
+    API runs this on a period (goal_board_settle_loop), in a transaction of its own. A row is
+    updated only when its value changes: an archived goal is no longer moved to "done" and back.
+    Returns the number of rows changed; a failure is logged and changes nothing.
+    """
+    try:
+        from db.session import AsyncSessionLocal
+
+        cutoff = datetime.now(timezone.utc) - _ARCHIVE_AFTER
+        old = and_(Goal.completed_at.isnot(None), Goal.completed_at < cutoff)
+        async with AsyncSessionLocal() as db:
+            changed = 0
+            for status_val, col_val in _STATUS_COLUMN.items():
+                stays_archived = and_(Goal.board_column == "archived", old) if status_val in _FINISHED else false()
+                changed += (await db.execute(
+                    update(Goal)
+                    .where(Goal.status == status_val, Goal.board_column != col_val, ~stays_archived)
+                    .values(board_column=col_val)
+                )).rowcount or 0
+            # pending goals stuck in backlog are fine; pending+backlog = correct
+
+            # ── Backfill completed_at for completed/cancelled goals missing it ─
+            changed += (await db.execute(
+                update(Goal)
+                .where(Goal.status.in_(_FINISHED), Goal.completed_at.is_(None))
+                .values(completed_at=func.now())
+            )).rowcount or 0
+
+            # ── Auto-archive: completed/cancelled > 24h → clear from board ───
+            changed += (await db.execute(
+                update(Goal)
+                .where(Goal.status.in_(_FINISHED), old, Goal.board_column != "archived")
+                .values(board_column="archived")
+            )).rowcount or 0
+            await db.commit()
+    except Exception as exc:
+        logger.warning("Goal board not settled: %s", type(exc).__name__)
+        return 0
+    if changed:
+        logger.info("Goal board settled: %d rows", changed)
+    return changed
+
+
+async def goal_board_settle_loop(interval_seconds: int = GOAL_BOARD_SETTLE_INTERVAL_SECONDS) -> None:
+    """Settle the board every ``interval_seconds``; 0 switches it off. The first run is one interval after the start."""
+    if interval_seconds <= 0:
+        logger.warning("Goal board settling is switched off: the board is still shown right, the columns are not stored")
+        return
+    while True:
+        try:
+            await asyncio.sleep(interval_seconds)
+            await settle_goal_board()
+        except asyncio.CancelledError:
+            break
+
+
 @router.get("/goals/board")
 async def goal_board(
     sprint: str = "current",
     db: AsyncSession = Depends(get_db),
 ):
-    """Get goals organized by board column for Kanban view."""
-    from datetime import timedelta, timezone as tz
+    """Get goals organized by board column for Kanban view.
 
+    A read: it writes nothing (S-181a). Each goal is shown in the column that its status and its
+    age give it, with the completed_at that settle_goal_board() stores at its next run.
+    """
     # If "current" sprint, get the latest sprint name or default to "sprint-1"
     if sprint == "current":
         latest = await db.execute(
@@ -188,61 +278,19 @@ async def goal_board(
         )
         sprint = latest.scalar() or "sprint-1"
 
-    from sqlalchemy import or_
-
-    # ── Auto-reconcile status → board_column ─────────────────────────
-    # Goals created by cron/agents set status but never update board_column.
-    status_to_column = {
-        # NOTE: 'in_progress' is intentionally NOT here — users/agents place
-        # in_progress goals across columns manually (backlog/todo/doing).
-        "completed": "done",
-        "paused": "on_hold",
-        "on_hold": "on_hold",
-        "cancelled": "done",
-    }
-    for status_val, col_val in status_to_column.items():
-        await db.execute(
-            update(Goal)
-            .where(Goal.status == status_val, Goal.board_column != col_val)
-            .values(board_column=col_val)
-        )
-    # pending goals stuck in backlog are fine; pending+backlog = correct
-
-    # ── Backfill completed_at for completed/cancelled goals missing it ─
-    await db.execute(
-        update(Goal)
-        .where(
-            Goal.status.in_(["completed", "cancelled"]),
-            Goal.completed_at.is_(None),
-        )
-        .values(completed_at=func.now())
-    )
-
-    # ── Auto-archive: completed/cancelled > 24h → clear from board ───
-    archive_cutoff = datetime.utcnow() - timedelta(hours=24)
-    await db.execute(
-        update(Goal)
-        .where(
-            Goal.status.in_(["completed", "cancelled"]),
-            Goal.completed_at.isnot(None),
-            Goal.completed_at < archive_cutoff,
-            Goal.board_column != "archived",
-        )
-        .values(board_column="archived")
-    )
-
-    await db.commit()
+    now = datetime.now(timezone.utc)
+    settled = _settled_column(now - _ARCHIVE_AFTER)
 
     # Fetch all goals for this sprint + backlog + NULL sprint (exclude archived)
-    stmt = select(Goal).where(
+    stmt = select(Goal, settled.label("settled_column")).where(
         or_(
             Goal.sprint.in_([sprint, "backlog"]),
             Goal.sprint.is_(None),
         ),
-        Goal.board_column != "archived",
+        Goal.board_column.isnot(None),
+        settled != "archived",
     ).order_by(Goal.position.asc(), Goal.priority.asc())
     result = await db.execute(stmt)
-    goals = result.scalars().all()
 
     columns = {
         "backlog": [],
@@ -252,9 +300,12 @@ async def goal_board(
         "done": [],
     }
 
-    for g in goals:
+    for g, settled_column in result.all():
         d = g.to_dict()
-        col = g.board_column or "backlog"
+        d["board_column"] = settled_column
+        if g.status in _FINISHED and g.completed_at is None:
+            d["completed_at"] = now.isoformat()
+        col = settled_column or "backlog"
         if col in columns:
             columns[col].append(d)
 

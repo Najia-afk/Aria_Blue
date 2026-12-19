@@ -151,6 +151,8 @@ class WorkingMemorySkill(BaseSkill):
                 "weight_recency": weight_recency,
                 "weight_importance": weight_importance,
                 "weight_access": weight_access,
+                # This read counts as an access: the route records it after it answered.
+                "touch_access": True,
             }
             if category:
                 params["category"] = category
