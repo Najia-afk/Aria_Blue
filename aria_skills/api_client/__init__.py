@@ -1868,6 +1868,18 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Failed to seed memories: {e}")
 
+    async def ingest_souvenirs(
+        self, max_files: int | None = None, timeout_seconds: float | None = None,
+    ) -> SkillResult:
+        """Index new and changed files of aria_souvenirs/ into semantic memory, whole and in chunks (S-159).
+
+        Calls POST /memories/ingest-souvenirs. A file of a held folder is never indexed
+        (aria_souvenirs/ingest_include.yaml). ``max_files`` bounds the files of one call. One pass
+        runs at a time: a call made while one runs answers ``already_running``.
+        """
+        params = {"max_files": max_files} if max_files is not None else None
+        return await self.post("/memories/ingest-souvenirs", params=params, timeout=timeout_seconds)
+
     async def detect_patterns(
         self, category: str = None, limit: int = 50,
     ) -> SkillResult:

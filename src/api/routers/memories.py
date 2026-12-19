@@ -368,17 +368,21 @@ async def store_semantic_memory(
 
 
 @router.post("/memories/ingest-souvenirs")
-async def ingest_souvenir_memories():
+async def ingest_souvenir_memories(max_files: int | None = None):
     """Embed aria_souvenirs/*.md (Aria's curated 'keep this' archive) into
     semantic_memories so they show up in /memory-search and chat context
     recall. Idempotent — safe to call repeatedly; only new/changed files are
     re-embedded. Does NOT touch aria_memories/ (her working notes/logs/
     drafts), which stays out of this index deliberately.
+
+    S-159: a file is stored whole, in chunks; a file of a folder held back in
+    aria_souvenirs/ingest_include.yaml is never embedded; ``max_files`` bounds
+    the new and changed files of one call (the rest is counted in ``remaining``).
     """
     from aria_engine.memory_file_ingest import ingest_markdown_memories
     from db.session import AsyncSessionLocal
 
-    stats = await ingest_markdown_memories(AsyncSessionLocal)
+    stats = await ingest_markdown_memories(AsyncSessionLocal, max_files=max_files)
     try:
         from aria_engine.memory_cache import get_memory_cache
         get_memory_cache().invalidate_semantic()

@@ -19,11 +19,18 @@ tree, embeds new/changed files, and upserts them into the same table so they
 show up in /memory-search and get pulled into chat context recall exactly
 like any other memory.
 
-Idempotent: each file's content hash is stored in metadata_json, so re-running
-only re-embeds files that actually changed.
+Each eligible file is stored whole, in chunks of at most MAX_CHARS characters (S-159). The hash
+of the file is kept in the metadata_json of each chunk, so a run embeds only files that changed.
+Which files are eligible is read from aria_souvenirs/ingest_include.yaml.
+
+Clean-up rule: when a file changed, its new chunks replace the stored ones in place and the stored
+chunks beyond the new count are deleted, in the same commit. Nothing else is deleted: rows of a
+file that is held back now are counted in `held_rows` for the operator, and rows of a file that
+left the disk stay.
 """
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import json
 import logging
@@ -33,7 +40,8 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select, update
+import yaml
+from sqlalchemy import delete, func, select, update
 
 logger = logging.getLogger("aria.memory_file_ingest")
 
@@ -49,7 +57,11 @@ IGNORE_DIR_NAMES = {"aria_files"}
 BATCH_EMBED_TIMEOUT_SECONDS = 30.0
 BATCH_EMBED_RETRIES = 2
 SOURCE_TAG = "aria_souvenirs_file"
-MAX_CHARS = 6000  # keeps well within the embedding model's context window
+MAX_CHARS = 6000  # one chunk: keeps well within the embedding model's context window
+ANCHOR_CHARS = 200  # room kept in each chunk of a long file for the line that names the file and the part
+# The list of what the index may hold lives next to the files (S-159, Z-07). Unreadable: nothing is ingested.
+INCLUDE_FILE_NAME = "ingest_include.yaml"
+HEADING_RE = re.compile(r"^#{1,6}\s")
 
 # Dated snapshot folders look like 'aria_v3_250926' -> 25 Sep 2026 (DDMMYY).
 SNAPSHOT_DATE_RE = re.compile(r"^aria_v\d+_(\d{2})(\d{2})(\d{2})$")
@@ -59,7 +71,8 @@ SNAPSHOT_DATE_RE = re.compile(r"^aria_v\d+_(\d{2})(\d{2})(\d{2})$")
 STANDALONE_IMPORTANCE = 0.65
 SNAPSHOT_BASE_IMPORTANCE = 0.5
 SNAPSHOT_DAILY_DECAY = 0.995  # ~30% left after a year, floors out below
-SNAPSHOT_IMPORTANCE_FLOOR = 0.2
+# Above the min_importance the brain's recall asks for (aria_mind/cognition.py); a test holds the two together.
+SNAPSHOT_IMPORTANCE_FLOOR = 0.35
 
 
 def _relative_path(path: Path) -> str:
@@ -104,6 +117,77 @@ def _iter_souvenir_markdown_files():
         if IGNORE_DIR_NAMES.intersection(path.relative_to(SOUVENIRS_ROOT).parts[:-1]):
             continue
         yield path
+
+
+def _held_folders() -> dict[str, set[str]]:
+    """Folders held back from the index, each with the files of it that stay eligible (S-159, Z-07)."""
+    data = yaml.safe_load((SOUVENIRS_ROOT / INCLUDE_FILE_NAME).read_text(encoding="utf-8")) or {}
+    held = data.get("held_folders") or {}
+    if not isinstance(held, dict):
+        raise ValueError("held_folders must map a folder to the list of its eligible files")
+    return {str(folder): {str(name) for name in files or []} for folder, files in held.items()}
+
+
+def _eligible(parts: tuple[str, ...], held: dict[str, set[str]]) -> bool:
+    """Whether the file at `parts`, its path under aria_souvenirs/, may be indexed.
+
+    A file of a held folder is eligible only when the folder's list names it.
+    """
+    return not parts or parts[0] not in held or "/".join(parts[1:]) in held[parts[0]]
+
+
+def _sections(text: str) -> list[str]:
+    """The text cut before each markdown heading; a '#' line inside a code fence is not a heading."""
+    sections, current, fenced = [], [], False
+    for line in text.splitlines(keepends=True):
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        elif current and not fenced and HEADING_RE.match(line):
+            sections.append("".join(current))
+            current = []
+        current.append(line)
+    return sections + ["".join(current)]
+
+
+def _chunks(text: str) -> list[str]:
+    """The whole file in chunks of at most MAX_CHARS characters (S-159): nothing is cut off.
+
+    A file that fits is one chunk, as before. A longer one is cut before a heading where it can;
+    a section longer than a chunk is cut at line ends, and a line longer than a chunk as it is.
+    """
+    if len(text) <= MAX_CHARS:
+        return [text]
+    limit = MAX_CHARS - ANCHOR_CHARS
+    units: list[str] = []
+    for section in _sections(text):
+        lines = [section] if len(section) <= limit else section.splitlines(keepends=True)
+        for line in lines:
+            units.extend(line[start:start + limit] for start in range(0, len(line), limit))
+    chunks, current = [], ""
+    for unit in units:
+        if current and len(current) + len(unit) > limit:
+            chunks.append(current)
+            current = ""
+        current += unit
+    chunks.append(current)
+    return [chunk.strip() for chunk in chunks if chunk.strip()]
+
+
+def _chunk_contents(rel_path: str, chunks: list[str]) -> list[str]:
+    """The text stored for each chunk: a file in several chunks names the file and the part in each."""
+    if len(chunks) == 1:
+        return chunks
+    return [
+        f"[{rel_path} — part {number} of {len(chunks)}]"[:ANCHOR_CHARS - 1] + "\n" + chunk
+        for number, chunk in enumerate(chunks, start=1)
+    ]
+
+
+def _section_title(chunk: str) -> str:
+    """The first heading of a chunk, without its '#', or the first line of the chunk."""
+    lines = [line.strip() for line in chunk.splitlines() if line.strip()]
+    title = next((line for line in lines if HEADING_RE.match(line)), lines[0] if lines else "")
+    return title.lstrip("#").strip()[:200]
 
 
 async def _generate_embedding_batch(text: str) -> list[float]:
@@ -200,37 +284,126 @@ async def repair_zero_embeddings(
     return stats
 
 
-async def ingest_markdown_memories(session_factory) -> dict[str, Any]:
-    """Scan aria_souvenirs/**/*.md and upsert embeddings into semantic_memories.
+def _in_step(rows: list, file_hash: str, chunk_count: int) -> bool:
+    """Whether the stored rows of a file are the chunks of this version of it.
+
+    A row written before S-159 has no file_hash; its content_hash is the hash of the file when the
+    file fitted one row, so such a file is not embedded again.
+    """
+    hashes = [(row.metadata_json or {}).get("file_hash", (row.metadata_json or {}).get("content_hash")) for row in rows]
+    return len(rows) == chunk_count and all(stored == file_hash for stored in hashes)
+
+
+async def _stored_rows(db, SemanticMemory) -> dict[str, list]:
+    """The index's rows by file path, each file's rows in chunk order (id, importance, metadata)."""
+    result = await db.execute(
+        select(SemanticMemory.id, SemanticMemory.importance, SemanticMemory.metadata_json)
+        .where(SemanticMemory.source == SOURCE_TAG)
+    )
+    by_file: dict[str, list] = {}
+    for row in result.all():
+        by_file.setdefault((row.metadata_json or {}).get("file_path", ""), []).append(row)
+    for rows in by_file.values():
+        rows.sort(key=lambda row: (row.metadata_json or {}).get("chunk_index", 0))
+    return by_file
+
+
+async def _store_file(db, SemanticMemory, path: Path, text: str, rows: list, stats: dict) -> None:
+    """Put the chunks of one new or changed file in place of its stored rows (the clean-up rule).
+
+    Every chunk is embedded before anything is written, so a failed embedding leaves the stored
+    rows of the file as they are, for the next run.
+    """
+    rel_path = _relative_path(path)
+    chunks = _chunks(text)
+    contents = _chunk_contents(rel_path, chunks)
+    try:
+        vectors = [await _generate_embedding_batch(content) for content in contents]
+    except Exception as exc:
+        logger.warning("Embedding failed for %s (will retry next run): %s", rel_path, exc)
+        stats["errors"] += 1
+        return
+    category = _category_for(path)
+    shared = {"category": category, "importance": _importance_for(category)}
+    file_hash = _content_hash(text)
+    for index, (chunk, content, vector) in enumerate(zip(chunks, contents, vectors)):
+        section = _section_title(chunk)
+        values = {"content": content, "summary": section or rel_path, "embedding": vector, **shared}
+        metadata = {
+            "file_path": rel_path, "file_hash": file_hash, "content_hash": _content_hash(content),
+            "chunk_index": index, "chunk_count": len(chunks), "section": section,
+        }
+        if index < len(rows):
+            kept = {**(rows[index].metadata_json or {}), **metadata}
+            await db.execute(
+                update(SemanticMemory).where(SemanticMemory.id == rows[index].id).values(**values, metadata_json=kept)
+            )
+        else:
+            db.add(SemanticMemory(**values, source=SOURCE_TAG, metadata_json=metadata))
+    surplus = [row.id for row in rows[len(chunks):]]
+    if surplus:
+        await db.execute(delete(SemanticMemory).where(SemanticMemory.id.in_(surplus)))
+    # One commit per file: an interruption (gateway timeout, container restart) loses the file in
+    # hand, not the files before it, and the rows of a file never mix two versions.
+    await db.commit()
+    stats["updated" if rows else "inserted"] += 1
+    stats["chunks"] += len(chunks)
+    stats["removed"] += len(surplus)
+
+
+_ingest_running = asyncio.Lock()
+
+
+async def ingest_markdown_memories(session_factory, max_files: int | None = None) -> dict[str, Any]:
+    """Scan aria_souvenirs/**/*.md and keep semantic_memories in step with the eligible files.
 
     Args:
         session_factory: an async_sessionmaker (e.g. db.session.AsyncSessionLocal).
+        max_files: the new or changed files one run takes; the rest is counted in `remaining`
+            and taken by the next run. None takes them all.
 
     Returns:
-        Stats dict: scanned/inserted/updated/skipped/errors counts.
+        Stats dict: files scanned/inserted/updated/skipped/errors, files held back (`held`),
+        chunk rows written (`chunks`) and deleted (`removed`), rows given today's importance
+        (`reweighted`), rows the index still holds for held files (`held_rows`), `remaining`.
+        ``{"already_running": True}`` when another run has not finished.
     """
+    if _ingest_running.locked():
+        return {"already_running": True}
+    async with _ingest_running:
+        return await _ingest(session_factory, max_files)
+
+
+async def _ingest(session_factory, max_files: int | None) -> dict[str, Any]:
     from db.models import SemanticMemory
 
-    stats = {"scanned": 0, "inserted": 0, "updated": 0, "skipped": 0, "errors": 0}
+    stats = {"scanned": 0, "inserted": 0, "updated": 0, "skipped": 0, "errors": 0,
+             "held": 0, "chunks": 0, "removed": 0, "reweighted": 0, "held_rows": 0, "remaining": 0}
 
     if not SOUVENIRS_ROOT.exists():
         logger.warning("aria_souvenirs/ not found at %s", SOUVENIRS_ROOT)
         return stats
 
-    # Pre-flight: refuse to silently persist a whole batch of low-quality
-    # hash-fallback vectors if the real embedding endpoint is down right now.
     try:
-        await _generate_embedding_batch("embedding preflight check")
+        held = _held_folders()
     except Exception as exc:
-        logger.error("Embedding endpoint unavailable, aborting ingestion: %s", exc)
-        stats["error"] = f"embedding endpoint unavailable: {exc}"
+        # Without the list nobody knows which folder is held back: nothing is ingested.
+        logger.error("Include list of the souvenir ingest is not readable, nothing ingested: %s", exc)
+        stats["error"] = f"include list not readable ({INCLUDE_FILE_NAME}): {exc}"
         return stats
 
     files = list(_iter_souvenir_markdown_files())
     stats["scanned"] = len(files)
+    eligible = [path for path in files if _eligible(path.relative_to(SOUVENIRS_ROOT).parts, held)]
+    stats["held"] = len(files) - len(eligible)
 
     async with session_factory() as db:
-        for path in files:
+        stored = await _stored_rows(db, SemanticMemory)
+        stats["held_rows"] = sum(
+            len(rows) for file_path, rows in stored.items() if not _eligible(Path(file_path).parts[1:], held)
+        )
+        changed = []
+        for path in eligible:
             rel_path = _relative_path(path)
             try:
                 text = path.read_text(encoding="utf-8", errors="ignore").strip()
@@ -238,69 +411,31 @@ async def ingest_markdown_memories(session_factory) -> dict[str, Any]:
                 logger.warning("Could not read %s: %s", rel_path, exc)
                 stats["errors"] += 1
                 continue
-            if not text:
-                stats["skipped"] += 1
+            rows = stored.get(rel_path, [])
+            if text and not _in_step(rows, _content_hash(text), len(_chunks(text))):
+                changed.append((path, text, rows))
                 continue
-
-            content = text[:MAX_CHARS]
-            content_hash = _content_hash(content)
-
-            existing = (
-                await db.execute(
-                    select(SemanticMemory).where(
-                        SemanticMemory.source == SOURCE_TAG,
-                        SemanticMemory.metadata_json["file_path"].astext == rel_path,
-                    )
-                )
-            ).scalar_one_or_none()
-
-            if existing and existing.metadata_json.get("content_hash") == content_hash:
-                stats["skipped"] += 1
-                continue
-
-            try:
-                embedding = await _generate_embedding_batch(content)
-            except Exception as exc:
-                logger.warning("Embedding failed for %s (will retry next run): %s", rel_path, exc)
-                stats["errors"] += 1
-                continue
-
-            summary = next((ln.strip() for ln in content.splitlines() if ln.strip()), rel_path)[:200]
-            category = _category_for(path)
-            importance = _importance_for(category)
-
-            if existing:
-                existing.content = content
-                existing.summary = summary
-                existing.embedding = embedding
-                existing.category = category
-                existing.importance = importance
-                existing.metadata_json = {
-                    **(existing.metadata_json or {}),
-                    "file_path": rel_path,
-                    "content_hash": content_hash,
-                }
-                stats["updated"] += 1
-            else:
-                db.add(SemanticMemory(
-                    content=content,
-                    summary=summary,
-                    category=category,
-                    embedding=embedding,
-                    importance=importance,
-                    source=SOURCE_TAG,
-                    metadata_json={"file_path": rel_path, "content_hash": content_hash},
-                ))
-                stats["inserted"] += 1
-
-            # Commit incrementally -- this is a long-running batch (hundreds
-            # of real embedding calls); a single end-of-run commit means any
-            # interruption (gateway timeout, container restart) loses ALL
-            # progress instead of just the remaining files.
-            if (stats["inserted"] + stats["updated"]) % 20 == 0:
+            stats["skipped"] += 1
+            # An unchanged file keeps its vectors; its rows take today's importance (age decay, floor).
+            importance = _importance_for(_category_for(path))
+            faded = [row.id for row in rows if row.importance != importance]
+            if text and faded:
+                await db.execute(update(SemanticMemory).where(SemanticMemory.id.in_(faded)).values(importance=importance))
                 await db.commit()
+                stats["reweighted"] += len(faded)
 
-        await db.commit()
+        todo = changed if max_files is None else changed[:max_files]
+        stats["remaining"] = len(changed) - len(todo)
+        if todo:
+            # Pre-flight: one probe instead of a timeout per file when the embedding endpoint is down.
+            try:
+                await _generate_embedding_batch("embedding preflight check")
+            except Exception as exc:
+                logger.error("Embedding endpoint unavailable, aborting ingestion: %s", exc)
+                stats["error"] = f"embedding endpoint unavailable: {exc}"
+                return stats
+        for path, text, rows in todo:
+            await _store_file(db, SemanticMemory, path, text, rows, stats)
 
     try:
         from aria_engine.memory_cache import get_memory_cache

@@ -110,6 +110,129 @@ async def test_zero_vector_repair_skips_concurrently_changed_rows(monkeypatch, t
     database.rollback.assert_awaited_once()
 
 
+def _souvenir_tree(root, files, held="held_folders:\n  aria_v3_181226: [SOUVENIR_181226.md]\n"):
+    for name, text in files.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_text(text, encoding="utf-8")
+    (root / "ingest_include.yaml").write_text(held, encoding="utf-8")
+
+
+def _ingest_session(stored):
+    selection = MagicMock()
+    selection.all.return_value = stored
+    database = SimpleNamespace(execute=AsyncMock(side_effect=[selection] + [MagicMock()] * 20), add=MagicMock(), commit=AsyncMock())
+    context = MagicMock()
+    context.__aenter__ = AsyncMock(return_value=database)
+    context.__aexit__ = AsyncMock(return_value=False)
+    return database, lambda: context
+
+
+def _statement_kinds(database):
+    return [str(call.args[0]).split()[0] for call in database.execute.await_args_list]
+
+
+def test_a_long_souvenir_is_chunked_whole_and_a_fitting_one_stays_as_it_was():
+    from aria_engine import memory_file_ingest as ingest
+
+    fitting = "# Note\n\nfits one row"
+    assert ingest._chunks(fitting) == [fitting] and ingest._chunk_contents("aria_souvenirs/note.md", [fitting]) == [fitting]
+    text = "# Title\n\nintro\n\n## Table\n\n" + "| a row of a long table |\n" * 400 + "\n## End\n\n```\n# not a heading\n```\nlast words"
+    chunks = ingest._chunks(text)
+    assert len(text) > ingest.MAX_CHARS and len(chunks) > 1
+    assert all(len(chunk) <= ingest.MAX_CHARS - ingest.ANCHOR_CHARS for chunk in chunks)
+    assert " ".join(chunks).split() == text.split()  # nothing is cut off
+    assert chunks[-1].endswith("last words") and "# not a heading" in chunks[-1]
+
+
+def test_souvenir_importance_stays_above_the_recall_floor_and_the_shipped_list_holds_the_folder():
+    import re
+    from datetime import date
+    from pathlib import Path
+    from aria_engine import memory_file_ingest as ingest
+
+    cognition = (Path(ingest.__file__).resolve().parents[1] / "aria_mind" / "cognition.py").read_text(encoding="utf-8")
+    recall_floors = [float(value) for value in re.findall(r"min_importance=([0-9.]+)", cognition)]
+    assert recall_floors and max(recall_floors) < ingest.SNAPSHOT_IMPORTANCE_FLOOR
+    assert ingest._importance_for("aria_v3_250926", today=date(2030, 1, 1)) == ingest.SNAPSHOT_IMPORTANCE_FLOOR
+
+    held = ingest._held_folders()
+    assert held["aria_v3_181226"] == {"SOUVENIR_181226.md", "INDEX.md"}
+    eligible = lambda *parts: ingest._eligible(parts, held)
+    assert eligible("aria_v3_181226", "SOUVENIR_181226.md") and eligible("aria_v3_181226", "INDEX.md")
+    assert not eligible("aria_v3_181226", "REVIEW-4-privacy-multiuser.md") and not eligible("aria_v3_181226", "docs", "INDEX.md")
+    assert eligible("aria_v3_131226", "SOUVENIR_131226.md") and eligible("letter_to_past_aria.md")
+
+
+@pytest.mark.asyncio
+async def test_souvenir_ingest_stores_whole_files_in_chunks_and_never_a_held_file(monkeypatch, tmp_path):
+    """S-159: the chunks of a changed file replace its stored rows and the surplus is deleted; a held file is not embedded."""
+    from aria_engine import memory_file_ingest as ingest
+
+    root = tmp_path / "aria_souvenirs"
+    long_text = "".join(f"## Part {number}\n\n" + f"line {number}\n" * 500 for number in (1, 2)).strip()
+    _souvenir_tree(root, {
+        "aria_v3_181226/SOUVENIR_181226.md": "# Souvenir\n\nkept",
+        "aria_v3_181226/REVIEW-4.md": "# Review\n\nprivate notes",
+        "letter.md": "a letter",
+        "long.md": long_text,
+        "short_now.md": "now short",
+    })
+    monkeypatch.setattr(ingest, "SOUVENIRS_ROOT", root)
+
+    def row(name, path, **metadata):
+        return SimpleNamespace(id=name, importance=0.2, metadata_json={"file_path": f"aria_souvenirs/{path}", **metadata})
+
+    database, factory = _ingest_session([
+        row("letter", "letter.md", content_hash=ingest._content_hash("a letter")),  # written before S-159, unchanged
+        row("long", "long.md", content_hash="the hash of its first 6,000 characters"),  # written before S-159, was cut
+        *(row(f"short-{index}", "short_now.md", file_hash="an older version", chunk_index=index) for index in range(3)),
+    ])
+    embedding = AsyncMock(return_value=[0.1] * get_embedding_dimensions())
+    monkeypatch.setattr(ingest, "_generate_embedding_batch", embedding)
+
+    stats = await ingest.ingest_markdown_memories(factory)
+
+    assert stats == {"scanned": 5, "held": 1, "skipped": 1, "reweighted": 1, "inserted": 1, "updated": 2,
+                     "chunks": 4, "removed": 2, "held_rows": 0, "remaining": 0, "errors": 0}
+    embedded = [call.args[0] for call in embedding.await_args_list[1:]]  # the first call is the probe
+    assert len(embedded) == 4 and not any("private notes" in text or text == "a letter" for text in embedded)
+    assert len(long_text) > ingest.MAX_CHARS and all(len(text) <= ingest.MAX_CHARS for text in embedded)
+    assert _statement_kinds(database) == ["SELECT", "UPDATE", "UPDATE", "UPDATE", "DELETE"]
+    added = [call.args[0] for call in database.add.call_args_list]
+    assert [(memory.metadata_json["file_path"], memory.metadata_json["chunk_index"], memory.metadata_json["chunk_count"])
+            for memory in added] == [("aria_souvenirs/aria_v3_181226/SOUVENIR_181226.md", 0, 1), ("aria_souvenirs/long.md", 1, 2)]
+    assert added[1].content.startswith("[aria_souvenirs/long.md — part 2 of 2]\n## Part 2")
+    assert added[1].importance == ingest.STANDALONE_IMPORTANCE and added[0].importance >= ingest.SNAPSHOT_IMPORTANCE_FLOOR
+
+
+@pytest.mark.asyncio
+async def test_souvenir_ingest_is_bounded_runs_once_at_a_time_and_stops_without_its_include_list(monkeypatch, tmp_path):
+    from aria_engine import memory_file_ingest as ingest
+
+    root = tmp_path / "aria_souvenirs"
+    _souvenir_tree(root, {"a.md": "one", "b.md": "two", "c.md": "three", "aria_v3_181226/held.md": "held"})
+    monkeypatch.setattr(ingest, "SOUVENIRS_ROOT", root)
+    embedding = AsyncMock(return_value=[0.1] * get_embedding_dimensions())
+    monkeypatch.setattr(ingest, "_generate_embedding_batch", embedding)
+    held_row = SimpleNamespace(id="old", importance=0.5, metadata_json={"file_path": "aria_souvenirs/aria_v3_181226/held.md"})
+
+    database, factory = _ingest_session([held_row])
+    stats = await ingest.ingest_markdown_memories(factory, max_files=1)
+    assert (stats["inserted"], stats["remaining"], stats["held"], stats["held_rows"]) == (1, 2, 1, 1)
+    assert _statement_kinds(database) == ["SELECT"]  # the row of a held file is reported, not deleted
+
+    async with ingest._ingest_running:
+        assert await ingest.ingest_markdown_memories(factory) == {"already_running": True}
+
+    (root / "ingest_include.yaml").unlink()
+    embedding.reset_mock()
+    database, factory = _ingest_session([])
+    stats = await ingest.ingest_markdown_memories(factory)
+    assert stats["error"].startswith("include list not readable") and stats["inserted"] == 0
+    embedding.assert_not_awaited()
+    database.execute.assert_not_awaited()
+
+
 def test_memory_library_aliases_reuse_read_only_handlers():
     from routers import admin
 

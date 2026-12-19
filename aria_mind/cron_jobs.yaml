@@ -418,6 +418,20 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     delivery: none
     best_effort_deliver: true
 
+  # ── Souvenir ingest (S-159: aria_souvenirs/ → semantic memory in chunks; a skill call, no model turn) ──
+
+  - name: souvenir_ingest
+    cron: "0 40 */3 * * *"
+    payload_type: skill
+    text: 'api_client.ingest_souvenirs {"max_files": 40, "timeout_seconds": 170}'
+    max_duration_seconds: 180
+    retry_count: 0
+    agent: memory
+    request_class: operator_jobs
+    session: isolated
+    delivery: none
+    best_effort_deliver: true
+
   # ── Browser Research (daily, use the running aria-browser service) ──
 
   - name: browser_research
