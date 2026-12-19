@@ -103,8 +103,3 @@ def test_the_check_names_a_new_package_a_changed_licence_and_a_licence_outside_t
     monkeypatch.setattr(inventory, "ROOT", tree)
     assert inventory.main(["--check"]) == 1 and "newcomer" in capsys.readouterr().out
 
-
-def test_only_a_package_or_a_library_with_a_plain_version_is_looked_up():
-    assert inventory.lookup_version({"kind": "pypi", "version": "3.14.5"}) == "3.14.5"
-    assert inventory.lookup_version({"kind": "npm", "version": "unpinned, 4 and 4.4.1"}) == ""
-    assert inventory.lookup_version({"kind": "image", "version": "3.20.6"}) == ""

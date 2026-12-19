@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-333 routes. Every path is below the root path `/api` of the app.
+344 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -54,6 +54,15 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/admin/files/souvenirs/{path:path}` | `read_souvenirs_file` | api |
 | POST | `/maintenance` | `run_maintenance` | admin |
 | GET | `/table-stats` | `table_stats` | admin |
+
+## src/api/routers/advisories.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/security/advisories` | `api_security_advisories` | api |
+| GET | `/security/components` | `api_security_components` | api |
+| GET | `/security/advisory-scans/latest` | `api_security_advisory_scan_latest` | api |
+| POST | `/security/advisory-scans` | `api_security_advisory_scan_run` | api |
 
 ## src/api/routers/agents_crud.py
 
@@ -110,6 +119,8 @@ Included without a route of its own in `src/api/routers/`:
 | Method | Path | Handler | Key |
 |---|---|---|---|
 | GET | `/digests/review` | `review_inputs` | api |
+| GET | `/digests/job-failures` | `job_failures` | api |
+| GET | `/digests/consent-queue` | `consent_queue` | api |
 | GET | `/digests/brief` | `brief_inputs` | api |
 
 ## src/api/routers/engine_agent_metrics.py
@@ -318,6 +329,12 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/memory-cache/invalidate` | `invalidate_memory_cache` | api |
 | POST | `/memory-cache/warmup` | `warmup_memory_cache` | api |
 
+## src/api/routers/memory_guard.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/memory-guard` | `memory_guard_report` | api |
+
 ## src/api/routers/memory_scope.py
 
 | Method | Path | Handler | Key |
@@ -448,6 +465,8 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/analysis/sentiment/history` | `get_sentiment_history` | api |
 | GET | `/analysis/sentiment/score` | `get_sentiment_score` | api |
 | POST | `/analysis/sentiment/seed-references` | `seed_sentiment_references` | api |
+| GET | `/analysis/sentiment/status` | `sentiment_scoring_status` | api |
+| POST | `/analysis/sentiment/calibrate` | `calibrate_sentiment_threshold` | api |
 | POST | `/analysis/sentiment/feedback` | `sentiment_feedback_loop` | api |
 | POST | `/analysis/sentiment/auto-promote` | `auto_promote_high_confidence_events` | api |
 | POST | `/analysis/sentiment/cleanup-placeholders` | `cleanup_sentiment_placeholders` | api |
@@ -552,6 +571,13 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/tickets/{ticket_id}/checks` | `ask_check` | api |
 | PATCH | `/tickets/{ticket_id}/checks/{check_id}` | `settle_check` | api |
 | POST | `/tickets/{ticket_id}/register` | `register_ticket` | api |
+
+## src/api/routers/ticket_reads.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/tickets/board` | `ticket_board` | api |
+| GET | `/tickets/{ticket_id}/cost` | `ticket_cost` | api |
 
 ## src/api/routers/tickets.py
 

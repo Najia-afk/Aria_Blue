@@ -363,6 +363,19 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     delivery: none
     best_effort_deliver: true
 
+  - name: advisory_watch
+    enabled: false   # held by the operator: once on, the API asks api.osv.dev about package names and versions every day (S-214)
+    cron: "0 20 4 * * *"
+    payload_type: skill
+    text: 'api_client.run_advisory_scan {"timeout_seconds": 280}'
+    max_duration_seconds: 300
+    retry_count: 0
+    agent: devops
+    request_class: operator_jobs
+    session: isolated
+    delivery: none
+    best_effort_deliver: true
+
   # ── Nightly Tests ───────────────────────────────────────────────
 
   - name: nightly_tests

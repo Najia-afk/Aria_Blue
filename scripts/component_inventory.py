@@ -50,7 +50,6 @@ STANDINGS = ("allowed", "separate service", "exception", TO_CONFIRM, "not allowe
 _PIN = re.compile(r"^([A-Za-z0-9][A-Za-z0-9._-]*)==([^\s;#]+)")
 _FROM = re.compile(r"^FROM\s+(\S+)", re.I | re.M)
 _TOKEN = re.compile(r"\(|\)|[A-Za-z0-9.+-]+")
-_VERSION = re.compile(r"\d+(\.\d+)+")
 
 
 def _key(name: str) -> str:
@@ -222,12 +221,6 @@ def standing(component: dict, policy: dict) -> str:
     excepted = any(_key(entry["name"]) == _key(component["name"]) and entry["licence"] == component["licence"]
                    for entry in policy.get("exceptions") or [])
     return "exception" if excepted else "not allowed"
-
-
-def lookup_version(component: dict) -> str:
-    """The version an advisory source can be asked about, or '' when the inventory names none."""
-    version = component.get("version") or ""
-    return version if component["kind"] in ("pypi", "npm") and _VERSION.fullmatch(version) else ""
 
 
 # ── The files ──────────────────────────────────────────────────────────────────

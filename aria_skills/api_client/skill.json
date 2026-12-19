@@ -118,6 +118,19 @@
       }
     },
     {
+      "name": "run_advisory_scan",
+      "description": "Run the advisory watch once: the API reads the component inventory (packages and front-end libraries with their versions) and asks OSV which advisories are held against them. No model call. Runs on the advisory_watch job; the list is on the dashboard page /security. Answers the status of the run (ok, partial, failed, already_running) and its counts; a run that is not ok fails the call.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "timeout_seconds": {
+            "type": "number",
+            "description": "How long to wait for the answer (default: the client's timeout)"
+          }
+        }
+      }
+    },
+    {
       "name": "get_thoughts",
       "description": "Get recent thoughts.",
       "parameters": {

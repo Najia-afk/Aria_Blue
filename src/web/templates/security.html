@@ -158,6 +158,28 @@
     <p>Monitor security threats, prompt injection attempts, and blocked requests</p>
 </div>
 
+<!-- Advisories held against what is installed (S-214) -->
+<div class="page-header">
+    <h2>Advisories on what is installed</h2>
+    <p id="advisory-state">Loading...</p>
+</div>
+<table class="data-table" id="advisories-table">
+    <thead>
+        <tr>
+            <th>Advisory</th>
+            <th>Component</th>
+            <th>Version</th>
+            <th>Severity</th>
+            <th>Fixed in</th>
+            <th>Where</th>
+            <th>First seen</th>
+        </tr>
+    </thead>
+    <tbody id="advisories-body">
+        <tr><td colspan="7" class="empty-state">Loading...</td></tr>
+    </tbody>
+</table>
+
 <!-- Stats Cards -->
 <div class="stats-grid" id="stats-grid">
     <div class="stat-card">
@@ -326,6 +348,39 @@
         renderEvents(filtered);
     }
 
+    // S-214. A list is a finding only under a complete, recent run: the line above it says which it is.
+    function advisoryStateLine(data) {
+        const last = data.last_run;
+        if (!last) return 'The advisory watch has not run yet: nothing is known about what is installed.';
+        const run = `Last run ${new Date(last.started_at).toLocaleString()}: ${last.status}, ${last.queries_ok} of ${last.queries_ok + last.queries_failed} components answered, ${last.not_covered} not covered by the source.`;
+        if (data.state === 'never') return `${run} No run has been complete yet: an empty list is not a finding.`;
+        if (data.state === 'stale') return `${run} The last complete run is ${data.last_ok_age_hours} hours old (limit ${data.stale_hours}): the list may be out of date.`;
+        return `${run} The last complete run is ${data.last_ok_age_hours} hours old.`;
+    }
+
+    async function loadAdvisories() {
+        const state = document.getElementById('advisory-state');
+        const body = document.getElementById('advisories-body');
+        try {
+            const data = await fetchAriaData(`${window.ARIA_API_BASE_URL}/security/advisories`);
+            state.textContent = advisoryStateLine(data);
+            const none = data.state === 'current' ? 'No open advisory.' : 'No open advisory is stored, and no complete recent run says there is none.';
+            body.innerHTML = data.advisories.length ? data.advisories.map(adv => `
+                <tr>
+                    <td><a href="${escapeHtml(adv.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(adv.advisory_id)}</a></td>
+                    <td>${escapeHtml(adv.name)}</td>
+                    <td>${escapeHtml(adv.version)}</td>
+                    <td>${escapeHtml(adv.severity)}</td>
+                    <td>${escapeHtml((adv.fixed_versions || []).join(', ')) || '-'}</td>
+                    <td>${escapeHtml((adv.where || []).join(', '))}</td>
+                    <td>${escapeHtml(new Date(adv.first_seen).toLocaleDateString())}</td>
+                </tr>`).join('') : `<tr><td colspan="7" class="empty-state">${escapeHtml(none)}</td></tr>`;
+        } catch (e) {
+            state.textContent = 'The advisory list could not be read: nothing is known about what is installed.';
+            body.innerHTML = '';
+        }
+    }
+
     document.getElementById('search-input').addEventListener('input', filterEvents);
     document.getElementById('level-filter').addEventListener('change', filterEvents);
     document.getElementById('blocked-filter').addEventListener('change', filterEvents);
@@ -335,5 +390,6 @@
         limit: 25
     });
     loadSecurityEvents();
+    loadAdvisories();
 </script>
 {% endblock %}

@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-332 tools in 45 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+347 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 11 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 64 | — | — |
+| `api_client` | 1 | 67 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -49,6 +49,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `social` | 3 | 7 | `api_client`, `moltbook` | active |
 | `sprint_manager` | 3 | 7 | `api_client` | active |
 | `telegram` | 3 | 4 | `api_client` | active |
+| `tickets` | 3 | 12 | `api_client` | active |
 | `unified_search` | 3 | 4 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
@@ -84,6 +85,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__get_security_events` | `limit`, `threat_level`, `blocked_only` | Get security events with optional filtering. |
 | `api_client__create_security_event` | `threat_level`, `threat_type`, `threat_patterns`, `input_preview`, `source`, `blocked`, `details` | Log a security event. |
 | `api_client__get_security_stats` | — | Get security event statistics. |
+| `api_client__run_advisory_scan` | `timeout_seconds` | Run the advisory watch once: the API reads the component inventory (packages and front-end libraries with their versions) and asks OSV which advisories are held against them. No model call. Runs on t… |
 | `api_client__get_thoughts` | `page`, `limit` | Get recent thoughts. |
 | `api_client__create_thought` | `content`*, `category`, `metadata` | Create a new thought. |
 | `api_client__get_memories` | `page`, `limit`, `category` | Get memories, optionally filtered by category. |
@@ -98,7 +100,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__create_goal` | `title`*, `description`, `priority`, `status`, `due_date` | Create a new goal. |
 | `api_client__update_goal` | `goal_id`*, `status`, `progress`, `priority`, `title`, `description`, `deliverable_path` | Update an existing goal. |
 | `api_client__delete_goal` | `goal_id`* | Delete a goal. |
-| `api_client__get_hourly_goals` | `status` | Get hourly goals for the current day. |
+| `api_client__get_hourly_goals` | `status`, `hour` | Get the stored hourly goals, of every day, by hour slot and newest first within a slot. |
 | `api_client__create_hourly_goal` | `hour_slot`*, `goal_type`*, `description`*, `status` | Create an hourly goal. |
 | `api_client__update_hourly_goal` | `goal_id`*, `status`* | Update an hourly goal status. |
 | `api_client__get_knowledge_graph` | — | Get the full knowledge graph with entities and relations. |
@@ -120,6 +122,8 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__get_jobs` | `live` | Get scheduled jobs. |
 | `api_client__sync_jobs` | — | Sync jobs from scheduler. |
 | `api_client__get_allowance` | — | Read your daily allowance of model requests: what is yours now and still today, what your last cycle used, the next refill, the operator's two reserves and the hour they are released. Read-only; the… |
+| `api_client__get_job_failures` | `hours`, `job` | Read-only. Why a scheduled job failed or was not started: the runs of the period that failed or were skipped, newest first: {period, runs: [{run_id, job, agent, outcome, started_at, ended_at, reason}… |
+| `api_client__get_consent_queue` | — | Read-only. What waits for the operator after the consent gate blocked a high-impact call of yours: {waiting: [{queued_at, tool, reason, status, arguments}], total, by_status, kept}, newest first. Not… |
 | `api_client__write_artifact` | `content`*, `filename`*, `category`, `subfolder`, `mode` | Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace ca… |
 | `api_client__read_artifact` | `category`*, `filename`*, `offset`, `limit`, `start_line`, `max_lines`, `tail`, `subfolder` | Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames. For a long file, p… |
 | `api_client__list_artifacts` | `category`, `pattern`, `limit`, `sort` | List file artifacts in one category of aria_memories/, newest first. Each file has `filename` (pass it to read_artifact with the same category) and the response has `total` (all matches before the li… |
@@ -285,7 +289,7 @@ Manage Aria's hourly goals and micro-tasks for short-term focus.
 | Tool | Arguments | What it does |
 |---|---|---|
 | `hourly_goals__set_goal` | `hour`*, `goal`*, `priority` | Create an hourly goal for focused short-term work. The answer holds the id of the stored goal. |
-| `hourly_goals__get_current_goals` | `status`, `date` | List current hourly goals with optional status filter. |
+| `hourly_goals__get_current_goals` | `status`, `date` | List the hourly goals of the current hour slot (UTC): {hour, date, goals, pending, completed}. Without date, the goals of this hour slot of every day. |
 | `hourly_goals__complete_goal` | `goal_id`* | Mark an hourly goal as completed. |
 | `hourly_goals__get_day_summary` | — | Get hourly goal completion statistics and day summary. |
 | `hourly_goals__clear_past_goals` | — | Clear completed or expired hourly goals from past periods. Not available at present: the API has no route that deletes hourly goals, so the answer is a failure and nothing changes. |
@@ -578,7 +582,7 @@ Read Aria's scheduled jobs (read-only). Cron jobs are registered by the operator
 | Tool | Arguments | What it does |
 |---|---|---|
 | `schedule__list_jobs` | `enabled_only` | List scheduled jobs (read-only). Cron jobs are registered by the operator: there is no tool to create, update, enable, disable or delete a job. To request a new or changed job, write a proposal. |
-| `schedule__get_due_jobs` | — | Get jobs that are currently due for execution. |
+| `schedule__get_due_jobs` | — | Read the next start of every enabled job, soonest first (next_jobs: id, name, next_run_at). due_jobs is always empty: the scheduler starts each job at its time itself, so no job waits for you to star… |
 
 ## security_scan
 
@@ -648,7 +652,7 @@ Sprint planning and goal management as Product Owner
 | Tool | Arguments | What it does |
 |---|---|---|
 | `sprint_manager__sprint_plan` | `sprint_name`*, `goal_ids`* | Plan a new sprint by selecting goals from backlog |
-| `sprint_manager__sprint_status` | `sprint` | Get compact sprint status (token-efficient) |
+| `sprint_manager__sprint_status` | `sprint` | Get compact sprint status (token-efficient): the status counts and top active goals of the sprint named, of the backlog and of goals without a sprint (the goals of its board); sprint_goals is how man… |
 | `sprint_manager__sprint_move_goal` | `goal_id`*, `column`*, `position` | Move a goal to a different board column |
 | `sprint_manager__sprint_report` | `sprint` | Generate sprint progress report |
 | `sprint_manager__sprint_prioritize` | `column`*, `goal_ids_ordered`* | Reorder goals by priority within a column |
@@ -665,6 +669,25 @@ Telegram Bot API integration — send messages, receive updates, and reply to co
 | `telegram__get_updates` | `offset`, `limit` | Get incoming updates (messages) from Telegram. |
 | `telegram__reply_to_message` | `chat_id`*, `message_id`*, `text`* | Reply to a specific message in a Telegram chat. |
 | `telegram__get_me` | — | Get information about the bot (username, id, name). |
+
+## tickets
+
+Tickets: one store of work with states, criteria, checks and sprints. Beside the goal, sprint and hourly tools, which stay.
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `tickets__list_tickets` | `state`, `status`, `kind`, `sprint`, `parent_id`, `assigned_to`, `limit`, `offset` | List tickets in the holder's order (rank), then by priority (1 first), then newest first: {tickets, total, limit, offset}. Every ticket names the moves open to you in `transitions`. A copied goal is… |
+| `tickets__get_ticket` | `ticket_id`* | Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its newest check results, what its runs came to, the moves open to you (`transitions`),… |
+| `tickets__board` | `sprint` | Read the board: how many tickets each state holds (by_state, total, open, met, met_pct), the first tickets of every open or finished state, and the stored sprints with their dates and capacity. With… |
+| `tickets__waiting_for_operator` | — | Read the tickets that wait for the operator (proposals not decided, tickets blocked for the operator), oldest first, each with its age and the decisions open to the operator. The high-impact tool cal… |
+| `tickets__create_ticket` | `title`*, `description`, `kind`, `priority`, `due_date`, `parent_id`, `tags`, `sprint`, `criteria`, `private`, `details` | Create a ticket in the catalog's first state. With parent_id it is a sub-ticket. The answer may carry hints: tickets with a similar title, and an earlier decision of the operator on the same idea (th… |
+| `tickets__update_ticket` | `ticket_id`*, `title`, `description`, `priority`, `rank`, `progress`, `tags`, `sprint`, `parent_id`, `due_date`, `met_by_agent`, `deliverable_path` | Change the fields that are given; a field left out keeps its value. The state changes with tickets__move_ticket. met_by_agent is your mark; the server's mark (verified) is written by checks only. A d… |
+| `tickets__move_ticket` | `ticket_id`*, `to`*, `reason`, `block_kind`, `close_as`, `deliverable_path` | Move a ticket to another state: one of the `transitions` its last answer listed. A move to a blocked state names block_kind. A move that closes the ticket runs its checks again and reports them in th… |
+| `tickets__set_criterion` | `ticket_id`*, `criterion`, `criterion_id`, `met` | Add a criterion to a ticket (criterion alone), or with criterion_id reword that criterion or set your mark on it (met). The server's mark is not written here. |
+| `tickets__ask_check` | `ticket_id`*, `check`*, `params`, `criterion_id` | Ask the server to run one check of the catalog's closed list on a ticket; it only reads. The result (passed or failed, with its evidence) is kept beside your mark. A check name or a parameter the cat… |
+| `tickets__create_sprint` | `name`*, `starts_on`, `ends_on`, `capacity`, `note` | Store a sprint: a name with optional dates, capacity and note. A name that is there is refused, and the refusal says what it holds. Tickets enter it with tickets__plan_sprint. |
+| `tickets__plan_sprint` | `sprint`*, `ticket_ids`* | Put tickets into a sprint: each carries the sprint name. One write per ticket; the answer names every ticket and fails if one was not changed. |
+| `tickets__order_tickets` | `ticket_ids`* | Set your order of tickets: the first id gets rank 1, the next rank 2, and so on. Lists and the board show ranked tickets first, in this order. |
 
 ## unified_search
 

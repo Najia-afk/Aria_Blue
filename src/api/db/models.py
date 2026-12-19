@@ -496,6 +496,97 @@ Index("idx_security_blocked", SecurityEvent.blocked)
 Index("idx_security_threat_created", SecurityEvent.threat_level, SecurityEvent.created_at.desc())
 
 
+class StackComponent(Base):
+    """A component of the inventory (S-214): a package, an image, a model or a front-end library at one
+    version, as src/api/data/stack_components.json names it; filled by a run of the advisory watch.
+
+    Clean-up: a component the inventory no longer names is marked inactive by the next run
+    (advisory_watch.py) and deleted by a run `keep_closed_days` later (component_policy.yaml),
+    together with its closed advisories; a component that holds an open advisory is never deleted.
+    """
+    __tablename__ = "stack_components"
+    __table_args__ = (
+        UniqueConstraint("kind", "name", "version", name="uq_stack_component"),
+        {"schema": "aria_data"},
+    )
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    name: Mapped[str] = mapped_column(String(200), nullable=False)
+    version: Mapped[str] = mapped_column(String(200), nullable=False, server_default=text("''"))
+    ecosystem: Mapped[str | None] = mapped_column(String(40))
+    location: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    digest: Mapped[str | None] = mapped_column(String(100))
+    licence: Mapped[str | None] = mapped_column(String(200))
+    licence_source: Mapped[str | None] = mapped_column(String(300))
+    active: Mapped[bool] = mapped_column(Boolean, server_default=text("true"))
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    inactive_since: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class SecurityAdvisory(Base):
+    """An advisory a source holds against one component (S-214). Typed fields only: an id, ids of
+    aliases, a severity word, a CVSS vector, versions, dates. No text of the feed is stored.
+
+    Clean-up: an open advisory is never deleted, and never closed by age or by a run that did not
+    return it. It is closed (`resolved`) when its component leaves the inventory; a closed row is
+    deleted by a run `keep_closed_days` later (component_policy.yaml).
+    """
+    __tablename__ = "security_advisories"
+    __table_args__ = (
+        UniqueConstraint("advisory_id", "component_id", name="uq_security_advisory_component"),
+        {"schema": "aria_data"},
+    )
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    advisory_id: Mapped[str] = mapped_column(String(80), nullable=False)
+    component_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.stack_components.id", ondelete="CASCADE"), nullable=False)
+    source: Mapped[str] = mapped_column(String(20), nullable=False)
+    aliases: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    severity: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'unknown'"))
+    cvss_vector: Mapped[str | None] = mapped_column(String(200))
+    fixed_versions: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    modified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'open'"))
+    first_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+Index("idx_security_advisory_status", SecurityAdvisory.status)
+Index("idx_security_advisory_component", SecurityAdvisory.component_id)
+
+
+class AdvisoryScanRun(Base):
+    """One run of the advisory watch (S-214): what was asked, what answered, what was new. A run
+    that failed is a row too (B-92), so an empty list is never read as "nothing found".
+
+    Clean-up: a run row is deleted by a later run `keep_run_days` after it started
+    (component_policy.yaml); the last complete run is kept whatever its age.
+    """
+    __tablename__ = "advisory_scan_runs"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'running'"))
+    source: Mapped[str | None] = mapped_column(String(20))
+    inventory_hash: Mapped[str | None] = mapped_column(String(64))
+    components: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    not_covered: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    queries_ok: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    queries_failed: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    new_advisories: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    open_advisories: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    error: Mapped[str | None] = mapped_column(String(200))
+
+
+Index("idx_advisory_scan_run_started", AdvisoryScanRun.started_at.desc())
+
+
 # ── Schedule Tick ────────────────────────────────────────────────────────────
 
 class ScheduleTick(Base):
