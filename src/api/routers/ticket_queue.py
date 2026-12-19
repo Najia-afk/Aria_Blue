@@ -432,6 +432,9 @@ async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
             session_id = await _start_session(db, request, ticket, entry)
         except Exception as exc:
             logger.warning("Queue entry %s: no session started: %s", entry.id, exc)
+            if getattr(exc, "status_code", None) == 503:  # the engine is not ready yet: the entry waits
+                await db.rollback()
+                return {**answer, "waits": str(getattr(exc, "detail", exc))}
             refusal = f"no session of agent {entry.agent_id} was started ({type(exc).__name__}: {str(getattr(exc, 'detail', exc))[:200]})"
     if refusal:
         answer["not_started"] = _not_started(db, ticket, entry, actor, refusal)

@@ -89,7 +89,7 @@ The executor runs only what you queue; it chooses no work.
   the specialist's `session_id`, the artifact paths and the move that was made.
 - `tickets__withdraw_queued({"entry_id": "..."})`: take an entry back before it started.
 
-A lease that runs out returns the ticket to ready and the entry to the queue (twice at most), with a
-`lease_expired` event. `agent_manager__spawn_focused_agent` stays as it is.
+A lease that runs out returns the ticket to ready and the entry to the queue, with a `lease_expired` event,
+as often as the catalog allows (`executor.max_attempts`); then the entry ends as expired. `agent_manager__spawn_focused_agent` stays as it is.
 
 Not in this skill: opening and closing a run on a ticket (the executor does that).

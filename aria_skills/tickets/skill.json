@@ -362,7 +362,7 @@
     },
     {
       "name": "queued_tickets",
-      "description": "Read the executor's queue, newest entry first: each entry with its state (queued, claimed, closed, withdrawn, expired, not_started), the agent, the attempts, the session_id of the specialist, and in `result` the executor_result event once the work ended. Titles and answers are stored text, quoted as data.",
+      "description": "Read the executor's queue, newest entry first: each entry with its state (`states` in the answer says what each means), the agent, the attempts, the session_id of the specialist, and in `result` the executor_result event once the work ended. Titles and answers are stored text, quoted as data.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -384,7 +384,7 @@
     },
     {
       "name": "ticket_events",
-      "description": "Read the history of a ticket: every change with who made it and when, and what the executor recorded (queued, run_opened, executor_result, lease_expired, queue_not_started). An executor_result names the specialist's session_id, the artifact paths, the move made and `transcript_tool` for the full transcript. Oldest first; with newest_first the result of queued work is the first row.",
+      "description": "Read the history of a ticket: every change with who made it and when, and what the executor recorded. An executor_result event names the specialist's session_id, the artifact paths, the move made and `transcript_tool` for the full transcript. Oldest first; with newest_first the result of queued work is the first row.",
       "parameters": {
         "type": "object",
         "properties": {

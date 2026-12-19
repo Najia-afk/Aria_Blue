@@ -9,6 +9,7 @@ import sys
 import uuid
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -29,6 +30,7 @@ class _Rows(_Db):
     async def execute(self, statement):
         sql = str(statement.compile(dialect=postgresql.dialect()))
         self.sql.append(sql)
+        self.statements = [*getattr(self, "statements", []), statement]
         if "FROM " not in sql:
             return _Result([])
         table = sql.split("FROM ", 1)[1].split()[0].split(".")[-1] + ("_joined" if " JOIN " in sql else "")
@@ -42,7 +44,7 @@ def queue(api, monkeypatch):  # noqa: F811
     import routers.ticket_queue as routes
     from aria_engine import tool_registry
 
-    api.queue, api.isolated, api.started = routes, {"publisher"}, []
+    api.queue, api.isolated, api.started, api.start_session = routes, {"publisher"}, [], routes._start_session
 
     async def isolated(db, agent):
         return agent in api.isolated
@@ -170,6 +172,27 @@ def test_an_isolated_agent_queues_nothing_and_a_ticket_has_one_open_entry(queue)
     assert running.status_code == 409 and "No run is opened" in running.text
 
 
+def test_she_reads_the_queue_with_the_result_of_each_entry_and_takes_back_what_has_not_started(queue):
+    ticket, other = _ticket(queue), _ticket(queue, state="running")
+    waiting, (at_work, _) = _entry(queue, ticket), _claimed(queue, other)
+    event = queue.models.TicketEvent(id=uuid.uuid4(), ticket_id=ticket.id, event="executor_result",
+                                     session_id=SPECIALIST_SESSION, details={"artifacts": ["aria_memories/notes/n.md"]})
+    closed = _entry(queue, ticket, state="closed", result_event_id=event.id, claim_key=uuid.uuid4())
+    db = _Db(tickets=[ticket], ticket_queue_joined=[(closed, ticket)], ticket_events=[event], ticket_queue=[waiting])
+    client = _client(queue, db)
+
+    listed = client.get("/tickets/queue", params={"ticket_id": "goal-1"}).json()
+    withdrawn = client.post(f"/tickets/queue/{waiting.id}/withdraw")
+    refused = _client(queue, _Db(tickets=[other], ticket_queue=[at_work])).post(f"/tickets/queue/{at_work.id}/withdraw")
+
+    shown, = listed["entries"]
+    assert shown["result"]["details"] == {"artifacts": ["aria_memories/notes/n.md"]} and "claim_key" not in shown
+    assert shown["result"]["session_id"] == str(SPECIALIST_SESSION) and set(listed["states"]) >= {"queued", "closed"}
+    assert withdrawn.status_code == 200 and waiting.state == "withdrawn" and waiting.ended_at
+    assert [row.event for row in _added(db, queue.models.TicketEvent)] == ["queue_withdrawn"]
+    assert refused.status_code == 409 and "A specialist is at work" in refused.text and at_work.state == "claimed"
+
+
 # ── The executor claims ──────────────────────────────────────────────────────
 
 def test_without_an_entry_a_tick_starts_nothing_and_a_turn_cannot_claim(queue):
@@ -231,6 +254,43 @@ def test_work_of_her_class_waits_for_the_allowance_and_a_ticket_that_moved_is_no
     assert waiting["claimed"] is None and waiting["waits"].startswith("The allowance keeps") and entry.state == "queued"
     assert not_started["claimed"] is None and "'done' now" in not_started["not_started"]["reason"]
     assert (late.state, moved.state) == ("not_started", "done") and late.ended_at and queue.started == []
+
+
+def test_the_session_of_a_claim_is_started_by_her_session_and_spends_her_share_and_an_engine_not_ready_makes_it_wait(
+        queue, monkeypatch):
+    from fastapi import HTTPException
+
+    from aria_engine.allowance import AGENT, CLASS_KEY, OPERATOR_CHAT
+    from aria_skills.agent_manager import AgentManagerSkill
+    from routers import engine_chat
+
+    ticket = _ticket(queue)
+    entry, made = _entry(queue, ticket, request_class=None, focus="research"), []
+
+    async def create(body, engine, assembler, request):
+        made.append(body)
+        return SimpleNamespace(id=str(SPECIALIST_SESSION))
+
+    monkeypatch.setattr(engine_chat, "create_session", create)
+    monkeypatch.setattr(engine_chat, "_get_engine", lambda: object())
+    db = _Rows(chat_sessions=[{CLASS_KEY: OPERATOR_CHAT, "queue_entry": str(entry.id)}])  # as the session route stored it
+
+    session_id = asyncio.run(queue.start_session(db, None, ticket, entry))
+
+    body, = made
+    assert session_id == SPECIALIST_SESSION and (body.agent_id, body.session_type) == ("creator", "scoped")
+    assert body.metadata["tool_budget"] == AgentManagerSkill.DELEGATE_BUDGET and body.metadata["ticket_id"] == "goal-1"
+    stored = db.statements[-1].compile(dialect=postgresql.dialect()).params["metadata"]
+    assert stored == {CLASS_KEY: AGENT, "started_by_session": str(SESSION), "queue_entry": str(entry.id)}
+
+    async def not_ready(db, request, ticket, entry):
+        raise HTTPException(503, "Engine not initialized")
+
+    monkeypatch.setattr(queue.queue, "_start_session", not_ready)
+    db = _Db(tickets=[ticket], ticket_queue=lambda sql: [] if "lease_expires_at <" in sql else [entry])
+    tick = _client(queue, db).post("/tickets/queue/claim").json()
+    assert tick["claimed"] is None and tick["waits"] == "Engine not initialized"
+    assert (entry.state, entry.attempts, ticket.state, db.added, db.commits) == ("queued", 0, "ready", [], 0)
 
 
 # ── The closing call ─────────────────────────────────────────────────────────
