@@ -87,7 +87,7 @@ def test_the_route_is_served_behind_the_api_key():
     from pathlib import Path
     main = (Path(__file__).resolve().parents[2] / "src" / "api" / "main.py").read_text(encoding="utf-8")
     assert "app.include_router(setup_status_router, dependencies=_api_deps)" in main
-    assert main.count("routers.setup_status import router as setup_status_router") == 2
+    assert main.count("routers.setup_status import router as setup_status_router") == 1  # one import path since S-258
 
 
 # ── U-11: the first-run guide ────────────────────────────────────────────────

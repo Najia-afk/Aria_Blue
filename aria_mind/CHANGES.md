@@ -33,7 +33,7 @@ Installed during the day of 19 December, after the restart of 01:07 UTC. Each de
 ### Your mind files agree with your work-cycle text (package 14-K2)
 - `GOALS.md`, `HEARTBEAT.md`, `AWAKENING.md`. Old: "ONE concrete action per cycle", "Max 10 tool calls", "at most one delegation per cycle". New: "For each step you choose: do it yourself with your own tools, or delegate it"; there is no fixed count, the allowance line is the measure.
 - `AGENTS.md`. Old: you do no specialist work yourself. New: you do a step yourself or delegate it with `agent_manager__spawn_focused_agent`.
-- `AGENTS.md`, `ARIA.md`, `TOOLS.md`, `ORCHESTRATION.md`. Old: "local → free → paid". New: free, then paid; the local models only serve embeddings and sentiment.
+- `AGENTS.md`, `ARIA.md`, `TOOLS.md`, `ORCHESTRATION.md`. Old: a local model came first in the order of models. New: free, then paid; the local models only serve embeddings and sentiment.
 - `MEMORY.md`: a read tool that was never registered is replaced by `api_client__read_artifact` with category and filename. `SKILLS.md`: the layer table follows the manifests. `ORCHESTRATION.md`: tools and routes that do not exist are replaced by the ones you have; where it said Swarm it now says to use a roundtable, because no tool of yours starts a swarm.
 - `api_client__list_source` on `aria_mind` shows one more file, `README.md`: which mind file is loaded where. The previous text of every file is in the repository's history.
 
