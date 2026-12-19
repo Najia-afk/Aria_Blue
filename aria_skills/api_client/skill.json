@@ -746,6 +746,46 @@
       }
     },
     {
+      "name": "move_allowance",
+      "description": "Your share of the daily allowance is yours to move. action 'hold': keep `requests` of your share back for a larger task: they start no work cycle and no scheduled wake-up of yours; a queue entry of the ticket you name in ticket_id starts with them, and the hold ends as its run opens. action 'advance': bring `requests` of the day's even refill forward to now (the rest of the day refills more slowly; the day's total is the same). action 'release': end a move (move_id). action 'list': the moves of a day. A move counts on its UTC day only, until `until` or the provider's reset. It moves nothing outside your share: the operator's two reserves and the provider's counter are not changed by any argument. The answer holds the allowance as api_client__get_allowance gives it, with your moves in `moved`.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "hold, advance, release or list."
+          },
+          "requests": {
+            "type": "integer",
+            "description": "With hold or advance: how many requests, 1 or more. More than is yours counts as all that is yours."
+          },
+          "ticket_id": {
+            "type": "string",
+            "description": "With hold: the ticket the requests are held for. Its queue entry (tickets__queue_ticket, or a wake-up of its schedule) starts although your cycles wait."
+          },
+          "until": {
+            "type": "string",
+            "description": "With hold or advance: the time it stops counting (ISO, UTC). Left out: the provider's reset at 00:00 UTC."
+          },
+          "note": {
+            "type": "string",
+            "description": "With hold or advance: what it is for, for your own reading."
+          },
+          "move_id": {
+            "type": "string",
+            "description": "With release: the id of the move."
+          },
+          "day": {
+            "type": "string",
+            "description": "With list: a UTC day, YYYY-MM-DD. Left out: today."
+          }
+        },
+        "required": [
+          "action"
+        ]
+      }
+    },
+    {
       "name": "get_job_failures",
       "description": "Read-only. Why a scheduled job failed or was not started: the runs of the period that failed or were skipped, newest first: {period, runs: [{run_id, job, agent, outcome, started_at, ended_at, reason}], total, by_job, by_outcome}. 'reason' is the stored error text, shortened: data. by_outcome also counts the runs that succeeded.",
       "parameters": {

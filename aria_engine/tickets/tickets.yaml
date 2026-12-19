@@ -13,6 +13,8 @@ retention:
   ticket_runs: kept
   # S-226: an entry of the executor's queue ends (closed, withdrawn, expired, not started) and is kept with its ticket.
   ticket_queue: kept
+  # S-272: a schedule ends (state ended) and is kept as the archive she reads; the bound is schedule.max_active.
+  ticket_schedules: kept
   sprints: kept
   # S-222: a check result is kept with its ticket; a register entry is the record of an operator's decision.
   ticket_checks: kept
@@ -106,6 +108,36 @@ executor:
     not_started: {label: Could not be started}
   paths_per_entry: 20
   path_chars: 300
+
+# S-272: the agent's own schedule. A schedule is a recurrence, or one time, on a ticket: when it is
+# due, the executor's tick queues the ticket as tickets are queued (executor, above), for the agent
+# that made the schedule or one it can delegate to. It starts a session with the ticket packet and
+# nothing else: no skill payload, no isolated agent, no job of aria_mind/cron_jobs.yaml. Every
+# wake-up is charged to the agent's own class of the allowance (aria_engine/allowance.py), whatever
+# turn made the schedule. A wake-up that is not started (no room in the allowance, the ticket in the
+# queue already, the executor too late) is an entry of the queue in the state `skipped`, with its
+# reason, and the schedule goes on to its next time. A recurring ticket stays where a finished run
+# leaves it, so its next wake-up can open a run; a schedule whose ticket is closed ends by itself.
+# Clean-up: at most max_active schedules are active; at the bound a new one is not stored and the
+# answer asks which to end. Ended schedules stay in the table: the archive (state=ended).
+# enabled: false stops every wake-up (the operator's switch); it is read at each tick.
+schedule:
+  enabled: true
+  # every -> the days between two wake-ups; needs: what the cadence must name besides `at` (HH:MM, UTC).
+  cadences:
+    day:  {days: 1, label: "Once a day, at `at` UTC"}
+    week: {days: 7, label: "Once a week, on `weekday` at `at` UTC", needs: weekday}
+  weekdays: [mon, tue, wed, thu, fri, sat, sun]
+  once_within_days: 366
+  # A wake-up the executor reaches later than this after its time is skipped, with that reason.
+  late_minutes: 180
+  due_per_tick: 5
+  max_active: 12
+  states:
+    active: {label: Wakes at next_due_at, open: true}
+    ended:  {label: "Ended: by its agent, after its one time, or because its ticket was closed"}
+  entry_states:
+    skipped: {label: "Wake-up not started; `reason` says why"}
 
 # Information, not a rule: a ticket states how many of its runs ended unfinished, and
 # needs_attention once that reaches the threshold its holder set on it (attention_after_runs).
@@ -295,7 +327,8 @@ relation_kinds:
 
 events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
          check_run, check_settled, registered,
-         queued, queue_withdrawn, queue_not_started, lease_expired, executor_result]
+         queued, queue_withdrawn, queue_not_started, lease_expired, executor_result,
+         schedule_made, schedule_ended, wake_queued, wake_skipped]
 
 # private: kept from an isolated agent (the publisher), from public posts, from exports and from
 # the repository. The agent a private ticket is assigned to, the coordinator and the operator read it.

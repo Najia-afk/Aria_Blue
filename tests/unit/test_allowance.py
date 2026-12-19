@@ -90,6 +90,7 @@ class _Database:
         self.counts, self.live, self.archived = {}, (0, None), (0, None)
         self.window_requests = self.last_requests = 0
         self.state, self.read, self.written, self.fails = [], [], [], None
+        self.moves = []  # S-276: rows of aria_engine.allowance_moves that are not ended
 
     @property
     def stored(self):
@@ -121,6 +122,8 @@ class _Connection:
             db.written.append(sql)
             return _Rows([])
         db.read.append(sql)
+        if "allowance_moves" in sql:
+            return _Rows(db.moves)
         if "provider_quota_state" in sql:
             return _Rows(db.state)
         if "chat_sessions_archive" in sql:
@@ -1099,6 +1102,76 @@ async def test_a_skill_job_is_never_asked_about_and_a_refused_request_is_not_tri
     failed._dispatch_to_agent = AsyncMock(side_effect=SchedulerError("Job work_cycle message failed: HTTP 502"))
     await _fire(failed, _response(200, {"enforce": True, "start": True}), retry_count=1)
     assert failed._dispatch_to_agent.await_count == 2  # any other failure is retried as before
+
+
+# ── Her share is hers to move (S-276) ────────────────────────────────────────
+
+CYCLE = {"count": 12, "average": 15.6, "window_hours": 24.0}
+NO_MOVES = {"held": 0, "advanced": 0, "free_now": 175, "held_for": [], "start_held": True, "rows": []}
+
+
+def test_what_she_brings_forward_is_hers_now_and_what_she_holds_back_starts_no_cycle_of_hers():
+    def numbers(moves=None, at=MIDNIGHT):
+        return balance(SETTINGS, _report(0, 1000, read_at=at), {}, at, current=True, cycle=CYCLE, moves=moves)
+
+    plain, forward, kept = numbers(), numbers({"advanced": 100}), numbers({"held": 170, "held_for": {"t-1"}})
+
+    assert plain["agent"]["left_now"] == 175 and plain["moved"] == NO_MOVES and "Moved by you" not in plain["text"]
+    assert forward["agent"]["left_now"] == forward["agent"]["burst"] == 275 and forward["start"] is True
+    # What came forward left the day's refill: an hour later she is less than those 100 ahead.
+    ahead = numbers({"advanced": 100}, MIDNIGHT + 3600)["agent"]["left_now"] - numbers(None, MIDNIGHT + 3600)["agent"]["left_now"]
+    assert 90 <= ahead < 100
+    assert numbers({"advanced": 10 ** 9})["agent"]["left_now"] == plain["agent"]["share"]  # never more than her share
+    assert (kept["agent"]["left_now"], kept["moved"]["free_now"], kept["start"]) == (175, 5, False)
+    assert kept["moved"]["start_held"] is True and kept["moved"]["held_for"] == ["t-1"]  # there for the ticket they are held for
+    assert "175 requests, 170 of them held back by you" in kept["skip_text"] and "or when you release the hold" in kept["skip_text"]
+    assert kept["text"].endswith("170 held back; free for a cycle or a wake-up now: 5.")
+    assert kept["room_at"] > plain["room_at"] == MIDNIGHT
+
+
+@LIMITS
+@pytest.mark.parametrize("hour", [0, 12, 23])
+@pytest.mark.parametrize("moves", [
+    {"held": 10 ** 9, "advanced": 10 ** 9}, {"advanced": 10 ** 9}, {"held": -5, "advanced": "all"},
+    {"held": 3, "advanced": 7, "reserves": {OPERATOR_CHAT: 0, OPERATOR_JOBS: 0}, "limit": 10 ** 6, "used": 0, "remaining": 10 ** 6},
+])
+def test_no_move_of_hers_reaches_the_reserves_the_limit_or_the_counter(limit, hour, moves):
+    now = MIDNIGHT + hour * 3600
+    spent, protected = _reserves_untouched_but_for(limit)
+
+    def day(used):
+        counts = {**spent, AGENT: used - sum(spent.values())}
+        return [balance(SETTINGS, _report(used, limit, read_at=now), counts, now, current=True, cycle=CYCLE, moves=given)
+                for given in (None, moves)]
+
+    for plain, moved in (day(limit // 2), day(limit - protected)):  # half the day's limit used; only the reserves left
+        for name in ("limit", "used", "remaining", "reserves", "protected", "unlabelled", "basis", "release_at",
+                     "reset_at", "refusal", "enforce"):
+            assert moved[name] == plain[name], name
+        assert moved["agent"]["share"] == plain["agent"]["share"]
+        assert moved["agent"]["left_today"] == plain["agent"]["left_today"] == max(0, moved["remaining"] - moved["protected"])
+        assert moved["agent"]["left_now"] <= moved["agent"]["left_today"]
+    assert moved["agent"]["left_now"] == plain["agent"]["left_now"]  # with only the reserves left, a move gives her nothing
+    assert bool(plain["refusal"]) == (hour < SETTINGS["release_hour_utc"])
+
+
+@pytest.mark.asyncio
+async def test_with_everything_brought_forward_her_request_is_still_not_sent_and_the_operator_is_served(world):
+    import uuid
+    from datetime import datetime, timezone
+
+    protected = _day_whose_remainder_is_reserved(world, 1000)
+    until = datetime.fromtimestamp(NOON + 3600, tz=timezone.utc)
+    world.db.moves = [(uuid.uuid4(), allowance.ADVANCE, 10 ** 6, None, until, "all of it")]
+
+    with pytest.raises(AllowanceRefusal):
+        await _ask_model(world, AGENT)
+    assert await _ask_model(world, OPERATOR_CHAT) == "ok" and await _ask_model(world, OPERATOR_JOBS) == "ok"
+    numbers = await world.allowance.snapshot()
+    assert numbers["moved"]["advanced"] == 525 and numbers["moved"]["rows"][0]["note"] == "all of it"
+    assert (numbers["agent"]["left_now"], numbers["protected"], numbers["start"]) == (0, protected, False)
+    assert not [sql for sql in world.db.written if "allowance_moves" in sql]  # read only
+    assert set(SETTINGS["moves"]["kinds"]) == {allowance.HOLD, allowance.ADVANCE}
 
 
 # ── The read route and her tool ──────────────────────────────────────────────

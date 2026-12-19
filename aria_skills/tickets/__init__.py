@@ -234,6 +234,35 @@ class TicketsSkill(BaseSkill):
             f"The events of ticket {ticket_id}", self._api.get(f"/tickets/{ticket_id}/events", params=params or None),
         )
 
+    # ── Her own schedule (S-272) ─────────────────────────────────────────────
+
+    @logged_method()
+    async def schedule_ticket(
+        self, ticket_id: str, every: str | None = None, at: str | None = None, weekday: str | None = None,
+        on: str | None = None, agent: str | None = None, focus: str | None = None, move_to: str | None = None,
+        note: str | None = None, paths: list[str] | None = None,
+    ) -> SkillResult:
+        """Wake a ticket every day or week at a time, or once: the executor queues it then, charged to your own share."""
+        body = _sent(every=every, at=at, weekday=weekday, on=on, agent=agent, focus=focus, move_to=move_to,
+                     note=note, paths=paths)
+        return await self._write(
+            f"The schedule of ticket {ticket_id}", self._api.post, f"/tickets/{ticket_id}/schedule", body,
+        )
+
+    @logged_method()
+    async def scheduled_tickets(
+        self, state: str | None = None, ticket_id: str | None = None, limit: int | None = None,
+    ) -> SkillResult:
+        """Your schedules, the next wake-up first; with state 'ended', the archive."""
+        return await self._read("Your schedule", "/tickets/schedules", state=state, ticket_id=ticket_id, limit=limit)
+
+    @logged_method()
+    async def end_schedule(self, schedule_id: str) -> SkillResult:
+        """End a schedule: it wakes nothing any more and stays readable."""
+        return await self._write(
+            f"The end of schedule {schedule_id}", self._api.post, f"/tickets/schedules/{schedule_id}/end", {},
+        )
+
     # ── Sprints ──────────────────────────────────────────────────────────────
 
     @logged_method()

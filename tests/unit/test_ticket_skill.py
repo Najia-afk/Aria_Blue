@@ -71,7 +71,8 @@ def test_the_table_of_the_skill_guide_is_the_table_of_the_manifest_and_its_calls
 WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/tickets/goal-1/transitions": "MoveTicket",
           "/tickets/goal-1/criteria": "CreateCriterion", "/tickets/goal-1/criteria/c-1": "UpdateCriterion",
           "/tickets/goal-1/checks": "AskCheck", "/tickets/sprints": "CreateSprint",
-          "/tickets/goal-1/queue": "QueueTicket"}
+          "/tickets/goal-1/queue": "QueueTicket",
+          "/tickets/goal-1/schedule": "ScheduleTicket", "/tickets/schedules/s-1/end": "_TicketBody"}
 
 
 @pytest.mark.asyncio
@@ -101,6 +102,11 @@ WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/ticke
     ("queued_tickets", {"ticket_id": "goal-1"}, call.get("/tickets/queue", params={"ticket_id": "goal-1"})),
     ("ticket_events", {"ticket_id": "goal-1", "newest_first": True},
      call.get("/tickets/goal-1/events", params={"newest_first": True})),
+    # S-272: her own schedule
+    ("schedule_ticket", {"ticket_id": "goal-1", "every": "week", "weekday": "mon", "at": "06:00", "focus": "data"},
+     call.post("/tickets/goal-1/schedule", data={"every": "week", "at": "06:00", "weekday": "mon", "focus": "data"})),
+    ("scheduled_tickets", {"state": "ended"}, call.get("/tickets/schedules", params={"state": "ended"})),
+    ("end_schedule", {"schedule_id": "s-1"}, call.post("/tickets/schedules/s-1/end", data={})),
 ])
 async def test_a_tool_is_one_request_with_the_fields_that_were_given(api, method, arguments, sent):
     import schemas.requests as requests
