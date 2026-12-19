@@ -44,6 +44,7 @@ All domain/business data. `__table_args__ = {"schema": "aria_data"}` on every mo
 | 19 | `SecurityEvent` | `security_events` | threat_level, threat_type, threat_patterns (JSONB), blocked |
 | 20 | `AgentPerformance` | `agent_performance` | agent_id, task_type, success, duration_ms, pheromone_score |
 | 21 | `WorkingMemory` | `working_memory` | category, key, value (JSONB), importance, ttl_hours, UNIQUE(category, key) |
+| 21a | `WorkingMemoryCheckpoint` | `working_memory_checkpoints` | id (the checkpoint id), created_at, rows (JSONB: the items of one checkpoint with their values). Retention: the newest 20 copies; an older one is exported to `aria_memories/exports/working_memory/`, then removed |
 | 22 | `SkillStatusRecord` | `skill_status` | skill_name (unique), canonical_name, layer, status, use_count, error_count |
 | 23 | `SemanticMemory` | `semantic_memories` | content, embedding (Vector(768)/JSONB), category, importance |
 | 24 | `LessonLearned` | `lessons_learned` | error_pattern (unique), error_type, resolution, occurrences, effectiveness |

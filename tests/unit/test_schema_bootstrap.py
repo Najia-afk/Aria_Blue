@@ -134,3 +134,13 @@ def test_duplicate_lookup_index_is_one_plain_step_and_its_failure_is_reported_wh
     assert [sql for sql, _ in conn.statements].count(statement) == 1
     assert report["ran"] is True
     assert report["failed"] == [{"step": "idx_idx_semantic_source_content_md5", "error": "LockNotAvailable 55P03"}]
+
+
+def test_checkpoint_copies_table_is_created_at_start_and_working_memory_is_not_altered(session, monkeypatch):
+    # S-158: one new table through the ORM; no column, constraint or index is added to the existing table.
+    conn, report = _bootstrap(session, monkeypatch)
+    created = [sql for sql, _ in conn.statements if sql.startswith("CREATE TABLE IF NOT EXISTS aria_data.working_memory_checkpoints")]
+    assert len(created) == 1 and "PRIMARY KEY (id)" in created[0] and "rows JSONB NOT NULL" in created[0]
+    assert not any("ALTER TABLE aria_data.working_memory" in sql for sql, _ in conn.statements)
+    assert not any("working_memory_checkpoints" in sql for sql, _ in conn.statements if sql.startswith("CREATE INDEX"))
+    assert report["ran"] is True and report["failed"] == []

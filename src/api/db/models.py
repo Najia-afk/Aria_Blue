@@ -704,6 +704,20 @@ Index("idx_wm_importance_created", WorkingMemory.importance.desc(), WorkingMemor
 Index("uq_wm_category_key", WorkingMemory.category, WorkingMemory.key, unique=True)
 
 
+class WorkingMemoryCheckpoint(Base):
+    """S-158: the rows of one checkpoint with the values they had when it was taken.
+
+    Retention: the newest WORKING_MEMORY_CHECKPOINTS_KEPT copies stay; the working-memory clean-up
+    exports an older copy to aria_memories/exports/working_memory/ and then removes it.
+    """
+    __tablename__ = "working_memory_checkpoints"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[str] = mapped_column(String(100), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    rows: Mapped[list] = mapped_column(JSONB, nullable=False)
+
+
 # ── Skill Registry ───────────────────────────────────────────────────────────
 
 class SkillStatusRecord(Base):

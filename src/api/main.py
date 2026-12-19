@@ -399,16 +399,21 @@ async def lifespan(app: FastAPI):
     cron_cleanup_task = asyncio.create_task(_cron_session_cleanup_loop())
     print("🧹 Session auto-cleanup launched (every 6h, >30d) + ghost purge (every 10m, 0-msg >60m) + cron TTL (every 1h, >1d, runs on startup)")
 
+    # S-158: working-memory rows past their TTL are exported, then removed. Never at start-up:
+    # the first run is one period after this start (WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS).
+    wm_cleanup_task = asyncio.create_task(working_memory_cleanup_loop())
+    print("🧹 Working-memory clean-up launched (export, then delete; first run one period after start)")
+
     yield
 
     # Graceful shutdown
-    for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task):
+    for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, wm_cleanup_task):
         task.cancel()
         try:
             await task
         except asyncio.CancelledError:
             pass
-    print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup)")
+    print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up)")
 
     await async_engine.dispose()
     print("🔌 Database engine disposed")
@@ -580,7 +585,7 @@ try:
     from .routers.admin import router as admin_router, files_router
     from .routers.models_config import router as models_config_router
     from .routers.models_crud import router as models_crud_router
-    from .routers.working_memory import router as working_memory_router
+    from .routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
     from .routers.skills import router as skills_router
     from .routers.lessons import router as lessons_router
     from .routers.proposals import router as proposals_router
@@ -617,7 +622,7 @@ except ImportError:
     from routers.admin import router as admin_router, files_router
     from routers.models_config import router as models_config_router
     from routers.models_crud import router as models_crud_router
-    from routers.working_memory import router as working_memory_router
+    from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
     from routers.skills import router as skills_router
     from routers.lessons import router as lessons_router
     from routers.proposals import router as proposals_router

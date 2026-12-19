@@ -421,6 +421,14 @@ CREATE INDEX IF NOT EXISTS idx_wm_importance ON aria_data.working_memory(importa
 CREATE INDEX IF NOT EXISTS idx_wm_checkpoint         ON aria_data.working_memory(checkpoint_id);
 CREATE INDEX IF NOT EXISTS idx_wm_importance_created ON aria_data.working_memory(importance DESC, created_at DESC);
 
+-- Working-memory checkpoints: the rows of one checkpoint with the values they had when it was taken.
+-- Retention: the newest 20 copies (WORKING_MEMORY_CHECKPOINTS_KEPT); older ones are exported, then removed.
+CREATE TABLE IF NOT EXISTS aria_data.working_memory_checkpoints (
+    id VARCHAR(100) PRIMARY KEY,
+    created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+    rows JSONB NOT NULL
+);
+
 -- ============================================================================
 -- Semantic Memories (pgvector)
 -- ============================================================================

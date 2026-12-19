@@ -121,3 +121,10 @@ API_VERSION  = "3.0.0"
 # ── Delegate transcripts (S-167) ──────────────────────────────────────────────
 # The most characters of message text that one read of a delegated session's transcript returns.
 DELEGATE_TRANSCRIPT_PAGE_CHARS = int(os.getenv("DELEGATE_TRANSCRIPT_PAGE_CHARS", "20000"))
+
+# ── Working memory (S-158) ────────────────────────────────────────────────────
+# Seconds between two clean-ups of rows past their TTL (exported, then removed). The clean-up
+# never runs at start-up: the first run is one period after the API starts. 0 switches it off.
+WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS = int(os.getenv("WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS", "3600"))
+# Retention of aria_data.working_memory_checkpoints: the newest N copies are kept, never fewer than 1.
+WORKING_MEMORY_CHECKPOINTS_KEPT = max(1, int(os.getenv("WORKING_MEMORY_CHECKPOINTS_KEPT", "20")))
