@@ -30,6 +30,7 @@ from deps import get_db
 
 # S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
 from aria_engine.embeddings import embed_text as _generate_embedding
+from aria_engine.seed_text import activity_record, is_tool_call_text
 
 logger = logging.getLogger(__name__)
 
@@ -432,12 +433,15 @@ async def seed_semantic_memories(
     An item whose text is already stored for its source is never stored again (S-153).
     ``skip_existing`` is still accepted and no longer switches that off; with ``false``
     the answer says so in ``note``.
+
+    S-163: an activity is stored by its outcome (aria_engine.seed_text.activity_record); a bare
+    label and a tool call printed as text are not stored. ``not_stored`` counts them by reason.
     """
     import logging
 
     logger = logging.getLogger("aria.analysis.seed")
     seeded = 0
-    skipped = already_stored = 0
+    skipped = already_stored = no_payload = tool_call_text = 0
     errors = 0
     batch_size = 10
 
@@ -455,6 +459,9 @@ async def seed_semantic_memories(
             content = t.content.strip()
             if not content or len(content) < 10:
                 skipped += 1
+                continue
+            if is_tool_call_text(content):
+                tool_call_text += 1
                 continue
 
             if await _already_stored(db, "seed_thoughts", content[:5000]):
@@ -507,15 +514,10 @@ async def seed_semantic_memories(
         batch = activities[i : i + batch_size]
         for a in batch:
             details = a.details or {}
-            result_preview = details.get("result_preview", "")
-            args_preview = details.get("args_preview", "")
-            content = (
-                f"Action: {a.action}"
-                + (f" | Skill: {a.skill}" if a.skill else "")
-                + (f" | {result_preview[:200]}" if result_preview else "")
-                + (f" | Args: {args_preview[:100]}" if args_preview else "")
-            )
-            content = content.strip()
+            content = activity_record(a.action, a.skill, details)
+            if content is None:
+                no_payload += 1
+                continue
             if len(content) < 15:
                 skipped += 1
                 continue
@@ -682,7 +684,11 @@ async def seed_semantic_memories(
 
     answer = {
         "seeded": seeded,
-        "skipped": skipped + already_stored,
+        "skipped": skipped + already_stored + no_payload + tool_call_text,
+        "not_stored": {
+            "already_stored": already_stored, "no_payload": no_payload,
+            "tool_call_text": tool_call_text, "empty_or_too_short": skipped,
+        },
         "errors": errors,
         "sources": {
             "thoughts": len(thoughts),

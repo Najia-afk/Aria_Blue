@@ -87,6 +87,7 @@ from aria_engine.allowance import AGENT, CLASS_KEY, REFUSAL_MARK, SKIP_MARK, job
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SchedulerError
 from aria_engine.metrics import METRICS
+from aria_engine.seed_text import MIN_ANSWER_CHARS, thought_text
 from aria_engine.session_titles import (
     canonical_session_job_key,
     humanize_session_label,
@@ -965,12 +966,11 @@ class EngineScheduler:
                                 "weekly_summary"}
             if job_key in _productive_jobs:
                 assistant_content = result.get("content", "") or ""
-                # 2b-i. Create thought for cognitive pipeline
+                # 2b-i. Create thought for cognitive pipeline: the answer in whole lines, not its
+                #       first 500 characters; a tool call printed as text leaves no thought (S-163)
                 try:
-                    if len(assistant_content) > 30:
-                        thought_content = (
-                            f"[{job_key}] {assistant_content[:500]}"
-                        )
+                    thought_content = thought_text(job_key, assistant_content)
+                    if thought_content:
                         async with http.post(
                             f"{_API_BASE}/api/thoughts",
                             json={
@@ -987,7 +987,7 @@ class EngineScheduler:
                 # 2b-ii. Write summary back to working memory so the NEXT
                 #        cron session sees it via the WM context injection above.
                 try:
-                    if len(assistant_content) > 30:
+                    if len(assistant_content) > MIN_ANSWER_CHARS:
                         async with http.post(
                             f"{_API_BASE}/api/working-memory",
                             json={

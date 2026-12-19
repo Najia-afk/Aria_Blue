@@ -233,6 +233,70 @@ async def test_souvenir_ingest_is_bounded_runs_once_at_a_time_and_stops_without_
     database.execute.assert_not_awaited()
 
 
+def test_a_job_thought_holds_the_answer_in_whole_lines_and_a_tool_call_leaves_none():
+    from aria_engine.seed_text import THOUGHT_ANSWER_CHARS, thought_text
+
+    rows = "".join(f"| step {number} | done, evidence in path_{number}.md |\n" for number in range(60))
+    thought = thought_text("work_cycle", "## Work Cycle Complete\n\n" + rows)
+    assert thought.startswith("[work_cycle] ## Work Cycle Complete") and len(thought) > 1000  # S-163: it was cut at 500
+    assert len(thought) <= THOUGHT_ANSWER_CHARS + len("[work_cycle] ") and thought.endswith(".md |")  # a whole row
+    assert thought_text("work_cycle", '<tool_call>{"name": "api_client__get_goals"}</tool_call> and nothing else') is None
+    assert thought_text("work_cycle", "ok") is None
+    said = "A short answer that says what was done today."
+    assert thought_text("daily_reflection", said) == f"[daily_reflection] {said}"
+
+
+def test_an_activity_is_remembered_by_its_outcome_and_a_bare_label_is_not():
+    from aria_engine.seed_text import activity_record
+
+    assert activity_record("unified_search.search", "unified_search", {"method": "search", "duration_ms": 12}) is None
+    assert activity_record("cron_execution", None, {"job": "memory_bridge", "estimated_tokens": 50}) is None
+    assert activity_record("tool_call", "api_client", {"result_preview": "<tool_call>{}</tool_call>"}) is None
+    previews = {"result_preview": "3 goals", "args_preview": '{"limit": 3}', "tool": "get_goals"}
+    # An activity with previews only reads as it was stored before S-163: it is not stored a second time.
+    assert activity_record("tool_call", "api_client", previews) == 'Action: tool_call | Skill: api_client | 3 goals | Args: {"limit": 3}'
+    outcome = {
+        "goal_id": "g-1", "goal_title": "Publish the weekly digest", "criterion": "the digest is saved as an artifact",
+        "evidence": "write_artifact returned research/digest_w51.md", "status": "success", "progress_after": 60,
+    }
+    assert activity_record("goal_work", None, outcome) == (
+        "Action: goal_work | goal_id: g-1 | goal_title: Publish the weekly digest"
+        " | criterion: the digest is saved as an artifact"
+        " | evidence: write_artifact returned research/digest_w51.md | status: success")
+
+
+@pytest.mark.asyncio
+async def test_seeding_stores_outcomes_and_counts_what_it_does_not_store(monkeypatch):
+    from routers import analysis
+
+    def thought(name, content):
+        return SimpleNamespace(id=name, content=content, category="work_cycle", created_at=None)
+
+    def activity(name, action, skill, details):
+        return SimpleNamespace(id=name, action=action, skill=skill, details=details, success=True, created_at=None)
+
+    result = MagicMock()
+    result.scalars.return_value.all.side_effect = [
+        [thought("t-1", '[work_cycle] <tool_call>{"name": "x"}</tool_call>'),
+         thought("t-2", "[work_cycle] The digest was saved as research/digest_w51.md")],
+        [activity("a-1", "unified_search.search", "unified_search", {"method": "search", "duration_ms": 12}),
+         activity("a-2", "goal_work", None, {"goal_title": "Publish the weekly digest", "evidence": "research/digest_w51.md was written"})],
+        [],
+    ]
+    result.scalar_one_or_none.return_value = None
+    database = SimpleNamespace(execute=AsyncMock(return_value=result), add=MagicMock(), commit=AsyncMock())
+    monkeypatch.setattr(analysis, "_generate_embedding", AsyncMock(return_value=[0.1] * get_embedding_dimensions()))
+
+    answer = await analysis.seed_semantic_memories(limit=5, skip_existing=True, db=database)
+
+    assert [call.args[0].content for call in database.add.call_args_list] == [
+        "[work_cycle] The digest was saved as research/digest_w51.md",
+        "Action: goal_work | goal_title: Publish the weekly digest | evidence: research/digest_w51.md was written",
+    ]
+    assert (answer["seeded"], answer["skipped"]) == (2, 2)
+    assert answer["not_stored"] == {"already_stored": 0, "no_payload": 1, "tool_call_text": 1, "empty_or_too_short": 0}
+
+
 def test_memory_library_aliases_reuse_read_only_handlers():
     from routers import admin
 

@@ -1853,6 +1853,9 @@ class AriaAPIClient(BaseSkill):
 
         S-153: an item already stored is never stored again. ``skip_existing`` is still
         accepted and no longer switches that off; with false the answer says so in ``note``.
+
+        S-163: an activity is stored by its outcome; a bare label and a tool call printed as
+        text are not stored, and ``not_stored`` counts them by reason.
         """
         if refused := self._unknown_arguments(self.seed_memories, kwargs):
             return SkillResult.fail(refused)
