@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Float, case, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import creative_tickets
 from db.models import ActivityLog, SocialPost
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
@@ -901,6 +902,7 @@ async def create_activity(body: CreateActivity, db: AsyncSession = Depends(get_d
         error_message=body.error_message,
     )
     db.add(activity)
+    await creative_tickets.follow(db, activity)  # S-15C: the ticket of the experiment or claim this row carries
 
     # Mirror commit/comment-style events into social feed for dashboard visibility.
     action = body.action or ""

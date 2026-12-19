@@ -10,6 +10,9 @@ tables. It only reads aria_data.goals and aria_data.improvement_proposals; it wr
 aria_data.tickets and aria_data.ticket_events. It prints the goals by status and the proposals
 by status, before (the old table) and after (the tickets copied from it).
 
+S-15C: the same three commands cover the experiments and the fact-check claims, which have no
+table: their tickets are read from aria_data.activity_log (ticket_of_item, below), which is only read.
+
 A copied row keeps its id; a goal keeps its goal_id as ticket_id and every column of a goal as
 it is. ``status`` is not rewritten (B-35): the state is read from it by the catalog. Each row
 keeps the mark of who called it done and gains the server's mark "check not run, before the
@@ -19,6 +22,7 @@ ticket route wrote it since the copy; such a row is left as it is and counted.
 import argparse
 import asyncio
 import uuid
+from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal
 
@@ -26,7 +30,7 @@ from sqlalchemy import and_, func, select
 from sqlalchemy.dialects.postgresql import insert
 
 from aria_engine.tickets import catalog
-from db.models import Goal, ImprovementProposal, Ticket, TicketEvent
+from db.models import ActivityLog, Goal, ImprovementProposal, Ticket, TicketEvent
 
 # The origins of a copied row (keys of the catalog's origins) and the table each is copied from.
 LEGACY_GOAL, LEGACY_PROPOSAL = "legacy_goal", "legacy_proposal"
@@ -142,7 +146,11 @@ async def _copied_before(db, origin: str) -> dict:
 async def copy(db, origin: str, now: datetime) -> dict:
     """Copy one old table. Returns how many rows are new, read again, and left as a ticket route wrote them."""
     old = (await db.execute(select(SOURCES[origin].__table__))).mappings().all()
-    rows = [ticket_of(origin, dict(row), now) for row in old]
+    return await write(db, origin, [ticket_of(origin, dict(row), now) for row in old])
+
+
+async def write(db, origin: str, rows: list[dict]) -> dict:
+    """Write the ticket rows of one origin, in batches. Returns how many are new, read again, and left."""
     before, size = await _copied_before(db, origin), catalog.limit("migration_batch")
     for start in range(0, len(rows), size):
         batch = rows[start:start + size]
@@ -153,6 +161,102 @@ async def copy(db, origin: str, now: datetime) -> dict:
     return {"new": sum(row["id"] not in before for row in rows),
             "read again": sum(before.get(row["id"]) is False for row in rows),
             "left as written by a ticket route": sum(before.get(row["id"]) is True for row in rows)}
+
+
+# ── S-15C: the tickets read from activity rows (an experiment, a fact-check claim) ──
+# Neither has a table: its skill reports each change with POST /activities, and `details` carries the
+# whole item under one key. The catalog says which rows, which key and which words (origins.<name>.read).
+
+_COMPARED = ("status", "state", "title", "description")
+
+
+def read_origins() -> dict:
+    """The origins whose tickets are read from activity rows, each with how it is read."""
+    return {name: entry["read"] for name, entry in catalog.load_catalog()["origins"].items() if entry.get("read")}
+
+
+def item_of(origin: str, action: str | None, details) -> dict | None:
+    """The item an activity row carries for an origin; None when it is not one of its rows or names no id."""
+    read = read_origins()[origin]
+    item = details.get(read["item"]) if action in read["actions"] and isinstance(details, dict) else None
+    return item if isinstance(item, dict) and item.get("id") else None
+
+
+def item_ticket_key(origin: str, key) -> uuid.UUID:
+    """The id of the ticket of an item: it follows from the origin and the item's id, so a second write finds it."""
+    return uuid.uuid5(uuid.NAMESPACE_URL, f"aria:{origin}:{key}")
+
+
+def _text(value, column: str) -> str | None:
+    length = getattr(Ticket.__table__.c[column].type, "length", None)
+    return None if value in (None, "") else str(value)[:length]
+
+
+def ticket_of_item(origin: str, rows: list[dict], now: datetime) -> dict:
+    """The ticket row of one item, from its activity rows, oldest first: the newest row says what the item is.
+
+    The whole item stays in ``details`` (its status word apart), so a title cut to the column loses nothing.
+    """
+    entry, item = catalog.load_catalog()["origins"][origin], {}
+    read, kind = entry["read"], entry["kind"]
+    for row in rows:
+        item.update(item_of(origin, row["action"], row["details"]))
+    key = str(item["id"])
+    state, block_kind = catalog.state_of_status(kind, item.get("status"))
+    reached = catalog.state(state)
+    ended = (rows[-1]["created_at"] or now) if reached.get("finished") else None
+    return dict(
+        id=item_ticket_key(origin, key), ticket_id=_text(f"{kind}-{key}", "ticket_id"), kind=kind, origin=origin,
+        state=state, block_kind=block_kind,
+        title=_text(item.get(read["title"]), "title") or key, description=_text(item.get(read["description"]), "description"),
+        status=_text(item.get("status"), "status"),
+        created_at=rows[0]["created_at"] or now, updated_at=rows[-1]["created_at"] or now, completed_at=ended,
+        met_by_agent=bool(reached.get("met")), met_by=None, met_at=ended if reached.get("met") else None,
+        migrated_at=now,
+        details={**{name: _plain(value) for name, value in item.items() if name != "status"},
+                 "skill": read["skill"], "activity_id": str(rows[-1]["id"])},
+    )
+
+
+async def stored_items(db, origin: str) -> dict[str, list[dict]]:
+    """The activity rows of an origin, by the id of the item each carries, oldest first."""
+    log = ActivityLog.__table__.c
+    rows = await db.execute(select(log.id, log.action, log.details, log.created_at)
+                            .where(log.action.in_(read_origins()[origin]["actions"])).order_by(log.created_at, log.id))
+    found: dict[str, list[dict]] = {}
+    for row in rows.mappings().all():
+        item = item_of(origin, row["action"], row["details"])
+        if item:
+            found.setdefault(str(item["id"]), []).append(dict(row))
+    return found
+
+
+async def copy_items(db, origin: str, now: datetime) -> tuple[dict, dict]:
+    """Write the ticket of every stored item. Returns (the items by status word, what ``write`` counts)."""
+    rows = [ticket_of_item(origin, of_item, now) for of_item in (await stored_items(db, origin)).values()]
+    return dict(Counter(row["status"] for row in rows)), await write(db, origin, rows)
+
+
+async def compared_items(db, origin: str) -> tuple[int, list[str]]:
+    """(the items stored, one line per item whose ticket is missing or differs and per ticket whose rows are gone)."""
+    items, now, mark = await stored_items(db, origin), datetime.now(timezone.utc), catalog.withdrawn()["mark"]
+    found = await db.execute(select(Ticket.__table__).where(Ticket.origin == origin))
+    tickets, lines = {ticket["id"]: dict(ticket) for ticket in found.mappings().all()}, []
+    for of_item in items.values():
+        expected = ticket_of_item(origin, of_item, now)
+        ticket = tickets.pop(expected["id"], None)
+        if ticket is None:
+            lines.append(f"  {expected['ticket_id']}: ticket 'expected' | ticket 'missing'")
+            continue
+        differ = [f"{name} {_short(expected[name])} | ticket {_short(ticket[name])}"
+                  for name in _COMPARED if expected[name] != ticket[name]]
+        if mark in (ticket.get("details") or {}):
+            differ.append("ticket 'expected' | ticket 'withdrawn, and its activity rows are there'")
+        if differ:
+            lines.append(f"  {expected['ticket_id']}: " + "; ".join(differ))
+    lines += [f"  {ticket['ticket_id']}: its activity rows are gone and the ticket is not withdrawn"
+              for ticket in tickets.values() if mark not in (ticket.get("details") or {})]
+    return len(items), lines
 
 
 def _report(origin: str, before: dict, after: dict, copied: dict) -> list[str]:
@@ -181,6 +285,11 @@ async def migrate(dry_run: bool, session_factory=None) -> tuple[bool, list[str]]
         for origin, model in SOURCES.items():
             before = await by_status(db, model.status)
             copied = await copy(db, origin, now)
+            after = await by_status(db, Ticket.status, Ticket.origin == origin, not_withdrawn())
+            equal = equal and before == after
+            lines += _report(origin, before, after, copied)
+        for origin in read_origins():
+            before, copied = await copy_items(db, origin, now)
             after = await by_status(db, Ticket.status, Ticket.origin == origin, not_withdrawn())
             equal = equal and before == after
             lines += _report(origin, before, after, copied)
@@ -229,6 +338,11 @@ async def compare(session_factory=None) -> tuple[bool, list[str]]:
             found = _compared(origin, old, {ticket["id"]: dict(ticket) for ticket in tickets})
             copied_from = catalog.load_catalog()["origins"][origin]["copied_from"]
             lines += [f"{copied_from} and the tickets of origin {origin}: {len(old)} rows, {len(found)} differ", *found]
+            differ += len(found)
+        for origin in read_origins():
+            stored, found = await compared_items(db, origin)
+            copied_from = catalog.load_catalog()["origins"][origin]["copied_from"]
+            lines += [f"{copied_from} and the tickets of origin {origin}: {stored} items, {len(found)} differ", *found]
             differ += len(found)
         await db.rollback()
     lines.append("Equal. Nothing was written." if not differ else

@@ -214,7 +214,7 @@ class _Store:
     """Stands in for the database of the command: the old rows, and the ticket rows it holds once committed."""
 
     def __init__(self, goals, proposals):
-        self.old = {"goals": goals, "improvement_proposals": proposals}
+        self.old = {"goals": goals, "improvement_proposals": proposals, "activity_log": []}  # S-15C reads a third table
         self.tickets, self.events, self.sql, self.commits, self._begun = {}, set(), [], 0, None
 
     def __call__(self):

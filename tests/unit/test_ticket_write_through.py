@@ -304,7 +304,7 @@ class _Tables:
 
     def __init__(self, api, goals, proposals):
         copied = lambda origin, rows: [api.migration.ticket_of(origin, row, EARLIER + timedelta(days=1)) for row in rows]
-        self.old = {"goals": goals, "improvement_proposals": proposals}
+        self.old = {"goals": goals, "improvement_proposals": proposals, "activity_log": []}  # S-15C reads a third table
         self.tickets = copied("legacy_goal", goals) + copied("legacy_proposal", proposals)
         self.sql, self.commits = [], 0
 
@@ -347,7 +347,7 @@ def test_the_comparison_is_equal_after_the_copy_and_only_reads(api, monkeypatch,
 
     assert equal and lines[-1] == "Equal. Nothing was written." and store.commits == 0
     assert lines[0] == "aria_data.goals and the tickets of origin legacy_goal: 2 rows, 0 differ"
-    assert len(store.sql) == 4 and all(sql.startswith("SELECT") for sql in store.sql)
+    assert len(store.sql) == 8 and all(sql.startswith("SELECT") for sql in store.sql)
     compare = api.migration.compare
     monkeypatch.setattr(api.migration, "compare", lambda: compare(store))
     assert api.migration.main(["--compare"]) == 0 and capsys.readouterr().out.splitlines()[-1] == "Equal. Nothing was written."

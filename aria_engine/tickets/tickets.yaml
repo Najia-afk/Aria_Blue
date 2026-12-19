@@ -167,6 +167,18 @@ status_words:
       approved: [ready]
       implemented: [done]
       rejected: [rejected]
+  # S-15C: the words the experiment and the fact-check skill really store in their activity rows.
+  # A quick check is an answer, not work: it has no ticket.
+  experiment:
+    of_state: {ready: running, running: running, review: running, done: completed}
+    to_state:
+      running: [ready]
+      completed: [done]
+  fact_check:
+    of_state: {triage: unverified, done: assessed}
+    to_state:
+      unverified: [triage]
+      assessed: [done]
 
 # agent_transitions: where it is given, an agent makes only these moves and claims only from these
 # states; the operator makes every move. The operator decides a proposal, an agent carries an
@@ -195,6 +207,10 @@ kinds:
     written_back:
       decision: {roles: [operator], to: [ready, rejected], note: decision_note, by: reviewed_by, at: reviewed_at, clears: [outcome_by, outcome_at, outcome_note]}
       outcome:  {to: [done], note: outcome_note, by: outcome_by, at: outcome_at, named_in_body: done_by}
+  # S-15C: work the creative skills report. Its ticket is written from the skill's activity rows
+  # (src/api/creative_tickets.py); those rows stay the source and the skill's tools are unchanged.
+  experiment: {label: Experiment, status_words: experiment}
+  fact_check: {label: Fact-check, status_words: fact_check}
 default_kind: goal
 
 origins:
@@ -203,6 +219,18 @@ origins:
   api:      {label: Created with the API key outside a turn}
   legacy_goal:     {label: Copied from a goal of before the module, kind: goal, copied_from: aria_data.goals}
   legacy_proposal: {label: Copied from a proposal of before the module, kind: proposal, copied_from: aria_data.improvement_proposals}
+  # S-15C. read: the activity rows that carry the item (actions), the key of `details` that holds it
+  # whole (with its `id` and its `status` word), and the fields that give the ticket its title and description.
+  activity_experiment:
+    label: Read from the activity rows of the experiment skill
+    kind: experiment
+    copied_from: aria_data.activity_log
+    read: {skill: experiment, actions: [experiment_created, experiment_completed], item: experiment, title: name, description: hypothesis}
+  activity_fact_check:
+    label: Read from the activity rows of the fact-check skill
+    kind: fact_check
+    copied_from: aria_data.activity_log
+    read: {skill: fact_check, actions: [fact_check_claims_extracted, fact_check_claim_assessed], item: claim, title: text, description: evidence}
 
 # S-13S: a goal or proposal route writes the ticket of its row in its own transaction
 # (src/api/ticket_mirror.py), with the mapping of the copy. A row deleted through its route keeps
