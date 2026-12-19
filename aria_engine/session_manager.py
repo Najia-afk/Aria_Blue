@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError
+from aria_engine import private_session
 from aria_engine.session_titles import resolve_session_title
 from db.models import (
     Base,
@@ -204,6 +205,7 @@ class NativeSessionManager:
                         else None
                     ),
                     "source_table": "working",
+                    "privacy_mode": s.privacy_mode or private_session.NORMAL,
                 }
 
             archive_result = await session.execute(archive_stmt)
@@ -354,6 +356,7 @@ class NativeSessionManager:
                 "session_type": s.session_type,
                 "model": s.model,
                 "status": s.status or "active",
+                "privacy_mode": s.privacy_mode or private_session.NORMAL,
                 "metadata": dict(s.metadata_json) if s.metadata_json else None,
                 "message_count": row.message_count,
                 "created_at": s.created_at.isoformat(),
@@ -442,7 +445,7 @@ class NativeSessionManager:
         """
         Mark a session as ended (set updated_at, add end marker).
 
-        Does not delete — just marks as inactive.
+        Does not delete — just marks as inactive. A private session loses its messages here (S-176).
 
         Returns:
             True if session exists.
@@ -465,7 +468,22 @@ class NativeSessionManager:
         async with self._async_session() as session:
             async with session.begin():
                 result = await session.execute(stmt)
-                return result.first() is not None
+                found = result.first() is not None
+                if found:
+                    await private_session.forget_messages(session, EngineChatSession.id == session_id)
+                return found
+
+    async def end_idle_private_sessions(self, hours: int) -> dict[str, int]:
+        """S-176: end the private sessions nobody ended and delete their messages. 0 hours: off."""
+        if hours <= 0:
+            return {"sessions": 0, "messages": 0}
+        async with self._async_session() as session:
+            async with session.begin():
+                sessions, messages = await private_session.forget_messages(
+                    session, *private_session.idle_for(hours))
+        if sessions:
+            logger.info("Private sessions ended after %dh idle: %d (%d messages deleted)", hours, sessions, messages)
+        return {"sessions": sessions, "messages": messages}
 
     # ── Message Operations ────────────────────────────────────
 
@@ -722,7 +740,7 @@ class NativeSessionManager:
                 EngineChatMessage,
                 EngineChatMessage.session_id == EngineChatSession.id,
             )
-            .where(EngineChatSession.updated_at < cutoff)
+            .where(EngineChatSession.updated_at < cutoff, private_session.kept_sessions())
             .group_by(EngineChatSession.id)
         )
 
@@ -915,6 +933,7 @@ class NativeSessionManager:
         where_clause = and_(
             EngineChatSession.session_type == session_type,
             EngineChatSession.updated_at < cutoff,
+            private_session.kept_sessions(),
         )
 
         async with self._async_session() as session:
@@ -1027,10 +1046,10 @@ class NativeSessionManager:
     async def archive_session(self, session_id: str) -> bool:
         """
         Physically archive a session: copy session + messages to archive tables,
-        then delete from working tables.
+        then delete from working tables. A private session is never archived (S-176).
 
         Returns:
-            True if session existed and was archived, False if not found.
+            True if session existed and was archived, False if not found or private.
         """
         await self._ensure_archive_tables()
 
@@ -1039,7 +1058,7 @@ class NativeSessionManager:
                 # Verify session exists first
                 check = await session.execute(
                     select(EngineChatSession.id)
-                    .where(EngineChatSession.id == session_id)
+                    .where(EngineChatSession.id == session_id, private_session.kept_sessions())
                 )
                 if not check.first():
                     return False
@@ -1232,7 +1251,7 @@ class NativeSessionManager:
                     where_clause = EngineChatSession.message_count == 0
 
                 kept = await session.execute(
-                    select(EngineChatSession.id).where(where_clause, has_messages)
+                    select(EngineChatSession.id).where(where_clause, has_messages, private_session.kept_sessions())
                 )
                 not_ghosts = [str(row[0]) for row in kept.all()]
 

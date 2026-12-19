@@ -51,6 +51,8 @@ class SessionResponse(BaseModel):
     updated_at: str | None = None
     last_message_at: str | None = None
     metadata: dict[str, Any] | None = None
+    # S-176: 'private' is a session that is not kept.
+    privacy_mode: str = "normal"
     # True while this process runs a turn of the session: the turn's messages are stored when it ends.
     turn_running: bool = False
 
@@ -586,8 +588,10 @@ async def update_session_title(session_id: str, body: TitleUpdateRequest):
     Update a session's title.
 
     Used by the frontend for auto-generated titles after first message exchange.
-    Uses SQLAlchemy ORM — no raw SQL.
+    Uses SQLAlchemy ORM — no raw SQL. A private session keeps its fixed title (S-176).
     """
+    from aria_engine.private_session import is_private
+
     engine = await _get_db_engine()
 
     try:
@@ -608,6 +612,8 @@ async def update_session_title(session_id: str, body: TitleUpdateRequest):
             session = result.scalar_one_or_none()
             if not session:
                 raise HTTPException(404, f"Session {session_id} not found")
+            if is_private(session):  # S-176: a title made from a message would keep its words
+                return {"status": "kept", "session_id": session_id, "title": session.title}
 
             session.title = body.title
             session.updated_at = datetime.now(timezone.utc)
@@ -670,6 +676,10 @@ async def archive_session(session_id: str):
     mgr = await _get_manager()
     archived = await mgr.archive_session(session_id)
     if not archived:
+        from aria_engine import private_session
+
+        if ((await mgr.get_session(session_id)) or {}).get("privacy_mode") == private_session.PRIVATE:
+            raise HTTPException(409, private_session.NOT_ARCHIVED)
         raise HTTPException(404, f"Session {session_id} not found")
     logger.info("Physically archived session %s", session_id)
     return {"status": "archived", "session_id": session_id}

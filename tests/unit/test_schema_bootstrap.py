@@ -276,6 +276,17 @@ def test_runs_table_and_the_run_of_a_usage_row_are_made_at_start_with_no_key_to_
     assert report["failed"] == []
 
 
+def test_the_private_flag_of_a_session_is_one_added_column_with_a_default(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch)
+    sql = [statement for statement, _ in conn.statements]
+    assert ("ALTER TABLE aria_engine.chat_sessions ADD COLUMN IF NOT EXISTS privacy_mode "
+            "VARCHAR(20) NOT NULL DEFAULT 'normal'") in sql
+    table = next(s for s in sql if s.startswith("CREATE TABLE IF NOT EXISTS aria_engine.chat_sessions "))
+    archive = next(s for s in sql if s.startswith("CREATE TABLE IF NOT EXISTS aria_engine.chat_sessions_archive "))
+    assert "privacy_mode VARCHAR(20) DEFAULT 'normal' NOT NULL" in table  # an empty database gets it from the table
+    assert "privacy_mode" not in archive and report["failed"] == []  # a private session is never archived
+
+
 def test_the_operator_log_table_is_made_at_start(session, monkeypatch):
     conn, report = _bootstrap(session, monkeypatch)
     table = next(s for s, _ in conn.statements if s.startswith("CREATE TABLE IF NOT EXISTS aria_engine.operator_actions "))

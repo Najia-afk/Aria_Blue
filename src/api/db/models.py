@@ -1013,6 +1013,8 @@ class EngineChatSession(Base):
     id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     agent_id: Mapped[str] = mapped_column(String(100), nullable=False, server_default=text("'aria'"))
     session_type: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'interactive'"))
+    # S-176: 'private' is a session that is not kept (aria_engine/private_session.py); set at creation.
+    privacy_mode: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'normal'"))
     title: Mapped[str | None] = mapped_column(String(500))
     system_prompt: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(String(200))

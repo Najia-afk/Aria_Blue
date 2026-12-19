@@ -133,6 +133,11 @@ API_VERSION  = _product_version()
 # The most characters of message text that one read of a delegated session's transcript returns.
 DELEGATE_TRANSCRIPT_PAGE_CHARS = int(os.getenv("DELEGATE_TRANSCRIPT_PAGE_CHARS", "20000"))
 
+# ── Private session (S-176) ───────────────────────────────────────────────────
+# Hours without a message after which a private session nobody ended is ended and its messages
+# are deleted (checked every hour). 0 switches the check off: then only an explicit end deletes.
+PRIVATE_SESSION_IDLE_HOURS = max(0, int(os.getenv("PRIVATE_SESSION_IDLE_HOURS", "6")))
+
 # ── Working memory (S-158) ────────────────────────────────────────────────────
 # Seconds between two clean-ups of rows past their TTL (exported, then removed). The clean-up
 # never runs at start-up: the first run is one period after the API starts. 0 switches it off.
