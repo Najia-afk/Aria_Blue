@@ -33,6 +33,8 @@ class AriaEngine:
         self._shutdown_event = asyncio.Event()
         self._scheduler = None
         self._ticket_executor = None
+        self._cache_snapshots = None
+        self._cache_snapshots_task = None
         self._agent_pool = None
         self._health_server = None
         self._db_engine = None
@@ -72,6 +74,7 @@ class AriaEngine:
         await self._init_scheduler()
         logger.info("✅ Phase 4: Scheduler started")
         await self._init_ticket_executor()
+        self._start_cache_snapshots()
 
         # Phase 5: Health endpoint
         await self._init_health()
@@ -136,6 +139,23 @@ class AriaEngine:
         )
         await self._scheduler.start()
 
+    def _start_cache_snapshots(self):
+        """Keep the memory-cache counters of this process on a timer (S-15K): it needs the database only."""
+        try:
+            from aria_engine import cache_snapshots
+
+            self._cache_snapshots = cache_snapshots.CounterSnapshots(cache_snapshots.ENGINE, self._session_factory)
+            self._cache_snapshots_task = asyncio.create_task(self._cache_snapshots.run())
+        except Exception as exc:
+            logger.warning("Memory-cache snapshot timer not started: %s", type(exc).__name__)
+
+    async def _stop_cache_snapshots(self):
+        """Stop the timer and keep the counters a last time; a failure is logged, the stop goes on."""
+        if self._cache_snapshots_task:
+            self._cache_snapshots_task.cancel()
+        if self._cache_snapshots:
+            await self._cache_snapshots.keep()
+
     async def _init_ticket_executor(self):
         """Start the executor of the ticket queue (S-226): it runs what an agent queued, nothing else."""
         from aria_engine.tickets.executor import TicketExecutor
@@ -179,6 +199,7 @@ class AriaEngine:
             await self._agent_pool.shutdown()
         if self._health_server:
             await self._health_server.cleanup()
+        await self._stop_cache_snapshots()
         if self._db_engine:
             await self._db_engine.dispose()
 

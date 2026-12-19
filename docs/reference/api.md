@@ -457,6 +457,12 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/export` | `api_export` | api |
 | GET | `/search` | `api_search` | api |
 
+## src/api/routers/reviews.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/performance/review-runs` | `review_runs` | api |
+
 ## src/api/routers/rpg.py
 
 | Method | Path | Handler | Key |

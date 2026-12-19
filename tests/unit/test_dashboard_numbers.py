@@ -234,6 +234,56 @@ def test_chat_shows_each_message_at_its_own_time_in_the_viewers_zone(viewer, das
     assert seen.errors == []
 
 
+# ── /knowledge-cache (S-15K) ─────────────────────────────────────────────────
+
+def test_knowledge_page_is_named_for_the_queries_it_shows_and_holds_no_cache_figure(viewer, dashboard):
+    dashboard.api.update({"/knowledge-graph/cache-analytics": {
+        "period_hours": 24, "total_queries": 42, "entity_count": 7, "relation_count": 9, "query_timeline": [],
+        "query_volume": [{"type": "search", "count": 42, "avg_results": 2.0}], "recent_queries": [],
+        "query_sources": [{"source": "api", "count": 42}], "entity_types": [{"type": "skill", "count": 7}]}})
+    seen = open_page(viewer, dashboard, "/knowledge-cache")
+    settle(viewer, "document.getElementById('stat-total-queries').textContent === '42'")
+
+    assert "Knowledge graph queries" in viewer.title()
+    assert viewer.locator(".page-header h1").text_content() == "🕸️ Knowledge graph queries"
+    assert [tab.get_attribute("data-tab") for tab in viewer.locator(".tab-btn").all()] == ["overview", "queries", "graph"]
+    assert viewer.locator("#panel-cache, #stat-hit-rate, #stat-cached-items, #stat-evictions").count() == 0
+    assert texts(viewer, "stat-entities", "stat-relations") == {"stat-entities": "7", "stat-relations": "9"}
+    summary = viewer.locator("#graph-summary").text_content()
+    assert "42 queries" in summary and "Cache" not in summary
+    assert "/api/knowledge-graph/cache-analytics?hours=24" in seen.requests
+    assert seen.errors == []
+
+
+# ── /performance (S-15K) ─────────────────────────────────────────────────────
+
+def test_performance_page_lists_the_runs_of_her_review_jobs_and_has_no_tasks_tab(viewer, dashboard):
+    dashboard.api.update({
+        "/performance/review-runs": {"jobs": ["six_hour_review"], "count": 1, "runs": [{
+            "run_id": "r-1", "job_id": "six_hour_review", "state": "success", "error": None, "session_id": "s-1",
+            "started_at": "2026-06-14T06:13:20+00:00", "ended_at": "2026-06-14T06:15:20+00:00",
+            "closing_text": "<b>Review done</b>: one goal moved.",
+            "period_start": "2026-06-14T00:13:20+00:00", "period_end": "2026-06-14T06:15:20+00:00",
+            "tickets_closed": [{"ticket_id": "T-1", "title": "Ship it", "state": "done", "at": "2026-06-14T03:00:00+00:00"}],
+            "tickets_blocked": []}]},
+        "/performance": {"logs": [], "count": 0},
+    })
+    seen = open_page(viewer, dashboard, "/performance")
+    settle(viewer, "document.getElementById('run-count').textContent === '1'")
+
+    card = viewer.locator("#runs-list .performance-card")
+    assert card.locator(".performance-period").text_content() == "six_hour_review — success"
+    assert "<b>Review done</b>: one goal moved." in card.text_content() and card.locator("b").count() == 0
+    assert "Tickets closed in its period (1)" in card.text_content() and "T-1 — Ship it (done, " in card.text_content()
+    assert "Tickets blocked in its period (0)" in card.text_content()
+    assert viewer.locator("#review-jobs").text_content().startswith("Review jobs stored: six_hour_review.")
+    assert texts(viewer, "review-count", "tab-badge-reviews", "tab-badge-runs") == {
+        "review-count": "0", "tab-badge-reviews": "0", "tab-badge-runs": "1"}
+    assert viewer.locator(".tab-btn").count() == 2 and "Tasks" not in viewer.locator(".tabs").text_content()
+    assert not [request for request in seen.requests if request.startswith("/api/tasks")]
+    assert seen.errors == []
+
+
 # ── /memory-cache ────────────────────────────────────────────────────────────
 
 def _cache_answer(hours):
@@ -247,6 +297,27 @@ def _cache_answer(hours):
         "memory_totals": {"semantic": 100, "working": 3, "kv": 1, "thought": 46, "lesson": 0, "total": 150},
         "category_distribution": [{"category": name, "count": 1} for name in "abcdefgh"],
     }}
+
+
+def test_memory_cache_page_shows_the_counters_of_each_process_and_since_when(viewer, dashboard):
+    """S-15K: the API after a restart (its snapshot), the engine that wrote no row yet, and their sum."""
+    answer = _cache_answer(24)
+    counters = {"total_hits": 500, "total_misses": 1500, "total_items": 600, "hit_rate": 0.25}
+    answer["/memory-cache/analytics"].update(cache_stats_source="snapshot", totals={**counters, "processes": ["api"]}, processes=[
+        {"process": "api", "source": "snapshot", "started_at": "2026-06-14T06:13:20+00:00", "as_of": "2026-06-14T07:13:20+00:00", **counters},
+        {"process": "engine", "source": "not_available", "started_at": None, "as_of": None,
+         "total_hits": None, "total_misses": None, "total_items": None, "hit_rate": None}])
+    dashboard.api.update(answer)
+    seen = open_page(viewer, dashboard, "/memory-cache")
+    settle(viewer, "document.querySelectorAll('#process-rows tr').length === 3")
+
+    rows = [row.locator("td").all_text_contents() for row in viewer.locator("#process-rows tr").all()]
+    assert rows[0] == ["API (dashboard chats)", "snapshot", "14/06/2026 18:13:20", "14/06/2026 19:13:20", "500", "1,500", "25.0%", "600"]
+    assert rows[1] == ["Engine (scheduled sessions)"] + ["not available"] * 7
+    assert rows[2] == ["Sum", "", "", "", "500", "1,500", "25.0%", "600"]
+    assert viewer.locator("#uptime-badge").text_content() == (
+        "Snapshot of the API process before its restart — counters since 14/06/2026 18:13:20")
+    assert seen.errors == []
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
