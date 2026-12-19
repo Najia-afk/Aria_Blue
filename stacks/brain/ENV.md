@@ -242,8 +242,6 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | *(empty = disabled)* | — | OTLP collector endpoint. Setting this enables tracing. Use with `--profile tracing` for Jaeger |
-| `OTEL_SERVICE_NAME` | `aria-engine` | — | Service name reported to the tracing backend |
 | `ARIZE_API_KEY` | *(empty)* | — | Arize Phoenix API key (optional LLM observability) |
 | `ARIZE_SPACE_ID` | *(empty)* | — | Arize space ID |
 | `ARIZE_SPACE_KEY` | *(empty)* | — | Arize space key |
