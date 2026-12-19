@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-366 routes. Every path is below the root path `/api` of the app.
+367 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -246,6 +246,7 @@ Included without a route of its own in `src/api/routers/`:
 |---|---|---|---|
 | GET | `/flow` | `flow` | api |
 | GET | `/flow/node/{node_id}` | `flow_node` | api |
+| GET | `/flow/trace` | `flow_trace` | api |
 
 ## src/api/routers/goals.py
 
