@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-324 routes. Every path is below the root path `/api` of the app.
+333 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -538,6 +538,20 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/thoughts` | `create_thought` | api |
 | DELETE | `/thoughts/{thought_id}` | `delete_thought` | api |
 | PATCH | `/thoughts/{thought_id}` | `update_thought` | api |
+
+## src/api/routers/ticket_checks.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/tickets/triage` | `triage_list` | api |
+| GET | `/tickets/similar` | `similar_to` | api |
+| GET | `/tickets/register` | `register_list` | api |
+| GET | `/tickets/checks/score` | `check_score` | api |
+| POST | `/tickets/checks/kinds` | `propose_check_kind` | api |
+| GET | `/tickets/{ticket_id}/checks` | `list_checks` | api |
+| POST | `/tickets/{ticket_id}/checks` | `ask_check` | api |
+| PATCH | `/tickets/{ticket_id}/checks/{check_id}` | `settle_check` | api |
+| POST | `/tickets/{ticket_id}/register` | `register_ticket` | api |
 
 ## src/api/routers/tickets.py
 

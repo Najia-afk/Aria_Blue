@@ -3,10 +3,10 @@
 
 Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-59 tables in 2 schemas (`aria_data`, `aria_engine`).
+61 tables in 2 schemas (`aria_data`, `aria_engine`).
 
 - **Written by** is found by reading the code under `src`, `aria_engine`, `aria_agents`, `aria_mind`, `aria_skills`, `scripts`: a model that is constructed (insert), a model named in an insert, update or delete statement, a row that is loaded and then changed or deleted, a table named in an SQL string. A write the reading cannot follow is not listed.
-- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 53 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
+- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 55 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
 
 ## aria_data
 
@@ -416,6 +416,30 @@ Model `TicketEvent`. What happened to a ticket, who did it and with which key. A
 - Unique: none
 - Indexes: `idx_ticket_events_ticket` (ticket_id, created_at)
 - Written by: `src/api/routers/tickets.py` (insert); `src/api/tickets_migrate.py` (insert)
+- Clean-up: not stated in the model
+
+### aria_data.ticket_checks
+
+Model `TicketCheck`. One result of one check of the catalog's closed list, on a ticket or on one of its criteria (B-133).
+
+- Columns: `id` UUID, `ticket_id` UUID, `criterion_id` UUID, `kind` String(40), `params` JSONB, `result` String(30), `evidence` Text, `agent_mark` Boolean, `occasion` String(20), `asked_by` String(100), `key_class` String(20), `session_id` UUID, `settled_for` String(20), `settled_by` String(100), `settled_at` DateTime, `created_at` DateTime
+- Primary key: `id`
+- Foreign keys: `ticket_id` → `aria_data.tickets.id`; `criterion_id` → `aria_data.ticket_criteria.id`
+- Unique: none
+- Indexes: `idx_ticket_checks_ticket` (ticket_id, created_at)
+- Written by: `src/api/ticket_evidence.py` (insert)
+- Clean-up: not stated in the model
+
+### aria_data.ticket_register
+
+Model `TicketRegisterEntry`. An operator's decision on the idea of a ticket (B-33). Only an operator's decision makes a row.
+
+- Columns: `id` UUID, `ticket_id` UUID, `ticket_ref` String(100), `idea_hash` String(64), `title` String(255), `decision` String(20), `reason` Text, `decided_by` String(100), `key_class` String(20), `created_at` DateTime
+- Primary key: `id`
+- Foreign keys: `ticket_id` → `aria_data.tickets.id`
+- Unique: none
+- Indexes: `idx_ticket_register_hash` (idea_hash)
+- Written by: `src/api/ticket_evidence.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.cache_metric_snapshots
