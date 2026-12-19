@@ -150,8 +150,10 @@ def test_a_detection_writes_the_store_only_calls_quiet_what_it_missed_and_remove
 
 def test_the_list_is_ranked_and_filters_by_frequency_and_growth_in_the_database(findings):
     sql = _sql(findings.listing(kind=findings.JOB_FAILURE, min_frequency=0.3, min_growth_rate=2.0, limit=10_000))
-    assert "pattern_findings.support >= %(period_days_1)s * aria_data.pattern_findings.period_days" in sql
-    assert "pattern_findings.recent >= %(param_1)s * (aria_data.pattern_findings.support - aria_data.pattern_findings.recent)" in sql
+    # A rate is sent as a float by name: beside an integer column PostgreSQL would take it for an integer.
+    assert sql.count("AS FLOAT) * ") == 2 and "pattern_findings.support >= CAST(" in sql
+    assert "AS FLOAT) * aria_data.pattern_findings.period_days" in sql and "pattern_findings.recent >= CAST(" in sql
+    assert "AS FLOAT) * (aria_data.pattern_findings.support - aria_data.pattern_findings.recent)" in sql
     order = sql.split("ORDER BY ")[1]
     assert order.startswith("aria_data.pattern_findings.trend = ") and " ASC, aria_data.pattern_findings.support DESC, " in order
     assert findings.listing(limit=10_000).compile().params["param_1"] == findings.LIST_LIMIT

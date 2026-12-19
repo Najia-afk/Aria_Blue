@@ -12,7 +12,7 @@ from __future__ import annotations
 import os
 from datetime import datetime, timedelta
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import Float, cast, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from db.models import PatternFinding
@@ -123,11 +123,12 @@ def listing(kind: str | None = None, trend: str | None = None, min_frequency: fl
     if trend:
         where.append(PatternFinding.trend == trend)
     if min_frequency is not None:
-        where.append(PatternFinding.support >= min_frequency * PatternFinding.period_days)
+        # The cast names the type of the number: beside an integer column PostgreSQL would read it as an integer.
+        where.append(PatternFinding.support >= cast(min_frequency, Float) * PatternFinding.period_days)
     if min_growth_rate is not None:
         # recent against earlier (support - recent); a finding with no earlier event passes at any rate
         where += [PatternFinding.trend != QUIET,
-                  PatternFinding.recent >= min_growth_rate * (PatternFinding.support - PatternFinding.recent)]
+                  PatternFinding.recent >= cast(min_growth_rate, Float) * (PatternFinding.support - PatternFinding.recent)]
     return (
         select(PatternFinding).where(*where)
         .order_by((PatternFinding.trend == QUIET).asc(), PatternFinding.support.desc(), PatternFinding.last_seen.desc())
