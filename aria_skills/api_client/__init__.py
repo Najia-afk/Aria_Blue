@@ -20,6 +20,7 @@ from datetime import datetime
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
 from aria_engine.env import env
 from aria_skills.turn_identity import turn_headers
+from aria_skills.request_origin import tool_headers
 from aria_skills.latency import log_latency
 from aria_skills.registry import SkillRegistry
 
@@ -1548,6 +1549,9 @@ class AriaAPIClient(BaseSkill):
         # sets them (aria_skills/turn_identity.py); a tool argument cannot.
         if identity := turn_headers():
             kwargs["headers"] = {**(kwargs.get("headers") or {}), **identity}
+        # 16-R: inside a tool, the skill and the tool too. They describe the request and prove nothing.
+        if origin := tool_headers():
+            kwargs["headers"] = {**(kwargs.get("headers") or {}), **origin}
 
         attempts = max(1, self._max_retries)
         last_error: Exception | None = None

@@ -336,6 +336,10 @@ def create_app():
         'x-aria-trace-origin', 'x-aria-test',
     })
 
+    # 16-R: what the proxy says of every request it forwards. The API describes a row of its request
+    # log with it and grants nothing on it (the names: aria_skills/request_origin.py).
+    _caller_header = ('X-Aria-Caller', 'dashboard')
+
     @app.route('/api/', defaults={'path': ''}, methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
     @app.route('/api/<path:path>', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
     def api_proxy(path):
@@ -378,6 +382,7 @@ def create_app():
                 if k.lower() != 'x-operator-key'
                 and (not k.lower().startswith('x-aria-') or k.lower() in _browser_aria_headers)
             }
+            upstream_headers[_caller_header[0]] = _caller_header[1]
             if _admin_key and request.method != 'GET' and first_segment in ('goals', 'proposals'):
                 upstream_headers['X-Operator-Key'] = _admin_key
             # The proxy chooses the API key; a key header sent by the browser is never forwarded.

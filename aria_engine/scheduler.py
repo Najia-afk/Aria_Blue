@@ -105,6 +105,13 @@ from db.models import EngineCronJob, ActivityLog
 # resolvable outside the container network.
 _ENGINE_API_BASE_OVERRIDE = os.getenv("ENGINE_API_BASE_URL")
 _API_BASE = _ENGINE_API_BASE_OVERRIDE or "http://aria-api:8000"
+
+
+def _api_headers(key: str = "") -> dict:
+    """The headers of a request of the scheduler to the API: which service calls (16-R), and its key."""
+    from aria_skills.request_origin import SCHEDULER, caller_headers
+
+    return {**caller_headers(SCHEDULER), **({"X-API-Key": key} if key else {})}
 if not _ENGINE_API_BASE_OVERRIDE and not os.getenv("RUNNING_IN_DOCKER"):
     # Only warn once at module import; not in Docker where the default is correct.
     import logging as _logging
@@ -747,7 +754,7 @@ class EngineScheduler:
             key = os.getenv("ARIA_API_KEY", "")
             async with aiohttp.ClientSession() as http:
                 async with http.get(
-                    f"{_API_BASE}/api/engine/allowance", headers={"X-API-Key": key} if key else {},
+                    f"{_API_BASE}/api/engine/allowance", headers=_api_headers(key),
                 ) as resp:
                     if resp.status != 200:
                         logger.warning("Job %s: allowance route answered HTTP %s; the cycle starts", job_id, resp.status)
@@ -780,7 +787,7 @@ class EngineScheduler:
             async with http.post(
                 f"{_API_BASE}/api/social/redo/next",
                 json={"editor": editor},
-                headers={"X-API-Key": key} if key else {},
+                headers=_api_headers(key),
             ) as resp:
                 if resp.status != 200:
                     logger.warning("Redo question after a job of %s: HTTP %s", editor, resp.status)
@@ -888,7 +895,7 @@ class EngineScheduler:
             display_job_name = resolve_cron_job_display_name(job_name, job_id)
             job_key = canonical_session_job_key(job_id, job_name)
             # S-103: Build auth headers for API calls
-            _headers = {}
+            _headers = _api_headers()
             _api_key = os.getenv("ARIA_API_KEY", "")
             if _api_key:
                 _headers["X-API-Key"] = _api_key
@@ -1151,7 +1158,7 @@ class EngineScheduler:
 
         try:
             async with aiohttp.ClientSession() as http:
-                _hb_headers = {}
+                _hb_headers = _api_headers()
                 _hb_key = os.getenv("ARIA_API_KEY", "")
                 if _hb_key:
                     _hb_headers["X-API-Key"] = _hb_key

@@ -1020,6 +1020,48 @@ Index("idx_recall_log_created", RecallLog.created_at.desc())
 Index("idx_recall_log_session", RecallLog.session_id)
 
 
+# ── Request log (16-R) ───────────────────────────────────────────────────────
+
+class RequestLog(Base):
+    """One request the API served (16-R): route template, status, duration, who called, the tables the ORM touched.
+
+    Never a real path, a query string, a body, an address or a key. Written in batches by one
+    writer task outside any request (src/api/request_log.py); a row is never updated. Agent,
+    session, skill and tool are what the caller said: ``signed`` tells when a signature proved the
+    first two. Nothing may grant on a row.
+    Clean-up rule: a row is kept ``request_log.days`` days (aria_models/workspace.yaml). The writer
+    deletes the older ones once per ``request_log.prune_seconds``, in batches, without an export
+    (a row is a measure, not content); ``python cleanup_commands.py request-log`` counts them and,
+    with --yes, does the same removal.
+    """
+    __tablename__ = "request_log"
+    __table_args__ = {"schema": "aria_engine"}
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    method: Mapped[str] = mapped_column(String(10), nullable=False)
+    route: Mapped[str] = mapped_column(String(300), nullable=False)    # the path template, never the path
+    status: Mapped[int] = mapped_column(Integer, nullable=False)
+    duration_ms: Mapped[int] = mapped_column(Integer, nullable=False)
+    caller: Mapped[str] = mapped_column(String(20), nullable=False)    # tool | dashboard | scheduler | operator_chat | other
+    agent_id: Mapped[str | None] = mapped_column(String(100))
+    # Text, not a UUID: what the caller said is stored as it was said, and a bad value loses no batch.
+    session_id: Mapped[str | None] = mapped_column(String(100))
+    signed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    skill: Mapped[str | None] = mapped_column(String(100))
+    tool: Mapped[str | None] = mapped_column(String(200))
+    # schema.table names, sorted.
+    tables_read: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    tables_written: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    raw_statements: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+
+
+Index("idx_request_log_at", RequestLog.at.desc())
+Index("idx_request_log_tool", RequestLog.tool, RequestLog.at.desc())
+Index("idx_request_log_route", RequestLog.route, RequestLog.at.desc())
+Index("idx_request_log_session", RequestLog.session_id, RequestLog.at.desc())
+
+
 # ── Artifact index (S-237) ───────────────────────────────────────────────────
 
 class ArtifactIndex(Base):

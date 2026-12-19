@@ -1016,17 +1016,21 @@ class ToolRegistry:
         try:
             inspect.signature(tool._handler).bind(**args)
             # Execute with timeout
-            if asyncio.iscoroutinefunction(tool._handler):
-                result = await asyncio.wait_for(
-                    tool._handler(**args),
-                    timeout=self._timeout,
-                )
-            else:
-                loop = asyncio.get_running_loop()
-                result = await asyncio.wait_for(
-                    loop.run_in_executor(None, lambda: tool._handler(**args)),
-                    timeout=self._timeout,
-                )
+            # 16-R: the requests the handler makes say which skill and tool they are for.
+            from aria_skills.request_origin import running_tool
+
+            with running_tool(skill_name, function_name):
+                if asyncio.iscoroutinefunction(tool._handler):
+                    result = await asyncio.wait_for(
+                        tool._handler(**args),
+                        timeout=self._timeout,
+                    )
+                else:
+                    loop = asyncio.get_running_loop()
+                    result = await asyncio.wait_for(
+                        loop.run_in_executor(None, lambda: tool._handler(**args)),
+                        timeout=self._timeout,
+                    )
 
             elapsed_ms = int((time.monotonic() - start) * 1000)
 
