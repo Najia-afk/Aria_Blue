@@ -8,6 +8,7 @@
     
     /* Accent colors - electric blue/purple gradient */
     --accent-primary: #6366f1;
+    --accent-solid: #5b5eee; /* the accent as a surface under white text: 4.9:1 (the accent itself is 4.47:1) */
     --accent-secondary: #8b5cf6;
     --accent-cyan: #06b6d4;
     --accent-pink: #ec4899;

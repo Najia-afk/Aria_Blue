@@ -1266,6 +1266,77 @@ async def unified_memory_search(
     }
 
 
+# ── One item of a /memory-search answer, whole (S-188) ───────────────────────
+
+def _stored_text(value: Any) -> str:
+    """A stored value as the text the item panel shows: a string as it is, anything else as JSON."""
+    if value is None or isinstance(value, str):
+        return value or ""
+    return json_lib.dumps(value, ensure_ascii=False, indent=2, default=str)
+
+
+def _known(**fields: Any) -> dict[str, Any]:
+    return {key: value for key, value in fields.items() if value is not None}
+
+
+def _item_readers() -> dict[str, tuple[Any, Any]]:
+    """Type of a /memory-search result → the model that holds the row, and what the row shows."""
+    return {
+        "semantic_memory": (SemanticMemory, lambda m: dict(
+            title=m.summary or (m.content or "")[:80], text=m.content, source=m.source, category=m.category,
+            importance=m.importance, created_at=m.created_at, accessed_at=m.accessed_at,
+            access_count=m.access_count, metadata=m.metadata_json or {})),
+        "kv_memory": (Memory, lambda m: dict(
+            title=m.key, text=_stored_text(m.value), category=m.category,
+            created_at=m.created_at, updated_at=m.updated_at, metadata={})),
+        "working_memory": (WorkingMemory, lambda m: dict(
+            title=f"{m.category}/{m.key}", text=_stored_text(m.value), source=m.source, category=m.category,
+            importance=m.importance, created_at=m.created_at, updated_at=m.updated_at, accessed_at=m.accessed_at,
+            access_count=m.access_count, metadata=_known(ttl_hours=m.ttl_hours, checkpoint_id=m.checkpoint_id))),
+        "thought": (Thought, lambda m: dict(
+            title=(m.content or "")[:80], text=m.content, category=m.category,
+            created_at=m.created_at, metadata=m.metadata_json or {})),
+        "lesson": (LessonLearned, lambda m: dict(
+            title=m.error_pattern, text=m.resolution, source=m.skill_name, category=m.skill_name or "general",
+            created_at=m.created_at, updated_at=m.last_occurred,
+            metadata=_known(error_type=m.error_type, occurrences=m.occurrences, effectiveness=m.effectiveness,
+                            resolution_code=m.resolution_code, context=m.context or None))),
+        "archived_conversation": (EngineChatMessageArchive, lambda m: dict(
+            title=f"[{m.role}] message of an archived session", text=m.content, source=m.agent_id,
+            created_at=m.created_at, metadata=_known(session_id=str(m.session_id), role=m.role, model=m.model))),
+    }
+
+
+_ITEM_FIELDS = ("title", "text", "source", "category", "importance", "created_at", "updated_at",
+                "accessed_at", "access_count", "metadata")
+_ITEM_DATES = ("created_at", "updated_at", "accessed_at")
+
+
+@router.get("/memory-search/item")
+async def read_memory_item(
+    item_type: str = Query(..., alias="type", max_length=50, description="type of a /memory-search result"),
+    item_id: uuid.UUID = Query(..., alias="id"),
+    db: AsyncSession = Depends(get_db),
+):
+    """One item of a /memory-search answer, whole: text, source, category, importance, dates, metadata.
+
+    One SELECT and no write (S-181a). The operator opening an item is not an access by Aria:
+    ``accessed_at`` and ``access_count`` are answered as stored and stay as they are. A field
+    that the item's store does not hold is null.
+    """
+    readers = _item_readers()
+    if item_type not in readers:
+        raise HTTPException(status_code=400, detail=f"Unknown item type; known: {', '.join(readers)}")
+    model, shown = readers[item_type]
+    rows = (await db.execute(select(model).where(model.id == item_id).limit(1))).scalars().all()
+    if not rows:
+        raise HTTPException(status_code=404, detail="Item not found")
+    fields = shown(rows[0])
+    item = {key: fields.get(key) for key in _ITEM_FIELDS}
+    item.update({key: _dt_iso_utc(item[key]) for key in _ITEM_DATES})
+    return {"type": item_type, "id": str(item_id), **item}
+
+
 # ===========================================================================
 # Archive Conversation Search — dedicated endpoint
 # ===========================================================================

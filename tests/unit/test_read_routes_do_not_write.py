@@ -101,6 +101,36 @@ def _columns(model):
     return {column.name for column in model.__table__.columns}
 
 
+# ── GET /memory-search/item ──────────────────────────────────────────────────
+
+def test_opening_an_item_reads_its_row_whole_and_counts_no_access(api):
+    Memory = api.models.SemanticMemory
+    stored = Memory(id=uuid.uuid4(), content="the whole text " * 40, summary="a summary", category="note", importance=0.8,
+                    source="work_cycle", metadata_json={"goal": "g-1"}, created_at=NOW - timedelta(days=9),
+                    accessed_at=NOW - timedelta(days=3), access_count=4)
+    request = _Recorder(("FROM aria_data.semantic_memories", [stored]))
+    http = _http(api.memories.router, request)
+
+    item = http.get("/memory-search/item", params={"type": "semantic_memory", "id": str(stored.id)}).json()
+
+    assert request.writes == [] and api.record.sent == []  # no write in the request, none after it
+    assert [sql.split(" ", 1)[0] for sql, _ in request.sent] == ["SELECT"]
+    assert (item["text"], item["source"], item["category"], item["importance"]) == (stored.content, "work_cycle", "note", 0.8)
+    assert (item["title"], item["metadata"], item["updated_at"]) == ("a summary", {"goal": "g-1"}, None)
+    assert item["created_at"] and item["accessed_at"] and item["access_count"] == 4 == stored.access_count
+
+    note = api.models.Memory(id=uuid.uuid4(), key="nas/backup", value={"day": "sunday"}, category="ops", created_at=NOW, updated_at=NOW)
+    kept = _http(api.memories.router, _Recorder(("FROM aria_data.memories", [note]))).get(
+        "/memory-search/item", params={"type": "kv_memory", "id": str(note.id)}).json()
+    assert (kept["title"], kept["category"], kept["importance"]) == ("nas/backup", "ops", None) and '"day": "sunday"' in kept["text"]
+
+    assert http.get("/memory-search/item", params={"type": "nothing", "id": str(stored.id)}).status_code == 400
+    assert http.get("/memory-search/item", params={"type": "thought", "id": "not-an-id"}).status_code == 422
+    empty = _Recorder()
+    assert _http(api.memories.router, empty).get("/memory-search/item", params={"type": "thought", "id": str(uuid.uuid4())}).status_code == 404
+    assert empty.writes == []
+
+
 # ── GET /memories/search ─────────────────────────────────────────────────────
 
 def test_search_writes_nothing_and_records_the_access_after_the_answer_only_when_asked(api):
