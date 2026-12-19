@@ -13,8 +13,8 @@
     .stat-card .value { font-size: 22px; font-weight: 700; color: var(--text-primary); }
     .stat-card.blue .value { color: var(--accent-blue); }
     .stat-card.green .value { color: var(--success); }
-    .stat-card.purple .value { color: #a855f7; }
-    .stat-card.orange .value { color: #f59e0b; }
+    .stat-card.purple .value { color: var(--on-light-violet, #a855f7); }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
 
     /* Tables */
     .section-title { font-size: 15px; font-weight: 600; margin: 20px 0 12px; display: flex; align-items: center; gap: 8px; }
@@ -25,10 +25,10 @@
     .data-table tr:last-child td { border-bottom: none; }
 
     /* Badges */
-    .category-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; background: rgba(124,58,237,0.15); color: #a855f7; }
+    .category-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; background: rgba(124,58,237,0.15); color: var(--on-light-violet, #a855f7); }
     .importance-badge { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; font-weight: 600; }
     .importance-badge.high { color: var(--danger); }
-    .importance-badge.medium { color: #f59e0b; }
+    .importance-badge.medium { color: var(--on-light-amber, #f59e0b); }
     .importance-badge.low { color: var(--text-muted); }
     .empty-state { text-align: center; padding: 50px 20px; color: var(--text-secondary); }
 
@@ -40,7 +40,7 @@
     .btn-checkpoint:hover { background: rgba(34,197,94,0.3); }
     .btn-danger { background: rgba(239,68,68,0.15); color: var(--danger); }
     .btn-danger:hover { background: rgba(239,68,68,0.25); }
-    .btn-edit { background: rgba(59,130,246,0.15); color: #3b82f6; }
+    .btn-edit { background: rgba(59,130,246,0.15); color: var(--on-light-blue, #3b82f6); }
     .btn-edit:hover { background: rgba(59,130,246,0.25); }
 
     /* Create Form */
@@ -134,13 +134,13 @@
 
 <!-- Controls -->
 <div class="page-controls">
-    <select class="filter-select" id="category-filter">
+    <select class="filter-select" id="category-filter" aria-label="Filter by category">
         <option value="">All Categories</option>
     </select>
     <button class="btn-sm btn-create" onclick="toggleCreateForm()">+ New Item</button>
     <button class="btn-sm btn-checkpoint" onclick="createCheckpoint()">📸 Checkpoint</button>
     <button class="btn-sm" style="background:rgba(239,68,68,0.12);color:var(--danger);border:1px solid rgba(239,68,68,0.25);" onclick="cleanupTestData()">🧹 Cleanup Test Data</button>
-    <button class="btn-sm" style="background:rgba(245,158,11,0.12);color:#f59e0b;border:1px solid rgba(245,158,11,0.25);" onclick="cleanupExpired()">⌛ Cleanup Expired</button>
+    <button class="btn-sm" style="background:rgba(245,158,11,0.12);color:var(--on-light-amber, #f59e0b);border:1px solid rgba(245,158,11,0.25);" onclick="cleanupExpired()">⌛ Cleanup Expired</button>
     <button class="btn-sm" style="background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border-color);" onclick="loadItems()">Refresh</button>
 </div>
 
@@ -149,11 +149,11 @@
     <h3>➕ New Working Memory Item</h3>
     <div class="form-grid">
         <div class="form-group">
-            <label>Key</label>
+            <label for="form-key">Key</label>
             <input type="text" id="form-key" placeholder="e.g. current_task">
         </div>
         <div class="form-group">
-            <label>Category</label>
+            <label for="form-category">Category</label>
             <select id="form-category">
                 <option value="context">context</option>
                 <option value="task">task</option>
@@ -164,15 +164,15 @@
             </select>
         </div>
         <div class="form-group full-width">
-            <label>Value</label>
+            <label for="form-value">Value</label>
             <textarea id="form-value" placeholder="Item value or content..."></textarea>
         </div>
         <div class="form-group">
-            <label>Importance (0.0 – 1.0)</label>
+            <label for="form-importance">Importance (0.0 – 1.0)</label>
             <input type="number" id="form-importance" min="0" max="1" step="0.1" value="0.5">
         </div>
         <div class="form-group">
-            <label>TTL (hours, 0 = no expiry)</label>
+            <label for="form-ttl">TTL (hours, 0 = no expiry)</label>
             <input type="number" id="form-ttl" min="0" step="1" value="0">
         </div>
     </div>

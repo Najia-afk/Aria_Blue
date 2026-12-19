@@ -139,18 +139,18 @@
 .imp-fill { background:linear-gradient(90deg, #22d3ee, #8b5cf6); height:100%; border-radius:999px; }
 .imp-text { color:var(--text-secondary); font-size:0.78rem; min-width:34px; text-align:right; font-weight:700; }
 .source-chip, .cat-chip { display:inline-flex; align-items:center; border-radius:999px; padding:0.15rem 0.55rem; font-size:0.72rem; font-weight:600; border:1px solid transparent; }
-.source-seed_activities { background:rgba(34,211,238,0.15); color:#67e8f9; border-color:rgba(34,211,238,0.35); }
-.source-seed_thoughts { background:rgba(139,92,246,0.18); color:#c4b5fd; border-color:rgba(139,92,246,0.35); }
-.source-analysis_api { background:rgba(16,185,129,0.18); color:#6ee7b7; border-color:rgba(16,185,129,0.35); }
-.source-default { background:rgba(148,163,184,0.15); color:#cbd5e1; border-color:rgba(148,163,184,0.35); }
-.cat-chip { background:rgba(59,130,246,0.14); color:#93c5fd; border-color:rgba(59,130,246,0.32); }
+.source-seed_activities { background:rgba(34,211,238,0.15); color:var(--on-light-cyan, #67e8f9); border-color:rgba(34,211,238,0.35); }
+.source-seed_thoughts { background:rgba(139,92,246,0.18); color:var(--on-light-violet, #c4b5fd); border-color:rgba(139,92,246,0.35); }
+.source-analysis_api { background:rgba(16,185,129,0.18); color:var(--on-light-green, #6ee7b7); border-color:rgba(16,185,129,0.35); }
+.source-default { background:rgba(148,163,184,0.15); color:var(--on-light-grey, #cbd5e1); border-color:rgba(148,163,184,0.35); }
+.cat-chip { background:rgba(59,130,246,0.14); color:var(--on-light-blue, #93c5fd); border-color:rgba(59,130,246,0.32); }
 .key-cell { color:var(--text-primary); font-weight:600; }
 .pager-row { display:flex; align-items:center; justify-content:space-between; gap:0.75rem; padding:0.7rem 1rem; border-top:1px solid var(--border-color); flex-wrap:wrap; }
 .pager-left { display:flex; align-items:center; gap:0.45rem; }
 .pager-center { display:flex; align-items:center; gap:0.65rem; }
 .pager-label { color:var(--text-muted); font-size:0.78rem; }
-.pager-select { background:rgba(99,102,241,0.16); color:#c7d2fe; border:1px solid rgba(99,102,241,0.35); border-radius:8px; padding:0.24rem 0.45rem; font-size:0.78rem; }
-.pager-btn { background:rgba(99,102,241,0.16); color:#c7d2fe; border:1px solid rgba(99,102,241,0.35); border-radius:8px; padding:0.32rem 0.6rem; font-size:0.78rem; cursor:pointer; }
+.pager-select { background:rgba(99,102,241,0.16); color:var(--on-light-indigo, #c7d2fe); border:1px solid rgba(99,102,241,0.35); border-radius:8px; padding:0.24rem 0.45rem; font-size:0.78rem; }
+.pager-btn { background:rgba(99,102,241,0.16); color:var(--on-light-indigo, #c7d2fe); border:1px solid rgba(99,102,241,0.35); border-radius:8px; padding:0.32rem 0.6rem; font-size:0.78rem; cursor:pointer; }
 .pager-btn:hover:not(:disabled) { background:rgba(99,102,241,0.28); }
 .pager-btn:disabled { opacity:0.45; cursor:not-allowed; }
 .pager-info { color:var(--text-muted); font-size:0.78rem; }
@@ -326,7 +326,7 @@ function renderPromo(items) {
     }
     body.innerHTML = pageData.slice.map(m => `<tr>
         <td class="key-cell" style="font-size:0.82rem;">${esc(m.key)}</td>
-        <td><span style="color:#a5b4fc;font-weight:700;">${((m.importance||0)*100).toFixed(0)}%</span></td>
+        <td><span style="color:var(--on-light-indigo, #a5b4fc);font-weight:700;">${((m.importance||0)*100).toFixed(0)}%</span></td>
         <td style="color:var(--text-muted);">${m.access_count||0}</td>
         <td style="color:var(--text-muted);font-size:0.78rem;">${timeAgo(m.created_at)}</td>
     </tr>`).join('');

@@ -125,8 +125,24 @@
 
     --text-primary: #0f172a;
     --text-secondary: #475569;
-    --text-muted: #64748b;
-    --text-dim: #94a3b8;
+    --text-muted: #556377;
+    --text-dim: #5f6c80;
+    /* S-191: on light surfaces the accent and the status colours are text too: 4.5:1 or more on each surface */
+    --accent-primary: #585bec;
+    --accent-cyan: #0e7490;
+    --success: #046c4e;
+    --warning: #92400e;
+    --danger: #b91c1c;
+    /* Text colours of components drawn for the dark theme, on a light surface: color: var(--on-light-x, <dark colour>) */
+    --on-light-indigo: #3730a3;
+    --on-light-cyan: #155e75;
+    --on-light-violet: #6d28d9;
+    --on-light-green: #065f46;
+    --on-light-blue: #1d4ed8;
+    --on-light-amber: #92400e;
+    --on-light-red: #b91c1c;
+    --on-light-grey: #475569;
+    --tint-text-l: 20%; /* lightness of text on a tinted chip whose hue is computed */
 
     --border-subtle: rgba(15, 23, 42, 0.06);
     --border-default: rgba(15, 23, 42, 0.12);

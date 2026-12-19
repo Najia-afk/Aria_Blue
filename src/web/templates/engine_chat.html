@@ -163,7 +163,7 @@
     border-radius: 8px;
     border: 1px solid rgba(255, 193, 7, 0.35);
     background: rgba(255, 193, 7, 0.12);
-    color: #ffd27d;
+    color: var(--on-light-amber, #ffd27d);
     font-size: 0.75rem;
     line-height: 1.4;
 }
@@ -182,7 +182,7 @@
 
 /* Agent badge for sub-agent labels (sub-research, sub-devsecops, etc.) */
 .message.assistant .message-role {
-    color: #667eea;
+    color: var(--on-light-blue, #667eea);
 }
 .message.assistant .message-role .agent-sub-label {
     color: var(--text-muted, #999);
@@ -316,7 +316,7 @@
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.8rem;
     line-height: 1.6;
-    color: #9ca3af;
+    color: var(--on-light-grey, #9ca3af);
     font-style: italic;
     white-space: pre-wrap;
     word-wrap: break-word;
@@ -399,10 +399,10 @@
     flex-shrink: 0;
 }
 
-.tool-call-status.pending { background: rgba(255, 193, 7, 0.15); color: #ffc107; }
-.tool-call-status.executing { background: rgba(0, 210, 106, 0.15); color: #00d26a; }
-.tool-call-status.complete { background: rgba(102, 126, 234, 0.15); color: #667eea; }
-.tool-call-status.error { background: rgba(255, 68, 68, 0.15); color: #ff4444; }
+.tool-call-status.pending { background: rgba(255, 193, 7, 0.15); color: var(--on-light-amber, #ffc107); }
+.tool-call-status.executing { background: rgba(0, 210, 106, 0.15); color: var(--on-light-green, #00d26a); }
+.tool-call-status.complete { background: rgba(102, 126, 234, 0.15); color: var(--on-light-blue, #667eea); }
+.tool-call-status.error { background: rgba(255, 68, 68, 0.15); color: var(--on-light-red, #ff4444); }
 
 /* ── Spinner ─────────────────────────────────────────────────── */
 .tool-spinner {
@@ -455,7 +455,7 @@
 }
 
 .tool-call-result.error {
-    color: #ff4444;
+    color: var(--on-light-red, #ff4444);
     background: rgba(255, 68, 68, 0.05);
     border: 1px solid rgba(255, 68, 68, 0.15);
 }
@@ -468,11 +468,11 @@
 }
 
 /* ── JSON Syntax Highlighting ────────────────────────────────── */
-.json-key { color: #667eea; }
-.json-string { color: #00d26a; }
-.json-number { color: #ffd93d; }
-.json-boolean { color: #ff6b6b; }
-.json-null { color: #888; font-style: italic; }
+.json-key { color: var(--on-light-blue, #667eea); }
+.json-string { color: var(--on-light-green, #00d26a); }
+.json-number { color: var(--on-light-amber, #ffd93d); }
+.json-boolean { color: var(--on-light-red, #ff6b6b); }
+.json-null { color: var(--on-light-grey, #888); font-style: italic; }
 
 /* ── Streaming Indicator ─────────────────────────────────────── */
 .streaming-indicator {
@@ -573,7 +573,7 @@
     display: none;
     background: rgba(255, 68, 68, 0.12);
     border: 1px solid rgba(255, 68, 68, 0.28);
-    color: #ff9ca8;
+    color: var(--on-light-red, #ff9ca8);
 }
 
 .chat-stop-btn.visible {
@@ -868,7 +868,7 @@
 
 .session-item-meta .agent-badge {
     background: rgba(108, 92, 231, 0.15);
-    color: var(--accent-primary, #6c5ce7);
+    color: var(--on-light-indigo, var(--accent-primary, #6c5ce7));
     padding: 1px 5px;
     border-radius: 4px;
     font-size: 0.62rem;
@@ -893,12 +893,12 @@
     text-transform: uppercase;
     letter-spacing: 0.03em;
 }
-.session-type-badge.interactive { background: rgba(72,199,142,0.12); color: #48c78e; }
-.session-type-badge.roundtable  { background: rgba(103,126,234,0.15); color: #677eea; }
-.session-type-badge.cron        { background: rgba(136,136,136,0.12); color: #888; }
-.session-type-badge.swarm       { background: rgba(255,182,72,0.12); color: #ffb648; }
-.session-type-badge.subagent    { background: rgba(255,182,72,0.10); color: #e6a030; }
-.session-type-badge.archived    { background: rgba(136,136,136,0.12); color: #888; }
+.session-type-badge.interactive { background: rgba(72,199,142,0.12); color: var(--on-light-green, #48c78e); }
+.session-type-badge.roundtable  { background: rgba(103,126,234,0.15); color: var(--on-light-blue, #677eea); }
+.session-type-badge.cron        { background: rgba(136,136,136,0.12); color: var(--on-light-grey, #888); }
+.session-type-badge.swarm       { background: rgba(255,182,72,0.12); color: var(--on-light-amber, #ffb648); }
+.session-type-badge.subagent    { background: rgba(255,182,72,0.10); color: var(--on-light-amber, #e6a030); }
+.session-type-badge.archived    { background: rgba(136,136,136,0.12); color: var(--on-light-grey, #888); }
 .session-type-badge.running     { background: rgba(72,199,142,0.22); color: var(--text-primary); font-weight: 600; }
 
 /* Ghost session */
@@ -942,13 +942,13 @@
 
 .session-action-btn.delete:hover {
     background: rgba(255, 68, 68, 0.15);
-    color: #ff4444;
+    color: var(--on-light-red, #ff4444);
     border-color: rgba(255, 68, 68, 0.3);
 }
 
 .session-action-btn.archive:hover {
     background: rgba(102, 126, 234, 0.15);
-    color: #667eea;
+    color: var(--on-light-blue, #667eea);
     border-color: rgba(102, 126, 234, 0.3);
 }
 
@@ -1062,7 +1062,7 @@
 
         <div class="sidebar-controls">
             <div class="sidebar-search-row">
-                <input type="text" id="sessionSearch" class="sidebar-search"
+                <input type="text" id="sessionSearch" aria-label="Search sessions" class="sidebar-search"
                        placeholder="Search sessions…" oninput="filterSessions()">
                 <button class="sidebar-new-btn" onclick="createNewSession()" title="New chat">
                     <svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor">
@@ -1072,7 +1072,7 @@
                 </button>
             </div>
             <div class="sidebar-filters">
-                <select id="agentSelector" class="sidebar-select" onchange="filterSessions()">
+                <select id="agentSelector" aria-label="Filter sessions by agent" class="sidebar-select" onchange="filterSessions()">
                     <option value="">All Agents</option>
                 </select>
                 <label class="sidebar-toggle-label" title="Scheduled and delegated sessions">
@@ -1108,7 +1108,7 @@
                 <span id="statusText">Disconnected</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
-                <select id="modelSelector" class="page-limit-select" title="Select model">
+                <select id="modelSelector" class="page-limit-select" title="Select model" aria-label="Model">
                     <option value="">Loading models…</option>
                 </select>
             </div>
@@ -1138,7 +1138,7 @@
         <!-- Input -->
         <div class="chat-input-area">
             <div class="chat-input-wrapper">
-                <textarea id="chatInput" class="chat-input" placeholder="Send a message to Aria…"
+                <textarea id="chatInput" aria-label="Message to Aria" class="chat-input" placeholder="Send a message to Aria…"
                           rows="1" autofocus></textarea>
                 <div class="chat-input-actions">
                     <button id="stopBtn" type="button" class="chat-stop-btn" onclick="stopCurrentResponse()" title="Stop response" aria-label="Stop response">
@@ -2304,7 +2304,7 @@
         const runningBadge = isRunning ? '<span class="session-type-badge running">running</span>' : '';
 
         return `
-            <div class="session-item ${isActive ? 'active' : ''} ${isArchived ? 'archived' : ''} ${isGhost ? 'ghost-session' : ''}"
+            <div role="button" tabindex="0" class="session-item ${isActive ? 'active' : ''} ${isArchived ? 'archived' : ''} ${isGhost ? 'ghost-session' : ''}"
                  onclick="switchSession('${s.id}')" data-id="${s.id}"
                  data-agent="${agent}" data-title="${escapeAttr(rawTitle || title)}">
                 <div class="${titleClass}">${isGhost ? `<em>${escapeHtml(title)}</em>` : escapeHtml(title)}</div>

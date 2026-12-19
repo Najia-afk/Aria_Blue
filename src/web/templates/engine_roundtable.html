@@ -141,7 +141,7 @@
     .agent-chip.selected {
         background: rgba(139, 92, 246, 0.2);
         border-color: #8b5cf6;
-        color: #a78bfa;
+        color: var(--on-light-violet, #a78bfa);
     }
     .agent-chip .dot {
         width: 8px;
@@ -282,9 +282,9 @@
         padding: 2px 8px;
         font-weight: 700;
     }
-    .status-badge.running { background: rgba(59,130,246,0.2); color: #60a5fa; }
-    .status-badge.completed { background: rgba(34,197,94,0.2); color: #22c55e; }
-    .status-badge.failed { background: rgba(239,68,68,0.2); color: #ef4444; }
+    .status-badge.running { background: rgba(59,130,246,0.2); color: var(--on-light-blue, #60a5fa); }
+    .status-badge.completed { background: rgba(34,197,94,0.2); color: var(--on-light-green, #22c55e); }
+    .status-badge.failed { background: rgba(239,68,68,0.2); color: var(--on-light-red, #ef4444); }
 
     .btn-primary {
         padding: 0.5rem 1.25rem;
@@ -346,7 +346,7 @@
         margin-bottom: 1.5rem;
     }
     .synthesis-box h4 {
-        color: #22c55e;
+        color: var(--on-light-green, #22c55e);
         margin-bottom: 0.75rem;
         display: flex;
         align-items: center;
@@ -371,7 +371,7 @@
         border-color: #0ea5e955;
     }
     .chunk-notice h4 {
-        color: #f59e0b;
+        color: var(--on-light-amber, #f59e0b);
         margin-bottom: 0.35rem;
         display: flex;
         align-items: center;
@@ -454,7 +454,7 @@
                 <label>Mode</label>
                 <div style="display:flex;gap:0;border:1px solid var(--border-color);border-radius:var(--radius-md);overflow:hidden;">
                     <button type="button" class="mode-btn active" data-mode="roundtable" onclick="setMode('roundtable')"
-                        style="padding:0.5rem 1rem;background:rgba(139,92,246,0.2);border:none;color:#a78bfa;font-weight:600;font-size:0.85rem;cursor:pointer;">
+                        style="padding:0.5rem 1rem;background:rgba(139,92,246,0.2);border:none;color:var(--on-light-violet, #a78bfa);font-weight:600;font-size:0.85rem;cursor:pointer;">
                         🔄 Roundtable
                     </button>
                     <button type="button" class="mode-btn" data-mode="swarm" onclick="setMode('swarm')"
@@ -547,14 +547,14 @@
         <!-- Swarm Consensus Gauge (shown only for swarm results) -->
         <div id="swarm-consensus-box" style="display:none;margin-bottom:1.5rem;">
             <div class="content-card" style="border-color:#f59e0b40;">
-                <h4 style="color:#f59e0b;display:flex;align-items:center;gap:0.5rem;">🐝 Swarm Consensus</h4>
+                <h4 style="color:var(--on-light-amber, #f59e0b);display:flex;align-items:center;gap:0.5rem;">🐝 Swarm Consensus</h4>
                 <div style="display:flex;align-items:center;gap:1.5rem;margin-top:0.5rem;">
                     <div style="flex:1;">
                         <div style="background:var(--bg-primary);border-radius:8px;height:24px;overflow:hidden;position:relative;">
                             <div id="consensus-bar" style="height:100%;background:linear-gradient(90deg,#ef4444,#f59e0b,#22c55e);border-radius:8px;transition:width 0.5s;width:0%;"></div>
                         </div>
                     </div>
-                    <div id="consensus-score" style="font-size:1.5rem;font-weight:700;color:#f59e0b;min-width:60px;text-align:center;">—</div>
+                    <div id="consensus-score" style="font-size:1.5rem;font-weight:700;color:var(--on-light-amber, #f59e0b);min-width:60px;text-align:center;">—</div>
                 </div>
                 <div style="display:flex;gap:1.5rem;margin-top:0.75rem;font-size:0.8rem;color:var(--text-muted);">
                     <span>Iterations: <strong id="swarm-iters">—</strong></span>
@@ -655,7 +655,7 @@ function setMode(mode) {
         const isActive = b.dataset.mode === mode;
         b.classList.toggle('active', isActive);
         b.style.background = isActive ? 'rgba(139,92,246,0.2)' : 'var(--bg-tertiary)';
-        b.style.color = isActive ? '#a78bfa' : 'var(--text-secondary)';
+        b.style.color = isActive ? 'var(--on-light-violet, #a78bfa)' : 'var(--text-secondary)';
     });
     // Toggle form fields
     document.querySelectorAll('.roundtable-only').forEach(el => el.style.display = mode === 'roundtable' ? '' : 'none');
@@ -1273,7 +1273,7 @@ function renderTimeline(rt) {
             html += `
                 <div class="turn-card synthesis">
                     <div class="turn-header">
-                        <span class="turn-agent" style="color: #22c55e;">🐝 Swarm Consensus</span>
+                        <span class="turn-agent" style="color: var(--on-light-green, #22c55e);">🐝 Swarm Consensus</span>
                         <div class="turn-meta">
                             <span>Score: ${Math.round((rt.consensus_score || 0) * 100)}%</span>
                             <span>${rt.converged ? 'Converged ✓' : 'Not converged'}</span>
@@ -1323,7 +1323,7 @@ function renderTimeline(rt) {
         html += `
             <div class="turn-card synthesis">
                 <div class="turn-header">
-                    <span class="turn-agent" style="color: #22c55e;">🧬 ${esc(rt.synthesizer_id || 'main')}</span>
+                    <span class="turn-agent" style="color: var(--on-light-green, #22c55e);">🧬 ${esc(rt.synthesizer_id || 'main')}</span>
                     <div class="turn-meta"><span>Final Synthesis</span></div>
                 </div>
                 <div class="turn-content">${esc(rt.synthesis)}</div>
@@ -1374,12 +1374,12 @@ function renderHistoryRows() {
     body.innerHTML = items.map(item => {
             const isSwarm = (item.session_type || '').includes('swarm');
             const typeBadge = isSwarm
-                ? '<span class="status-badge" style="background:rgba(245,158,11,0.2);color:#f59e0b;">🐝 Swarm</span>'
-                : '<span class="status-badge" style="background:rgba(139,92,246,0.2);color:#a78bfa;">🔄 Roundtable</span>';
+                ? '<span class="status-badge" style="background:rgba(245,158,11,0.2);color:var(--on-light-amber, #f59e0b);">🐝 Swarm</span>'
+                : '<span class="status-badge" style="background:rgba(139,92,246,0.2);color:var(--on-light-violet, #a78bfa);">🔄 Roundtable</span>';
             const sourceRaw = String(item.source || '').toLowerCase();
             const sourceBadge = sourceRaw === 'archive'
-                ? '<span class="status-badge" style="background:rgba(34,197,94,0.15);color:#86efac;">archive</span>'
-                : '<span class="status-badge" style="background:rgba(148,163,184,0.2);color:#cbd5e1;">working</span>';
+                ? '<span class="status-badge" style="background:rgba(34,197,94,0.15);color:var(--on-light-green, #86efac);">archive</span>'
+                : '<span class="status-badge" style="background:rgba(148,163,184,0.2);color:var(--on-light-grey, #cbd5e1);">working</span>';
             return `
             <tr class="clickable" onclick="viewRoundtable('${esc(item.session_id)}', '${esc(item.session_type || '')}')">
                 <td>${typeBadge} ${sourceBadge}</td>
