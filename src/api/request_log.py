@@ -10,6 +10,11 @@ queue in batches and writes them with a session of its own, so the session of a 
 nothing more than before. A full queue drops its oldest rows and counts them; a write that fails
 loses its batch and is said once in the log; neither reaches a request.
 
+The status is the one the application sent. When a handler raises and nothing was sent, the row
+says 500, whatever the outer exception handler then answers (503 for a database error): that
+handler runs outside every middleware. A request refused before the routes (rate limit) or that
+matched no route is stored under "(no route)".
+
 Who is calling (a description, never an authorisation: nothing may grant or refuse on it): the
 names of aria_skills/request_origin.py and aria_skills/turn_identity.py. A good signature gives
 the agent and the session and sets ``signed``; without one they are what the caller said. A
