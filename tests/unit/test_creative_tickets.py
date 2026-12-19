@@ -257,7 +257,7 @@ def test_the_page_reads_its_work_items_as_tickets_and_a_feed_row_names_its_ticke
 
 def test_the_page_adds_no_innerhtml_and_works_out_no_figure_in_the_browser():
     page = (ROOT / "src/web/templates/creative_pulse.html").read_text(encoding="utf-8")
-    assert page.count("innerHTML") == 3  # the feed table and the error line of before: nothing new
+    assert page.count("innerHTML") == 0  # 15-U removed the three that were there: the page has none
     assert "/creative/work" in page and "NOT_AVAILABLE" in page and 'id="work-empty"' in page
     assert "creativeRecent.filter" not in page and "creativeTotal - creativeSuccess" not in page
     assert "overflow-wrap" in page  # long text stays in its card
