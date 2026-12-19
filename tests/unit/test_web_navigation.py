@@ -2,10 +2,13 @@
 
 The header of every page is drawn by base.html from NAVIGATION (src/web/app.py). No live service,
 no network: the pages are rendered by Flask's test client, the API behind the proxy is recorded.
-What a browser lays out at a given width is not measured here; the rules it applies are read.
+What a browser lays out at a given width is read from the rules it applies; the family tabs
+(15-M) are measured in a headless browser at 1440 and 390 px where one is installed.
 """
 import importlib.util
 import re
+from html import unescape
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -13,7 +16,7 @@ pytest.importorskip("flask")
 pytest.importorskip("flask_wtf")
 pytest.importorskip("requests")
 
-from tests.unit.test_soul_and_swarm_pages import ROOT, dashboard  # noqa: E402, F401
+from tests.unit.test_soul_and_swarm_pages import ORIGIN, ROOT, browser, dashboard, open_page  # noqa: E402, F401
 
 WEB = ROOT / "src" / "web"
 # The 43 links of the header as it was written by hand: none is lost.
@@ -46,10 +49,36 @@ def _web_module():
 
 LINKS = [link for _, link in _web_module().nav_links()]
 PAGES = [link["href"] for link in LINKS if not link.get("disabled") and not link.get("target")]
+# 15-M: the header shows the links of the bar and one entry for each family of a group.
+BAR = [link for group, link in _web_module().nav_links() if not group]
+GROUPS = {entry["label"]: entry["families"] for entry in _web_module().NAVIGATION if "families" in entry}
+FAMILIES = [family for families in GROUPS.values() for family in families]
+MOST_ENTRIES = 22
+# What the browser lays out: the strip under the header, the page shown in it, the bar or its button.
+LAID_OUT = """() => {
+    const box = selector => document.querySelector(selector).getBoundingClientRect();
+    const seen = element => box(element).width > 0 && getComputedStyle(document.querySelector(element)).display !== 'none';
+    const row = document.querySelector('.family-tabs .container');
+    const line = row.getBoundingClientRect(), shown = row.querySelector('[aria-current="page"]').getBoundingClientRect();
+    return {
+        header: box('header').bottom, top: box('.family-tabs').top, bottom: box('.family-tabs').bottom,
+        main: box('main').top, width: box('.family-tabs').width, screen: window.innerWidth,
+        beyond: row.scrollWidth - row.clientWidth,
+        shownInView: shown.left >= line.left - 1 && shown.right <= line.right + 1,
+        tabs: [...row.querySelectorAll('a')].map(tab => tab.textContent),
+        bar: seen('#nav-links'), button: seen('.menu-toggle'), tools: box('.nav-tools').right,
+        entries: document.querySelectorAll('#nav-links a').length,
+    };
+}"""
 
 
 def _header(html):
     return html[html.index("<header>"):html.index("</header>")]
+
+
+def _strip(html):
+    """What base.html draws between the header and the page: the tabs of a family, or nothing."""
+    return html[html.index("</header>"):html.index('<main id="main-content">')]
 
 
 def test_no_link_of_the_old_header_is_lost_and_the_operations_pages_are_linked():
@@ -98,33 +127,93 @@ def test_every_link_of_the_registry_opens_a_page(dashboard, href):
 
 def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashboard):
     header = _header(dashboard.client.get("/thoughts").get_data(as_text=True))
-    # The logo, then every link of the registry once, in its order.
-    assert re.findall(r'<a href="([^"]+)"', header) == ["/"] + [link["href"] for link in LINKS]
-    assert header.count('class="nav-dropdown"') == 5 and header.count('class="section-label"') == 11
+    # The logo, the links of the bar, then one entry for each family: its first page under its label.
+    entries = [(link["href"], link["label"]) for link in BAR] + [(family["pages"][0]["href"], family["label"]) for family in FAMILIES]
+    assert re.findall(r'<a href="([^"]+)"', header) == ["/"] + [href for href, _ in entries]
+    assert [unescape(label) for label in re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', header)] == [label for _, label in entries]
+    assert len(entries) <= MOST_ENTRIES < len(LINKS)
+    assert header.count('class="nav-dropdown"') == 5 and "section-label" not in header
     source = (WEB / "templates" / "base.html").read_text(encoding="utf-8")
-    assert re.findall(r'href="(/[a-z][^"]*)"', _header(source)) == []
+    assert re.findall(r'href="(/[a-z][^"]*)"', _header(source) + _strip(source)) == []
 
 
-@pytest.mark.parametrize("path, current, group", [
-    ("/", "/", ""),
-    ("/chat/abc", "/chat/", ""),
-    ("/memories", "/memories", "Memory"),
-    ("/memory-search", "/memory-search", "Memory"),
-    ("/knowledge-cache", "/knowledge-cache", "Memory"),
-    ("/goals", "/sprint-board", "Work"),
-    ("/tickets", "/tickets", "Work"),
-    ("/tickets/T-abc", "/tickets", "Work"),
-    ("/operations/cron/", "/operations/cron/", "Operations"),
-    ("/models", "/models", "Settings"),
-    ("/operations/agents/aria/prompt", "/agents", "Agents"),
-    ("/swarm-recap", "", ""),
+@pytest.mark.parametrize("path, entry, tab, group", [
+    ("/", "/", "", ""),
+    ("/chat/abc", "/chat/", "", ""),
+    ("/memories", "/memories", "/memories", "Memory"),
+    ("/memory-search", "/memory-search", "", "Memory"),
+    ("/knowledge-cache", "/memory-health", "/knowledge-cache", "Memory"),
+    ("/records", "/memories", "/records", "Memory"),
+    ("/goals", "/tickets", "/sprint-board", "Work"),
+    ("/tickets", "/tickets", "/tickets", "Work"),
+    ("/tickets/T-abc", "/tickets", "/tickets", "Work"),
+    ("/operations/cron/", "/operations/cron/", "/operations/cron/", "Operations"),
+    ("/performance", "/operations/health/", "/performance", "Operations"),
+    ("/skill-stats", "/skill-health", "/skill-stats", "Agents"),
+    ("/models", "/models", "", "Settings"),
+    ("/operations/agents/aria/prompt", "/agents", "", "Agents"),
+    ("/swarm-recap", "", "", ""),
 ])
-def test_one_link_is_marked_as_the_page_shown_and_its_group_with_it(dashboard, path, current, group):
-    header = _header(dashboard.client.get(path).get_data(as_text=True))
-    marked = re.findall(r'<a href="([^"]+)" class="active" aria-current="page"', header)
-    groups = [label.strip() for label in re.findall(r'nav-dropdown-toggle active">([^<]+)', header)]
-    assert marked == ([current] if current else [])
+def test_one_entry_is_marked_in_the_header_with_its_group_and_one_tab_in_the_family(dashboard, path, entry, tab, group):
+    """`entry`: the entry of the header that is marked; `tab`: the tab of the strip, '' where no strip is drawn."""
+    page = dashboard.client.get(path).get_data(as_text=True)
+    marked = re.findall(r'<a href="([^"]+)" class="active" aria-current="(page|true)"', _header(page))
+    groups = [label.strip() for label in re.findall(r'nav-dropdown-toggle active">([^<]+)', _header(page))]
+    # The entry is the page shown itself, or it stands for the family the page shown is in.
+    assert marked == ([(entry, "page" if tab in ("", entry) else "true")] if entry else [])
     assert groups == ([group] if group else [])
+    assert re.findall(r'<a href="([^"]+)" class="family-tab" aria-current="page">', _strip(page)) == ([tab] if tab else [])
+    assert ('class="family-tabs"' in page) == bool(tab)
+
+
+def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_registry(dashboard):
+    [browse] = [family for family in GROUPS["Memory"] if family["label"] == "Browse"]
+    assert [page["href"] for page in browse["pages"]] == [
+        "/memories", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records"]
+    strip = _strip(dashboard.client.get("/memory-explorer").get_data(as_text=True))
+    assert 'class="family-tabs" role="navigation" aria-label="Memory: Browse"' in strip
+    assert re.findall(r'<a href="([^"]+)" class="family-tab"[^>]*>([^<]+)</a>', strip) == [
+        (page["href"], page["label"]) for page in browse["pages"]]
+    assert {link["href"]: link["label"] for link in LINKS}["/knowledge-cache"] == "Knowledge graph queries"
+    # A family of one page, a link of the bar and a page no link leads to have no strip.
+    for path in ("/memory-search", "/agents", "/models", "/", "/swarm-recap"):
+        assert 'class="family-tabs"' not in dashboard.client.get(path).get_data(as_text=True), path
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_in_a_browser_the_family_tabs_lie_under_the_header_keep_the_width_and_answer_the_keyboard(browser, dashboard, width):
+    [browse] = [family for family in GROUPS["Memory"] if family["label"] == "Browse"]
+    page = browser.new_page(viewport={"width": width, "height": 900})
+    page.set_default_timeout(5000)
+    try:
+        open_page(page, dashboard, "/records", "dark")          # the last tab of the longest family
+        laid = page.evaluate(LAID_OUT)
+        assert laid["header"] <= laid["top"] + 0.5 and laid["bottom"] <= laid["main"] + 0.5
+        assert laid["width"] <= laid["screen"] and laid["tools"] <= laid["screen"]
+        assert laid["tabs"] == [tab["label"] for tab in browse["pages"]] and laid["shownInView"]
+        assert laid["entries"] <= MOST_ENTRIES
+        # At 1440 px the bar and every tab are in view; on a phone the button opens the bar and the tabs scroll sideways.
+        assert (laid["bar"], laid["button"], laid["beyond"] > 0) == ((False, True, True) if width == 390 else (True, False, False))
+
+        if laid["button"]:
+            page.click(".menu-toggle")
+        page.locator(".nav-dropdown-toggle", has_text="Memory").click()
+        families = page.locator(".nav-dropdown.open .nav-dropdown-menu a")
+        assert [label.strip() for label in families.all_text_contents()] == [family["label"] for family in GROUPS["Memory"]]
+        families.last.wait_for(state="visible")                 # at 1440 px the group fades in
+        assert all(families.nth(n).is_visible() for n in range(families.count()))
+        assert page.locator('.nav-dropdown.open a[aria-current="true"]').text_content().strip() == "Browse"
+        page.keyboard.press("Escape")
+
+        page.locator(".family-tab").first.focus()
+        page.keyboard.press("Tab")
+        focused = page.evaluate("[document.activeElement.getAttribute('href'), getComputedStyle(document.activeElement).outlineStyle]")
+        assert focused[0] == "/memory-explorer" and focused[1] != "none"
+        page.keyboard.press("Enter")
+        page.wait_for_url(f"{ORIGIN}/memory-explorer", wait_until="domcontentloaded")
+        assert page.locator('.family-tab[aria-current="page"]').text_content() == "Semantic"
+    finally:
+        page.close()
 
 
 def test_status_and_theme_toggle_stay_in_the_header_and_the_links_collapse_below_1440_only(dashboard):

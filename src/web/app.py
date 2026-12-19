@@ -21,16 +21,20 @@ _logger = logging.getLogger("aria.web")
 # =============================================================================
 
 def _link(label, href, *also, **extra):
-    """One link. `also`: other paths that show the same page; it is marked as current on them too."""
+    """One page. `also`: other paths that show the same page; it is marked as current on them too."""
     return {'label': label, 'href': href, 'also': also, **extra}
 
 
-def _section(label, *links):
-    return {'label': label, 'links': links}
+def _family(label, *pages):
+    """Pages that belong together (15-M). The header shows a family as one entry, which leads to its
+    first page; each of its pages shows the others as a strip of tabs under the header."""
+    return {'label': label, 'pages': pages}
 
 
-def _group(label, *sections):
-    return {'label': label, 'sections': sections}
+def _group(label, *families):
+    """A menu of the header. A page given on its own is a family of one: it has no strip."""
+    return {'label': label,
+            'families': tuple(entry if 'pages' in entry else _family(entry['label'], entry) for entry in families)}
 
 
 NAVIGATION = (
@@ -38,124 +42,129 @@ NAVIGATION = (
     _link('Chat', '/chat/'),
     _group(
         'Memory',
-        _section(
-            'Find',
-            _link('🔍 Memory Search', '/memory-search'),
-            _link('🗂️ Browse by Class', '/memory-browse'),
-            _link('🧾 Review Queue', '/memory-review'),
-            _link('🩺 Memory Health', '/memory-health'),
-            _link('Memory Library', '/memory-library'),
-            _link('📊 Memory Timeline', '/memory-timeline'),
-            _link('🔮 Embedding Clusters', '/embedding-explorer'),
-            _link('🔄 Consolidation', '/memory-dashboard'),
+        _link('Search', '/memory-search'),
+        _family(
+            'Browse',
+            _link('Memories', '/memories'),
+            _link('Semantic', '/memory-explorer'),
+            _link('Working', '/working-memory'),
+            _link('By class', '/memory-browse'),
+            _link('Library', '/memory-library'),
+            _link('Records', '/records'),
         ),
-        _section(
-            'Stores',
-            _link('💾 Memories', '/memories'),
-            _link('🔍 Semantic Memory', '/memory-explorer'),
-            _link('🕸️ Knowledge Graph', '/knowledge'),
-            _link('⚡ KG Cache', '/knowledge-cache'),
-            _link('⚡ Memory Cache', '/memory-cache'),
-            _link('🧠 Memory Graph', '/memory-graph'),
-            _link('🧠 Working Memory', '/working-memory'),
+        _family(
+            'Journal',
+            _link('Activities', '/activities'),
+            _link('Thoughts', '/thoughts'),
+            _link('Timeline', '/memory-timeline'),
         ),
-        _section(
-            'Logs',
-            _link('🗃️ Records', '/records'),
-            _link('⚡ Activities', '/activities'),
-            _link('🧠 Thoughts', '/thoughts'),
+        _family(
+            'Graphs',
+            _link('Knowledge graph', '/knowledge'),
+            _link('Memory graph', '/memory-graph'),
+            _link('Embedding clusters', '/embedding-explorer'),
+        ),
+        _family(
+            'Health',
+            _link('Memory health', '/memory-health'),
+            _link('Review queue', '/memory-review'),
+            _link('Consolidation', '/memory-dashboard'),
+            _link('Memory cache', '/memory-cache'),
+            _link('Knowledge graph queries', '/knowledge-cache'),
         ),
     ),
     _group(
         'Work',
-        _section(
-            'Goals and insight',
-            _link('🎫 Tickets', '/tickets'),
-            _link('📋 Sprint Board', '/sprint-board', '/goals'),
-            _link('💡 Proposals', '/proposals'),
-            _link('📚 Lessons Learned', '/lessons'),
-            _link('💭 Sentiment', '/sentiment'),
-            _link('🔍 Patterns', '/patterns'),
-            _link('✨ Creative Pulse', '/creative-pulse', '/activity-visualization'),
+        _family(
+            'Tickets',
+            _link('Tickets', '/tickets'),
+            _link('Sprint board', '/sprint-board', '/goals'),
+            _link('Proposals', '/proposals'),
         ),
-        _section(
+        _family(
+            'Insights',
+            _link('Lessons', '/lessons'),
+            _link('Patterns', '/patterns'),
+            _link('Sentiment', '/sentiment'),
+        ),
+        _link('Creative Pulse', '/creative-pulse', '/activity-visualization'),
+        _family(
             'Social',
-            _link('📱 Social', '/social'),
-            _link('🔗 Sources', '/sources'),
-            _link('🎲 RPG', '/rpg'),
-            _link('🔄 Roundtable', '/roundtable'),
+            _link('Social', '/social'),
+            _link('Sources', '/sources'),
+            _link('Roundtable', '/roundtable'),
+            _link('RPG', '/rpg'),
         ),
     ),
     _group(
         'Agents',
-        _section(
-            'Agents',
-            _link('🤖 Agents', '/agents', '/agent-manager', '/operations/agents'),
-            _link('💬 Sessions', '/sessions'),
-            _link('🎭 Focus Profiles', '/operations/focus/'),
-        ),
-        _section(
+        _link('Agents', '/agents', '/agent-manager', '/operations/agents'),
+        _link('Sessions', '/sessions'),
+        _link('Focus profiles', '/operations/focus/'),
+        _family(
             'Skills',
-            _link('🩺 Skill Health', '/skill-health'),
-            _link('🔗 Skill Graph', '/skill-graph'),
-            _link('📊 Skill Stats', '/skill-stats'),
+            _link('Health', '/skill-health'),
+            _link('Graph', '/skill-graph'),
+            _link('Stats', '/skill-stats'),
         ),
     ),
     _group(
         'Operations',
-        _section(
-            'Engine',
-            _link('🎟️ Allowance and Failed Jobs', '/operations/allowance/'),
-            _link('⏰ Cron Jobs', '/operations/cron/'),
-            _link('🩺 System Health', '/operations/health/'),
-            _link('💓 Heartbeat', '/heartbeat'),
+        _link('Architecture', '/architecture'),
+        _family(
+            'Schedule',
+            _link('Cron jobs', '/operations/cron/'),
+            _link('Queue manager', '/task-queue', '/queue-manager'),
+            _link('Allowance and failed jobs', '/operations/allowance/'),
         ),
-        _section(
-            'System',
-            _link('🗺️ Architecture', '/architecture'),
-            _link('📈 Performance', '/performance'),
-            _link('📋 Queue Manager', '/task-queue', '/queue-manager'),
-            _link('📖 API Docs', '/api/docs', target='_blank'),
+        _family(
+            'Health',
+            _link('System health', '/operations/health/'),
+            _link('Heartbeat', '/heartbeat'),
+            _link('Performance', '/performance'),
         ),
+        _link('API docs', '/api/docs', target='_blank'),
     ),
     _group(
         'Settings',
-        _section(
-            'Models',
-            _link('🤖 Models', '/models'),
-        ),
-        _section(
-            'Identity and access',
-            _link('🛡️ Security', '/security'),
-            _link('✨ Soul & Identity', '/soul'),
-        ),
+        _link('Models', '/models'),
+        _link('Security', '/security'),
+        _link('Soul & Identity', '/soul'),
     ),
 )
 
 
+def nav_pages():
+    """Every page of the registry with the label of its group and its family ('' and None for a
+    link of the bar itself)."""
+    for entry in NAVIGATION:
+        if 'families' not in entry:
+            yield '', None, entry
+            continue
+        for family in entry['families']:
+            for page in family['pages']:
+                yield entry['label'], family, page
+
+
 def nav_links():
     """Every link of the registry with the label of its group ('' for a link of the bar itself)."""
-    for entry in NAVIGATION:
-        if 'sections' not in entry:
-            yield '', entry
-            continue
-        for section in entry['sections']:
-            for link in section['links']:
-                yield entry['label'], link
+    for group, _, page in nav_pages():
+        yield group, page
 
 
 def nav_current(path):
-    """The link the page at `path` belongs to, and its group: the link whose path (or another
-    path of the same page) is `path`, or the longest one above it. Empty when no link leads there."""
+    """The link the page at `path` belongs to, with its group and its family: the link whose path
+    (or another path of the same page) is `path`, or the longest one above it. Empty when no link
+    leads there."""
     here = path.rstrip('/') or '/'
-    longest, current, group = '', '', ''
-    for label, link in nav_links():
+    longest, current, group, family = '', '', '', None
+    for label, kin, link in nav_pages():
         for base in (link['href'], *link['also']):
             base = base.rstrip('/') or '/'
             under = here == base or (base != '/' and here.startswith(base + '/'))
             if under and len(base) > len(longest):
-                longest, current, group = base, link['href'], label
-    return {'nav_active': current, 'nav_group': group}
+                longest, current, group, family = base, link['href'], label, kin
+    return {'nav_active': current, 'nav_group': group, 'nav_family': family}
 
 
 # =============================================================================
