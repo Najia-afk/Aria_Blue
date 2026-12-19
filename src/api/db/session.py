@@ -359,6 +359,8 @@ async def ensure_schema() -> None:
             ("aria_data.skill_invocations", "result_count", "INTEGER", None),
             # chat_sessions — 'private': a session that is not kept (S-176)
             ("aria_engine.chat_sessions", "privacy_mode", "VARCHAR(20) NOT NULL", "'normal'"),
+            # session_messages — who writes the user messages of the session a row came from (S-241)
+            ("aria_data.session_messages", "session_origin", "VARCHAR(50)", None),
             # S-175: owner, class and provenance of a session, an archived session and a memory;
             # the defaults are the catalog's. Existing rows take them: no row is rewritten.
             *[(table, column, kind, default)

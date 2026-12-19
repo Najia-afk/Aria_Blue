@@ -1909,6 +1909,19 @@ class AriaAPIClient(BaseSkill):
                 return SkillResult.fail(f"Semantic search was not run: {reason}")
             return SkillResult.fail(f"Failed to search semantic memories: {e}")
 
+    async def search_memories_by_vector(
+        self, embedding: list[float], limit: int = 5, category: str = None,
+    ) -> SkillResult:
+        """Search memories by a vector the caller already holds (the sentiment classifier, S-241)."""
+        try:
+            body: dict[str, Any] = {"embedding": embedding, "limit": limit}
+            if category:
+                body["category"] = category
+            resp = await self._request_with_retry("POST", "/memories/search-by-vector", json=body)
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to search memories by vector: {e}")
+
     async def search_memories_text(
         self, query: str, limit: int = 10,
         types: str = "kv", category: str | None = None,

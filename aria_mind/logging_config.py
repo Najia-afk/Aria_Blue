@@ -15,13 +15,43 @@ correlation_id_var: contextvars.ContextVar[str] = contextvars.ContextVar(
 )
 
 
+# A credential in the query string of a URL: the chat socket reads its key there (S-246).
+_URL_CREDENTIAL = re.compile(r"([?&](?:api[_-]?key|access_token|token)=)[^&\s\"']+", re.IGNORECASE)
+# Loggers of the web server: they keep handlers of their own, so the formatter below never sees them.
+_SERVER_LOGGERS = ("uvicorn", "uvicorn.error", "uvicorn.access")
+
+
+def redact_credentials(text: str) -> str:
+    """``text`` without the credentials a transport URL carries."""
+    text = re.sub(r"(https?://api\.telegram\.org/bot)[^/\s]+", r"\1[REDACTED]", text)
+    text = re.sub(r"(postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:)[^@\s]+@", r"\1[REDACTED]@", text)
+    return _URL_CREDENTIAL.sub(r"\1[REDACTED]", text)
+
+
 class CredentialRedactingFormatter(logging.Formatter):
     """Keep credential-bearing transport URLs out of rendered logs."""
 
     def format(self, record: logging.LogRecord) -> str:
-        rendered = super().format(record)
-        rendered = re.sub(r"(https?://api\.telegram\.org/bot)[^/\s]+", r"\1[REDACTED]", rendered)
-        return re.sub(r"(postgres(?:ql)?(?:\+\w+)?://[^:/\s]+:)[^@\s]+@", r"\1[REDACTED]@", rendered)
+        return redact_credentials(super().format(record))
+
+
+class CredentialRedactingFilter(logging.Filter):
+    """The same redaction before a handler sees the record; its arguments keep their shape."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.msg, str):
+            record.msg = redact_credentials(record.msg)
+        if isinstance(record.args, tuple):
+            record.args = tuple(redact_credentials(a) if isinstance(a, str) else a for a in record.args)
+        return True
+
+
+def redact_server_loggers() -> None:
+    """Give the web server's loggers the filter, once."""
+    for name in _SERVER_LOGGERS:
+        server_logger = logging.getLogger(name)
+        if not any(isinstance(f, CredentialRedactingFilter) for f in server_logger.filters):
+            server_logger.addFilter(CredentialRedactingFilter())
 
 
 def new_correlation_id() -> str:
@@ -51,6 +81,7 @@ def configure_logging(level: int = logging.INFO):
         handler.setFormatter(CredentialRedactingFormatter(
             "%(asctime)s [%(name)s] %(levelname)s %(message)s", datefmt="%Y-%m-%d %H:%M:%S",
         ))
+    redact_server_loggers()
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("httpcore").setLevel(logging.WARNING)
 

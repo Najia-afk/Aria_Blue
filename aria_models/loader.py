@@ -335,6 +335,19 @@ def get_embedding_dimensions(catalog: dict[str, Any] | None = None) -> int:
     return dimensions
 
 
+def get_sentiment_settings(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
+    """The ``sentiment`` section of models.yaml (S-241).
+
+    The one place the classifier, the scorer and the calibration read their numbers, the
+    fallback and the scored origins. Raises when the catalog has no such section.
+    """
+    catalog = catalog or load_catalog()
+    settings = catalog.get("sentiment")
+    if not isinstance(settings, dict):
+        raise ValueError("aria_models/models.yaml: no 'sentiment' section")
+    return settings
+
+
 def get_fallback_chain(catalog: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Build structured fallback chain from routing.fallbacks + model tiers.
 

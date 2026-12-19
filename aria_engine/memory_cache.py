@@ -20,6 +20,7 @@ import os
 import struct
 import threading
 import time
+from array import array
 from collections import OrderedDict, deque
 from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
@@ -130,7 +131,7 @@ class MemoryCacheManager:
     """
 
     def __init__(self):
-        self._embeddings = LRUCache(maxsize=2000, ttl_seconds=1800)
+        self._embeddings = LRUCache(maxsize=LIMITS.embedding_cache_entries, ttl_seconds=1800)
         self._semantic_results = LRUCache(maxsize=500, ttl_seconds=120)
         self._graph_payloads = LRUCache(maxsize=20, ttl_seconds=60)
         self._access_log: list[dict] = []
@@ -160,10 +161,11 @@ class MemoryCacheManager:
     def get_embedding(self, text: str) -> Optional[list[float]]:
         result = self._embeddings.get(self._embedding_key(text))
         self._log_access("embedding", "hit" if result is not None else "miss")
-        return result
+        return result.tolist() if result is not None else None
 
     def put_embedding(self, text: str, embedding: list[float]) -> None:
-        self._embeddings.put(self._embedding_key(text), embedding)
+        # S-245: the same numbers packed, 6 KB a vector instead of 25 KB of Python float objects.
+        self._embeddings.put(self._embedding_key(text), array("d", embedding))
 
     def record_embedding_latency(self, latency_ms: float, source: str = "remote") -> None:
         """Record an embedding generation latency Sample (called from generate_embedding)."""

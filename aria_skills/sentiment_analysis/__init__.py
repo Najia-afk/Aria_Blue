@@ -23,7 +23,6 @@ All storage via api_client → FastAPI → PostgreSQL (semantic memory).
 """
 
 import json
-import os
 import re
 import statistics
 from collections import deque
@@ -180,6 +179,55 @@ class SentimentLexicon:
         return valence, arousal, dominance
 
 
+def sentiment_settings() -> dict[str, Any]:
+    """The sentiment section of the catalog: the numbers of the classifier are written there once."""
+    from aria_models.loader import get_sentiment_settings
+
+    return get_sentiment_settings()
+
+
+def vote_on_references(refs: list[dict[str, Any]], min_similarity: float) -> "Sentiment | None":
+    """The distance-weighted vote of the reference sentences at least ``min_similarity`` near.
+
+    ``None`` when none is that near: the references cannot decide.
+    """
+    valid = [r for r in refs if r.get("similarity", 0) >= min_similarity]
+    if not valid:
+        return None
+
+    total_weight = 0.0
+    w_valence = 0.0
+    w_arousal = 0.0
+    w_dominance = 0.0
+    emotion_votes: dict[str, float] = {}
+
+    for ref in valid:
+        sim = ref["similarity"]
+        meta = ref.get("metadata", {}) or {}
+        weight = sim ** 2  # quadratic weighting to favour close matches
+        total_weight += weight
+
+        w_valence += meta.get("valence", 0.0) * weight
+        w_arousal += meta.get("arousal", 0.5) * weight
+        w_dominance += meta.get("dominance", 0.5) * weight
+
+        emotion = meta.get("primary_emotion", "neutral")
+        emotion_votes[emotion] = emotion_votes.get(emotion, 0.0) + weight
+
+    if total_weight == 0:
+        return None
+
+    avg_sim = sum(r["similarity"] for r in valid) / len(valid)
+    return Sentiment(
+        valence=round(w_valence / total_weight, 4),
+        arousal=round(w_arousal / total_weight, 4),
+        dominance=round(w_dominance / total_weight, 4),
+        confidence=round(min(1.0, avg_sim * 1.1), 4),  # slight boost
+        primary_emotion=max(emotion_votes, key=emotion_votes.get),
+        labels=[f"embedding_top{len(valid)}", f"avg_sim={avg_sim:.3f}"],
+    )
+
+
 # ═══════════════════════════════════════════════════════════════════
 # Embedding-Based Classifier (pgvector cosine similarity)
 # ═══════════════════════════════════════════════════════════════════
@@ -210,16 +258,20 @@ class EmbeddingSentimentClassifier:
         api_base_url: str | None = None,
         api_key: str | None = None,
         model: str | None = None,
-        top_k: int = 7,
-        min_similarity: float = 0.40,
+        top_k: int | None = None,
+        min_similarity: float | None = None,
+        reference_lookup: Any = None,
     ):
+        settings = sentiment_settings()
         self._litellm_url = api_base_url or env("LITELLM_URL")
         self._litellm_key = api_key or env("LITELLM_MASTER_KEY")
         self._embedding_model = model or self._resolve_embedding_model()
-        self._top_k = top_k
-        self._min_similarity = min_similarity
-        # Internal API URL for DB queries (runs inside same container network)
-        self._api_url = os.environ.get("ARIA_API_URL", "http://aria-api:8000")
+        self._top_k = top_k or settings["top_k"]
+        # None: the threshold is not calibrated and the references decide nothing (S-241).
+        self._min_similarity = settings["min_similarity"] if min_similarity is None else min_similarity
+        self._category = settings["reference_category"]
+        # async (embedding, top_k, category) -> rows. The API passes its own query; a skill has none.
+        self._reference_lookup = reference_lookup
 
     @staticmethod
     def _resolve_embedding_model() -> str:
@@ -248,94 +300,54 @@ class EmbeddingSentimentClassifier:
 
         return await embed_text(text[:2000])
 
-    # ── reference lookup via API ────────────────────────────────────
+    # ── reference lookup ─────────────────────────────────────────────
     async def _find_nearest_references(
         self, query_embedding: list[float],
     ) -> list[dict[str, Any]]:
-        """Search semantic_memories for nearest sentiment references.
+        """The nearest reference sentences: rows with ``similarity`` and ``metadata``.
 
-        Uses the ``/memories/search`` endpoint which wraps pgvector
-        ``cosine_distance`` ordering.
+        Through the lookup the caller gave, else through api_client, which sends the API key
+        (S-241). A lookup that fails raises: it is not read as "no references".
         """
-        import httpx
-        # The memories/search endpoint accepts a text query and does
-        # embedding generation + cosine search server-side.
-        # We need to call the DB directly via the internal API when we
-        # already have an embedding.  Fall back to text search if needed.
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(
-                f"{self._api_url}/api/memories/search-by-vector",
-                json={
-                    "embedding": query_embedding,
-                    "category": "sentiment_reference",
-                    "limit": self._top_k,
-                },
-            )
-            if resp.status_code == 200:
-                data = resp.json()
-                return data.get("memories", [])
-        return []
+        if self._reference_lookup is not None:
+            return await self._reference_lookup(query_embedding, self._top_k, self._category)
+        from aria_skills.api_client import get_api_client
+
+        api = await get_api_client()
+        result = await api.search_memories_by_vector(
+            query_embedding, limit=self._top_k, category=self._category,
+        )
+        if not result.success:
+            raise RuntimeError(f"Sentiment reference lookup failed: {result.error}")
+        return (result.data or {}).get("memories", [])
+
+    @property
+    def calibrated(self) -> bool:
+        """Whether the catalog states the similarity at which the references decide."""
+        return self._min_similarity is not None
+
+    async def nearest(self, text: str) -> list[dict[str, Any]]:
+        """The reference sentences nearest to ``text``; raises when the vector or the lookup fails."""
+        return await self._find_nearest_references(await self._embed(text))
 
     # ── classification ──────────────────────────────────────────────
     async def classify(self, text: str, context: list[str] | None = None) -> Sentiment | None:
         """Classify sentiment by comparing input embedding to reference corpus.
 
-        Returns ``None`` when there are no reference sentences or when
-        the nearest neighbours are too distant (below ``min_similarity``).
-        The caller should fall back to LLM / lexicon when ``None`` is
-        returned.
+        Returns ``None`` when the threshold is not calibrated, when there are
+        no reference sentences or when the nearest neighbours are too distant
+        (below ``min_similarity``). The caller should fall back to LLM /
+        lexicon when ``None`` is returned.
         """
+        if not self.calibrated:
+            return None
         try:
             embedding = await self._embed(text)
         except Exception:
             return None
 
         refs = await self._find_nearest_references(embedding)
-        if not refs:
-            return None
-
-        # Filter by minimum similarity
-        valid = [r for r in refs if r.get("similarity", 0) >= self._min_similarity]
-        if not valid:
-            return None
-
-        # Distance-weighted vote
-        total_weight = 0.0
-        w_valence = 0.0
-        w_arousal = 0.0
-        w_dominance = 0.0
-        emotion_votes: dict[str, float] = {}
-
-        for ref in valid:
-            sim = ref["similarity"]
-            meta = ref.get("metadata", {}) or {}
-            weight = sim ** 2  # quadratic weighting to favour close matches
-            total_weight += weight
-
-            w_valence += meta.get("valence", 0.0) * weight
-            w_arousal += meta.get("arousal", 0.5) * weight
-            w_dominance += meta.get("dominance", 0.5) * weight
-
-            emotion = meta.get("primary_emotion", "neutral")
-            emotion_votes[emotion] = emotion_votes.get(emotion, 0.0) + weight
-
-        if total_weight == 0:
-            return None
-
-        avg_valence = w_valence / total_weight
-        avg_arousal = w_arousal / total_weight
-        avg_dominance = w_dominance / total_weight
-        best_emotion = max(emotion_votes, key=emotion_votes.get)
-        avg_sim = sum(r["similarity"] for r in valid) / len(valid)
-
-        return Sentiment(
-            valence=round(avg_valence, 4),
-            arousal=round(avg_arousal, 4),
-            dominance=round(avg_dominance, 4),
-            confidence=round(min(1.0, avg_sim * 1.1), 4),  # slight boost
-            primary_emotion=best_emotion,
-            labels=[f"embedding_top{len(valid)}", f"avg_sim={avg_sim:.3f}"],
-        )
+        return vote_on_references(refs, self._min_similarity)
 
 
 # ═══════════════════════════════════════════════════════════════════
