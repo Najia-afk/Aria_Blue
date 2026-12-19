@@ -42,17 +42,13 @@ def _memories_root() -> Path:
     return root
 
 
-def _verify_deliverable_path(goal_id: str, claimed: str) -> dict:
-    """Return {"path", "size"} for a non-empty file under aria_memories, else raise 422.
-
-    The path is checked against the disk, not against what the caller intended
-    to write, so a goal update cannot be credited to a file that is not there.
-    """
-    claimed = claimed.strip()
+def _deliverable_problem(claimed: str) -> tuple[str | None, Path | None, int]:
+    """(problem, file, size) of a claimed path; no problem for a non-empty file under aria_memories."""
     relative = claimed.removeprefix("aria_memories/")
     root = _memories_root().resolve()
     problem = None
     size = 0
+    target = None
     try:
         target = (root / relative).resolve()
         if target == root or not target.is_relative_to(root):
@@ -67,19 +63,31 @@ def _verify_deliverable_path(goal_id: str, claimed: str) -> dict:
                 problem = "is empty"
     except (OSError, ValueError):
         problem = "is not a readable path"
+    return problem, target, size
+
+
+def _verify_deliverable_path(goal_id: str, claimed: str, what: str = "Goal") -> dict:
+    """Return {"path", "size"} for a non-empty file under aria_memories, else raise 422.
+
+    The path is checked against the disk, not against what the caller intended
+    to write, so a goal update cannot be credited to a file that is not there.
+    ``what`` names the thing a route writes: the ticket routes hold this same gate.
+    """
+    claimed = claimed.strip()
+    problem, target, size = _deliverable_problem(claimed)
 
     if problem:
         shown = claimed if len(claimed) <= 200 else claimed[:200] + "..."
-        logger.warning("Goal %r update rejected: deliverable_path %r %s", goal_id, shown, problem)
+        logger.warning("%s %r update rejected: deliverable_path %r %s", what, goal_id, shown, problem)
         raise HTTPException(
             status_code=422,
             detail=(
-                f"deliverable_path {shown!r} {problem}. Goal not updated. "
+                f"deliverable_path {shown!r} {problem}. {what} not updated. "
                 "Use the `path` value returned by the artifact write call."
             ),
         )
-    relative_path = target.relative_to(root).as_posix()
-    logger.info("Goal %r update names deliverable %s (%d bytes)", goal_id, relative_path, size)
+    relative_path = target.relative_to(_memories_root().resolve()).as_posix()
+    logger.info("%s %r update names deliverable %s (%d bytes)", what, goal_id, relative_path, size)
     return {"path": relative_path, "size": size}
 
 

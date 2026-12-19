@@ -23,7 +23,8 @@ ADMIN_KEY = "admin-key-of-the-test"
 OPERATOR = {"X-Operator-Key": ADMIN_KEY}
 SESSION = uuid.UUID("11111111-0000-4000-8000-000000000001")
 EARLIER = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
-MODULE_TABLES = {"sprints", "tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events"}
+MODULE_TABLES = {"sprints", "tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events",
+                 "ticket_checks", "ticket_register"}
 
 
 @pytest.fixture
@@ -32,18 +33,21 @@ def api(monkeypatch):
     for name in list(sys.modules):
         if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
             monkeypatch.delitem(sys.modules, name)
-    for name in ("routers.tickets", "tickets_migrate"):
+    for name in ("routers.tickets", "routers.ticket_checks", "ticket_evidence", "tickets_migrate"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
     import auth
     import db.models as models
     import deps
     import routers.tickets as routes
+    import routers.ticket_checks as checks
+    import ticket_evidence as evidence
     import tickets_migrate as migration
     from aria_engine.tickets import catalog
 
     monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", ADMIN_KEY)
     held = SimpleNamespace(auth=auth, models=models, routes=routes, migration=migration, catalog=catalog,
+                           checks=checks, evidence=evidence,
                            agent="aria", session=str(SESSION))
 
     async def caller(request):  # what a good signature proves, set by the test; the operator by the key
@@ -125,14 +129,16 @@ def test_the_catalog_names_only_what_it_declares_and_says_that_every_row_is_kept
 
     assert api.catalog.problems() == []
     made = {model.__tablename__ for model in (api.models.Sprint, api.models.Ticket, api.models.TicketCriterion,
-                                              api.models.TicketLink, api.models.TicketRun, api.models.TicketEvent)}
+                                              api.models.TicketLink, api.models.TicketRun, api.models.TicketEvent,
+                                              api.models.TicketCheck, api.models.TicketRegisterEntry)}
     assert made == MODULE_TABLES and known["retention"] == dict.fromkeys(MODULE_TABLES, "kept")
     assert list(known["states"]) == ["triage", "ready", "running", "review", "blocked", "done", "rejected", "archived"]
     assert {"legacy_goal", "legacy_proposal"} <= set(known["origins"])
     assert known["marks"]["verified"]["written_by"] == "server"
     assert known["attention"]["automatic_transition"] == "none"  # B-43
     # What the code names is in the catalog: the events it writes, the origins it gives, every goal status.
-    source = (ROOT / "src/api/routers/tickets.py").read_text() + (ROOT / "src/api/tickets_migrate.py").read_text()
+    source = "".join((ROOT / "src/api" / name).read_text()
+                     for name in ("routers/tickets.py", "routers/ticket_checks.py", "tickets_migrate.py"))
     assert set(re.findall(r'_event\(ticket, actor, "(\w+)"', source)) | {"migrated"} == set(known["events"])
     assert {api.routes._ORIGIN_OPERATOR, api.routes._ORIGIN_AGENT, api.routes._ORIGIN_API} <= set(known["origins"])
     goal_statuses = re.search(r"^GOAL_STATUSES = \((.*)\)$", (ROOT / "src/api/routers/goals.py").read_text(), re.M)
@@ -450,3 +456,270 @@ def test_a_private_ticket_is_kept_from_a_turn_of_an_isolated_agent_and_read_by_e
     assert all("private IS false" in sql for sql in db.sql[-2:])
     http.get("/tickets")
     assert not any("private IS false" in sql for sql in db.sql[-2:])
+
+
+# ── Evidence, checks, the register and proposals (S-222, S-224) ──────────────
+
+def _both(api, db):
+    async def session():
+        yield db
+
+    app = FastAPI()
+    app.include_router(api.checks.router)  # first, as in main.py: /tickets/triage is no ticket id
+    app.include_router(api.routes.router)
+    app.dependency_overrides[api.routes.get_db] = session
+    return TestClient(app)
+
+
+def _of(db, model):
+    return [row for row in db.added if isinstance(row, model)]
+
+
+def _failed_check(api, ticket, **fields):
+    values = {"id": uuid.uuid4(), "ticket_id": ticket.id, "kind": "artifact_exists", "params": {"path": "missing.md"},
+              "result": "failed", "occasion": "asked", "created_at": EARLIER}
+    return api.models.TicketCheck(**{**values, **fields})
+
+
+@pytest.fixture
+def memories(monkeypatch):
+    """A directory that is there stands in for aria_memories: the catalog's own, which holds tickets.yaml."""
+    monkeypatch.setenv("ARIA_MEMORIES_PATH", str(ROOT / "aria_engine/tickets"))
+
+
+def test_the_evidence_router_is_included_first_and_its_tables_are_made_from_the_models(api):
+    main = (ROOT / "src/api/main.py").read_text()
+    assert main.index("include_router(ticket_checks_router") < main.index("include_router(tickets_router")
+    for model in (api.models.TicketCheck, api.models.TicketRegisterEntry):  # ensure_schema() makes every table of the metadata
+        assert api.models.Base.metadata.tables[f"aria_data.{model.__tablename__}"] is model.__table__
+        assert {key.column.table.name for key in model.__table__.foreign_keys} <= MODULE_TABLES
+    known = api.catalog.load_catalog()
+    assert {api.evidence.ASKED, api.evidence.AT_CLOSE, api.evidence.DELIVERABLE} == set(known["check_occasions"])
+    assert {api.evidence.EXACT, api.evidence.CHANGED} == set(known["register"]["matches"])
+    # B-45: nothing in the module starts a program or runs text.
+    source = "".join((ROOT / "src/api" / name).read_text()
+                     for name in ("routers/tickets.py", "routers/ticket_checks.py", "ticket_evidence.py"))
+    assert not re.search(r"subprocess|os\.system|\bexec\(|\beval\(|importlib|httpx|requests\.", source)
+
+
+def test_a_check_is_one_of_a_closed_list_and_its_result_is_a_new_row_that_leaves_her_mark(api, memories):
+    assert set(api.evidence._RUNNERS) == set(api.catalog.load_catalog()["checks"])  # the list is what the server runs
+    ticket = _ticket(api, met_by_agent=True, met_by="aria")
+    criterion = api.models.TicketCriterion(id=uuid.uuid4(), ticket_id=ticket.id, criterion="The note is there",
+                                           met_by_agent=False)
+    db = _Db(tickets=[ticket], ticket_criteria=[criterion])
+    http = _both(api, db)
+    ask = lambda **body: http.post("/tickets/goal-1/checks", json=body)
+
+    for body in ({"check": "run_a_command", "params": {"command": "ls"}},
+                 {"check": "artifact_exists", "params": {"path": "tickets.yaml", "mode": "r"}},
+                 {"check": "artifact_exists", "params": {"path": "../catalog.py"}},
+                 {"check": "api_route_served", "params": {"method": "TRACE", "path": "/tickets"}},
+                 {"check": "api_route_served", "params": {"method": "GET", "path": "http://127.0.0.1:8000/tickets"}}):
+        refused = ask(**body)
+        assert refused.status_code == 422 and "Nothing was stored" in refused.json()["detail"], body
+    assert "POST /tickets/checks/kinds" in ask(check="run_a_command").json()["detail"]  # she can propose a kind
+    assert db.added == [] and db.commits == 0
+
+    first = ask(check="artifact_exists", params={"path": "tickets.yaml"}).json()
+    again = ask(check="artifact_exists", params={"path": "aria_memories/tickets.yaml"}).json()
+    assert first["check"]["result"] == again["check"]["result"] == "passed" and first["check"]["id"] != again["check"]["id"]
+    assert first["ticket"] == {"ticket_id": "goal-1", "met_by_agent": True, "verified": "passed"}
+    missing = ask(check="artifact_exists", params={"path": "missing.md"}).json()
+    assert (missing["check"]["result"], missing["check"]["agent_mark"]) == ("failed", True)
+    assert len(_of(db, api.models.TicketCheck)) == 3  # each result is a new row
+    assert (ticket.met_by_agent, ticket.met_by, ticket.verified) == (True, "aria", "failed")  # her mark is as it was
+
+    held = ask(check="artifact_contains", params={"path": "tickets.yaml", "text": "schema_version"},
+               criterion_id=str(criterion.id)).json()
+    assert held["criterion"] == {"id": str(criterion.id), "met_by_agent": False, "verified": "passed"}
+    assert "holds the text" in criterion.evidence and criterion.met_by is None
+    assert ask(check="api_route_served", params={"method": "GET", "path": "/tickets/metadata"}).json()["check"]["result"] == "passed"
+    assert ask(check="api_route_served", params={"method": "DELETE", "path": "/tickets/metadata"}).json()["check"]["result"] == "failed"
+    ticket.created_at = datetime.now(timezone.utc) + timedelta(days=1)
+    assert ask(check="artifact_written_since", params={"path": "tickets.yaml"}).json()["check"]["result"] == "failed"
+    assert {event.event for event in _of(db, api.models.TicketEvent)} == {"check_run"}
+
+    made = _Db()
+    proposed = _both(api, made).post("/tickets/checks/kinds", json={"name": "tool_listed", "checks_what": "A tool is in a manifest"})
+    assert proposed.status_code == 200 and (made.added[0].kind, made.added[0].state) == ("proposal", "triage")
+    assert made.added[0].details == {"category": "check_kind"} and "tool_listed" not in api.catalog.load_catalog()["checks"]
+
+
+def test_a_ticket_that_promises_a_live_change_and_holds_a_document_stays_not_verified_and_closes_all_the_same(api, memories):
+    ticket = _ticket(api, kind="code")
+    db = _Db(tickets=[ticket])
+    http = _both(api, db)
+
+    document = http.post("/tickets/goal-1/checks", json={"check": "artifact_exists", "params": {"path": "tickets.yaml"}})
+    assert document.json()["check"]["result"] == "passed" and document.json()["ticket"]["verified"] == "not_verified"  # S-173
+    db.tables["ticket_checks"] = _of(db, api.models.TicketCheck)
+    closed = http.post("/tickets/goal-1/transitions", json={"to": "done"})
+    answer = closed.json()
+    assert closed.status_code == 200 and (answer["state"], answer["met_by_agent"], answer["verified"]) == ("done", True, "not_verified")
+    assert (answer["checks"]["ran"], answer["checks"]["passed"]) == (1, 1) and "not_verified" in answer["checks"]["note"]
+    events = [event.event for event in _of(db, api.models.TicketEvent)]
+    assert events == ["check_run", "check_run", "transition"]  # the checks report before the close is stored
+
+    live = _both(api, _Db(tickets=[_ticket(api, kind="code")])).post(
+        "/tickets/goal-1/checks", json={"check": "api_route_served", "params": {"method": "GET", "path": "/tickets/metadata"}})
+    assert live.json()["ticket"]["verified"] == "passed"
+
+    own = _ticket(api)  # a check that fails is information: the close is hers
+    db = _Db(tickets=[own], ticket_checks=[_failed_check(api, own)])
+    answer = _both(api, db).post("/tickets/goal-1/transitions", json={"to": "done"}).json()
+    assert (answer["state"], answer["met_by_agent"], answer["verified"], answer["checks"]["failed"]) == ("done", True, "failed", 1)
+    assert _of(db, api.models.TicketCheck)[0].agent_mark is True  # counted as a disagreement of the two marks
+
+
+def test_close_as_is_is_the_operators_and_only_on_a_claim_that_a_change_is_live(api, memories):
+    move = lambda ticket, db=None, **kw: _both(api, db or _Db(tickets=[ticket])).post("/tickets/goal-1/transitions", **kw)
+    goal, code = _ticket(api), _ticket(api, kind="code", met_by_agent=True, met_by="aria")
+
+    assert move(code, json={"to": "done", "close_as": "as_is"}).status_code == 403
+    refused = move(goal, json={"to": "done", "close_as": "as_is"}, headers=OPERATOR)
+    assert refused.status_code == 422 and goal.state == "ready"  # B-31: not on a ticket that claims no live change
+    assert move(goal, json={"to": "triage", "close_as": "met"}).status_code == 422
+
+    disagreed = _failed_check(api, code, agent_mark=True)
+    closed = move(code, _Db(tickets=[code], ticket_checks=[disagreed]),
+                  json={"to": "done", "close_as": "as_is", "reason": "Seen running."}, headers=OPERATOR).json()
+    assert (closed["state"], closed["details"]["closed_as"], closed["verified"]) == ("done", "as_is", "failed")
+    assert (disagreed.settled_for, disagreed.settled_by, disagreed.result) == ("agent", api.auth.OPERATOR, "failed")
+
+    own = _ticket(api, kind="code")
+    spec = move(own, json={"to": "done", "close_as": "specified_not_live"}).json()
+    assert (spec["state"], spec["met_by_agent"], spec["details"]["closed_as"], spec["verified"]) == (
+        "done", False, "specified_not_live", "not_verified")
+
+
+def test_the_ticket_routes_hold_the_deliverable_gate_of_the_goal_route(api, memories):
+    ticket = _ticket(api)
+    run = api.models.TicketRun(id=uuid.uuid4(), ticket_id=ticket.id, agent_id="aria", started_at=EARLIER)
+    db = _Db(tickets=[ticket], ticket_runs=[run])
+    http = _both(api, db)
+
+    for method, path, body in (("post", "/tickets/goal-1/transitions", {"to": "done"}),
+                               ("patch", "/tickets/goal-1", {"progress": 50}),
+                               ("patch", f"/tickets/goal-1/runs/{run.id}", {"outcome": "finished"})):
+        refused = getattr(http, method)(path, json={**body, "deliverable_path": "deliverables/not-written.md"})
+        assert refused.status_code == 422, path
+        assert "does not exist under aria_memories. Ticket not updated." in refused.json()["detail"]
+    assert db.added == [] and db.commits == 0 and (ticket.state, ticket.progress, run.ended_at) == ("ready", None, None)
+    alone = http.patch("/tickets/goal-1", json={"deliverable_path": "tickets.yaml"})
+    assert alone.status_code == 422 and db.commits == 0
+    assert "deliverable_path was checked and is not stored by itself" in alone.json()["detail"]
+
+    db = _Db(tickets=[ticket], ticket_runs=[run])
+    http = _both(api, db)
+    moved = http.post("/tickets/goal-1/transitions", json={"to": "done", "deliverable_path": "aria_memories/tickets.yaml"}).json()
+    assert moved["deliverable"]["path"] == "tickets.yaml" and moved["deliverable"]["size"] > 0 and moved["state"] == "done"
+    assert [(row.kind, row.occasion, row.result) for row in _of(db, api.models.TicketCheck)] == [
+        ("artifact_exists", "deliverable", "passed")]
+    assert "deliverable" not in http.post("/tickets/goal-1/transitions", json={"to": "ready"}).json()  # none named: not checked
+    edited = http.patch("/tickets/goal-1", json={"progress": 50, "deliverable_path": "tickets.yaml"}).json()
+    assert edited["deliverable"]["path"] == "tickets.yaml" and ticket.progress == 50
+    handed = http.patch(f"/tickets/goal-1/runs/{run.id}", json={"outcome": "finished", "deliverable_path": "tickets.yaml"}).json()
+    assert handed["deliverable"]["path"] == "tickets.yaml" and handed["ticket"]["state"] == "review"
+
+
+def test_only_an_operators_decision_enters_the_register_and_a_changed_idea_passes_and_is_flagged(api):
+    Entry, title = api.models.TicketRegisterEntry, "Rewrite the heartbeat every cycle"
+    own = _ticket(api, title=title)
+    db = _Db(tickets=[own])
+    assert _both(api, db).post("/tickets/goal-1/transitions", json={"to": "rejected"}).status_code == 200  # her own move
+    assert _both(api, db).post("/tickets/goal-1/register", json={"reason": "Not again."}).status_code == 403
+    assert _of(db, Entry) == []
+
+    decided = _ticket(api, title=title)
+    db = _Db(tickets=[decided])
+    reason = "It is read every cycle on purpose."
+    _both(api, db).post("/tickets/goal-1/transitions", json={"to": "rejected", "reason": reason}, headers=OPERATOR)
+    (entry,) = _of(db, Entry)
+    assert (entry.decision, entry.reason, entry.decided_by, entry.ticket_ref) == ("rejected", reason, api.auth.OPERATOR, "goal-1")
+    assert entry.idea_hash == api.evidence.idea_hash("rewrite the HEARTBEAT,  every cycle!") != api.evidence.idea_hash(title + " twice")
+
+    def create(new_title):
+        made = _Db(ticket_register=[entry])
+        return _both(api, made).post("/tickets", json={"title": new_title}), made.added[0]
+
+    exact, stored = create("rewrite the HEARTBEAT,  every cycle!")
+    assert exact.status_code == 200 and stored.state == "triage"  # the register informs: it refuses nothing
+    assert (exact.json()["register"]["match"], exact.json()["register"]["reason"]) == ("exact", reason)
+    assert stored.details == {"register": {"match": "exact", "entry_id": str(entry.id)}}
+    changed, stored = create("Rewrite the heartbeat every second cycle")
+    assert changed.status_code == 200 and stored.state == "triage"  # a changed idea passes
+    assert changed.json()["register"]["match"] == "changed"  # and is flagged
+    assert stored.details == {"register": {"match": "changed", "entry_id": str(entry.id)}}
+    other, stored = create("Plan the garden beds")
+    assert other.status_code == 200 and other.json()["register"] is None and stored.details is None
+
+    alike = _ticket(api, ticket_id="goal-9", title="Rewrite the heartbeat every other cycle", state="blocked")
+    hint = _both(api, _Db(tickets=[alike, _ticket(api)])).get("/tickets/similar", params={"title": title}).json()
+    assert [row["ticket_id"] for row in hint["similar"]] == ["goal-9"] and hint["register"] is None
+    listed = _both(api, _Db(ticket_register=[entry])).get("/tickets/register").json()
+    assert [row["reason"] for row in listed["register"]] == [reason]
+
+
+def test_a_proposal_ticket_keeps_the_decision_and_the_outcome_with_who_and_when(api):
+    proposal = _ticket(api, kind="proposal", state="triage", status="proposed", details={"proposed_code": "x = 2"})
+    db = _Db(tickets=[proposal])
+    http = _both(api, db)
+    move = lambda **kw: http.post("/tickets/goal-1/transitions", **kw)
+
+    no_note = move(json={"to": "rejected"}, headers=OPERATOR)
+    assert no_note.status_code == 422 and "needs a reason" in no_note.json()["detail"] and proposal.state == "triage"
+    approved = move(json={"to": "ready", "reason": "Go ahead."}, headers=OPERATOR).json()["details"]
+    assert (approved["decision_note"], approved["reviewed_by"], approved["proposed_code"]) == ("Go ahead.", api.auth.OPERATOR, "x = 2")
+    assert datetime.fromisoformat(approved["reviewed_at"]) and approved["outcome_by"] is None
+    assert move(json={"to": "done", "done_by": "devops"}).status_code == 422  # only the operator names another
+    done = move(json={"to": "done", "reason": "Merged by hand."}).json()
+    assert (done["status"], done["details"]["outcome_by"], done["details"]["outcome_note"]) == ("implemented", "aria", "Merged by hand.")
+    assert done["details"]["decision_note"] == "Go ahead." and datetime.fromisoformat(done["details"]["outcome_at"])
+    assert done["verified"] == "not_verified" and done["details"]["proposed_code"] == "x = 2"  # stored, never applied
+    assert db.added[-1].details["written_back"] == ["outcome_at", "outcome_by", "outcome_note"]
+
+    by_hand = _ticket(api, kind="proposal", state="ready", status="approved")
+    named = _both(api, _Db(tickets=[by_hand])).post(
+        "/tickets/goal-1/transitions", json={"to": "done", "done_by": "devops"}, headers=OPERATOR).json()
+    assert named["details"]["outcome_by"] == "devops"
+
+    create = lambda **body: _both(api, _Db()).post("/tickets", json={"title": "t", **body})
+    assert create(kind="proposal", details={"file_path": "aria_mind/soul/values.md"}).status_code == 403  # the December gate
+    assert create(kind="proposal", details={"risk_level": "low"}).json()["details"] == {"risk_level": "low"}
+    assert create(details={"risk_level": "low"}).status_code == 422  # a goal keeps no such field
+
+
+def test_one_list_holds_what_waits_for_the_operator(api):
+    waiting = _ticket(api, ticket_id="p-1", kind="proposal", state="triage", status="proposed", created_at=EARLIER,
+                      details={"risk_level": "low", "proposed_code": "x = 2"})
+    parked = _ticket(api, state="blocked", block_kind="needs_operator", status="on_hold", created_at=EARLIER)
+    db = _Db(tickets=[waiting, parked])
+
+    answer = _both(api, db).get("/tickets/triage").json()
+
+    assert answer["total"] == 2 and answer["by_kind"] == {"proposal": 1, "goal": 1}
+    first, second = answer["waiting"]
+    assert (first["ticket_id"], first["risk_level"], first["decisions"]) == ("p-1", "low", ["ready", "blocked", "done", "rejected"])
+    assert second["decisions"] == ["triage", "ready", "done", "rejected"] and isinstance(first["age_days"], int)
+    assert "proposed_code" not in first and "description" not in first
+    where = " ".join(db.sql[-1].split("WHERE", 1)[1].split())
+    assert "tickets.kind = " in where and "tickets.block_kind = " in where and " OR " in where
+    assert db.added == [] and db.commits == 0  # the list decides nothing
+
+
+def test_a_disagreement_of_the_two_marks_is_counted_for_whoever_was_right(api):
+    ticket = _ticket(api, met_by_agent=True, met_by="aria")
+    row = _failed_check(api, ticket, agent_mark=True)
+    http = _both(api, _Db(tickets=[ticket], ticket_checks=[row]))
+
+    assert http.patch(f"/tickets/goal-1/checks/{row.id}", json={"right": "agent"}).status_code == 403
+    assert http.patch("/tickets/goal-1", json={"met_by_agent": False}).status_code == 200  # she takes her mark back
+    assert (row.settled_for, row.settled_by, row.result) == ("check", "aria", "failed")
+    settled = http.patch(f"/tickets/goal-1/checks/{row.id}", json={"right": "agent", "note": "The file was moved."}, headers=OPERATOR)
+    assert settled.json()["settled_for"] == "agent" and row.result == "failed" and ticket.met_by_agent is False
+
+    counted = _Db(ticket_checks=[("artifact_exists", "agent", 2), ("artifact_exists", None, 1), ("api_route_served", "check", 3)])
+    score = _both(api, counted).get("/tickets/checks/score").json()
+    assert (score["disagreements"], score["open"], score["right"]) == (6, 1, {"agent": 2, "check": 3})
+    assert score["by_check"]["api_route_served"] == {"disagreements": 3, "open": 0, "right": {"agent": 0, "check": 3}}

@@ -117,6 +117,26 @@ def problems() -> list[str]:
     known("default_kind", [catalog["default_kind"]], kinds)
     known("origins", [origin["kind"] for origin in catalog["origins"].values() if origin.get("kind")], kinds)
     known("marks.legacy_verified", [catalog["marks"]["legacy_verified"]], set(catalog["marks"]["verified"]["values"]))
+    proofs, values = set(catalog["proofs"]), set(catalog["marks"]["verified"]["values"])
+    known("marks", [catalog["marks"]["check_passed"], catalog["marks"]["check_failed"]], values)
+    known("proofs.unproven", [proof["unproven"] for proof in catalog["proofs"].values() if proof.get("unproven")], values)
+    known("kinds.evidence", [kind["evidence"] for kind in catalog["kinds"].values() if kind.get("evidence")], proofs)
+    for name, check in catalog["checks"].items():
+        known(f"checks.{name}.proves", [check["proves"]], proofs)
+        known(f"checks.{name}.params", [param["type"] for param in (check.get("params") or {}).values()],
+              set(catalog["check_param_types"]))
+    known("deliverable_gate.check", [catalog["deliverable_gate"]["check"]], set(catalog["checks"]))
+    sides = set(catalog["disagreement"]["right"])
+    known("disagreement.mark_withdrawn", [catalog["disagreement"]["mark_withdrawn"]], sides)
+    for name, mode in catalog["close_modes"].items():
+        known(f"close_modes.{name}.roles", mode.get("roles", []), set(catalog["roles"]))
+        known(f"close_modes.{name}.needs_proof", [mode["needs_proof"]] if mode.get("needs_proof") else [], proofs)
+        known(f"close_modes.{name}.settles_for", [mode["settles_for"]] if mode.get("settles_for") else [], sides)
+    known("default_close_mode", [catalog["default_close_mode"]], set(catalog["close_modes"]))
+    known("similar.states", catalog["similar"]["states"], states)
+    known("register.on_states", catalog["register"]["on_states"], states)
+    known("triage.waiting", [entry["state"] for entry in catalog["triage"]["waiting"]], states)
+    known("check_kind_proposal.kind", [catalog["check_kind_proposal"]["kind"]], kinds)
     if sum(entry.get("entered_by") == "run" for entry in catalog["states"].values()) != 1:
         found.append("states: exactly one state is entered by a run")
     return found

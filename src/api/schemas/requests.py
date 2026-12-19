@@ -236,6 +236,7 @@ class CreateTicket(_TicketBody):
     due_date: datetime | None = None
     attention_after_runs: int | None = Field(default=None, ge=1)
     criteria: list[str] = Field(default_factory=list)
+    details: dict[str, str | None] | None = None  # the fields of its own that the catalog gives the kind
 
 
 class UpdateTicket(_TicketBody):
@@ -255,6 +256,7 @@ class UpdateTicket(_TicketBody):
     due_date: datetime | None = None
     met_by_agent: bool | None = None
     attention_after_runs: int | None = Field(default=None, ge=1)
+    deliverable_path: str | None = None  # the gate of PATCH /goals: checked, not stored by itself
 
 
 class CreateSprint(_TicketBody):
@@ -271,6 +273,9 @@ class MoveTicket(_TicketBody):
     to: str
     reason: str | None = None
     block_kind: str | None = None
+    close_as: str | None = None  # a close mode of the catalog, on a move that closes a ticket
+    done_by: str | None = Field(default=None, max_length=100)  # the operator names who did the work
+    deliverable_path: str | None = None
 
 
 class CreateCriterion(_TicketBody):
@@ -302,6 +307,33 @@ class CloseTicketRun(_TicketBody):
     outcome: str
     note: str | None = None
     block_kind: str | None = None
+    deliverable_path: str | None = None
+
+
+class AskCheck(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/checks: a check of the catalog's list and its parameters."""
+    check: str
+    params: dict[str, str] = Field(default_factory=dict)
+    criterion_id: str | None = None
+
+
+class SettleCheck(_TicketBody):
+    """Request body for PATCH /tickets/{ticket_id}/checks/{check_id}: who was right (the operator's)."""
+    right: str
+    note: str | None = None
+
+
+class RegisterTicket(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/register: the reason of the operator's decision."""
+    reason: str = Field(min_length=1)
+
+
+class ProposeCheckKind(_TicketBody):
+    """Request body for POST /tickets/checks/kinds: a kind of check the list lacks, proposed to the operator."""
+    name: str = Field(min_length=1, max_length=40, pattern=r"^[a-z][a-z0-9_]*$")
+    checks_what: str = Field(min_length=1)
+    parameters: str | None = None
+    why: str | None = None
 
 
 # ── security.py ────────────────────────────────────────────────────────────

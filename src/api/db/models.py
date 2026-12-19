@@ -1150,6 +1150,66 @@ class TicketEvent(Base):
 Index("idx_ticket_events_ticket", TicketEvent.ticket_id, TicketEvent.created_at)
 
 
+# Evidence of a ticket (S-222). Clean-up: none. A check result is kept with its ticket, and a
+# register entry is kept: it is the record of an operator's decision. Nothing removes a row.
+
+class TicketCheck(Base):
+    """One result of one check of the catalog's closed list, on a ticket or on one of its criteria (B-133).
+
+    Every run is a new row. A row writes the server's mark only: ``agent_mark`` is the agent's
+    mark as it was when the check ran, and no check changes it. ``settled_for`` says who was
+    right where the two marks disagreed (her mark said met, the check failed), once that is known.
+    """
+
+    __tablename__ = "ticket_checks"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    criterion_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.ticket_criteria.id"))
+    kind: Mapped[str] = mapped_column(String(40), nullable=False)  # a check of the catalog
+    params: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    result: Mapped[str] = mapped_column(String(30), nullable=False)  # a value of the catalog's verified mark
+    evidence: Mapped[str | None] = mapped_column(Text)  # what the check found
+    agent_mark: Mapped[bool | None] = mapped_column(Boolean)  # her mark when the check ran; never written by it
+    occasion: Mapped[str] = mapped_column(String(20), nullable=False)  # the catalog's check_occasions
+    asked_by: Mapped[str | None] = mapped_column(String(100))
+    key_class: Mapped[str | None] = mapped_column(String(20))
+    session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    settled_for: Mapped[str | None] = mapped_column(String(20))  # who was right: the catalog's disagreement.right
+    settled_by: Mapped[str | None] = mapped_column(String(100))
+    settled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+Index("idx_ticket_checks_ticket", TicketCheck.ticket_id, TicketCheck.created_at)
+
+
+class TicketRegisterEntry(Base):
+    """An operator's decision on the idea of a ticket (B-33). Only an operator's decision makes a row.
+
+    ``idea_hash`` is the server's hash of the normalised title: a new title is the same idea
+    exactly when its hash is equal. The register informs; no route refuses a ticket because of it.
+    """
+
+    __tablename__ = "ticket_register"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    ticket_ref: Mapped[str | None] = mapped_column(String(100))  # the ticket_id of that ticket, as it is shown
+    idea_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    decision: Mapped[str] = mapped_column(String(20), nullable=False)  # the state the decision left the ticket in
+    reason: Mapped[str | None] = mapped_column(Text)
+    decided_by: Mapped[str | None] = mapped_column(String(100))
+    key_class: Mapped[str | None] = mapped_column(String(20))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+Index("idx_ticket_register_hash", TicketRegisterEntry.idea_hash)
+
+
 
 # ── Cache Metric Snapshots ───────────────────────────────────────────────────
 # Periodic snapshots of in-process cache performance.  Written by the analytics

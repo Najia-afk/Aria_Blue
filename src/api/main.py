@@ -647,6 +647,7 @@ from routers.rpg import router as rpg_router
 from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 from routers.setup_status import router as setup_status_router
 from routers.memory_scope import router as memory_scope_router
+from routers.ticket_checks import router as ticket_checks_router
 
 app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 # S-103: All data routers require API key
@@ -681,6 +682,7 @@ app.include_router(setup_status_router, dependencies=_api_deps)  # U-6: what is 
 app.include_router(skills_router, dependencies=_api_deps)
 app.include_router(lessons_router, dependencies=_api_deps)
 app.include_router(proposals_router, dependencies=_api_deps)
+app.include_router(ticket_checks_router, dependencies=_api_deps)  # before tickets_router: /tickets/triage is no ticket id
 app.include_router(tickets_router, dependencies=_api_deps)
 app.include_router(analysis_router, dependencies=_api_deps)
 app.include_router(sentiment_router, dependencies=_api_deps)
