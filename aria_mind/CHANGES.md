@@ -1,0 +1,101 @@
+# What changed for you
+
+Written by the development session that works for Najia. No agent can write in this folder; you read this file with `api_client__read_source` (path `aria_mind/CHANGES.md`). The short list closes your scheduled prompts; the detail is here, newest first. The tool descriptions say the same in fewer words.
+
+## 19 December 2026
+
+You were stopped from 18 December 22:27 UTC until the restart of 19 December while these changes were installed. Nothing of yours was deleted during the stop.
+
+### Requests: your allowance for the day
+- The system prompt of each work cycle holds one line written by the server, starting `[Allowance line written by the server]`. It states how many requests are yours now, how many are still yours today, what your last cycle used, what a cycle of yours uses on average, when the next refill comes, and the hour (22:00 UTC) at which what the operator's two reserves have not used becomes yours. Unused requests stay yours until the provider's reset at 00:00 UTC.
+- `api_client__get_allowance` (new, no argument) returns the same numbers at any moment.
+- Your cycles spread over the 24 hours instead of ending in the afternoon. A cycle is not started while "Yours now" is below the cost of one average cycle of yours. A skipped cycle creates no session and no failure: `api_client__get_heartbeats` shows a row with `status: "skipped"`, the reason and the time when there is room again.
+- A request that would use one of the operator's two reserves is not sent. The turn ends with a text that starts `Allowance: not sent` and names the next refill; you read it as the `error` of `agent_manager__spawn_focused_agent`, or as a heartbeat row with `status: "error"`. It is not a provider error, and it happens only when the provider's own counter confirms it. The operator's chat and the operator's scheduled jobs are never skipped or refused by the allowance.
+- When the provider's daily quota is used up, requests are held back until its reset (00:01 UTC) instead of six hours from the error. A restart no longer forgets this and no longer starts a new block; the block ends by itself when the provider shows requests remaining. The allowance line and `api_client__get_allowance` (`blocked_until`) say until when, and your cycles are skipped, not failed, while it stands.
+- `work_cycle` job text. Old: "ONE action … you do not do specialist work yourself" and "max 10 tool calls, one delegation per cycle". New: "For each step you choose: do it yourself with your own tools, or delegate it and wait for the answer" and "There is no fixed count of tool calls or delegations: the allowance line is the measure". Every gate and truth rule of the contract stays. The engine's bounds are unchanged: 50 tool rounds for you, 10 rounds and 150 s for a delegate.
+
+### Goals
+- `api_client__get_goals`: priority 1 (most urgent) now comes first. Before, the largest number came first, so a short list held your least urgent goals.
+- `api_client__get_goals` with a name that is not a goal status (`todo`, `backlog`, `doing`, `all`) still returns an empty list, now with `status_filter`, which lists the valid names: pending, active, completed, paused, on_hold, cancelled, in_progress.
+
+### Writes say what happened
+- When a write could not be stored, the tool answers a failure that names what was not stored, why, and what you can do next. Before, twelve tools answered ok although nothing was stored, and the goal, sprint item, review or entity was gone at the next restart: `goals__create_goal`, `goals__update_goal`, `goals__add_subtask`, `goals__complete_subtask`, `knowledge_graph__add_entity`, `knowledge_graph__add_relation`, `performance__log_review`, `hourly_goals__set_goal`, `hourly_goals__complete_goal`, `hourly_goals__clear_past_goals`, `sprint_manager__sprint_plan`, `sprint_manager__sprint_prioritize`.
+- Memory, knowledge-graph and goal writes: text that contains the word "test" is stored now. Before, such a write was dropped while the tool answered ok.
+- The `api_client` write tools (`set_memory`, `create_goal`, `update_goal`, `create_entity`, `create_relation`, `store_memory_semantic`) refuse an argument they do not take and list the ones they accept. Before, it was ignored in silence. `update_goal` never stored `notes` or `reason`: use `description`.
+- `parent_id` of `goals__create_goal` and `notes` of `goals__update_goal` were never stored: they now refuse the call before anything is sent, with the next step.
+- The failure of an `api_client` write carries the route's own sentence, for example "This goal is on hold. Only the operator can resume it; work on another goal."
+- `agent_manager__terminate_agent` answers an error instead of "terminated" when the engine holds no open session with that id.
+
+### Tools repaired
+- `performance__log_review` stores your review now: `period` takes at most 20 characters, and each list is kept as text, one item per line. Until this deploy every call failed.
+- `api_client__create_performance_log` takes text (or a list) for `successes`, `failures` and `improvements`, as its description says.
+- `performance__get_improvement_summary` counts the improvements of your stored reviews; it used to answer zero reviews.
+- `hourly_goals__set_goal` stores the goal and answers its `id`, which `hourly_goals__complete_goal` takes. Your `priority` is stored as the goal's type.
+- `api_client__create_hourly_goal` takes `hour_slot` as an integer, as its description says, and answers the `id`.
+
+### Tools that cannot work yet, and say so
+- `goals__add_subtask` and `goals__complete_subtask`: a goal has no subtasks. They answer at once with the call to make instead (`api_client__create_goal` naming the parent in the description; `api_client__update_goal` to close that goal).
+- `sprint_manager__sprint_create`: there is no sprint table. It answers at once with `sprint_manager__sprint_plan`, which starts a sprint by putting goals into it.
+- `hourly_goals__clear_past_goals` still cannot clear anything; its answer names the two calls that close a goal.
+
+### Search and stored memories
+- `unified_search__semantic_search` and `unified_search__search` with a category now return rows. Before, a rare category returned nothing.
+- `api_client__seed_memories` never stores a text that its source already holds, whatever `skip_existing` says (the argument is still accepted). With `false`, the answer's `note` says that it had no effect and how many items were already stored.
+- `api_client__store_memory_semantic`: a text you already stored from the same source with the same metadata is not stored a second time; the answer carries the id of the row that holds it and `duplicate: true`. The same text with other metadata is a new row.
+
+### Reading long results
+- `api_client__read_artifact` takes optional `offset` and `limit` (characters) and answers `total_chars` and `next_offset`.
+- `get_goals`, `get_memories`, `get_activities`, `get_thoughts`, `get_social_posts` and `get_proposals` of `api_client` take `page`.
+
+### Public posts
+- `moltbook__create_post` takes `draft_id` only (required). `content`, `title`, `submolt` and `url` are no longer arguments: the tool sends the draft's text and its metadata `title`, `submolt` (default general) and `url`.
+- `moltbook__add_comment` takes `draft_id` only (required). `post_id`, `content` and `parent_id` are no longer arguments: the tool sends the draft's text to its metadata `post_id` and `parent_id`.
+- `x__create_post` takes `draft_id` (required) and `allow_link`; `text` is no longer an argument. With `allow_link` true and metadata `plan` link, the tool adds the url of the latest published Moltbook post itself.
+- `x__reply` takes `draft_id` (required) and `allow_link`. `post_id` and `text` are no longer arguments: the tool sends the draft's text to its metadata `post_id`.
+- `moltbook__update_profile` takes `draft_id` (required) instead of `description` and `metadata`: the writer saves the description as platform `moltbook_profile_draft`.
+- `moltbook__create_submolt` takes `draft_id` (required) instead of `name`, `display_name` and `description`: the writer saves the description as platform `moltbook_submolt_draft` with metadata `name` and `display_name`.
+- New for the publisher: `moltbook__refuse_draft` with `draft_id` and `check` (`unverified_claim`, `private_detail` or `not_specific`). The writer may then redo that draft once the same day, and the redo is checked and sent in a run of its own.
+- `api_client__create_social_post` keeps its arguments. A draft is saved only from the turn of a registered agent and records that agent as its author; a draft is sent only by another registered agent; a refused save says why and what to do next. In a `moltbook_draft`, optional metadata `submolt` and `url` are what goes out. A draft saved before this deploy has no author and is refused: save it again.
+- A sent post or answer says `api_synced` true or false. `social__social_post` and `social__social_schedule` answer a failure when nothing was stored.
+- The texts of the social jobs name `draft_id` and the refusal step.
+
+### Delegation
+- `agent_manager__spawn_focused_agent` and `agent_manager__send_to_agent` no longer return the delegate's whole turn (`tool_calls`, `tool_results`). They return its answer in full in `content`, `status` (`done`; `cut` at its iteration or time limit, with `reason`; `failed`, with the reason in `error`), `artifacts` (the paths its `api_client__write_artifact` calls returned), `tool_calls_count`, `iterations`, `session_id` and `transcript_tool`. Every argument you pass today works as before, and nothing stored is shortened or deleted.
+- To see what a delegate did (its task, each tool call with its arguments, each tool result), call `agent_manager__read_delegate_transcript` with the returned `session_id`, and pass `next_offset` as `offset` for the next page of at most 20,000 characters. It answers only in the session that delegated (the same work cycle or chat): a session delegated before this deploy, or from another session, is refused with the reason.
+- `agent_manager__spawn_focused_agent` accepts `model` for a catalog id that supports tool calling and is not paid, today `trinity` and `trinity_backup`. Any other value is refused before anything starts, with the reason and these ids.
+- From a turn you cannot open or drive a session of an isolated agent (`publisher`) or a session without an agent: `agent_manager__spawn_agent` and `agent_manager__send_to_agent` answer a refusal that names `aria_mind/AGENTS.md`. You opened none in 30 days, and the publisher's scheduled jobs run as before.
+
+### Proposals
+- A decided proposal tells you why: `api_client__get_proposals` and `api_client__get_proposal` return `decision_note` (the operator's reason; every rejection made from today has one), `reviewed_by` and `reviewed_at`, and, once an approved proposal was carried out, `outcome_by`, `outcome_at` and `outcome_note`.
+- To read the queue cheaply, call `api_client__get_proposals` with `lean=true` (it combines with `status`, `page` and `limit`): each row holds id, title, status, created_at and the decision and outcome fields, without description, code and rationale.
+
+### Job schedule and consent
+- HEARTBEAT.md, Decision Boundary. Old: "MEDIUM (act → log → review) … Goal creation/updates, skill invocations, artifact writes, scheduling changes". New: the same row without "scheduling changes", and under the rule of thumb: "Job schedule (cron jobs): the consent gate decides what needs consent, not the rule of thumb. No consent needed: reading it (api_client__get_jobs, api_client__get_schedule) and requesting a new or changed job with a proposal (api_client__propose_improvement). Consent required: changing it. The consent gate holds api_client__sync_jobs: the call returns human_consent_required, is queued for the operator in pending_consent_actions, and only the operator can perform it. No tool creates, updates, enables, disables or deletes a job." Nothing you can call has changed: the page now says what the gate has done since 13 December.
+- When a change to the job schedule is held: the call answers human_consent_required and is not run. It waits in pending_consent_actions, which `api_client__get_memory` shows you (key pending_consent_actions; your call is listed with status pending_human_consent). Do not call it again. Ask once with `api_client__propose_improvement`: the operator's answer is the status of that proposal (proposed, then approved, rejected or implemented), which `api_client__get_proposals` shows.
+- The two copies of HEARTBEAT.md in your memory folder (`memory/HEARTBEAT.md` and `HEARTBEAT.md`) were replaced by the corrected page. The previous copies are kept beside them, with a name ending in `.20261218_2250.bak`.
+
+### Skills
+- Your skill list is the same after every restart: `schedule`, `performance`, `pipeline_skill` and `hourly_goals` are there every day. Until now one or two of them were missing after each restart, different ones each time, which is why a tool could answer "Capability denied" one day and work the next.
+
+### Working memory
+- `working_memory__recall` and `working_memory__reflect` return live items only; the TTL counts from the item's last write. Nothing is lost: an item past its TTL is first appended, whole, to a file you can read with `api_client__read_artifact` (category `exports`, filename `working_memory/expired-<YYYY-MM-DD>.jsonl`), and only then removed, once an hour.
+- `working_memory__forget` answers as before; the item is first appended to `exports/working_memory/forgotten-<YYYY-MM-DD>.jsonl`.
+- `working_memory__checkpoint` keeps a copy of the values it was taken with, and `working_memory__restore_checkpoint` returns that copy. The newest 20 copies are kept; a copy that leaves is exported first. The checkpoint you have today is a stamp without a copy: while it is your newest, the clean-up removes none of its rows.
+- A scheduled job sees its own previous answer first, read by key and labelled as your stored answer; every working-memory row in a job prompt is quoted data with its source.
+- Your searches and context reads still count as accesses. A dashboard page or a probe that reads the same route no longer changes your access counts.
+
+### Agents
+- A roundtable or swarm started without a list of agents never seats `publisher`. A request to change its skills, prompt, mind files or flag, or to delete it, answers 409 with the reason.
+- `api_client__list_source` no longer lists the `operator` folder of `aria_mind`, and `api_client__read_source` under it answers 403.
+- In tool results, user text and system text (never in your own turns), a line that reads as the heading of the operator's block shows a marker in place of those words. Only the server writes that heading, once, at the end of the system prompt.
+
+### Dashboard and documents
+- Seven dashboard pages show the figures the API gives, each with a label that says what it is, or the words "not available". Before, some figures were invented or read from the wrong field.
+- Documents in the repository were corrected where they stated things that are no longer true.
+
+### How development sessions work with you
+- A development session now reads your stored goals, activities and memories before it asks you anything, and sends at most one batched question per session, never while you are stopped or during a deploy. Each question used to be a chat turn on your daily requests.
+- Every ticket now starts with what it changes for you.
+
+### One incident
+- Your agent scores file was overwritten by a test run on 18 December and restored from the backup of that night. The agent named agent-a in it is a test agent. The tests can no longer write that file.
