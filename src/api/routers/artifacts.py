@@ -5,6 +5,7 @@ Exposes the MemoryManager's file artifact system as REST endpoints so that
 Aria can save research, diary entries, plans, and other persistent files
 via the API layer (respecting the 5-layer architecture constraint).
 """
+import hashlib
 import json
 import logging
 import os
@@ -45,6 +46,7 @@ PROTECTED_ARTIFACTS = frozenset(workspace_catalog.value("artifacts", "protected"
 
 _LIST_DEFAULT = workspace_catalog.value("artifacts", "listing", "route")
 _READ = workspace_catalog.value("artifacts", "read")
+_RECEIPT = workspace_catalog.value("artifacts", "receipt")
 
 
 def _storage_root() -> Path:
@@ -144,11 +146,36 @@ def _canonical_artifact_parts(category: str, subfolder: str | None, filename: st
 
 # ── Write Artifact ───────────────────────────────────────────────────────────
 
+# How a write treats a file that exists. Without a mode it is overwritten, as it always was.
+WRITE_MODES = ("create", "replace", "append")
+
+
 class ArtifactWriteRequest(BaseModel):
     content: str
     filename: str
     category: str = "memory"
     subfolder: str | None = None
+    mode: str | None = None
+
+
+def _write_receipt(filepath: Path, with_tail: bool = False) -> dict:
+    """What is on disk after a write, so that the caller does not read the file back to check it.
+
+    ``size`` is in bytes, as the read and list routes report it; ``head`` is the first lines of
+    the file and, after an append, ``tail`` its last ones (counts from the workspace catalog).
+    """
+    data = filepath.read_bytes()
+    lines = data.decode("utf-8", errors="replace").splitlines()
+    count, chars = _RECEIPT["head_lines"], _RECEIPT["head_chars"]
+    receipt = {
+        "size": len(data),
+        "lines": len(lines),
+        "sha256": hashlib.sha256(data).hexdigest(),
+        "head": "\n".join(lines[:count])[:chars],
+    }
+    if with_tail:
+        receipt["tail"] = "\n".join(lines[-count:])[-chars:]
+    return receipt
 
 
 @router.post("/artifacts")
@@ -158,7 +185,17 @@ async def write_artifact(body: ArtifactWriteRequest):
     The returned ``path`` (relative to aria_memories/) and ``filename``
     (relative to the category) are canonical: however the caller splits the
     path between ``subfolder`` and ``filename``, the file lands in one place.
+
+    The answer is a receipt of the file as it is on disk: ``size`` (bytes), ``lines``,
+    ``sha256``, ``head`` and whether an existing file was ``replaced`` or ``appended`` to.
+    ``mode`` is optional: ``create`` refuses to overwrite, ``append`` adds to the end,
+    ``replace`` (and no mode at all) overwrites.
     """
+    if body.mode is not None and body.mode not in WRITE_MODES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid mode '{body.mode}'. Allowed: {', '.join(WRITE_MODES)}; omit it to write or overwrite.",
+        )
     if body.category not in ALLOWED_CATEGORIES:
         raise HTTPException(
             status_code=400,
@@ -188,14 +225,29 @@ async def write_artifact(body: ArtifactWriteRequest):
             raise HTTPException(status_code=400, detail="Path escapes storage root")
         _refuse_if_protected(filepath)
 
-        # Validate JSON payloads when filename ends with .json
+        existed = filepath.is_file()
+        if existed and body.mode == "create":
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"'{filepath.relative_to(ARIA_MEMORIES_PATH).as_posix()}' already exists "
+                    f"({filepath.stat().st_size} bytes) and mode='create' does not overwrite: nothing was "
+                    "written. Pass mode='append' to add to it, mode='replace' to overwrite it, or another filename."
+                ),
+            )
+        appending = existed and body.mode == "append"
+
+        # Validate JSON payloads when filename ends with .json (after an append: the file as it will be)
         if parts[-1].lower().endswith(".json"):
             try:
-                json.loads(body.content)
-            except json.JSONDecodeError as exc:
+                json.loads((filepath.read_text(encoding="utf-8") if appending else "") + body.content)
+            except (json.JSONDecodeError, UnicodeDecodeError) as exc:
                 raise HTTPException(
                     status_code=400,
-                    detail=f"Invalid JSON content for '{body.filename}': {exc.msg}",
+                    detail=(
+                        f"Invalid JSON content for '{body.filename}'"
+                        f"{' once appended; nothing was written' if appending else ''}: {getattr(exc, 'msg', exc)}"
+                    ),
                 )
 
         # Create every parent directory (category, subfolder and any
@@ -219,14 +271,16 @@ async def write_artifact(body: ArtifactWriteRequest):
             )
 
         logger.debug("Writing to filepath: %s", filepath)
-        with open(filepath, "w", encoding="utf-8") as f:
+        with open(filepath, "a" if appending else "w", encoding="utf-8") as f:
             f.write(body.content)
 
         rel_path = filepath.relative_to(ARIA_MEMORIES_PATH).as_posix()
         result = {
             "success": True,
             "path": rel_path,
-            "size": len(body.content),
+            **_write_receipt(filepath, with_tail=appending),
+            "replaced": existed and not appending,
+            "appended": appending,
             "category": body.category,
             "filename": "/".join(parts),
         }

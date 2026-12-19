@@ -304,6 +304,59 @@ async def test_tool_reads_by_lines_and_is_told_when_two_kinds_of_range_are_mixed
 
 
 # ---------------------------------------------------------------------------
+# S-234 — a write answers with a receipt of the file on disk
+# ---------------------------------------------------------------------------
+
+def _post(client, content, filename="note.md", **more):
+    return client.post("/artifacts", json={"content": content, "filename": filename, "category": "logs", **more})
+
+
+def test_write_answers_with_size_in_bytes_hash_and_first_lines(client, root, monkeypatch):
+    import hashlib
+
+    monkeypatch.setitem(artifacts._RECEIPT, "head_lines", 2)
+    text = "café\nsecond\nthird\n"
+    first = _post(client, text).json()
+    on_disk = (root / "logs" / "note.md").read_bytes()
+    assert first["size"] == len(on_disk) == len(text) + 1  # bytes, as read and list report it
+    assert first["size"] == client.get("/artifacts/logs/note.md").json()["size"]
+    assert (first["lines"], first["head"], first["sha256"]) == (3, "café\nsecond", hashlib.sha256(on_disk).hexdigest())
+    assert (first["replaced"], first["appended"]) == (False, False) and "tail" not in first
+    again = _post(client, "other\n").json()
+    assert (again["replaced"], again["lines"], again["head"]) == (True, 1, "other") and again["sha256"] != first["sha256"]
+
+
+def test_write_modes_append_create_and_replace(client, root):
+    target = root / "logs" / "note.md"
+    assert _post(client, "one\n", mode="append").json()["appended"] is False  # nothing to append to: created
+    added = _post(client, "two\n", mode="append").json()
+    assert target.read_text() == "one\ntwo\n"
+    assert (added["appended"], added["replaced"], added["lines"], added["size"]) == (True, False, 2, 8)
+    assert added["head"] == "one\ntwo" and added["tail"] == "one\ntwo"
+
+    kept = _post(client, "three\n", mode="create")
+    assert kept.status_code == 409 and "mode='append'" in kept.json()["detail"] and target.read_text() == "one\ntwo\n"
+    assert _post(client, "new\n", "fresh.md", mode="create").json()["replaced"] is False
+    assert _post(client, "three\n", mode="replace").json()["replaced"] is True and target.read_text() == "three\n"
+
+    unknown = _post(client, "x", mode="prepend")
+    assert unknown.status_code == 400 and "create, replace, append" in unknown.json()["detail"]
+    assert _post(client, "[1]", "data.json").status_code == 200
+    broken = _post(client, "[2]", "data.json", mode="append")
+    assert broken.status_code == 400 and "nothing was written" in broken.json()["detail"]
+    assert (root / "logs" / "data.json").read_text() == "[1]"
+
+
+@pytest.mark.asyncio
+async def test_tool_passes_the_mode_and_returns_the_receipt(api_client, root):
+    await api_client.write_artifact(content="a\n", filename="t.md", category="logs")
+    added = await api_client.write_artifact(content="b\n", filename="t.md", category="logs", mode="append")
+    assert added.success and (added.data["appended"], added.data["lines"], added.data["tail"]) == (True, 2, "a\nb")
+    refused = await api_client.write_artifact(content="c", filename="t.md", category="logs", mode="create")
+    assert not refused.success and "(409)" in refused.error and "nothing was written" in refused.error
+
+
+# ---------------------------------------------------------------------------
 # S-119 — one canonical path per file on write
 # ---------------------------------------------------------------------------
 

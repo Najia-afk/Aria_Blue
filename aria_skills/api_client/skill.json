@@ -707,7 +707,7 @@
     },
     {
       "name": "write_artifact",
-      "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace categories: list_artifacts without a category shows those in use, and a name that is not a category is refused with the full list.",
+      "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace categories: list_artifacts without a category shows those in use, and a name that is not a category is refused with the full list. The answer is a receipt of the file as it is on disk: path, size (bytes), lines, sha256, head (its first lines), replaced, appended (and tail after an append). The receipt is the check: do not read the file back to verify a write.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -726,6 +726,11 @@
           "subfolder": {
             "type": "string",
             "description": "Optional subfolder within the category"
+          },
+          "mode": {
+            "type": "string",
+            "enum": ["create", "replace", "append"],
+            "description": "Optional. 'append' adds the content to the end of an existing file (a long text can arrive in several calls); 'create' refuses to overwrite an existing file; 'replace' overwrites it, which is also what happens without a mode"
           }
         },
         "required": ["content", "filename"]

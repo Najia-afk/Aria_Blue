@@ -2127,15 +2127,20 @@ class AriaAPIClient(BaseSkill):
         filename: str,
         category: str = "memory",
         subfolder: str | None = None,
+        mode: str | None = None,
     ) -> SkillResult:
         """Write a file artifact (diary, plan, research, draft, etc.) to persistent storage in aria_memories/.
 
-        The returned ``path`` and ``filename`` are canonical; log and re-read those, not the arguments.
+        The returned ``path`` and ``filename`` are canonical; log those, not the arguments. The answer
+        is a receipt of the file on disk (size in bytes, lines, sha256, head): no read-back is needed.
+        mode: 'create' refuses to overwrite, 'append' adds to the end; without it the file is overwritten.
         """
         try:
             data: dict = {"content": content, "filename": filename, "category": category}
             if subfolder:
                 data["subfolder"] = subfolder
+            if mode:
+                data["mode"] = mode
             resp = await self._request_with_retry("POST", "/artifacts", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
