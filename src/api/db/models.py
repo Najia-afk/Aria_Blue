@@ -866,6 +866,23 @@ Index("idx_cache_snap_type_created", CacheMetricSnapshot.cache_type, CacheMetric
 Index("idx_cache_snap_created", CacheMetricSnapshot.created_at.desc())
 
 
+# ── Data health (DA-9) ───────────────────────────────────────────────────────
+# One row a day: the row count of every store and the result of the retrieval canary.
+# Clean-up: writing a day's row deletes the rows older than DATA_HEALTH_KEEP_DAYS
+# (src/api/routers/data_health.py).
+from sqlalchemy import Date
+
+
+class DataHealthDaily(Base):
+    __tablename__ = "data_health_daily"
+    __table_args__ = {"schema": "aria_data"}
+
+    day: Mapped[Any] = mapped_column(Date, primary_key=True)  # UTC
+    counts: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    canary: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+
+
 # ── Skill Invocations (S5-07) ────────────────────────────────────────────────
 
 class SkillInvocation(Base):

@@ -427,6 +427,14 @@ class AriaAPIClient(BaseSkill):
             if getattr(getattr(e, "response", None), "status_code", None) == 404:
                 return SkillResult.fail(f"Nothing was deleted: {self._failure_reason(e)}")
             return SkillResult.fail(f"Failed to delete memory: {e}")
+
+    async def get_data_health(self, days: int = 7) -> SkillResult:
+        """DA-9: the daily data-health rows, newest first: rows per store and the retrieval canary."""
+        try:
+            resp = await self._request_with_retry("GET", "/data-health", params={"days": days})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to get data health: {self._failure_reason(e)}")
     
     # ========================================
     # Goals

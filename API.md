@@ -20,6 +20,7 @@ Key endpoints:
 | `/activities` | Activity log CRUD + stats |
 | `/goals`, `/hourly-goals` | Goal tracking + micro-goals |
 | `/working-memory` | Working memory CRUD, context ranking, checkpointing |
+| `/data-health` | One row a day: rows per store and the retrieval canary (`GET` reads the newest rows, `POST /data-health/run` writes today's) |
 | `/knowledge-graph` | Knowledge graph entities + relations |
 | `/model-usage` | LLM usage metrics + cost tracking |
 | `/security-events` | Security audit log + threat detection |
