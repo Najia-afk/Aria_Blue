@@ -2069,15 +2069,28 @@ class AriaAPIClient(BaseSkill):
         return await self.post("/memories/ingest-souvenirs", params=params, timeout=timeout_seconds)
 
     async def detect_patterns(
-        self, category: str = None, limit: int = 50,
+        self, category: str = None, limit: int = None, memories: list | None = None,
+        min_confidence: float | None = None, store: bool | None = None,
     ) -> SkillResult:
-        """Run pattern detection on semantic memories."""
+        """Have the API find what recurs in what happened, and keep it in the findings store (15-P).
+
+        Calls POST /analysis/patterns/detect, which reads the tickets and their events, the runs of
+        jobs, the tool calls and the memories. ``category``, ``limit`` and ``memories`` change what
+        the subject detector reads: its subjects are then answered and not kept. Nothing is
+        written to semantic memory.
+        """
         try:
             data: dict[str, Any] = {}
             if category:
                 data["category"] = category
             if limit:
                 data["limit"] = limit
+            if memories:
+                data["memories"] = memories
+            if min_confidence is not None:
+                data["min_confidence"] = min_confidence
+            if store is not None:
+                data["store"] = store
             resp = await self._request_with_retry("POST", "/analysis/patterns/detect", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:

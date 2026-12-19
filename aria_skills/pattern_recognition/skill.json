@@ -1,7 +1,7 @@
 {
   "name": "aria-pattern-recognition",
   "version": "1.0.0",
-  "description": "Detect behavioral patterns in memory streams â€” topic recurrence, temporal habits, sentiment drift, emerging interests, knowledge gaps",
+  "description": "Find what recurs in what happened (tickets, job runs, tool calls, subjects of memories) and read the findings store",
   "author": "Aria Team",
   "layer": 3,
   "status": "active",
@@ -11,13 +11,13 @@
   "tools": [
     {
       "name": "detect_patterns",
-      "description": "Run full pattern detection on a list of memories. Fetches from semantic memory if none provided.",
+      "description": "Have the API find what recurs in the last weeks: ticket kinds that get blocked or reopened, ticket titles made again, a job that fails again with the same error, a tool that fails or answers no rows repeatedly for one agent, and subjects that recur in your memories (the words of your job names and activity actions left out). Findings are kept in the findings store, one per kind and subject, and are no semantic memories. Returns {patterns_found, patterns: [{kind, subject, support, period_days, frequency_per_day, trend, confidence, evidence: {tickets|runs|calls|memories: [ids]}, first_seen, last_seen}], new_patterns, persistent_patterns, stored}. confidence = support / (support + min_support): never a constant.",
       "input_schema": {
         "type": "object",
         "properties": {
           "memories": {
             "type": "array",
-            "description": "List of memory dicts (optional â€” auto-fetches if empty)"
+            "description": "Memories to read for the subject detector instead of the stored ones (optional). Subjects found in a given list are answered and not kept"
           },
           "min_confidence": {
             "type": "number",
@@ -26,7 +26,7 @@
           },
           "store": {
             "type": "boolean",
-            "description": "Store detected patterns in semantic memory (default: true)",
+            "description": "Keep the findings in the findings store (default: true). Nothing is written to semantic memory",
             "default": true
           }
         }
@@ -34,7 +34,7 @@
     },
     {
       "name": "get_recurring",
-      "description": "Get recurring topic patterns from the frequency tracker.",
+      "description": "Read the findings store: what recurs at least min_frequency times a day, the most frequent first. Returns {recurring_topics: [{topic, kind, frequency_per_day, total_mentions, period_days, is_newly_recurring, trend, confidence, evidence, first_seen, last_seen}], total_tracked_topics, last_detected_at, kinds, trends}. Trend 'quiet': the latest detection did not find it again.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -48,7 +48,7 @@
     },
     {
       "name": "get_emerging",
-      "description": "Get newly emerging topics with growth rate above threshold.",
+      "description": "Read the findings store: findings whose later half of the period holds at least min_growth_rate times the events of the earlier half, and findings with no earlier event (is_new). Returns {emerging_topics: [{topic, kind, recent_mentions, older_mentions, growth_rate, is_new, trend, evidence, first_seen, last_seen}], last_detected_at}.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -62,7 +62,7 @@
     },
     {
       "name": "get_pattern_stats",
-      "description": "Get statistics from the last pattern detection run â€” counts by type, new vs persistent.",
+      "description": "Read the findings store: how many findings it holds by kind (by_type) and by trend, the period, and when detection last ran (last_detected_at). has_data is false while the store is empty.",
       "input_schema": {
         "type": "object",
         "properties": {}

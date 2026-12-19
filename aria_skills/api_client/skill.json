@@ -1138,17 +1138,17 @@
     },
     {
       "name": "detect_patterns",
-      "description": "Run pattern detection on semantic memories. Finds recurring themes, behaviors, and anomalies.",
+      "description": "Have the API find what recurs in the last weeks: ticket kinds that get blocked or reopened, ticket titles made again, a job that fails again with the same error, a tool that fails or answers no rows repeatedly for one agent, and subjects that recur in your memories (the words of your job names and activity actions left out). Findings are kept in the findings store, not in semantic memory. Returns {patterns_found, patterns: [{kind, subject, support, period_days, frequency_per_day, trend, confidence, evidence: {tickets|runs|calls|memories: [ids]}, first_seen, last_seen}], new_patterns, persistent_patterns, stored}. confidence = support / (support + min_support): never a constant.",
       "parameters": {
         "type": "object",
         "properties": {
           "category": {
             "type": "string",
-            "description": "Filter by memory category (optional)"
+            "description": "Read only the memories of this category for the subject detector (optional); its subjects are then answered and not kept"
           },
           "limit": {
             "type": "integer",
-            "description": "Maximum memories to analyze (default: 50)"
+            "description": "Read at most this many of the newest memories for the subject detector (optional; omit it for the server's limit); its subjects are then answered and not kept"
           }
         }
       }
