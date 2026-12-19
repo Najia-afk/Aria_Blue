@@ -23,7 +23,7 @@ from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from word_search import search_words, word_match
 from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector, SummarizeSession, UpdateMemory
-from aria_engine import memory_scope
+from aria_engine import guard_events, memory_scope
 from aria_engine.embeddings import EmbeddingError, embed_text
 from aria_engine.env import env
 from caller_scope import caller_scope
@@ -181,6 +181,7 @@ def _class_of_write(scope: Any, asked: str | None, held: Any = None) -> str:
     try:
         return memory_scope.class_of_write(memory_scope.as_scope(scope), asked, held if isinstance(held, str) else None)
     except ValueError as refused:
+        guard_events.record("memory_scope", "write_refused", str(refused), source="memories")
         raise HTTPException(status_code=422, detail=str(refused))
 
 
@@ -909,6 +910,8 @@ async def get_memory_by_key(key: str, scope: Any = Depends(caller_scope), db: As
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
     if memory_scope.is_withheld(memory, memory_scope.as_scope(scope).reader):
+        guard_events.record("memory_scope", "read_withheld", "A read of one memory was withheld from its reader.",
+                            source="memories")
         raise HTTPException(status_code=404, detail=memory_scope.withheld_row(memory))
     return memory.to_dict()
 

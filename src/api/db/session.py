@@ -189,6 +189,17 @@ def _step_failed(label: str, error: str, statements) -> bool:
     return False
 
 
+def _refusal_event(label: str) -> None:
+    """S-15S: a refused step is one security event. Never raises and is not waited for."""
+    try:
+        from aria_engine import guard_events
+
+        guard_events.record("schema_step", label, f"Schema step {label} was refused: not a start-up step (B-84).",
+                            source="schema")
+    except Exception as exc:
+        logger.warning("Refused schema step not recorded: %s", type(exc).__name__)
+
+
 async def _run_isolated(conn, label: str, sql):
     """Run one schema step, once, inside a SAVEPOINT so failures don't poison
     the outer transaction.  Returns True on success, False on error.
@@ -205,7 +216,9 @@ async def _run_isolated(conn, label: str, sql):
     if label in _steps["recorded"]:
         return True
     if any(isinstance(part, str) and _NOT_AT_START.search(part) for part in statements):
-        return _step_failed(label, "not a start-up step (B-84)", statements)
+        refused = _step_failed(label, "not a start-up step (B-84)", statements)
+        _refusal_event(label)
+        return refused
     present = made in _steps["there"]
     _schema_report["steps"] += 0 if present else 1
     sp_name = f"sp_{label.replace('.', '_').replace('-', '_')[:50]}"

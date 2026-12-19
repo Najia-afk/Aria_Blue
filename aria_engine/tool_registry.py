@@ -24,6 +24,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
 
+from aria_engine import guard_events
 from aria_engine.exceptions import ToolError
 from aria_engine.limits import LIMITS
 
@@ -991,6 +992,9 @@ class ToolRegistry:
             if requires_consent:
                 await self._queue_pending_consent_action(function_name, args, reason)
                 elapsed_ms = int((time.monotonic() - start) * 1000)
+                guard_events.record("consent_gate", function_name,
+                                    f"Tool {function_name} was held for the operator: {reason}.",
+                                    source="tool_registry")
                 return ToolResult(
                     tool_call_id=tool_call_id,
                     name=function_name,

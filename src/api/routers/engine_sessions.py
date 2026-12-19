@@ -680,9 +680,11 @@ async def archive_session(session_id: str):
     mgr = await _get_manager()
     archived = await mgr.archive_session(session_id)
     if not archived:
-        from aria_engine import private_session
+        from aria_engine import guard_events, private_session
 
         if ((await mgr.get_session(session_id)) or {}).get("privacy_mode") == private_session.PRIVATE:
+            guard_events.record("private_session", "archive_refused", private_session.NOT_ARCHIVED,
+                                source="engine_sessions")
             raise HTTPException(409, private_session.NOT_ARCHIVED)
         raise HTTPException(404, f"Session {session_id} not found")
     logger.info("Physically archived session %s", session_id)

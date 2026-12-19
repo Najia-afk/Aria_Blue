@@ -52,6 +52,19 @@ def refuse_test_write(request: Request, source: str | None = None) -> None:
     raise HTTPException(422, f"Write refused, nothing was stored: the request is marked as a test ({marker}).")
 
 
+def _guard_refused(guard: str, reason: str, preview: str, request: Request | None) -> None:
+    """S-15S: a refusal as one security event (aria_engine/guard_events.py).
+
+    Called after the decision. Never raises and is not waited for: the answer is the guard's.
+    """
+    try:
+        from aria_engine import guard_events
+
+        guard_events.record(guard, reason, preview, source="deps", request=request)
+    except Exception as exc:
+        logger.warning("Guard refusal not recorded (%s): %s", guard, type(exc).__name__)
+
+
 # ── Who is calling (S-220a) ──────────────────────────────────────────────────
 # The engine names the agent and the session whose turn is running on every API request of that
 # turn (aria_skills/turn_identity.py). These two functions and names_a_turn (below) read the
@@ -122,6 +135,9 @@ async def verified_caller(request: Request) -> VerifiedCaller:
     turn = turn_identity.verified_turn(request.headers)
     if turn is None:
         logger.warning("Caller signature not accepted (bad, old, or no key in this process): the names only refuse")
+        _guard_refused("signed_identity", "signature_not_accepted",
+                       "A caller signature was not accepted (bad, old, or no key in this process): the names only refuse.",
+                       request)
         return VerifiedCaller(operator=operator)
     session = calling_session_id(request)
     return VerifiedCaller(operator=operator, agent=await _proven_agent(turn[0], session), session=session)
@@ -242,6 +258,8 @@ async def refuse_isolated_session_on_a_turn(
     request that names no turn is not looked at: no query is made and nothing new can fail.
     """
     if request is not None and names_a_turn(request) and await _is_isolated_session(agent_id, session_id):
+        _guard_refused("isolated_session", "opened" if session_id is None else "driven",
+                       "A turn was refused a session of an isolated agent or of no agent.", request)
         raise HTTPException(403, ISOLATED_SESSION_REFUSED)
 
 
