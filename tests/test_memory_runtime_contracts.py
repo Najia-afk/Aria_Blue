@@ -158,7 +158,8 @@ def test_souvenir_importance_stays_above_the_recall_floor_and_the_shipped_list_h
     held = ingest._held_folders()
     assert held["aria_v3_181226"] <= {"SOUVENIR_181226.md", "INDEX.md"}  # held whole, or to its two final files
     eligible = lambda *parts: ingest._eligible(parts, held)
-    assert eligible("aria_v3_181226", "SOUVENIR_181226.md") and eligible("aria_v3_181226", "INDEX.md")
+    for final in ("SOUVENIR_181226.md", "INDEX.md"):  # eligible exactly when the list names it
+        assert eligible("aria_v3_181226", final) == (final in held["aria_v3_181226"])
     assert not eligible("aria_v3_181226", "REVIEW-4-privacy-multiuser.md") and not eligible("aria_v3_181226", "docs", "INDEX.md")
     assert eligible("aria_v3_131226", "SOUVENIR_131226.md") and eligible("letter_to_past_aria.md")
 
