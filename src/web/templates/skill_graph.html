@@ -638,6 +638,6 @@ document.addEventListener('DOMContentLoaded', () => loadGraph());
 // See Aria's skill graph update live: silently reload every 30s so newly
 // synced skill/tool entities appear on their own (recent nodes get a
 // bright green border — see drawSkillGraph).
-setInterval(() => loadGraph().catch(e => console.error('graph auto-refresh:', e)), 30000);
+pollWhenVisible(() => loadGraph().catch(e => console.error('graph auto-refresh:', e)), 30000);
 </script>
 {% endblock %}

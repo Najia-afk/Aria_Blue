@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from config import ARIA_ADMIN_TOKEN, SERVICE_CONTROL_ENABLED
 from db.session import _validate_table_name
 from deps import get_db
+from pagination import build_paginated_response
 
 router = APIRouter(tags=["Admin"])
 # Separate router for read-only file browser endpoints — mounted with
@@ -224,11 +225,42 @@ async def list_mind_files():
     return _list_tree(_get_root_path("mind"))
 
 
+# A page of the memories tree holds at most this many files (S-192).
+_FILES_PAGE_MAX = 200
+
+
+def _page_of_files(entries: list[dict], limit: int, page: int = 1, q: str = "", collection: str = "") -> dict:
+    """One page of the files of a tree, newest first, and the collections the whole tree holds.
+
+    A file's collection is the first folder of its path ("root" for a file at the top). `q` keeps
+    the files whose path contains it, whatever the case; `collection` the files of that collection.
+    """
+    limit, page = max(1, min(int(limit), _FILES_PAGE_MAX)), max(1, int(page))
+    files = [
+        {**entry, "collection": entry["path"].split("/")[0] if "/" in entry["path"] else "root"}
+        for entry in entries if entry.get("type") == "file"
+    ]
+    collections = sorted({file["collection"] for file in files})
+    wanted = q.strip().lower()
+    files = [
+        file for file in files
+        if (not wanted or wanted in file["path"].lower()) and (not collection or file["collection"] == collection)
+    ]
+    files.sort(key=lambda file: (-file["mtime"], file["path"]))
+    start = (page - 1) * limit
+    return {**build_paginated_response(files[start:start + limit], len(files), page, limit), "collections": collections}
+
+
 @files_router.get("/admin/files/memories")
 @files_router.get("/files/memories")
-async def list_memories_files():
-    """List all files under /aria_memories (read-only)."""
-    return _list_tree(_get_root_path("memories"))
+async def list_memories_files(limit: int | None = None, page: int = 1, q: str = "", collection: str = ""):
+    """List all files under /aria_memories (read-only).
+
+    With `limit`: one page of the files, newest first, kept by `q` and `collection` (S-192).
+    Without it the answer is the whole tree, as before.
+    """
+    entries = _list_tree(_get_root_path("memories"))
+    return entries if limit is None else _page_of_files(entries, limit, page, q, collection)
 
 
 @files_router.get("/admin/files/agents")

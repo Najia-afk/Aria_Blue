@@ -13,6 +13,151 @@ from urllib.parse import quote as url_quote
 
 _logger = logging.getLogger("aria.web")
 
+# =============================================================================
+# Navigation - the one registry of links (S-186). base.html draws the header of every page
+# from it: a page that must be reachable from everywhere is added here and nowhere else.
+# =============================================================================
+
+def _link(label, href, *also, **extra):
+    """One link. `also`: other paths that show the same page; it is marked as current on them too."""
+    return {'label': label, 'href': href, 'also': also, **extra}
+
+
+def _section(label, *links):
+    return {'label': label, 'links': links}
+
+
+def _group(label, *sections):
+    return {'label': label, 'sections': sections}
+
+
+NAVIGATION = (
+    _link('Home', '/'),
+    _link('Chat', '/chat/'),
+    _group(
+        'Memory',
+        _section(
+            'Find',
+            _link('🔍 Memory Search', '/memory-search'),
+            _link('Memory Library', '/memory-library'),
+            _link('📊 Memory Timeline', '/memory-timeline'),
+            _link('🔮 Embedding Clusters', '/embedding-explorer'),
+            _link('🔄 Consolidation', '/memory-dashboard'),
+        ),
+        _section(
+            'Stores',
+            _link('💾 Memories', '/memories'),
+            _link('🔍 Semantic Memory', '/memory-explorer'),
+            _link('🕸️ Knowledge Graph', '/knowledge'),
+            _link('⚡ KG Cache', '/knowledge-cache'),
+            _link('⚡ Memory Cache', '/memory-cache'),
+            _link('🧠 Memory Graph', '/memory-graph'),
+            _link('🧠 Working Memory', '/working-memory'),
+        ),
+        _section(
+            'Logs',
+            _link('🗃️ Records', '/records'),
+            _link('⚡ Activities', '/activities'),
+            _link('🧠 Thoughts', '/thoughts'),
+        ),
+    ),
+    _group(
+        'Work',
+        _section(
+            'Goals and insight',
+            _link('📋 Sprint Board', '/sprint-board', '/goals'),
+            _link('💡 Proposals', '/proposals'),
+            _link('📚 Lessons Learned', '/lessons'),
+            _link('💭 Sentiment', '/sentiment'),
+            _link('🔍 Patterns', '/patterns'),
+            _link('✨ Creative Pulse', '/creative-pulse', '/activity-visualization'),
+        ),
+        _section(
+            'Social',
+            _link('📱 Social', '/social'),
+            _link('🔗 Sources', '/sources'),
+            _link('🎲 RPG', '/rpg'),
+            _link('🔄 Roundtable', '/roundtable'),
+            _link('📓 Moltbook (coming soon)', '#', disabled=True),
+        ),
+    ),
+    _group(
+        'Agents',
+        _section(
+            'Agents',
+            _link('🤖 Agent Manager', '/agent-manager', '/agents/manager'),
+            _link('🤖 Agent Pool', '/agents'),
+            _link('💬 Sessions', '/sessions'),
+            _link('🎭 Focus Profiles', '/operations/focus/'),
+        ),
+        _section(
+            'Skills',
+            _link('🩺 Skill Health', '/skill-health'),
+            _link('🔗 Skill Graph', '/skill-graph'),
+            _link('📊 Skill Stats', '/skill-stats'),
+        ),
+    ),
+    _group(
+        'Operations',
+        _section(
+            'Engine',
+            _link('🧭 Operations Hub', '/operations'),
+            _link('🎟️ Allowance and Failed Jobs', '/operations/allowance/'),
+            _link('⏰ Cron Jobs', '/operations/cron/'),
+            _link('🩺 System Health', '/operations/health/'),
+            _link('🤖 Agent Management', '/operations/agents/'),
+            _link('💓 Heartbeat', '/heartbeat'),
+        ),
+        _section(
+            'System',
+            _link('📈 Performance', '/performance'),
+            _link('📋 Queue Manager', '/task-queue', '/queue-manager'),
+            _link('⚙️ Services', '/services'),
+            _link('📖 API Docs', '/api/docs', target='_blank'),
+        ),
+    ),
+    _group(
+        'Settings',
+        _section(
+            'Models',
+            _link('🤖 Models & Pricing', '/models'),
+            _link('⚙️ Model Manager', '/model-manager', '/models/manager'),
+            _link('📊 Model Usage', '/model-usage'),
+        ),
+        _section(
+            'Identity and access',
+            _link('🛡️ Security', '/security'),
+            _link('✨ Soul & Identity', '/soul'),
+        ),
+    ),
+)
+
+
+def nav_links():
+    """Every link of the registry with the label of its group ('' for a link of the bar itself)."""
+    for entry in NAVIGATION:
+        if 'sections' not in entry:
+            yield '', entry
+            continue
+        for section in entry['sections']:
+            for link in section['links']:
+                yield entry['label'], link
+
+
+def nav_current(path):
+    """The link the page at `path` belongs to, and its group: the link whose path (or another
+    path of the same page) is `path`, or the longest one above it. Empty when no link leads there."""
+    here = path.rstrip('/') or '/'
+    longest, current, group = '', '', ''
+    for label, link in nav_links():
+        for base in (link['href'], *link['also']):
+            base = base.rstrip('/') or '/'
+            under = here == base or (base != '/' and here.startswith(base + '/'))
+            if under and len(base) > len(longest):
+                longest, current, group = base, link['href'], label
+    return {'nav_active': current, 'nav_group': group}
+
+
 def create_app():
     app = Flask(__name__,
                 template_folder='templates',
@@ -62,6 +207,8 @@ def create_app():
             'api_port': _api_port,
             'litellm_port': _litellm_port,
             'build_ts': _build_ts,
+            'navigation': NAVIGATION,
+            **nav_current(request.path),
             # REMOVED: legacy bot proxy config
         }
     
@@ -569,6 +716,12 @@ def create_app():
     @app.route('/operations/health/')
     def operations_health():
         return render_template('engine_health.html')
+
+    @app.route('/operations/allowance')
+    @app.route('/operations/allowance/')
+    def operations_allowance():
+        """Today's allowance, and the jobs that failed or were skipped with their reason (S-183)."""
+        return render_template('engine_allowance.html')
 
     @app.route('/operations/focus/')
     @app.route('/operations/focus')

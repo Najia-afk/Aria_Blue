@@ -31,18 +31,13 @@
 {% endblock %}
 {% block extra_js %}
 <script>
-const libraryState = {files: [], page: 0, pageSize: 40};
+const libraryState = {files: [], page: 1, pages: 1, total: 0, pageSize: 40, asked: 0};
 const libraryApi = {{ api_base_url|tojson }};
 const libraryStatus = document.getElementById('library-status');
 function renderLibrary() {
-    const query = document.getElementById('library-search').value.trim().toLowerCase();
-    const collection = document.getElementById('library-collection').value;
-    const files = libraryState.files.filter(file => (!query || file.path.toLowerCase().includes(query)) && (!collection || file.collection === collection));
-    const pages = Math.max(1, Math.ceil(files.length / libraryState.pageSize));
-    libraryState.page = Math.max(0, Math.min(libraryState.page, pages - 1));
     const body = document.getElementById('library-rows');
     body.replaceChildren();
-    files.slice(libraryState.page * libraryState.pageSize, (libraryState.page + 1) * libraryState.pageSize).forEach(file => {
+    libraryState.files.forEach(file => {
         const row = document.createElement('tr');
         [file.path.split('/').pop(), file.collection, new Date(file.mtime * 1000).toLocaleString(), `${Math.max(1, Math.ceil(file.size / 1024))} KB`].forEach(value => {
             const cell = document.createElement('td'); cell.textContent = value; row.appendChild(cell);
@@ -53,22 +48,28 @@ function renderLibrary() {
         button.addEventListener('click', () => openLibraryArtifact(file));
         action.appendChild(button); row.appendChild(action); body.appendChild(row);
     });
-    libraryStatus.textContent = `${files.length} artifacts`;
-    document.getElementById('library-page').textContent = `${libraryState.page + 1} / ${pages}`;
-    document.getElementById('library-previous').disabled = libraryState.page === 0;
-    document.getElementById('library-next').disabled = libraryState.page + 1 >= pages;
+    libraryStatus.textContent = `${libraryState.total} artifacts`;
+    document.getElementById('library-page').textContent = `${libraryState.page} / ${libraryState.pages}`;
+    document.getElementById('library-previous').disabled = libraryState.page <= 1;
+    document.getElementById('library-next').disabled = libraryState.page >= libraryState.pages;
 }
-async function loadLibrary() {
+// S-192: the page asks for one page of rows; the API searches, sorts and cuts (GET /files/memories?limit=).
+async function loadLibrary(page = 1) {
     libraryStatus.textContent = 'Loading artifacts...';
+    const select = document.getElementById('library-collection');
+    const asked = ++libraryState.asked;
+    const query = new URLSearchParams({limit: libraryState.pageSize, page, q: document.getElementById('library-search').value.trim(), collection: select.value});
     try {
-        const response = await fetch(`${libraryApi}/files/memories`);
+        const response = await fetch(`${libraryApi}/files/memories?${query}`);
         if (!response.ok) throw new Error('Memory library is unavailable.');
-        const files = await response.json();
-        libraryState.files = files.filter(file => file.type === 'file').map(file => ({...file, collection: file.path.includes('/') ? file.path.split('/')[0] : 'root'})).sort((first, second) => second.mtime - first.mtime || first.path.localeCompare(second.path));
-        const select = document.getElementById('library-collection'); const selected = select.value;
+        const answer = await response.json();
+        if (asked !== libraryState.asked) return;  // a later request is on its way: its answer is the one to show
+        if (!Array.isArray(answer.items)) throw new Error('Memory library is unavailable: the API does not answer a page of files.');
+        Object.assign(libraryState, {files: answer.items, page: answer.page, pages: Math.max(1, answer.pages), total: answer.total});
+        const selected = select.value;
         select.replaceChildren(new Option('All Collections', ''));
-        [...new Set(libraryState.files.map(file => file.collection))].sort().forEach(collection => select.add(new Option(collection, collection)));
-        select.value = selected; libraryState.page = 0; renderLibrary();
+        answer.collections.forEach(collection => select.add(new Option(collection, collection)));
+        select.value = selected; renderLibrary();
     } catch (error) { libraryStatus.textContent = error.message; }
 }
 async function openLibraryArtifact(file) {
@@ -82,11 +83,12 @@ async function openLibraryArtifact(file) {
         content.textContent = artifact.content;
     } catch (error) { content.textContent = error.message; }
 }
-document.getElementById('library-search').addEventListener('input', () => { libraryState.page = 0; renderLibrary(); });
-document.getElementById('library-collection').addEventListener('change', () => { libraryState.page = 0; renderLibrary(); });
-document.getElementById('library-refresh').addEventListener('click', loadLibrary);
-document.getElementById('library-previous').addEventListener('click', () => { libraryState.page--; renderLibrary(); });
-document.getElementById('library-next').addEventListener('click', () => { libraryState.page++; renderLibrary(); });
+let librarySearchTimer = null;
+document.getElementById('library-search').addEventListener('input', () => { clearTimeout(librarySearchTimer); librarySearchTimer = setTimeout(() => loadLibrary(), 300); });
+document.getElementById('library-collection').addEventListener('change', () => loadLibrary());
+document.getElementById('library-refresh').addEventListener('click', () => loadLibrary(libraryState.page));
+document.getElementById('library-previous').addEventListener('click', () => loadLibrary(libraryState.page - 1));
+document.getElementById('library-next').addEventListener('click', () => loadLibrary(libraryState.page + 1));
 loadLibrary();
 </script>
 {% endblock %}

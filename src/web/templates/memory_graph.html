@@ -640,6 +640,6 @@ document.addEventListener('DOMContentLoaded', () => loadGraph());
 // memories appear on their own (recent nodes get a bright green border —
 // see drawGraph). The backing endpoint has a 60s cache TTL, so this polls
 // a bit faster than that to pick up changes promptly.
-setInterval(() => loadGraph().catch(e => console.error('graph auto-refresh:', e)), 30000);
+pollWhenVisible(() => loadGraph().catch(e => console.error('graph auto-refresh:', e)), 30000);
 </script>
 {% endblock %}

@@ -596,6 +596,6 @@ async function initWorkingMemoryPage() {
 }
 
 initWorkingMemoryPage();
-setInterval(() => { loadItems(); loadContext(); loadFileSnapshot(); }, 30000);
+pollWhenVisible(() => { loadItems(); loadContext(); loadFileSnapshot(); }, 30000);
 </script>
 {% endblock %}

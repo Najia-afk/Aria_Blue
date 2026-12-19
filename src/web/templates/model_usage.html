@@ -790,6 +790,6 @@ usagePager = new AriaPagination('usage-pagination', {
     limit: 50
 });
 loadModelUsageDashboard();
-setInterval(loadModelUsageDashboard, 30000);
+pollWhenVisible(loadModelUsageDashboard, 30000);
 </script>
 {% endblock %}

@@ -644,6 +644,6 @@ sessionsPager = new AriaPagination('sessions-pagination', {
     limit: 50
 });
 loadSessionDashboard();
-setInterval(loadSessionDashboard, 30000);
+pollWhenVisible(loadSessionDashboard, 30000);
 </script>
 {% endblock %}

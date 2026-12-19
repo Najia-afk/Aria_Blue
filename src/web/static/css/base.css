@@ -219,6 +219,26 @@ nav {
     flex-shrink: 0;
 }
 
+/* What stays in the header at every width: the API status and the theme toggle */
+.nav-tools {
+    display: flex;
+    align-items: center;
+    gap: var(--space-sm);
+    margin-left: auto;
+    flex-shrink: 0;
+}
+
+/* In a narrower header the status is its dot; its words are the element's title */
+@media (max-width: 1400px) {
+    .api-status {
+        padding: var(--space-sm);
+    }
+
+    .api-status span:not(.status-dot) {
+        display: none;
+    }
+}
+
 /* Menu Toggle (hamburger) - hidden on desktop */
 .menu-toggle {
     display: none;
@@ -331,11 +351,11 @@ footer p {
     .grid-3 { grid-template-columns: repeat(2, 1fr); }
 }
 
-@media (max-width: 1650px) {
-    /* Tablet/mobile/narrower-desktop: hide nav by default, show hamburger.
-       Raised from 1100px -- with ~10 top-level nav items + status badge,
-       the full nav row needs ~1580px+ to render without overflowing past
-       the viewport edge (observed clipping the status badge at 1648px). */
+@media (max-width: 1200px) {
+    /* Phone, tablet, narrow window: the links collapse into the menu button.
+       The bar is two links and five groups (S-186) and fits from this width up;
+       the API status and the theme toggle stay in the header at every width.
+       This is the only place where the width is written. */
     .nav-links {
         display: none;
         position: fixed;
@@ -378,6 +398,8 @@ footer p {
         border: 1px solid var(--border-subtle);
         margin-top: var(--space-xs);
         display: none;
+        max-height: none;
+        overflow-y: visible;
     }
     /* On mobile: only use .open class (no hover) */
     .nav-links .nav-dropdown.open .nav-dropdown-menu {
@@ -407,10 +429,6 @@ footer p {
     .menu-toggle:hover {
         background: var(--bg-hover);
         border-color: var(--accent-primary);
-    }
-    
-    .api-status {
-        display: none;
     }
 }
 

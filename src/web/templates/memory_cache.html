@@ -1309,7 +1309,7 @@ async function invalidateCache() {
 /* ── Auto-refresh & Init ──────────────────────────────────────────────── */
 document.addEventListener('DOMContentLoaded', () => {
     loadDashboard();
-    setInterval(loadDashboard, 30000);  // refresh every 30s
+    pollWhenVisible(loadDashboard, 30000);  // refresh every 30s
 });
 </script>
 {% endblock %}

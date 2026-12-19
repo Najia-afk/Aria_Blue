@@ -992,8 +992,8 @@ document.addEventListener('DOMContentLoaded', async () => {
     loadSpendLogs();
 
     // Real-time refresh: wallet balances + charts + recent calls
-    setInterval(() => loadModelBalances(), 30000);
-    setInterval(async () => {
+    pollWhenVisible(() => loadModelBalances(), 30000);
+    pollWhenVisible(async () => {
         await loadGlobalSpend();
         updateCharts();
         loadSpendLogs();

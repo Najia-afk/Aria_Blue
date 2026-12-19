@@ -447,7 +447,7 @@
         checkEngineHealth();
         loadQuickStats();
         loadArchitectureStatus();
-        setInterval(loadArchitectureStatus, 30000);
+        pollWhenVisible(loadArchitectureStatus, 30000);
     });
 
     function setArchDot(node, status) {

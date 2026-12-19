@@ -101,6 +101,9 @@
         transition: all 0.2s;
         z-index: 1000;
         padding: 0.5rem 0;
+        /* A long group stays reachable in a low window: it scrolls inside the viewport. */
+        max-height: calc(100vh - 80px);
+        overflow-y: auto;
     }
     .nav-dropdown:hover .nav-dropdown-menu,
     .nav-dropdown:focus-within .nav-dropdown-menu,
@@ -151,62 +154,8 @@
         padding: 0.4rem 1rem;
         font-size: 0.7rem;
         text-transform: uppercase;
-        color: var(--text-muted);
+        color: var(--text-secondary);
         letter-spacing: 0.05em;
-    }
-
-    /* ── Mobile nav fix (inline to bypass CSS cache) ── */
-    /* Breakpoint matches base.css: raised from 1100px to 1650px because the
-       full desktop nav (~10 top-level items + status badge) needs ~1580px+
-       to fit without overflowing past the viewport edge. */
-    @media (max-width: 1650px) {
-        /* backdrop-filter on header creates a containing block that traps
-           position:fixed children. Use position:absolute on the nav-links
-           and move it to body scope via JS instead. */
-        .nav-links {
-            display: none !important;
-        }
-        .nav-links.active {
-            display: flex !important;
-            position: fixed;
-            top: 64px;
-            left: 0;
-            right: 0;
-            bottom: 0;
-            flex-direction: column;
-            background: var(--bg-secondary, #1a1a2e);
-            padding: 1.5rem;
-            gap: 0.5rem;
-            overflow-y: auto;
-            z-index: 9999;
-            border-top: 1px solid var(--border-subtle, #333);
-            align-items: stretch;
-        }
-        .nav-links > a,
-        .nav-links .nav-dropdown-toggle {
-            width: 100%;
-            justify-content: flex-start;
-            padding: 0.75rem 1rem;
-            font-size: 1rem;
-        }
-        .nav-links .nav-dropdown { width: 100%; }
-        .nav-links .nav-dropdown-menu {
-            position: static;
-            opacity: 1;
-            visibility: visible;
-            transform: none;
-            box-shadow: none;
-            border: 1px solid var(--border-subtle, #333);
-            margin-top: 0.25rem;
-            display: none;
-        }
-        .nav-links .nav-dropdown.open .nav-dropdown-menu {
-            display: block !important;
-        }
-        .menu-toggle {
-            display: flex !important;
-        }
-        .api-status { display: none !important; }
     }
     </style>
     
@@ -223,265 +172,37 @@
                 </a>
 
                 <div class="nav-links" id="nav-links">
-                    <!-- Home -->
-                    <a href="/" class="{% if request.path == '/' %}active{% endif %}">
-                        <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
-                            <path d="M8.354 1.146a.5.5 0 0 0-.708 0l-6 6A.5.5 0 0 0 1.5 7.5v7a.5.5 0 0 0 .5.5h4.5a.5.5 0 0 0 .5-.5v-4h2v4a.5.5 0 0 0 .5.5H14a.5.5 0 0 0 .5-.5v-7a.5.5 0 0 0-.146-.354L13 5.793V2.5a.5.5 0 0 0-.5-.5h-1a.5.5 0 0 0-.5.5v1.293L8.354 1.146z"/>
-                        </svg>
-                        Home
-                    </a>
-
-                    <!-- Memory Dropdown (reorganized) -->
+                    {# S-186: drawn from the one registry of links, NAVIGATION in app.py. No link is typed here. #}
+                    {% for entry in navigation %}
+                    {% if entry.sections %}
                     <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/memories' in request.path or '/knowledge' in request.path or '/memory-graph' in request.path or '/memory-cache' in request.path or '/working-memory' in request.path or '/records' in request.path or '/activities' in request.path or '/thoughts' in request.path or '/memory-search' in request.path or '/memory-timeline' in request.path or '/embedding-explorer' in request.path or '/memory-dashboard' in request.path or '/memory-explorer' in request.path or '/knowledge-cache' in request.path %}active{% endif %}">
-                            <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
-                                <path d="M8 0a5.53 5.53 0 0 0-3.594 1.342C3.567 2.06 3 3.013 3 4c0 1.204.757 2.364 2 3.127V7.5a.5.5 0 0 0 .5.5h5a.5.5 0 0 0 .5-.5v-.373c1.243-.763 2-1.923 2-3.127 0-.987-.567-1.94-1.406-2.658A5.53 5.53 0 0 0 8 0zM5.5 9A1.5 1.5 0 0 0 4 10.5v.5A1.5 1.5 0 0 0 5.5 12h5a1.5 1.5 0 0 0 1.5-1.5v-.5A1.5 1.5 0 0 0 10.5 9h-5zM6 13.5a.5.5 0 0 0 0 1h4a.5.5 0 0 0 0-1H6z"/>
-                            </svg>
-                            Memory
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
+                        <button class="nav-dropdown-toggle {% if entry.label == nav_group %}active{% endif %}">
+                            {{ entry.label }}
+                            <svg class="chevron" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
                                 <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
                             </svg>
                         </button>
                         <div class="nav-dropdown-menu">
-                            <a href="/memory-search" class="{% if '/memory-search' in request.path %}active{% endif %}">
-                                🔍 Memory Search
-                            </a>
-                            <a href="/memory-library" class="{% if '/memory-library' in request.path %}active{% endif %}">
-                                Memory Library
-                            </a>
-                            <a href="/memory-timeline" class="{% if '/memory-timeline' in request.path %}active{% endif %}">
-                                📊 Memory Timeline
-                            </a>
-                            <a href="/embedding-explorer" class="{% if '/embedding-explorer' in request.path %}active{% endif %}">
-                                🔮 Embedding Clusters
-                            </a>
-                            <a href="/memory-dashboard" class="{% if '/memory-dashboard' in request.path %}active{% endif %}">
-                                🔄 Consolidation
-                            </a>
-                            <hr style="border-color: var(--border-color); margin: 4px 0;">
-                            <a href="/memories" class="{% if '/memories' in request.path and '/memory-' not in request.path %}active{% endif %}">
-                                💾 Memories
-                            </a>
-                            <a href="/memory-explorer" class="{% if '/memory-explorer' in request.path %}active{% endif %}">
-                                🔍 Semantic Memory
-                            </a>
-                            <a href="/knowledge" class="{% if '/knowledge' == request.path %}active{% endif %}">
-                                🕸️ Knowledge Graph
-                            </a>
-                            <a href="/knowledge-cache" class="{% if '/knowledge-cache' in request.path %}active{% endif %}">
-                                ⚡ KG Cache
-                            </a>
-                            <a href="/memory-cache" class="{% if '/memory-cache' in request.path %}active{% endif %}">
-                                ⚡ Memory Cache
-                            </a>
-                            <a href="/memory-graph" class="{% if '/memory-graph' in request.path %}active{% endif %}">
-                                🧠 Memory Graph
-                            </a>
-                            <a href="/working-memory" class="{% if '/working-memory' in request.path %}active{% endif %}">
-                                🧠 Working Memory
-                            </a>
-                            <a href="/records" class="{% if '/records' in request.path %}active{% endif %}">
-                                🗃️ Records
-                            </a>
-                            <a href="/activities" class="{% if '/activities' in request.path %}active{% endif %}">
-                                ⚡ Activities
-                            </a>
-                            <a href="/thoughts" class="{% if '/thoughts' in request.path %}active{% endif %}">
-                                🧠 Thoughts
-                            </a>
+                            {% for section in entry.sections %}
+                            <div class="section-label">{{ section.label }}</div>
+                            {% for link in section.links %}
+                            {% if link.disabled %}
+                            <a href="{{ link.href }}" class="disabled" aria-disabled="true" tabindex="-1" style="opacity:0.5; pointer-events:none;">{{ link.label }}</a>
+                            {% else %}
+                            <a href="{{ link.href }}"{% if link.target %} target="{{ link.target }}"{% endif %}{% if link.href == nav_active %} class="active" aria-current="page"{% endif %}>{{ link.label }}</a>
+                            {% endif %}
+                            {% endfor %}
+                            {% endfor %}
                         </div>
                     </div>
+                    {% else %}
+                    <a href="{{ entry.href }}"{% if entry.href == nav_active %} class="active" aria-current="page"{% endif %}>{{ entry.label }}</a>
+                    {% endif %}
+                    {% endfor %}
+                </div>
 
-                    <!-- Intelligence Dropdown (reorganized) -->
-                    <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/sprint-board' in request.path or '/sentiment' in request.path or '/patterns' in request.path or '/proposals' in request.path or '/creative-pulse' in request.path or '/lessons' in request.path %}active{% endif %}">
-                            Intelligence
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                        </button>
-                        <div class="nav-dropdown-menu">
-                            <a href="/sentiment" class="{% if '/sentiment' in request.path %}active{% endif %}">
-                                💭 Sentiment
-                            </a>
-                            <a href="/patterns" class="{% if '/patterns' in request.path %}active{% endif %}">
-                                🔍 Patterns
-                            </a>
-                            <a href="/sprint-board" class="{% if '/sprint-board' in request.path %}active{% endif %}">
-                                📋 Sprint Board
-                            </a>
-                            <a href="/proposals" class="{% if '/proposals' in request.path %}active{% endif %}">
-                                💡 Proposals
-                            </a>
-                            <a href="/creative-pulse" class="{% if '/creative-pulse' in request.path %}active{% endif %}">
-                                ✨ Creative Pulse
-                            </a>
-                            <a href="/lessons" class="{% if '/lessons' in request.path %}active{% endif %}">
-                                📚 Lessons Learned
-                            </a>
-                        </div>
-                    </div>
-
-                    <!-- Social Dropdown (reorganized: +RPG +Roundtable) -->
-                    <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/social' in request.path or '/sources' in request.path or '/rpg' in request.path or '/roundtable' in request.path %}active{% endif %}">
-                            Social
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                        </button>
-                        <div class="nav-dropdown-menu">
-                            <a href="/social" class="{% if request.path == '/social' %}active{% endif %}">
-                                📱 Social
-                            </a>
-                            <a href="/sources" class="{% if '/sources' in request.path %}active{% endif %}">
-                                🔗 Sources
-                            </a>
-                            <a href="/rpg" class="{% if '/rpg' in request.path %}active{% endif %}">
-                                🎲 RPG
-                            </a>
-                            <a href="/roundtable" class="{% if '/roundtable' in request.path %}active{% endif %}">
-                                🔄 Roundtable
-                            </a>
-                            <a href="#" class="disabled" style="opacity:0.5; pointer-events:none;">
-                                📓 Moltbook (coming soon)
-                            </a>
-                        </div>
-                    </div>
-
-                    <!-- Agents Dropdown (reorganized: -roundtable -dashboard +sessions) -->
-                    <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/chat' in request.path or '/agent-manager' in request.path or '/sessions' in request.path or '/operations/focus' in request.path %}active{% endif %}">
-                            <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
-                                <path d="M6 1a.5.5 0 0 1 .5.5V2h3v-.5a.5.5 0 0 1 1 0V2h.5A1.5 1.5 0 0 1 12.5 3.5V4h.5A1.5 1.5 0 0 1 14.5 5.5v5A1.5 1.5 0 0 1 13 12h-.5v.5A1.5 1.5 0 0 1 11 14h-1.5a.5.5 0 0 1 0-1H11a.5.5 0 0 0 .5-.5V12h-7v.5a.5.5 0 0 0 .5.5H6.5a.5.5 0 0 1 0 1H5a1.5 1.5 0 0 1-1.5-1.5V12H3A1.5 1.5 0 0 1 1.5 10.5v-5A1.5 1.5 0 0 1 3 4h.5v-.5A1.5 1.5 0 0 1 5 2h.5v-.5A.5.5 0 0 1 6 1zM3 5a.5.5 0 0 0-.5.5v5A.5.5 0 0 0 3 11h10a.5.5 0 0 0 .5-.5v-5A.5.5 0 0 0 13 5H3zm2 2a1 1 0 1 1 0 2 1 1 0 0 1 0-2zm6 0a1 1 0 1 1 0 2 1 1 0 0 1 0-2z"/>
-                            </svg>
-                            Agents
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                        </button>
-                        <div class="nav-dropdown-menu">
-                            <a href="/chat/" class="{% if '/chat' in request.path %}active{% endif %}">
-                                💬 Chat
-                            </a>
-                            <a href="/agent-manager" class="{% if '/agent-manager' in request.path %}active{% endif %}">
-                                🤖 Agent Manager
-                            </a>
-                            <a href="/sessions" class="{% if '/sessions' in request.path %}active{% endif %}">
-                                💬 Sessions
-                            </a>
-                            <a href="/operations/focus/" class="{% if '/operations/focus' in request.path %}active{% endif %}">
-                                🎭 Focus Profiles
-                            </a>
-                        </div>
-                    </div>
-
-                    <!-- Skills Dropdown (reorganized: +skill-stats, merged catalog into health) -->
-                    <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/skills' in request.path or '/skill-graph' in request.path or '/skill-health' in request.path or '/skill-stats' in request.path %}active{% endif %}">
-                            <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
-                                <path d="M1 3a2 2 0 0 1 2-2h3v2H3v10h10V10h2v3a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V3z"/>
-                                <path d="M7.854 2.146a.5.5 0 0 1 .707 0l1.147 1.147 1.146-1.147a.5.5 0 1 1 .708.708L10.415 4l1.147 1.146a.5.5 0 0 1-.708.708L9.708 4.707 8.561 5.854a.5.5 0 0 1-.707-.708L9 4 7.854 2.854a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                            Skills
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                        </button>
-                        <div class="nav-dropdown-menu">
-                            <a href="/skill-health" class="{% if '/skill-health' in request.path %}active{% endif %}">
-                                🩺 Skill Health
-                            </a>
-                            <a href="/skill-graph" class="{% if '/skill-graph' in request.path %}active{% endif %}">
-                                🔗 Skill Graph
-                            </a>
-                            <a href="/skill-stats" class="{% if '/skill-stats' in request.path %}active{% endif %}">
-                                📊 Skill Stats
-                            </a>
-                        </div>
-                    </div>
-
-                    <!-- Operations Dropdown (S-07: slimmed) -->
-                    <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/heartbeat' in request.path or '/performance' in request.path or '/services' in request.path or '/task-queue' in request.path or '/queue-manager' in request.path %}active{% endif %}">
-                            <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
-                                <path d="M9.405 1.05c-.413-1.4-2.397-1.4-2.81 0l-.1.34a1.464 1.464 0 0 1-2.105.872l-.31-.17c-1.283-.698-2.686.705-1.987 1.987l.169.311c.446.82.023 1.841-.872 2.105l-.34.1c-1.4.413-1.4 2.397 0 2.81l.34.1a1.464 1.464 0 0 1 .872 2.105l-.17.31c-.698 1.283.705 2.686 1.987 1.987l.311-.169a1.464 1.464 0 0 1 2.105.872l.1.34c.413 1.4 2.397 1.4 2.81 0l.1-.34a1.464 1.464 0 0 1 2.105-.872l.31.17c1.283.698 2.686-.705 1.987-1.987l-.169-.311a1.464 1.464 0 0 1 .872-2.105l.34-.1c1.4-.413 1.4-2.397 0-2.81l-.34-.1a1.464 1.464 0 0 1-.872-2.105l.17-.31c.698-1.283-.705-2.686-1.987-1.987l-.311.169a1.464 1.464 0 0 1-2.105-.872l-.1-.34zM8 10.93a2.929 2.929 0 1 1 0-5.86 2.929 2.929 0 0 1 0 5.858z"/>
-                            </svg>
-                            Operations
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                        </button>
-                        <div class="nav-dropdown-menu">
-                            <a href="/heartbeat" class="{% if '/heartbeat' in request.path %}active{% endif %}">
-                                💓 Heartbeat
-                            </a>
-                            <a href="/performance" class="{% if '/performance' in request.path %}active{% endif %}">
-                                📈 Performance
-                            </a>
-                            <a href="/task-queue" class="{% if '/task-queue' in request.path or '/queue-manager' in request.path %}active{% endif %}">
-                                📋 Queue Manager
-                            </a>
-                            <a href="/services" class="{% if '/services' == request.path %}active{% endif %}">
-                                ⚙️ Services
-                            </a>
-                            <a href="/api/docs" target="_blank">
-                                📖 API Docs
-                            </a>
-                        </div>
-                    </div>
-
-                    <!-- Models Dropdown -->
-                    <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/models' in request.path or '/model-usage' in request.path or '/model-manager' in request.path %}active{% endif %}">
-                            <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16">
-                                <path d="M4 11a1 1 0 1 1 2 0v1a1 1 0 1 1-2 0v-1zm6-4a1 1 0 1 1 2 0v5a1 1 0 1 1-2 0V7zM7 9a1 1 0 0 1 2 0v3a1 1 0 1 1-2 0V9z"/>
-                                <path d="M4 1.5H3a2 2 0 0 0-2 2V14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V3.5a2 2 0 0 0-2-2h-1v1h1a1 1 0 0 1 1 1V14a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V3.5a1 1 0 0 1 1-1h1v-1z"/>
-                            </svg>
-                            Models
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                        </button>
-                        <div class="nav-dropdown-menu">
-                            <a href="/models" class="{% if '/models' == request.path %}active{% endif %}">
-                                🤖 Models & Pricing
-                            </a>
-                            <a href="/model-manager" class="{% if '/model-manager' in request.path %}active{% endif %}">
-                                ⚙️ Model Manager
-                            </a>
-                            <a href="/model-usage" class="{% if '/model-usage' in request.path %}active{% endif %}">
-                                📊 Model Usage
-                            </a>
-                        </div>
-                    </div>
-
-                    <!-- Security (single link, removed api-key-rotations) -->
-                    <a href="/security" class="{% if '/security' in request.path %}active{% endif %}">
-                        <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
-                            <path d="M8 0c-.69 0-1.843.265-3.185.842C3.46 1.424 2.086 2.255 1 3.2v4.59c0 2.94 1.587 5.67 4.19 7.213L8 16l2.81-.997C13.413 13.46 15 10.73 15 7.79V3.2c-1.086-.945-2.46-1.776-3.815-2.358C9.843.265 8.69 0 8 0zm0 1c.532 0 1.571.232 2.791.756 1.18.507 2.38 1.224 3.209 1.952V7.79c0 2.56-1.378 4.937-3.532 6.187L8 14.871l-2.468-.894A6.78 6.78 0 0 1 2 7.79V3.708c.829-.728 2.029-1.445 3.209-1.952C6.429 1.232 7.468 1 8 1z"/>
-                        </svg>
-                        Security
-                    </a>
-
-                    <!-- Identity Dropdown -->
-                    <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if '/soul' in request.path %}active{% endif %}">
-                            <svg width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true">
-                                <path d="M3 14s-1 0-1-1 1-4 6-4 6 3 6 4-1 1-1 1H3zm5-6a3 3 0 1 0 0-6 3 3 0 0 0 0 6z"/>
-                            </svg>
-                            Identity
-                            <svg class="chevron" viewBox="0 0 16 16" fill="currentColor">
-                                <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
-                            </svg>
-                        </button>
-                        <div class="nav-dropdown-menu">
-                            <a href="/soul" class="{% if '/soul' in request.path %}active{% endif %}">
-                                ✨ Soul & Identity
-                            </a>
-                        </div>
-                    </div>
-
+                {# In the header at every width: outside the list that collapses into the menu button. #}
+                <div class="nav-tools">
                     <div class="api-status" id="api-status" role="status" aria-live="polite">
                         <span class="status-dot" aria-hidden="true"></span>
                         <span>Loading...</span>
@@ -576,7 +297,7 @@
             if (isOpening) {
                 document.body.appendChild(navLinks);
             } else {
-                document.querySelector('nav').insertBefore(navLinks, document.querySelector('.menu-toggle'));
+                document.querySelector('nav').insertBefore(navLinks, document.querySelector('.nav-tools'));
             }
         }
 
@@ -628,6 +349,11 @@
             }
         });
 
+        // Escape closes the open menu, as it closes an open group
+        document.addEventListener('keydown', function(e) {
+            if (e.key === 'Escape' && document.getElementById('nav-links').classList.contains('active')) toggleMenu();
+        });
+
         // On mobile: close hamburger menu when a nav link is tapped
         document.querySelectorAll('.nav-links a[href]').forEach(link => {
             link.addEventListener('click', function() {
@@ -677,9 +403,13 @@
                 const allUp = critical.every(s => s.status === 'up');
                 const statusClass = allUp ? 'up' : 'partial';
                 el.innerHTML = `<span class="status-dot ${statusClass}"></span><span>${escapeHtml(allUp ? 'All Systems Online' : 'Partial')}</span>`;
+                // In a narrow header only the dot is shown (base.css): the words stay as its title.
+                el.title = allUp ? 'All Systems Online' : 'Partial';
             })
             .catch(() => {
-                document.getElementById('api-status').innerHTML = '<span class="status-dot down"></span><span>Offline</span>';
+                const el = document.getElementById('api-status');
+                el.innerHTML = '<span class="status-dot down"></span><span>Offline</span>';
+                el.title = 'Offline';
             });
     </script>
 
