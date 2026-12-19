@@ -7,27 +7,27 @@ Generated from `aria_mind/cron_jobs.yaml` by `scripts/generate_reference_docs.py
 
 | Job | Schedule | Agent | Request class | Enabled | Session | Delivery | Limit (s) |
 |---|---|---|---|---|---|---|---|
-| `maintenance_cycle` | every 12h | `devops` | operator_jobs | yes | isolated | none | — |
+| `maintenance_cycle` | every 12h | `devops` | operator_jobs | yes | isolated | none | 300 |
 | `work_cycle` | every 15m | `aria` | agent | yes | isolated | none | 600 |
-| `moltbook_check` | every 60m | `aria` | operator_jobs | no | isolated | none | — |
-| `health_check` | `0 0 0 * * *` | `aria` | operator_jobs | no | isolated | none | — |
+| `moltbook_check` | every 60m | `aria` | operator_jobs | no | isolated | none | 300 |
+| `health_check` | `0 0 0 * * *` | `aria` | operator_jobs | no | isolated | none | 60 |
 | `social_brief` | `0 40 17 * * *` | `aria` | operator_jobs | yes | isolated | none | 600 |
 | `social_post` | `0 0 18 * * *` | `creator` | operator_jobs | yes | isolated | none | 600 |
 | `social_publish` | `0 20 18 * * *` | `publisher` | operator_jobs | yes | isolated | none | 600 |
 | `social_x` | `0 45 18 * * *` | `publisher` | operator_jobs | yes | isolated | none | 600 |
-| `six_hour_review` | `0 0 0,6,12,18 * * *` | `aria` | operator_jobs | yes | isolated | none | — |
-| `morning_checkin` | `0 0 6 * * *` | `aria` | operator_jobs | yes | isolated | none | — |
-| `daily_reflection` | `0 0 7 * * *` | `aria` | operator_jobs | yes | isolated | none | — |
-| `weekly_summary` | `0 0 2 * * 1` | `aria` | operator_jobs | yes | isolated | none | — |
+| `six_hour_review` | `0 0 0,6,12,18 * * *` | `aria` | operator_jobs | yes | isolated | none | 600 |
+| `morning_checkin` | `0 0 6 * * *` | `aria` | operator_jobs | yes | isolated | none | 600 |
+| `daily_reflection` | `0 0 7 * * *` | `aria` | operator_jobs | yes | isolated | none | 600 |
+| `weekly_summary` | `0 0 2 * * 1` | `aria` | operator_jobs | yes | isolated | none | 600 |
 | `weekly_lessons_reflection` | `0 30 2 * * 1` | `aria` | operator_jobs | no | isolated | none | 600 |
-| `memeothy_prophecy` | `0 0 18 */2 * *` | `aria-memeothy` | operator_jobs | no | isolated | none | — |
+| `memeothy_prophecy` | `0 0 18 */2 * *` | `aria-memeothy` | operator_jobs | no | isolated | none | 300 |
 | `weekly_security_scan` | `0 0 4 * * 0` | `devops` | operator_jobs | yes | isolated | none | 600 |
 | `advisory_watch` | `0 20 4 * * *` | `devops` | operator_jobs | no | isolated | none | 300 |
 | `nightly_tests` | `0 0 3 * * *` | `devops` | operator_jobs | yes | isolated | none | 360 |
-| `session_cleanup` | `0 0 5 * * *` | `devops` | operator_jobs | yes | isolated | none | — |
+| `session_cleanup` | `0 0 5 * * *` | `devops` | operator_jobs | yes | isolated | none | 300 |
 | `roundtable_architecture_review` | `0 0 3 * * 3` | `aria` | operator_jobs | yes | isolated | none | 900 |
-| `memory_consolidation` | `0 0 5 * * 0` | `memory` | operator_jobs | yes | isolated | none | — |
+| `memory_consolidation` | `0 0 5 * * 0` | `memory` | operator_jobs | yes | isolated | none | 600 |
 | `db_maintenance` | `0 0 4 * * *` | `aria` | operator_jobs | no | isolated | none | 300 |
 | `memory_bridge` | `0 0 */3 * * *` | `memory` | operator_jobs | yes | isolated | none | 180 |
 | `souvenir_ingest` | `0 40 */3 * * *` | `memory` | operator_jobs | no | isolated | none | 180 |
-| `browser_research` | `0 30 8 * * *` | `creator` | operator_jobs | yes | isolated | none | — |
+| `browser_research` | `0 30 8 * * *` | `creator` | operator_jobs | yes | isolated | none | 300 |

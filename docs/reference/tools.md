@@ -3,15 +3,11 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-346 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
-
-347 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+351 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 11 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 66 | — | — |
-
 | `api_client` | 1 | 67 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
@@ -53,7 +49,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `social` | 3 | 7 | `api_client`, `moltbook` | active |
 | `sprint_manager` | 3 | 7 | `api_client` | active |
 | `telegram` | 3 | 4 | `api_client` | active |
-| `tickets` | 3 | 12 | `api_client` | active |
+| `tickets` | 4 | 16 | `api_client` | active |
 | `unified_search` | 3 | 4 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
@@ -689,6 +685,10 @@ Tickets: one store of work with states, criteria, checks and sprints. Beside the
 | `tickets__move_ticket` | `ticket_id`*, `to`*, `reason`, `block_kind`, `close_as`, `deliverable_path` | Move a ticket to another state: one of the `transitions` its last answer listed. A move to a blocked state names block_kind. A move that closes the ticket runs its checks again and reports them in th… |
 | `tickets__set_criterion` | `ticket_id`*, `criterion`, `criterion_id`, `met` | Add a criterion to a ticket (criterion alone), or with criterion_id reword that criterion or set your mark on it (met). The server's mark is not written here. |
 | `tickets__ask_check` | `ticket_id`*, `check`*, `params`, `criterion_id` | Ask the server to run one check of the catalog's closed list on a ticket; it only reads. The result (passed or failed, with its evidence) is kept beside your mark. A check name or a parameter the cat… |
+| `tickets__queue_ticket` | `ticket_id`*, `agent`, `focus`, `move_to`, `note`, `paths` | Queue a ticket for the executor, which runs only what you queue. It starts a session of the agent you name with the whole ticket in its prompt (title, description, every criterion with its marks, due… |
+| `tickets__withdraw_queued` | `entry_id`* | Take a queued ticket back before the executor started it. An entry a specialist is at work on is not withdrawn: it ends with its result. |
+| `tickets__queued_tickets` | `state`, `ticket_id`, `limit` | Read the executor's queue, newest entry first: each entry with its state (`states` in the answer says what each means), the agent, the attempts, the session_id of the specialist, and in `result` the… |
+| `tickets__ticket_events` | `ticket_id`*, `newest_first`, `limit`, `offset` | Read the history of a ticket: every change with who made it and when, and what the executor recorded. An executor_result event names the specialist's session_id, the artifact paths, the move made and… |
 | `tickets__create_sprint` | `name`*, `starts_on`, `ends_on`, `capacity`, `note` | Store a sprint: a name with optional dates, capacity and note. A name that is there is refused, and the refusal says what it holds. Tickets enter it with tickets__plan_sprint. |
 | `tickets__plan_sprint` | `sprint`*, `ticket_ids`* | Put tickets into a sprint: each carries the sprint name. One write per ticket; the answer names every ticket and fails if one was not changed. |
 | `tickets__order_tickets` | `ticket_ids`* | Set your order of tickets: the first id gets rank 1, the next rank 2, and so on. Lists and the board show ranked tickets first, in this order. |
