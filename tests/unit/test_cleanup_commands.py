@@ -122,6 +122,7 @@ def store(models, monkeypatch, tmp_path):
 
     monkeypatch.setattr(artifacts, "ARIA_MEMORIES_PATH", tmp_path)
     monkeypatch.setattr(cc, "SemanticMemory", models.SemanticMemory)
+    monkeypatch.setattr(cc, "EngineRateLimitWindow", models.EngineRateLimitWindow)
     return _Store(cc, tmp_path)
 
 
@@ -250,3 +251,34 @@ def test_a_text_without_content_is_nothing_a_bare_label_or_a_printed_tool_call(s
     printed = "[work_cycle] <function=api_client__get_goals>"
     assert is_tool_call_text(printed) and classes(printed) == ["tool_call_text"]
     assert classes("The answer mentions <tool_call> in passing") == []
+
+
+@pytest.fixture
+def window(models, store):
+    def add(key, age: timedelta):
+        written = datetime.now(timezone.utc) - age
+        row = models.EngineRateLimitWindow(
+            id=uuid.uuid4(), window_key=key, window_type="session", events=[written.isoformat()], updated_at=written,
+        )
+        store.tables["rate_limit_windows"].append(row)
+        return row
+    return add
+
+
+def test_stale_rate_limit_windows_are_exported_then_removed_and_a_live_one_stays(store, window, capsys):
+    from aria_engine.session_protection import WINDOW_SECONDS
+
+    stale = [window(f"session-{n}", timedelta(seconds=WINDOW_SECONDS + 60 + n)) for n in range(3)]
+    live = window("session-live", timedelta(seconds=WINDOW_SECONDS - 60))
+
+    assert _run(store, "rate-limit-windows") == 0
+    assert "stale (last written more than 60 minutes ago, so every event has passed): 3" in capsys.readouterr().out
+    assert len(store.tables["rate_limit_windows"]) == 4 and store.written() == [] and store.commits == 0
+
+    assert _run(store, "rate-limit-windows", "--yes", "--batch", "2") == 0
+    assert store.tables["rate_limit_windows"] == [live] and store.deleted_before_written == []
+    lines = store.written()
+    assert sorted(line["id"] for line in lines) == sorted(str(row.id) for row in stale)
+    assert all(line["reason"] == "stale" and line["events"] and line["window_key"] for line in lines)
+    assert list((store.root / "exports" / "rate_limit").glob("stale-*.jsonl")) and store.commits == 2
+    assert "then deleted: 3 rows" in capsys.readouterr().out

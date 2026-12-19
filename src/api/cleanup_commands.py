@@ -4,6 +4,7 @@ Run inside the aria-api container, from /app:
 
     python cleanup_commands.py semantic-duplicates            # dry run: counts, nothing changes
     python cleanup_commands.py semantic-duplicates --yes      # export, then delete
+    python cleanup_commands.py rate-limit-windows [--yes]
 
 Every command is a dry run unless --yes is given. A removal follows _export_then_delete of
 routers/working_memory.py: each row is appended whole to a file under aria_memories/exports/ and
@@ -17,15 +18,16 @@ import asyncio
 import json
 import sys
 from collections import Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import Text, cast, delete, func, or_, select
 from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, array
 
 from aria_engine.seed_text import TOOL_CALL_TEXT
+from aria_engine.session_protection import WINDOW_SECONDS
 from config import CLEANUP_BATCH_ROWS
-from db.models import SemanticMemory
+from db.models import EngineRateLimitWindow, SemanticMemory
 
 # ── What every command shares ────────────────────────────────────────────────
 
@@ -247,6 +249,64 @@ def _semantic_lines(report: dict) -> list[str]:
     ]
 
 
+# ── C-10: rate-limit windows whose hour has passed ───────────────────────────
+
+RATE_LIMIT_LOCK = "aria.cleanup.rate_limit_windows"
+RATE_LIMIT_EXPORT = ("exports", "rate_limit")
+
+
+def stale_windows_clause(now: datetime):
+    """A window last written before the longest window began: every event in it has passed.
+
+    The engine writes a row whole with each event, so updated_at is the time of its newest event;
+    no limit counts such a row, and the engine leaves it out when it loads the windows at start.
+    """
+    return EngineRateLimitWindow.updated_at < now - timedelta(seconds=WINDOW_SECONDS)
+
+
+async def _window_counts(db, now: datetime) -> dict:
+    rows = select(func.count()).select_from(EngineRateLimitWindow)
+    return {"rows": await _number(db, rows), "stale": await _number(db, rows.where(stale_windows_clause(now)))}
+
+
+async def _stale_windows_batch(db, batch: int, name: str, now: datetime) -> int:
+    rows = await _locked(db, (
+        select(EngineRateLimitWindow).where(stale_windows_clause(now))
+        .order_by(EngineRateLimitWindow.updated_at).limit(batch)
+    ))
+    return await export_then_delete(db, EngineRateLimitWindow, rows, name, lambda row: {"reason": "stale"})
+
+
+async def rate_limit_windows(sessions, act: bool, batch: int = CLEANUP_BATCH_ROWS, now: datetime | None = None) -> dict:
+    """Count, and with ``act`` remove, the rate-limit windows that hold only passed events."""
+    now = now or datetime.now(timezone.utc)
+    name = _export_file(RATE_LIMIT_EXPORT, "stale", now)
+    async with sessions() as db:
+        report = {"file": name, "before": await _window_counts(db, now)}
+    if not act:
+        return report
+    removed, ended = await _in_batches(
+        sessions, RATE_LIMIT_LOCK, lambda db: _stale_windows_batch(db, batch, name, now))
+    async with sessions() as db:
+        report["after"] = await _window_counts(db, now)
+    return {**report, "removed": removed, "lock_was_held": not ended}
+
+
+def _window_lines(report: dict) -> list[str]:
+    before = report["before"]
+    lines = [
+        f"rows in aria_engine.rate_limit_windows: {before['rows']}",
+        f"stale (last written more than {int(WINDOW_SECONDS // 60)} minutes ago, so every event has passed): {before['stale']}",
+    ]
+    if "removed" not in report:
+        return lines + [f"a run with --yes writes {before['stale']} rows to aria_memories/{report['file']}, then deletes them"]
+    after = report["after"]
+    return lines + [
+        f"written to aria_memories/{report['file']}, then deleted: {report['removed']} rows",
+        f"left: {after['rows']} rows, {after['stale']} of them stale at the start of this run",
+    ]
+
+
 # ── The command line ─────────────────────────────────────────────────────────
 
 # name: (what it does, the coroutine, the lines of its report)
@@ -254,6 +314,10 @@ COMMANDS = {
     "semantic-duplicates": (
         "semantic rows without content and copies of an older row of the same source (S-154)",
         semantic_duplicates, _semantic_lines,
+    ),
+    "rate-limit-windows": (
+        "rows of aria_engine.rate_limit_windows whose window has passed (C-10)",
+        rate_limit_windows, _window_lines,
     ),
 }
 
