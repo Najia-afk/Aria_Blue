@@ -260,8 +260,18 @@
         fill: none;
         stroke: var(--flow-colour);
         stroke-width: 1.6;
-        stroke-dasharray: 6 5;
         stroke-linecap: round;
+    }
+    /* Measured: solid, with its figure. Declared in the code and not counted: dashed, without one. */
+    .flow-edge.is-declared .flow-line {
+        opacity: 0.75;
+        stroke-dasharray: 6 5;
+    }
+    .flow-head {
+        fill: var(--flow-colour);
+    }
+    .flow-edge.is-idle .flow-head {
+        opacity: 0.3;
     }
     .flow-edge.is-idle .flow-line {
         opacity: 0.3;
@@ -507,6 +517,9 @@
     .flow-svg.is-tracing .flow-node:not(.is-traced) {
         opacity: 0.28;
     }
+    .flow-svg.is-tracing .flow-node.is-traced {
+        opacity: 1;
+    }
     .flow-trace-line {
         fill: none;
         stroke: var(--flow-colour);
@@ -529,6 +542,13 @@
         margin-bottom: 12px;
         padding-bottom: 8px;
         border-bottom: 1px solid var(--border-color);
+    }
+    /* Beneath the figures of what was pressed. */
+    .flow-panel-trace:not(:first-child) {
+        margin: 14px 0 0;
+        padding: 8px 0 0;
+        border-top: 1px solid var(--border-color);
+        border-bottom: 0;
     }
     .flow-legend-note {
         flex-wrap: wrap;
@@ -575,7 +595,7 @@
     <div class="flow-header">
         <div>
             <h2 id="flow-heading">How she works, live</h2>
-            <p class="status-source">Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}</p>
+            <p class="status-source">Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure. Press an item (a job, an agent, a skill, a router, a table, an endpoint) to light its relations across the layers; press empty space, or Clear, to return.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}</p>
         </div>
         <div class="flow-tools">
             <div class="flow-periods" role="group" aria-label="Reading">
@@ -601,7 +621,7 @@
         </div>
         <button type="button" class="flow-button" id="flow-trace-clear" hidden>Clear</button>
         <span class="flow-read" id="flow-trace-state" role="status"></span>
-        <label class="flow-idle"><input type="checkbox" id="flow-hide-idle"> Hide idle</label>
+        <label class="flow-idle"><input type="checkbox" id="flow-hide-idle" checked> Hide idle</label>
     </div>
     <div class="flow-body">
         <div class="flow-stage" id="flow-stage">

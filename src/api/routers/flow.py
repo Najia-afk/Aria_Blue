@@ -38,7 +38,7 @@ from aria_models import workspace as workspace_catalog
 from db.models import (
     ActivityLog, AgentSession, EngineAgentState, EngineChatMessage, EngineChatMessageArchive, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
     ImprovementProposal, KnowledgeEntity, KnowledgeRelation, LessonLearned, Memory, ModelUsage, RecallLog,
-    SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
+    SecurityEvent, SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
     TicketRun, WebsiteSource, WorkingMemory,
 )
 from deps import SESSION_STARTER_KEY, get_db
@@ -47,8 +47,6 @@ logger = logging.getLogger("aria.api.flow")
 router = APIRouter(tags=["Flow"])
 
 _FLOW = workspace_catalog.value("flow")
-# What went out, as the brief digest names it: a post on one of these platforms is a post sent.
-_PUBLISHED = workspace_catalog.value("digests", "brief")["published_platforms"]
 
 # What is a choice comes from the catalog (section `flow`): the layers and their order, the fixed
 # boxes, the kinds of line with their label and colour, the store groups with the rule that puts a
@@ -58,6 +56,8 @@ LAYERS = tuple((layer["key"], layer["label"]) for layer in _FLOW["layers"] if no
 OUTSIDE_LAYER = next((layer["key"], layer["label"]) for layer in _FLOW["layers"] if layer.get("outside"))
 KINDS = tuple((kind["key"], kind["label"], kind["heading"], kind["what"]) for kind in _FLOW["kinds"])
 _COLOUR = {kind["key"]: kind["colour"] for kind in _FLOW["kinds"]}
+# The kinds of line that are a request and its answer: a page draws a head at each end.
+_BOTH = frozenset(kind["key"] for kind in _FLOW["kinds"] if kind.get("both"))
 # The nodes with an inside a page can draw under them; an agent has one when it has sub-agents.
 OPENS = frozenset(box["id"] for box in _FLOW["boxes"] if box.get("opens"))
 
@@ -81,11 +81,17 @@ def store_groups(tables, rules=_FLOW["stores"], created=_FLOW["created_columns"]
 
 STORE_GROUPS = store_groups(Memory.metadata.tables)
 OTHER_AGENTS = "agent:other"
+# Where a turn of an agent runs (the chat engine the API builds), and the entrance of the API: boxes of the catalog.
+TURN = "chat_engine"
+GUARDS_BOX = "guards"
+# The service an embedding is posted to, and the box of the models behind their providers.
+MODEL_SERVICE = "model_service"
+MODELS_BOX = "models"
 _SEARCHED = (recall_policy.SENT, recall_policy.NOTHING)
 NOTE = (
     "Every count is the rows of the period in the table its edge names, counted by the API without a model. "
     "null: the source could not be read. Requests of api_client to the API are not stored: the edges between "
-    "the skills and the API carry the tool calls."
+    "the skills and the API carry the tool calls. An edge with basis declared is read from the code: it has no count."
 )
 
 
@@ -96,6 +102,11 @@ def _t(model) -> str:
 
 def _store(key: str) -> str:
     return f"store:{key}"
+
+
+def _endpoint(key: str) -> str:
+    """The node of an endpoint outside Aria; the catalog names the endpoints."""
+    return f"endpoint:{key}"
 
 
 class _Source:
@@ -202,6 +213,16 @@ def _edge(source: str, target: str, kind: str, parts: dict | None, what: str, co
             "count": count, "what": what, "parts": _parts(parts)}
 
 
+def _stated(source: str, target: str, kind: str, what: str) -> dict:
+    """A line the code declares and no stored row counts: a page draws it dashed, without a figure."""
+    return {**_edge(source, target, kind, None, what, count=None), "basis": DECLARED}
+
+
+def _box(box_id: str) -> dict:
+    """A fixed box as the catalog words it."""
+    return next(box for box in _FLOW["boxes"] if box["id"] == box_id)
+
+
 def _name(value) -> str:
     return "none" if value is None else str(value)
 
@@ -236,7 +257,25 @@ async def _schedule_edges(source: _Source, since: datetime, agents: _Agents) -> 
         EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED)))
     what = (f"Runs of scheduled jobs the scheduler started for this agent, by outcome ({_t(EngineRun)}, kind "
             f"{engine_runs.CRON}; none: still open). A skipped cycle was not started and is not counted.")
-    return [_edge("engine", node, "schedule", parts, what) for node, parts in _by_agent(agents, rows).items()]
+    posted = ("Runs of scheduled jobs the scheduler started, by outcome: a prompt job is posted to the API's chat endpoint as a "
+              f"scheduled session and its turn runs in the chat engine ({_t(EngineRun)}, kind {engine_runs.CRON}). The row does not "
+              "say which kind of job ran: a skill or pipeline job, which does not pass here, counts too.")
+    return [_edge("engine", TURN, "schedule", _by(rows, 1), posted),
+            *[_edge(TURN, node, "schedule", parts, what) for node, parts in _by_agent(agents, rows).items()]]
+
+
+async def _trigger_edges(source: _Source, since: datetime) -> list[dict]:
+    """What a trigger does beside starting a turn: the scheduler's own rows, measured, and the ways the code declares."""
+    rows = await source.rows("rows of the scheduler", _grouped((EngineRun.outcome,), EngineRun.kind == engine_runs.CRON, EngineRun.started_at >= since))
+    return [
+        _edge("engine", _store_with(EngineRun), "write", _by(rows, 0),
+              f"Run rows the scheduler wrote itself in the period, by outcome, a skipped cycle too ({_t(EngineRun)}, kind "
+              f"{engine_runs.CRON}). These rows do not pass the API; they are also among the rows written of their store group."),
+        _stated("operator", "api", "dashboard", "The dashboard asks the API for what its pages show. Page loads are not stored."),
+        _stated("engine", "skills", "job", "A skill or pipeline job calls its skill in the scheduler's process, and the skill reaches "
+                "the API through the API client. A run row does not say which kind of job it was."),
+        *[_stated(_endpoint(end["key"]), GUARDS_BOX, "webhook", end["receives"]) for end in _FLOW["endpoints"] if end.get("receives")],
+    ]
 
 
 def _delegations(since: datetime):
@@ -262,13 +301,19 @@ async def _tool_edges(source: _Source, since: datetime, agents: _Agents) -> list
     rows = await source.rows("tool calls", _grouped(
         (SkillInvocation.agent_id, SkillInvocation.skill_name), SkillInvocation.created_at >= since))
     by_skill = _by(rows, 1)
+    leaving = (f"Tool calls of the skills that reach this endpoint, by skill ({_t(SkillInvocation)}; the catalog names the skills). "
+               "The skill calls its endpoint itself: these calls leave her without passing the API.")
     through = (f"Tool calls of all agents, by skill ({_t(SkillInvocation)}). A call reaches the API through "
                "api_client; the requests themselves are not stored, so this is the calls, not the requests.")
     return [
         *[_edge(node, "skills", "tool", parts, f"Tool calls this agent made, by skill ({_t(SkillInvocation)}).")
           for node, parts in _by_agent(agents, rows).items()],
         _edge("skills", "api_client", "tool", by_skill, through),
-        _edge("api_client", "api", "tool", by_skill, through),
+        _edge("api_client", GUARDS_BOX, "tool", by_skill, through),
+        _edge(GUARDS_BOX, "api", "tool", by_skill, through),
+        *[_edge("skills", _endpoint(end["key"]), "tool",
+                None if by_skill is None else {skill: by_skill[skill] for skill in end["skills"] if by_skill.get(skill)}, leaving)
+          for end in _FLOW["endpoints"]],
     ]
 
 
@@ -279,11 +324,14 @@ async def _model_edges(source: _Source, since: datetime) -> list[dict]:
     by_class, by_provider = _by(rows, 0), _by(rows, 1)
     table = f"{_t(ModelUsage)}, the call kinds of a provider request"
     return [
-        _edge("operator", "engine", "chat", None,
-              f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}).",
+        _edge("operator", TURN, "chat", None,
+              f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}). "
+              "A chat turn enters the API at its chat endpoint and runs in the chat engine there.",
               count=None if by_class is None else by_class.get(allowance.OPERATOR_CHAT, 0)),
-        _edge("engine", "gateway", "model", by_class, f"Provider requests, by request class ({table})."),
-        _edge("gateway", "provider", "model", by_provider, f"Provider requests, by provider ({table})."),
+        _edge(TURN, "gateway", "model", by_class, f"Provider requests, by request class ({table})."),
+        _edge("gateway", "provider", "model", by_provider, f"Provider requests, by provider ({table}). Her gateway sends a request "
+              "straight to its provider, with the client library in the API's process: it does not pass the model service."),
+        _edge("provider", MODELS_BOX, "model", by_provider, f"Provider requests, by provider: a model behind it answers each ({table})."),
     ]
 
 
@@ -294,12 +342,13 @@ async def _recall_edges(source: _Source, since: datetime) -> list[dict]:
     counted = (f"{_t(RecallLog)}, outcome {' or '.join(_SEARCHED)}; a recall that was off by policy or "
                "kept from an isolated agent did not search and is not counted")
     return [
-        _edge("engine", "embedding", "embedding", of_kind(recall_policy.SEMANTIC),
-              f"Queries of semantic recalls: each is embedded by the local model or answered from its cache ({counted}). "
-              "Embeddings made when a memory is stored are not here."),
-        _edge("engine", _store_with(SemanticMemory), "recall", of_kind(recall_policy.SEMANTIC),
+        _edge(TURN, MODEL_SERVICE, "embedding", of_kind(recall_policy.SEMANTIC),
+              f"Queries of semantic recalls: each is posted to the model service, which has the embedding model embed it, or is "
+              f"answered from the cache ({counted}). Embeddings made when a memory is stored are not here."),
+        _stated(MODEL_SERVICE, "provider", "embedding", _served_embedding()),
+        _edge(TURN, _store_with(SemanticMemory), "recall", of_kind(recall_policy.SEMANTIC),
               f"Semantic recalls that searched her memories, by outcome ({counted})."),
-        _edge("engine", _store_with(EngineChatSession), "recall", of_kind(recall_policy.ARCHIVE),
+        _edge(TURN, _store_with(EngineChatSession), "recall", of_kind(recall_policy.ARCHIVE),
               f"Recalls that searched the archived conversations, by outcome ({counted})."),
     ]
 
@@ -324,11 +373,16 @@ async def _write_edges(source: _Source, since: datetime) -> list[dict]:
 
 
 async def _post_edges(source: _Source, since: datetime) -> list[dict]:
+    """Posts sent end on the endpoint of their platform: the catalog names the platforms of an endpoint."""
+    ends = [end for end in _FLOW["endpoints"] if end.get("platforms")]
     rows = await source.rows("posts sent", _grouped(
-        (SocialPost.platform,), SocialPost.posted_at >= since, SocialPost.platform.in_(_PUBLISHED)))
-    what = (f"Posts sent, by platform ({_t(SocialPost)} on {', '.join(_PUBLISHED)}). "
-            "What readers answered is not counted.")
-    return [_edge("api", _store_with(SocialPost), "post", _by(rows, 0), what)]
+        (SocialPost.platform,), SocialPost.posted_at >= since,
+        SocialPost.platform.in_(sorted({platform for end in ends for platform in end["platforms"]}))))
+    sent = _by(rows, 0)
+    what = f"Posts sent on this platform, by the time they were posted ({_t(SocialPost)}). What readers answered is not counted."
+    return [_edge("skills", _endpoint(end["key"]), "post",
+                  None if sent is None else {platform: sent[platform] for platform in end["platforms"] if sent.get(platform)}, what)
+            for end in ends]
 
 
 async def _ticket_edges(source: _Source, since: datetime, agents: _Agents) -> list[dict]:
@@ -365,8 +419,11 @@ def _nodes(agents: _Agents) -> list[dict]:
     stores = [{"id": _store(key), "layer": _FLOW["stores_layer"], "role": "store", "label": label,
                "sub": f"{len(tables)} tables", "tables": [name for name, _ in tables], "opens": True,
                "icon": _FLOW["icons"].get("store")} for key, label, tables in STORE_GROUPS]
+    ends = [{"id": _endpoint(end["key"]), "layer": _FLOW["endpoints_layer"], "role": "endpoint", "label": end["label"],
+             "sub": end["sub"], "opens": False, "icon": end["icon"]} for end in _FLOW["endpoints"]]
     nodes: list[dict] = []
     for layer in _FLOW["layers"]:
+        nodes.extend(ends if layer["key"] == _FLOW["endpoints_layer"] else [])
         nodes.extend(box for box in boxes if box["layer"] == layer["key"])
         nodes.extend(agents.nodes() if layer["key"] == _FLOW["agents_layer"] else [])
         nodes.extend(stores if layer["key"] == _FLOW["stores_layer"] else [])
@@ -393,6 +450,7 @@ async def flow(
     edges = [
         *await _model_edges(source, since),
         *await _schedule_edges(source, since, agents),
+        *await _trigger_edges(source, since),
         *await _delegation_edges(source, since, agents),
         *await _tool_edges(source, since, agents),
         *await _write_edges(source, since),
@@ -404,10 +462,11 @@ async def flow(
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         "periods": _FLOW["periods"],
         "refresh_seconds": _FLOW["refresh_seconds"],
-        "layers": [*({"key": key, "label": label} for key, label in LAYERS),
-                   {"key": OUTSIDE_LAYER[0], "label": OUTSIDE_LAYER[1], "outside": True}],
-        "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key]}
+        "layers": [{"key": layer["key"], "label": layer["label"], **({"outside": True} if layer.get("outside") else {})}
+                   for layer in _FLOW["layers"]],
+        "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key], "both": key in _BOTH}
                   for key, label, heading, what in KINDS],
+        "legend": _FLOW["legend"],
         "nodes": _nodes(agents),
         "edges": edges,
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
@@ -447,6 +506,33 @@ def model_names() -> dict | None:
     except Exception as exc:
         logger.warning("flow: the model catalog could not be read: %s", exc)
         return None
+
+
+def model_serving() -> tuple[dict, list] | None:
+    """({model id: its provider}, the ids of the embedding models) as the catalog of models gives them through its
+    loader. The provider is the entry's provider_label (a hosted provider or a local runtime), not its field
+    `provider`, which names the client library and is the same for every model. None: it cannot be read."""
+    try:
+        from aria_models.loader import get_provider_label
+        from routers.models_config import _load_catalog
+
+        catalog = _load_catalog()
+        models = catalog.get("models") or {}
+        return ({key: get_provider_label(key, catalog) for key in models},
+                [key for key, entry in models.items() if "embedding" in (entry.get("type"), *(entry.get("tasks") or []))])
+    except Exception as exc:
+        logger.warning("flow: the providers of the models could not be read: %s", exc)
+        return None
+
+
+def _served_embedding() -> str:
+    """Where an embedding goes from the model service on, as the catalog of models gives it."""
+    providers, embedding = model_serving() or ({}, [])
+    names = model_names() or {}
+    served = ", ".join(f"{names.get(key, key)} at {providers.get(key) or 'a provider the catalog does not name'}" for key in embedding)
+    return ("The model service forwards an embedding to the runtime that serves the embedding model"
+            f"{f' ({served})' if served else ''}, as the catalog of models gives it. Embedding requests are not in the usage "
+            "rows: declared, not counted.")
 
 
 def _figure(label: str, value, **more) -> dict:
@@ -505,6 +591,9 @@ def _tool_calls(*columns, where=()):
 
 
 NEVER = "never"
+# A table whose rows are not counted: a dash where its figure would stand and, as its title, why.
+DASH = "\u2014"
+NOT_COUNTED = "not counted: a count would read the whole table"
 
 
 def _newest(column, *where):
@@ -676,7 +765,7 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
     ordered = None if jobs is None else sorted(jobs, key=lambda job: (job[4] or never, str(job[1])), reverse=True)
     state = lambda job: " · ".join(["enabled" if job[3] else "disabled", job[5] or "never run"])  # noqa: E731
     return {
-        "kind": "engine", "label": "Engine", "sub": "scheduler, sessions",
+        "kind": "engine", "label": _box("engine")["label"], "sub": _box("engine")["sub"],
         "figures": [
             _figure("Scheduled jobs", None if jobs is None else len(jobs)),
             _figure("Enabled", None if jobs is None else sum(1 for job in jobs if job[3])),
@@ -694,7 +783,9 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
                    None if runs is None else _busiest([_row(f"{agents.name(agent_id)} · {_name(kind)}", count=int(count))
                                                        for agent_id, kind, count in runs])),
         ],
-        "children": [_child(f"job:{job[0]}", job[1] or job[0], state(job), runs_of(job), role="job")
+        # A job says its runs of the period, as a skill says its calls; its state is its title and in the panel.
+        "children": [_child(f"job:{job[0]}", job[1] or job[0], state(job) if runs_of(job) is None else f"{runs_of(job)} runs",
+                            runs_of(job), role="job", title=state(job))
                      for job in sorted(ordered or [], key=lambda job: -(runs_of(job) or 0))],
         "edges": [],
     }
@@ -707,38 +798,97 @@ def _usage(since: datetime):
             .group_by(ModelUsage.model, ModelUsage.provider))
 
 
+NOT_IN_USAGE = "its requests are not in the usage rows"
+NOT_RECORDED = "no row records it"
+
+
 async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict:
-    """The gateway by model, the provider by provider: requests and tokens of the period, as the usage rows name them."""
-    names = model_names()
+    """The providers, and the models behind them: requests and tokens of the period, as the usage rows name them.
+    A model's provider is the one the catalog of models gives it, else the one its usage rows name; what the
+    catalog names and no row of the period does stands at 0, and the embedding model without a figure."""
+    names, serving, box = model_names(), model_serving(), _box(node_id)
     if names is None:
         source.unavailable.append("the model catalog")
+    providers, embedding = serving or ({}, [])
     rows = await source.rows("provider requests", _usage(since))
-    by_model = node_id == "gateway"
+    by_model = node_id == MODELS_BOX
+    behind = lambda model, provider: providers.get(_name(model)) or _name(provider)  # noqa: E731
     used: dict = {}
+
+    def one(key: str) -> dict:
+        return used.setdefault(key, {"count": 0, "in": 0, "out": 0, "with": set()})
+
     for model, provider, tokens_in, tokens_out, count in rows or []:
-        one = used.setdefault(_name(model if by_model else provider), {"count": 0, "in": 0, "out": 0, "with": set()})
-        one["count"], one["in"], one["out"] = one["count"] + int(count), one["in"] + int(tokens_in), one["out"] + int(tokens_out)
-        one["with"].add(_name(provider if by_model else model))
-    listed = None if rows is None else _busiest([
-        _row((names or {}).get(key, key) if by_model else key, count=one["count"], key=key, tokens_in=one["in"], tokens_out=one["out"],
-             sub=f"{one['in']} tokens in · {one['out']} out · {', '.join(sorted(one['with']))}") for key, one in used.items()])
-    prefix, feeder = ("model", "engine") if by_model else ("provider", "gateway")
+        held = one(_name(model) if by_model else behind(model, provider))
+        held["count"], held["in"], held["out"] = held["count"] + int(count), held["in"] + int(tokens_in), held["out"] + int(tokens_out)
+        held["with"].add(behind(model, provider) if by_model else _name(model))
+    for model, provider in providers.items():
+        one(model if by_model else provider)["with"].add(provider if by_model else model)
+    silent = set(embedding) if by_model else set()
+
+    def row(key: str, held: dict) -> dict:
+        label, beside = (names or {}).get(key, key) if by_model else key, ", ".join(sorted(held["with"]))
+        if key in silent and not held["count"]:
+            return _row(label, key=key, count=None, sub=beside, uncounted=NOT_IN_USAGE)
+        return _row(label, count=held["count"], key=key, tokens_in=held["in"], tokens_out=held["out"],
+                    sub=f"{held['in']} tokens in · {held['out']} out · {beside}")
+
+    listed = None if rows is None else _busiest([row(key, held) for key, held in used.items()])
+    prefix, feeder = ("model", "provider") if by_model else ("provider", "gateway")
     what = f"Provider requests of the period ({_t(ModelUsage)}, the call kinds of a provider request)."
+
+    def child(row: dict) -> dict:
+        if "uncounted" in row:
+            return _child(f"{prefix}:{row['key']}", row["label"], DASH, None, role=prefix, counted=False,
+                          title=f"{row['sub']}: {NOT_IN_USAGE}")
+        return _child(f"{prefix}:{row['key']}", row["label"], f"{row['count']} requests", row["count"], role=prefix)
+
     return {
-        "kind": "models", "label": "Model gateway" if by_model else "Provider",
-        "sub": "every model call" if by_model else "answers requests",
+        "kind": "models", "label": box["label"], "sub": box["sub"],
         "figures": [
-            _figure("Models used" if by_model else "Providers used", None if rows is None else len(used)),
+            _figure("Models used" if by_model else "Providers used", None if rows is None else sum(1 for held in used.values() if held["count"])),
             _figure("Provider requests", None if rows is None else sum(one["count"] for one in used.values())),
             _figure("Tokens in", None if rows is None else sum(one["in"] for one in used.values())),
             _figure("Tokens out", None if rows is None else sum(one["out"] for one in used.values())),
             *([_figure("Models of the catalog", None if names is None else len(names))] if by_model else []),
         ],
         "groups": [_group("models" if by_model else "providers", "Models" if by_model else "Providers",
-                          f"{what} A model is named as the catalog names it, else as its usage rows do.", listed)],
-        "children": [_child(f"{prefix}:{row['key']}", row["label"], f"{row['count']} requests", row["count"], role=prefix)
-                     for row in listed or []],
-        "edges": [_edge(feeder, f"{prefix}:{row['key']}", "model", None, what, count=row["count"]) for row in listed or []],
+                          f"{what} A model is named as the catalog names it, else as its usage rows do; its provider is the one "
+                          "the catalog gives it, else the one its rows name.", listed)],
+        "children": [child(row) for row in listed or []],
+        "edges": [_edge(feeder, f"{prefix}:{row['key']}", "model", None, what, count=row["count"]) for row in listed or [] if row["count"]],
+    }
+
+
+async def _gateway_inside(source: _Source, since: datetime) -> dict:
+    """Her model gateway: what kept a model call back in the period, by the kind of the usage row that records it
+    (the catalog names the kinds), what holds one back without a row, and the provider requests by class."""
+    box, gates = _box("gateway"), _FLOW["gateway"]
+    rows = await source.rows("requests and refusals of the gateway", _grouped(
+        (ModelUsage.call_kind, ModelUsage.request_class), ModelUsage.created_at >= since))
+    by_kind = _by(rows, 0)
+    by_class = None if rows is None else _by([row for row in rows if row[0] in PROVIDER_REQUEST_KINDS], 1)
+    held = _busiest([_row(gate["label"], key=gate["kind"], sub=gate["what"], count=None if by_kind is None else by_kind.get(gate["kind"], 0))
+                     for gate in gates["refusals"]])
+    silent = [_row(gate["label"], key=gate["key"], sub=gate["what"], count=None, uncounted=NOT_RECORDED) for gate in gates["unstored"]]
+
+    def child(row: dict) -> dict:
+        quiet = "uncounted" in row
+        sub = DASH if quiet else "not available" if row["count"] is None else f"{row['count']} kept back"
+        return _child(f"gate:{row['key']}", row["label"], sub, row["count"], role="gate",
+                      title=f"{row['sub']} ({NOT_RECORDED})" if quiet else row["sub"], **({"counted": False} if quiet else {}))
+
+    return {
+        "kind": "gateway", "label": box["label"], "sub": box["sub"],
+        "figures": [_figure("Provider requests", None if by_class is None else sum(by_class.values())),
+                    _figure("Kept back or refused", None if by_kind is None else sum(row["count"] for row in held))],
+        "groups": [
+            _group("guards", "Guards of a model call", "What kept a call back in the period, by the kind of the usage row that "
+                   f"records it ({_t(ModelUsage)}); then what holds one back and writes no row.", [*held, *silent]),
+            _group("classes", "Provider requests by class", f"Requests the gateway sent to a provider, by request class ({_t(ModelUsage)}).",
+                   None if by_class is None else _busiest([_row(name, count=count) for name, count in by_class.items()])),
+        ],
+        "children": [child(row) for row in [*held, *silent]], "edges": [],
     }
 
 
@@ -757,11 +907,65 @@ def _api_inside(app) -> dict:
     counted: Counter = Counter(route.endpoint.__module__.rsplit(".", 1)[-1] for route in _api_routes(app.routes))
     routers = _busiest([_row(name, count=count) for name, count in counted.items()])
     return {
-        "kind": "api", "label": "API", "sub": "FastAPI routes",
+        "kind": "api", "label": _box("api")["label"], "sub": _box("api")["sub"],
         "figures": [_figure("Routers", len(counted)), _figure("Routes", sum(counted.values()))],
         "groups": [_group("routers", "Routers", "The modules whose routes the application serves, with their number of routes.", routers)],
-        "children": [_child(f"router:{row['label']}", row["label"], f"{row['count']} routes", None, role="router") for row in routers],
+        "children": [_child(f"router:{row['label']}", row["label"], f"{row['count']} routes", None, role="router", no_count=True) for row in routers],
         "edges": [],
+    }
+
+
+NOT_STORED = "declared in the code: its refusals are not stored"
+
+
+def _refusal_reading():
+    """The reading of GET /security-events/guards: the guards that store their refusals with their words, the
+    rows of one guard and what one row counts; None when it cannot be had here."""
+    try:
+        from aria_engine import guard_events
+        from routers.security import _guard_rows, _refusals
+
+        return dict(guard_events.GUARDS), _guard_rows, _refusals
+    except Exception as exc:
+        logger.warning("flow: the reading of the guards could not be had: %s", exc)
+        return None
+
+
+async def _guards_inside(source: _Source, since: datetime) -> dict:
+    """The entrance of the API: each guard that stores its refusals with those of the period, then what stores
+    none: the security middleware (the catalog names it) and a guard the code declares (declared_map.py)."""
+    box, reading = _box(GUARDS_BOX), _refusal_reading()
+    if reading is None:
+        source.unavailable.append("the guards that store their refusals")
+    stored, of_guard, refusals = reading or ({}, None, None)
+    counted = {}
+    for guard in stored:
+        rows = await source.rows("refusals of the guards", select(func.coalesce(func.sum(refusals(SecurityEvent)), 0)).where(
+            of_guard(guard, SecurityEvent), SecurityEvent.created_at >= since))
+        counted[guard] = None if rows is None else int(rows[0][0] or 0) if rows else 0
+    known = [count for count in counted.values() if count is not None]
+    unstored = (*((one["key"], one["label"], one["what"]) for one in _FLOW["entrance"]),
+                *((guard, guard, words) for guard, words in declared_code.GUARDS.items() if guard not in stored))
+    rows = _busiest([_row(guard, key=guard, count=counted[guard], sub=words) for guard, words in stored.items()]) + [
+        _row(label, key=key, count=None, sub=words, uncounted=NOT_STORED) for key, label, words in unstored]
+
+    def child(row: dict) -> dict:
+        silent = "uncounted" in row
+        sub = DASH if silent else "not available" if row["count"] is None else f"{row['count']} refused"
+        return _child(f"guard:{row['key']}", row["label"], sub, row["count"], role="guard",
+                      title=f"{row['sub']} ({NOT_STORED})" if silent else row["sub"], **({"counted": False} if silent else {}))
+
+    return {
+        "kind": GUARDS_BOX, "label": box["label"], "sub": box["sub"],
+        "figures": [
+            _figure("Guards", len(rows)), _figure("Guards that store their refusals", len(stored) if reading else None),
+            _figure("Refusals of the period", sum(known) if len(known) == len(stored) and reading else None),
+            _figure("Guards that refused", sum(1 for count in known if count) if len(known) == len(stored) and reading else None),
+        ],
+        "groups": [_group("guards", "Guards", "Each guard that stores its refusals with those of the period "
+                          f"({_t(SecurityEvent)}: a row is one refusal, or as many as it counts of the same one), then the "
+                          "guards the code declares that store none.", rows)],
+        "children": [child(row) for row in rows], "edges": [],
     }
 
 
@@ -782,10 +986,9 @@ async def _store_inside(node_id: str, source: _Source, since: datetime) -> dict 
     estimate = None if stats is None else {f"{schema}.{name}": int(rows) for schema, name, rows in stats}
     about = lambda name: "estimate not available" if estimate is None or name not in estimate else f"about {estimate[name]} rows"  # noqa: E731
     # A table whose rows are not counted (the catalog's rule) says so; it is neither idle nor busy.
-    tables = [_row(name, count=None if column_ is None or written is None else written.get(name, 0),
-                   sub=about(name) if column_ is not None else f"{about(name)} · not counted",
-                   estimate=None if estimate is None else estimate.get(name)) for name, column_ in held]
-    uncounted = {name for name, column_ in held if column_ is None}
+    tables = [_row(name, count=None if column_ is None or written is None else written.get(name, 0), sub=about(name),
+                   estimate=None if estimate is None else estimate.get(name),
+                   **({} if column_ is not None else {"uncounted": NOT_COUNTED})) for name, column_ in held]
     what = "Rows created in this table in the period."
     return {
         "kind": "store", "label": label, "sub": f"{len(held)} tables",
@@ -798,9 +1001,51 @@ async def _store_inside(node_id: str, source: _Source, since: datetime) -> dict 
                           "database's own statistics estimate (pg_stat_user_tables, not a count) and, where the catalog "
                           "counts them, the rows created in the period.", tables)],
         "children": [_child(f"table:{row['label']}", row["label"].split(".")[-1],
-                            "not counted" if row["label"] in uncounted else f"{row['count']} written", row["count"], role="table")
-                     for row in _busiest(tables) if row["count"] is not None or row["label"] in uncounted],
+                            DASH if "uncounted" in row else f"{row['count']} written", row["count"], role="table",
+                            **({"counted": False, "title": NOT_COUNTED} if "uncounted" in row else {}))
+                     for row in _busiest(tables) if row["count"] is not None or "uncounted" in row],
         "edges": [_edge("orm", f"table:{row['label']}", "write", None, what, count=row["count"]) for row in tables if row["count"]],
+    }
+
+
+async def _endpoint_inside(node_id: str, source: _Source, since: datetime) -> dict | None:
+    """An endpoint outside Aria: the tool calls of the period of the skills that reach it, by tool, with their
+    failures, and the posts sent on its platforms. Which site or address a call asked for is not read: the row
+    of a tool call does not say it, and the arguments of a call are not read from the messages."""
+    end = next((end for end in _FLOW["endpoints"] if _endpoint(end["key"]) == node_id), None)
+    if end is None:
+        return None
+    registry = skill_registry()
+    if registry is None:
+        source.unavailable.append("the skill registry")
+    rows = await source.rows("tool calls", _tool_calls(SkillInvocation.skill_name, SkillInvocation.tool_name, where=(
+        SkillInvocation.skill_name.in_(end["skills"]), SkillInvocation.created_at >= since)))
+    called: dict = {}
+    for skill, tool, success, count in rows or []:
+        pair = called.setdefault((_name(skill), _name(tool)), [0, 0])
+        pair[0], pair[1] = pair[0] + int(count), pair[1] + (int(count) if success is False else 0)
+    declared_tools = [(skill["name"], tool) for skill in registry or [] if skill["name"] in end["skills"] for tool in skill.get("tools") or []]
+    tools = None if rows is None else _busiest([
+        _row(tool, sub=skill, count=called.get((skill, tool), [0, 0])[0], failures=called.get((skill, tool), [0, 0])[1],
+             trace=f"tool:{skill}:{tool}") for skill, tool in [*declared_tools, *sorted(set(called) - set(declared_tools))]])
+    posts = None
+    if end.get("platforms"):
+        posts = _by(await source.rows("posts sent", _grouped(
+            (SocialPost.platform,), SocialPost.posted_at >= since, SocialPost.platform.in_(end["platforms"]))), 0)
+    return {
+        "kind": "endpoint", "label": end["label"], "sub": end["sub"],
+        "figures": [
+            _figure("Tool calls of the period", None if rows is None else sum(pair[0] for pair in called.values())),
+            _figure("Failed tool calls", None if rows is None else sum(pair[1] for pair in called.values())),
+            *([_figure("Posts sent in the period", None if posts is None else sum(posts.values()))] if end.get("platforms") else []),
+        ],
+        "groups": [
+            _group("tools", "Calls by tool", f"The tools of the skills that reach it, with their calls and failures of the period "
+                   f"({_t(SkillInvocation)}). Which site or address a call asked for is not stored with it.", tools),
+            _group("skills", "Skills that reach it", "The skills the catalog names for this endpoint; each calls it itself, not through the API.",
+                   [_row(skill, node=f"skill:{skill}") for skill in end["skills"]]),
+        ],
+        "children": [], "edges": [],
     }
 
 
@@ -822,12 +1067,18 @@ async def _inside(node_id: str, source: _Source, since: datetime, agents: _Agent
         return await _skill_inside(node_id.split(":", 1)[1], source, since, agents)
     if node_id == "engine":
         return await _engine_inside(source, agents, since)
-    if node_id in ("gateway", "provider"):
+    if node_id == "gateway":
+        return await _gateway_inside(source, since)
+    if node_id in ("provider", MODELS_BOX):
         return await _models_inside(node_id, source, since)
     if node_id == "api":
         return _api_inside(app)
+    if node_id == GUARDS_BOX:
+        return await _guards_inside(source, since)
     if node_id.startswith("store:"):
         return await _store_inside(node_id, source, since)
+    if node_id.startswith("endpoint:"):
+        return await _endpoint_inside(node_id, source, since)
     return _plain_inside(node_id, agents)
 
 
@@ -835,9 +1086,10 @@ def _drawn(inside: dict) -> dict:
     """The children a page draws under the open node, within the catalog's number, and the edges that reach them."""
     kept = inside["children"][:_FLOW["children"]]
     ids = {child["id"] for child in kept}
-    # idle: the children with a count of the period that is 0, drawn or not: what "Hide idle" of a page hides.
-    return {"children": kept, "more_children": len(inside["children"]) - len(kept),
-            "idle": sum(1 for child in inside["children"] if child.get("count") == 0),
+    # idle: the children whose count of the period is 0 and those that are not counted, drawn or not: what
+    # "Hide idle" of a page hides. limit: the children a page draws under one node at most.
+    return {"children": kept, "more_children": len(inside["children"]) - len(kept), "limit": _FLOW["children"],
+            "idle": sum(1 for child in inside["children"] if child.get("count") == 0 or child.get("counted") is False),
             "edges": [edge for edge in inside["edges"] if edge["target"] in ids and edge["count"]]}
 
 
@@ -861,6 +1113,8 @@ async def flow_node(
         "id": node_id,
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         **inside, **_drawn(inside),
+        "what": next((one.get("what") for one in [*_FLOW["boxes"], *({**end, "id": _endpoint(end["key"])} for end in _FLOW["endpoints"])]
+                      if one["id"] == node_id), None),
         "link": links.get(node_id) or links.get(inside["kind"]),
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
     }
@@ -890,6 +1144,8 @@ _WHAT = {
     "holds": "The agent's row lists the skill of this tool (the agent list). Not a call.",
     "job": f"The job is scheduled for this agent ({_t(EngineCronJob)}). Not a run.",
     "request": "The tool's handler calls this route (read from the code of the skill). Requests are not stored.",
+    "leaves": "Calls of this tool, whose skill reaches this endpoint itself (the catalog names the skills of an endpoint): the "
+              "tool calls stored with the messages where it is measured. What the endpoint answered is not stored.",
     "read": "The route's handler reads this table (read from the code of the router).",
     "write": "The route's handler writes this table (read from the code of the router).",
 }
@@ -1024,8 +1280,8 @@ class _Trace:
         self.label: str | None = None
 
     # The nodes of a path: each names the boxes of the drawing it stands in, nearest first.
-    def node(self, node_id: str, kind: str, label, sub: str = "", at=()) -> str:
-        self.nodes.setdefault(node_id, {"id": node_id, "kind": kind, "label": _name(label), "sub": sub or "", "at": list(at)})
+    def node(self, node_id: str, kind: str, label, sub: str = "", at=(), **more) -> str:
+        self.nodes.setdefault(node_id, {"id": node_id, "kind": kind, "label": _name(label), "sub": sub or "", "at": list(at), **more})
         return node_id
 
     def job(self, job_id) -> str:
@@ -1045,7 +1301,8 @@ class _Trace:
         return self.node(route["id"], "route", key, sub=route["router"], at=(f"router:{route['router']}", "api"))
 
     def table(self, name: str) -> str:
-        return self.node(f"table:{name}", "table", name, at=[box for box in (f"table:{name}", _store_of(name)) if box])
+        return self.node(f"table:{name}", "table", name, at=[box for box in (f"table:{name}", _store_of(name)) if box],
+                         short=name.split(".")[-1])
 
     def step(self, source: str, target: str, kind: str, basis: str, what: str, count=None, guards=(), **more) -> None:
         """One step. Counts of a measured step add up; a declared step beside a measured one of its kind is not kept."""
@@ -1210,6 +1467,18 @@ class _Trace:
             for link in (self.mapped["tools"].get(tool_id) or {}).get("routes", []):
                 self.request(tool_id, link["route"], link["via"])
                 self.tables_of(link["route"])
+        for end in _FLOW["endpoints"]:
+            self.leaves(end)
+
+    def leaves(self, end: dict) -> None:
+        """The tools of the trace whose skill reaches this endpoint go on to it: measured where their calls are."""
+        tools = [node["id"] for node in list(self.nodes.values()) if node["kind"] == "tool" and node["sub"] in end["skills"]]
+        if not tools:
+            return
+        target = self.node(_endpoint(end["key"]), "endpoint", end["label"], sub=end["sub"], at=(_endpoint(end["key"]),))
+        for tool_id in tools:
+            called = sum(step["count"] for key, step in self.steps.items() if key[0] == "tool" and key[2] == tool_id and key[3] == MEASURED)
+            self.step(tool_id, target, "leaves", MEASURED if called else DECLARED, _WHAT["leaves"], called)
 
     def back(self, keys, only=None) -> set:
         """The tables of these routes and the tools whose handlers call them; the tools."""
@@ -1313,6 +1582,18 @@ async def _follow(start: str, trace: _Trace) -> bool:
         if tools:
             await trace.callers(tools.__contains__)
         trace.holders(tools)
+    elif kind == "endpoint":
+        end = next((end for end in _FLOW["endpoints"] if end["key"] == rest), None)
+        if end is None:
+            return False
+        tools = [tool for skill in end["skills"] for tool in mapped["skills"].get(skill, [])]
+        for skill in end["skills"]:
+            await trace.callers(lambda tool, skill=skill: tool.startswith(f"tool:{skill}:"), f'"{skill}__')
+        for tool_id in tools:
+            trace.tool(tool_id)
+        trace.holders(tools)
+        trace.node(_endpoint(rest), "endpoint", end["label"], sub=end["sub"], at=(_endpoint(rest),))
+        trace.leaves(end)
     elif kind == "session":
         if not await trace.from_session(rest):
             return False
@@ -1354,6 +1635,7 @@ def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
         *(item(route["id"], "route", key, route["router"]) for key, route in mapped["routes"].items()),
         *(item(_store(key), "store", label, f"{len(held)} tables") for key, label, held in STORE_GROUPS),
         *(item(f"table:{name}", "table", name) for name in sorted(Memory.metadata.tables)),
+        *(item(_endpoint(end["key"]), "endpoint", end["label"], end["sub"]) for end in _FLOW["endpoints"]),
     ]
 
 
@@ -1361,7 +1643,7 @@ def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
 async def flow_trace(
     start: str | None = Query(None, alias="from", max_length=300, description=(
         "What to trace: job:<id>, agent:<id>, skill:<name>, tool:<skill>:<tool>, router:<name>, "
-        "route:<METHOD> <path>, table:<schema.table>, store:<group>, or session:<id> for one conversation "
+        "route:<METHOD> <path>, table:<schema.table>, store:<group>, endpoint:<key>, or session:<id> for one conversation "
         "(from its own rows, whatever the period). Without it: the list of what can be traced.")),
     request: Request = None,
     minutes: int | None = Query(None, ge=1, description="Length of the period in minutes, ending now."),
@@ -1380,7 +1662,7 @@ async def flow_trace(
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         "bases": [{"key": key, "label": label, "what": what} for key, label, what in BASES],
         "kinds": [{"key": kind["key"], "label": kind["label"], "colour": kind["colour"], "through": kind.get("through"),
-                   "back": bool(kind.get("back"))} for kind in _TRACE["kinds"]],
+                   "back": bool(kind.get("back")), "both": bool(kind.get("both"))} for kind in _TRACE["kinds"]],
         "note": TRACE_NOTE,
     }
     missing = [*([] if listed is not None else ["the agent list"]), *mapped["unavailable"]]

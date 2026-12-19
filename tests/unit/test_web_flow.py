@@ -66,9 +66,13 @@ COUNTS = """() => Object.fromEntries([...document.querySelectorAll('.flow-edge')
 PLACE = "id => { const box = document.querySelector(`.flow-node[aria-label^=\"${id}\"] rect`).getBoundingClientRect(); return [box.x, box.y]; }"
 
 
-def _open(page, dashboard, path="/architecture", answer=FLOW, width=1440):
+def _open(page, dashboard, path="/architecture", answer=FLOW, width=1440, idle=True):
+    """idle: the page as the tests before 16-U read it: the browser holds her choices "Hide idle" off and no box open,
+    so that what had no traffic is drawn and every agent is closed; False: the page as it opens for the first time."""
     page.set_viewport_size({"width": width, "height": 900})
     dashboard.api["/flow"] = answer
+    if idle:
+        page.add_init_script("try { localStorage.setItem('aria.flow.idle', 'shown'); localStorage.setItem('aria.flow.open', '[]'); } catch (_) {}")
     seen = open_page(page, dashboard, path, "dark")
     page.wait_for_function("document.getElementById('flow-state').textContent !== 'Reading the flow…'")
     return seen
@@ -339,8 +343,7 @@ def test_a_press_opens_a_box_in_place_and_shows_its_figures_in_the_panel(page, d
     assert panel.locator("h3").inner_text() == "Aria" and panel.locator("a").get_attribute("href") == "/agent-manager"
     figures = panel.locator("dl.status-figures").nth(0)
     assert figures.locator("dt").all_inner_texts() == ["Model", "Sub-agents"] and figures.locator("dd").all_inner_texts() == ["m-1", "2"]
-    assert panel.locator("h4").all_inner_texts() == ["LINES", "SUB-AGENTS", "SESSIONS OF THE PERIOD"] or \
-        [text.lower() for text in panel.locator("h4").all_inner_texts()] == ["lines", "sub-agents", "sessions of the period"]
+    assert [text.lower() for text in panel.locator("h4").all_inner_texts()][:3] == ["lines", "sub-agents", "sessions of the period"]
     assert "not available" in panel.locator(".flow-panel-group").nth(2).inner_text()
     assert "/api/flow/node/agent%3Aaria" in seen.requests
     # A row that names an agent leads to it; a second press closes the box, the panel stays.
@@ -591,15 +594,13 @@ def test_the_filter_traces_what_is_chosen_measured_lines_are_solid_with_a_count_
     assert figures == ["3", "3", "1", "5", "", "", ""]
     assert page.locator(".flow-panel-trace img").count() == 0 and "◆ consent_gate: the consent gate" in page.locator("#flow-panel").inner_text()
     assert "measured in the period" in page.locator("#flow-legend").inner_text() and "declared in the code" in page.locator("#flow-legend").inner_text()
-    # A step is pressed to trace from there; a box in the panel has the action too; Clear ends it.
+    # A step is pressed to trace from there; a press on an item of the drawing lights it without a second button (16-U); Clear ends it.
     page.click('.flow-panel-trace [data-trace="table:aria_data.goals"]')
     page.wait_for_function("document.querySelectorAll('.flow-trace-step').length > 0")
     assert _traces(seen)[-1] == "/api/flow/trace?from=table%3Aaria_data.goals"
     page.locator('[data-node="agent:aria"]').click()
-    page.wait_for_selector(".flow-trace-go")
-    page.click(".flow-trace-go")
-    page.wait_for_timeout(200)
-    assert _traces(seen)[-1] == "/api/flow/trace?from=agent%3Aaria"
+    page.wait_for_timeout(300)
+    assert _traces(seen)[-1] == "/api/flow/trace?from=agent%3Aaria" and page.locator(".flow-trace-go").count() == 0
     page.click("#flow-trace-clear")
     assert page.locator(".flow-trace-step").count() == 0 and "is-tracing" not in (page.get_attribute("#flow-svg", "class") or "")
     assert page.locator("#flow-trace-clear").is_hidden() and page.locator(".flow-panel-trace").count() == 0
@@ -666,3 +667,204 @@ def test_the_label_the_icon_and_the_colour_of_a_box_or_a_line_are_the_answers_no
     assert line.evaluate(colour) == "#22d3ee" and page.locator("#flow-legend li.flow-colour-cyan").count() == 1
     # A token the page does not hold falls back to the colour of the text.
     assert page.locator(".flow-edge.flow-kind-recall").first.evaluate(colour) != "#22d3ee" and seen.errors == []
+
+
+# ── PKG 16-U: what did not move is out of sight until she asks for it ────────────────────────────
+
+NOT_COUNTED = "not counted: a count would read the whole table"
+
+
+def _table(name, count):
+    dash = {} if count is not None else {"sub": "—", "counted": False, "title": NOT_COUNTED}
+    return {"id": f"table:aria_data.{name}", "label": name, "sub": f"{count} written", "count": count, "role": "table", **dash}
+
+
+def _store_inside(node_id, label, children, rows=()):
+    return {"id": node_id, "kind": "store", "label": label, "sub": "", "figures": [], "more_children": 0, "limit": 12, "edges": [],
+            "groups": [{"key": "tables", "label": "Tables", "what": "", "more": 0, "rows": list(rows)}], "children": children,
+            "idle": sum(1 for child in children if not child["count"])}
+
+
+ROUTERS = {"id": "api", "kind": "api", "label": "API", "sub": "", "figures": [], "groups": [], "more_children": 5, "limit": 3, "idle": 0,
+           "edges": [], "children": [{"id": f"router:r{at}", "label": f"r{at}", "sub": "3 routes", "count": None, "role": "router",
+                                      "no_count": True} for at in range(3)]}
+# A store group in which nothing was written stands before the one that moved; an agent without a run; an API that opens.
+QUIET = {**TREE, "nodes": [*[{**node, "opens": True} if node["id"] == "api" else node for node in TREE["nodes"][:7]],
+                           _node("store:still", "database", "Still", "store", opens=True), *TREE["nodes"][7:],
+                           _node("agent:sleeper", "agents", "sleeper", "agent", parent=None, opens=False)],
+         "edges": [*TREE["edges"], _edge("engine", "agent:sleeper", "schedule", 0)]}
+
+
+def test_what_did_not_move_is_out_of_sight_as_the_page_opens_and_her_choice_is_kept(page, dashboard):
+    memory = _store_inside("store:memory", "Memory", [_table("memories", 2), _table("thoughts", 0), _table("aside", None)], rows=[
+        {"label": "aria_data.memories", "count": 2, "sub": "about 9 rows"},
+        {"label": "aria_data.aside", "count": None, "sub": "about 1 rows", "uncounted": NOT_COUNTED}])
+    _serve(dashboard, **{"store:memory": memory, "api": ROUTERS,
+                         "store:still": _store_inside("store:still", "Still", [_table("calm", None), _table("slow", 0)])})
+    _open(page, dashboard, answer=QUIET, idle=False)
+    under = lambda box: [node for node in _ids(page) if node.startswith(("table:", "router:", f"{box}:"))]  # noqa: E731
+    words = lambda node: page.locator(f'[data-node="{node}"]').get_attribute("aria-label")  # noqa: E731
+    # The switch is on as the page opens: the agent without a run is behind one line.
+    assert page.is_checked("#flow-hide-idle") and "agent:sleeper" not in _ids(page) and "1 idle" in words("agents:idle")
+    # An agent that has agents under it is open: who delegated to whom, and how often, is in sight without a press.
+    assert page.locator('[data-node="agent:aria"]').get_attribute("aria-expanded") == "true"
+    assert page.locator('.flow-hit[aria-label="Aria to analyst, Delegation: 3"]').count() == 1
+    # No figure of a line covers another figure or a box.
+    assert page.evaluate("""() => { const boxes = [...document.querySelectorAll('.flow-count')].filter(text => text.textContent).map(text => text.getBoundingClientRect());
+        const nodes = [...document.querySelectorAll('.flow-node rect')].map(rect => rect.getBoundingClientRect());
+        const covers = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        return boxes.filter((box, at) => boxes.slice(at + 1).some(other => covers(box, other)) || nodes.some(node => covers(box, node))).length; }""") == 0
+    # A store group without a write: closed, muted, after the group that moved.
+    still = page.locator('[data-node="store:still"]')
+    assert _ids(page).index("store:memory") < _ids(page).index("store:still")
+    assert "is-quiet" in still.get_attribute("class") and still.get_attribute("aria-expanded") == "false"
+    assert "is-quiet" not in page.locator('[data-node="store:memory"]').get_attribute("class")
+    # Open, a box draws what moved and one line for the rest; the panel holds a dash with its reason, once.
+    page.locator('[data-node="store:memory"]').click()
+    page.wait_for_selector('[data-node="store:memory:idle"]')
+    assert under("store:memory") == ["table:aria_data.memories", "store:memory:idle"] and "2 idle" in words("store:memory:idle")
+    dashes = page.locator("#flow-panel dd[title]")
+    assert dashes.all_text_contents() == ["—"] and dashes.first.get_attribute("title") == NOT_COUNTED
+    assert "not available" not in page.locator("#flow-panel").inner_text() and "not counted" not in page.locator("#flow-panel").inner_text()
+    # Opening an idle group by hand still works: one muted line in place of its tables.
+    still.click()
+    page.wait_for_selector('[data-node="store:still:idle"]')
+    assert under("store:still") == ["table:aria_data.memories", "store:still:idle"] and "2 idle" in words("store:still:idle")
+    assert "is-quiet" in page.locator('[data-node="store:still:idle"]').get_attribute("class")
+    # The routers have no count: the first of them, and how many more are in the panel.
+    page.locator('[data-node="api"]').click()
+    page.wait_for_selector('[data-node="router:r0"]')
+    assert under("api")[:4] == ["router:r0", "router:r1", "router:r2", "api:more"] and "5 more" in words("api:more")
+    drawn = page.locator("#flow-svg").text_content()
+    assert "not counted" not in drawn.replace(NOT_COUNTED, "") and "0 written" not in drawn and NOT_COUNTED not in drawn
+    assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    # The switch off: everything is drawn, what is not counted as a dash with its reason as the title.
+    page.uncheck("#flow-hide-idle")
+    page.wait_for_selector('[data-node="table:aria_data.aside"]')
+    aside = page.locator('[data-node="table:aria_data.aside"]')
+    assert aside.locator(".flow-node-sub").text_content() == "—" and aside.locator("title").text_content() == NOT_COUNTED
+    assert "is-quiet" in aside.get_attribute("class") and "agent:sleeper" in _ids(page)
+    assert not [text for text in page.locator(".flow-node-sub").all_text_contents() if "not counted" in text]
+    # Her choice is kept in the browser: the page opens again as she left it.
+    seen = _open(page, dashboard, answer=QUIET, idle=False)
+    assert not page.is_checked("#flow-hide-idle") and "agent:sleeper" in _ids(page) and seen.errors == []
+    page.wait_for_selector('[data-node="store:memory"][aria-expanded="true"]')
+    assert page.locator('[data-node="api"]').get_attribute("aria-expanded") == "true"
+
+
+def test_with_the_idle_hidden_an_open_api_draws_the_routers_of_the_lit_trace_and_a_box_the_children_on_its_path():
+    trace = {"nodes": [_trace_node("route:GET /x", "route", "GET /x", ["router:r7", "api"], "declared", sub="r7"),
+                       _trace_node("route:GET /y", "route", "GET /y", ["router:r1", "api"], "declared", sub="r1"),
+                       {**_trace_node("table:aria_data.slow", "table", "aria_data.slow", ["table:aria_data.slow", "store:still"], "declared"),
+                        "short": "slow"},
+                       _trace_node("agent:aria", "agent", "Aria", ["agent:aria"], "measured", 3)]}
+    insides = {"api": ROUTERS, "store:still": _store_inside("store:still", "Still", [_table("calm", None), _table("slow", 0)])}
+    expression = "flow.graph(args[0], new Map(Object.entries(args[1])), new Set(['api', 'store:still']), true, flow.pathChildren(args[2]))"
+    nodes = _pure(expression, QUIET, insides, trace)["nodes"]
+    under = lambda box: [(node["id"], node["label"]) for node in nodes if node.get("under") == box]  # noqa: E731
+    # A router the read does not hold among its children is drawn when the trace passes through it.
+    assert under("api") == [("router:r1", "r1"), ("router:r7", "r7"), ("api:more", "6 more")]
+    # A table on the path is drawn though nothing was written to it, without a 0 beside it; the other stays behind the line.
+    assert under("store:still") == [("table:aria_data.slow", "slow"), ("store:still:idle", "1 idle")]
+    assert next(node for node in nodes if node["id"] == "table:aria_data.slow")["sub"] == ""
+    # Without a trace: the first routers by their number of routes, and no table at all.
+    nodes = _pure(expression, QUIET, insides, None)["nodes"]
+    assert under("api") == [("router:r0", "r0"), ("router:r1", "r1"), ("router:r2", "r2"), ("api:more", "5 more")]
+    assert under("store:still") == [("store:still:idle", "2 idle")]
+
+
+def test_a_press_lights_the_relations_of_an_item_and_the_lines_end_on_the_children_on_its_path(page, dashboard):
+    dashboard.api["/flow/trace"] = {**TRACE, "from": {"id": "agent:aria", "kind": "agent", "label": "Aria"}}
+    _serve(dashboard, **{**INSIDES, "store:memory": _store_inside("store:memory", "Memory", [_table("memories", 2)])})
+    seen = _open(page, dashboard, answer=TREE, idle=False)
+    lines = lambda: [line[0] for line in page.evaluate(TRACE_LINES)]  # noqa: E731
+    # One press: the item opens, its panel shows it, and its relations are lit: the answer of the trace from it.
+    page.locator('[data-node="agent:aria"]').click()
+    page.wait_for_selector(".flow-trace-step")
+    asked = ["/api/flow/trace?from=agent%3Aaria"]
+    assert _traces(seen) == asked and page.locator(".flow-trace-go").count() == 0
+    assert page.locator('[data-node="agent:aria"]').get_attribute("aria-expanded") == "true"
+    assert page.locator("#flow-panel h3").inner_text() == "Aria" and page.locator("#flow-trace-state").inner_text() == "Tracing Aria"
+    assert page.locator(".flow-panel-trace h4").first.inner_text().lower() == "trace: aria"
+    assert "Aria to Skills, Tool call, measured: 5" in lines()
+    # A box of a layer is no item: it opens, the relation stays lit, and its line now ends on the child on the path.
+    page.locator('[data-node="skills"]').click()
+    page.wait_for_selector('[data-node="skill:goals"]')
+    assert _traces(seen) == asked
+    assert "Aria to goals, Tool call, measured: 5" in lines() and "goals to API, Request to the API, declared, not counted" in lines()
+    assert not [line for line in lines() if "to Skills" in line or line.startswith("Skills to")]
+    assert {"skills", "skill:goals"} <= set(page.evaluate(TRACED))
+    # A table on the path is drawn under its open group though nothing was written to it, and the lines end on it.
+    page.locator('[data-node="store:memory"]').click()
+    page.wait_for_selector('[data-node="table:aria_data.goals"]')
+    assert "API to aria_data.goals, Write, declared, not counted" in lines() and "aria_data.goals to API, Read, declared, not counted" in lines()
+    # The rule of a trace stands: measured is solid with its count, declared is dashed with none.
+    assert all(dashed == declared and counts == (0 if declared else 1) for _, declared, counts, dashed, _, _ in page.evaluate(TRACE_LINES))
+    # A table is an item too; a press on empty space puts the layer view back.
+    page.locator('[data-node="table:aria_data.goals"]').click()
+    page.wait_for_timeout(300)
+    assert _traces(seen)[-1] == "/api/flow/trace?from=table%3Aaria_data.goals" and "/api/flow/node/table%3Aaria_data.goals" not in seen.requests
+    page.click("#flow-stage", position={"x": 4, "y": 4})
+    assert page.locator(".flow-trace-step").count() == 0 and "is-tracing" not in (page.get_attribute("#flow-svg", "class") or "")
+    assert page.locator("#flow-trace-clear").is_hidden() and page.locator('[data-node="table:aria_data.goals"]').count() == 0
+    assert page.locator('[data-node="table:aria_data.memories"]').count() == 1 and seen.errors == []
+
+
+def test_a_declared_line_is_dashed_without_a_figure_and_a_tool_call_has_a_head_at_each_end_through_the_guards(page, dashboard):
+    sentence = "A line with a head at each end is a request and its answer."
+    answer = {**TREE, "legend": [sentence],
+              "kinds": [*[{**kind, "both": kind["key"] == "tool"} for kind in TREE["kinds"]],
+                        {"key": "dashboard", "label": "Dashboard read", "heading": "Dashboard reads", "what": "Declared."}],
+              "nodes": [*TREE["nodes"][:6], _node("guards", "api", "Security and guards", opens=True), *TREE["nodes"][6:]],
+              "edges": [*TREE["edges"], {**_edge("engine", "api", "dashboard", None), "basis": "declared"},
+                        _edge("skills", "guards", "tool", 8), _edge("guards", "api", "tool", 8)]}
+    dashboard.api["/flow/trace"] = {**TRACE, "kinds": [
+        {**kind, "both": kind["key"] in ("tool", "request"), "through": ["api_client", "guards"] if kind["key"] == "request" else kind["through"]}
+        for kind in TRACE["kinds"]]}
+    seen = _open(page, dashboard, answer=answer)
+    dash = "element => getComputedStyle(element).strokeDasharray"
+    # Declared: dashed, no figure, no dot, and its words say so; it is not a count that is missing.
+    stated = page.locator(".flow-edge.is-declared")
+    assert stated.count() == 1 and stated.locator(".flow-line").evaluate(dash) != "none"
+    assert stated.locator(".flow-hit").get_attribute("aria-label") == "Engine to API, Dashboard read: declared, not counted"
+    assert stated.locator(".flow-count").text_content() == "" and stated.locator("circle").count() == 0
+    # Measured: solid, with its figure.
+    measured = page.locator('.flow-edge:has(.flow-hit[aria-label="Skills to Security and guards, Tool call: 8"])')
+    assert measured.locator(".flow-line").evaluate(dash) == "none" and measured.locator(".flow-count").text_content() == "8"
+    # A tool call is a request and its answer: a head at each end, and the legend says so in one sentence.
+    heads = page.evaluate("Object.fromEntries([...document.querySelectorAll('.flow-edge')].map(edge => "
+                          "[edge.querySelector('.flow-hit').getAttribute('aria-label'), edge.querySelectorAll('.flow-head').length]))")
+    assert heads["Skills to Security and guards, Tool call: 8"] == heads["Security and guards to API, Tool call: 8"] == 2
+    assert heads["Engine to Model gateway, Provider request: 9"] == heads["Engine to API, Dashboard read: declared, not counted"] == 0
+    assert page.locator("#flow-legend").inner_text().count(sentence) == 1
+    # The legend names the kinds of the lines that are drawn and no other: the delegation is under a closed agent.
+    entries = page.locator("#flow-legend li:not(.flow-legend-note)").all_inner_texts()
+    assert "Dashboard read" in entries and "Tool call" in entries and "Delegation" not in entries
+    cell = page.locator("#flow-table td.flow-figure[title]")
+    assert cell.count() == 1 and cell.text_content() == "—" and "unavailable" not in cell.get_attribute("class")
+    # A lit relation enters the API through the guards; a request has two heads, a read keeps its one, back.
+    page.locator('[data-node="agent:aria"]').click()
+    page.wait_for_selector(".flow-trace-step")
+    heads = page.evaluate("Object.fromEntries([...document.querySelectorAll('.flow-trace-step')].map(step => "
+                          "[step.getAttribute('aria-label'), step.querySelectorAll('.flow-trace-head').length]))")
+    assert heads["Skills to Security and guards, Request to the API, declared, not counted"] == 2
+    assert heads["Security and guards to API, Request to the API, declared, not counted"] == 2
+    assert heads["Aria to Skills, Tool call, measured: 5"] == 2 and heads["Engine to Aria, Scheduled run, measured: 3"] == 1
+    assert heads["Memory to API, Read, declared, not counted"] == 1 and "guards" in page.evaluate(TRACED) and seen.errors == []
+
+
+def test_an_idle_endpoint_is_behind_one_line_of_its_layer_until_a_lit_trace_passes_through_it():
+    answer = {**TREE, "layers": [*TREE["layers"], {"key": "out", "label": "Endpoints", "outside": True}],
+              "nodes": [*TREE["nodes"], _node("endpoint:a", "out", "A", "endpoint"), _node("endpoint:b", "out", "B", "endpoint")],
+              "edges": [*TREE["edges"], _edge("skills", "endpoint:a", "tool", 3), _edge("skills", "endpoint:b", "tool", 0)]}
+    there = lambda drawing: [node["id"] for node in drawing["nodes"] if node["layer"] == "out"]  # noqa: E731
+    hidden = _pure("flow.graph(args[0], new Map(), new Set(), true)", answer)
+    assert there(hidden) == ["endpoint:a", "out:idle"] and not [edge for edge in hidden["edges"] if "endpoint:b" in edge["id"]]
+    shown = _pure("flow.graph(args[0], new Map(), new Set(), false)", answer)
+    assert [(node["id"], node.get("idle", False)) for node in shown["nodes"] if node["layer"] == "out"] == [("endpoint:a", False), ("endpoint:b", True)]
+    trace = {"nodes": [_trace_node("endpoint:b", "endpoint", "B", ["endpoint:b"], "declared")]}
+    assert there(_pure("flow.graph(args[0], new Map(), new Set(), true, flow.pathChildren(args[1]))", answer, trace)) == ["endpoint:a", "endpoint:b"]
+    # The endpoints stand beside the layers, after the models, under their own caption.
+    places = _pure("plan([], false)", answer, {})["places"]
+    assert places["endpoint:a"]["outside"] and places["endpoint:a"]["caption"] == "Endpoints" and places["gateway"]["caption"] == "Models"
+    assert places["endpoint:a"]["slot"] > places["gateway"]["slot"]
