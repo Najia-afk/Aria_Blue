@@ -185,7 +185,7 @@ flow:
     - {key: delegation, label: Delegation, heading: Delegations, colour: pink,
        what: "Sessions a session of the first agent started for the second."}
     - {key: tool, label: Tool call, heading: Tool calls, colour: cyan, both: true,
-       what: "Tool calls as stored. From Skills on they stand for the requests to the API, which are not stored. A call is a request and its answer."}
+       what: "Tool calls as stored. From Skills on they stand for the requests to the API while the request log holds none of the period; then those lines carry the requests. A call is a request and its answer."}
     - {key: model, label: Provider request, heading: Provider requests, colour: violet,
        what: "Requests the gateway sent to a provider."}
     - {key: embedding, label: Embedding, heading: Embeddings, colour: teal,
@@ -202,7 +202,11 @@ flow:
        what: "Results of the executor an agent handed in."}
     # Declared lines: the code goes that way and no stored row counts it. Drawn dashed, without a figure.
     - {key: dashboard, label: Dashboard read, heading: Dashboard reads, colour: purple,
-       what: "The dashboard asks the API for what its pages show. Page loads are not stored: declared, not counted."}
+       what: "Requests of the dashboard the API served, as the request log stored them. Declared and without a count where the log holds none."}
+    - {key: request, label: Request of a tool, heading: Requests of tools, colour: cyan, both: true,
+       what: "Requests of tools the API served, as the request log stored them: a request and its answer."}
+    - {key: touched, label: Request that read or wrote, heading: Requests that read or wrote, colour: teal,
+       what: "Requests the API served that read or wrote a table of the group through the ORM, as the request log stored them."}
     - {key: job, label: Skill or pipeline job, heading: Skill and pipeline jobs, colour: amber,
        what: "A job that is not a prompt calls its skill in the scheduler's process. Declared, not counted: a run row does not say which kind of job it was."}
     - {key: webhook, label: Webhook received, heading: Webhooks received, colour: teal,
@@ -224,12 +228,23 @@ flow:
   # Sentences the legend of a page adds to its own. both (a kind of line): a head at each end.
   legend:
     - "A line with a head at each end is a request and its answer: a tool call goes to the API through its security and guards and comes back the same way."
+    - "Rows written counts the rows created in the period; a request that read or wrote counts the requests of the API that touched a table of the group: one request may create many rows, or none."
   # The store groups of the database, in order. A table of the ORM is in the first group one of whose
   # patterns matches its full name (schema.table; * and ? as in a file name). tables: its rows created
   # in the period are counted, by the first of created_columns it has. also: shown with the database's
   # estimate, not counted (a count reads the table). The last group catches every table no rule names,
   # so a new table is never missing from the picture.
   created_columns: [created_at, started_at, posted_at]
+  # Tables the diagram never shows (16-R: the request log does not show itself): in no store group, without a
+  # count, never a table of a step. Patterns as in stores.
+  ignored: [aria_engine.request_log]
+  # What the request log measured (src/api/request_flow.py). callers: the kinds of caller as the log stores
+  # them, by what each is on the diagram. since / not_yet: what a page says once near its legend; {since} is
+  # the time of the oldest row.
+  measured:
+    callers: {tool: tool, dashboard: dashboard, scheduler: scheduler, operator_chat: operator_chat}
+    since: "Requests of the API are measured from {since}. Before that time, and wherever the log holds no row of the period, the half of a path from a tool to its routes and their tables is declared."
+    not_yet: "Requests of the API are not measured yet: the half of a path from a tool to its routes and their tables is declared."
   stores:
     - key: memory
       label: Memory
@@ -294,10 +309,10 @@ flow:
     bases:
       measured:
         label: measured in the period
-        what: "Counted from stored rows of the period: runs, sessions, and the tool calls stored with their messages."
+        what: "Counted from stored rows of the period: runs, sessions, the tool calls stored with their messages and, since the request log records, the requests of a tool on a route and the tables a request read or wrote."
       declared:
         label: declared in the code
-        what: "Read from the code or a registry, not counted: which route a tool call reached and which table a request touched is stored nowhere."
+        what: "Read from the code or a registry, not counted: the request log holds no row of the period for this step, or it began after the period."
       session_measured: measured from the rows of this conversation
     # The kinds of a step: its words, the colour token of its line, the boxes its line passes through in
     # their order, back: drawn back from its target (a read comes back from the database), and both: a

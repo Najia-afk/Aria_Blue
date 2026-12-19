@@ -511,6 +511,10 @@
     .flow-node.is-quiet {
         opacity: 0.55;
     }
+    /* A child with requests that failed says so in the warning colour. */
+    .flow-node.has-failures .flow-node-sub {
+        fill: var(--warning);
+    }
     .flow-svg.is-tracing .flow-edge {
         opacity: 0.1;
     }

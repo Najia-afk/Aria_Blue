@@ -406,7 +406,7 @@ def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_thr
                            *((f"endpoint:{end['key']}", "guards", "webhook") for end in FLOW["endpoints"] if end.get("receives"))}
     assert all(edge["count"] is None and edge["parts"] == [] and edge["what"] for edge in stated.values())
     # A tool call is a request and its answer, in the layers and in a trace, which enters the API through the guards.
-    assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["tool"] and body["legend"] == FLOW["legend"]
+    assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["tool", "request"] and body["legend"] == FLOW["legend"]
     steps = {kind["key"]: kind for kind in FLOW["trace"]["kinds"]}
     assert steps["request"]["through"] == ["api_client", "guards"] and {key for key, kind in steps.items() if kind.get("both")} == {"tool", "request", "leaves"}
     assert not steps["read"].get("both") and steps["read"]["back"] is True and steps["schedule"]["through"] == "chat_engine"
@@ -547,6 +547,118 @@ def test_an_endpoint_is_traced_back_to_the_tools_that_reach_it_and_to_the_agents
     assert {"id": "endpoint:outside", "kind": "endpoint", "label": "Outside", "sub": "a place"} in client.get("/flow/trace").json()["items"]
     assert [step for step in client.get("/flow/trace", params={"from": "agent:aria"}).json()["steps"] if step["kind"] == "leaves"]
     assert client.get("/flow/trace", params={"from": "endpoint:nothing"}).status_code == 404
+
+
+def _recording(monkeypatch, flow, callers=()):
+    """The request log records since `began`; its requests by caller are `callers`."""
+    began = datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc)
+
+    async def since(db):
+        return began
+
+    async def by_caller(db, since, until):
+        return [{"caller": caller, "method": method, "route": route, "requests": requests, "failures": failures, "ms_avg": 1.0}
+                for caller, method, route, requests, failures in callers]
+
+    monkeypatch.setattr(flow.request_flow, "recording_since", since)
+    monkeypatch.setattr(flow.request_flow, "measured_callers", by_caller)
+    return began.isoformat()
+
+
+def test_what_the_request_log_measured_is_on_the_lines_and_on_the_routers_and_the_log_does_not_show_itself(api, monkeypatch):
+    import request_log
+    from aria_skills import request_origin
+
+    client, session, _, flow = api
+    kinds, own = FLOW["measured"]["callers"], request_log.own_table()
+    # The kinds of caller the catalog names are those the log stores.
+    assert set(kinds.values()) <= {value for module in (request_log, request_origin) for value in vars(module).values() if isinstance(value, str)}
+    # Before the log holds a row: the page is told so and every line is what it was.
+    body = client.get("/flow").json()
+    edges = _edges(body)
+    assert body["recording"] == {"since": None, "words": FLOW["measured"]["not_yet"]}
+    assert edges["operator", "api", "dashboard"]["basis"] == "declared" and ("skills", "api_client", "tool") in edges
+    assert not _edges(body, "touched") and not _edges(body, "request") and FLOW["legend"][-1] in body["legend"]
+    began = _recording(monkeypatch, flow, [
+        (kinds["tool"], "GET", "/flow", 9, 2), (kinds["dashboard"], "GET", "/flow/node/{node_id}", 5, 0),
+        (kinds["scheduler"], "POST", f"{request_log.settings()['chat_routes'][0]}/sessions", 4, 0), (kinds["scheduler"], "GET", "/elsewhere", 1, 1),
+        (kinds["operator_chat"], "POST", "/elsewhere", 3, 0)])
+    # (skill, tool, agent, method, route, tables read, tables written, requests, failures, ms): the log's groups.
+    session.rows["aria_engine.request_log"] = [
+        ("goals", "a", "aria", "GET", "/flow", ["aria_data.memories", own], [], 6, 1, 60),
+        ("tickets", "t", "aria", "POST", "/flow", [], ["aria_data.memories", "aria_data.tickets"], 3, 1, 30),
+        (None, None, None, "GET", "/flow/node/{node_id}", ["aria_data.tickets"], [own], 5, 0, 10)]
+    body = client.get("/flow").json()
+    edges = _edges(body)
+    assert body["recording"] == {"since": began, "words": FLOW["measured"]["since"]} and body["unavailable"] == []
+    # From the skills into the API: the requests of tools, by skill; the tool calls no longer stand for them.
+    for pair in (("skills", "api_client"), ("api_client", "guards"), ("guards", "api")):
+        assert (edges[(*pair, "request")]["count"], edges[(*pair, "request")]["parts"]) == (
+            9, [{"label": "goals", "count": 6}, {"label": "tickets", "count": 3}]) and (*pair, "tool") not in edges
+    # The dashboard's line is measured: its count, no basis; the triggers keep their figure and name the second one.
+    assert edges["operator", "api", "dashboard"]["count"] == 5 and "basis" not in edges["operator", "api", "dashboard"]
+    runs, chat = edges["engine", "chat_engine", "schedule"], edges["operator", "chat_engine", "chat"]
+    assert (runs["count"], runs["measured"]["count"], chat["count"], chat["measured"]["count"]) == (7, 4, 5, 3)
+    assert runs["measured"]["label"] in runs["what"].replace("requests", "Requests", 1) or "second figure" in runs["what"]
+    # Beside the rows written: the requests that read or wrote a table of a group; the log's own table is never one.
+    assert edges["api", "orm", "touched"]["count"] == 14 and edges["orm", "store:memory", "write"]["count"] == 7
+    assert (edges["orm", "store:memory", "touched"]["count"], edges["orm", "store:memory", "touched"]["parts"]) == (
+        9, [{"label": "read", "count": 6}, {"label": "write", "count": 3}])
+    assert (edges["orm", "store:tickets_goals", "touched"]["count"], edges["orm", "store:tickets_goals", "touched"]["parts"]) == (
+        8, [{"label": "read", "count": 5}, {"label": "write", "count": 3}])
+    assert {key[1] for key in _edges(body, "touched")} == {"orm", "store:memory", "store:tickets_goals"}
+    assert all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent)
+    # An open API box: each router with its requests and failures of the period; a router can be idle now.
+    node, figures, groups = _node(client, "api")
+    assert figures == {"Routers": 1, "Routes": 3, "Requests of the period": 22, "Failed requests": 3, "Requests on no route of a router": 8}
+    assert groups["routers"] == [{"label": "flow", "count": 14, "failures": 2, "sub": "3 routes"}]
+    assert [(child["id"], child["count"], child["failures"], child["sub"], "no_count" in child) for child in node["children"]] == [
+        ("router:flow", 14, 2, "14 · 2 failed", False)] and node["idle"] == 0
+    _recording(monkeypatch, flow, [])
+    assert client.get("/flow/node/api").json()["idle"] == 1
+    # A log that cannot be read is said, and the lines are what they were.
+    session.broken.add("aria_engine.request_log")
+    body = client.get("/flow").json()
+    assert "the request log" in body["unavailable"] and ("skills", "api_client", "tool") in _edges(body) and not _edges(body, "touched")
+
+
+def test_a_step_the_request_log_holds_rows_for_is_measured_and_one_before_the_recording_began_stays_declared(traced, monkeypatch):
+    import request_log
+
+    client, session, _, flow = traced
+    by_key = lambda body: {(step["kind"], step["source"], step["target"]): step for step in body["steps"]}  # noqa: E731
+    half = ("request", "read", "write")
+    # Before the recording began: the answer says so and that half is declared, without a count.
+    body = client.get("/flow/trace", params={"from": "skill:goals"}).json()
+    assert body["recording_since"] is None and {step["basis"] for step in body["steps"] if step["kind"] in half} == {"declared"}
+    began = _recording(monkeypatch, flow)
+    session.rows["other"] = [
+        ("goals", "a", "aria", "POST", "/goals", ["aria_data.goals", request_log.own_table()], ["aria_data.goals", "aria_data.tickets"], 4, 1, 40),
+        (None, None, None, "GET", "/goals", ["aria_data.goals"], [], 2, 0, 5)]
+    body = client.get("/flow/trace", params={"from": "skill:goals"}).json()
+    steps = by_key(body)
+    assert body["recording_since"] == began
+    # The tool's requests on its route: measured, with their count and failures; the declared step is gone.
+    asked = steps["request", "tool:goals:a", "route:POST /goals"]
+    assert (asked["basis"], asked["count"], asked["failures"], asked["failures_by"]) == ("measured", 4, 1, "in the request log")
+    assert asked["guards"] == ["signed_identity"] and len([step for step in body["steps"] if step["id"] == asked["id"]]) == 1
+    # Read or write is the row's, not the code's: the code read a write only, the requests read the table too.
+    for access in ("read", "write"):
+        assert (steps[access, "route:POST /goals", "table:aria_data.goals"]["basis"], steps[access, "route:POST /goals", "table:aria_data.goals"]["count"]) == ("measured", 4)
+    assert steps["write", "route:POST /goals", "table:aria_data.tickets"]["count"] == 4
+    # A route's requests of another caller measure its tables; the tool that sent none stays declared.
+    assert steps["read", "route:GET /goals", "table:aria_data.goals"]["count"] == 2
+    assert steps["request", "tool:goals:b", "route:GET /goals"]["basis"] == "declared"
+    assert all("count" not in step for step in body["steps"] if step["basis"] == "declared")
+    assert all(isinstance(step["count"], int) for step in body["steps"] if step["basis"] == "measured")
+    nodes = {node["id"]: node for node in body["nodes"]}
+    assert nodes["route:POST /goals"]["basis"] == "measured" and not [node for node in nodes if "request_log" in node]
+    # A trace that began at a table keeps to it; the log's own table is nothing to trace and is not listed.
+    body = client.get("/flow/trace", params={"from": "table:aria_data.goals"}).json()
+    assert "table:aria_data.tickets" not in {node["id"] for node in body["nodes"]}
+    assert by_key(body)["write", "route:POST /goals", "table:aria_data.goals"]["basis"] == "measured"
+    assert client.get("/flow/trace", params={"from": f"table:{request_log.own_table()}"}).status_code == 404
+    assert not [item for item in client.get("/flow/trace").json()["items"] if "request_log" in item["id"]]
 
 
 def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):
@@ -800,7 +912,9 @@ def test_the_declared_map_of_this_code_names_the_models_that_exist_and_the_table
     mapped = flow.declared()
     assert declared_map.orm_models(declared_map.Path(flow.__file__).resolve().parents[1]) == real
     assert mapped["unavailable"] == [] and mapped["sizes"]["tools_with_a_route"] > 150 and mapped["sizes"]["routes_with_a_table"] > 200
-    assert {name for _, _, tables in flow.STORE_GROUPS for name, _ in tables} == set(mapped["tables"]) == set(real.values())
+    # 16-R: but the tables the catalog ignores (the request log), which the code maps and the diagram never shows.
+    ignored = {name for name in real.values() if flow._ignored(name)}
+    assert ignored and {name for _, _, tables in flow.STORE_GROUPS for name, _ in tables} == set(mapped["tables"]) - ignored == set(real.values()) - ignored
     # The gate is the engine's own: a tool it holds carries its name, a safe one does not.
     assert mapped["tools"]["tool:api_client:create_thought"]["guards"] == []
     assert any(tool["guards"] == ["consent_gate"] for tool in mapped["tools"].values())
@@ -847,13 +961,16 @@ from pathlib import Path  # noqa: E402
 REPO = Path(__file__).resolve().parents[2]
 
 
-def test_every_table_of_the_orm_is_in_exactly_one_store_group_and_a_new_one_falls_in_the_last(api):
+def test_every_table_of_the_orm_is_in_exactly_one_store_group_or_ignored_and_a_new_one_falls_in_the_last(api):
     client, _, _, flow = api
-    from db.models import Base
+    from db.models import Base, RequestLog
     from sqlalchemy import Column, DateTime, MetaData, Table
 
     names = [name for _, _, tables in flow.STORE_GROUPS for name, _ in tables]
-    assert sorted(names) == sorted(Base.metadata.tables) and len(names) == len(set(names))
+    # 16-R: in exactly one group, or ignored by the catalog: the request log does not show itself.
+    ignored = [name for name in Base.metadata.tables if flow._ignored(name)]
+    assert ignored == [RequestLog.__table__.fullname] == FLOW["ignored"] and not set(ignored) & set(names)
+    assert sorted(names) == sorted(set(Base.metadata.tables) - set(ignored)) and len(names) == len(set(names))
     assert [key for key, _, _ in flow.STORE_GROUPS] == [rule["key"] for rule in FLOW["stores"]]
     # A table nobody listed: no rule names it, the last group catches it and the diagram shows it, not counted.
     new = Table("something_new", MetaData(), Column("created_at", DateTime), schema="aria_data")

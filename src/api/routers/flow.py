@@ -31,13 +31,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 import declared_map as declared_code
+import request_flow
 from aria_engine import allowance, recall_policy
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_models import workspace as workspace_catalog
 from db.models import (
     ActivityLog, AgentSession, EngineAgentState, EngineChatMessage, EngineChatMessageArchive, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
-    ImprovementProposal, KnowledgeEntity, KnowledgeRelation, LessonLearned, Memory, ModelUsage, RecallLog,
+    ImprovementProposal, KnowledgeEntity, KnowledgeRelation, LessonLearned, Memory, ModelUsage, RecallLog, RequestLog,
     SecurityEvent, SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
     TicketRun, WebsiteSource, WorkingMemory,
 )
@@ -62,12 +63,17 @@ _BOTH = frozenset(kind["key"] for kind in _FLOW["kinds"] if kind.get("both"))
 OPENS = frozenset(box["id"] for box in _FLOW["boxes"] if box.get("opens"))
 
 
+def _ignored(name: str, patterns=_FLOW["ignored"]) -> bool:
+    """A table the diagram never shows (the catalog's list): in no store group, without a count, never a table of a step."""
+    return any(fnmatchcase(name, pattern) for pattern in patterns)
+
+
 def store_groups(tables, rules=_FLOW["stores"], created=_FLOW["created_columns"]) -> tuple:
     """The store groups of the database: (key, label, tables), a table being (its full name, the column that
     holds when a row was created, or None: its rows of the period are not counted). ``tables`` are those of
     the ORM's metadata. A table is in the first group one of whose patterns matches its full name; the last
-    rule of the catalog catches all, so every table is in exactly one group."""
-    left, groups = dict(tables), []
+    rule of the catalog catches all, so every table is in exactly one group, but a table the catalog ignores: in none."""
+    left, groups = {name: held for name, held in dict(tables).items() if not _ignored(name)}, []
     for rule in rules:
         held = []
         for pattern in [*rule.get("tables", []), *rule.get("also", [])]:
@@ -90,8 +96,8 @@ MODELS_BOX = "models"
 _SEARCHED = (recall_policy.SENT, recall_policy.NOTHING)
 NOTE = (
     "Every count is the rows of the period in the table its edge names, counted by the API without a model. "
-    "null: the source could not be read. Requests of api_client to the API are not stored: the edges between "
-    "the skills and the API carry the tool calls. An edge with basis declared is read from the code: it has no count."
+    "null: the source could not be read. Where the request log holds rows of the period, the edges between "
+    "the skills and the API carry the requests of tools it stored; else the tool calls stand for them. An edge with basis declared is read from the code: it has no count."
 )
 
 
@@ -430,6 +436,113 @@ def _nodes(agents: _Agents) -> list[dict]:
     return nodes
 
 
+# ── What the request log measured (16-R) ─────────────────────────────────────────────────────────
+
+_MEASURED = _FLOW["measured"]
+_LOG = workspace_catalog.value("request_log")
+_EPOCH = datetime.fromtimestamp(0, timezone.utc)
+
+
+class _Requests:
+    """The requests of a period as the request log stored them (src/api/request_flow.py): its groups (who called
+    which route, with the tables its requests read and wrote), the requests by kind of caller, and since when
+    the log records. A read that fails gives None and is named in ``unavailable``."""
+
+    NAME = "the request log"
+
+    def __init__(self, source: _Source, since: datetime, until: datetime):
+        self.source, self.since, self.until, self.cut = source, since, until, False
+
+    async def groups(self, **asked) -> list[tuple] | None:
+        """(skill, tool, agent, method, route, tables read, tables written, requests, failures, ms), within the log's limit."""
+        rows = await self.source.rows(self.NAME, request_flow.paths_statement(self.since, self.until, **asked))
+        most = _LOG["read"]["max_groups"]
+        self.cut = rows is not None and len(rows) > most
+        return rows if rows is None else rows[:most]
+
+    async def callers(self) -> list[dict] | None:
+        """The requests by kind of caller and route; the log answers its busiest groups, at most its limit: when the
+        limit is reached the sums are of those groups only, and the answer says so."""
+        rows = await self._asked(request_flow.measured_callers(self.source.db, self.since, self.until))
+        if rows is not None and len(rows) >= _LOG["read"]["max_limit"]:
+            self.source.unavailable.append(f"the requests beyond the {len(rows)} busiest routes by caller of {self.NAME}")
+        return rows
+
+    async def recording(self) -> str | None:
+        """The time of the log's oldest row; None: it holds none, or it cannot be read."""
+        oldest = await self._asked(request_flow.recording_since(self.source.db))
+        return oldest.isoformat() if isinstance(oldest, datetime) else None
+
+    async def _asked(self, read):
+        try:
+            return await read
+        except Exception as exc:
+            logger.warning("flow: %s could not be read: %s", self.NAME, exc)
+            self.source.unavailable.append(self.NAME)
+            await self.source._start_over()
+            return None
+
+
+def _touched(names) -> list[str]:
+    return [name for name in names or () if not _ignored(name)]
+
+
+async def _request_lines(requests: _Requests, edges: list[dict]) -> list[dict]:
+    """The lines as the request log measured them: the requests of tools on the way from the skills into the API,
+    the dashboard's requests, the requests behind the two triggers' lines (a second figure, said in the hover
+    text), and the requests that read or wrote a table of a store group, beside its rows written."""
+    groups, callers = await requests.groups(), await requests.callers()
+    kinds, log = _MEASURED["callers"], _t(RequestLog)
+    of = lambda kind: [row for row in callers or [] if row["caller"] == kinds[kind]]  # noqa: E731
+    total = lambda rows: sum(row["requests"] for row in rows)  # noqa: E731
+    lines = {(edge["kind"], edge["source"], edge["target"]): edge for edge in edges}
+    by_skill = Counter()
+    for skill, tool, _, _, _, _, _, count, _, _ in groups or []:
+        if skill and tool:
+            by_skill[skill] += int(count)
+    asked = total(of("tool")) if callers is not None else sum(by_skill.values())
+    if asked:  # the tool calls stood for these requests while none was stored
+        what = (f"Requests of tools the API served in the period, by skill ({log}). Until requests were stored, this line "
+                "carried the tool calls that stood for them.")
+        for pair in (("skills", "api_client"), ("api_client", GUARDS_BOX), (GUARDS_BOX, "api")):
+            lines.pop(("tool", *pair), None)
+            lines[("request", *pair)] = _edge(*pair, "request", dict(by_skill), what, count=asked)
+    if total(of("dashboard")):
+        parts = Counter()
+        for row in of("dashboard"):
+            parts[f"{row['method']} {row['route']}"] += row["requests"]
+        lines[("dashboard", "operator", "api")] = _edge(
+            "operator", "api", "dashboard", dict(parts), f"Requests of the dashboard the API served in the period, by route ({log}).")
+    chat = tuple(_LOG["chat_routes"])
+    seconds = (
+        (("schedule", "engine", TURN), "Requests of the scheduler the API served on the chat endpoint",
+         None if callers is None else total([row for row in of("scheduler") if row["route"].startswith(chat)])),
+        (("chat", "operator", TURN), "Requests of the operator's chat the API served", None if callers is None else total(of("operator_chat"))),
+    )
+    for key, label, count in seconds:
+        if key in lines:
+            lines[key] = {**lines[key], "measured": {"label": label, "count": count},
+                          "what": f"{lines[key]['what']} The second figure: {label[0].lower()}{label[1:]} in the period ({log})."}
+    if groups is not None:
+        whole, by_store = Counter(), {}
+        for _, _, _, _, _, read, written, count, _, _ in groups:
+            read, written = _touched(read), _touched(written)
+            whole.update({access: int(count) for access, names in (("read", read), ("write", written)) if names})
+            whole["requests"] += int(count) if read or written else 0
+            for store in {_store_of(name) for name in [*read, *written]} - {None}:
+                held = by_store.setdefault(store, Counter())
+                held["requests"] += int(count)
+                held.update({access: int(count) for access, names in (("read", read), ("write", written))
+                             if any(_store_of(name) == store for name in names)})
+        parts = lambda held: {access: held[access] for access in ("read", "write") if held[access]}  # noqa: E731
+        what = (f"Requests the API served in the period that read or wrote a table of this group through the ORM ({log}); a request "
+                "that did both is one request. Not the rows written: a request may create many rows, or none.")
+        lines[("touched", "api", "orm")] = _edge("api", "orm", "touched", parts(whole), what.replace("of this group ", ""), count=whole["requests"])
+        for store, held in by_store.items():
+            lines[("touched", "orm", store)] = _edge("orm", store, "touched", parts(held), what, count=held["requests"])
+    return list(lines.values())
+
+
 def _period(minutes: int | None) -> tuple[int, datetime, datetime]:
     """The period of an answer: its minutes within the catalog's maximum, its start and its end (now)."""
     minutes = min(minutes or _FLOW["default_minutes"], _FLOW["max_minutes"])
@@ -458,6 +571,10 @@ async def flow(
         *await _post_edges(source, since),
         *await _ticket_edges(source, since, agents),
     ]
+    requests = _Requests(source, since, until)
+    recording = await requests.recording()
+    if recording:
+        edges = await _request_lines(requests, edges)
     return {
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         "periods": _FLOW["periods"],
@@ -467,6 +584,8 @@ async def flow(
         "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key], "both": key in _BOTH}
                   for key, label, heading, what in KINDS],
         "legend": _FLOW["legend"],
+        # Since when requests are measured, and the sentence of a page about it ({since}: that time).
+        "recording": {"since": recording, "words": _MEASURED["since"] if recording else _MEASURED["not_yet"]},
         "nodes": _nodes(agents),
         "edges": edges,
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
@@ -902,16 +1021,37 @@ def _api_routes(routes) -> list:
     return found
 
 
-def _api_inside(app) -> dict:
-    """The routers of the application with their number of routes, read from the application itself."""
-    counted: Counter = Counter(route.endpoint.__module__.rsplit(".", 1)[-1] for route in _api_routes(app.routes))
-    routers = _busiest([_row(name, count=count) for name, count in counted.items()])
+def _api_inside(app, callers: list[dict] | None = None) -> dict:
+    """The routers of the application with their number of routes, read from the application itself, and, when the
+    request log records (``callers``: its requests of the period by route), the requests the API served on the
+    routes of each, with those it refused or that failed. Without it a router has no count."""
+    routes = _api_routes(app.routes)
+    router_of = {declared_code.route_key(method, route.path): route.endpoint.__module__.rsplit(".", 1)[-1]
+                 for route in routes for method in route.methods or ()}
+    counted: Counter = Counter(route.endpoint.__module__.rsplit(".", 1)[-1] for route in routes)
+    box = {"kind": "api", "label": _box("api")["label"], "sub": _box("api")["sub"], "edges": []}
+    figures = [_figure("Routers", len(counted)), _figure("Routes", sum(counted.values()))]
+    what = "The modules whose routes the application serves, with their number of routes"
+    if callers is None:
+        routers = _busiest([_row(name, count=count) for name, count in counted.items()])
+        return {**box, "figures": figures, "groups": [_group("routers", "Routers", f"{what}.", routers)],
+                "children": [_child(f"router:{row['label']}", row["label"], f"{row['count']} routes", None, role="router", no_count=True)
+                             for row in routers]}
+    served, elsewhere = {name: [0, 0] for name in counted}, [0, 0]
+    for row in callers:
+        pair = served.get(router_of.get(declared_code.route_key(row["method"], row["route"])), elsewhere)
+        pair[0], pair[1] = pair[0] + row["requests"], pair[1] + row["failures"]
+    routers = _busiest([_row(name, count=pair[0], failures=pair[1], sub=f"{counted[name]} routes") for name, pair in served.items()])
+    sub = lambda row: f"{row['count']} · {row['failures']} failed" if row["failures"] else f"{row['count']} requests"  # noqa: E731
     return {
-        "kind": "api", "label": _box("api")["label"], "sub": _box("api")["sub"],
-        "figures": [_figure("Routers", len(counted)), _figure("Routes", sum(counted.values()))],
-        "groups": [_group("routers", "Routers", "The modules whose routes the application serves, with their number of routes.", routers)],
-        "children": [_child(f"router:{row['label']}", row["label"], f"{row['count']} routes", None, role="router", no_count=True) for row in routers],
-        "edges": [],
+        **box,
+        "figures": [*figures, _figure("Requests of the period", sum(pair[0] for pair in served.values()) + elsewhere[0]),
+                    _figure("Failed requests", sum(pair[1] for pair in served.values()) + elsewhere[1]),
+                    _figure("Requests on no route of a router", elsewhere[0])],
+        "groups": [_group("routers", "Routers", f"{what} and the requests the API served on them in the period, with those it "
+                          f"refused or that failed ({_t(RequestLog)}).", routers)],
+        "children": [_child(f"router:{row['label']}", row["label"], sub(row), row["count"], role="router", failures=row["failures"])
+                     for row in routers],
     }
 
 
@@ -1072,7 +1212,8 @@ async def _inside(node_id: str, source: _Source, since: datetime, agents: _Agent
     if node_id in ("provider", MODELS_BOX):
         return await _models_inside(node_id, source, since)
     if node_id == "api":
-        return _api_inside(app)
+        requests = _Requests(source, since, datetime.now(timezone.utc))
+        return _api_inside(app, await requests.callers() if await requests.recording() else None)
     if node_id == GUARDS_BOX:
         return await _guards_inside(source, since)
     if node_id.startswith("store:"):
@@ -1124,6 +1265,7 @@ async def flow_node(
 
 MEASURED, DECLARED = "measured", "declared"
 BY_AGENT = "by agent and time"
+BY_REQUEST = "in the request log"
 _TRACE = _FLOW["trace"]
 # The two bases of a step and the groups of a path, with the words of the catalog. A page draws a
 # measured step solid with its count, a declared one dashed with none.
@@ -1131,9 +1273,10 @@ BASES = tuple((key, _TRACE["bases"][key]["label"], _TRACE["bases"][key]["what"])
 SESSION_BASES = {MEASURED: _TRACE["bases"]["session_measured"]}
 PATH = tuple((group["key"], group["label"]) for group in _TRACE["path"])
 TRACE_NOTE = (
-    "A measured step is counted from stored rows of the period and carries its count. A declared step is read from "
-    "the code and carries none: no request of a skill to the API is stored, so it says the code can go that way, "
-    "not that anything went."
+    "A measured step is counted from stored rows of the period and carries its count: runs, sessions, tool calls and, "
+    "since the request log records (recording_since), the requests of a tool on a route and the tables a request read "
+    "or wrote. A declared step is read from the code and carries none: it says the code can go that way, not that "
+    "anything went; a step of that half stays declared where the log holds no row of the period for it."
 )
 _WHAT = {
     "run": f"Runs of this job the scheduler started for this agent ({_t(EngineRun)}; a skipped cycle is not counted).",
@@ -1143,11 +1286,15 @@ _WHAT = {
             "The messages of the session are gone and the row names the agent, not the session: this is by agent and time.",
     "holds": "The agent's row lists the skill of this tool (the agent list). Not a call.",
     "job": f"The job is scheduled for this agent ({_t(EngineCronJob)}). Not a run.",
-    "request": "The tool's handler calls this route (read from the code of the skill). Requests are not stored.",
+    "request": "The tool's handler calls this route (read from the code of the skill). The request log holds no row of the period for it.",
     "leaves": "Calls of this tool, whose skill reaches this endpoint itself (the catalog names the skills of an endpoint): the "
               "tool calls stored with the messages where it is measured. What the endpoint answered is not stored.",
     "read": "The route's handler reads this table (read from the code of the router).",
     "write": "The route's handler writes this table (read from the code of the router).",
+    # Measured (16-R): what the request log stored in the period.
+    "request_measured": f"Requests of this tool the API served on this route in the period ({_t(RequestLog)}).",
+    "read_measured": f"Requests the API served on this route in the period that read this table through the ORM ({_t(RequestLog)}).",
+    "write_measured": f"Requests the API served on this route in the period that wrote this table through the ORM ({_t(RequestLog)}).",
 }
 # Every turn of an agent asks the model through the gateway, where the allowance stands.
 _TURN_GUARDS = ("allowance",)
@@ -1278,6 +1425,8 @@ class _Trace:
         self.steps: dict[tuple, dict] = {}
         self.cut: list[str] = []
         self.label: str | None = None
+        # The tables a trace that began at a table keeps to.
+        self.only: set | None = None
 
     # The nodes of a path: each names the boxes of the drawing it stands in, nearest first.
     def node(self, node_id: str, kind: str, label, sub: str = "", at=(), **more) -> str:
@@ -1454,7 +1603,7 @@ class _Trace:
     def tables_of(self, key: str, only=None) -> None:
         route = self.mapped["routes"][key]
         for link in route["tables"]:
-            if only is None or link["table"] in only:
+            if (only is None or link["table"] in only) and not _ignored(link["table"]):
                 self.step(route["id"], self.table(link["table"]), link["access"], DECLARED, _WHAT[link["access"]], how=link["how"])
 
     def request(self, tool_id: str, key: str, via: str = "") -> None:
@@ -1508,6 +1657,34 @@ class _Trace:
             node = f"agent:{agent_id}"
             if enabled and node in self.nodes:
                 self.step(self.job(job_id), node, "schedule", DECLARED, _WHAT["job"])
+
+    # ── Measured by the request log (16-R) ──
+    def measure(self, groups: list[tuple] | None) -> None:
+        """What the request log stored makes the declared half measured: a step tool → route carries the requests of
+        the tool on the route, a step route → table the requests on the route that read or wrote the table; read or
+        write is what the row says, not what the code reads. A step the log holds no row for stays declared.
+        Taken: the requests of a tool of the trace and those on a route of the trace."""
+        for skill, tool, _, method, route, read, written, requests, failures, _ in groups or []:
+            key = declared_code.route_key(method, route)
+            if key not in self.mapped["routes"]:
+                continue
+            entry, tool_id = self.mapped["routes"][key], f"tool:{skill}:{tool}" if skill and tool else None
+            if tool_id not in self.nodes and entry["id"] not in self.nodes:
+                continue
+            self.route(key)
+            if tool_id:
+                self._counted(self.tool(tool_id), entry["id"], "request", requests, failures, entry["guards"])
+            for access, names in (("read", read), ("write", written)):
+                for name in _touched(names):
+                    if name in Memory.metadata.tables and (self.only is None or name in self.only):
+                        self._counted(entry["id"], self.table(name), access, requests, failures)
+
+    def _counted(self, source: str, target: str, kind: str, requests, failures, guards=()) -> None:
+        self.steps.pop((kind, source, target, DECLARED), None)
+        self.step(source, target, kind, MEASURED, _WHAT[f"{kind}_measured"], requests, guards)
+        if failures:
+            held = self.steps[(kind, source, target, MEASURED)]
+            held.update(failures=held.get("failures", 0) + int(failures), failures_by=BY_REQUEST)
 
     # ── The answer ──
     def answer(self) -> dict:
@@ -1572,12 +1749,13 @@ async def _follow(start: str, trace: _Trace) -> bool:
             await trace.callers(tools.__contains__)
         trace.holders(tools)
     elif kind in ("table", "store"):
-        tables = [rest] if kind == "table" and rest in Memory.metadata.tables else [
+        tables = [rest] if kind == "table" and rest in Memory.metadata.tables and not _ignored(rest) else [
             name for key, _, held in STORE_GROUPS if kind == "store" and key == rest for name, _ in held]
         if not tables:
             return False
         for name in tables:
             trace.table(name)
+        trace.only = set(tables)
         tools = trace.back(sorted({link["route"] for name in tables for link in mapped["table_routes"].get(name, [])}), set(tables))
         if tools:
             await trace.callers(tools.__contains__)
@@ -1634,7 +1812,7 @@ def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
         *(item(f"router:{name}", "router", name) for name in routers),
         *(item(route["id"], "route", key, route["router"]) for key, route in mapped["routes"].items()),
         *(item(_store(key), "store", label, f"{len(held)} tables") for key, label, held in STORE_GROUPS),
-        *(item(f"table:{name}", "table", name) for name in sorted(Memory.metadata.tables)),
+        *(item(f"table:{name}", "table", name) for name in sorted(Memory.metadata.tables) if not _ignored(name)),
         *(item(_endpoint(end["key"]), "endpoint", end["label"], end["sub"]) for end in _FLOW["endpoints"]),
     ]
 
@@ -1674,12 +1852,19 @@ async def flow_trace(
     trace = _Trace(source, agents, mapped, None if one else since, jobs)
     if not await _follow(start, trace):
         raise HTTPException(status_code=404, detail=f"Nothing to trace by '{start}'.")
+    # The declared half becomes measured where the request log holds rows: of this conversation, of this agent, else of the period.
+    requests = _Requests(source, _EPOCH if one else since, until)
+    recording = await requests.recording()
+    if recording:
+        trace.measure(await requests.groups(**({"session": rest} if one else {"agent": rest} if kind == "agent" else {})))
+        if requests.cut:
+            trace.cut.append(f"requests: the first {_LOG['read']['max_groups']} groups of the request log")
     if one:  # a conversation is measured from its own rows, not from those of a period
         whole = {**whole, "period": None, "bases": [{"key": key, "label": SESSION_BASES.get(key, label), "what": what}
                                                       for key, label, what in BASES]}
     return {
         "from": {"id": start, "kind": kind, "label": trace.label or (trace.nodes.get(start) or {}).get("label") or rest},
-        **whole, **trace.answer(), "cut": trace.cut, "unavailable": [*missing, *source.unavailable],
+        **whole, **trace.answer(), "cut": trace.cut, "recording_since": recording, "unavailable": [*missing, *source.unavailable],
     }
 
 

@@ -868,3 +868,27 @@ def test_an_idle_endpoint_is_behind_one_line_of_its_layer_until_a_lit_trace_pass
     places = _pure("plan([], false)", answer, {})["places"]
     assert places["endpoint:a"]["outside"] and places["endpoint:a"]["caption"] == "Endpoints" and places["gateway"]["caption"] == "Models"
     assert places["endpoint:a"]["slot"] > places["gateway"]["slot"]
+
+
+def test_a_router_says_its_requests_and_failures_and_the_page_says_once_from_when_requests_are_measured(page, dashboard):
+    routers = {**ROUTERS, "idle": 1, "more_children": 0, "children": [
+        {"id": "router:r0", "label": "r0", "sub": "40 · 2 failed", "count": 40, "failures": 2, "role": "router"},
+        {"id": "router:r1", "label": "r1", "sub": "0 requests", "count": 0, "failures": 0, "role": "router"}]}
+    answer = {**QUIET, "recording": {"since": "2026-12-19T08:00:00+00:00", "words": "Requests are measured from {since}."},
+              "edges": [*QUIET["edges"], {**_edge("engine", "agent:aria", "tool", 5), "measured": {"label": "Requests of the scheduler", "count": 4}}]}
+    _serve(dashboard, api=routers)
+    seen = _open(page, dashboard, answer=answer, idle=False)
+    # Once, near the legend, with the time as the browser writes it.
+    said = page.locator("#flow-legend .flow-legend-recording")
+    assert said.count() == 1 and said.inner_text().startswith("Requests are measured from ") and "{since}" not in said.inner_text()
+    assert "2026" in said.inner_text()
+    # A router is busy or idle now: the idle one is behind the line, the failures are in the warning colour.
+    page.locator('[data-node="api"]').click()
+    page.wait_for_selector('[data-node="router:r0"]')
+    assert [node for node in _ids(page) if node.startswith(("router:", "api:"))] == ["router:r0", "api:idle"]
+    busy = page.locator('[data-node="router:r0"]')
+    assert busy.locator(".flow-node-sub").text_content() == "40 · 2 failed"
+    assert busy.locator(".flow-node-sub").evaluate("element => getComputedStyle(element).fill") == "rgb(245, 158, 11)"
+    # A line that holds a second figure names it in its hover text.
+    page.focus('.flow-hit[aria-label="Engine to Aria, Tool call: 5"]')
+    assert "Requests of the scheduler: 4" in page.locator("#flow-tip").inner_text().split("\n") and seen.errors == []

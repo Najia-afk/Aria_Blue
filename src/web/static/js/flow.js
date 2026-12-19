@@ -560,7 +560,7 @@
         const role = node.icon ? word(node.role) : 'unknown';
         const open = state.open.has(node.id);
         const classes = ['flow-node', `flow-role-${role}`, node.isolated ? 'is-isolated' : '', node.depth > 0 ? 'is-child' : '',
-            node.more ? 'is-more' : '', open ? 'is-open' : '', node.idle ? 'is-quiet' : ''].filter(Boolean).join(' ');
+            node.more ? 'is-more' : '', open ? 'is-open' : '', node.idle ? 'is-quiet' : '', node.failures > 0 ? 'has-failures' : ''].filter(Boolean).join(' ');
         const group = make('g', { class: classes, tabindex: '0', role: 'button', 'aria-label': spoken(node), 'data-node': node.id });
         if (node.opens) group.setAttribute('aria-expanded', String(open));
         const mark = node.opens ? (open ? '▾' : '▸') : '';
@@ -1268,6 +1268,9 @@
         });
         entries.push(html('li', 'flow-legend-note', 'A figure on a line: what moved along it in the period; more dots, moving faster: more. A faint line: none. A dashed line without a figure: declared in the code, not counted. A dotted line: not available. ▸: a box that opens.'));
         entries[entries.length - 1].append(html('span', 'flow-legend-trace', 'A muted box: no traffic in the period; with "Hide idle" on, what did not move is one line "N idle". —: not counted, a count would read the whole table. In a trace, a solid line with a figure was measured in the period; a dashed line without a figure is declared in the code and was not counted. Its head points towards the database for a write and back from it for a read. ◆: a guard stands on the step.'));
+        // Once, from when requests are measured: the answer's sentence, with the time as this browser writes it.
+        const recording = answer.recording && answer.recording.words;
+        if (recording) entries[entries.length - 1].append(html('span', 'flow-legend-trace flow-legend-recording', String(recording).replace('{since}', when(answer.recording.since))));
         (Array.isArray(answer.legend) ? answer.legend : []).forEach(words => entries[entries.length - 1].append(html('span', 'flow-legend-trace', words)));
         document.getElementById('flow-legend').replaceChildren(...entries);
     }
@@ -1411,6 +1414,8 @@
             html('span', 'flow-tip-figure', `${kindLabel(edge.kind)}: ${countWords(edge)}`),
             html('span', '', edge.what || ''),
         ];
+        // A line may hold a second figure of another source (the requests behind a trigger's runs): it is named.
+        if (edge.measured) lines.push(html('span', 'flow-tip-part', `${edge.measured.label}: ${figure(edge.measured.count)}`));
         if (edge.of > 1) lines.push(html('span', '', `One line for ${edge.of}: the agents under a closed agent count with it.`));
         if (edge.rest) lines.push(html('span', '', 'Without what is drawn on the lines to its children.'));
         (Array.isArray(edge.parts) ? edge.parts : []).forEach(part => lines.push(html('span', 'flow-tip-part', `${part.label}: ${figure(part.count)}`)));
