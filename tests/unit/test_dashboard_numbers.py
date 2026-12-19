@@ -78,7 +78,8 @@ def open_page(page, dashboard, path, theme="dark", stubs=STUBS):
             route.fulfill(path=str(STATIC / url.path[len("/static/"):]))
         else:
             seen.requests.append(url.path + (f"?{url.query}" if url.query else ""))
-            answer = dashboard.client.open(seen.requests[-1], method=route.request.method, headers=route.request.headers)
+            answer = dashboard.client.open(
+                seen.requests[-1], base_url=ORIGIN, method=route.request.method, headers=route.request.headers)
             route.fulfill(status=answer.status_code, content_type=answer.content_type, body=answer.get_data())
 
     page.route("**/*", serve)

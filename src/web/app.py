@@ -221,6 +221,17 @@ def content_policy(remote, connect=()):
     return '; '.join(' '.join(directive) for directive in directives)
 
 
+def same_origin(origin, referer, host):
+    """Z-28: whether a request was sent by a page of the dashboard itself. The Origin decides when
+    there is one (a browser sends it with every write), the Referer when there is none; a request
+    with neither was not. Hosts are compared, not schemes: TLS ends before this application."""
+    try:
+        sender = urlsplit(origin or referer or '').netloc
+    except ValueError:
+        return False
+    return bool(host) and sender.lower() == host.lower()
+
+
 def create_app():
     app = Flask(__name__,
                 template_folder='templates',
@@ -322,6 +333,13 @@ def create_app():
     @app.route('/api/<path:path>', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
     def api_proxy(path):
         """S-27: API reverse proxy with proper error handling."""
+        # Z-28: anything but a read is taken only from a page of the dashboard itself.
+        if request.method != 'GET' and not same_origin(
+                request.headers.get('Origin'), request.headers.get('Referer'), request.host):
+            return jsonify({
+                "error": "Request refused: not from the dashboard",
+                "detail": "A write through the dashboard must carry the Origin or the Referer of the dashboard itself.",
+            }), 403
         # S-287: the keys below are chosen from the path the API will receive. The HTTP client
         # removes "." and ".." segments after they are chosen, so a path that holds one (or an
         # empty segment, or a backslash) is refused, and each segment is sent encoded.
