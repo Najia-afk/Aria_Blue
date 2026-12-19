@@ -28,6 +28,8 @@ BEFORE = [
 ]
 # Pages no link led to (Review 5, finding 6).
 ORPHANS = ["/operations", "/operations/cron/", "/operations/health/", "/operations/agents/", "/agents"]
+# Addresses that one link replaced (14-X): each redirects to a tab of the page that link opens.
+MERGED = {"/agent-manager": "/agents", "/operations/agents/": "/agents?tab=loaded"}
 
 
 def _web_module():
@@ -48,7 +50,8 @@ def _header(html):
 def test_no_link_of_the_old_header_is_lost_and_the_operations_pages_are_linked():
     hrefs = [link["href"] for link in LINKS]
     assert len(BEFORE) == 43 and len(hrefs) == len(set(hrefs))
-    assert [href for href in BEFORE + ORPHANS if href not in hrefs] == []
+    assert [href for href in BEFORE + ORPHANS if href not in hrefs and href not in MERGED] == []
+    assert [target for target in MERGED.values() if target.split("?")[0] not in hrefs] == []
 
 
 @pytest.mark.parametrize("href", PAGES)
@@ -76,7 +79,7 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/tickets/T-abc", "/tickets", "Work"),
     ("/operations", "/operations", "Operations"),
     ("/operations/cron/", "/operations/cron/", "Operations"),
-    ("/operations/agents/aria/prompt", "/operations/agents/", "Operations"),
+    ("/operations/agents/aria/prompt", "/agents", "Agents"),
     ("/models/manager", "/model-manager", "Settings"),
     ("/swarm-recap", "", ""),
 ])

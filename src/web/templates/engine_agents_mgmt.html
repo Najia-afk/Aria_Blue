@@ -1,25 +1,23 @@
-{% extends "base.html" %}
-{% block title %}Aria — Agent Management{% endblock %}
-
-{% block extra_css %}
+{# "Loaded now" tab of the Agents page (agent_manager.html): what the pool holds, with its actions.
+   Its rules apply inside #agentsLoaded only, so the Agent Manager keeps its own look. #}
 <style>
 /* ── Agent Page Layout ───────────────────────────────────────── */
-.agent-page {
+#agentsLoaded .agent-page {
     max-width: 1200px;
     margin: 0 auto;
     padding: 24px;
 }
 
-.agent-header {
+#agentsLoaded .agent-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 24px;
 }
 
-.agent-header h1 { margin: 0; font-size: 1.4rem; color: var(--text-primary, #e0e0e0); }
+#agentsLoaded .agent-header h1 { margin: 0; font-size: 1.4rem; color: var(--text-primary, #e0e0e0); }
 
-.view-toggle {
+#agentsLoaded .view-toggle {
     display: flex;
     background: var(--bg-tertiary, #2a2a3e);
     border-radius: 8px;
@@ -27,7 +25,7 @@
     border: 1px solid var(--border-color, #3a3a5e);
 }
 
-.view-toggle button {
+#agentsLoaded .view-toggle button {
     background: none;
     border: none;
     padding: 6px 14px;
@@ -39,12 +37,12 @@
     font-family: inherit;
 }
 
-.view-toggle button.active {
+#agentsLoaded .view-toggle button.active {
     background: var(--accent-primary, #6c5ce7);
     color: white;
 }
 
-.btn-secondary {
+#agentsLoaded .btn-secondary {
     background: var(--bg-tertiary, #2a2a3e);
     color: var(--text-primary, #e0e0e0);
     border: 1px solid var(--border-color, #3a3a5e);
@@ -56,15 +54,15 @@
     font-family: inherit;
 }
 
-.btn-secondary:hover { background: var(--bg-secondary, #1a1a2e); }
+#agentsLoaded .btn-secondary:hover { background: var(--bg-secondary, #1a1a2e); }
 
-.btn-sm {
+#agentsLoaded .btn-sm {
     padding: 6px 12px;
     font-size: 0.8rem;
     border-radius: 6px;
 }
 
-.btn-primary {
+#agentsLoaded .btn-primary {
     background: var(--accent-primary, #6c5ce7);
     color: white;
     border: none;
@@ -77,16 +75,16 @@
     font-family: inherit;
 }
 
-.btn-primary:hover { background: #5a4bd6; }
+#agentsLoaded .btn-primary:hover { background: #5a4bd6; }
 
 /* ── Agent Cards ─────────────────────────────────────────────── */
-.agent-grid {
+#agentsLoaded .agent-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
     gap: 16px;
 }
 
-.agent-card {
+#agentsLoaded .agent-card {
     background: var(--bg-secondary, #1a1a2e);
     border: 1px solid var(--border-color, #2a2a3e);
     border-radius: 12px;
@@ -94,22 +92,22 @@
     transition: border-color 0.2s;
 }
 
-.agent-card:hover { border-color: rgba(108, 92, 231, 0.3); }
+#agentsLoaded .agent-card:hover { border-color: rgba(108, 92, 231, 0.3); }
 
-.agent-card-header {
+#agentsLoaded .agent-card-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 16px;
 }
 
-.agent-name-group {
+#agentsLoaded .agent-name-group {
     display: flex;
     align-items: center;
     gap: 10px;
 }
 
-.agent-avatar {
+#agentsLoaded .agent-avatar {
     width: 40px;
     height: 40px;
     border-radius: 10px;
@@ -120,28 +118,28 @@
     background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
 }
 
-.agent-name {
+#agentsLoaded .agent-name {
     font-weight: 600;
     font-size: 1rem;
     color: var(--text-primary, #e0e0e0);
 }
 
-.agent-id {
+#agentsLoaded .agent-id {
     font-size: 0.75rem;
     color: var(--text-muted, #888);
     font-family: 'JetBrains Mono', monospace;
 }
 
-.agent-status-dot {
+#agentsLoaded .agent-status-dot {
     width: 10px;
     height: 10px;
     border-radius: 50%;
 }
 
-.agent-status-dot.idle { background: #888; }
-.agent-status-dot.busy { background: #00d26a; animation: pulse 1.5s infinite; }
-.agent-status-dot.error { background: #ff4444; }
-.agent-status-dot.disabled { background: #444; }
+#agentsLoaded .agent-status-dot.idle { background: #888; }
+#agentsLoaded .agent-status-dot.busy { background: #00d26a; animation: pulse 1.5s infinite; }
+#agentsLoaded .agent-status-dot.error { background: #ff4444; }
+#agentsLoaded .agent-status-dot.disabled { background: #444; }
 
 @keyframes pulse {
     0%, 100% { opacity: 1; }
@@ -149,27 +147,27 @@
 }
 
 /* ── Agent Stats ─────────────────────────────────────────────── */
-.agent-stats {
+#agentsLoaded .agent-stats {
     display: grid;
     grid-template-columns: repeat(3, 1fr);
     gap: 8px;
     margin-bottom: 16px;
 }
 
-.agent-stat {
+#agentsLoaded .agent-stat {
     background: var(--bg-primary, #0d0d1a);
     border-radius: 8px;
     padding: 10px;
     text-align: center;
 }
 
-.agent-stat-value {
+#agentsLoaded .agent-stat-value {
     font-size: 1.1rem;
     font-weight: 600;
     color: var(--text-primary, #e0e0e0);
 }
 
-.agent-stat-label {
+#agentsLoaded .agent-stat-label {
     font-size: 0.65rem;
     color: var(--text-muted, #888);
     text-transform: uppercase;
@@ -178,36 +176,36 @@
 }
 
 /* ── Agent Details ───────────────────────────────────────────── */
-.agent-details {
+#agentsLoaded .agent-details {
     font-size: 0.8rem;
     color: var(--text-muted, #888);
     margin-bottom: 16px;
 }
 
-.agent-detail-row {
+#agentsLoaded .agent-detail-row {
     display: flex;
     justify-content: space-between;
     padding: 4px 0;
     border-bottom: 1px solid rgba(255,255,255,0.03);
 }
 
-.agent-detail-label { color: var(--text-muted, #888); }
-.agent-detail-value { color: var(--text-primary, #e0e0e0); font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; }
+#agentsLoaded .agent-detail-label { color: var(--text-muted, #888); }
+#agentsLoaded .agent-detail-value { color: var(--text-primary, #e0e0e0); font-family: 'JetBrains Mono', monospace; font-size: 0.75rem; }
 
 /* ── Agent Actions ───────────────────────────────────────────── */
-.agent-actions {
+#agentsLoaded .agent-actions {
     display: flex;
     gap: 6px;
     flex-wrap: wrap;
 }
 
-.agent-actions button {
+#agentsLoaded .agent-actions button {
     flex: 1;
     min-width: 70px;
 }
 
 /* ── Pheromone Bar ───────────────────────────────────────────── */
-.pheromone-bar {
+#agentsLoaded .pheromone-bar {
     height: 4px;
     background: var(--bg-tertiary, #2a2a3e);
     border-radius: 2px;
@@ -215,13 +213,13 @@
     overflow: hidden;
 }
 
-.pheromone-fill {
+#agentsLoaded .pheromone-fill {
     height: 100%;
     border-radius: 2px;
     transition: width 0.5s ease;
 }
 
-.pheromone-label {
+#agentsLoaded .pheromone-label {
     display: flex;
     justify-content: space-between;
     margin-top: 4px;
@@ -230,7 +228,7 @@
 }
 
 /* ── Detail Panel ────────────────────────────────────────────── */
-.agent-detail-panel {
+#agentsLoaded .agent-detail-panel {
     position: fixed;
     top: 64px;
     right: -400px;
@@ -245,18 +243,18 @@
     box-shadow: -4px 0 20px rgba(0,0,0,0.3);
 }
 
-.agent-detail-panel.open { right: 0; }
+#agentsLoaded .agent-detail-panel.open { right: 0; }
 
-.panel-header {
+#agentsLoaded .panel-header {
     display: flex;
     align-items: center;
     justify-content: space-between;
     margin-bottom: 20px;
 }
 
-.panel-header h2 { margin: 0; font-size: 1.1rem; }
+#agentsLoaded .panel-header h2 { margin: 0; font-size: 1.1rem; }
 
-.panel-close {
+#agentsLoaded .panel-close {
     background: none;
     border: none;
     color: var(--text-muted, #888);
@@ -265,20 +263,20 @@
     padding: 4px;
 }
 
-.panel-form .form-group {
+#agentsLoaded .panel-form .form-group {
     margin-bottom: 14px;
 }
 
-.panel-form label {
+#agentsLoaded .panel-form label {
     display: block;
     font-size: 0.8rem;
     color: var(--text-muted, #888);
     margin-bottom: 4px;
 }
 
-.panel-form input,
-.panel-form select,
-.panel-form textarea {
+#agentsLoaded .panel-form input,
+#agentsLoaded .panel-form select,
+#agentsLoaded .panel-form textarea {
     width: 100%;
     background: var(--bg-primary, #0d0d1a);
     border: 1px solid var(--border-color, #3a3a5e);
@@ -290,7 +288,7 @@
     box-sizing: border-box;
 }
 
-.panel-form textarea {
+#agentsLoaded .panel-form textarea {
     min-height: 120px;
     font-family: 'JetBrains Mono', monospace;
     font-size: 0.8rem;
@@ -298,19 +296,54 @@
 }
 
 @media (max-width: 768px) {
-    .agent-page { padding: 12px; }
-    .agent-grid { grid-template-columns: 1fr; }
-    .agent-detail-panel { width: 100%; right: -100%; }
+    #agentsLoaded .agent-page { padding: 12px; }
+    #agentsLoaded .agent-grid { grid-template-columns: 1fr; }
+    #agentsLoaded .agent-detail-panel { width: 100%; right: -100%; }
 }
-</style>
-{% endblock %}
 
-{% block content %}
+/* ── Pool status and the detail of one agent ─────────────────── */
+#agentsLoaded .agent-card { cursor: pointer; }
+#agentsLoaded .agent-card.selected { border-color: #6c5ce7; }
+#agentsLoaded .pool-meta { font-size: 0.8rem; color: var(--text-muted, #888); margin-top: 4px; }
+#agentsLoaded .pool-hint { font-size: 0.8rem; color: var(--text-muted, #888); }
+#agentsLoaded .pool-detail {
+    margin-top: 24px;
+    padding: 20px;
+    background: var(--bg-secondary, #1a1a2e);
+    border: 1px solid var(--border-color, #2a2a3e);
+    border-radius: 12px;
+}
+#agentsLoaded .pool-detail h3 { margin: 12px 0 0; font-size: 1.1rem; color: var(--text-primary, #e0e0e0); }
+#agentsLoaded .pool-detail h4 { margin: 16px 0 6px; font-size: 0.9rem; color: var(--text-primary, #e0e0e0); }
+#agentsLoaded .pool-detail-pick { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.85rem; }
+#agentsLoaded .pool-id { font-size: 0.8rem; font-weight: 400; color: var(--text-muted, #888); }
+#agentsLoaded .pool-figures { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin-top: 12px; }
+#agentsLoaded .pool-figure { background: var(--bg-primary, #0d0d1a); border-radius: 8px; padding: 10px; text-align: center; }
+#agentsLoaded .pool-figure-value { font-size: 1.1rem; font-weight: 600; color: var(--text-primary, #e0e0e0); }
+#agentsLoaded .pool-figure-label { font-size: 0.7rem; text-transform: uppercase; color: var(--text-muted, #888); margin-top: 2px; }
+#agentsLoaded .pool-prompt {
+    background: var(--bg-primary, #0d0d1a);
+    border: 1px solid var(--border-color, #2a2a3e);
+    border-radius: 8px;
+    padding: 10px;
+    font-size: 0.78rem;
+    max-height: 220px;
+    overflow-y: auto;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+#agentsLoaded .pool-sessions { width: 100%; font-size: 0.82rem; border-collapse: collapse; }
+#agentsLoaded .pool-sessions th, #agentsLoaded .pool-sessions td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--border-color, #2a2a3e); }
+</style>
+<div id="agentsLoaded">
 <div class="agent-page">
     <div class="agent-header">
-        <h1>🤖 Agent Pool</h1>
+        <div>
+            <h1>Loaded now</h1>
+            <div class="pool-meta"><span id="poolCount">not available</span> agents in the pool · Pool status: <span id="poolStatus">not available</span></div>
+        </div>
         <div style="display:flex;gap:8px;align-items:center;">
-            <button class="btn-secondary" onclick="loadAgents()" style="padding:8px 14px;font-size:0.85rem;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:8px;color:var(--text-primary);cursor:pointer;">↻ Refresh</button>
+            <button class="btn-secondary" onclick="loadPoolAgents()" style="padding:8px 14px;font-size:0.85rem;background:var(--bg-tertiary);border:1px solid var(--border-color);border-radius:8px;color:var(--text-primary);cursor:pointer;">↻ Refresh</button>
             <div class="view-toggle">
                 <button class="active" onclick="setView('card', this)">Cards</button>
                 <button onclick="setView('list', this)">List</button>
@@ -320,6 +353,18 @@
 
     <div class="agent-grid" id="agentGrid">
         <div style="grid-column:1/-1;text-align:center;padding:40px;color:var(--text-muted);">Loading agents…</div>
+    </div>
+
+    <!-- One agent of the pool: its figures, its prompt and its sessions -->
+    <div class="pool-detail">
+        <div class="pool-detail-pick">
+            <label for="poolDetailAgent">Details of</label>
+            <select id="poolDetailAgent" onchange="selectPoolAgent(this.value)"></select>
+            <span class="pool-hint">or select a card above</span>
+        </div>
+        <div id="poolDetailHead"><p class="pool-hint">Loading…</p></div>
+        <h4>📂 Sessions</h4>
+        <div id="poolDetailSessions"></div>
     </div>
 </div>
 
@@ -365,9 +410,7 @@
         </div>
     </div>
 </div>
-{% endblock %}
-
-{% block extra_js %}
+</div>
 <script>
 (function() {
     'use strict';
@@ -402,10 +445,19 @@
         }
     }
 
-    document.addEventListener('DOMContentLoaded', () => {
+    // Started when the tab is first shown: a page opened on another tab asks the pool nothing.
+    function start() {
+        if (pollInterval) return;
         loadFocusOptions();
         loadAgents();
         pollInterval = pollWhenVisible(loadAgents, 15000); // Poll every 15s
+    }
+    window.AGENT_TABS = window.AGENT_TABS || {};
+    window.AGENT_TABS.loaded = start;
+
+    document.getElementById('agentGrid').addEventListener('click', event => {
+        const card = event.target.closest('.agent-card');
+        if (card && !event.target.closest('button')) selectAgent(card.dataset.id);
     });
 
     async function loadAgents() {
@@ -415,6 +467,10 @@
             const data = await resp.json();
             agents = data.agents || data || [];
             renderAgents(agents);
+            showPoolStatus(data);
+            renderDetail();
+            loadAgentSessions();
+            loadNewestSessions();
         } catch(e) {
             document.getElementById('agentGrid').innerHTML = `
                 <div style="grid-column:1/-1;text-align:center;padding:40px;color:#ff4444;">
@@ -435,7 +491,7 @@
             const status = a.status || 'idle';
             const score = parseFloat(a.pheromone_score || 0.5);
             const scoreColor = score >= 0.7 ? '#00d26a' : score >= 0.4 ? '#ffc107' : '#ff4444';
-            const lastActive = a.last_active_at ? timeAgo(new Date(a.last_active_at)) : 'Never';
+            const lastActive = lastActiveLabel(a);
             const model = (a.model || '').split('/').pop() || 'default';
 
             return `
@@ -504,6 +560,156 @@
                 </div>
             `;
         }).join('');
+    }
+
+    // ── Pool status, last activity and the detail of one agent ──
+    // "Never" is said only when the API answers that the agent has no session, live or archived.
+    const NEWEST_SESSION_TTL_MS = 5 * 60 * 1000;
+    const NOT_AVAILABLE = 'not available';
+    const newestSession = {};   // agent_id → {asked, pending, known, exists, at}
+    let selectedAgent = null;
+
+    function el(tag, className, text) {
+        const node = document.createElement(tag);
+        if (className) node.className = className;
+        if (text !== undefined && text !== null) node.textContent = String(text);
+        return node;
+    }
+
+    function showPoolStatus(data) {
+        const total = data.total_agents ?? agents.length;
+        const counts = data.status_counts;
+        document.getElementById('poolCount').textContent = total;
+        document.getElementById('poolStatus').textContent =
+            counts ? `${(counts.idle || 0) + (counts.busy || 0)}/${total} active` : NOT_AVAILABLE;
+    }
+
+    async function firstSession(url) {
+        const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        return ((await resp.json()).sessions || [])[0];
+    }
+
+    async function newestSessionOf(agentId) {
+        const query = `agent_id=${encodeURIComponent(agentId)}&limit=1`;
+        const session = await firstSession(`/api/engine/sessions?${query}`)
+            || await firstSession(`/api/engine/sessions/archived?${query}`);
+        const at = session ? (session.updated_at || session.archived_at || session.created_at || null) : null;
+        return { exists: Boolean(session), at };
+    }
+
+    async function loadNewestSessions() {
+        const due = agents.filter(a => {
+            const seen = newestSession[a.agent_id];
+            return !seen || (!seen.pending && Date.now() - seen.asked > NEWEST_SESSION_TTL_MS);
+        });
+        if (!due.length) return;
+        await Promise.all(due.map(async a => {
+            const asked = Date.now();
+            newestSession[a.agent_id] = Object.assign({}, newestSession[a.agent_id], { asked, pending: true });
+            try {
+                newestSession[a.agent_id] = Object.assign({ asked, known: true }, await newestSessionOf(a.agent_id));
+            } catch (e) {
+                newestSession[a.agent_id] = { asked, known: false };
+            }
+        }));
+        renderAgents(agents);
+        renderDetail();
+    }
+
+    // The newer of the agent's own mark and its newest session; "Never" only without any session.
+    function lastActiveLabel(a) {
+        const seen = newestSession[a.agent_id];
+        const times = [a.last_active_at, seen && seen.at].filter(Boolean)
+            .map(value => new Date(value).getTime()).filter(time => !Number.isNaN(time));
+        if (times.length) return timeAgo(new Date(Math.max(...times)));
+        if (!seen || (seen.pending && seen.known === undefined)) return '…';
+        return seen.known && !seen.exists ? 'Never' : NOT_AVAILABLE;
+    }
+
+    function figure(label, value) {
+        const card = el('div', 'pool-figure');
+        card.append(el('div', 'pool-figure-value', value), el('div', 'pool-figure-label', label));
+        return card;
+    }
+
+    function fillAgentSelect(agent) {
+        const select = document.getElementById('poolDetailAgent');
+        const shown = Array.from(select.options).map(option => option.value).join('\n');
+        if (shown !== agents.map(a => a.agent_id).join('\n')) {
+            select.replaceChildren(...agents.map(a => new Option(a.display_name || a.agent_id, a.agent_id)));
+        }
+        if (agent) select.value = agent.agent_id;
+    }
+
+    function renderDetail() {
+        const head = document.getElementById('poolDetailHead');
+        const agent = agents.find(a => a.agent_id === selectedAgent) || agents[0];
+        fillAgentSelect(agent);
+        if (!agent) {
+            selectedAgent = null;
+            head.replaceChildren(el('p', 'pool-hint', 'No agent is loaded.'));
+            return;
+        }
+        selectedAgent = agent.agent_id;
+        document.querySelectorAll('#agentGrid .agent-card').forEach(card =>
+            card.classList.toggle('selected', card.dataset.id === selectedAgent));
+        const title = el('h3', '', agent.display_name || agent.agent_id);
+        title.append(' ', el('span', 'pool-id', `(${agent.agent_id})`));
+        const score = parseFloat(agent.pheromone_score);
+        const figures = el('div', 'pool-figures');
+        figures.append(
+            figure('Pheromone Score', Number.isFinite(score) ? score.toFixed(3) : NOT_AVAILABLE),
+            figure('Context Messages', agent.context_length ?? NOT_AVAILABLE),
+            figure('Active Session', agent.current_session_id ? 'yes' : 'none'),
+            figure('Failures', agent.consecutive_failures ?? NOT_AVAILABLE),
+            figure('Runtime Status', agent.status || NOT_AVAILABLE),
+        );
+        const parts = [title, el('div', 'pool-meta',
+            `Model: ${agent.model || 'not set'} · Focus: ${agent.focus_type || 'general'} · Last active: ${lastActiveLabel(agent)}`)];
+        if (agent.current_task) parts.push(el('div', 'pool-meta', `Current task: ${agent.current_task}`));
+        parts.push(figures);
+        if (agent.system_prompt) parts.push(el('h4', '', '🧠 System Prompt'), el('pre', 'pool-prompt', agent.system_prompt));
+        head.replaceChildren(...parts);
+    }
+
+    function selectAgent(agentId) {
+        selectedAgent = agentId;
+        renderDetail();
+        loadAgentSessions();
+    }
+
+    async function loadAgentSessions() {
+        const box = document.getElementById('poolDetailSessions');
+        const agentId = selectedAgent;
+        if (!agentId) { box.replaceChildren(); return; }
+        let sessions;
+        try {
+            const resp = await fetch(`/api/engine/sessions?agent_id=${encodeURIComponent(agentId)}&limit=10`);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            sessions = (await resp.json()).sessions || [];
+        } catch (e) {
+            if (agentId === selectedAgent) box.replaceChildren(el('p', 'pool-hint', `Sessions: ${NOT_AVAILABLE}`));
+            return;
+        }
+        if (agentId !== selectedAgent) return;   // another agent was chosen meanwhile
+        if (!sessions.length) { box.replaceChildren(el('p', 'pool-hint', 'No sessions')); return; }
+        const table = el('table', 'pool-sessions');
+        const header = table.createTHead().insertRow();
+        ['Title', 'Type', 'Messages', 'Status', 'Updated'].forEach(name => header.append(el('th', '', name)));
+        const body = table.createTBody();
+        sessions.forEach(s => {
+            const row = body.insertRow();
+            const id = s.session_id || s.id;
+            const title = el(id ? 'a' : 'span', '', s.title || 'untitled');
+            if (id) title.href = `/chat/${encodeURIComponent(id)}`;
+            row.insertCell().append(title);
+            row.insertCell().append(el('code', '', s.session_type || ''));
+            row.insertCell().textContent = s.message_count ?? NOT_AVAILABLE;
+            row.insertCell().textContent = s.status || NOT_AVAILABLE;
+            row.insertCell().textContent = s.updated_at ? `${timeAgo(new Date(s.updated_at))} ago` : NOT_AVAILABLE;
+        });
+        box.replaceChildren(table);
     }
 
     // ── Agent Actions ───────────────────────────────────────────
@@ -615,7 +821,8 @@
 
     function esc(s) { if (!s) return ''; const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
 
-    window.loadAgents = loadAgents;
+    window.loadPoolAgents = loadAgents;
+    window.selectPoolAgent = selectAgent;
     window.agentAction = agentAction;
     window.openPanel = openPanel;
     window.closePanel = closePanel;
@@ -623,4 +830,3 @@
     window.setView = setView;
 })();
 </script>
-{% endblock %}
