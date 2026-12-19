@@ -150,6 +150,20 @@ class NativeSessionManager:
                     "message_count": 0,
                 }
 
+    async def stored_agent_id(self, session_id: str) -> str | None:
+        """
+        The agent of a session as its row stores it, in the working table or the archive.
+
+        None for a session stored nowhere and for a row without an agent
+        (get_session answers "unknown" for that row, and for an agent of that name).
+        """
+        async with self._async_session() as session:
+            for model in (EngineChatSession, EngineChatSessionArchive):
+                row = (await session.execute(select(model.agent_id).where(model.id == session_id))).first()
+                if row:
+                    return row[0] or None
+        return None
+
     async def get_session(
         self,
         session_id: str,

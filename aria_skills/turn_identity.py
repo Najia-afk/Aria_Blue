@@ -33,9 +33,13 @@ _signing_key = b""
 
 
 def _header_value(value) -> str:
-    """A value fit for an HTTP header, or "" (a name the HTTP client would refuse is not sent)."""
-    text = str(value or "").strip()
-    return text if text and len(text) <= _MAX_LENGTH and text.isascii() and text.isprintable() else ""
+    """A value fit for an HTTP header as it is, or "": a name the HTTP client would refuse is not sent.
+
+    Nor is one it would alter: a stored name with a space around it is not the name without it.
+    """
+    text = str(value or "")
+    plain = text == text.strip() and len(text) <= _MAX_LENGTH and text.isascii() and text.isprintable()
+    return text if text and plain else ""
 
 
 def begin_turn(agent_id, session_id) -> None:

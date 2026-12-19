@@ -383,11 +383,12 @@ async def _started_by_agent(mgr: NativeSessionManager, metadata: dict | None, ag
     """Whether the session that holds ``metadata`` was started by a session of ``agent``, a verified name.
 
     False without a verified agent, without a recorded starter, and when the starting session
-    is stored nowhere any more.
+    is stored nowhere any more or stores no agent: the agent is compared as the row stores it,
+    not as get_session names it (an empty agent reads "unknown" there).
     """
     starter = metadata.get(SESSION_STARTER_KEY) if agent and isinstance(metadata, dict) else None
-    started_by = await mgr.get_session(str(starter)) if starter else None
-    return bool(started_by) and started_by.get("agent_id") == agent
+    stored = await mgr.stored_agent_id(str(starter)) if starter else None
+    return bool(stored) and stored == agent
 
 
 async def _all_messages(mgr: NativeSessionManager, session_id: str) -> list[dict[str, Any]]:

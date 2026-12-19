@@ -34,7 +34,7 @@ def test_a_turn_names_its_agent_and_session():
     assert _in_a_fresh_task(turn) == ({AGENT_HEADER: "aria", SESSION_HEADER: SESSION}, "aria", SESSION)
 
 
-@pytest.mark.parametrize("bad", ["", None, "aria\r\nX-API-Key: x", "ari\u00e9", "a" * 101, "tab\tname"])
+@pytest.mark.parametrize("bad", ["", None, "aria\r\nX-API-Key: x", "ari\u00e9", "a" * 101, "tab\tname", " aria", "aria "])
 def test_a_name_that_is_not_a_plain_header_value_is_not_sent(bad):
     def turn():
         begin_turn(bad, SESSION)
@@ -198,6 +198,8 @@ def test_the_api_offers_a_verified_caller_for_a_good_signature_and_for_the_opera
     monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", "admin-key")
     read = AsyncMock(return_value=True)
     monkeypatch.setattr(turn_signing, "ensure_signing_key", read)
+    stored = AsyncMock(return_value="creator")  # the signed session stores this agent, a registered one
+    monkeypatch.setattr(deps, "_registered_agent_of_session", stored)
     caller = lambda headers: asyncio.run(deps.verified_caller(_request(headers)))
     signed = _signed_turn("creator", SESSION.upper())
 
@@ -209,6 +211,48 @@ def test_the_api_offers_a_verified_caller_for_a_good_signature_and_for_the_opera
     assert caller({"X-Operator-Key": "admin-key"}) == deps.VerifiedCaller(operator=True)
     assert caller({"X-Operator-Key": "a guess", **signed}) == deps.VerifiedCaller(agent="creator", session=SESSION)
     assert deps.calling_session_id(_request(signed)) == SESSION  # today's readers answer as they did
+    stored.assert_awaited_with(SESSION)
+
+    # A good signature proves an agent only when the signed session stores that agent, as it is stored.
+    for held in ("aria", "unknown", "", " creator", AsyncMock(side_effect=RuntimeError("no database"))):
+        monkeypatch.setattr(deps, "_registered_agent_of_session", held if callable(held) else AsyncMock(return_value=held))
+        assert caller(signed) == deps.VerifiedCaller(session=SESSION)
+    assert caller(_signed_turn(None, SESSION)) == deps.VerifiedCaller(session=SESSION)  # a session without an agent
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("session_row, agent_row, expected", [
+    (("creator",), ("creator",), "creator"),
+    (("creator",), None, ""),   # its agent has no row in agent_state
+    ((None,), ("x",), ""),      # a session without an agent
+    (("",), ("x",), ""),
+    (None, ("x",), ""),         # no such session
+])
+async def test_the_agent_of_a_signed_session_is_its_stored_agent_when_registered(session_row, agent_row, expected, monkeypatch):
+    import sys
+    import deps
+    import sqlalchemy
+
+    models = SimpleNamespace(EngineAgentState=SimpleNamespace(agent_id=MagicMock()),
+                             EngineChatSession=SimpleNamespace(agent_id=MagicMock(), id=MagicMock()))
+    monkeypatch.setitem(sys.modules, "db.models", models)
+    monkeypatch.setattr(sqlalchemy, "select", MagicMock())
+    answers = iter([session_row, agent_row])
+
+    class Db:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def execute(self, statement):
+            row = next(answers)
+            return SimpleNamespace(first=lambda: row)
+
+    monkeypatch.setattr(deps, "AsyncSessionLocal", Db)
+    assert await deps._registered_agent_of_session(SESSION) == expected
+    assert await deps._registered_agent_of_session("not-a-uuid") == ""
 
 
 class _KeyRow:

@@ -106,7 +106,9 @@ class VerifiedCaller:
 async def verified_caller(request: Request) -> VerifiedCaller:
     """The proven identity of a request. Never raises; what is not proven stays empty.
 
-    ``agent`` can be empty beside a session: the turn of a session that has no agent.
+    ``agent`` is the signed name only when it is the stored agent of the signed session, as it
+    is stored, and a registered agent. It is empty beside a session otherwise: the turn of a
+    session that has no agent, or one whose agent has no row in aria_engine.agent_state.
     """
     from aria_skills import turn_identity
     from auth import is_operator_request
@@ -121,7 +123,33 @@ async def verified_caller(request: Request) -> VerifiedCaller:
     if turn is None:
         logger.warning("Caller signature not accepted (bad, old, or no key in this process): the names only refuse")
         return VerifiedCaller(operator=operator)
-    return VerifiedCaller(operator=operator, agent=turn[0], session=calling_session_id(request))
+    session = calling_session_id(request)
+    return VerifiedCaller(operator=operator, agent=await _proven_agent(turn[0], session), session=session)
+
+
+async def _proven_agent(signed: str, session_id: str) -> str:
+    """``signed``, the agent of a good signature, when the signed session stores it and it is registered; else ""."""
+    if not (signed and session_id):
+        return ""
+    try:
+        return signed if await _registered_agent_of_session(session_id) == signed else ""
+    except Exception as exc:
+        logger.warning("Agent of the signed session not read, no agent is proven: %s", type(exc).__name__)
+        return ""
+
+
+async def _registered_agent_of_session(session_id: str) -> str:
+    """The agent a stored chat session names, when it has a row in aria_engine.agent_state; else ""."""
+    from sqlalchemy import select
+
+    from db.models import EngineAgentState
+
+    async with AsyncSessionLocal() as db:
+        _, agent = await _agent_of_stored_session(db, session_id)
+        if not agent:
+            return ""
+        found = await db.execute(select(EngineAgentState.agent_id).where(EngineAgentState.agent_id == agent))
+        return agent if found.first() else ""
 
 
 # ── Who started a session (S-167) ────────────────────────────────────────────
