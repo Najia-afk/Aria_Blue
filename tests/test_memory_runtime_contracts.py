@@ -165,15 +165,36 @@ async def test_invalid_remote_embedding_is_not_persistable(monkeypatch, vector):
 
 @pytest.mark.asyncio
 async def test_search_decay_uses_previous_access_time(monkeypatch):
+    """S-181a: a search writes the access only when the caller passes touch_access=true, after the answer."""
+    from fastapi import BackgroundTasks
+
     old = datetime.now(timezone.utc) - timedelta(days=90)
-    memory = SimpleNamespace(accessed_at=old, access_count=0, created_at=old, importance=0.8, to_dict=lambda: {"importance": 0.8})
+    memory = SimpleNamespace(id="memory-one", accessed_at=old, access_count=0, created_at=old, importance=0.8, to_dict=lambda: {"importance": 0.8, "access_count": 0})
     result = MagicMock()
     result.all.return_value = [(memory, 0.1)]
     database = SimpleNamespace(execute=AsyncMock(return_value=result), commit=AsyncMock())
     monkeypatch.setattr(memories, "generate_embedding", AsyncMock(return_value=[0.1] * 768))
-    response = await memories.search_memories(query="a decision", limit=5, category=None, source=None, origin=None, min_importance=0, db=database)
-    assert response["memories"][0]["effective_importance"] == round(0.8 * 0.95 ** 90, 4)
-    assert memory.access_count == 1
+    written = []
+
+    async def record(ids, when):
+        written.append(ids)
+
+    monkeypatch.setattr(memories, "_record_semantic_access", record)
+    search = dict(query="a decision", limit=5, category=None, source=None, origin=None, min_importance=0, db=database)
+    decayed = round(0.8 * 0.95 ** 90, 4)
+
+    tasks = BackgroundTasks()
+    silent = (await memories.search_memories(**search, touch_access=False, background_tasks=tasks))["memories"][0]
+    assert (silent["effective_importance"], silent["access_count"]) == (decayed, 0)
+    assert tasks.tasks == []
+
+    counted = (await memories.search_memories(**search, touch_access=True, background_tasks=tasks))["memories"][0]
+    # The decay is computed from the access before this one; the answer shows this access as recorded.
+    assert (counted["effective_importance"], counted["access_count"]) == (decayed, 1)
+    assert written == [] and (memory.access_count, memory.accessed_at) == (0, old)
+    await tasks()
+    assert written == [["memory-one"]]
+    database.commit.assert_not_awaited()
 
 
 @pytest.mark.asyncio
