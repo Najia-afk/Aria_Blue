@@ -7,6 +7,7 @@ import logging
 import re
 import sys
 import uuid
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -66,6 +67,9 @@ class _Result:
         return self.rows[0] if self.rows else None
 
     scalar_one_or_none = first
+
+    def scalar(self):
+        return self.rows[0][0] if self.rows else None
 
     def scalars(self):
         return self
@@ -371,3 +375,94 @@ def test_the_comparison_names_each_row_whose_ticket_is_missing_or_differs_by_fie
     withdrawn = next(ticket for ticket in store.tickets if ticket["ticket_id"] == "goal-3")
     withdrawn["details"] = {api.catalog.withdrawn()["mark"]: {"state": "ready"}}
     assert "goal-3" not in "".join(_run(compare(store))[1])  # its goal was deleted through the route: nothing to compare
+
+
+# ── The reads from tickets, behind a setting that is off ─────────────────────
+
+class _Reads:
+    """Stands in for the session of a read: the same old rows, answered as goals or as their tickets seen as goals,
+
+    by what the statement selects from. It filters and orders nothing: both paths get every row.
+    """
+
+    def __init__(self, api, goals, proposals):
+        self.api, self.old, self.sql = api, {"legacy_goal": goals, "legacy_proposal": proposals}, []
+
+    def _rows(self, origin, from_tickets):
+        if not from_tickets:
+            return [self.api.migration.SOURCES[origin](**row) for row in self.old[origin]]
+        tickets = [self.api.migration.ticket_of(origin, row, EARLIER + timedelta(days=1)) for row in self.old[origin]]
+        return [self.api.mirror.seen_as(origin)(**self.api.migration.old_row_of(origin, ticket)) for ticket in tickets]
+
+    async def execute(self, statement):
+        sql = " ".join(str(statement.compile(dialect=postgresql.dialect())).split())
+        self.sql.append(sql)
+        rows = self._rows("legacy_proposal" if "improvement_proposals" in sql else "legacy_goal", "aria_data.tickets" in sql)
+        selected = sql.split(" FROM ")[0]
+        if sql.startswith("SELECT count("):
+            return _Result([(len(rows),)])
+        if "GROUP BY" in sql:
+            return _Result([SimpleNamespace(status=status, count=count, named=count)
+                            for status, count in sorted(Counter(row.status for row in rows).items())])
+        if "settled_column" in selected:
+            return _Result([(row, row.board_column) for row in rows])
+        if ".description" not in selected:
+            return _Result([row for row in rows if row.status == "active"])
+        return _Result(rows)
+
+
+def _same_query(sql: str) -> str:
+    """A statement of the ticket path with the tickets seen as an old table written as that table, parameters unnamed."""
+    sql = re.sub(r"\(SELECT ((?!\(SELECT ).)* FROM aria_data\.tickets WHERE ((?!\) AS \w+_of_tickets).)*\) AS (\w+)_of_tickets",
+                 r"aria_data.\3", sql)
+    return re.sub(r"%\(\w+\)s", "?", re.sub(r"(\w+)_of_tickets\.", r"aria_data.\1.", sql))
+
+
+def test_with_the_setting_on_every_goal_and_proposal_read_answers_from_tickets_what_it_answers_today(api, monkeypatch):
+    goals = [_goal(), _goal(id=uuid.uuid4(), goal_id="goal-8", status="completed", board_column="done", progress=100,
+                            completed_at=EARLIER + timedelta(days=9), due_date=EARLIER, assigned_to="aria", tags=[]),
+             _goal(id=uuid.uuid4(), goal_id="goal-9", status="on_hold", board_column="on_hold", description=None)]
+    proposals = [_proposal(), _proposal(id=uuid.uuid4(), status="implemented", outcome_by="devops", outcome_note="done",
+                                        outcome_at=EARLIER + timedelta(hours=1))]
+    db = _Reads(api, goals, proposals)
+    app = FastAPI()
+    app.include_router(api.goals.router)
+    app.include_router(api.proposals.router)
+
+    async def session():
+        yield db
+
+    import deps
+    app.dependency_overrides[deps.get_db] = session
+    client = TestClient(app)
+    monkeypatch.delenv("GOALS_READ_FROM_TICKETS", raising=False)
+    assert api.mirror.reads_from_tickets() is False  # off unless it is set
+
+    for path in ("/goals?limit=5", "/goals?status=active", "/goals/board?sprint=sprint-7", "/goals/sprint-summary?sprint=sprint-7",
+                 "/goals/goal-7", f"/goals/{goals[1]['id']}", "/proposals", "/proposals?lean=true&status=approved",
+                 f"/proposals/{proposals[1]['id']}"):
+        db.sql = []
+        monkeypatch.delenv("GOALS_READ_FROM_TICKETS", raising=False)
+        today = client.get(path)
+        asked_today, db.sql = db.sql, []
+        monkeypatch.setenv("GOALS_READ_FROM_TICKETS", "on")
+        from_tickets = client.get(path)
+
+        assert today.status_code == 200 and from_tickets.content == today.content, path  # the same keys and values, byte for byte
+        assert asked_today and not any("aria_data.tickets" in sql for sql in asked_today), path
+        assert all("NOT (aria_data.tickets.details ? " in sql and "aria_data.tickets.origin = " in sql for sql in db.sql), path
+        assert not any(re.search(r"FROM aria_data\.(goals|improvement_proposals)\b", sql) for sql in db.sql), path
+        assert [_same_query(sql) for sql in db.sql] == [re.sub(r"%\(\w+\)s", "?", sql) for sql in asked_today], path
+
+
+def test_a_ticket_read_backwards_is_its_old_row_and_the_tickets_are_seen_under_the_names_of_the_old_table(api):
+    for origin, row in (("legacy_goal", _goal(status="completed", completed_at=EARLIER)),
+                        ("legacy_proposal", _proposal(outcome_at=EARLIER, outcome_by="devops", status="implemented"))):
+        ticket = api.migration.ticket_of(origin, row, EARLIER + timedelta(days=1))
+        assert api.migration.differences(origin, row, ticket) == {}
+        seen, model = api.mirror.seen_as(origin), api.migration.SOURCES[origin]
+        assert [column.name for column in seen.__table__.c] == [column.name for column in model.__table__.c]
+    inner = " ".join(str(api.mirror.seen_as("legacy_proposal").__table__.element.compile(dialect=postgresql.dialect())).split())
+    assert "aria_data.tickets.ticket_id AS goal_id" in " ".join(str(api.mirror.seen_as("legacy_goal").__table__.element.compile(dialect=postgresql.dialect())).split())
+    assert re.search(r"CAST\(\(?aria_data\.tickets\.details ->> \S+ AS VARCHAR\(50\)\) AS category", inner)
+    assert "AS TIMESTAMP WITH TIME ZONE) AS reviewed_at" in inner and "FROM aria_data.tickets WHERE aria_data.tickets.origin = " in inner

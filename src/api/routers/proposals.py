@@ -93,6 +93,11 @@ async def create_proposal(body: CreateProposal, db: AsyncSession = Depends(get_d
     return {"created": True, "id": str(proposal.id)}
 
 
+def _proposals():
+    """What the proposal reads select from: the proposals, or their tickets seen as proposals when the setting is on (S-13S)."""
+    return ticket_mirror.source(ticket_mirror.LEGACY_PROPOSAL, ImprovementProposal)
+
+
 @router.get("/proposals")
 async def list_proposals(
     status: str = None,
@@ -102,6 +107,7 @@ async def list_proposals(
     db: AsyncSession = Depends(get_db),
 ):
     """List proposals with optional status filter. `lean` returns the short rows, without bodies."""
+    ImprovementProposal = _proposals()
     base = select(ImprovementProposal).order_by(ImprovementProposal.created_at.desc())
     if status:
         base = base.where(ImprovementProposal.status == status)
@@ -119,6 +125,7 @@ async def list_proposals(
 @router.get("/proposals/{proposal_id}")
 async def get_proposal(proposal_id: str, db: AsyncSession = Depends(get_db)):
     """Get a single proposal by ID."""
+    ImprovementProposal = _proposals()
     result = await db.execute(
         select(ImprovementProposal).where(ImprovementProposal.id == proposal_id)
     )

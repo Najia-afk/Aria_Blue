@@ -99,6 +99,7 @@ def test_the_defaults_are_the_values_the_readers_had():
         "ARIA_ENV": "development",
         "ARIA_SESSION_ID": "",
         "BROWSERLESS_URL": "",
+        "GOALS_READ_FROM_TICKETS": "",  # S-13S: a new name, off
         "LITELLM_MASTER_KEY": "",
         "LITELLM_URL": "http://litellm:4000",
         "MOLTBOOK_API_URL": "https://www.moltbook.com/api/v1",

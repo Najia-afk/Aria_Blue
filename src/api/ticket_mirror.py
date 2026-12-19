@@ -9,24 +9,31 @@ state that the catalog reads from the status and the board column.
 Her work is never refused here: a ticket write that fails is undone to its savepoint, logged and
 counted, and the route's own write goes on. ``python tickets_migrate.py --compare`` names the row.
 No row is removed: the ticket of a deleted row moves to the catalog's withdrawn state.
+
+The reads, behind the setting GOALS_READ_FROM_TICKETS (off): ``source`` gives a read route its own
+table's class, or ``seen_as``: the tickets of that origin under the names of the old table.
 """
 import logging
 import uuid
 from collections import Counter
 from datetime import datetime, timezone
 
-from sqlalchemy import exists, or_, select
+from sqlalchemy import cast, exists, or_, select
 from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import registry
 
 import tickets_migrate as migration
+from aria_engine.env import env
 from aria_engine.tickets import catalog
-from db.models import Ticket, TicketEvent
+from db.models import Base, Ticket, TicketEvent
 from tickets_migrate import LEGACY_GOAL, LEGACY_PROPOSAL  # noqa: F401  the origins a route names
 
 logger = logging.getLogger("aria.api.ticket_mirror")
 failures: Counter = Counter()  # ticket writes that failed, by origin, since this process started
 _MOVED_WITH_THE_STATE = ("state", "block_kind", "completed_at", "met_by_agent", "met_by", "met_at")
 _CLOCKS = ("updated_at", "migrated_at")
+READS_SETTING, _ON = "GOALS_READ_FROM_TICKETS", ("1", "true", "yes", "on")
+_seen: dict = {}
 
 
 def _copied_from(origin: str) -> str:
@@ -146,3 +153,33 @@ async def follow(db, origin: str, key, fields=None) -> None:
 async def withdraw(db, origin: str, key) -> None:
     """After a route deleted an old row, before its commit: its ticket is kept and moves to the withdrawn state."""
     await _safely(db, origin, _withdraw, key)
+
+
+# ── The reads from tickets, behind a setting that is off ─────────────────────
+
+def reads_from_tickets() -> bool:
+    """Whether the goal and proposal reads answer from ticket rows: only when the setting says so."""
+    return (env(READS_SETTING) or "").strip().lower() in _ON
+
+
+def seen_as(origin: str):
+    """A class that reads the tickets of an origin as rows of its old table: its names, its types, its column order.
+
+    ``tickets_migrate.held`` says where a ticket holds each column; a withdrawn ticket is left out.
+    Made at its first use, so nothing of it is there while the setting is off. No route writes through it.
+    """
+    if origin not in _seen:
+        model, tickets = migration.SOURCES[origin], Ticket.__table__.c
+        columns = [(tickets[key] if own else cast(tickets.details[key].astext, column.type)).label(column.name)
+                   for column, (key, own) in zip(model.__table__.c, migration.held(origin).values())]
+        rows = select(*columns).where(Ticket.origin == origin, migration.not_withdrawn())
+        rows = rows.subquery(f"{model.__tablename__}_of_tickets")
+        seen = type(f"{model.__name__}OfTickets", (), {"to_dict": Base.to_dict})
+        registry().map_imperatively(seen, rows, primary_key=[rows.c.id])
+        _seen[origin] = seen
+    return _seen[origin]
+
+
+def source(origin: str, model):
+    """What a read route selects from: the class of its own table, or its tickets seen as that table when the setting is on."""
+    return seen_as(origin) if reads_from_tickets() else model
