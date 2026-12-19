@@ -74,7 +74,10 @@ async def test_unfiltered_search_sends_only_the_query_and_answers_as_before(db):
     assert [c.args for c in db.execute.await_args_list] == [(statement,), (statement,)]
     statement.where.assert_not_called()
     assert [m["id"] for m in found["memories"]] == [m["id"] for m in by_vector["memories"]] == ["far", "near"]   # the database's order
-    assert (set(found), set(by_vector)) == ({"memories", "query"}, {"memories", "count"})
+    # S-175: the answer also says how many rows the caller's class kept from it; a call in the process
+    # reads as the operator, who receives every class: nothing is added to the statement, nothing is counted.
+    assert (set(found), set(by_vector)) == ({"memories", "query", "withheld"}, {"memories", "count", "withheld"})
+    assert found["withheld"] == by_vector["withheld"] == {}
 
 @pytest.mark.asyncio
 async def test_database_error_on_the_index_is_retried_once_as_an_exact_scan(db):

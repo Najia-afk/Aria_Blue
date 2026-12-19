@@ -48,6 +48,9 @@ class _Store:
         result.scalar.return_value = result.scalar_one_or_none.return_value = found[0] if found else None
         return result
 
+    async def get(self, model, row_id):   # S-175: a repeat reads the class of the row it is answered with, by key
+        return next((r for r in self.rows if r.id == row_id), None)
+
     async def commit(self):
         pass
 
@@ -100,7 +103,8 @@ def test_a_repeated_write_returns_the_existing_row_and_another_text_or_source_is
         return http.post("/memories/semantic", json={"content": content, "source": source}).json()
 
     first = write("Pattern detected: topic_recurrence")
-    assert first == {"id": str(store.rows[0].id), "stored": True}   # a first store answers as before S-153
+    # a first store answers as before S-153, and with the class the row got from its caller (S-175)
+    assert first == {"id": str(store.rows[0].id), "stored": True, "sensitivity": "internal"}
     assert write("Pattern detected: topic_recurrence") == {**first, "duplicate": True}
     assert len(store.rows) == 1 and routes.embed.await_count == 1   # nothing inserted, nothing embedded again
     other_text = write("Pattern detected: sentiment_drift")

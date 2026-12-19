@@ -379,7 +379,10 @@ async def store_semantic_memory(
         same.append(SemanticMemory.metadata_json.contains(metadata))
     duplicate = (await db.execute(select(SemanticMemory.id).where(*same).limit(1))).scalar_one_or_none()
     if duplicate is not None:
-        return {"id": str(duplicate), "stored": True, "duplicate": True}
+        # S-175: a repeat is answered with the class the row holds, read by its key; the lookup is as it was.
+        held = await db.get(SemanticMemory, duplicate)
+        return {"id": str(duplicate), "stored": True, "sensitivity": getattr(held, "sensitivity", None),
+                "duplicate": True}
 
     try:
         embedding = await generate_embedding(content)
@@ -506,8 +509,7 @@ async def search_memories(
 
     reader = memory_scope.as_scope(scope).reader
     distance_col = SemanticMemory.embedding.cosine_distance(query_embedding).label("distance")
-    stmt = select(SemanticMemory, distance_col).where(
-        memory_scope.readable(SemanticMemory, reader)).order_by("distance").limit(limit)
+    stmt = select(SemanticMemory, distance_col).order_by("distance").limit(limit)
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -521,6 +523,8 @@ async def search_memories(
             SemanticMemory.metadata_json["origin"].astext == origin
         )
 
+    # S-175: the class filter comes last and only for a reader it can keep a row from.
+    stmt = memory_scope.filtered(stmt, SemanticMemory, reader)
     filtered = bool(category or source or origin or min_importance > 0) or memory_scope.narrows(reader)
     rows = await _vector_rows(db, stmt, limit, filtered, "GET /memories/search")
     memories = []
@@ -564,8 +568,7 @@ async def search_memories_by_vector(
 
     reader = memory_scope.as_scope(scope).reader
     distance_col = SemanticMemory.embedding.cosine_distance(embedding).label("distance")
-    stmt = select(SemanticMemory, distance_col).where(
-        memory_scope.readable(SemanticMemory, reader)).order_by("distance").limit(limit)
+    stmt = select(SemanticMemory, distance_col).order_by("distance").limit(limit)
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -574,6 +577,7 @@ async def search_memories_by_vector(
     if min_importance > 0:
         stmt = stmt.where(SemanticMemory.importance >= min_importance)
 
+    stmt = memory_scope.filtered(stmt, SemanticMemory, reader)
     filtered = bool(category or source or min_importance > 0) or memory_scope.narrows(reader)
     memories = []
     for mem, dist in await _vector_rows(db, stmt, limit, filtered, "POST /memories/search-by-vector"):

@@ -147,6 +147,12 @@ def inherited(row: Any, session_id: Any = None) -> dict[str, Any]:
             "provenance": SERVER, "origin_session_id": session_id}
 
 
+def filtered(statement: Any, model: Any, reader: str):
+    """A vector search with THE filter. A reader that receives every class a row can hold gets the
+    statement as it is: nothing is added to the index read (S-145)."""
+    return statement.where(readable(model, reader)) if narrows(reader) else statement
+
+
 async def withheld(db, model: Any, reader: str, *where) -> dict[str, int]:
     """How many rows matching ``where`` the filter keeps from this reader, by class. No read when none can be."""
     hidden = _hidden(reader)
