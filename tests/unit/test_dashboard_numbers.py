@@ -249,6 +249,27 @@ def _cache_answer(hours):
     }}
 
 
+def test_memory_cache_page_shows_the_counters_of_each_process_and_since_when(viewer, dashboard):
+    """S-15K: the API after a restart (its snapshot), the engine that wrote no row yet, and their sum."""
+    answer = _cache_answer(24)
+    counters = {"total_hits": 500, "total_misses": 1500, "total_items": 600, "hit_rate": 0.25}
+    answer["/memory-cache/analytics"].update(cache_stats_source="snapshot", totals={**counters, "processes": ["api"]}, processes=[
+        {"process": "api", "source": "snapshot", "started_at": "2026-06-14T06:13:20+00:00", "as_of": "2026-06-14T07:13:20+00:00", **counters},
+        {"process": "engine", "source": "not_available", "started_at": None, "as_of": None,
+         "total_hits": None, "total_misses": None, "total_items": None, "hit_rate": None}])
+    dashboard.api.update(answer)
+    seen = open_page(viewer, dashboard, "/memory-cache")
+    settle(viewer, "document.querySelectorAll('#process-rows tr').length === 3")
+
+    rows = [row.locator("td").all_text_contents() for row in viewer.locator("#process-rows tr").all()]
+    assert rows[0] == ["API (dashboard chats)", "snapshot", "14/06/2026 18:13:20", "14/06/2026 19:13:20", "500", "1,500", "25.0%", "600"]
+    assert rows[1] == ["Engine (scheduled sessions)"] + ["not available"] * 7
+    assert rows[2] == ["Sum", "", "", "", "500", "1,500", "25.0%", "600"]
+    assert viewer.locator("#uptime-badge").text_content() == (
+        "Snapshot of the API process before its restart — counters since 14/06/2026 18:13:20")
+    assert seen.errors == []
+
+
 @pytest.mark.parametrize("theme", ["dark", "light"])
 def test_memory_cache_page_says_created_in_the_period_not_total(viewer, dashboard, theme):
     dashboard.api.update(_cache_answer(24))

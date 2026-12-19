@@ -429,12 +429,16 @@ async def lifespan(app: FastAPI):
 
     # S-245: the process watches the memory of its container (API_MEMORY_GUARD: off | report | exit).
     memory_guard_task = asyncio.create_task(memory_guard.guard_loop())
+
+    # S-15K: the memory-cache counters of this process are kept on a timer, only when they moved.
+    cache_snapshot_task = asyncio.create_task(memory_cache_snapshot_loop())
     print("🧹 Goals-board settling launched (first run one period after start)")
 
     yield
 
     data_health_task.cancel()  # DA-9: it holds nothing to finish
     memory_guard_task.cancel()  # S-245: it holds nothing to finish
+    cache_snapshot_task.cancel()  # S-15K: the counters are written once more below
 
     # Graceful shutdown
     for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, wm_cleanup_task, board_settle_task):
@@ -445,8 +449,8 @@ async def lifespan(app: FastAPI):
             pass
     print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up + goals-board settling)")
 
-    # S-181a: the memory-cache counters live in this process. They are kept here, once, for the
-    # dashboard of the next start; GET /memory-cache/analytics no longer writes them.
+    # S-181a: the memory-cache counters live in this process. They are kept here, a last time, for
+    # the dashboard of the next start; GET /memory-cache/analytics no longer writes them.
     try:
         await persist_memory_cache_snapshot()
     except Exception as exc:
@@ -605,7 +609,7 @@ async def metrics():
 from routers.health import router as health_router
 from routers.activities import router as activities_router
 from routers.thoughts import router as thoughts_router
-from routers.memories import router as memories_router, persist_memory_cache_snapshot
+from routers.memories import router as memories_router, persist_memory_cache_snapshot, memory_cache_snapshot_loop
 from routers.memory_validity import router as memory_validity_router
 from routers.recall_log import router as recall_log_router
 from routers.goals import router as goals_router, goal_board_settle_loop

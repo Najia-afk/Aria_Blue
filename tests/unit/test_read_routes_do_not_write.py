@@ -240,7 +240,7 @@ async def test_her_clients_ask_for_the_record_and_the_dashboard_and_the_schedule
 # ── GET /memory-cache/analytics ──────────────────────────────────────────────
 
 ANALYTICS_KEYS = [
-    "cache_stats", "tier_analytics", "access_log_recent", "latency_stats", "vector_health", "timeseries",
+    "cache_stats", "cache_stats_source", "processes", "totals", "tier_analytics", "access_log_recent", "latency_stats", "vector_health", "timeseries",
     "memory_totals", "category_distribution", "source_distribution", "top_accessed", "recent_memories",
     "memory_timeline", "period_hours",
 ]
@@ -262,6 +262,7 @@ def test_cache_analytics_writes_nothing_and_the_counters_are_kept_when_the_api_s
     from aria_engine import memory_cache
 
     monkeypatch.setattr(memory_cache, "get_memory_cache", lambda: _cache(hits=3))
+    _fresh_api_process(api, monkeypatch)
     request = _Recorder()
     http = _http(api.memories.router, request)
 
@@ -269,13 +270,16 @@ def test_cache_analytics_writes_nothing_and_the_counters_are_kept_when_the_api_s
         looked = http.get("/memory-cache/analytics").json()
 
     assert request.writes == [] and api.record.writes == []
-    assert not any("cache_metric_snapshots" in sql for sql, _ in request.sent)  # live counters: no snapshot is even read
+    # live counters: the only snapshot read is the engine's, the other process (S-15K)
+    assert [params["details_1"] for sql, params in request.sent if "cache_metric_snapshots" in sql] == ["process"] * 3
     assert list(looked) == ANALYTICS_KEYS and looked["cache_stats"]["total_hits"] == 3
+    assert looked["cache_stats_source"] == "live" and [p["source"] for p in looked["processes"]] == ["live", "not_available"]
 
     assert asyncio.run(api.memories.persist_memory_cache_snapshot()) is True  # what the lifespan calls at shutdown
     (snapshot,) = api.record.added
     assert (snapshot.cache_type, snapshot.total_hits, snapshot.hit_rate, snapshot.latency_p95) == ("memory", 3, 0.5, 2.0)
-    assert set(snapshot.details) == {"cache_stats", "latency_stats", "vector_health", "timeseries_tail"}
+    assert set(snapshot.details) == {"cache_stats", "latency_stats", "vector_health", "timeseries_tail", "process", "written_at"}
+    assert snapshot.details["process"] == "api"
     assert api.record.commits == 1
 
     # After a restart the counters are empty: nothing is kept, and the page draws its chart from
@@ -285,9 +289,54 @@ def test_cache_analytics_writes_nothing_and_the_counters_are_kept_when_the_api_s
     restarted = _Recorder(("FROM aria_data.cache_metric_snapshots", [snapshot]))
     after = _http(api.memories.router, restarted).get("/memory-cache/analytics").json()
     assert after["timeseries"] == [{"time": "2026-12-18T10:00", "embedding_hits": 3}] and restarted.writes == []
+    assert after["cache_stats_source"] == "snapshot" and after["cache_stats"]["total_hits"] == 3  # S-15K: not the zeros
 
 
-def test_the_api_keeps_the_cache_counters_once_at_shutdown_and_no_loop_writes_them():
+def _fresh_api_process(api, monkeypatch):
+    from aria_engine import cache_snapshots
+
+    writer = cache_snapshots.CounterSnapshots(cache_snapshots.API, api.memories._snapshot_session)
+    monkeypatch.setattr(api.memories, "_api_counters", writer)
+
+
+def test_after_a_restart_the_route_answers_the_newest_snapshot_of_each_process_and_says_so(api, monkeypatch):
+    """S-15K. 19 December, 13:09 UTC: zeros came back although a snapshot of 13:02 held 0 hits and 12 misses."""
+    from aria_engine import memory_cache
+
+    Snapshot = api.models.CacheMetricSnapshot
+    written = Snapshot(  # by the API before S-15K: it names no process and has no hit
+        cache_type="memory", total_hits=0, total_misses=12, total_items=4, hit_rate=0.0, created_at=NOW - timedelta(days=3),
+        details={"cache_stats": {"total_hits": 0, "total_misses": 12, "total_items": 4, "overall_hit_rate": 0.0,
+                                 "started_at": "2026-12-19T12:10:00+00:00"},
+                 "latency_stats": {"embedding": {"all": {"p95": 9.0}}}},
+    )
+    engine = Snapshot(
+        cache_type="memory", total_hits=3, total_misses=5, total_items=6, hit_rate=0.375,
+        details={"cache_stats": {"total_hits": 3, "total_misses": 5, "total_items": 6, "overall_hit_rate": 0.375,
+                                 "started_at": "2026-12-19T13:03:00+00:00"},
+                 "process": "engine", "written_at": "2026-12-19T13:08:00+00:00"},
+    )
+    monkeypatch.setattr(memory_cache, "get_memory_cache", lambda: _cache(hits=0))
+    restarted = _Recorder(("coalesce(", [written]), ("FROM aria_data.cache_metric_snapshots", [engine]))
+
+    after = _http(api.memories.router, restarted).get("/memory-cache/analytics?hours=1").json()
+
+    assert restarted.writes == [] and after["cache_stats_source"] == "snapshot"
+    assert (after["cache_stats"]["total_hits"], after["cache_stats"]["total_misses"]) == (0, 12)
+    assert after["latency_stats"] == {"embedding": {"all": {"p95": 9.0}}}
+    newest, in_period = [sql for sql, _ in restarted.sent if "coalesce(" in sql]
+    assert "created_at >=" not in newest and "created_at >=" in in_period  # the newest one, whatever its age
+    assert after["processes"] == [
+        {"process": "api", "source": "snapshot", "started_at": "2026-12-19T12:10:00+00:00",
+         "as_of": (NOW - timedelta(days=3)).isoformat(), "total_hits": 0, "total_misses": 12, "total_items": 4, "hit_rate": 0.0},
+        {"process": "engine", "source": "snapshot", "started_at": "2026-12-19T13:03:00+00:00",
+         "as_of": "2026-12-19T13:08:00+00:00", "total_hits": 3, "total_misses": 5, "total_items": 6, "hit_rate": 0.375},
+    ]
+    assert after["totals"] == {"total_hits": 3, "total_misses": 17, "total_items": 10, "hit_rate": 0.15,
+                               "processes": ["api", "engine"]}
+
+
+def test_the_api_keeps_the_cache_counters_at_shutdown_and_on_a_timer_between_two_stops():
     from pathlib import Path
 
     main = (Path(__file__).resolve().parents[2] / "src" / "api" / "main.py").read_text()
@@ -295,6 +344,8 @@ def test_the_api_keeps_the_cache_counters_once_at_shutdown_and_no_loop_writes_th
 
     assert main.count("await persist_memory_cache_snapshot()") == 1
     assert stop < main.index("await persist_memory_cache_snapshot()") < main.index("await async_engine.dispose()")
+    started = main.index("cache_snapshot_task = asyncio.create_task(memory_cache_snapshot_loop())")  # S-15K
+    assert started < main.index("    yield\n") < main.index("cache_snapshot_task.cancel()") < stop
 
 
 # ── GET /goals/board ─────────────────────────────────────────────────────────

@@ -338,6 +338,15 @@
     <span id="uptime-badge" style="font-size:11px;color:var(--text-muted);margin-left:auto;"></span>
 </div>
 
+<!-- S-15K: each process counts in its own memory; the engine's figures are the newest row it wrote. -->
+<div id="process-counters" style="margin-bottom:20px;">
+    <table class="data-table">
+        <thead><tr><th>Process</th><th>Counters</th><th>Since</th><th>As of</th><th>Hits</th><th>Misses</th><th>Hit rate</th><th>Cached items</th></tr></thead>
+        <tbody id="process-rows"><tr><td colspan="8">Loading…</td></tr></tbody>
+    </table>
+    <p style="font-size:12px;color:var(--text-muted);margin-top:6px;">The figures below this table are those of the API process (chats of the dashboard). Scheduled sessions run in the engine process; each process writes its counters to the database on a timer, and a restart starts them again at zero.</p>
+</div>
+
 <div class="tabs">
     <button class="tab-btn active" data-tab="overview">📊 Overview</button>
     <button class="tab-btn" data-tab="tiers">⚡ Cache Tiers</button>
@@ -854,6 +863,7 @@ async function loadDashboard() {
         const resp = await fetch(`${API_BASE}/memory-cache/analytics?hours=${hours}`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const d = await resp.json();
+        renderProcesses(d);
         renderOverview(d);
         renderTiers(d);
         renderLatency(d);
@@ -866,6 +876,28 @@ async function loadDashboard() {
     }
 }
 
+/* ── Counters by process (S-15K) ───────────────────────────────────────── */
+const NOT_AVAILABLE = 'not available';
+const PROCESS_LABELS = { api: 'API (dashboard chats)', engine: 'Engine (scheduled sessions)' };
+const SOURCE_LABELS = { live: 'live', snapshot: 'snapshot', not_available: NOT_AVAILABLE };
+function shown(value, show) { return value == null ? NOT_AVAILABLE : show(value); }
+function counterCells(c) {
+    return [shown(c.total_hits, fmt), shown(c.total_misses, fmt), shown(c.hit_rate, pct), shown(c.total_items, fmt)];
+}
+function renderProcesses(d) {
+    const rows = (d.processes || []).map(p => [
+        PROCESS_LABELS[p.process] || p.process, SOURCE_LABELS[p.source] || p.source,
+        shown(p.started_at, formatTimeOfDay), shown(p.as_of, formatTimeOfDay), ...counterCells(p),
+    ]);
+    if (d.totals && rows.length) rows.push(['Sum', '', '', '', ...counterCells(d.totals)]);
+    if (!rows.length) rows.push([NOT_AVAILABLE, '', '', '', '', '', '', '']);
+    document.getElementById('process-rows').replaceChildren(...rows.map(cells => {
+        const tr = document.createElement('tr');
+        cells.forEach(text => { tr.appendChild(document.createElement('td')).textContent = text; });
+        return tr;
+    }));
+}
+
 /* ── Overview tab ──────────────────────────────────────────────────────── */
 function renderOverview(d) {
     const cs = d.cache_stats;
@@ -876,8 +908,9 @@ function renderOverview(d) {
         document.getElementById('stat-total-cached').textContent = fmt(cs.total_items);
         document.getElementById('stat-total-hits').textContent = fmt(cs.total_hits);
         document.getElementById('stat-total-misses').textContent = fmt(cs.total_misses);
-        document.getElementById('uptime-badge').textContent =
-            `Cache uptime: ${formatUptime(cs.uptime_seconds)} — since ${formatTimeOfDay(cs.started_at)}`;
+        document.getElementById('uptime-badge').textContent = d.cache_stats_source === 'snapshot'
+            ? `Snapshot of the API process before its restart — counters since ${cs.started_at ? formatTimeOfDay(cs.started_at) : 'not available'}`
+            : `Cache uptime: ${formatUptime(cs.uptime_seconds)} — since ${formatTimeOfDay(cs.started_at)}`;
 
         const emb = cs.embedding_cache || {};
         const sem = cs.semantic_cache || {};

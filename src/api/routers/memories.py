@@ -1716,43 +1716,91 @@ async def get_memory_consolidation_dashboard(
 # Memory Cache Analytics — AA++++ dashboard endpoint
 # ===========================================================================
 
+from aria_engine import cache_snapshots  # noqa: E402
 
-async def persist_memory_cache_snapshot() -> bool:
-    """Keep the cache counters of this process for the dashboard of the next start (S-181a).
+# where the counters of a process in the answer come from
+LIVE = "live"                    # the memory of this process
+SNAPSHOT = "snapshot"            # the newest row the process wrote
+NOT_AVAILABLE = "not_available"  # the process wrote no row yet
 
-    Called once, when the API stops. GET /memory-cache/analytics shows the newest snapshot while
-    the counters of a fresh process are still empty; it no longer writes one on every look.
-    Returns False when there is nothing to keep.
-    """
-    from aria_engine.memory_cache import get_memory_cache
+
+def _snapshot_session():
     from db.session import AsyncSessionLocal
 
-    cache = get_memory_cache()
-    cache_stats = cache.stats
-    if not cache_stats or (cache_stats.get("total_hits", 0) + cache_stats.get("total_misses", 0)) == 0:
-        return False
-    latency_stats = cache.get_latency_stats()
-    emb_lat = (latency_stats or {}).get("embedding", {}).get("all", {})
-    snap = CacheMetricSnapshot(
-        cache_type="memory",
-        total_hits=cache_stats.get("total_hits", 0),
-        total_misses=cache_stats.get("total_misses", 0),
-        total_items=cache_stats.get("total_items", 0),
-        hit_rate=cache_stats.get("overall_hit_rate", 0.0),
-        latency_p50=emb_lat.get("p50"),
-        latency_p95=emb_lat.get("p95"),
-        latency_p99=emb_lat.get("p99"),
-        details={
-            "cache_stats": cache_stats,
-            "latency_stats": latency_stats,
-            "vector_health": cache.get_vector_health(),
-            "timeseries_tail": cache.get_timeseries(last_n=60),
-        },
-    )
-    async with AsyncSessionLocal() as db:
-        db.add(snap)
-        await db.commit()
-    return True
+    return AsyncSessionLocal()
+
+
+_api_counters = cache_snapshots.CounterSnapshots(cache_snapshots.API, _snapshot_session)
+
+
+async def persist_memory_cache_snapshot() -> bool:
+    """Keep the cache counters of this process for the dashboard of the next start (S-181a, S-15K).
+
+    Called when the API stops, and by ``memory_cache_snapshot_loop`` between two stops. The row of
+    this start is written once and then brought up to date; GET /memory-cache/analytics writes
+    nothing. Returns False when the counters did not move since the last write.
+    """
+    return await _api_counters.write_if_changed()
+
+
+async def memory_cache_snapshot_loop() -> None:
+    """The timer of the API process (S-15K): a failure is logged and the timer goes on."""
+    await _api_counters.run()
+
+
+def _process_counters(process: str, stats: dict | None, source: str, as_of: str | None) -> dict:
+    """The counters of one process as the route answers them; None where there are none."""
+    stats = stats or {}
+    return {
+        "process": process, "source": source, "started_at": stats.get("started_at"), "as_of": as_of,
+        "total_hits": stats.get("total_hits"), "total_misses": stats.get("total_misses"),
+        "total_items": stats.get("total_items"), "hit_rate": stats.get("overall_hit_rate"),
+    }
+
+
+def _snapshot_stats(row) -> dict:
+    """The counters a snapshot row holds: its ``cache_stats``, or its columns for a row without them."""
+    return (row.details or {}).get("cache_stats") or {
+        "total_hits": row.total_hits, "total_misses": row.total_misses,
+        "total_items": row.total_items, "overall_hit_rate": row.hit_rate,
+    }
+
+
+def _snapshot_counters(process: str, row) -> dict:
+    written = (row.details or {}).get(cache_snapshots.WRITTEN_KEY)
+    as_of = written or (row.created_at.isoformat() if row.created_at else None)
+    return _process_counters(process, _snapshot_stats(row), SNAPSHOT, as_of)
+
+
+def _sum_of(processes: list[dict]) -> dict:
+    """The counters of the processes that have some, added."""
+    known = [entry for entry in processes if entry["source"] != NOT_AVAILABLE]
+    hits, misses = (sum(entry[name] or 0 for entry in known) for name in ("total_hits", "total_misses"))
+    return {
+        "total_hits": hits, "total_misses": misses,
+        "total_items": sum(entry["total_items"] or 0 for entry in known),
+        "hit_rate": round(hits / (hits + misses), 4) if hits + misses else 0.0,
+        "processes": [entry["process"] for entry in known],
+    }
+
+
+def _of_process(process: str):
+    """Filter: the snapshots of a process. A row written before S-15K names none: the API wrote it."""
+    named = CacheMetricSnapshot.details[cache_snapshots.PROCESS_KEY].astext
+    if process == cache_snapshots.API:
+        named = func.coalesce(named, cache_snapshots.API)
+    return named == process
+
+
+async def _newest_snapshot(db: AsyncSession, process: str):
+    """The newest snapshot of a process, whatever its age; None when it wrote none."""
+    rows = (await db.execute(
+        select(CacheMetricSnapshot)
+        .where(CacheMetricSnapshot.cache_type == cache_snapshots.MEMORY, _of_process(process))
+        .order_by(CacheMetricSnapshot.created_at.desc())
+        .limit(1)
+    )).scalars().all()
+    return rows[0] if rows else None
 
 
 @router.get("/memory-cache/analytics")
@@ -1784,40 +1832,55 @@ async def memory_cache_analytics(
     except Exception:
         pass
 
-    # ── 1b. The snapshot is written when the API stops (persist_memory_cache_snapshot): a look
-    #        at this page writes nothing (S-181a).
+    # ── 1b. The counters are written by the process that counts them, when it stops and on its
+    #        timer (aria_engine/cache_snapshots.py): a look at this page writes nothing (S-181a).
 
-    # ── 1c. DB fallback when in-process data is empty (post-restart) ─────
-    if cache_stats is None or (cache_stats.get("total_hits", 0) + cache_stats.get("total_misses", 0)) == 0:
+    # ── 1c. After a restart the counters of this process are empty: the newest snapshot of the
+    #        API process is answered, and the answer says so (S-15K). The live counters are a
+    #        dict of zeros, never None: testing them for None left the zeros in the answer.
+    source = LIVE
+    api_counters = _process_counters(cache_snapshots.API, cache_stats, LIVE, datetime.now(timezone.utc).isoformat())
+    if cache_snapshots.counted(cache_stats) == 0:
+        latest = await _newest_snapshot(db, cache_snapshots.API)
+        if latest is not None:
+            source = SNAPSHOT
+            details = latest.details or {}
+            cache_stats = _snapshot_stats(latest)
+            latency_stats = details.get("latency_stats") or latency_stats
+            vector_health = details.get("vector_health") or vector_health
+            api_counters = _snapshot_counters(cache_snapshots.API, latest)
+        elif cache_stats is None:
+            source = NOT_AVAILABLE
+            api_counters = _process_counters(cache_snapshots.API, None, NOT_AVAILABLE, None)
         fallback_rows = (await db.execute(
             select(CacheMetricSnapshot)
-            .where(CacheMetricSnapshot.cache_type == "memory")
+            .where(CacheMetricSnapshot.cache_type == cache_snapshots.MEMORY, _of_process(cache_snapshots.API))
             .where(CacheMetricSnapshot.created_at >= since)
             .order_by(CacheMetricSnapshot.created_at.desc())
             .limit(60)
         )).scalars().all()
-        if fallback_rows:
-            latest = fallback_rows[0]
-            if cache_stats is None:
-                cache_stats = latest.details.get("cache_stats")
-            if latency_stats is None:
-                latency_stats = latest.details.get("latency_stats")
-            if vector_health is None:
-                vector_health = latest.details.get("vector_health")
-            if not timeseries:
-                # Rebuild timeseries from snapshot history
-                for row in reversed(fallback_rows):
-                    ts_tail = (row.details or {}).get("timeseries_tail", [])
-                    timeseries.extend(ts_tail)
-                # Deduplicate by time key
-                seen_times = set()
-                deduped = []
-                for entry in timeseries:
-                    t = entry.get("time", "")
-                    if t not in seen_times:
-                        seen_times.add(t)
-                        deduped.append(entry)
-                timeseries = deduped[-60:]
+        if fallback_rows and not timeseries:
+            # Rebuild timeseries from snapshot history
+            for row in reversed(fallback_rows):
+                ts_tail = (row.details or {}).get("timeseries_tail", [])
+                timeseries.extend(ts_tail)
+            # Deduplicate by time key
+            seen_times = set()
+            deduped = []
+            for entry in timeseries:
+                t = entry.get("time", "")
+                if t not in seen_times:
+                    seen_times.add(t)
+                    deduped.append(entry)
+            timeseries = deduped[-60:]
+
+    # ── 1d. The engine counts in its own process: its newest snapshot is all this process knows.
+    engine_row = await _newest_snapshot(db, cache_snapshots.ENGINE)
+    engine_counters = (
+        _snapshot_counters(cache_snapshots.ENGINE, engine_row) if engine_row is not None
+        else _process_counters(cache_snapshots.ENGINE, None, NOT_AVAILABLE, None)
+    )
+    processes = [api_counters, engine_counters]
 
     # ── 2. Memory store totals (within time window) ──────────────────────
     semantic_count = (await db.execute(
@@ -1938,6 +2001,9 @@ async def memory_cache_analytics(
 
     return {
         "cache_stats": cache_stats,
+        "cache_stats_source": source,
+        "processes": processes,
+        "totals": _sum_of(processes),
         "tier_analytics": tier_analytics,
         "access_log_recent": access_log[-50:],
         "latency_stats": latency_stats,
