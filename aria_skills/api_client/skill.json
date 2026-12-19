@@ -911,6 +911,27 @@
       }
     },
     {
+      "name": "get_recall_log",
+      "description": "Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sent, nothing_found, off_by_policy, isolated_agent), query_from (message, goal or job), and items: the ids and similarities of what was sent, never its text. kept_days says how long a row is kept.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "limit": {
+            "type": "integer",
+            "description": "Rows to return (default: 20)"
+          },
+          "session_id": {
+            "type": "string",
+            "description": "Only the rows of this session"
+          },
+          "kind": {
+            "type": "string",
+            "description": "Only semantic or only archive"
+          }
+        }
+      }
+    },
+    {
       "name": "detect_patterns",
       "description": "Run pattern detection on semantic memories. Finds recurring themes, behaviors, and anomalies.",
       "parameters": {

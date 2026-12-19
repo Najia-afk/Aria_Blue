@@ -1754,6 +1754,21 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"The contest was not recorded: {self._failure_reason(e)}")
 
+    async def get_recall_log(
+        self, limit: int = 20, session_id: str | None = None, kind: str | None = None,
+    ) -> SkillResult:
+        """What recall sent into recent turns (S-156): ids and similarities, never text."""
+        try:
+            params: dict[str, Any] = {"limit": limit}
+            if session_id:
+                params["session_id"] = session_id
+            if kind:
+                params["kind"] = kind
+            resp = await self._request_with_retry("GET", "/recall-log", params=params)
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to read the recall log: {self._failure_reason(e)}")
+
     # ========================================
     # Sentiment Events (S-47)
     # ========================================

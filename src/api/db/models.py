@@ -844,6 +844,35 @@ if HAS_PGVECTOR:
     Index("idx_semantic_embedding_hnsw", SemanticMemory.embedding, postgresql_using="hnsw", postgresql_with={"m": 16, "ef_construction": 64}, postgresql_ops={"embedding": "vector_cosine_ops"})
 
 
+# ── Recall log (S-156) ───────────────────────────────────────────────────────
+
+class RecallLog(Base):
+    """What recall did for a turn (S-156, B-53): one row per recall, with ids and similarities, never text.
+
+    Clean-up rule: a row is kept RECALL_LOG_KEEP_DAYS days (30 by default). The write of a row
+    removes the older ones, at most once an hour per process (aria_engine.recall_policy).
+    """
+    __tablename__ = "recall_log"
+    __table_args__ = {"schema": "aria_engine"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    # No key: a row outlives the move of its session to the archive.
+    session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    session_type: Mapped[str | None] = mapped_column(String(50))
+    agent_id: Mapped[str | None] = mapped_column(String(100))
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)      # semantic | archive
+    outcome: Mapped[str] = mapped_column(String(20), nullable=False)   # sent | nothing_found | off_by_policy | isolated_agent
+    query_from: Mapped[str | None] = mapped_column(String(20))         # message | goal | job
+    query_chars: Mapped[int | None] = mapped_column(Integer)
+    # Semantic: [{"id", "similarity", "replaces"?}]; archive: [{"id"}] of archived messages.
+    items: Mapped[list] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+
+
+Index("idx_recall_log_created", RecallLog.created_at.desc())
+Index("idx_recall_log_session", RecallLog.session_id)
+
+
 # ── Lessons Learned (S5-02) ──────────────────────────────────────────────────
 
 class LessonLearned(Base):
