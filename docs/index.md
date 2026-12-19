@@ -48,7 +48,18 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [aria_models/README.md](../aria_models/README.md) | How does code load the model catalog? |
 | [docs/ANALYSIS_SYSTEM.md](ANALYSIS_SYSTEM.md) | How do sentiment and pattern analysis work? |
 | [docs/RPG_SYSTEM.md](RPG_SYSTEM.md) | How does the role-play engine work? |
-| `docs/reference/*.md` | Reference pages generated from code, when present. Never edited by hand. |
+
+## Reference, generated
+
+Written by `scripts/generate_reference_docs.py` from the owners named at the top of this page, never by hand. After a change to a route, a manifest, a job, the catalog or a model, run the script; `python scripts/generate_reference_docs.py --check` fails when a page is out of date, and `tests/unit/test_reference_docs.py` runs that check.
+
+| Document | The question it answers |
+|---|---|
+| [docs/reference/api.md](reference/api.md) | Which routes does the API serve, from which file, behind which key? |
+| [docs/reference/tools.md](reference/tools.md) | Which tools does each skill declare, with which arguments, in which layer? |
+| [docs/reference/jobs.md](reference/jobs.md) | Which jobs are scheduled, when, for which agent, on whose share of the daily requests? |
+| [docs/reference/models.md](reference/models.md) | Which models does the catalog hold, in which tier, for which tasks, called where? |
+| [docs/reference/data-model.md](reference/data-model.md) | Which tables exist, with which columns and keys, which code writes each, and what removes its rows? |
 
 ## Decisions
 
@@ -81,6 +92,7 @@ Run-time input, not documentation: what the agents are told. They change only un
 | Document | The question it answers |
 |---|---|
 | `aria_mind/*.md` | What is each agent told about identity, tools, goals, security, memory and the heartbeat? `aria_mind/AGENTS.md` declares which agent loads which file. `SOUL.md`, `IDENTITY.md` and `aria_mind/soul/` never change. |
+| [aria_mind/README.md](../aria_mind/README.md) | Which mind file is in which agent's system prompt, and how much does each agent carry on every turn? Generated, like the reference pages. |
 | [aria_mind/CHANGES.md](../aria_mind/CHANGES.md) | What did each deploy change for Aria? Written for her. |
 | [aria_mind/operator/NOTICE.example.md](../aria_mind/operator/NOTICE.example.md) | How does the operator write the notice the agents read after a deploy? |
 | `stacks/brain/identity_seed.default/*.md` | Which identity files are copied into her memory on a new instance? |
