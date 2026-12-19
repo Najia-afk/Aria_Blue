@@ -4,6 +4,4 @@
 # for it are indexed (paths inside the folder), and an empty list holds the whole folder back.
 # When this file cannot be read, nothing is ingested.
 held_folders:
-  aria_v3_181226:
-    - SOUVENIR_181226.md
-    - INDEX.md
+  aria_v3_181226: []   # held whole until its souvenir and index are final; then SOUVENIR_181226.md and INDEX.md

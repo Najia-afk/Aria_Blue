@@ -421,6 +421,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Souvenir ingest (S-159: aria_souvenirs/ → semantic memory in chunks; a skill call, no model turn) ──
 
   - name: souvenir_ingest
+    enabled: false   # held by the operator until the older souvenir folders are checked for addresses
     cron: "0 40 */3 * * *"
     payload_type: skill
     text: 'api_client.ingest_souvenirs {"max_files": 40, "timeout_seconds": 170}'
