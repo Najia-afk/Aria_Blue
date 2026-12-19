@@ -530,6 +530,16 @@ def test_home_answers_the_three_questions_from_the_routes_that_hold_them(viewer,
         "home-proposals-waiting": "25", "home-consent-queue": "2", "home-jobs-failed": "1", "home-jobs-skipped": "1"}
     assert viewer.evaluate("[...document.querySelectorAll('dd.problem')].map(cell => cell.id)") == [
         "home-services-up", "home-jobs-failed"]
+    # The three questions carry the colours of the panel "Now" (the owner, 19 December): what is well in
+    # the good colour, what is wrong in the bad one, what waits for her in the warning one.
+    tones = viewer.evaluate("""ids => Object.fromEntries(ids.map(id => [id,
+        [...document.getElementById(id).classList].filter(name => name.startsWith('figure-')).join(' ')]))""",
+        ["home-api-status", "home-database", "home-services-up", "home-proposals-waiting", "home-consent-queue",
+         "home-jobs-failed", "home-jobs-skipped", "home-hers-now"])
+    assert tones == {
+        "home-api-status": "figure-good", "home-database": "figure-good", "home-services-up": "figure-bad",
+        "home-proposals-waiting": "figure-warn", "home-consent-queue": "figure-warn", "home-jobs-failed": "figure-bad",
+        "home-jobs-skipped": "figure-warn", "home-hers-now": "figure-live"}
     assert "/api/proposals?status=proposed&per_page=1&lean=true" in seen.requests
     assert len([request for request in seen.requests if request == "/api/status"]) == 2   # the header's and the page's
     assert {call["method"] for call in dashboard.sent} == {"GET"}

@@ -738,6 +738,12 @@
         return dt.toLocaleString();
     }
 
+    // The colour of a figure of the three questions, as in the panel "Now": none for a value that is not available.
+    function toneHome(id, tone) {
+        const el = document.getElementById(id);
+        if (el) toneFigure(el, el.classList.contains('unavailable') ? null : tone);
+    }
+
     async function loadHomeOverview() {
         const base = window.ARIA_API_BASE_URL;
         const [timelineRes, activitiesRes, thoughtsRes, memoriesRes] = await Promise.allSettled([
@@ -820,7 +826,9 @@
     function showHomeHealth(health, services, cron, allowance) {
         const status = health && health.status;
         showApiValue('home-api-status', status);
+        toneHome('home-api-status', status === 'healthy' ? 'good' : 'bad');
         showApiValue('home-database', health && health.database);
+        toneHome('home-database', health && health.database === 'connected' ? 'good' : 'bad');
         showApiValue('stat-status', status, word => String(word).toUpperCase());
         document.getElementById('stat-status').classList.toggle('status-online', status === API_HEALTHY);
 
@@ -828,14 +836,18 @@
         const up = required.filter(service => service.status === 'up').length;
         showApiValue('home-services-up', required.length ? `${up} of ${required.length}` : null);
         markProblem('home-services-up', up < required.length);
+        toneHome('home-services-up', up < required.length ? 'bad' : 'good');
 
         const running = cron && cron.scheduler_running;
         showApiValue('home-scheduler', running, on => on ? 'running' : 'not running');
         markProblem('home-scheduler', running === false);
+        toneHome('home-scheduler', running ? 'good' : 'bad');
 
         showApiValue('home-hers-now', allowance && allowance.agent && allowance.agent.left_now);
+        toneHome('home-hers-now', 'live');
         showApiValue('home-blocked-until', blockedUntilText(allowance));
         markProblem('home-blocked-until', allowance && allowance.blocked_until);
+        toneHome('home-blocked-until', allowance && allowance.blocked_until ? 'warn' : 'zero');
     }
 
     // What she did last is the newest row that is work: a heartbeat row is the pulse of the
@@ -868,6 +880,7 @@
         const latest = days.reduce((newest, entry) => (!newest || entry.day > newest.day ? entry : newest), null);
         if (latest) document.getElementById('home-activity-day').textContent = latest.day;
         showApiValue('home-activities-day', latest && latest.count);
+        toneHome('home-activities-day', latest && latest.count ? 'live' : 'zero');
 
         const rows = activities && (activities.items || activities.activities || activities);
         const last = latestWork(rows);
@@ -883,6 +896,7 @@
         const period = usage && usage.period_hours;
         document.getElementById('home-requests-period').textContent = periodText(period);
         showApiValue('home-model-requests', usage && usage.total_requests);
+        toneHome('home-model-requests', usage && usage.total_requests ? 'live' : 'zero');
     }
 
     function showHomeNeeds(proposals, consent, cron) {
@@ -893,6 +907,10 @@
         showApiValue('home-jobs-failed', failed && failed.length);
         showApiValue('home-jobs-skipped', skipped && skipped.length);
         markProblem('home-jobs-failed', failed && failed.length);
+        toneHome('home-proposals-waiting', waitingTone(proposals ? proposals.total : 0));
+        toneHome('home-consent-queue', waitingTone(consent ? consent.length : 0));
+        toneHome('home-jobs-failed', failed && failed.length ? 'bad' : 'zero');
+        toneHome('home-jobs-skipped', skipped && skipped.length ? 'warn' : 'zero');
     }
 
     // The service tiles, from the answer of GET /status that the health block reads too.
