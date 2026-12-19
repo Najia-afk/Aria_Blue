@@ -283,6 +283,29 @@ async def list_archived_sessions(
     return result
 
 
+MAX_PARENTS_PER_READ = 100
+
+
+@router.get("/children")
+async def list_child_sessions(
+    parent: list[str] = Query(default=[], description="Session id; repeat the parameter for several sessions"),
+):
+    """
+    List the sessions that the given sessions started (sub-sessions), working and archived.
+
+    A session that another session started keeps that session's id in its metadata. The lists
+    show the answer folded under each parent. Reads only: nothing stored changes.
+    """
+    if not 1 <= len(parent) <= MAX_PARENTS_PER_READ:
+        raise HTTPException(400, f"Give 1 to {MAX_PARENTS_PER_READ} parent session ids")
+    try:
+        parents = [str(uuid.UUID(value)) for value in parent]
+    except ValueError:
+        raise HTTPException(400, "parent must be a session id")
+    mgr = await _get_manager()
+    return await mgr.list_sessions_started_by(parents, metadata_key=SESSION_STARTER_KEY)
+
+
 @router.get("/{session_id}", response_model=SessionDetailResponse)
 async def get_session(session_id: str):
     """Get session details with recent messages."""

@@ -709,7 +709,9 @@
             row.insertCell().textContent = s.status || NOT_AVAILABLE;
             row.insertCell().textContent = s.updated_at ? `${timeAgo(new Date(s.updated_at))} ago` : NOT_AVAILABLE;
         });
-        box.replaceChildren(table);
+        const all = el('a', 'pool-hint', 'All sessions of this agent →');
+        all.href = `/sessions?tab=agents&agent=${encodeURIComponent(agentId)}`;
+        box.replaceChildren(table, all);
     }
 
     // ── Agent Actions ───────────────────────────────────────────

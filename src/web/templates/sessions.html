@@ -55,6 +55,15 @@
     .data-table tr:hover { background: rgba(0,212,255,0.04); }
     .data-table tr:last-child td { border-bottom: none; }
 
+    /* Sessions of one agent; sub-sessions folded under the session that started them */
+    .by-agent-pick { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 12px; font-size: 13px; }
+    .by-agent-note { color: var(--text-muted); font-size: 12px; }
+    .session-children { margin-left: 16px; padding-left: 10px; border-left: 2px solid var(--border-color); }
+    .session-children-toggle { background: none; border: none; padding: 2px 0; font-size: 12px; color: var(--text-secondary); cursor: pointer; }
+    .session-children-toggle:hover { color: var(--text-primary); }
+    .sub-session-line { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 4px 0; font-size: 12px; }
+    .session-parent-link { font-size: 11px; color: var(--text-muted); }
+
     /* Badges */
     .status-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 11px; font-weight: 600; }
     .status-badge.active { background: rgba(34,197,94,0.2); color: var(--success); }
@@ -201,6 +210,22 @@
             <tr><td colspan="5" class="empty-state">Loading...</td></tr>
         </tbody>
     </table>
+
+    <h3 class="section-title">📂 Sessions of one agent</h3>
+    <div class="by-agent-pick">
+        <label for="by-agent-select">Agent</label>
+        <select id="by-agent-select"></select>
+        <span class="by-agent-note" id="by-agent-note"></span>
+    </div>
+    <table class="data-table">
+        <thead>
+            <tr><th>Session</th><th>Title</th><th>Type</th><th>Status</th><th>Msgs</th><th>Started</th></tr>
+        </thead>
+        <tbody id="by-agent-body">
+            <tr><td colspan="6" class="empty-state">Loading...</td></tr>
+        </tbody>
+    </table>
+    <div id="by-agent-pagination"></div>
 </div>
 
 <!-- ═══════════════════════════════════════════════════════════════════════════
@@ -235,6 +260,7 @@
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script src="/static/js/chart-helpers.js"></script>
+<script src="/static/js/session-children.js?v={{ build_ts }}"></script>
 <script data-page-script>
 // ── Globals ─────────────────────────────────────────────────────────────────
 let _stats = null;
@@ -462,6 +488,7 @@ function renderSessionOverview() {
 // ════════════════════════════════════════════════════════════════════════════
 function renderAgentTab() {
     if (!_stats) return;
+    fillByAgentSelect();
     const agents = _stats.by_agent || [];
     const totalSessions = _stats.total_sessions || 1;
 
@@ -508,6 +535,137 @@ function renderAgentTab() {
                 </td>
             </tr>`;
         }).join('');
+    }
+}
+
+// ════════════════════════════════════════════════════════════════════════════
+// SESSIONS OF ONE AGENT (By Agent tab): 50 a page, sub-sessions folded under their parent
+// ════════════════════════════════════════════════════════════════════════════
+const BY_AGENT_PAGE = 50;
+const NOT_AVAILABLE = 'not available';
+const wantedAgent = new URLSearchParams(window.location.search).get('agent') || '';
+let byAgentPager;
+let byAgentShown = null;   // the agent whose sessions the table holds
+
+function fillByAgentSelect() {
+    const select = document.getElementById('by-agent-select');
+    const ids = (_stats.by_agent || []).map(a => a.agent_id).filter(Boolean);
+    if (wantedAgent && !ids.includes(wantedAgent)) ids.unshift(wantedAgent);
+    if (Array.from(select.options).map(option => option.value).join('\n') !== ids.join('\n')) {
+        const chosen = select.value || wantedAgent;
+        select.replaceChildren(...ids.map(id => new Option(id, id)));
+        select.value = ids.includes(chosen) ? chosen : (ids[0] || '');
+    }
+    if (select.value !== byAgentShown) loadByAgent();
+}
+
+function byAgentMessage(text) {
+    const row = document.createElement('tr');
+    const cell = row.insertCell();
+    cell.colSpan = 6;
+    cell.className = 'empty-state';
+    cell.textContent = text;
+    document.getElementById('by-agent-body').replaceChildren(row);
+}
+
+function labelled(tag, className, text) {
+    const node = document.createElement(tag);
+    node.className = className;
+    node.textContent = text;
+    return node;
+}
+
+// What a row says of a session, from a row of /sessions or from a sub-session of /engine/sessions/children.
+function sessionParts(s) {
+    const id = String(s.id || s.session_id || '');
+    const link = labelled('a', '', `${id.slice(0, 8)}…`);
+    link.href = `/chat/${encodeURIComponent(id)}`;
+    const type = labelled('span', 'type-badge', s.session_type || '-');
+    const job = AriaSessionChildren.jobName(s);
+    const status = labelled('span', `status-badge ${s.status || ''}`, s.status || '-');
+    const started = s.started_at || s.created_at;
+    return {
+        link, type, status,
+        title: s.title || '-',
+        job: job ? `job: ${job}` : '',
+        messages: s.messages_count ?? s.message_count ?? NOT_AVAILABLE,
+        started: started ? formatDate(started) : NOT_AVAILABLE,
+    };
+}
+
+function byAgentRow(s) {
+    const parts = sessionParts(s);
+    const row = document.createElement('tr');
+    row.insertCell().append(parts.link);
+    const title = row.insertCell();
+    title.textContent = parts.title;
+    const parent = AriaSessionChildren.parentId(s);
+    if (parent) {
+        // Its parent is not in this page: the row leads to it.
+        const up = labelled('a', 'session-parent-link', '↑ parent session');
+        up.href = `/chat/${encodeURIComponent(parent)}`;
+        title.append(' ', up);
+    }
+    row.insertCell().append(parts.type, parts.job ? ` ${parts.job}` : '');
+    row.insertCell().append(parts.status);
+    row.insertCell().textContent = parts.messages;
+    row.insertCell().textContent = parts.started;
+    return row;
+}
+
+function subSessionLine(child) {
+    const parts = sessionParts(child);
+    const line = labelled('div', 'sub-session-line', '');
+    line.append(parts.link, labelled('span', '', parts.title), parts.type);
+    if (parts.job) line.append(labelled('span', '', parts.job));
+    line.append(parts.status, labelled('span', '', `${parts.messages} msgs`), labelled('span', '', parts.started));
+    return line;
+}
+
+function renderByAgent(sessions, byParent) {
+    const folded = new Set();
+    sessions.forEach(s => (byParent[s.id] || []).forEach(child => folded.add(child.session_id)));
+    const rows = [];
+    sessions.filter(s => !folded.has(s.id)).forEach(s => {
+        rows.push(byAgentRow(s));
+        const children = byParent[s.id] || [];
+        if (!children.length) return;
+        const row = document.createElement('tr');
+        const cell = row.insertCell();
+        cell.colSpan = 6;
+        cell.append(AriaSessionChildren.fold(children, subSessionLine));
+        rows.push(row);
+    });
+    if (!rows.length) { byAgentMessage('No sessions found'); return; }
+    document.getElementById('by-agent-body').replaceChildren(...rows);
+}
+
+async function loadByAgent(page = 1, limit = BY_AGENT_PAGE) {
+    const agent = document.getElementById('by-agent-select').value;
+    const note = document.getElementById('by-agent-note');
+    byAgentShown = agent;
+    if (!agent) { byAgentMessage('No agent'); return; }
+    try {
+        const data = await fetchAriaData(
+            `${API_BASE_URL}/sessions?limit=${limit}&page=${page}&agent_id=${encodeURIComponent(agent)}&include_cron_events=true`);
+        const sessions = data.items || [];
+        let byParent = {};
+        let subNote = '';
+        try {
+            const read = await AriaSessionChildren.read(sessions.map(s => s.id));
+            byParent = read.byParent;
+            if (read.truncated) subNote = ' · more sub-sessions exist than are shown';
+        } catch (e) {
+            subNote = ` · sub-sessions: ${NOT_AVAILABLE}`;
+        }
+        if (agent !== byAgentShown) return;   // another agent was chosen meanwhile
+        note.textContent = `${data.total ?? NOT_AVAILABLE} sessions${subNote}`;
+        renderByAgent(sessions, byParent);
+        if (byAgentPager) byAgentPager.update(data);
+    } catch (e) {
+        console.error('Sessions of the agent:', e);
+        note.textContent = '';
+        byAgentMessage(`Sessions: ${NOT_AVAILABLE}`);
     }
 }
 
@@ -643,6 +801,15 @@ sessionsPager = new AriaPagination('sessions-pagination', {
     onPageChange: (page, limit) => loadSessions(page, limit),
     limit: 50
 });
+byAgentPager = new AriaPagination('by-agent-pagination', {
+    onPageChange: (page, limit) => loadByAgent(page, limit),
+    limit: BY_AGENT_PAGE
+});
+document.getElementById('by-agent-select').addEventListener('change', () => loadByAgent());
+// /sessions?tab=agents&agent=<id> opens the sessions of that agent.
+const wantedTab = Array.from(document.querySelectorAll('.tab-btn'))
+    .find(btn => btn.dataset.tab === new URLSearchParams(window.location.search).get('tab'));
+if (wantedTab) wantedTab.click();
 loadSessionDashboard();
 pollWhenVisible(loadSessionDashboard, 30000);
 </script>

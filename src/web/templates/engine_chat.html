@@ -967,6 +967,12 @@
 .session-item.archived { opacity: 0.5; }
 .session-item.archived .session-item-title { font-style: italic; }
 
+/* Sub-sessions, folded under the session that started them */
+.session-children { margin: 0 0 4px 14px; padding-left: 8px; border-left: 2px solid rgba(102, 126, 234, 0.25); }
+.session-children-toggle { background: none; border: none; padding: 2px 4px; font-size: 0.7rem; color: var(--text-muted, #888); cursor: pointer; }
+.session-children-toggle:hover { color: var(--text-primary, #e0e0e0); }
+.session-parent-link { font-size: 0.68rem; color: var(--text-muted, #888); text-decoration: underline; }
+
 .session-empty {
     text-align: center;
     padding: 40px 16px;
@@ -1194,6 +1200,7 @@
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
 <script src="/static/js/recall-sources.js?v={{ build_ts }}"></script>
+<script src="/static/js/session-children.js?v={{ build_ts }}"></script>
 
 <!-- S6-02: Thinking Token Display -->
 <script>
@@ -1842,6 +1849,9 @@
     let autoScroll = true;
     let allSessions = [];
     let hiddenByApi = null;  // sessions the API left out of the list; null when it gave no figure
+    let subSessions = {};                 // parent id → what it started, as GET /engine/sessions/children answers
+    const subSessionsAsked = new Set();   // parents asked since the list was last read
+    let shownSessions = [];               // the list as filtered, before sub-sessions are folded
     let sidebarVisible = true;
     let modelsData = [];
     let pendingMessage = null;  // buffer first message until WS opens
@@ -2228,6 +2238,7 @@
             }
 
             allSessions = Array.from(deduped.values());
+            subSessionsAsked.clear();
             filterSessions();
             watchRunningSessions();
         } catch(e) {
@@ -2356,6 +2367,8 @@
 
     function renderSessionList(sessions) {
         const container = document.getElementById('sessionList');
+        shownSessions = sessions;
+        sessions = withoutFoldedSubSessions(sessions);
 
         if (!sessions.length) {
             container.innerHTML = '<div class="session-empty">No sessions yet.<br>Start a new chat!</div>';
@@ -2381,6 +2394,96 @@
         });
 
         container.innerHTML = html;
+        showSubSessions(container, sessions);
+    }
+
+    // ── Sub-sessions: what a session started is folded under it, with a count ──
+    // A sub-session whose parent is in the list is shown under that parent only.
+    function withoutFoldedSubSessions(sessions) {
+        const folded = new Set();
+        sessions.forEach(s => (subSessions[s.id] || []).forEach(child => folded.add(child.session_id)));
+        return sessions.filter(s => !folded.has(s.id));
+    }
+
+    function knownSubSession(sid) {
+        for (const children of Object.values(subSessions)) {
+            const child = children.find(c => c.session_id === sid);
+            if (child) return child;
+        }
+        return undefined;
+    }
+
+    function sessionLabel(tag, className, text) {
+        const node = document.createElement(tag);
+        node.className = className;
+        node.textContent = text;
+        return node;
+    }
+
+    function drawSubSession(child) {
+        const item = sessionLabel('div', 'session-item sub-session', '');
+        item.setAttribute('role', 'button');
+        item.tabIndex = 0;
+        item.classList.toggle('active', child.session_id === sessionId);
+        item.classList.toggle('archived', child.archived === true);
+        item.dataset.id = child.session_id;
+        item.addEventListener('click', () => switchSession(child.session_id));
+        item.addEventListener('keydown', event => { if (event.key === 'Enter') switchSession(child.session_id); });
+        const meta = sessionLabel('div', 'session-item-meta', '');
+        meta.append(sessionLabel('span', 'agent-badge', child.agent_id || 'main'),
+            sessionLabel('span', 'session-type-badge', TYPE_LABELS[child.session_type] || child.session_type || 'sub'));
+        if (child.archived) meta.append(sessionLabel('span', 'session-type-badge archived', 'archived'));
+        const job = AriaSessionChildren.jobName(child);
+        if (job) meta.append(sessionLabel('span', 'session-type-badge', `job: ${job}`));
+        meta.append(sessionLabel('span', 'msg-count', child.message_count ? `${child.message_count} msg` : ''),
+            sessionLabel('span', 'time-label', timeAgo(child.updated_at || child.created_at)));
+        item.append(sessionLabel('div', 'session-item-title', child.title || 'Sub-session'), meta);
+        const drawn = document.createElement('div');
+        drawn.append(item);
+        const own = subSessions[child.session_id] || [];
+        if (own.length) drawn.append(AriaSessionChildren.fold(own, drawSubSession));
+        return drawn;
+    }
+
+    // After the list is drawn: the job of a scheduled session, the way to a parent that is not in
+    // the list, and under each session what it started.
+    function showSubSessions(container, sessions) {
+        const byId = new Map(sessions.map(s => [s.id, s]));
+        container.querySelectorAll('.session-item[data-id]').forEach(item => {
+            const s = byId.get(item.dataset.id);
+            const meta = item.querySelector('.session-item-meta');
+            if (!s || !meta) return;
+            const job = AriaSessionChildren.jobName(s);
+            if (job) meta.append(sessionLabel('span', 'session-type-badge', `job: ${job}`));
+            const parent = AriaSessionChildren.parentId(s);
+            if (parent) {
+                const up = sessionLabel('a', 'session-parent-link', '↑ parent');
+                up.href = `/chat/${encodeURIComponent(parent)}`;
+                up.title = 'The session that started this one';
+                up.addEventListener('click', event => event.stopPropagation());
+                meta.append(up);
+            }
+            const children = subSessions[s.id] || [];
+            if (children.length) item.after(AriaSessionChildren.fold(children, drawSubSession));
+        });
+        readSubSessions(sessions);
+    }
+
+    // Asked once for each session shown, and again when the list is read again. When the read
+    // fails the list stays as it is: flat.
+    async function readSubSessions(sessions) {
+        const ids = sessions.map(s => s.id).filter(id => id && !subSessionsAsked.has(id));
+        if (!ids.length) return;
+        ids.forEach(id => subSessionsAsked.add(id));
+        try {
+            const { byParent } = await AriaSessionChildren.read(ids);
+            const before = ids.filter(id => subSessions[id]).length;
+            ids.forEach(id => { delete subSessions[id]; });
+            Object.assign(subSessions, byParent);
+            if (before || Object.keys(byParent).length) renderSessionList(shownSessions);
+        } catch (e) {
+            console.warn('Sub-sessions not loaded:', e);
+        }
     }
 
     // Session types treated as "agent/background" — hidden by default
@@ -3246,7 +3349,7 @@
 
     async function loadSession(sid) {
         // Determine session type from allSessions cache (avoid extra fetch)
-        const sessMeta = allSessions.find(s => s.id === sid);
+        const sessMeta = allSessions.find(s => s.id === sid) || knownSubSession(sid);
         const stype = sessMeta?.session_type || 'interactive';
         const isAgentSession = AGENT_SESSION_TYPES.has(stype);
         const isArchivedSession = (sessMeta?.status === 'archived' || sessMeta?.source_table === 'archive');
