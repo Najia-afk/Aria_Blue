@@ -14,6 +14,7 @@ from pathlib import Path
 from stat import S_ISLNK, S_ISREG
 from urllib.parse import unquote
 
+from aria_engine import guard_events
 from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 from pydantic import BaseModel
 
@@ -75,6 +76,9 @@ def _validate_path_segment(segment: str) -> None:
             or value.startswith(("/", "\\"))
             or "." in value.replace("\\", "/").split("/")
         ):
+            guard_events.record("memory_path", "invalid_segment",
+                                "A path segment that leaves its folder was refused (absolute, NUL, '.' or '..').",
+                                source="artifacts")
             raise HTTPException(status_code=400, detail=f"Invalid path segment: {segment}")
 
 
@@ -102,6 +106,9 @@ def _refuse_if_protected(path: Path) -> None:
             except OSError:
                 same = False
         if same:
+            guard_events.record("memory_path", "operator_controlled",
+                                f"A write or a delete of the operator-controlled file '{protected}' was refused.",
+                                source="artifacts")
             raise HTTPException(
                 status_code=403,
                 detail=(
@@ -232,6 +239,8 @@ async def write_artifact(body: ArtifactWriteRequest, request: Request, backgroun
         # Guards run before anything is created: the resolved target (symlinks
         # followed) must stay inside aria_memories/ and must not be protected.
         if not _is_inside_root(filepath):
+            guard_events.record("memory_path", "escapes_root",
+                                "A path that resolves outside aria_memories/ was refused.", source="artifacts")
             raise HTTPException(status_code=400, detail="Path escapes storage root")
         _refuse_if_protected(filepath)
 
@@ -585,6 +594,8 @@ async def delete_artifact(category: str, filename: str, request: Request, backgr
 
     filepath = ARIA_MEMORIES_PATH / category / filename
     if not _is_inside_root(filepath):
+        guard_events.record("memory_path", "escapes_root",
+                            "A path that resolves outside aria_memories/ was refused.", source="artifacts")
         raise HTTPException(status_code=400, detail="Path escapes storage root")
     _refuse_if_protected(filepath)
     if not filepath.exists():

@@ -27,6 +27,7 @@ if TYPE_CHECKING:
 import litellm
 from litellm import acompletion, token_counter
 
+from aria_engine import guard_events
 from aria_engine.allowance import REFUSED_KIND, Allowance, guard_line, turn_class
 from aria_engine.config import EngineConfig
 from aria_engine.circuit_breaker import CircuitBreaker
@@ -529,6 +530,8 @@ class LLMGateway:
         reason = await self.allowance.refusal(turn_class(), candidates)
         if reason:
             self._record_attempt(candidates[0], REFUSED_KIND, error=reason)
+            guard_events.record("allowance", "request_kept_back", reason, source="llm_gateway",
+                                period=guard_events.DAY)
             raise AllowanceRefusal(reason)
 
     def _is_circuit_open(self) -> bool:

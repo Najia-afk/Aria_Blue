@@ -390,11 +390,14 @@ class ChatEngine:
 
             # ── 1b. Session protection: injection check + rate limiting ───────────
             if self._protector is not None and content:
+                from aria_engine.session_protection import is_job_text
                 await self._protector.validate_and_check(
                     session_id=str(sid),
                     agent_id=session.agent_id or "unknown",
                     role="user",
                     content=content,
+                    # S-15S.2: only a job's text is sent with the argument; any other call is as before.
+                    **({"job_text": True} if is_job_text(session) else {}),
                 )
             elif self._protector is None:
                 logger.critical(

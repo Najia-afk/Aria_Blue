@@ -213,7 +213,7 @@ async def create_session(
     owner's own chat only, never from a turn. Its prompt ends with the server's notice; the
     answer says what remains.
     """
-    from aria_engine import private_session
+    from aria_engine import guard_events, private_session
     from aria_engine.allowance import AGENT, CLASS_KEY, LINE_KEY
     from deps import (
         metadata_with_request_class, metadata_with_starter, names_a_turn, refuse_isolated_session_on_a_turn,
@@ -221,6 +221,8 @@ async def create_session(
 
     await refuse_isolated_session_on_a_turn(request, agent_id=body.agent_id)
     if body.private and request is not None and names_a_turn(request):
+        guard_events.record("private_session", "opened_on_a_turn", private_session.NOT_ON_A_TURN,
+                            source="engine_chat", request=request)
         raise HTTPException(status_code=403, detail=private_session.NOT_ON_A_TURN)
     if body.private and body.session_type != private_session.SESSION_TYPE:
         raise HTTPException(status_code=422, detail=private_session.ONLY_INTERACTIVE)

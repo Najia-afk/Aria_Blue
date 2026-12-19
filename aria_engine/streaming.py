@@ -553,8 +553,9 @@ class StreamManager:
             from aria_engine.allowance import begin_turn as begin_allowance_turn
             begin_allowance_turn(session)
 
-            from aria_engine import private_session
+            from aria_engine import guard_events, private_session
             if private_session.is_over(session):
+                guard_events.record("private_session", "continued_after_end", private_session.OVER, source="streaming")
                 raise SessionError(private_session.OVER)
             if session.status == "ended":
                 # Auto-reactivate ended sessions (matches _validate_session behaviour)
@@ -1670,8 +1671,9 @@ class StreamManager:
             if row is None:
                 raise SessionError(f"Session {session_id} not found")
             status = row[1]  # may be None
-            from aria_engine import private_session
+            from aria_engine import guard_events, private_session
             if status == "ended" and row[2] == private_session.PRIVATE:
+                guard_events.record("private_session", "continued_after_end", private_session.OVER, source="streaming")
                 raise SessionError(private_session.OVER)  # S-176: its messages are gone
             if status == "ended":
                 # Auto-reactivate ended sessions so users can reconnect
