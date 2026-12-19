@@ -51,6 +51,9 @@ ROWS = {
 
 def _reads(sql: str) -> str:
     table = re.search(r"FROM (\S+)", sql).group(1)
+    # The newest moment of an agent: of its sessions, live and archived, and of its tool calls.
+    if "max(" in sql:
+        return "newest sessions" if "chat_sessions" in sql else "newest calls"
     if "UNION ALL" in sql:
         return f"writes:{table}"
     if table == "aria_data.ticket_queue":
@@ -220,9 +223,10 @@ def test_the_flow_gives_each_agent_its_parent_and_counts_the_rows_that_name_no_a
 def test_an_agent_opens_on_its_sub_agents_its_skills_its_delegations_and_its_sessions(api):
     client, session, _, _ = api
     session.rows.update({"calls": [("goals", True, 6), ("goals", False, 1), ("health", True, 2)],
-                         "sessions": [("cron", 3), ("interactive", 1)]})
+                         "sessions": [("cron", 3), ("interactive", 1)],
+                         "newest calls": [(datetime(2026, 12, 19, 11, 47, tzinfo=timezone.utc),)]})
     body, figures, groups = _node(client, "agent:aria", minutes=60)
-    assert figures == {"Model": "m-1", "State": "busy", "Last activity": "2026-12-19T10:00:00+00:00", "Sub-agents": 2,
+    assert figures == {"Model": "m-1", "State": "busy", "Last activity": "2026-12-19T11:47:00+00:00", "Sub-agents": 2,
                        "Sessions of the period": 4, "Tool calls of the period": 9, "Failed tool calls": 1}
     assert [(row["label"], row["node"]) for row in groups["sub_agents"]] == [("analyst", "agent:analyst"), ("Publisher", "agent:publisher")]
     assert groups["delegated_to"] == [{"label": "analyst", "node": "agent:analyst", "count": 2}] and groups["delegated_by"] == []
@@ -238,6 +242,42 @@ def test_an_agent_opens_on_its_sub_agents_its_skills_its_delegations_and_its_ses
     body, _, groups = _node(client, "agent:other")
     assert body["label"] == "No agent recorded" and {row["label"] for row in groups["ids"]} >= {"none"}
     assert "agent_id IS NULL OR" in session.sent[-1][0] and "NOT IN" in session.sent[-1][0]
+
+
+def test_the_last_activity_of_an_agent_is_the_newest_moment_stored_and_not_the_figure_of_the_pool(api):
+    client, session, _, _ = api
+    older, newer = datetime(2026, 12, 19, 11, 0, tzinfo=timezone.utc), datetime(2026, 12, 19, 11, 47, tzinfo=timezone.utc)
+    # The pool says 10:00 (AGENTS); a live session and a tool call are newer, the archive holds none.
+    session.rows.update({"newest sessions": [(older,), (None,)], "newest calls": [(newer,)]})
+    body, figures, _ = _node(client, "agent:aria")
+    assert figures["Last activity"] == newer.isoformat() and body["unavailable"] == []
+    sessions, calls = [sql for sql, _ in session.sent if "max(" in sql]
+    assert "UNION ALL" in sessions and sessions.count(".agent_id = ") == 2 and "archive" in sessions
+    assert "FROM aria_data.skill_invocations" in calls and ".agent_id = " in calls
+    time = next(one for one in body["figures"] if one["label"] == "Last activity")
+    assert time["time"] is True
+    # A moment stored without a zone is UTC; nothing stored of the agent: "never", which is no time.
+    session.rows["newest sessions"] = [(datetime(2026, 12, 19, 12, 0),), (None,)]
+    assert _node(client, "agent:aria")[1]["Last activity"] == "2026-12-19T12:00:00+00:00"
+    session.rows.update({"newest sessions": [(None,), (None,)], "newest calls": [(None,)]})
+    body, figures, _ = _node(client, "agent:aria")
+    assert figures["Last activity"] == "never" and next(one for one in body["figures"] if one["label"] == "Last activity")["time"] is False
+    # One source that fails leaves the other; "not available" (null) only when both fail.
+    session.rows["newest calls"] = [(newer,)]
+    session.broken = {"newest sessions"}
+    body, figures, _ = _node(client, "agent:aria")
+    assert figures["Last activity"] == newer.isoformat() and body["unavailable"] == ["the agent's sessions"]
+    session.broken = {"newest sessions", "newest calls"}
+    body, figures, _ = _node(client, "agent:aria")
+    assert figures["Last activity"] is None and body["unavailable"] == ["the agent's sessions", "the agent's tool calls"]
+
+
+def test_the_layer_of_the_api_client_is_not_named_as_the_skill_is(api):
+    client, _, _, _ = api
+    body = client.get("/flow").json()
+    node = next(node for node in body["nodes"] if node["id"] == "api_client")
+    assert (node["label"], node["sub"]) == ("API client", "how every skill reaches the API")
+    assert next(layer["label"] for layer in body["layers"] if layer["key"] == "api_client") == "API client"
 
 
 def test_skills_opens_on_the_skills_of_the_registry_with_their_calls_and_a_skill_on_its_tools(api, monkeypatch):
@@ -256,6 +296,8 @@ def test_skills_opens_on_the_skills_of_the_registry_with_their_calls_and_a_skill
     assert {(edge["source"], edge["target"]): edge["count"] for edge in body["edges"]} == {
         ("agent:aria", "skill:goals"): 7, ("agent:analyst", "skill:tickets"): 3, ("agent:other", "skill:health"): 1}
     assert body["more_children"] == 0 and body["link"] == FLOW["links"]["skills"]
+    # The skills of the registry that no row of the period names are counted by the read: "idle".
+    assert body["not_called"] == 1
     monkeypatch.setitem(flow._FLOW, "children", 2)
     body, _, _ = _node(client, "skills")
     assert len(body["children"]) == 2 and body["more_children"] == 1 and len(body["edges"]) == 2
@@ -266,6 +308,12 @@ def test_skills_opens_on_the_skills_of_the_registry_with_their_calls_and_a_skill
     assert [(row["label"], row["count"], row["failures"], row.get("sub")) for row in groups["tools"]] == [
         ("a", 6, 2, None), ("zz", 1, 0, "called, not in its manifest"), ("b", 0, 0, None)]
     assert groups["agents"] == [{"label": "Aria"}] and body["kind"] == "skill"
+    # Under a pressed skill: its tools that were called, busiest first, each with its failures; the rest is counted.
+    assert [(child["id"], child["label"], child["count"], child["failures"]) for child in body["children"]] == [
+        ("tool:goals:a", "a", 6, 2), ("tool:goals:zz", "zz", 1, 0)] and body["more_children"] == 0
+    monkeypatch.setitem(flow._FLOW, "children", 1)
+    body, _, _ = _node(client, "skill:goals")
+    assert [child["label"] for child in body["children"]] == ["a"] and body["more_children"] == 1
     session.rows["calls"] = []
     assert client.get("/flow/node/skill:nothing").status_code == 404
 

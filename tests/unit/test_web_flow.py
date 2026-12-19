@@ -408,6 +408,63 @@ def test_idle_lines_of_the_table_wait_behind_one_control_and_the_home_page_has_n
     assert page.locator("#flow-table").count() == 0 and page.locator(".flow-node").count() == len(FLOW["nodes"])
 
 
+# 15-H: a skill under the open Skills box opens in the panel; the skills that were not called are one line.
+SKILL = {
+    "id": "skill:goals", "kind": "skill", "label": "goals", "sub": "L2",
+    "figures": [{"label": "Tools", "value": 5}, {"label": "Tool calls of the period", "value": 1234}],
+    "groups": [{"key": "tools", "label": "Tools", "what": "The tools of its manifest.", "more": 0, "rows": [
+        {"label": "list_goals", "count": 1200, "failures": 0}, {"label": "add_goal", "count": 34, "failures": 2}]}],
+    "children": [
+        {"id": "tool:goals:list_goals", "label": "list_goals", "sub": "1200 calls", "count": 1200, "role": "tool", "failures": 0},
+        {"id": "tool:goals:add_goal", "label": "add_goal", "sub": "34 calls", "count": 34, "role": "tool", "failures": 2}],
+    "more_children": 3, "edges": [], "link": None, "unavailable": [],
+}
+SIZES = """() => { const box = id => document.getElementById(id).getBoundingClientRect(), panel = document.getElementById('flow-panel');
+    return [box('flow-stage').top, box('flow-stage').bottom, box('flow-panel').top, box('flow-panel').bottom, panel.scrollHeight, panel.clientHeight]; }"""
+
+
+def test_a_pressed_skill_shows_its_called_tools_in_the_panel_and_skills_says_how_many_were_not_called(page, dashboard):
+    _serve(dashboard, **{**INSIDES, "skills": {**INSIDES["skills"], "not_called": 27}, "skill:goals": SKILL})
+    seen = _open(page, dashboard, answer=TREE)
+    page.locator('[data-node="skills"]').click()
+    page.wait_for_selector('[data-node="skill:goals"]')
+    # Under the open box: the skills that were called, those not drawn, and last the count the read gives of those not called.
+    assert _ids(page)[2:6] == ["skills", "skill:goals", "skills:more", "skills:idle"]
+    idle = page.locator('[data-node="skills:idle"]')
+    assert "27 not called" in idle.get_attribute("aria-label") and "is-more" in idle.get_attribute("class")
+    # A press on the skill marks it, and the panel is the skill's: its name, then its tools that were called.
+    page.locator('[data-node="skill:goals"]').click()
+    page.wait_for_function("document.querySelector('#flow-panel h3').textContent === 'goals'")
+    assert "is-selected" in page.locator('[data-node="skill:goals"]').get_attribute("class")
+    panel = page.locator("#flow-panel")
+    assert panel.locator("p.status-source").first.inner_text() == "Skill · L2"
+    called = panel.locator(".flow-panel-called")
+    assert called.locator("h4").inner_text().lower() == "tools called in the period"
+    assert called.locator("dt").all_text_contents() == ["list_goals", "add_goal2 failed"]
+    assert called.locator("dd").all_text_contents() == ["1,200", "34"] and "and 3 more" in called.inner_text()
+    # Its failures are in the warning colour, and the line about boxes not drawn is not said of tools.
+    assert page.evaluate("getComputedStyle(document.querySelector('.flow-panel-called .has-failures')).color") == "rgb(245, 158, 11)"
+    assert "not drawn" not in panel.inner_text() and panel.locator(".flow-panel-group").first.get_attribute("class").endswith("flow-panel-called")
+    assert "/api/flow/node/skill%3Agoals" in seen.requests and seen.errors == []
+
+
+def test_beside_the_drawing_the_panel_is_as_high_as_the_drawing_and_on_a_phone_as_high_as_its_text(page, dashboard):
+    lists = [{"key": f"list-{n}", "label": f"List {n}", "what": "Rows.", "more": 0,
+              "rows": [{"label": f"row {m}", "count": m} for m in range(12)]} for n in range(8)]
+    _serve(dashboard, **{**INSIDES, "agent:aria": {**INSIDES["agent:aria"], "groups": lists}})
+    for width in (1440, 390):
+        seen = _open(page, dashboard, answer=TREE, width=width)
+        page.locator('[data-node="agent:aria"]').click()
+        page.wait_for_selector("#flow-panel:not([hidden])")
+        page.wait_for_selector('[data-node="agent:analyst"]')
+        stage_top, stage_bottom, top, bottom, text, shown = page.evaluate(SIZES)
+        if width == 1440:
+            assert abs(top - stage_top) < 1 and abs(bottom - stage_bottom) < 1 and text > shown
+        else:
+            assert top >= stage_bottom and text <= shown + 1
+        assert seen.errors == []
+
+
 def test_on_a_phone_the_panel_is_beneath_the_drawing(page, dashboard):
     _serve(dashboard, **INSIDES)
     seen = _open(page, dashboard, answer=TREE, width=390)

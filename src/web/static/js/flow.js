@@ -75,6 +75,11 @@
                 add({ id: `${node.id}:more`, layer: node.layer, role: 'more', label: `${detail.more_children} more`,
                       sub: 'in the panel', child: true, more: node.id }, depth + 1, node.id);
             }
+            // The last line under an open node: what the read counts as not called in the period.
+            if (detail.not_called > 0) {
+                add({ id: `${node.id}:idle`, layer: node.layer, role: 'more', label: `${detail.not_called} not called`,
+                      sub: 'in the period', child: true, more: node.id }, depth + 1, node.id);
+            }
         };
         answer.nodes.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });
         // Parents that name each other have no root: such agents are drawn as roots.
@@ -680,6 +685,19 @@
         return block;
     }
 
+    // The tools of a pressed skill that were called in the period, most-called first, as the read
+    // bounds them: each with its calls and, in the warning colour, its failures.
+    function calledTools(inside) {
+        const block = html('section', 'flow-panel-group flow-panel-called');
+        const tools = Array.isArray(inside.children) ? inside.children : [];
+        block.append(html('h4', '', 'Tools called in the period'));
+        if (!tools.length) block.append(html('p', 'status-source', 'none'));
+        else block.append(figureList(tools.map(tool => [
+            rowTerm({ label: tool.label, failures: tool.failures }), figure(tool.count), tool.count == null, countTone(tool.count)])));
+        if (inside.more_children > 0) block.append(html('p', 'status-source', `and ${inside.more_children} more`));
+        return block;
+    }
+
     // The lines of the drawing that touch the node, each with its count.
     function linesOf(id) {
         const rows = state.drawing.edges.filter(edge => edge.source === id || edge.target === id).map(edge => ({
@@ -716,12 +734,15 @@
         const title = html('h3', '', (inside && inside.label) || (node && node.label) || id);
         title.id = 'flow-panel-title';
         head.append(title, close);
-        const parts = [head, html('p', 'status-source', inside ? inside.sub || '' : subLine(node))];
+        const isSkill = Boolean(inside && inside.kind === 'skill');
+        const words = isSkill ? ['Skill', inside.sub].filter(Boolean).join(' · ') : inside ? inside.sub || '' : subLine(node);
+        const parts = [head, html('p', 'status-source', words)];
         if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null, one.time ? null : countTone(one.value)])));
         else if (canRead(id)) parts.push(html('p', 'status-source', 'The inside of this node is not available: the API did not answer it.'));
+        if (isSkill) parts.push(calledTools(inside));
         const lines = linesOf(id);
         [...(lines ? [lines] : []), ...(inside ? inside.groups : [])].forEach(group => parts.push(groupBlock(group)));
-        if (inside && inside.more_children > 0) parts.push(html('p', 'status-source', `${inside.more_children} more are in the lists above and not drawn.`));
+        if (inside && !isSkill && inside.more_children > 0) parts.push(html('p', 'status-source', `${inside.more_children} more are in the lists above and not drawn.`));
         const missing = inside && Array.isArray(inside.unavailable) ? inside.unavailable : [];
         if (missing.length) parts.push(html('p', 'status-source', `Not available now: ${missing.join(', ')}.`));
         if (inside) parts.push(linkLine(inside.link));
