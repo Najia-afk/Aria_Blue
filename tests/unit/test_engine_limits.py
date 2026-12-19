@@ -75,8 +75,27 @@ def test_a_constant_has_the_value_it_had_and_reads_the_group(module, cls, consta
 def test_the_group_holds_the_values_of_before_and_nothing_else():
     by_field = {field: before for _, _, _, field, before in BEFORE}
     by_field.update(delegate_max_iterations=10, delegate_max_seconds=150)
+    by_field.update(min_conversation_turns=10, tail_size=20)  # were local to two functions each
 
     assert LIMITS.dump() == by_field
+
+
+def _typed_numbers() -> dict[str, set[str]]:
+    """NAME -> the files of aria_engine and aria_agents that assign it a number, at any depth."""
+    typed: dict[str, set[str]] = {}
+    for package in ("aria_engine", "aria_agents"):
+        for path in sorted((ROOT / package).rglob("*.py")):
+            for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+                if not (isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name)):
+                    continue
+                name, value = node.targets[0].id, node.value
+                if name.isupper() and isinstance(value, ast.Constant) and type(value.value) in (int, float):
+                    typed.setdefault(name.lstrip("_"), set()).add(path.relative_to(ROOT).as_posix())
+    return typed
+
+
+def test_no_limit_is_typed_as_a_number_in_two_modules():
+    assert {name: files for name, files in _typed_numbers().items() if len(files) > 1} == {}
 
 
 def test_the_group_is_part_of_the_engine_configuration_and_cannot_be_written():

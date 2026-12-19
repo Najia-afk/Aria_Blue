@@ -255,7 +255,7 @@ class StreamManager:
         if token_count <= soft_threshold:
             return messages
 
-        TAIL_SIZE = 20
+        TAIL_SIZE = EngineConfig.limits.tail_size
         head_end = 0
         for i, m in enumerate(messages):
             if m.get("role") == "system" or (i <= 1 and m.get("role") == "user"):
@@ -1717,7 +1717,7 @@ class StreamManager:
             pass
 
         window = session.context_window or 50
-        MIN_CONVERSATION_TURNS = 10  # always keep at least this many user+assistant msgs
+        MIN_CONVERSATION_TURNS = EngineConfig.limits.min_conversation_turns  # always keep at least this many user+assistant msgs
         fetch_limit = max(window * 3, 200)  # over-fetch so we have room to pick
         result = await db.execute(
             select(EngineChatMessage)

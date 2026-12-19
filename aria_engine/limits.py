@@ -26,6 +26,11 @@ class EngineLimits:
     delegate_max_iterations: int = 10
     delegate_max_seconds: int = 150
 
+    # Context of a turn: user and assistant messages always kept, messages left whole at the tail
+    # when the rest is compressed
+    min_conversation_turns: int = 10
+    tail_size: int = 20
+
     # Characters of one message
     max_message_length: int = 100_000
 
