@@ -4,6 +4,7 @@ This guide was split on 2026-12-19. How to run, deploy, back up and restore Aria
 
 | Question | Page |
 |---|---|
+| How do I start Aria on a machine where she does not run yet? | [docs/operations/quickstart.md](docs/operations/quickstart.md) |
 | How does a change reach a running host, and what are the agents told afterwards? | [docs/operations/deploy.md](docs/operations/deploy.md) |
 | What is backed up, when, and how is it checked and restored? | [docs/operations/backups-and-restore.md](docs/operations/backups-and-restore.md) |
 | Which keys and settings does the stack need, how is the daily allowance shared, how are seeds loaded? | [docs/operations/configuration.md](docs/operations/configuration.md) |

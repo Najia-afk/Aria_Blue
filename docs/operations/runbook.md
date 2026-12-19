@@ -7,7 +7,7 @@ Commands for a stack that is running, given from the repository root. How a chan
 - Tail logs: `docker compose -f stacks/brain/docker-compose.yml logs -f --tail=100`
 - Verify deployment: `./tests/e2e/verify_deployment.sh`
 - Apply patch: `./scripts/apply_patch.sh <patch_dir>`
-- Start: on a running host a change goes in service by service, never by a bare `up -d`: [deploy.md](deploy.md#deploying-code-changes)
+- Start: a first start is the [quick start](quickstart.md); on a running host a change goes in service by service, never by a bare `up -d`: [deploy.md](deploy.md#deploying-code-changes)
 
 ## Service Recovery
 - Restart API: `docker restart aria-api`

@@ -1,7 +1,9 @@
 # Makefile — Aria development shortcuts
 # Usage: make test | make test-quick | make test-integration | make build | make up
 
-COMPOSE = docker compose
+# The compose file of the stack; Compose reads stacks/brain/.env beside it.
+STACK_FILE = stacks/brain/docker-compose.yml
+COMPOSE = docker compose -f $(STACK_FILE)
 API_CONTAINER = aria-api
 
 # ============================================================================
@@ -32,7 +34,7 @@ test-coverage: ## Run the host suite with coverage report
 # Docker
 # ============================================================================
 
-.PHONY: build up down logs restart check-env
+.PHONY: build up down ps logs restart check-env
 
 build: ## Build all containers
 	$(COMPOSE) build
@@ -40,11 +42,16 @@ build: ## Build all containers
 check-env: ## Bootstrap stacks/brain/.env from .env.example if absent (safe no-op when .env exists)
 	@bash scripts/first-run.sh --auto
 
-up: check-env ## Start all services (auto-bootstraps .env on fresh clone)
+up: check-env ## First start of all services (auto-bootstraps .env; refused while the stack runs)
+	@if [ -n "$$($(COMPOSE) ps -q 2>/dev/null)" ]; then \
+		echo "The stack is running. Change it service by service: docs/operations/deploy.md. To start over: make down, then make up."; exit 1; fi
 	$(COMPOSE) up -d
 
 down: ## Stop all services
 	$(COMPOSE) down
+
+ps: ## List the services and their state
+	$(COMPOSE) ps
 
 logs: ## Tail logs
 	$(COMPOSE) logs -f --tail=50

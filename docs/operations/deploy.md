@@ -1,6 +1,6 @@
 # Deploying a change to a running host
 
-The rules for a host where the stack already runs: how a change goes live, how code reaches the containers, what the agents are told afterwards, and how the engine's nightly check is rebuilt. Read them before any restart or compose command.
+The rules for a host where the stack already runs: how a change goes live, how code reaches the containers, what the agents are told afterwards, and how the engine's nightly check is rebuilt. Read them before any restart or compose command. `make up` is the bare start of every service: it is for the first start ([quickstart.md](quickstart.md)) and refuses to run while the stack is up.
 
 ## Deploying code changes
 

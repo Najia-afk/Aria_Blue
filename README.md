@@ -39,56 +39,7 @@ Image versions are not repeated here: their source is the compose file, [`stacks
 
 ## Quick Start
 
-### First-Run Setup (recommended)
-
-The first-run script generates all required secrets and creates your `.env` file:
-
-```bash
-# macOS / Linux
-chmod +x scripts/first-run.sh
-./scripts/first-run.sh
-```
-
-```powershell
-# Windows PowerShell
-.\scripts\first-run.ps1
-```
-
-This will:
-- Check Docker and Docker Compose are installed
-- Copy `.env.example` → `.env`
-- Generate secure random passwords for DB, API keys (incl. `ARIA_ADMIN_TOKEN`, `BROWSERLESS_TOKEN`), LiteLLM, Grafana, pgAdmin
-- Randomize all host-exposed ports (20000-60000 range) to avoid conflicts
-- Optionally prompt for external API keys (OpenRouter, Moonshot)
-
-> Use `--auto` (sh) or `-Auto` (ps1) for non-interactive mode (secrets only, default ports).
->
-> The first-run scripts seed nothing: identity and working-memory defaults are seeded by `scripts/seed_identity_memory.sh` and `scripts/import_working_memory_seed.sh`, run by hand (see [DEPLOYMENT.md](DEPLOYMENT.md)).
-
-### Manual Setup
-
-```bash
-# Clone
-git clone https://github.com/Najia-afk/Aria_moltbot.git
-cd Aria_moltbot
-
-# Configure
-cp stacks/brain/.env.example stacks/brain/.env
-nano stacks/brain/.env  # Set API keys, DB credentials
-
-# Optional (Apple Silicon): local MLX server, used for sentiment only.
-# Model, port and launchd agent: deploy/mac/MLX_SETUP.md
-
-# Deploy (from stacks/brain directory where docker-compose.yml lives)
-cd stacks/brain
-docker compose up -d
-
-# Verify
-docker compose ps
-curl http://localhost:8000/api/health
-```
-
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the full guide — API keys, environment config, troubleshooting, and macOS Ollama `launchd` auto-start.
+One page takes you from a clone to a running instance and a first chat: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. It is the only place that holds those steps.
 
 ---
 
@@ -119,7 +70,7 @@ These canonical files contain the live, authoritative data. Don't duplicate thei
 
 The test command is stated once, in [CONTRIBUTING.md](CONTRIBUTING.md#running-tests): the host suite, with its explicit paths. Do not give pytest the whole `tests/` directory: part of it sends requests to a running API.
 
-`make help` lists the [Makefile](Makefile) shortcuts; `make test` runs the host suite. The compose shortcuts (`make build`, `make up`, `make down`, `make logs`, `make restart`) do not work at present: they call `docker compose` from the repository root, and the compose file is in `stacks/brain/`. They are being repaired under a separate ticket.
+`make help` lists the [Makefile](Makefile) shortcuts: `make test` runs the host suite, and the compose shortcuts (`make up`, `make ps`, `make logs`, `make down`) name the compose file of the stack, `stacks/brain/docker-compose.yml`.
 
 ---
 

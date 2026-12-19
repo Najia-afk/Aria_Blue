@@ -5,7 +5,9 @@ S-196: every path the sprint prompt (its core and its modules) names exists.
 S-197: every relative link of every document resolves, the map (docs/index.md) lists every document,
 and a dated document is in docs/archive/ and points to the map.
 S-199: running and deploying is one folder that the old guide points to, the pages on how Aria is built
-hold no command, and each standing rule of the owner is a dated record."""
+hold no command, and each standing rule of the owner is a dated record.
+U-1: one page holds the quick start, the four pages that each gave a procedure point to it, and the
+compose recipes of the Makefile name the compose file."""
 import fnmatch
 import posixpath
 import re
@@ -58,6 +60,10 @@ MAP = "docs/index.md"
 ARCHIVE = "docs/archive/"
 OPERATIONS = "docs/operations/"
 DECISIONS = "docs/decisions/"
+QUICK_START = "docs/operations/quickstart.md"
+# The marks of a first start: the script that writes the settings file, a clone, a copy of the example
+# file, the bare start of every service.
+FIRST_START = re.compile(r"first-run\.(?:sh|ps1)|git clone|cp [\w/.]*\.env\.example|compose up -d[ \t]*(?:$|[`#])", re.M)
 # What is run on a host: such a line belongs to docs/operations/, not to a page on how Aria is built.
 HOST_COMMAND = re.compile(r"docker (?:compose|restart|exec|logs)|launchctl|pg_dump")
 
@@ -298,6 +304,24 @@ def test_operations_are_one_folder_and_how_it_is_built_is_another():
     assert "```" not in pointer, "the pointer holds no procedure of its own"
     built = {name: HOST_COMMAND.findall((ROOT / name).read_text(encoding="utf-8")) for name in ("ARCHITECTURE.md", "STRUCTURE.md")}
     assert not any(built.values()), f"a command to run, deploy or restore belongs to docs/operations/: {built}"
+
+
+def test_one_page_holds_the_quick_start_and_the_others_point_to_it():
+    assert "make up" in (ROOT / QUICK_START).read_text(encoding="utf-8")
+    for name in ("README.md", "CONTRIBUTING.md", "DEPLOYMENT.md", "deploy/README.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert QUICK_START in {place for _, _, place, _ in _links(name, text)}, f"{name} points to the quick start"
+        assert FIRST_START.findall(text) == [], f"{name} repeats no step of the quick start"
+
+
+def test_the_compose_recipes_of_the_makefile_name_a_tracked_compose_file():
+    text = MAKEFILE.read_text(encoding="utf-8")
+    variables = dict(re.findall(r"^(\w+)[ \t]*:?=[ \t]*(.*)$", text, re.M))
+    compose = re.sub(r"\$\((\w+)\)", lambda use: variables.get(use.group(1), use.group(0)), variables["COMPOSE"])
+    named = re.search(r"-f[ \t]+(\S+)", compose)
+    assert named and named.group(1) in _tracked(), "docker compose finds no file at the repository root: name it"
+    assert [line for line in text.splitlines() if line.startswith("\t") and re.search(r"docker[ \t-]compose", line)] == [], \
+        "a recipe calls $(COMPOSE), which names the file"
 
 
 def test_each_standing_rule_is_a_dated_record_under_the_title_the_sprint_prompt_gives_it():

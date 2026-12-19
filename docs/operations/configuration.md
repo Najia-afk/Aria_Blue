@@ -1,6 +1,6 @@
 # Configuration: keys, settings, models and seeds
 
-What the stack is told from outside the code.
+What the stack is told from outside the code. The first start is the [quick start](quickstart.md).
 
 ## Settings
 

@@ -11,6 +11,7 @@ One row for every document of the repository, with the question it answers.
 | Document | The question it answers |
 |---|---|
 | [README.md](../README.md) | What is Aria, and where do I go next? |
+| [docs/operations/quickstart.md](operations/quickstart.md) | How do I get from a clone to a running instance and a first chat? The one procedure. |
 | [CHANGELOG.md](../CHANGELOG.md) | What changed, and when? |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up for development, run the tests and propose a change? |
 
@@ -27,7 +28,7 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [docs/operations/host-services.md](operations/host-services.md) | Which model servers run on the host, and how do they start at login? |
 | [docs/operations/runbook.md](operations/runbook.md) | Which command checks health, restarts a service or finds an error? |
 | [DEPLOYMENT.md](../DEPLOYMENT.md) | Where did the deployment guide go? A pointer to the pages above. |
-| [deploy/README.md](../deploy/README.md) | What is in the `deploy/` folder? |
+| [deploy/README.md](../deploy/README.md) | Which host files are in the `deploy/` folder? |
 | [deploy/mac/MLX_SETUP.md](../deploy/mac/MLX_SETUP.md) | How do I run the local MLX model server on an Apple Silicon host? |
 | [stacks/brain/ENV.md](../stacks/brain/ENV.md) | What does each environment variable of the stack mean? |
 | [stacks/sandbox/README.md](../stacks/sandbox/README.md) | What is the code sandbox container? |

@@ -17,33 +17,26 @@ Thank you for your interest in contributing to Aria Blue. This guide covers deve
 
 ### Quick Start
 
-```bash
-# 1. Clone the repository
-git clone <repo-url> Aria_moltbot
-cd Aria_moltbot
+Start from a clone with the stack running: both are the [quick start](docs/operations/quickstart.md), the one page that holds those steps. Then, for development on the host:
 
-# 2. Create virtual environment
+```bash
+# 1. Create virtual environment
 python -m venv .venv
 # Windows:
 .venv\Scripts\Activate.ps1
 # macOS/Linux:
 source .venv/bin/activate
 
-# 3. Install dependencies
+# 2. Install dependencies
 pip install -e ".[dev]"
 
-# 4. Set PYTHONPATH so aria_engine can resolve the db package
+# 3. Set PYTHONPATH so aria_engine can resolve the db package
 #    (src/api/db is mounted as /db inside Docker but must be added
 #    manually for local dev outside Docker. This lets Python find
 #    db.models, db.session etc. without a Docker volume mount):
 export PYTHONPATH="$PWD/src/api:$PYTHONPATH"
 
-# 5. Start the Docker stack
-cd stacks/brain
-cp .env.example .env    # Configure environment variables
-docker compose up -d
-
-# 6. Run the host suite from the repository root: the command is under "Running Tests" below
+# 4. Run the host suite from the repository root: the command is under "Running Tests" below
 ```
 
 ### Environment Configuration
