@@ -46,6 +46,11 @@ def _plain(value):
     return float(value) if isinstance(value, Decimal) else value
 
 
+def not_withdrawn():
+    """The tickets whose old row is there: one whose row was deleted through its route carries the catalog's mark."""
+    return ~Ticket.details.has_key(catalog.withdrawn()["mark"])
+
+
 def ticket_of(origin: str, row: dict, now: datetime) -> dict:
     """The ticket row of one old row.
 
@@ -144,7 +149,7 @@ async def migrate(dry_run: bool, session_factory=None) -> tuple[bool, list[str]]
         for origin, model in SOURCES.items():
             before = await by_status(db, model.status)
             copied = await copy(db, origin, now)
-            after = await by_status(db, Ticket.status, Ticket.origin == origin)
+            after = await by_status(db, Ticket.status, Ticket.origin == origin, not_withdrawn())
             equal = equal and before == after
             lines += _report(origin, before, after, copied)
         if dry_run or not equal:

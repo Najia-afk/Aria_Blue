@@ -20,6 +20,7 @@ from db.models import ImprovementProposal
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateProposal, ReviewProposal
+import ticket_mirror
 
 router = APIRouter(tags=["Proposals"])
 logger = logging.getLogger("aria.api.proposals")
@@ -86,6 +87,7 @@ async def create_proposal(body: CreateProposal, db: AsyncSession = Depends(get_d
         rationale=body.rationale or "",
     )
     db.add(proposal)
+    await ticket_mirror.follow(db, ticket_mirror.LEGACY_PROPOSAL, proposal)
     await db.commit()
     await db.refresh(proposal)
     return {"created": True, "id": str(proposal.id)}
@@ -166,6 +168,7 @@ async def review_proposal(
         _record_decision(proposal, note, decided_by)
     proposal.status = new_status
     name_action(request, f"proposal.{new_status}", str(proposal.id))  # C-9: the log names the decision
+    await ticket_mirror.follow(db, ticket_mirror.LEGACY_PROPOSAL, proposal)
     await db.commit()
     return {"updated": True, "id": str(proposal.id), "status": new_status}
 
@@ -180,6 +183,7 @@ async def delete_proposal(proposal_id: str, request: Request, db: AsyncSession =
     if not row:
         raise HTTPException(status_code=404, detail="Proposal not found")
     await db.delete(row)
+    await ticket_mirror.withdraw(db, ticket_mirror.LEGACY_PROPOSAL, proposal_id)
     name_action(request, "proposal.deleted", proposal_id)
     await db.commit()
     return {"deleted": True, "id": proposal_id}

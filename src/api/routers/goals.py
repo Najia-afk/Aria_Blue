@@ -20,6 +20,7 @@ from db.models import Goal, HourlyGoal
 from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateGoal, UpdateGoal, MoveGoal, CreateHourlyGoal, UpdateHourlyGoal
+import ticket_mirror
 
 router = APIRouter(tags=["Goals"])
 logger = logging.getLogger("aria.api.goals")
@@ -176,6 +177,7 @@ async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Dep
         tags=body.tags,
     )
     db.add(goal)
+    await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal)
     await db.commit()
     return {"id": str(goal.id), "goal_id": goal.goal_id, "created": True}
 
@@ -246,6 +248,8 @@ async def settle_goal_board() -> int:
                 .where(Goal.status.in_(_FINISHED), old, Goal.board_column != "archived")
                 .values(board_column="archived")
             )).rowcount or 0
+            if changed:
+                await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, None, ("board_column", "completed_at"))
             await db.commit()
     except Exception as exc:
         logger.warning("Goal board not settled: %s", type(exc).__name__)
@@ -504,6 +508,7 @@ async def delete_goal(goal_id: str, db: AsyncSession = Depends(get_db)):
         result = await db.execute(delete(Goal).where(Goal.goal_id == goal_id))
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
+    await ticket_mirror.withdraw(db, ticket_mirror.LEGACY_GOAL, goal_id)
     await db.commit()
     return {"deleted": True}
 
@@ -586,6 +591,7 @@ async def update_goal(
             result = await db.execute(update(Goal).where(Goal.goal_id == goal_id).values(**values))
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
+        await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal_id, values)
         await db.commit()
     else:
         # S-284: a request with nothing to store is not "updated", whether or not the goal exists.
@@ -649,6 +655,7 @@ async def move_goal(
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
 
+    await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal_id, values)
     await db.commit()
     return {"moved": True, "board_column": new_column, "position": new_position}
 

@@ -39,6 +39,11 @@ def run_state() -> str:
     return next(name for name, entry in load_catalog()["states"].items() if entry.get("entered_by") == "run")
 
 
+def withdrawn() -> dict[str, str]:
+    """Where the ticket of a deleted goal or proposal goes, and the mark its details gain."""
+    return load_catalog()["write_through"]["withdrawn"]
+
+
 def _words(kind: str) -> dict[str, Any]:
     catalog = load_catalog()
     return catalog["status_words"][catalog["kinds"][kind]["status_words"]]
@@ -116,6 +121,7 @@ def problems() -> list[str]:
             known(f"kinds.{name}.agent_transitions", [from_state, *moves], states)
     known("default_kind", [catalog["default_kind"]], kinds)
     known("origins", [origin["kind"] for origin in catalog["origins"].values() if origin.get("kind")], kinds)
+    known("write_through.withdrawn.state", [catalog["write_through"]["withdrawn"]["state"]], states)
     known("marks.legacy_verified", [catalog["marks"]["legacy_verified"]], set(catalog["marks"]["verified"]["values"]))
     proofs, values = set(catalog["proofs"]), set(catalog["marks"]["verified"]["values"])
     known("marks", [catalog["marks"]["check_passed"], catalog["marks"]["check_failed"]], values)
