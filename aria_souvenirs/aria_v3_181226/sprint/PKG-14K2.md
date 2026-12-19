@@ -1,0 +1,7 @@
+# PKG 14-K2 — Reference pages generated from code; mind files that agree with the code
+Points 12 · Budget 100 tool calls · Restart: none (mind files are read at the next session) · Review: none · Model: top
+
+1. **S-198 with DA-3 (7).** Reference pages are generated from the code and the live definitions (routes, tools from `skill.json`, jobs from `cron_jobs.yaml`, models from `models.yaml`, tables from the ORM: writers, retention, keys), by one generator with a check mode that a test runs. Add each generated page to `docs/index.md`. Review 6, D-8; `COUNCIL-3-data-architecture.md`, "D-3".
+2. **S-201 Mind files (5).** Which mind file is loaded where; contradictions with decisions in force are corrected, file by file, with a reverse patch for each file in your reply; originals stay readable in git. `SOUL.md`, `IDENTITY.md` and `aria_mind/soul/` are not touched. Both first-person files keep her first person (B-113); also `MEMORY.md` and the `SKILL.md` files (B-115). The broken link at `aria_mind/ARIA.md:49` is fixed. Keep the sentences that `tests/unit/test_deferred_loading.py` pins. Review 6, D-14 to D-16.
+
+**Read first.** `REVIEW-6-docs-modularity.md` (D-8, D-14, D-15, D-16), `docs/index.md`, `tests/unit/test_document_guards.py`, `tests/unit/test_prompt_docs_registered_tools.py`, `aria_mind/AGENTS.md`, `aria_mind/CHANGES.md` (what changed for her since 12-18: the mind files must not contradict it).

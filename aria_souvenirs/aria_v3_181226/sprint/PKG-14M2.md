@@ -1,0 +1,7 @@
+# PKG 14-M2 — Component inventory with licences; advisory watch
+Points 8 · Budget 85 tool calls · Restart `aria-api` · Review: none · Model: routine
+
+1. **S-213 Inventory, allow-list, notices (3).** One generated inventory of every dependency, image, model and front-end library with its version and licence (the front-end part is already in `src/web/static/vendor/versions.json`); a check against an allow-list of licences that are open source, free and allow commercial use (rule 7; copyleft only as a separate unmodified service); generated third-party notices. A check mode runs in a test. Review 7, S7-22. Nothing is downloaded: licences come from installed package metadata and from what the repository states; what cannot be read offline is listed as "to confirm".
+2. **S-214 Advisory watch (5).** Tables for the inventory and for advisories, a job (added disabled) that looks up the inventory at OSV, a `/security` list on the dashboard, no model call. Advisory text is untrusted: typed fields only; an open advisory is never aged out; a failed run is a row (B-92). Review 7, section H. State the clean-up rule.
+
+**Read first.** `REVIEW-7-stack-currency.md` (S7-22 and section H), the requirements and lock files (read only), `src/web/static/vendor/versions.json`, `aria_models/models.yaml`, `stacks/brain/docker-compose.yml` (read only), `docs/index.md` (a new page needs a row), `src/web/app.py` (`NAVIGATION`).
