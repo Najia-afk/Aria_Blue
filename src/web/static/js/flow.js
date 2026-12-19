@@ -229,13 +229,17 @@
             const { edge, s, t } = end;
             const [leaving, reaching] = [`${edge.source}>|${edge.kind}`, `>${edge.target}|${edge.kind}`];
             const key = bundles.get(reaching) > bundles.get(leaving) ? reaching : leaving;
-            // The lane on the side that is nearer to the two nodes; to the row beside the layers, the lane between.
-            end.side = s.outside !== t.outside || s.c + t.c > low + high ? 1 : -1;
+            // In columns the lanes run above the row of first nodes, and those of the row beside the layers
+            // between the layers and that row; stacked, on the side that is nearer to the two nodes.
+            end.side = s.outside || t.outside ? 1 : stacked && s.c + t.c > low + high ? 1 : -1;
             end.lane = indexOf(lanes[end.side], key);
             end.out = channel(`${row(s)}${s.slot}>`, key);
             end.into = channel(`>${row(t)}${t.slot}`, key);
         });
-        const top = high + g.beside + g.lane * lanes[1].size + OUTSIDE_GAP;
+        // The row beside the layers stands under the layers it is drawn beneath, not under the tallest one.
+        const above = [...places.values()].filter(place => !place.outside && place.slot >= first && place.slot < first + columns.length);
+        const under = stacked || !above.length ? high : Math.max(...above.map(place => place.c + place.hc));
+        const top = under + g.beside + g.lane * lanes[1].size + OUTSIDE_GAP;
         const sides = new Map();
         places.forEach(place => {
             if (place.outside) place.c += top;
@@ -252,7 +256,7 @@
                 paths.set(edge.id, t.slot === s.slot ? bow(g, s, t, off) : [['M', from, sc], ['C', mid, sc, mid, tc, to, tc]]);
                 return;
             }
-            const lane = (end.side < 0 ? low : high) + end.side * (g.beside + g.lane * end.lane);
+            const lane = (end.side < 0 ? low : under) + end.side * (g.beside + g.lane * end.lane);
             const out = sides.get(`${row(s)}${s.slot}`).right + 7 + CHANNEL * end.out;
             const into = sides.get(`${row(t)}${t.slot}`).left - 7 - CHANNEL * end.into;
             paths.set(edge.id, rounded([[from, sc], [out, sc], [out, lane], [into, lane], [into, tc], [to, tc]]));
