@@ -1,4 +1,5 @@
 """PKG 14-V: GET /flow answers the architecture as nodes and edges, each edge with a count of the period.
+PKG 14-Z: GET /flow/node/{id} answers the inside of one node, from the same rows and the API's registries.
 
 The route is called over HTTP on a session that records what it is sent and answers from rows
 held here: no database, no model, no agent pool. Reads only; limits are those of the catalog.
@@ -19,10 +20,16 @@ from aria_models import workspace as workspace_catalog
 
 FLOW = workspace_catalog.value("flow")
 AGENTS = [
-    {"agent_id": "aria", "display_name": "Aria", "focus_type": None, "isolated": False, "delegable": False},
-    {"agent_id": "analyst", "display_name": "", "focus_type": "research", "isolated": False, "delegable": True},
-    {"agent_id": "publisher", "display_name": "Publisher", "focus_type": "social", "isolated": True, "delegable": False},
+    {"agent_id": "aria", "display_name": "Aria", "focus_type": None, "isolated": False, "delegable": False,
+     "parent_agent_id": None, "skills": ["goals", "tickets"], "model": "m-1", "status": "busy",
+     "current_session_id": "s-1", "last_active_at": "2026-12-19T10:00:00+00:00"},
+    {"agent_id": "analyst", "display_name": "", "focus_type": "research", "isolated": False, "delegable": True,
+     "parent_agent_id": "aria", "skills": ["tickets"]},
+    {"agent_id": "publisher", "display_name": "Publisher", "focus_type": "social", "isolated": True, "delegable": False,
+     "parent_agent_id": "aria"},
 ]
+REGISTRY = [{"name": "goals", "layer": "L2", "tools": ["a", "b"]}, {"name": "tickets", "layer": "L2", "tools": ["t"]},
+            {"name": "idle", "layer": "L3", "tools": None}]
 # Grouped rows by what a statement reads: (values of the group..., count).
 ROWS = {
     "aria_engine.runs": [("aria", "success", 4), ("aria", None, 1), ("ghost", "failed", 2)],
@@ -48,7 +55,14 @@ def _reads(sql: str) -> str:
         return f"writes:{table}"
     if table == "aria_data.ticket_queue":
         return "results" if "result_event_id IS NOT NULL" in sql else "queued"
-    return "delegations" if table == "aria_engine.chat_sessions" else table
+    if table == "aria_engine.chat_sessions":
+        return "sessions" if "session_type" in sql else "delegations"
+    # The reads of a node (14-Z): tool calls with their success, the usage with its tokens, the runs without an end.
+    if table == "aria_data.skill_invocations" and ".success" in sql:
+        return "calls"
+    if table == "aria_data.model_usage" and "sum(" in sql:
+        return "usage"
+    return "open runs" if table == "aria_engine.runs" and "ended_at IS NULL" in sql else table
 
 
 class _Session:
@@ -56,6 +70,7 @@ class _Session:
 
     def __init__(self):
         self.sent: list[tuple[str, dict]] = []
+        self.rows = dict(ROWS)
         self.broken: set[str] = set()
         self.rollbacks = 0
 
@@ -66,7 +81,7 @@ class _Session:
         if _reads(sql) in self.broken:
             raise RuntimeError("relation does not exist")
         result = MagicMock()
-        result.all.return_value = ROWS[_reads(sql)]
+        result.all.return_value = self.rows.get(_reads(sql), [])
         return result
 
     async def rollback(self):
@@ -174,3 +189,153 @@ def test_a_source_that_cannot_be_read_gives_null_and_the_rest_of_the_answer_stan
     assert [edge["count"] for edge in _edges(body, "tool").values()] == [None, None, None]
     assert edges["orm", "store:tickets_goals", "write"]["count"] is None and edges["api", "orm", "write"]["count"] is None
     assert edges["orm", "store:memory", "write"]["count"] == 7 and _edges(body, "delegation") == {}
+
+
+# ── PKG 14-Z: parents on the nodes, and the inside of each kind of node ──────────────────────────
+
+def _node(client, node_id, **params):
+    answer = client.get(f"/flow/node/{node_id}", params=params)
+    assert answer.status_code == 200, answer.text
+    body = answer.json()
+    return body, {figure["label"]: figure["value"] for figure in body["figures"]}, {group["key"]: group["rows"] for group in body["groups"]}
+
+
+def test_the_flow_gives_each_agent_its_parent_and_counts_the_rows_that_name_no_agent(api):
+    client, session, _, flow = api
+    body = client.get("/flow").json()
+    nodes = {node["id"]: node for node in body["nodes"]}
+    assert [nodes[f"agent:{name}"]["parent"] for name in ("aria", "analyst", "publisher")] == [None, "agent:aria", "agent:aria"]
+    assert [node["id"] for node in body["nodes"] if node["opens"]] == [
+        "engine", "agent:aria", "skills", "api", *(f"store:{key}" for key, _, _ in flow.STORE_GROUPS), "gateway", "provider"]
+    # Two runs of an unlisted id, a delegation whose starter is archived, a tool call without an agent.
+    other = nodes["agent:other"]
+    assert (other["label"], other["count"], other["sub"], other["parent"]) == ("No agent recorded", 4, "4 rows of the period", None)
+    assert all(kind["heading"] and kind["what"] for kind in body["kinds"])
+    # The node is drawn only when such a row exists.
+    session.rows.update({"aria_engine.runs": [("aria", "success", 4)], "delegations": [("aria", "analyst", 2)],
+                         "aria_data.skill_invocations": [("aria", "goals", 7)]})
+    assert "agent:other" not in {node["id"] for node in client.get("/flow").json()["nodes"]}
+
+
+def test_an_agent_opens_on_its_sub_agents_its_skills_its_delegations_and_its_sessions(api):
+    client, session, _, _ = api
+    session.rows.update({"calls": [("goals", True, 6), ("goals", False, 1), ("health", True, 2)],
+                         "sessions": [("cron", 3), ("interactive", 1)]})
+    body, figures, groups = _node(client, "agent:aria", minutes=60)
+    assert figures == {"Model": "m-1", "State": "busy", "Last activity": "2026-12-19T10:00:00+00:00", "Sub-agents": 2,
+                       "Sessions of the period": 4, "Tool calls of the period": 9, "Failed tool calls": 1}
+    assert [(row["label"], row["node"]) for row in groups["sub_agents"]] == [("analyst", "agent:analyst"), ("Publisher", "agent:publisher")]
+    assert groups["delegated_to"] == [{"label": "analyst", "node": "agent:analyst", "count": 2}] and groups["delegated_by"] == []
+    assert [(row["label"], row["count"], row["failures"]) for row in groups["skills"]] == [("goals", 7, 1), ("tickets", 0, 0), ("health", 2, 0)]
+    assert groups["skills"][2]["sub"] == "called, not in its list" and groups["skills"][0]["node"] == "skill:goals"
+    assert groups["sessions"] == [{"label": "cron", "count": 3}, {"label": "interactive", "count": 1}]
+    assert (body["kind"], body["label"], body["children"], body["link"]) == ("agent", "Aria", [], FLOW["links"]["agent"])
+    assert body["period"]["minutes"] == 60 and body["unavailable"] == []
+    # Who delegated to an agent: the starter's agent, and a starter that is archived is said so.
+    _, _, groups = _node(client, "agent:analyst")
+    assert groups["delegated_by"] == [{"label": "Aria", "count": 2, "node": "agent:aria"}, {"label": "an archived session", "count": 1}]
+    # The rows that name no listed agent are read as such, and say what they are.
+    body, _, groups = _node(client, "agent:other")
+    assert body["label"] == "No agent recorded" and {row["label"] for row in groups["ids"]} >= {"none"}
+    assert "agent_id IS NULL OR" in session.sent[-1][0] and "NOT IN" in session.sent[-1][0]
+
+
+def test_skills_opens_on_the_skills_of_the_registry_with_their_calls_and_a_skill_on_its_tools(api, monkeypatch):
+    client, session, _, flow = api
+    monkeypatch.setattr(flow, "skill_registry", lambda: REGISTRY)
+    session.rows["calls"] = [("aria", "goals", True, 6), ("aria", "goals", False, 1), ("analyst", "tickets", True, 3), (None, "health", True, 1)]
+    body, figures, groups = _node(client, "skills")
+    assert figures == {"Skills": 3, "Called in the period": 3, "Tool calls of the period": 11, "Failed tool calls": 1}
+    assert [(row["label"], row["count"], row["failures"]) for row in groups["skills"]] == [
+        ("goals", 7, 1), ("tickets", 3, 0), ("health", 1, 0), ("idle", 0, 0)]
+    goals, tickets = groups["skills"][:2]
+    assert (goals["layer"], goals["tools"], goals["agents"], goals["sub"]) == ("L2", 2, ["Aria"], "L2 · 2 tools · held by 1")
+    assert tickets["agents"] == ["Aria", "analyst"] and groups["skills"][3]["tools"] is None
+    # Drawn under the node: the skills that were called, busiest first, and the line of each agent that called one.
+    assert [(child["id"], child["read"]) for child in body["children"]] == [("skill:goals", True), ("skill:tickets", True), ("skill:health", True)]
+    assert {(edge["source"], edge["target"]): edge["count"] for edge in body["edges"]} == {
+        ("agent:aria", "skill:goals"): 7, ("agent:analyst", "skill:tickets"): 3, ("agent:other", "skill:health"): 1}
+    assert body["more_children"] == 0 and body["link"] == FLOW["links"]["skills"]
+    monkeypatch.setitem(flow._FLOW, "children", 2)
+    body, _, _ = _node(client, "skills")
+    assert len(body["children"]) == 2 and body["more_children"] == 1 and len(body["edges"]) == 2
+    # One skill: the tools of its manifest and those its rows name, with calls and failures.
+    session.rows["calls"] = [("a", True, 4), ("a", False, 2), ("zz", True, 1)]
+    body, figures, groups = _node(client, "skill:goals")
+    assert figures == {"Layer": "L2", "Tools": 2, "Tool calls of the period": 7, "Failed tool calls": 2}
+    assert [(row["label"], row["count"], row["failures"], row.get("sub")) for row in groups["tools"]] == [
+        ("a", 6, 2, None), ("zz", 1, 0, "called, not in its manifest"), ("b", 0, 0, None)]
+    assert groups["agents"] == [{"label": "Aria"}] and body["kind"] == "skill"
+    session.rows["calls"] = []
+    assert client.get("/flow/node/skill:nothing").status_code == 404
+
+
+def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeypatch):
+    client, session, _, flow = api
+    ran = datetime.now(timezone.utc) - timedelta(minutes=5)
+    session.rows.update({
+        "aria_engine.cron_jobs": [("j2", "Never", "analyst", False, None, None), ("j1", "Morning", "aria", True, ran, "success")],
+        "open runs": [("aria", "cron", 1)],
+        "usage": [("m-1", "p1", 100, 20, 5), ("m-2", "p1", 10, 2, 1), ("m-1", "p2", 1, 1, 1)],
+        "pg_stat_user_tables": [("aria_data", "memories", 120), ("aria_data", "thoughts", 40), ("aria_data", "elsewhere", 9)],
+    })
+    body, figures, groups = _node(client, "engine")
+    assert figures == {"Scheduled jobs": 2, "Enabled": 1, "Sessions running now": 1, "Runs open now": 1}
+    assert groups["jobs"] == [{"label": "Morning", "sub": "Aria · enabled · success", "time": ran.isoformat()},
+                              {"label": "Never", "sub": "analyst · disabled · never run", "time": None}]
+    assert groups["running"] == [{"label": "Aria", "node": "agent:aria", "sub": "busy"}]
+    assert groups["runs"] == [{"label": "Aria · cron", "count": 1}]
+    assert [child["id"] for child in body["children"]] == ["job:j1", "job:j2"] and body["edges"] == []
+    # The models are named as the catalog names them, else as their usage rows do; no name is typed in the code.
+    monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One"})
+    body, figures, groups = _node(client, "gateway")
+    assert figures == {"Models used": 2, "Provider requests": 7, "Tokens in": 111, "Tokens out": 23, "Models of the catalog": 1}
+    assert [(row["label"], row["key"], row["count"], row["tokens_in"], row["tokens_out"]) for row in groups["models"]] == [
+        ("Model One", "m-1", 6, 101, 21), ("m-2", "m-2", 1, 10, 2)]
+    assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("engine", "model:m-1", 6), ("engine", "model:m-2", 1)]
+    body, figures, groups = _node(client, "provider")
+    assert [(row["label"], row["count"]) for row in groups["providers"]] == [("p1", 6), ("p2", 1)] and figures["Providers used"] == 2
+    assert [edge["source"] for edge in body["edges"]] == ["gateway", "gateway"] and body["link"] == FLOW["links"]["models"]
+    # The routers are those of the application that answers.
+    body, figures, groups = _node(client, "api")
+    assert groups["routers"] == [{"label": "flow", "count": 2}] and figures == {"Routers": 1, "Routes": 2}
+    # A store group: the estimate of the database's statistics and the rows written, table by table.
+    body, figures, groups = _node(client, "store:memory")
+    assert figures == {"Tables": 7, "Rows, estimated": 160, "Rows written in the period": 7}
+    assert groups["tables"][0] == {"label": "aria_data.memories", "count": 2, "sub": "about 120 rows", "estimate": 120}
+    assert [child["id"] for child in body["children"][:2]] == ["table:aria_data.thoughts", "table:aria_data.memories"]
+    assert {edge["target"]: edge["count"] for edge in body["edges"]} == {"table:aria_data.thoughts": 5, "table:aria_data.memories": 2}
+    assert all(edge["source"] == "orm" and edge["kind"] == "write" for edge in body["edges"])
+    assert any("FROM pg_stat_user_tables" in sql and "schemaname IN" in sql for sql, _ in session.sent)
+    assert body["link"] == FLOW["links"]["store:memory"]
+    # A node without an inside answers its words; the ORM, the tables its models map.
+    body, figures, _ = _node(client, "orm")
+    assert figures["Tables the models map"] >= 20 and body["children"] == [] and body["link"] is None
+    assert _node(client, "operator")[0]["kind"] == "operator"
+    assert all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent)
+
+
+def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):
+    client, session, listed, flow = api
+    for unknown in ("nothing", "agent:ghost", "store:nothing", "table:aria_data.memories"):
+        assert client.get(f"/flow/node/{unknown}").status_code == 404
+    assert client.post("/flow/node/skills").status_code == 405 and client.get("/flow/node/skills", params={"minutes": 0}).status_code == 422
+    assert _node(client, "engine", minutes=10 ** 7)[0]["period"]["minutes"] == FLOW["max_minutes"]
+    session.broken = {"calls", "pg_stat_user_tables", "usage", "aria_engine.cron_jobs"}
+    monkeypatch.setattr(flow, "skill_registry", lambda: None)
+    monkeypatch.setattr(flow, "model_names", lambda: None)
+    listed["agents"] = None
+    body, figures, groups = _node(client, "skills")
+    assert body["unavailable"] == ["the agent list", "the skill registry", "tool calls"]
+    assert set(figures.values()) == {None} and groups["skills"] is None and body["children"] == []
+    body, figures, groups = _node(client, "store:memory")
+    assert body["unavailable"] == ["the agent list", "row estimates"] and figures["Rows, estimated"] is None
+    assert figures["Rows written in the period"] == 7 and groups["tables"][0]["sub"] == "estimate not available"
+    body, figures, groups = _node(client, "gateway")
+    assert body["unavailable"] == ["the agent list", "the model catalog", "provider requests"]
+    assert groups["models"] is None and figures["Provider requests"] is None and body["edges"] == []
+    body, figures, groups = _node(client, "engine")
+    assert figures["Scheduled jobs"] is None and figures["Sessions running now"] is None and groups["jobs"] is None
+    assert session.rollbacks == 4
+    # Without the agent list an agent is not a node; the one node of all agents still answers.
+    assert client.get("/flow/node/agent:aria").status_code == 404 and _node(client, "agent:other")[0]["label"] == "Agents"
