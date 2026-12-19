@@ -20,6 +20,13 @@ from aria_engine.config import EngineConfig
 from aria_engine.llm_gateway import LLMGateway
 
 
+def _quota_answer(text: str) -> Exception:
+    """The provider's quota refusal as the SDK raises it: its rate-limit error, HTTP status 429."""
+    import litellm
+
+    return litellm.RateLimitError(message=text, llm_provider="openrouter", model="any")
+
+
 def _fake_response(content: str = "ok") -> SimpleNamespace:
     message = SimpleNamespace(content=content, tool_calls=None, reasoning_content=None)
     choice = SimpleNamespace(message=message, finish_reason="stop")
@@ -76,7 +83,7 @@ async def test_complete_stops_retrying_on_openrouter_daily_free_quota(monkeypatc
 
     async def quota_exhausted(**kwargs):
         calls.append(kwargs["model"])
-        raise Exception(
+        raise _quota_answer(
             "RateLimitError: free-models-per-day-high-balance; "
             "limit_source=openrouter_free_tier_daily"
         )
@@ -101,7 +108,7 @@ async def test_stream_stops_retrying_on_openrouter_daily_free_quota(monkeypatch)
 
     async def quota_exhausted(**kwargs):
         calls.append(kwargs["model"])
-        raise Exception(
+        raise _quota_answer(
             "RateLimitError: free-models-per-day-high-balance; "
             "limit_source=openrouter_free_tier_daily"
         )
@@ -120,13 +127,15 @@ async def test_stream_stops_retrying_on_openrouter_daily_free_quota(monkeypatch)
 
 
 @pytest.mark.asyncio
-async def test_catalog_quota_policy_uses_six_hour_cooldown():
+async def test_quota_answer_without_a_stated_reset_blocks_until_the_next_utc_midnight():
+    import time
+
     gateway = LLMGateway(EngineConfig())
     calls = []
 
     async def quota_exhausted(**kwargs):
         calls.append(kwargs["model"])
-        raise Exception(
+        raise _quota_answer(
             "RateLimitError: free-models-per-day-high-balance; "
             "limit_source=openrouter_free_tier_daily"
         )
@@ -147,7 +156,10 @@ async def test_catalog_quota_policy_uses_six_hour_cooldown():
             )
 
     assert len(calls) == 1
-    assert gateway._quota_cooldown_remaining("trinity") >= (6 * 60 * 60) - 2
+    # The catalog rule (S-146): the next 00:00 UTC plus the margin, not a duration from the error.
+    margin = gateway._get_retry_policy("trinity")["quota_reset_margin_seconds"]
+    until_reset = (time.time() // 86400 + 1) * 86400 + margin - time.time()
+    assert abs(gateway._quota_cooldown_remaining("trinity") - until_reset) <= 2
 
 
 # ---------------------------------------------------------------------------
@@ -343,7 +355,7 @@ async def test_quota_answer_of_the_provider_is_recorded_and_not_counted(usage):
     from aria_engine.telemetry import OTHER_USAGE_KINDS
 
     marker = usage.gateway._get_retry_policy(usage.primary)["quota_error_markers"][0]
-    provider, calls = _provider(Exception(f"RateLimitError: limit_source={marker}"))
+    provider, calls = _provider(_quota_answer(f"RateLimitError: limit_source={marker}"))
     with provider, pytest.raises(LLMError):
         await usage.gateway.complete(messages=MESSAGES, model=usage.primary)
 

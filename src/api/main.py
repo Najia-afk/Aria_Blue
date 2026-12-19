@@ -605,7 +605,7 @@ try:
     from .routers.analysis import router as analysis_router
     from .routers.sentiment import router as sentiment_router
     from .routers.engine_cron import router as engine_cron_router
-    from .routers.engine_allowance import router as engine_allowance_router, configure_allowance
+    from .routers.engine_allowance import router as engine_allowance_router, admin_router as engine_allowance_admin_router, configure_allowance
     from .routers.engine_sessions import router as engine_sessions_router
     from .routers.engine_agents import router as engine_agents_router
     from .routers.engine_agent_metrics import router as engine_agent_metrics_router
@@ -643,7 +643,7 @@ except ImportError:
     from routers.analysis import router as analysis_router
     from routers.sentiment import router as sentiment_router
     from routers.engine_cron import router as engine_cron_router
-    from routers.engine_allowance import router as engine_allowance_router, configure_allowance
+    from routers.engine_allowance import router as engine_allowance_router, admin_router as engine_allowance_admin_router, configure_allowance
     from routers.engine_sessions import router as engine_sessions_router
     from routers.engine_agents import router as engine_agents_router
     from routers.engine_agent_metrics import router as engine_agent_metrics_router
@@ -687,6 +687,7 @@ app.include_router(analysis_router, dependencies=_api_deps)
 app.include_router(sentiment_router, dependencies=_api_deps)
 app.include_router(engine_cron_router, dependencies=_api_deps)
 app.include_router(engine_allowance_router, dependencies=_api_deps)  # GET /engine/allowance (S-147)
+app.include_router(engine_allowance_admin_router, dependencies=_admin_deps)  # DELETE /engine/quota-block/{key} (S-146)
 app.include_router(engine_sessions_router, dependencies=_api_deps)
 app.include_router(engine_agent_metrics_router, dependencies=_api_deps)
 app.include_router(engine_agents_router, dependencies=_api_deps)

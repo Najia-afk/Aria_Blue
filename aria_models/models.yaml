@@ -181,7 +181,14 @@ models:
     retry_policy:
       quota_key: openrouter_free_tier_daily
       quota_error_markers: [openrouter_free_tier_daily, free-models-per-day]
-      quota_cooldown_seconds: 21600
+      # Quota exhaustion = this HTTP status together with one of the markers; a marker alone is not.
+      quota_error_status: [429]
+      # Until when requests are held back: provider_header (the reset instant the provider states
+      # under quota_reset_header in its error, else the next 00:00 UTC) | utc_midnight |
+      # fixed (default when absent: quota_cooldown_seconds from the error).
+      quota_reset: provider_header
+      quota_reset_header: X-RateLimit-Reset
+      quota_reset_margin_seconds: 60
     thinking_params:
       extra_body:
         reasoning: {enabled: false}
@@ -226,7 +233,14 @@ models:
     retry_policy:
       quota_key: openrouter_free_tier_daily
       quota_error_markers: [openrouter_free_tier_daily, free-models-per-day]
-      quota_cooldown_seconds: 21600
+      # Quota exhaustion = this HTTP status together with one of the markers; a marker alone is not.
+      quota_error_status: [429]
+      # Until when requests are held back: provider_header (the reset instant the provider states
+      # under quota_reset_header in its error, else the next 00:00 UTC) | utc_midnight |
+      # fixed (default when absent: quota_cooldown_seconds from the error).
+      quota_reset: provider_header
+      quota_reset_header: X-RateLimit-Reset
+      quota_reset_margin_seconds: 60
     thinking_params:
       extra_body:
         reasoning: {enabled: false}

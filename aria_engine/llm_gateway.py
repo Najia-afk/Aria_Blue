@@ -15,6 +15,7 @@ import asyncio
 import json
 import logging
 import os
+import re
 import time
 import warnings
 from dataclasses import dataclass, field
@@ -94,6 +95,46 @@ class StreamChunk:
     is_thinking: bool = False
 
 
+def _wall_clock() -> float:
+    """Epoch seconds: a quota block ends at a wall-clock instant, in whichever process reads it."""
+    return time.time()
+
+
+def _utc_text(epoch: float) -> str:
+    return time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(epoch))
+
+
+def quota_deadline(policy: dict[str, Any], error_text: str, now: float) -> tuple[float, str]:
+    """Wall-clock end (epoch seconds) of a quota block, and the rule that set it.
+
+    ``retry_policy.quota_reset`` chooses the rule. provider_header: the reset instant the provider
+    states in its error under ``quota_reset_header``, when it lies between now and the next
+    00:00 UTC; otherwise, and for utc_midnight, the next 00:00 UTC. Both plus
+    ``quota_reset_margin_seconds``. fixed (also when the key is absent): ``quota_cooldown_seconds``
+    from now, and 0.0 (no block) when none is configured.
+    """
+    def seconds(key: str) -> float:
+        try:
+            return max(0.0, float(policy.get(key) or 0))
+        except (TypeError, ValueError):
+            return 0.0
+
+    rule = str(policy.get("quota_reset") or "fixed").strip().lower()
+    if rule not in ("provider_header", "utc_midnight"):
+        duration = seconds("quota_cooldown_seconds")
+        return (now + duration if duration else 0.0), "fixed"
+    margin, midnight = seconds("quota_reset_margin_seconds"), (now // 86400 + 1) * 86400
+    header = str(policy.get("quota_reset_header") or "")
+    if rule == "provider_header" and header:
+        stated = re.search(re.escape(header) + r"\W{1,6}(\d{10,13})(?!\d)", error_text or "", re.IGNORECASE)
+        if stated:
+            value = float(stated.group(1))
+            reset = value / 1000.0 if value >= 1e11 else value  # epoch milliseconds; a smaller number is seconds
+            if now < reset <= midnight:
+                return reset + margin, "provider_header"
+    return midnight + margin, "utc_midnight"
+
+
 class LLMGateway:
     """
     Native LLM gateway using litellm SDK directly.
@@ -114,7 +155,8 @@ class LLMGateway:
         self._cb = CircuitBreaker(name="llm", threshold=5, reset_after=30.0)
         self._latency_samples: list[float] = []
         self._spend_cache: tuple[float, float] | None = None  # (monotonic_ts, spend_usd)
-        self._quota_blocked_until: dict[str, float] = {}
+        self._quota_blocked_until: dict[str, float] = {}          # wall-clock end of a block, per quota key
+        self._quota_block_set: dict[str, tuple[float, str]] = {}  # when it was set or ended, and by what
         self.allowance = Allowance(self)     # the daily allowance (S-147); works once initialize() ran
 
         # Configure litellm
@@ -139,6 +181,10 @@ class LLMGateway:
             logger.info("LLM circuit breaker restored from DB: %s", self._cb)
         except Exception as exc:
             logger.warning("CB restore failed (non-fatal), using fresh CB: %s", exc)
+        try:
+            await self._quota_restore()
+        except Exception as exc:
+            logger.warning("Quota block restore failed (non-fatal): %s", exc)
         await self.allowance.start(db_engine)
 
     async def _cb_persist(self) -> None:
@@ -290,31 +336,129 @@ class LLMGateway:
         value = self._get_retry_policy(candidate).get("quota_key")
         return str(value) if value else None
 
+    def _quota_policy(self, key: str) -> dict[str, Any]:
+        """The retry policy of a catalog model that draws on this quota key; {} when none does."""
+        for entry in self._load_models().get("models", {}).values():
+            policy = entry.get("retry_policy") if isinstance(entry, dict) else None
+            if isinstance(policy, dict) and str(policy.get("quota_key") or "") == key:
+                return policy
+        return {}
+
     def _is_quota_error(self, exc: Exception, candidate: str) -> bool:
-        """Match provider quota errors using the candidate's catalog policy."""
-        markers = self._get_retry_policy(candidate).get("quota_error_markers", [])
+        """Quota exhaustion: the provider's HTTP status together with one of its markers (catalog policy).
+
+        A marker alone never counts: error text can repeat what a request contained. The status
+        alone does not either: a per-minute limit answers with the same status.
+        """
+        policy = self._get_retry_policy(candidate)
+        markers = policy.get("quota_error_markers", [])
         message = str(exc).lower()
-        return bool(markers) and any(str(marker).lower() in message for marker in markers)
+        if not markers or not any(str(marker).lower() in message for marker in markers):
+            return False
+        statuses = policy.get("quota_error_status") or []
+        statuses = statuses if isinstance(statuses, list) else [statuses]
+        return str(getattr(exc, "status_code", "")) in {str(status) for status in statuses}
 
     def _quota_cooldown_remaining(self, candidate: str) -> int:
         """Return remaining cooldown seconds for the candidate's quota scope."""
         key = self._quota_policy_key(candidate)
         if not key:
             return 0
-        return max(0, int(self._quota_blocked_until.get(key, 0.0) - time.monotonic()))
+        return max(0, int(self._quota_blocked_until.get(key, 0.0) - _wall_clock()))
 
-    def _activate_quota_cooldown(self, candidate: str) -> None:
-        """Start the catalog-defined cooldown for a shared quota scope."""
-        policy = self._get_retry_policy(candidate)
+    def _activate_quota_cooldown(self, candidate: str, error: object = "") -> None:
+        """Hold back the requests of a shared quota until the instant the catalog rule gives."""
         key = self._quota_policy_key(candidate)
         if not key:
             return
+        now = _wall_clock()
+        deadline, rule = quota_deadline(self._get_retry_policy(candidate), str(error), now)
+        if deadline > now:
+            self._quota_blocked_until[key] = deadline
+            self._quota_block_set[key] = (now, rule)
+            logger.warning("Quota %s exhausted; requests held back until %s (%s)", key, _utc_text(deadline), rule)
+            safe_fire_and_forget(self._quota_persist(key), name="quota-block-persist")
+
+    def quota_block(self, key: str) -> tuple[float, str]:
+        """(wall-clock end, rule) of the block that stands on this quota key; (0.0, "") when none does."""
+        until = self._quota_blocked_until.get(key, 0.0)
+        return (until, self._quota_block_set.get(key, (0.0, ""))[1]) if until > _wall_clock() else (0.0, "")
+
+    async def clear_quota_block(self, key: str, by: str) -> bool:
+        """End the block on a quota key now and store that; True when one stood here. ``by``: operator, counter."""
+        stood = self._quota_blocked_until.pop(key, 0.0) > _wall_clock()
+        self._quota_block_set[key] = (_wall_clock(), f"cleared_by_{by}")
+        if stood:
+            logger.warning("Quota %s: block ended by the %s", key, by)
+        await self._quota_persist(key)
+        return stood
+
+    async def _quota_persist(self, key: str) -> None:
+        """Store the block of a quota key in aria_engine.provider_quota_state (ORM, non-fatal)."""
+        if self._db_engine is None:
+            return
         try:
-            duration = max(0.0, float(policy.get("quota_cooldown_seconds", 0)))
-        except (TypeError, ValueError):
-            duration = 0.0
-        if duration:
-            self._quota_blocked_until[key] = time.monotonic() + duration
+            from datetime import datetime, timezone
+            from sqlalchemy.dialects.postgresql import insert as pg_insert
+            from db.models import EngineProviderQuotaState
+
+            until = self._quota_blocked_until.get(key)
+            values = {
+                "blocked_until": datetime.fromtimestamp(until, tz=timezone.utc) if until else None,
+                "blocked_rule": self._quota_block_set.get(key, (0.0, None))[1],
+                "updated_at": datetime.fromtimestamp(_wall_clock(), tz=timezone.utc),
+            }
+            statement = pg_insert(EngineProviderQuotaState).values(quota_key=key, **values)
+            async with self._db_engine.begin() as conn:
+                await conn.execute(statement.on_conflict_do_update(index_elements=["quota_key"], set_=values))
+        except Exception as exc:
+            logger.warning("Quota block not stored (non-fatal): %s", exc)
+
+    async def _quota_restore(self) -> None:
+        """Take over the blocks an earlier process stored and that have not ended.
+
+        A stored deadline is never trusted beyond the one the catalog rule would set at this moment
+        (for a daily quota: the next 00:00 UTC plus the margin).
+        """
+        from sqlalchemy import select
+        from db.models import EngineProviderQuotaState as State
+
+        async with self._db_engine.connect() as conn:
+            rows = (await conn.execute(select(State.quota_key, State.blocked_until, State.blocked_rule))).all()
+        now = _wall_clock()
+        for key, until, rule in rows:
+            policy = self._quota_policy(key)
+            if not policy or until is None or until.timestamp() <= now:
+                continue  # a key the catalog no longer names, or a block that has ended
+            bound = quota_deadline(policy, "", now)[0]
+            if min(until.timestamp(), bound) > now:
+                self._quota_blocked_until[key] = min(until.timestamp(), bound)
+                self._quota_block_set[key] = (now, rule or "restored")
+        logger.info("Quota blocks restored from DB: %d", len(self._quota_blocked_until))
+
+    async def _quota_review(self, key: str, report: dict[str, Any] | None, asked: float) -> None:
+        """Lift a block that no longer stands; called after each question to the provider's counter.
+
+        Either the counter, asked after the block was set, shows requests remaining; or the stored
+        state was cleared after this process set its block (the operator, another API process).
+        """
+        if self._quota_blocked_until.get(key, 0.0) <= _wall_clock():
+            return
+        since = self._quota_block_set.get(key, (0.0, ""))[0]
+        if report and report.get("remaining", 0) > 0 and asked >= since:
+            await self.clear_quota_block(key, by="counter")
+            return
+        from sqlalchemy import select
+        from db.models import EngineProviderQuotaState as State
+
+        async with self._db_engine.connect() as conn:
+            row = (await conn.execute(
+                select(State.blocked_until, State.updated_at).where(State.quota_key == key)
+            )).first()
+        ended = row is not None and (row[0] is None or row[0].timestamp() <= _wall_clock())
+        if ended and row[1] is not None and row[1].timestamp() > since:
+            self._quota_blocked_until.pop(key, None)
+            logger.warning("Quota %s: block ended in the stored state (the operator or another process)", key)
 
     def _filter_quota_cooldown_candidates(self, candidates: list[str]) -> list[str]:
         """Skip candidates whose configured shared quota is cooling down."""
@@ -323,6 +467,8 @@ class LLMGateway:
             remaining = self._quota_cooldown_remaining(candidate)
             if remaining:
                 logger.info("Skipping %s during quota cooldown (%ss remaining)", candidate, remaining)
+                # Does the block still stand? The provider's counter is asked, at most once per catalog period.
+                self.allowance.keep_fresh(self._quota_policy_key(candidate))
                 continue
             available.append(candidate)
         return available
@@ -650,7 +796,7 @@ class LLMGateway:
                 has_next = idx < len(candidates) - 1
                 quota_exhausted = self._is_quota_error(e, candidate)
                 if quota_exhausted:
-                    self._activate_quota_cooldown(candidate)
+                    self._activate_quota_cooldown(candidate, e)
                 else:
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-failure")
@@ -818,7 +964,7 @@ class LLMGateway:
 
                 quota_exhausted = self._is_quota_error(e, candidate)
                 if quota_exhausted:
-                    self._activate_quota_cooldown(candidate)
+                    self._activate_quota_cooldown(candidate, e)
                 else:
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-stream-fail")

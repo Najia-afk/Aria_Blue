@@ -166,6 +166,8 @@ OpenRouter's free request quota is account-wide, not per key or model. As of 202
 
 **Daily allowance.** The engine reads that daily limit from the provider (it is typed nowhere) and shares it out: a share is reserved for the operator's chat, a share for the operator's scheduled jobs, and the rest is the agent's own, refilled through the UTC day. The shares, the hour at which unused reserves are released and the switch are the `allowance:` block of `aria_models/models.yaml`; a change takes effect within five minutes, without a restart. `enforce: false` counts and shows only: no cycle is skipped and no request is kept back. Each job in `aria_mind/cron_jobs.yaml` states whose share it draws on (`request_class`). `GET /api/engine/allowance` shows the numbers; with a key that has no purchased credits the same shares apply to a limit of 50.
 
+**When the daily quota is used up.** The engine recognises the provider's refusal by its HTTP status together with its marker (`retry_policy.quota_error_status`, `quota_error_markers`) and then holds requests back until the provider's reset: `quota_reset: provider_header` reads the reset instant from the refusal, `utc_midnight` waits for the next 00:00 UTC, `fixed` waits `quota_cooldown_seconds`; `quota_reset_margin_seconds` is added to the first two. The block is stored (`aria_engine.provider_quota_state`), survives a restart, and ends by itself as soon as the provider's counter shows requests remaining. To end it by hand: `curl -X DELETE -H "X-API-Key: $ARIA_ADMIN_KEY" http://localhost:8000/api/engine/quota-block/openrouter_free_tier_daily`.
+
 ### Moonshot/Kimi (Paid — explicit use only)
 1. Go to https://platform.moonshot.cn/
 2. Register and get API key

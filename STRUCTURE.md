@@ -267,7 +267,7 @@ Aria_moltbot/
 │   │       ├── engine_agents.py  # Engine agent proxy (3 endpoints)
 │   │       ├── engine_agent_metrics.py # Agent performance metrics (3 endpoints)
 │   │       ├── engine_chat.py    # Engine chat proxy + WS (7+1 endpoints)
-│   │       ├── engine_allowance.py # Daily allowance, read-only (1 endpoint)
+│   │       ├── engine_allowance.py # Daily allowance (read) + end a quota block (admin key) (2 endpoints)
 │   │       ├── engine_cron.py    # Cron/scheduler proxy (8 endpoints)
 │   │       ├── engine_roundtable.py # Multi-agent roundtable + swarm (12+1 endpoints)
 │   │       ├── engine_sessions.py# Engine session proxy (10 endpoints)

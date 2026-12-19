@@ -207,23 +207,27 @@ def _clock(epoch: float) -> str:
 
 
 def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
-            current: bool, cycle: dict | None = None) -> dict[str, Any]:
+            current: bool, cycle: dict | None = None, blocked_until: float = 0.0, blocked_rule: str = "") -> dict[str, Any]:
     """Every number of the allowance at ``now`` (epoch seconds), with its texts. No clock, database or network.
 
     report: what the provider last reported, or None. counts: provider requests of the UTC day by
     class, from usage rows (None = no class). current: the report was read within the catalog period
     on this UTC day; otherwise the last known limit stands and the day is counted from the rows.
-    cycle: {count, average, last} of the agent's own cycles in the catalog window.
+    cycle: {count, average, last} of the agent's own cycles in the catalog window. blocked_until and
+    blocked_rule: the gateway's quota block (S-146), when one stands.
     """
     cycle = dict(cycle or {})
     limit = int(report["limit"]) if report and report.get("limit") else None
+    blocked = blocked_until > now
+    held = f" The provider's quota is used up: nothing is sent before {_clock(blocked_until)}." if blocked else ""
     out: dict[str, Any] = {
         "enforce": bool(settings.get("enforce")) and limit is not None, "limit": limit,
         "limit_read_at": report.get("read_at") if report else None, "cycle": cycle,
+        "blocked_until": blocked_until if blocked else None, "blocked_rule": blocked_rule if blocked else None,
     }
     if limit is None:  # never zero: nothing is counted against anyone
         out.update(basis="unknown", start=True, skip_text="", refusal="",
-                   text="The provider has not reported a daily limit (unknown): nothing is skipped or refused.")
+                   text="The provider has not reported a daily limit (unknown): nothing is skipped or refused." + held)
         return out
 
     seconds = now % DAY
@@ -269,7 +273,7 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
                "burst": burst},
         cycle={**cycle, "room": room}, released=released, release_at=release, reset_at=reset,
         next_refill_at=when(left_now + 1), room_at=when(room),
-        start=not out["enforce"] or left_now >= room,
+        start=not out["enforce"] or (left_now >= room and not blocked),
     )
     read = report["read_at"]
     seen = (f"the provider counts {used} of {limit} used, read {_clock(read)}" if current else
@@ -285,12 +289,13 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
         f"What the operator's two reserves had not used became yours at {_clock(release)}. " if released
         else f"What the operator's two reserves have not used becomes yours at {_clock(release)}. ")
     out["text"] = (
-        f"Yours now: {left_now} requests; {max(0, left_today)} are still yours today ({seen}). {did}{known}"
+        f"Yours now: {left_now} requests; {max(0, left_today)} are still yours today ({seen}).{held} {did}{known}"
         f"Next refill: {_clock(out['next_refill_at'])}{pace}. {gift}"
         f"Unused requests stay yours until the provider's reset at {_clock(reset)}."
         + ("" if settings.get("enforce") else " Shown only: enforcement is off, nothing is skipped or refused.")
     )
     out["skip_text"] = "" if out["start"] else (
+        f"{SKIP_MARK}{held} No session was created and nothing failed." if blocked else
         f"{SKIP_MARK} Yours now: {left_now} requests; a cycle of yours uses {room} on average. "
         f"Room for a cycle at about {_clock(out['room_at'])}. No session was created and nothing failed.")
     # Not sent only when the balance is empty AND the provider's own counter says what is left is reserved.
@@ -365,18 +370,22 @@ class Allowance:
         report = self._report
         return bool(report and 0 <= now - report["read_at"] <= period and report["read_at"] // DAY == now // DAY)
 
-    async def report(self, settings: dict, *, wait: bool, persist: bool = True) -> dict[str, Any] | None:
-        """The provider's last report, asked again when the catalog period has passed since the last question.
-
-        With ``wait`` the answer is awaited (a decision needs it); otherwise it arrives for a later call.
-        """
+    def _due(self, settings: dict) -> bool:
+        """Whether the provider may be asked again: a counter is configured and its period has passed."""
         counter = settings.get("counter") or {}
         try:
             period = float(counter.get("cache_seconds") or 0)
         except (TypeError, ValueError):
             period = 0.0
-        due = self._asked is None or time.monotonic() - self._asked >= period
-        if self._engine is not None and counter.get("url") and period > 0 and due:
+        waited = self._asked is None or time.monotonic() - self._asked >= period
+        return bool(self._engine is not None and counter.get("url") and period > 0 and waited)
+
+    async def report(self, settings: dict, *, wait: bool, persist: bool = True) -> dict[str, Any] | None:
+        """The provider's last report, asked again when the catalog period has passed since the last question.
+
+        With ``wait`` the answer is awaited (a decision needs it); otherwise it arrives for a later call.
+        """
+        if self._due(settings):
             self._asked = time.monotonic()
             if wait:
                 await self._ask(settings, persist)
@@ -385,30 +394,49 @@ class Allowance:
                 safe_fire_and_forget(self._ask(settings, persist), name="allowance-counter")
         return self._report
 
+    def keep_fresh(self, key: str | None) -> None:
+        """A call on this quota was held back: have the counter asked, so that a block which no longer
+        stands is lifted (LLMGateway._quota_review). At most once per catalog period; never raises."""
+        try:
+            import asyncio
+
+            settings = self.settings()
+            if key and str(settings.get("quota_key") or "") == key and self._due(settings):
+                asyncio.get_running_loop()
+                self._asked = time.monotonic()
+                from aria_engine.exceptions import safe_fire_and_forget
+                safe_fire_and_forget(self._ask(settings, True), name="allowance-counter")
+        except Exception as exc:
+            logger.debug("Counter not asked for a held-back call: %s", exc)
+
     async def _ask(self, settings: dict, persist: bool) -> None:
         """Ask the provider for its counter, with the provider's own key and no other credential.
 
         Without that key nothing is sent. No counter in the answer: the last report stands.
         """
-        self._asked = time.monotonic()
+        self._asked, asked, report = time.monotonic(), _now(), None
+        key = str(settings.get("quota_key") or "")
         try:
-            counter, key = settings.get("counter") or {}, str(settings.get("quota_key") or "")
+            counter = settings.get("counter") or {}
             api_key = next((k for k in (self._gateway._resolve_model(alias)[1].get("api_key")
                                         for alias in self._aliases(key)) if k), None)
-            if not api_key:
-                return
-            status, body = await ask_provider(
-                str(counter["url"]), {"Authorization": f"Bearer {api_key}"}, float(counter["timeout_seconds"]),
-            )
-            report = report_from_answer(body, counter.get("field"), _now()) if status == 200 else None
-            if report is None:
-                logger.info("Quota %s: the provider reported no counter (HTTP %s); the last report stands", key, status)
-                return
-            self._report = report
-            if persist:
-                await self._persist(key, report)
+            if api_key:
+                status, body = await ask_provider(
+                    str(counter["url"]), {"Authorization": f"Bearer {api_key}"}, float(counter["timeout_seconds"]),
+                )
+                report = report_from_answer(body, counter.get("field"), _now()) if status == 200 else None
+                if report is None:
+                    logger.info("Quota %s: the provider reported no counter (HTTP %s); the last report stands", key, status)
+                else:
+                    self._report = report
+                    if persist:
+                        await self._persist(key, report)
         except Exception as exc:
             logger.info("Provider counter not read, the last report stands: %s", type(exc).__name__)
+        try:  # a quota block that no longer stands ends here (S-146)
+            await self._gateway._quota_review(key, report, asked)
+        except Exception as exc:
+            logger.info("Quota block not reviewed: %s", type(exc).__name__)
 
     async def _persist(self, key: str, report: dict[str, Any]) -> None:
         """Keep the report in aria_engine.provider_quota_state: one row per quota key, overwritten."""
@@ -489,7 +517,9 @@ class Allowance:
         async with self._engine.connect() as conn:
             counts = await self._counts(conn, aliases, now - now % DAY)
             cycle = await self._cycle(conn, settings, aliases, now)
-        return balance(settings, self._report, counts, now, current=self._current(settings, now), cycle=cycle)
+        blocked_until, blocked_rule = self._gateway.quota_block(key)
+        return balance(settings, self._report, counts, now, current=self._current(settings, now), cycle=cycle,
+                       blocked_until=blocked_until, blocked_rule=blocked_rule)
 
     async def cycle_line(self) -> str:
         """The labelled line for the prompt of a cycle that is about to start; "" without an allowance block."""
