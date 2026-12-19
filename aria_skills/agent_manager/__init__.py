@@ -39,6 +39,7 @@ class AgentManagerSkill(BaseSkill):
         super().__init__(config)
         self._api = None
         self._subagent_circuit_until: datetime | None = None
+        self._delegation_read: tuple[datetime, tuple[str, ...], dict[str, str]] | None = None
 
     _SUBAGENT_CIRCUIT_SECONDS = 120
 
@@ -124,15 +125,37 @@ class AgentManagerSkill(BaseSkill):
     # The file that the API's refusal of a session of an isolated agent or of no agent names (S-236).
     ISOLATED_SESSION_MARK = "aria_mind/AGENTS.md"
 
-    def _isolated_session_refusal(self, result: Any) -> str | None:
+    async def _isolated_session_refusal(self, result: Any) -> str | None:
         """What to answer when the API refused, with 403, to open or drive such a session; else None."""
         error = getattr(result, "error", None)
         if not isinstance(error, str) or "HTTP 403: " not in error or self.ISOLATED_SESSION_MARK not in error:
             return None
+        delegates, _ = await self._delegation()
         return (
             f"{error.split('HTTP 403: ', 1)[1]} Agents you can delegate to: "
-            f"{', '.join(self.DELEGATE_AGENTS)} (agent_manager__spawn_focused_agent)."
+            f"{', '.join(delegates)} (agent_manager__spawn_focused_agent)."
         )
+
+    async def _delegation(self) -> tuple[tuple[str, ...], dict[str, str]]:
+        """The agents a task can be delegated to and the agent of each focus, as the API serves
+        them. Kept a few minutes; when the API does not answer, the last answer read is used."""
+        now = datetime.now(timezone.utc)
+        kept = self._delegation_read
+        if kept and now - kept[0] < self.DELEGATION_KEPT:
+            return kept[1], kept[2]
+        try:
+            result = await self._api.get(self.DELEGATION_ROUTE)
+            agents = result.data.get("agents", []) if result and result.success else []
+        except Exception as exc:
+            self.logger.warning("Delegable agents could not be read: %s", exc)
+            agents = []
+        delegates = [a for a in agents if isinstance(a, dict) and a.get("delegable")]
+        if not delegates:
+            return (kept[1], kept[2]) if kept else ((), {})
+        ids = tuple(str(a["agent_id"]) for a in delegates)
+        by_focus = {str(f).lower(): str(a["agent_id"]) for a in delegates for f in a.get("delegate_focus") or []}
+        self._delegation_read = (now, ids, by_focus)
+        return ids, by_focus
 
     def _trip_subagent_circuit(self, reason: str) -> None:
         self._subagent_circuit_until = datetime.now(timezone.utc) + timedelta(
@@ -221,7 +244,7 @@ class AgentManagerSkill(BaseSkill):
 
         try:
             result = await self._api.post("/engine/chat/sessions", data=body)
-            if refused := self._isolated_session_refusal(result):
+            if refused := await self._isolated_session_refusal(result):
                 self._log_usage("spawn_agent", False, error=refused)
                 return SkillResult.fail(f"No session was opened. {refused}")
             if not result:
@@ -424,7 +447,14 @@ class AgentManagerSkill(BaseSkill):
 
     # A delegated task runs as the declared agent that owns the focus, so it gets
     # that agent's prompt files and skills. Isolated agents are never a target.
-    DELEGATE_AGENTS = ("devops", "analyst", "creator", "memory")
+    # Who these agents are is written once, in aria_mind/AGENTS.md (`delegate_focus`),
+    # and read from the API (S-255).
+    DELEGATION_ROUTE = "/engine/agents"
+    DELEGATION_KEPT = timedelta(minutes=5)
+    DELEGATION_UNREAD = (
+        "Nothing was started: the list of agents a task can be delegated to could not be "
+        "read from the API. Try again in a minute."
+    )
     ROUNDTABLE_TOPIC_MAX = 4000
     # The engine stops the delegate's tool loop at these bounds, below the caller's timeout.
     DELEGATE_BUDGET = {"max_iterations": LIMITS.delegate_max_iterations, "max_seconds": LIMITS.delegate_max_seconds}
@@ -437,13 +467,6 @@ class AgentManagerSkill(BaseSkill):
         "Answer with what you produced: the path returned by the write call and the evidence.\n\n"
         "TASK: "
     )
-    FOCUS_TO_AGENT = {
-        "devsecops": "devops", "devops": "devops", "security": "devops", "code": "devops", "testing": "devops",
-        "data": "analyst", "trader": "analyst", "analysis": "analyst", "analyst": "analyst",
-        "creative": "creator", "social": "creator", "journalist": "creator", "research": "creator",
-        "writing": "creator", "creator": "creator",
-        "memory": "memory",
-    }
     # A delegation returns how it ended; this tool returns what the delegate did (S-167).
     TRANSCRIPT_TOOL = "agent_manager__read_delegate_transcript"
     ARTIFACT_WRITE_TOOL = "api_client__write_artifact"
@@ -547,10 +570,13 @@ class AgentManagerSkill(BaseSkill):
 
         tools = list(tools or [])
         focus = (focus or "").strip()
-        target = (agent or "").strip().lower() or self.FOCUS_TO_AGENT.get(focus.lower())
-        if agent and target not in self.DELEGATE_AGENTS:
+        delegates, by_focus = await self._delegation()
+        if not delegates:
+            return SkillResult.fail(self.DELEGATION_UNREAD)
+        target = (agent or "").strip().lower() or by_focus.get(focus.lower())
+        if agent and target not in delegates:
             return SkillResult.fail(
-                f"Cannot delegate to '{agent}'. Choose one of: {', '.join(self.DELEGATE_AGENTS)}."
+                f"Cannot delegate to '{agent}'. Choose one of: {', '.join(delegates)}."
             )
         agent_id = target or f"sub-{focus}"
 
@@ -685,10 +711,13 @@ class AgentManagerSkill(BaseSkill):
         if not self._api:
             return SkillResult.fail("Not initialized")
         ids = [str(a).strip().lower() for a in (agent_ids or []) if str(a).strip()]
-        refused = [a for a in ids if a not in self.DELEGATE_AGENTS]
+        delegates, _ = await self._delegation()
+        if not delegates:
+            return SkillResult.fail(self.DELEGATION_UNREAD)
+        refused = [a for a in ids if a not in delegates]
         if refused or not 2 <= len(set(ids)) <= 4:
             return SkillResult.fail(
-                f"agent_ids must be 2 to 4 of: {', '.join(self.DELEGATE_AGENTS)}"
+                f"agent_ids must be 2 to 4 of: {', '.join(delegates)}"
                 + (f" (not allowed: {', '.join(refused)})" if refused else "")
             )
         rounds = max(1, min(int(rounds or 2), 3))
@@ -761,7 +790,7 @@ class AgentManagerSkill(BaseSkill):
                 timeout=180,
             )
             # A refusal is an answer, not a failed channel: the circuit stays closed (S-236)
-            if refused := self._isolated_session_refusal(msg_result):
+            if refused := await self._isolated_session_refusal(msg_result):
                 self._log_usage("send_to_agent", False, error=refused)
                 return SkillResult.fail(f"The message was not sent. {refused}")
             if not msg_result or not msg_result.success:

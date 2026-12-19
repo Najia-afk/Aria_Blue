@@ -101,6 +101,7 @@ Main coordinator. Routes tasks, tracks progress, maintains big picture.
 
 ```yaml
 id: aria
+display_name: Aria (Orchestrator)
 focus: orchestrator
 model: trinity
 fallback: trinity_backup
@@ -118,10 +119,12 @@ Security-first engineering. Code, tests, infrastructure, CI/CD.
 
 ```yaml
 id: devops
+display_name: DevOps (DevSecOps)
 focus: devsecops
 model: trinity
 fallback: trinity_backup
 parent: aria
+delegate_focus: [devsecops, devops, security, code, testing]
 skills: [pytest_runner, health, llm, api_client, ci_cd, security_scan, browser]
 capabilities: [code_review, security_scan, testing, deployment]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, SECURITY.md]
@@ -136,10 +139,12 @@ Data analysis, MLOps, market research. Combines analytical focuses.
 
 ```yaml
 id: analyst
+display_name: Analyst (Data + Trader)
 focus: data  # Also handles trader tasks
 model: trinity
 fallback: trinity_backup
 parent: aria
+delegate_focus: [data, trader, analysis, analyst]
 skills: [knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser]
 capabilities: [data_analysis, market_analysis, experiment_tracking, metrics]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, MEMORY.md]
@@ -154,10 +159,12 @@ Content creation, community building, investigation. Combines expressive focuses
 
 ```yaml
 id: creator
+display_name: Creator (Creative + Social)
 focus: social  # Also handles creative and journalist
 model: trinity
 fallback: trinity_backup
 parent: aria
+delegate_focus: [creative, social, journalist, research, writing, creator]
 skills: [social, knowledge_graph, llm, api_client, brainstorm, community, browser]
 capabilities: [content_generation, community_engagement, fact_checking, storytelling]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, SKILLS.md]
@@ -214,10 +221,12 @@ Knowledge storage and retrieval. No specific focus - serves all.
 
 ```yaml
 id: memory
+display_name: Memory (Knowledge Manager)
 focus: memory
 model: trinity
 fallback: trinity_backup
 parent: aria
+delegate_focus: [memory]
 skills: [knowledge_graph, api_client, llm, conversation_summary, working_memory, browser]
 capabilities: [memory_store, memory_search, context_retrieval, memory_consolidation]
 mind_files: [IDENTITY.md, SOUL.md, MEMORY.md]
@@ -232,6 +241,7 @@ Conversational interface for direct user interaction. Inherits core identity fro
 
 ```yaml
 id: aria_talk
+display_name: Aria Talk (Conversational)
 focus: social
 model: trinity
 fallback: trinity_backup

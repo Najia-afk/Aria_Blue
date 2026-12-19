@@ -12,6 +12,7 @@ import asyncio
 import contextvars
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
@@ -38,6 +39,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DECLARED = _parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
 ISOLATED = [a["agent_id"] for a in DECLARED if a["isolated"]]
 OTHERS = [a["agent_id"] for a in DECLARED if not a["isolated"]]
+DELEGATES = tuple(a["agent_id"] for a in DECLARED if a["delegate_focus"])
+FOCUS_TO_DELEGATE = {focus: a["agent_id"] for a in DECLARED for focus in a["delegate_focus"]}
 NO_AGENT = ""
 CALLER = "11111111-0000-4000-8000-000000000001"
 REFUSED = {"detail": deps.ISOLATED_SESSION_REFUSED}
@@ -288,6 +291,8 @@ def skill(api):
     skill = AgentManagerSkill(SkillConfig(name="agent_manager"))
     skill._api = AriaAPIClient(SkillConfig(name="api_client", config={"max_retries": 1}))
     skill._api._client = httpx.AsyncClient(transport=httpx.ASGITransport(app=api.app), base_url="http://api")
+    # The app of this file holds the chat routes only: the delegates as GET /engine/agents serves them (S-255)
+    skill._delegation_read = (datetime.now(timezone.utc), DELEGATES, FOCUS_TO_DELEGATE)
     return skill
 
 
@@ -313,7 +318,7 @@ async def test_her_tools_answer_the_refusal_in_words_and_the_delegation_channel_
 
     for result, said in [(r, "No session was opened. ") for r in opened] + [(r, "The message was not sent. ") for r in driven]:
         assert not result.success and result.error.startswith(said + deps.ISOLATED_SESSION_REFUSED)  # whole, not cut
-        assert result.error.endswith(f"{', '.join(skill.DELEGATE_AGENTS)} (agent_manager__spawn_focused_agent).")
+        assert result.error.endswith(f"{', '.join(DELEGATES)} (agent_manager__spawn_focused_agent).")
         # Not one of the failures on which the engines close delegation for the rest of the turn.
         assert not any(engine._is_blocking_delegation_failure(result.error) for engine in (ChatEngine, StreamManager))
     assert api.engine.opened == [] and api.engine.sent == []

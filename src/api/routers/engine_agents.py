@@ -15,6 +15,11 @@ from pydantic import BaseModel
 from aria_engine.agent_pool import AgentPool
 from aria_engine.exceptions import IsolatedAgentError
 
+try:
+    from agents_sync import declared_agents
+except ImportError:
+    from ..agents_sync import declared_agents
+
 logger = logging.getLogger("aria.api.engine_agents")
 
 router = APIRouter(prefix="/engine/agents", tags=["engine-agents"])
@@ -39,6 +44,11 @@ class AgentSummary(BaseModel):
     system_prompt: str = ""
     skills: list[str] = []
     enabled: bool = True
+    # As aria_mind/AGENTS.md declares the agent (S-255): the one place these are written
+    isolated: bool = False
+    delegable: bool = False
+    delegate_focus: list[str] = []
+    rate_limit: dict[str, Any] = {}
 
 
 class AgentUpdate(BaseModel):
@@ -122,11 +132,24 @@ async def get_loaded_pool(pool: AgentPool = Depends(get_pool)) -> AgentPool:
     return pool
 
 
+def _served(summary: dict[str, Any]) -> AgentSummary:
+    """One agent as the API serves it: its state, and what the definition file says of it."""
+    declared = declared_agents().get(summary["agent_id"], {})
+    focuses = list(declared.get("delegate_focus", []))
+    isolated = bool(declared.get("isolated"))
+    return AgentSummary(**{
+        **summary,
+        "isolated": isolated,
+        "delegable": bool(focuses) and not isolated,
+        "delegate_focus": [] if isolated else focuses,
+    })
+
+
 @router.get("", response_model=AgentPoolStatus)
 async def list_agents(pool: AgentPool = Depends(get_loaded_pool)) -> AgentPoolStatus:
     """List all agents with their current status."""
     status = pool.get_status()
-    return AgentPoolStatus(**status)
+    return AgentPoolStatus(**{**status, "agents": [_served(a) for a in status["agents"]]})
 
 
 @router.get("/{agent_id}", response_model=AgentSummary)
@@ -138,7 +161,7 @@ async def get_agent(
     agent = pool.get_agent(agent_id)
     if agent is None:
         raise HTTPException(404, f"Agent {agent_id!r} not found")
-    return AgentSummary(**agent.get_summary())
+    return _served(agent.get_summary())
 
 
 @router.patch("/{agent_id}", response_model=AgentSummary)
@@ -161,7 +184,7 @@ async def update_agent(
             temperature=body.temperature,
             skills=body.skills,
         )
-        return AgentSummary(**agent.get_summary())
+        return _served(agent.get_summary())
     except IsolatedAgentError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:

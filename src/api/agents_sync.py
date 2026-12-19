@@ -43,7 +43,8 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
     Parse AGENTS.md and extract agent YAML blocks.
 
     Each agent section has a ```yaml block with fields like:
-    id, focus, model, fallback, parent, skills, capabilities, timeout, rate_limit
+    id, display_name, focus, model, fallback, parent, delegate_focus, skills, capabilities,
+    timeout, rate_limit
     """
     agents: list[dict[str, Any]] = []
 
@@ -83,23 +84,8 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
         elif isinstance(timeout_str, (int, float)):
             timeout_seconds = int(timeout_str)
 
-        # Determine agent_type based on relationship
-        if parent:
-            agent_type = "sub_agent"
-        elif agent_id == "aria":
-            agent_type = "agent"
-        else:
-            agent_type = "agent"
-
-        # Map focus to display name
-        display_names = {
-            "aria": "Aria (Orchestrator)",
-            "devops": "DevOps (DevSecOps)",
-            "analyst": "Analyst (Data + Trader)",
-            "creator": "Creator (Creative + Social)",
-            "memory": "Memory (Knowledge Manager)",
-            "aria_talk": "Aria Talk (Conversational)",
-        }
+        agent_type = "sub_agent" if parent else "agent"
+        delegate_focus = data.get("delegate_focus", [])
 
         # Parse mind_files (per-agent aria_mind file selection)
         mind_files = data.get("mind_files", [])
@@ -108,7 +94,7 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
 
         agents.append({
             "agent_id": agent_id,
-            "display_name": display_names.get(agent_id, agent_id.title()),
+            "display_name": str(data.get("display_name") or agent_id.title()),
             "agent_type": agent_type,
             "parent_agent_id": parent,
             "model": model,
@@ -120,9 +106,29 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
             "rate_limit": rate_limit if isinstance(rate_limit, dict) else {},
             "mind_files": mind_files,
             "isolated": data.get("isolated") is True,
+            # The focuses whose tasks are delegated to this agent; none: never a delegate (S-255)
+            "delegate_focus": [str(f).lower() for f in delegate_focus] if isinstance(delegate_focus, list) else [],
         })
 
     return agents
+
+
+_declared: tuple[Path, float, dict[str, dict[str, Any]]] | None = None
+
+
+def declared_agents() -> dict[str, dict[str, Any]]:
+    """The agents as AGENTS.md declares them, by id: the file is read again when it changed.
+    What only the file states (isolation, who is a delegate and for which focuses) is served
+    from here, so a row edited through the API or the UI cannot hold another answer (S-255)."""
+    global _declared
+    md_path = _find_agents_md()
+    if not md_path:
+        return {}
+    changed = md_path.stat().st_mtime
+    if _declared is None or _declared[:2] != (md_path, changed):
+        agents = _parse_agents_md(md_path.read_text(encoding="utf-8"))
+        _declared = (md_path, changed, {a["agent_id"]: a for a in agents})
+    return _declared[2]
 
 
 async def sync_agents_from_markdown(
