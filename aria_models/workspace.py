@@ -40,6 +40,8 @@ _NUMBERS = (
     "digests.review.default_hours", "digests.review.max_hours", "digests.review.rows",
     "digests.review.text_chars", "digests.brief.feedback_posts", "digests.brief.feedback_chars",
     "digests.brief.published_posts", "digests.brief.activities", "digests.brief.text_chars",
+    "lessons.derive.default_days", "lessons.derive.max_days", "lessons.derive.min_events",
+    "lessons.derive.max_events", "lessons.derive.event_ids", "lessons.derive.max_lessons",
 )
 
 

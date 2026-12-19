@@ -69,6 +69,8 @@ source:
     - aria_models
     - aria_mind
     - src/api
+    # tasks/lessons.md: what was learned while building her (S-275), so that she can search it.
+    - tasks
   max_path_chars: 512
   tree:
     max_entries: 500
@@ -100,6 +102,18 @@ digests:
     text_chars: 600
     # The memory holding the month's X spending; {month} is YYYY-MM (UTC).
     budget_key: "x_budget_{month}"
+
+# POST /lessons/derive (S-275): lessons counted from the stored events, without a model.
+lessons:
+  derive:
+    default_days: 7
+    max_days: 30
+    # Failed events of one kind in the period before they are a lesson.
+    min_events: 3
+    # Events read from one source in one derivation; ids of the newest events a lesson names.
+    max_events: 5000
+    event_ids: 20
+    max_lessons: 50
 
 # GET /workspace/search, over her artifacts and the source roots above.
 search:

@@ -971,6 +971,68 @@
       }
     },
     {
+      "name": "derive_lessons",
+      "description": "Have the API count the failures that repeat in your stored events (failed tool calls and failed runs of scheduled jobs) and store each as a lesson. No model is involved: it is a count. Returns {period, events_read, lessons: [{error_pattern, error_type: 'repeated_tool_failure'|'repeated_job_failure', skill_name, occurrences, new_events, created, resolution, events: {table, error, count, first, last, ids}}], created, updated}. 'events' names the stored events the lesson comes from. An event is counted once however often you call this, and a resolution that was recorded is kept. A lesson whose resolution starts with 'No resolution recorded yet.' is a counted failure, not advice.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "description": "Length of the period in days, ending now (omit it for 7; the maximum is 30)"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "get_lessons",
+      "description": "Read-only. List the stored lessons, most recent first: {items: [{id, error_pattern, error_type, skill_name, resolution, occurrences, last_occurred, effectiveness, context}], total, page, pages}. A lesson made by derive_lessons has context.derived=true and names its events in context.events.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer",
+            "description": "Page, from 1 (default 1)"
+          },
+          "per_page": {
+            "type": "integer",
+            "description": "Lessons per page (default 25)"
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "record_lesson",
+      "description": "Record what resolves an error, or a new lesson. With the error_pattern of a stored lesson (pass it unchanged) the resolution replaces the stored one and the lesson's occurrences rise by one; with a new error_pattern a lesson is created. Write a resolution only when you can show the cause from what you read; an unresolved lesson is a true statement.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "error_pattern": {
+            "type": "string",
+            "description": "The lesson's error_pattern, unchanged, e.g. 'derived:tool:api_client.read_artifact:HTTPStatusError'; or a short name for a new lesson"
+          },
+          "error_type": {
+            "type": "string",
+            "description": "The lesson's error_type, e.g. 'repeated_tool_failure'"
+          },
+          "resolution": {
+            "type": "string",
+            "description": "One or two sentences: what resolves it and what that rests on"
+          },
+          "skill_name": {
+            "type": "string",
+            "description": "Optional: the skill the lesson is about"
+          },
+          "context": {
+            "type": "object",
+            "description": "Optional, for a new lesson only: what it comes from"
+          }
+        },
+        "required": ["error_pattern", "error_type", "resolution"]
+      }
+    },
+    {
       "name": "get_memory_stats",
       "description": "Get statistics about semantic memories — total count, breakdown by category and source, average importance, recent activity.",
       "parameters": {

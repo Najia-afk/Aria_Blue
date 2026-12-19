@@ -2005,6 +2005,18 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Failed to check known errors: {e}")
 
+    async def derive_lessons(self, days: int | None = None, **ignored: Any) -> SkillResult:
+        """Have the API count the repeated failures of the stored events into lessons (no model call)."""
+        try:
+            params = {"days": int(days)} if days is not None else {}
+            resp = await self._request_with_retry("POST", "/lessons/derive", params=params)
+            return SkillResult.ok(self._note_ignored(self.derive_lessons, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(
+                f"Failed to derive lessons: {self._failure_reason(e)}. Nothing was guessed; "
+                "get_lessons still lists what is stored."
+            )
+
     async def get_lessons(self, page: int = 1, per_page: int = 25) -> SkillResult:
         """List lessons learned."""
         try:
