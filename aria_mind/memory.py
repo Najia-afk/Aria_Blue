@@ -24,6 +24,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from aria_models.workspace import categories as _workspace_categories
+
 # File-based storage paths (inside container)
 ARIA_MEMORIES_PATH = os.environ.get("ARIA_MEMORIES_PATH", "/app/aria_memories")
 ARIA_REPO_PATH = os.environ.get("ARIA_REPO_PATH", "/root/repo/aria_memories")
@@ -773,11 +775,8 @@ class MemoryManager:
     # For artifacts: research, plans, drafts, exports, etc.
     # -------------------------------------------------------------------------
 
-    ALLOWED_CATEGORIES = frozenset({
-        "archive", "deep", "drafts", "exports", "income_ops", "knowledge",
-        "logs", "medium", "memory", "moltbook", "plans", "research",
-        "skills", "surface",
-    })
+    # The workspace catalog names them once, for the artifact API and for this class.
+    ALLOWED_CATEGORIES = frozenset(_workspace_categories())
 
     def _get_memories_path(self) -> Path:
         """Get the aria_memories base path."""

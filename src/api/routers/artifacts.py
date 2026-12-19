@@ -16,6 +16,8 @@ from urllib.parse import unquote
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel
 
+from aria_models import workspace as workspace_catalog
+
 router = APIRouter(tags=["Artifacts"])
 logger = logging.getLogger("aria.api.artifacts")
 
@@ -27,13 +29,9 @@ if not ARIA_MEMORIES_PATH.exists():
     if _local.exists():
         ARIA_MEMORIES_PATH = _local
 
-# Allowed categories (whitelist — same as MemoryManager.ALLOWED_CATEGORIES)
-ALLOWED_CATEGORIES = frozenset({
-    "archive", "bugs", "deep", "deliveries", "drafts", "exports",
-    "income_ops", "knowledge", "logs", "medium", "memory", "moltbook",
-    "plans", "research", "sandbox", "skills", "specs", "surface",
-    "tickets", "work",
-})
+# Allowed categories (whitelist): the workspace catalog names them once, for this router
+# and for MemoryManager.ALLOWED_CATEGORIES.
+ALLOWED_CATEGORIES = frozenset(workspace_catalog.categories())
 
 
 # Operator-controlled files, as paths relative to the storage root. The cron
@@ -42,11 +40,10 @@ ALLOWED_CATEGORIES = frozenset({
 # read route falls back to the root-level HEARTBEAT.md when that copy is absent.
 # The artifact API serves these read-only: write and delete answer 403 and
 # changes go through the operator. Add a file here only when something loads it
-# as instructions; this set is the single place the rule lives.
-PROTECTED_ARTIFACTS = frozenset({
-    "memory/HEARTBEAT.md",
-    "HEARTBEAT.md",
-})
+# as instructions; the catalog's `artifacts.protected` is the single place the rule lives.
+PROTECTED_ARTIFACTS = frozenset(workspace_catalog.value("artifacts", "protected"))
+
+_LIST_DEFAULT = workspace_catalog.value("artifacts", "listing", "route")
 
 
 def _storage_root() -> Path:
@@ -394,8 +391,8 @@ async def read_artifact(
 async def list_artifacts(
     category: str | None = None,
     pattern: str = "*",
-    limit: int = 100,
-    sort: str = "name",
+    limit: int = _LIST_DEFAULT["limit"],
+    sort: str = _LIST_DEFAULT["sort"],
 ):
     """
     List artifacts. If category provided, list files in that category.

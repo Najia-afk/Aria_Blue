@@ -630,6 +630,7 @@ try:
     from .routers.engine_chat import register_engine_chat, configure_engine
     from .routers.artifacts import router as artifacts_router
     from .routers.source import router as source_code_router
+    from .routers.workspace import router as workspace_router
     from .routers.rpg import router as rpg_router
     from .routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 except ImportError:
@@ -669,6 +670,7 @@ except ImportError:
     from routers.engine_chat import register_engine_chat, configure_engine
     from routers.artifacts import router as artifacts_router
     from routers.source import router as source_code_router
+    from routers.workspace import router as workspace_router
     from routers.rpg import router as rpg_router
     from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 
@@ -713,6 +715,7 @@ app.include_router(engine_focus_router, dependencies=_api_deps)
 app.include_router(agents_crud_router, dependencies=_api_deps)
 app.include_router(artifacts_router, dependencies=_api_deps)
 app.include_router(source_code_router, dependencies=_api_deps)  # E12-S124: read-only source access
+app.include_router(workspace_router, dependencies=_api_deps)  # S-232: the workspace catalog; S-233: search
 app.include_router(rpg_router, dependencies=_api_deps)
 # Telegram is mounted only when a bot token AND a webhook secret are configured.
 # /webhook takes no API key (Telegram calls it) and is guarded by the secret;

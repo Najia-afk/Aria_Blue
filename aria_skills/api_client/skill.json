@@ -707,7 +707,7 @@
     },
     {
       "name": "write_artifact",
-      "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. Categories: archive, bugs, deep, deliveries, drafts, exports, income_ops, knowledge, logs, medium, memory, moltbook, plans, research, sandbox, skills, specs, surface, tickets, work.",
+      "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace categories: list_artifacts without a category shows those in use, and a name that is not a category is refused with the full list.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -769,7 +769,7 @@
           },
           "limit": {
             "type": "integer",
-            "description": "Maximum number of results (default: 50)"
+            "description": "Maximum number of results (omit it for the default of your workspace catalog)"
           },
           "sort": {
             "type": "string",
@@ -799,7 +799,7 @@
     },
     {
       "name": "list_source",
-      "description": "Read-only. List ONE directory of your own source code (non-recursive). Pass a repository-relative directory such as 'aria_skills/focus'; omit path (or pass '') to get the readable roots: aria_skills, aria_engine, aria_agents, aria_models, aria_mind, src/api. Returns {path, entries: [{name, type: 'dir'|'file'|'symlink', size (bytes, files only), path}], count, truncated, hidden}. Pass an entry's 'path' unchanged to list_source (dir) or read_source (file). Secrets, hidden files, caches and aria_memories are never listed ('hidden' counts them); for aria_memories use list_artifacts. Call this before read_source instead of guessing a file name.",
+      "description": "Read-only. List ONE directory of your own source code (non-recursive). Pass a repository-relative directory such as 'aria_skills/focus'; omit path (or pass '') to get the readable roots. Returns {path, entries: [{name, type: 'dir'|'file'|'symlink', size (bytes, files only), path}], count, truncated, hidden}. Pass an entry's 'path' unchanged to list_source (dir) or read_source (file). Secrets, hidden files, caches and aria_memories are never listed ('hidden' counts them); for aria_memories use list_artifacts. Call this before read_source instead of guessing a file name.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -812,7 +812,7 @@
     },
     {
       "name": "read_source",
-      "description": "Read-only. Read a UTF-8 text file of your own source code as numbered lines. Pass the repository-relative path exactly as list_source returned it, e.g. 'aria_skills/focus/__init__.py'. Returns {path, size, total_lines, start_line, end_line, returned_lines, truncated, next_start_line, redacted_lines, content}. 'content' is the requested lines, each prefixed with its 1-based line number and a tab (the prefix is not part of the file). If truncated is true, call again with start_line=next_start_line. Limits: 800 lines per call, files up to 1 MB, text only. It cannot write, edit or run anything: quote the exact lines and line numbers you read when you write a proposal or a fix spec.",
+      "description": "Read-only. Read a UTF-8 text file of your own source code as numbered lines. Pass the repository-relative path exactly as list_source returned it, e.g. 'aria_skills/focus/__init__.py'. Returns {path, size, total_lines, start_line, end_line, returned_lines, truncated, next_start_line, redacted_lines, content}. 'content' is the requested lines, each prefixed with its 1-based line number and a tab (the prefix is not part of the file). If truncated is true, call again with start_line=next_start_line. Text files only; the server applies the line and size limits of your workspace catalog (aria_models/workspace.yaml, section source) and says so with truncated. It cannot write, edit or run anything: quote the exact lines and line numbers you read when you write a proposal or a fix spec.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -826,7 +826,7 @@
           },
           "max_lines": {
             "type": "integer",
-            "description": "Number of lines to return (default: 400, maximum: 800)"
+            "description": "Number of lines to return (omit it for the default; a larger number than the maximum is cut to it)"
           }
         },
         "required": ["path"]

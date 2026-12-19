@@ -36,32 +36,29 @@ from pathlib import Path
 
 from fastapi import APIRouter, HTTPException, Query
 
+from aria_models import workspace as workspace_catalog
+
 router = APIRouter(tags=["Source"])
 logger = logging.getLogger("aria.api.source")
 
 # ── Limits ───────────────────────────────────────────────────────────────────
 
-MAX_TREE_ENTRIES = 500
-MAX_TREE_SCAN = 5000
-DEFAULT_MAX_LINES = 400
-MAX_LINES_CAP = 800
-MAX_FILE_BYTES = 1_048_576
-MAX_LINE_CHARS = 1000
-MAX_CONTENT_CHARS = 100_000
-MAX_PATH_CHARS = 512
+# Written once, in the workspace catalog (aria_models/workspace.yaml, section `source`).
+_CATALOG = workspace_catalog.value("source")
+MAX_TREE_ENTRIES = _CATALOG["tree"]["max_entries"]
+MAX_TREE_SCAN = _CATALOG["tree"]["max_scan"]
+DEFAULT_MAX_LINES = _CATALOG["read"]["default_lines"]
+MAX_LINES_CAP = _CATALOG["read"]["max_lines"]
+MAX_FILE_BYTES = _CATALOG["read"]["max_file_bytes"]
+MAX_LINE_CHARS = _CATALOG["read"]["max_line_chars"]
+MAX_CONTENT_CHARS = _CATALOG["read"]["max_content_chars"]
+MAX_PATH_CHARS = _CATALOG["max_path_chars"]
 
 # ── Allowlist ────────────────────────────────────────────────────────────────
 
 # Logical roots, in the order they are shown. Nothing else is reachable:
 # not aria_memories (artifact API), stacks/, deploy/, scripts/, tests/, .env.
-SOURCE_ROOTS: tuple[str, ...] = (
-    "aria_skills",
-    "aria_engine",
-    "aria_agents",
-    "aria_models",
-    "aria_mind",
-    "src/api",
-)
+SOURCE_ROOTS: tuple[str, ...] = tuple(_CATALOG["roots"])
 
 # This file is <api>/routers/source.py. In the aria-api container <api> is /app
 # (stacks/brain/docker-compose.yml mounts ../../src/api there, read-only); in a

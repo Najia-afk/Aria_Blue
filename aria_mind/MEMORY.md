@@ -145,14 +145,9 @@ All artifact operations are restricted to the `ALLOWED_CATEGORIES` whitelist and
 
 The Artifact API restricts which subdirectories can be written to, preventing path traversal or accidental writes outside the sandbox:
 
-```python
-ALLOWED_CATEGORIES = frozenset({
-    "archive", "bugs", "deep", "deliveries", "drafts", "exports",
-    "income_ops", "knowledge", "logs", "medium", "memory", "moltbook",
-    "plans", "research", "sandbox", "skills", "specs", "surface",
-    "tickets", "work",
-})
-```
+The categories, their lifetimes and every limit of the workspace are written once, in
+`aria_models/workspace.yaml` (section `artifacts`); the Artifact API, the brain and `GET /workspace/config`
+read that file. A write to a name that is not a category is refused with the full list.
 
 Attempts to save artifacts to unlisted categories raise a `ValueError` (HTTP 400).
 

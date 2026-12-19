@@ -1607,13 +1607,18 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(self._source_error("list_source", path, e))
 
-    async def read_source(self, path: str, start_line: int = 1, max_lines: int = 400) -> SkillResult:
-        """Read numbered lines of one text file of Aria's own source code (read-only)."""
+    async def read_source(self, path: str, start_line: int = 1, max_lines: int | None = None) -> SkillResult:
+        """Read numbered lines of one text file of Aria's own source code (read-only).
+
+        Without max_lines the route applies the default of the workspace catalog.
+        """
         try:
-            params = {"path": path or "", "start_line": int(start_line), "max_lines": int(max_lines)}
+            params = {"path": path or "", "start_line": int(start_line)}
+            if max_lines is not None:
+                params["max_lines"] = int(max_lines)
         except (TypeError, ValueError):
             return SkillResult.fail(
-                "read_source: start_line and max_lines must be integers, e.g. start_line=1, max_lines=400."
+                "read_source: start_line and max_lines must be integers, e.g. start_line=1, max_lines=200."
             )
         try:
             resp = await self._request_with_retry("GET", "/source/file", params=params)
@@ -2181,12 +2186,15 @@ class AriaAPIClient(BaseSkill):
         self,
         category: str | None = None,
         pattern: str | None = None,
-        limit: int = 50,
-        sort: str = "newest",
+        limit: int | None = None,
+        sort: str | None = None,
     ) -> SkillResult:
-        """List file artifacts in aria_memories/, newest first by default."""
+        """List file artifacts in aria_memories/; limit and order default to the catalog's (newest first)."""
         try:
-            params: dict = {"limit": limit, "sort": sort}
+            from aria_models.workspace import value as workspace_value
+
+            default = workspace_value("artifacts", "listing", "tool")
+            params: dict = {"limit": limit or default["limit"], "sort": sort or default["sort"]}
             if category:
                 params["category"] = category
             if pattern:

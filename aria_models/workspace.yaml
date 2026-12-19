@@ -1,0 +1,83 @@
+# Aria's workspace: categories, protected files, source roots, limits and periods.
+# SINGLE SOURCE OF TRUTH. Loaded and checked by aria_models/workspace.py; read by the artifact
+# and source routes, the workspace search, the brain's MemoryManager and the api_client
+# defaults; served as it is by GET /workspace/config. A change needs a restart of aria-api
+# and aria-engine. The deny rules of the source read policy are code (src/api/routers/source.py):
+# this file cannot loosen them.
+schema_version: 1
+
+artifacts:
+  # Categories a write may name (aria_memories/<category>/). lifetime is how long a file of the
+  # category is meant to live: forever, heartbeat (until the next one) or a count of hours or
+  # days (24h, 30d). No job removes a file today; a job that does reads its period here.
+  categories:
+    archive: {lifetime: forever}
+    bugs: {lifetime: forever}
+    deep: {lifetime: forever}
+    deliveries: {lifetime: forever}
+    drafts: {lifetime: forever}
+    exports: {lifetime: forever}
+    income_ops: {lifetime: forever}
+    knowledge: {lifetime: forever}
+    logs: {lifetime: forever}
+    medium: {lifetime: 24h}
+    memory: {lifetime: forever}
+    moltbook: {lifetime: forever}
+    plans: {lifetime: forever}
+    research: {lifetime: forever}
+    sandbox: {lifetime: forever}
+    skills: {lifetime: forever}
+    specs: {lifetime: forever}
+    surface: {lifetime: heartbeat}
+    tickets: {lifetime: forever}
+    work: {lifetime: forever}
+  # Operator-controlled files, relative to the storage root: readable, never written or deleted
+  # through the artifact API. Add a file only when something loads it as instructions.
+  protected:
+    - memory/HEARTBEAT.md
+    - HEARTBEAT.md
+  # Defaults of a listing when the caller names none: the route's own, and those of her tool.
+  listing:
+    route: {limit: 100, sort: name}
+    tool: {limit: 50, sort: newest}
+  # A read by lines (start_line, max_lines, tail). A plain read returns the whole file.
+  read:
+    default_lines: 400
+    max_lines: 800
+    max_chars: 20000
+  # What a write answers besides the path: the first lines of the file on disk.
+  receipt:
+    head_lines: 5
+    head_chars: 600
+
+source:
+  # Logical roots of her own code, in the order they are shown. Nothing else is reachable.
+  roots:
+    - aria_skills
+    - aria_engine
+    - aria_agents
+    - aria_models
+    - aria_mind
+    - src/api
+  max_path_chars: 512
+  tree:
+    max_entries: 500
+    max_scan: 5000
+  read:
+    default_lines: 400
+    max_lines: 800
+    max_file_bytes: 1048576
+    max_line_chars: 1000
+    max_content_chars: 100000
+
+# GET /workspace/search, over her artifacts and the source roots above.
+search:
+  default_limit: 10
+  max_limit: 20
+  matches_per_file: 3
+  context_lines: 2
+  snippet_chars: 160
+  max_chars: 4000
+  max_query_chars: 200
+  max_file_bytes: 1048576
+  seconds: 1.0

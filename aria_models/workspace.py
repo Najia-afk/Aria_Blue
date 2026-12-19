@@ -1,0 +1,98 @@
+"""Aria's workspace catalog: the one loader of workspace.yaml.
+
+Categories, protected files, source roots, limits and periods of her workspace are written
+once, in workspace.yaml beside this module. The artifact and source routes, the workspace
+search, the brain's MemoryManager and the api_client defaults read them here, and
+GET /workspace/config serves the same document to the dashboard and to tools.
+
+The catalog is checked when it is loaded: a wrong entry stops the reader at start with the
+key that is wrong, instead of changing every reader at once.
+"""
+from __future__ import annotations
+
+import re
+from functools import lru_cache
+from pathlib import Path
+from typing import Any
+
+from aria_models.loader import _load_yaml_or_json
+
+CATALOG_PATH = Path(__file__).resolve().parent / "workspace.yaml"
+
+SORTS = ("name", "newest")
+_NAME_RE = re.compile(r"[a-z0-9_]+")
+_PATH_RE = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]*(/[A-Za-z0-9_-][A-Za-z0-9._-]*)*")
+_LIFETIME_RE = re.compile(r"forever|heartbeat|[1-9][0-9]*[hd]")
+
+# Every number a reader takes from the catalog; each must be greater than zero.
+_NUMBERS = (
+    "artifacts.listing.route.limit", "artifacts.listing.tool.limit",
+    "artifacts.read.default_lines", "artifacts.read.max_lines", "artifacts.read.max_chars",
+    "artifacts.receipt.head_lines", "artifacts.receipt.head_chars",
+    "source.max_path_chars", "source.tree.max_entries", "source.tree.max_scan",
+    "source.read.default_lines", "source.read.max_lines", "source.read.max_file_bytes",
+    "source.read.max_line_chars", "source.read.max_content_chars",
+    "search.default_limit", "search.max_limit", "search.matches_per_file", "search.context_lines",
+    "search.snippet_chars", "search.max_chars", "search.max_query_chars", "search.max_file_bytes",
+    "search.seconds",
+)
+
+
+def _at(catalog: dict[str, Any], dotted: str) -> Any:
+    node: Any = catalog
+    for key in dotted.split("."):
+        if not isinstance(node, dict) or key not in node:
+            raise ValueError(f"workspace.yaml: '{dotted}' is missing")
+        node = node[key]
+    return node
+
+
+def _check_paths(catalog: dict[str, Any], dotted: str) -> None:
+    paths = _at(catalog, dotted)
+    if not isinstance(paths, list) or not paths:
+        raise ValueError(f"workspace.yaml: '{dotted}' must be a list with at least one path")
+    for path in paths:
+        if not isinstance(path, str) or not _PATH_RE.fullmatch(path) or ".." in path.split("/"):
+            raise ValueError(f"workspace.yaml: '{dotted}' holds {path!r}, which is not a plain relative path")
+
+
+def check_workspace(catalog: dict[str, Any]) -> dict[str, Any]:
+    """Return ``catalog`` when every key a reader uses is there and well formed; else ValueError."""
+    categories = _at(catalog, "artifacts.categories")
+    if not isinstance(categories, dict) or not categories:
+        raise ValueError("workspace.yaml: 'artifacts.categories' must name at least one category")
+    for name, entry in categories.items():
+        if not isinstance(name, str) or not _NAME_RE.fullmatch(name):
+            raise ValueError(f"workspace.yaml: category {name!r} must be lower-case letters, digits or '_'")
+        lifetime = entry.get("lifetime") if isinstance(entry, dict) else None
+        if not isinstance(lifetime, str) or not _LIFETIME_RE.fullmatch(lifetime):
+            raise ValueError(
+                f"workspace.yaml: 'artifacts.categories.{name}.lifetime' must be forever, heartbeat, "
+                "or a count of hours or days such as 24h or 30d"
+            )
+    _check_paths(catalog, "artifacts.protected")
+    _check_paths(catalog, "source.roots")
+    for listing in ("artifacts.listing.route.sort", "artifacts.listing.tool.sort"):
+        if _at(catalog, listing) not in SORTS:
+            raise ValueError(f"workspace.yaml: '{listing}' must be one of {', '.join(SORTS)}")
+    for dotted in _NUMBERS:
+        number = _at(catalog, dotted)
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or number <= 0:
+            raise ValueError(f"workspace.yaml: '{dotted}' must be a number greater than zero")
+    return catalog
+
+
+@lru_cache(maxsize=1)
+def load_workspace() -> dict[str, Any]:
+    """The checked catalog. Read once per process: a change needs a restart."""
+    return check_workspace(_load_yaml_or_json(CATALOG_PATH))
+
+
+def value(*keys: str) -> Any:
+    """One entry of the catalog, e.g. ``value("source", "read", "max_lines")``."""
+    return _at(load_workspace(), ".".join(keys))
+
+
+def categories() -> tuple[str, ...]:
+    """Names of the categories a write may name, sorted."""
+    return tuple(sorted(value("artifacts", "categories")))

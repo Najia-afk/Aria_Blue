@@ -88,8 +88,8 @@ and only when they are in your supplied tool list; otherwise save the script wit
 (pip, web APIs, public pages) through a proxy that is already configured; it cannot reach your own services, the host or the LAN.
 
 **Your own source code (read-only):** before you write a bug report, fix spec or patch, read the real code.
-- `api_client__list_source(path="")`: read-only listing of ONE directory of your own code (roots: aria_skills, aria_engine, aria_agents, aria_models, aria_mind, src/api). Call it before reading; never guess a file name.
-- `api_client__read_source(path, start_line=1, max_lines=400)`: read-only numbered lines of one file, e.g. `aria_skills/focus/__init__.py` (max 800 lines per call; follow `next_start_line`). Quote the lines you read in every fix spec; it cannot write or run code.
+- `api_client__list_source(path="")`: read-only listing of ONE directory of your own code (`path=""` lists the readable roots). Call it before reading; never guess a file name.
+- `api_client__read_source(path, start_line=1)`: read-only numbered lines of one file, e.g. `aria_skills/focus/__init__.py` (follow `next_start_line`; the limits are those of `aria_models/workspace.yaml`). Quote the lines you read in every fix spec; it cannot write or run code.
 
 **Browser:** public web pages, your dashboard and other LAN pages. Open the dashboard through the host's LAN address
 (for example `http://<host-lan-ip>:5050/sprint-board`). Container names and localhost are refused; use the `api_client` tools for your own data.
