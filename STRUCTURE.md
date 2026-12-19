@@ -230,6 +230,7 @@ Aria_moltbot/
 │   ├── session_protection.py     # Rate limiting & input sanitization
 │   ├── streaming.py              # SSE streaming
 │   ├── swarm.py                  # Swarm orchestrator — pheromone-weighted voting, stigmergy, iterative convergence
+│   ├── allowance.py              # Daily allowance — the provider's daily requests shared out by class of request
 │   ├── telemetry.py              # Telemetry — fire-and-forget LLM usage & skill invocation logging to aria_data
 │   ├── thinking.py               # Thinking/reasoning extraction
 │   └── tool_registry.py          # Tool registry — translates aria_skills into LiteLLM function-calling definitions
@@ -266,6 +267,7 @@ Aria_moltbot/
 │   │       ├── engine_agents.py  # Engine agent proxy (3 endpoints)
 │   │       ├── engine_agent_metrics.py # Agent performance metrics (3 endpoints)
 │   │       ├── engine_chat.py    # Engine chat proxy + WS (7+1 endpoints)
+│   │       ├── engine_allowance.py # Daily allowance, read-only (1 endpoint)
 │   │       ├── engine_cron.py    # Cron/scheduler proxy (8 endpoints)
 │   │       ├── engine_roundtable.py # Multi-agent roundtable + swarm (12+1 endpoints)
 │   │       ├── engine_sessions.py# Engine session proxy (10 endpoints)
@@ -637,6 +639,7 @@ The `aria_engine` package is the async runtime that powers Aria's LLM interactio
 | `transcript.py` | Pairs tool calls with their results per exchange so replayed history is accepted by every provider |
 | `focus_overlay.py` | Reads the session agent's active focus profile on every turn and appends it to the system prompt |
 | `operator_notice.py` | Adds the head of the operator's notice file to the prompt of scheduled sessions (never for an isolated agent), refuses a file shaped like a secret or a host detail, and keeps the notice's label out of every other text sent to a model |
+| `allowance.py` | Daily allowance: reads the limit the provider reports, computes the agent's balance from usage rows by class of request (operator_chat, operator_jobs, agent), keeps two reserves that are never refused, writes the allowance line of a cycle prompt and keeps its label out of every other text sent to a model |
 
 ### Multi-Agent Orchestration
 

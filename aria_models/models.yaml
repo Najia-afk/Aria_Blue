@@ -20,6 +20,26 @@ routing:
   timeout: 300
   retries: 2
 
+# Daily allowance (S-147): how the requests one provider grants per UTC day are shared out.
+# The limit itself is never written here: the provider reports it (counter). Read with
+# load_catalog() at each decision, so a change takes effect within the loader's 300 s, no restart.
+allowance:
+  enforce: true                  # false: count and show only; nothing is skipped, nothing is refused
+  quota_key: openrouter_free_tier_daily   # the retry_policy.quota_key whose requests are shared out
+  counter:                       # where the provider reports {used, limit, remaining} of the UTC day
+    url: https://openrouter.ai/api/v1/key
+    field: data.free_model_daily_requests
+    cache_seconds: 60            # one question to the provider at most per this period
+    timeout_seconds: 4
+  reserves:                      # shares of the reported limit; these two classes are never refused
+    operator_chat: 0.10          # the operator's interactive sessions
+    operator_jobs: 0.20          # the scheduled jobs the operator asked for (aria_mind/cron_jobs.yaml)
+  burst_share: 0.25              # part of the agent's own share that is there at 00:00 UTC; the rest
+                                 # refills evenly through the day and what is unused carries over
+  release_hour_utc: 22           # from this hour, what the two reserves have not used is the agent's
+  cycle_window_hours: 24         # "room" = average requests of one of the agent's cycles in this window
+  cycle_min_count: 4             # with fewer cycles in the window, room is one request
+
 # ═══════════════════════════════════════════════════════════════════════
 # Models — curated active catalog.
 #

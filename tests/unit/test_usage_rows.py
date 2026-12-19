@@ -165,7 +165,8 @@ def test_two_nullable_columns_are_created_on_an_empty_database_by_the_bootstrap(
 
     table = next(s for s in statements if s.startswith("CREATE TABLE IF NOT EXISTS aria_data.model_usage"))
     assert "response_model VARCHAR(200)," in table and "call_kind VARCHAR(30)," in table
-    assert [s for s in statements if s.startswith("ALTER TABLE aria_data.model_usage")] == [
+    # The first two steps on this table; a later ticket's column follows them (S-147: test_allowance.py).
+    assert [s for s in statements if s.startswith("ALTER TABLE aria_data.model_usage")][:2] == [
         "ALTER TABLE aria_data.model_usage ADD COLUMN IF NOT EXISTS response_model VARCHAR(200)",
         "ALTER TABLE aria_data.model_usage ADD COLUMN IF NOT EXISTS call_kind VARCHAR(30)",
     ]

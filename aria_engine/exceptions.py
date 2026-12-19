@@ -45,6 +45,11 @@ class LLMError(EngineError):
     pass
 
 
+class AllowanceRefusal(LLMError):
+    """A request the daily allowance kept back: sent to no provider, and not a provider failure."""
+    pass
+
+
 class SessionError(EngineError):
     """Session management errors."""
     pass

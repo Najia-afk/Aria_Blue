@@ -172,6 +172,7 @@ async def lifespan(app: FastAPI):
             print("\u2705 LLM circuit breaker restored from DB")
         except Exception as _ge:
             print(f"\u26a0\ufe0f  LLM CB restore failed (non-fatal): {_ge}")
+        configure_allowance(gateway)  # GET /engine/allowance reads this gateway's allowance (S-147)
         tool_registry = ToolRegistry()
         # Auto-discover tools from aria_skills/*/skill.json manifests
         try:
@@ -604,6 +605,7 @@ try:
     from .routers.analysis import router as analysis_router
     from .routers.sentiment import router as sentiment_router
     from .routers.engine_cron import router as engine_cron_router
+    from .routers.engine_allowance import router as engine_allowance_router, configure_allowance
     from .routers.engine_sessions import router as engine_sessions_router
     from .routers.engine_agents import router as engine_agents_router
     from .routers.engine_agent_metrics import router as engine_agent_metrics_router
@@ -641,6 +643,7 @@ except ImportError:
     from routers.analysis import router as analysis_router
     from routers.sentiment import router as sentiment_router
     from routers.engine_cron import router as engine_cron_router
+    from routers.engine_allowance import router as engine_allowance_router, configure_allowance
     from routers.engine_sessions import router as engine_sessions_router
     from routers.engine_agents import router as engine_agents_router
     from routers.engine_agent_metrics import router as engine_agent_metrics_router
@@ -683,6 +686,7 @@ app.include_router(proposals_router, dependencies=_api_deps)
 app.include_router(analysis_router, dependencies=_api_deps)
 app.include_router(sentiment_router, dependencies=_api_deps)
 app.include_router(engine_cron_router, dependencies=_api_deps)
+app.include_router(engine_allowance_router, dependencies=_api_deps)  # GET /engine/allowance (S-147)
 app.include_router(engine_sessions_router, dependencies=_api_deps)
 app.include_router(engine_agent_metrics_router, dependencies=_api_deps)
 app.include_router(engine_agents_router, dependencies=_api_deps)

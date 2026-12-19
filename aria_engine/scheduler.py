@@ -83,6 +83,7 @@ from apscheduler.triggers.interval import IntervalTrigger
 from sqlalchemy import select, insert, update, delete, func
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine, async_sessionmaker
 
+from aria_engine.allowance import AGENT, CLASS_KEY, REFUSAL_MARK, SKIP_MARK, job_class
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SchedulerError
 from aria_engine.metrics import METRICS
@@ -597,6 +598,10 @@ class EngineScheduler:
         and retry with exponential backoff.
         """
         async with self._job_semaphore:
+            skip_reason = await self._allowance_skip(job_id, payload_type)
+            if skip_reason:
+                await self._record_skip(job_id, job_name, skip_reason)
+                return
             attempt = 0
             max_attempts = retry_count + 1
             last_error: str | None = None
@@ -675,6 +680,8 @@ class EngineScheduler:
                     )
 
                 attempt += 1
+                if REFUSAL_MARK in (last_error or ""):
+                    break  # the allowance kept a request back: a second session would end the same way
 
                 if attempt < max_attempts:
                     # Exponential backoff: 2^attempt seconds, capped
@@ -706,6 +713,50 @@ class EngineScheduler:
             logger.error(
                 "Job %s failed after %d attempts: %s", job_id, max_attempts, last_error
             )
+
+    async def _allowance_skip(self, job_id: str, payload_type: str) -> str:
+        """Why a cycle of the agent's own class is not started now, or "" (S-147).
+
+        The API computes the allowance; this asks it. A job of the operator's is never asked
+        about, and an allowance that cannot be read starts the cycle as before.
+        """
+        if payload_type != "prompt":
+            return ""
+        try:
+            import aiohttp
+
+            async with self._session_factory() as db:
+                metadata = (await db.execute(
+                    select(EngineCronJob.metadata_json).where(EngineCronJob.id == job_id)
+                )).scalar_one_or_none()
+            if job_class((metadata or {}).get(CLASS_KEY)) != AGENT:
+                return ""
+            key = os.getenv("ARIA_API_KEY", "")
+            async with aiohttp.ClientSession() as http:
+                async with http.get(
+                    f"{_API_BASE}/api/engine/allowance", headers={"X-API-Key": key} if key else {},
+                ) as resp:
+                    if resp.status != 200:
+                        logger.warning("Job %s: allowance route answered HTTP %s; the cycle starts", job_id, resp.status)
+                        return ""
+                    answer = await resp.json()
+            if answer.get("enforce") and answer.get("start") is False:
+                return str(answer.get("skip_text") or SKIP_MARK)
+        except Exception as exc:
+            logger.warning("Job %s: allowance not read, the cycle starts as before: %s", job_id, exc)
+        return ""
+
+    async def _record_skip(self, job_id: str, job_name: str, reason: str) -> None:
+        """A cycle that was not started: no session and no failure, and the reason where the agent reads it."""
+        logger.info("Job %s not started: %s", job_id, reason)
+        try:
+            await self._update_job_state(job_id, status="skipped", last_error=reason)
+        except Exception as exc:
+            logger.warning("Job %s: skipped state not stored: %s", job_id, exc)
+        await self._write_heartbeat_log(
+            job_name=resolve_cron_job_display_name(job_name, job_id),
+            status="skipped", details=reason, duration_ms=0,
+        )
 
     async def _next_redo_step(self, editor: str) -> dict:
         """What the API says to run next for the drafts ``editor`` refused today, or {}."""

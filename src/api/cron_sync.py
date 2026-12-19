@@ -14,6 +14,7 @@ from typing import Any, Dict, List
 import yaml
 from sqlalchemy import select
 
+from aria_engine.allowance import CLASS_KEY, job_class
 from db import AsyncSessionLocal
 from db.models import EngineCronJob
 
@@ -86,6 +87,8 @@ def _transform_job(job: Dict[str, Any]) -> Dict[str, Any]:
         "session_mode": job.get("session", "isolated"),
         "max_duration_seconds": int(job.get("max_duration_seconds", _estimate_max_duration(name))),
         "retry_count": int(job.get("retry_count", 1 if job.get("enabled", True) else 0)),
+        # Whose requests the job makes (S-147): the agent's own only when the file says so.
+        "metadata_json": {CLASS_KEY: job_class(job.get(CLASS_KEY))},
     }
 
 
@@ -152,6 +155,9 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
                         changed = True
                     if existing_row.retry_count != job_data["retry_count"]:
                         changed = True
+                    job_class_now = job_data["metadata_json"][CLASS_KEY]
+                    if (existing_row.metadata_json or {}).get(CLASS_KEY) != job_class_now:
+                        changed = True
 
                     if changed:
                         # UPDATE only config fields — preserve runtime state
@@ -164,6 +170,8 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
                         existing_row.session_mode = job_data["session_mode"]
                         existing_row.max_duration_seconds = job_data["max_duration_seconds"]
                         existing_row.retry_count = job_data["retry_count"]
+                        # The other keys of the row's metadata are kept.
+                        existing_row.metadata_json = {**(existing_row.metadata_json or {}), CLASS_KEY: job_class_now}
                         existing_row.updated_at = datetime.now(timezone.utc)
                         stats["updated"] += 1
                         logger.info("Updated cron job: %s", job_id)

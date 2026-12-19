@@ -545,6 +545,9 @@ class StreamManager:
             # S-220a: the API calls made by this turn's tools name the agent and the session.
             from aria_skills.turn_identity import begin_turn
             begin_turn(session.agent_id, session_id)
+            # S-147: the provider requests of this turn carry the class of its session.
+            from aria_engine.allowance import begin_turn as begin_allowance_turn
+            begin_allowance_turn(session)
 
             if session.status == "ended":
                 # Auto-reactivate ended sessions (matches _validate_session behaviour)

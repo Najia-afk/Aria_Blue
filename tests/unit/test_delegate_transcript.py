@@ -138,7 +138,9 @@ def created():
     def _create(metadata, headers):
         response = http.post("/engine/chat/sessions", json={"agent_id": "creator", "metadata": metadata}, headers=headers)
         assert response.status_code == 201
-        return engine.create_session.await_args.kwargs["metadata"]
+        metadata = engine.create_session.await_args.kwargs["metadata"]
+        # The class of the session's requests is also set there (S-147: test_allowance.py).
+        return {key: value for key, value in metadata.items() if key != "request_class"}
 
     return _create
 

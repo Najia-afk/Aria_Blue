@@ -40,7 +40,7 @@ All domain/business data. `__table_args__ = {"schema": "aria_data"}` on every mo
 | 15 | `AgentSession` | `agent_sessions` | agent_id, session_type, messages_count, tokens_used, cost_usd |
 | 16 | `SessionMessage` | `session_messages` | session_id → AgentSession FK, role, content, content_hash, UNIQUE(ext_id, role, hash) |
 | 17 | `SentimentEvent` | `sentiment_events` | message_id → SessionMessage FK, session_id → AgentSession FK, valence, arousal, dominance |
-| 18 | `ModelUsage` | `model_usage` | model, provider, response_model, call_kind, input_tokens, output_tokens, cost_usd, session_id → AgentSession FK |
+| 18 | `ModelUsage` | `model_usage` | model, provider, response_model, call_kind, request_class, input_tokens, output_tokens, cost_usd, session_id → AgentSession FK |
 | 19 | `SecurityEvent` | `security_events` | threat_level, threat_type, threat_patterns (JSONB), blocked |
 | 20 | `AgentPerformance` | `agent_performance` | agent_id, task_type, success, duration_ms, pheromone_score |
 | 21 | `WorkingMemory` | `working_memory` | category, key, value (JSONB), importance, ttl_hours, UNIQUE(category, key) |
@@ -70,6 +70,7 @@ All engine infrastructure data. `__table_args__ = {"schema": "aria_engine"}` on 
 | 9 | `EngineConfigEntry` | `config` | key (PK), value (JSONB), description — *currently unused* |
 | 10 | `EngineAgentTool` | `agent_tools` | agent_id, skill_name, function_name, parameters (JSONB) — *currently unused* |
 | 11 | `LlmModelEntry` | `llm_models` | id (PK), name, provider, tier, reasoning, vision, tool_calling, context_window, cost_input/output, litellm_model |
+| 12 | `EngineProviderQuotaState` | `provider_quota_state` | quota_key (PK), reported_limit, reported_used, reported_remaining, reported_at, blocked_until, blocked_rule — one row per quota key, overwritten: what the provider last reported, never a balance |
 
 ---
 

@@ -223,6 +223,8 @@ async def ensure_schema() -> None:
             # model_usage — one row per provider attempt: the answering model and the kind of row
             ("aria_data.model_usage", "response_model", "VARCHAR(200)", None),
             ("aria_data.model_usage", "call_kind", "VARCHAR(30)", None),
+            # model_usage — the class of the request, set from the session's origin (S-147)
+            ("aria_data.model_usage", "request_class", "VARCHAR(20)", None),
         ]
         for tbl, col, col_type, default in _column_migrations:
             ddl = f"ALTER TABLE {tbl} ADD COLUMN IF NOT EXISTS {col} {col_type}"

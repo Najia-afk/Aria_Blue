@@ -195,15 +195,24 @@ async def create_session(
     (IDENTITY.md + SOUL.md), agent-specific prompt, and active goals.
 
     A session created on a turn records the session whose turn it was as its starter
-    (deps.metadata_with_starter): taken from the request, never from the body.
+    (deps.metadata_with_starter): taken from the request, never from the body. Its requests get
+    their class from that origin (deps.metadata_with_request_class), and a cycle of the agent's
+    own class gets the server's allowance line in its prompt (S-147).
 
     A request made on a turn does not open a session of an isolated agent or of no agent
     (deps.refuse_isolated_session_on_a_turn, S-236): 403. Other requests are not looked at.
     """
-    from deps import metadata_with_starter, refuse_isolated_session_on_a_turn
+    from aria_engine.allowance import AGENT, CLASS_KEY, LINE_KEY
+    from deps import metadata_with_request_class, metadata_with_starter, refuse_isolated_session_on_a_turn
 
     await refuse_isolated_session_on_a_turn(request, agent_id=body.agent_id)
     try:
+        metadata = await metadata_with_request_class(
+            metadata_with_starter(body.metadata, request), body.session_type,
+        )
+        cycle_line = ""
+        if body.session_type == "cron" and metadata[CLASS_KEY] == AGENT:
+            cycle_line = await engine.gateway.allowance.cycle_line()
         # Assemble system prompt from soul files if caller didn't provide one
         system_prompt = body.system_prompt
         if not system_prompt and assembler is not None:
@@ -219,8 +228,11 @@ async def create_session(
                     db_session_factory=AsyncSessionLocal,
                     # The scheduler creates its sessions with this type (aria_engine/scheduler.py).
                     scheduled=body.session_type == "cron",
+                    allowance_line=cycle_line,
                 )
                 system_prompt = str(assembled)
+                if cycle_line and "allowance" in assembled.sections:
+                    metadata[LINE_KEY] = cycle_line  # the guard keeps the label inside this exact line
                 logger.info(
                     "Assembled system prompt for agent=%s: %d chars, sections=%s",
                     body.agent_id, assembled.total_chars, assembled.sections,
@@ -237,7 +249,7 @@ async def create_session(
             temperature=body.temperature,
             max_tokens=body.max_tokens,
             context_window=body.context_window,
-            metadata=metadata_with_starter(body.metadata, request),
+            metadata=metadata,
         )
         return CreateSessionResponse(
             id=session["id"],
@@ -397,18 +409,23 @@ async def send_message(
 
     A request made on a turn does not drive a session of an isolated agent or of no agent
     (deps.refuse_isolated_session_on_a_turn, S-236): 403. Other requests are not looked at.
+
+    A message sent on a turn starts a turn of the same class of requests as the turn it was sent
+    from (S-147): the session id a tool names does not choose whose share is spent.
     """
+    from aria_engine.allowance import turn_started_from
     from aria_engine.exceptions import SessionError, LLMError
-    from deps import refuse_isolated_session_on_a_turn
+    from deps import calling_session_class, refuse_isolated_session_on_a_turn
 
     await refuse_isolated_session_on_a_turn(request, session_id=session_id)
     try:
-        response: ChatResponse = await engine.send_message(
-            session_id=session_id,
-            content=body.content,
-            enable_thinking=body.enable_thinking,
-            enable_tools=body.enable_tools,
-        )
+        with turn_started_from(session_id, await calling_session_class(request)):
+            response: ChatResponse = await engine.send_message(
+                session_id=session_id,
+                content=body.content,
+                enable_thinking=body.enable_thinking,
+                enable_tools=body.enable_tools,
+            )
         return SendMessageResponse(
             message_id=response.message_id,
             session_id=response.session_id,

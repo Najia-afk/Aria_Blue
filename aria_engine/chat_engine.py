@@ -29,7 +29,7 @@ from sqlalchemy import select, update, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine.config import EngineConfig
-from aria_engine.exceptions import SessionError, LLMError
+from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError
 from aria_engine.llm_gateway import LLMGateway, LLMResponse
 from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
@@ -356,6 +356,9 @@ class ChatEngine:
             # S-220a: the API calls made by this turn's tools name the agent and the session.
             from aria_skills.turn_identity import begin_turn
             begin_turn(session.agent_id, sid)
+            # S-147: the provider requests of this turn carry the class of its session.
+            from aria_engine.allowance import begin_turn as begin_allowance_turn
+            begin_allowance_turn(session)
             if session.status == "ended":
                 raise SessionError(f"Session {sid} has ended — create a new session")
 
@@ -555,6 +558,9 @@ class ChatEngine:
                         tools=active_tools,
                         enable_thinking=enable_thinking,
                     )
+                except AllowanceRefusal as e:  # kept back by the allowance: its own text, no failure of a model
+                    logger.warning("Request not sent in session %s: %s", sid, e)
+                    raise SessionError(str(e)) from e
                 except LLMError as e:
                     logger.error("LLM call failed in session %s: %s", sid, e)
                     raise SessionError(f"LLM call failed: {e}") from e

@@ -164,6 +164,8 @@ Curated free models in this repo:
 
 OpenRouter's free request quota is account-wide, not per key or model. As of 2026-09, it is 20 requests/minute and 50 or 1,000 requests/day depending on all-time credits purchased. Rotation improves availability, but cannot bypass that daily cap; monitor `GET /api/v1/key`.
 
+**Daily allowance.** The engine reads that daily limit from the provider (it is typed nowhere) and shares it out: a share is reserved for the operator's chat, a share for the operator's scheduled jobs, and the rest is the agent's own, refilled through the UTC day. The shares, the hour at which unused reserves are released and the switch are the `allowance:` block of `aria_models/models.yaml`; a change takes effect within five minutes, without a restart. `enforce: false` counts and shows only: no cycle is skipped and no request is kept back. Each job in `aria_mind/cron_jobs.yaml` states whose share it draws on (`request_class`). `GET /api/engine/allowance` shows the numbers; with a key that has no purchased credits the same shares apply to a limit of 50.
+
 ### Moonshot/Kimi (Paid — explicit use only)
 1. Go to https://platform.moonshot.cn/
 2. Register and get API key

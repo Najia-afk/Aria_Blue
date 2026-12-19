@@ -357,6 +357,22 @@ CREATE INDEX IF NOT EXISTS idx_ecb_state   ON aria_engine.circuit_breaker_state(
 CREATE INDEX IF NOT EXISTS idx_ecb_updated ON aria_engine.circuit_breaker_state(updated_at DESC);
 
 -- ============================================================================
+-- Provider quota state: what a provider last reported for one quota (S-147) and
+-- until when the gateway holds requests back (S-146). One row per quota key,
+-- overwritten; a reported fact with its time, never a balance. Written through the ORM.
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS aria_engine.provider_quota_state (
+    quota_key          VARCHAR(100) PRIMARY KEY,  -- retry_policy.quota_key in models.yaml
+    reported_limit     INTEGER,
+    reported_used      INTEGER,
+    reported_remaining INTEGER,
+    reported_at        TIMESTAMP WITH TIME ZONE,
+    blocked_until      TIMESTAMP WITH TIME ZONE,
+    blocked_rule       VARCHAR(40),
+    updated_at         TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
+);
+
+-- ============================================================================
 -- Rate Limit Windows — persisted sliding-window event log (R-02)
 -- Each row stores a JSONB array of ISO-8601 UTC timestamps for one key.
 -- Written by SessionProtection._save_window(db); never written with raw SQL.

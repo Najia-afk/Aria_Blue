@@ -601,6 +601,7 @@ class ModelUsage(Base):
     provider: Mapped[str | None] = mapped_column(String(50))
     response_model: Mapped[str | None] = mapped_column(String(200))  # model id in the provider's answer
     call_kind: Mapped[str | None] = mapped_column(String(30))  # kinds: aria_engine/telemetry.py; NULL = before the column
+    request_class: Mapped[str | None] = mapped_column(String(20))  # classes: aria_engine/allowance.py; NULL = none known
     input_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     output_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), server_default=text("0"))
@@ -1312,6 +1313,27 @@ class EngineCircuitBreakerState(Base):
 
 Index("idx_ecb_state", EngineCircuitBreakerState.state)
 Index("idx_ecb_updated", EngineCircuitBreakerState.updated_at.desc())
+
+
+class EngineProviderQuotaState(Base):
+    """What a provider last reported for one quota, and until when the gateway holds requests back.
+
+    One row per quota key (``retry_policy.quota_key`` in models.yaml), overwritten: a reported
+    fact with its time, never a balance. ``reported_*`` is written by aria_engine/allowance.py
+    (S-147); ``blocked_*`` belongs to the gateway's quota block (S-146) and is NULL without it.
+    """
+
+    __tablename__ = "provider_quota_state"
+    __table_args__ = {"schema": "aria_engine"}
+
+    quota_key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    reported_limit: Mapped[int | None] = mapped_column(Integer)
+    reported_used: Mapped[int | None] = mapped_column(Integer)
+    reported_remaining: Mapped[int | None] = mapped_column(Integer)
+    reported_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blocked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    blocked_rule: Mapped[str | None] = mapped_column(String(40))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
 
 class EngineRateLimitWindow(Base):

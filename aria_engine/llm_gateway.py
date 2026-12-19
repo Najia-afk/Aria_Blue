@@ -26,9 +26,10 @@ if TYPE_CHECKING:
 import litellm
 from litellm import acompletion, token_counter
 
+from aria_engine.allowance import REFUSED_KIND, Allowance, guard_line, turn_class
 from aria_engine.config import EngineConfig
 from aria_engine.circuit_breaker import CircuitBreaker
-from aria_engine.exceptions import LLMError, safe_fire_and_forget
+from aria_engine.exceptions import AllowanceRefusal, LLMError, safe_fire_and_forget
 from aria_engine.operator_notice import guard_label
 from aria_models.loader import load_catalog, get_routing_config, normalize_model_id
 
@@ -114,6 +115,7 @@ class LLMGateway:
         self._latency_samples: list[float] = []
         self._spend_cache: tuple[float, float] | None = None  # (monotonic_ts, spend_usd)
         self._quota_blocked_until: dict[str, float] = {}
+        self.allowance = Allowance(self)     # the daily allowance (S-147); works once initialize() ran
 
         # Configure litellm
         # Note: Do NOT set litellm.api_base globally — each model specifies
@@ -137,6 +139,7 @@ class LLMGateway:
             logger.info("LLM circuit breaker restored from DB: %s", self._cb)
         except Exception as exc:
             logger.warning("CB restore failed (non-fatal), using fresh CB: %s", exc)
+        await self.allowance.start(db_engine)
 
     async def _cb_persist(self) -> None:
         """Fire-and-forget helper — persist circuit-breaker state to DB."""
@@ -360,6 +363,7 @@ class LLMGateway:
                 error_message=str(error) if error else None,
                 call_kind=call_kind,
                 response_model=response_model,
+                request_class=turn_class(),
             ), name=f"telemetry-llm-{call_kind}")
         except Exception as exc:
             logger.warning("Usage row of a %s attempt was not written (non-fatal): %s", call_kind, exc)
@@ -368,6 +372,18 @@ class LLMGateway:
         """The error of a call that was sent to no provider; its usage row is marked not_sent."""
         self._record_attempt(model, "not_sent", error=reason)
         return LLMError(reason)
+
+    async def _allowance_gate(self, candidates: list[str]) -> None:
+        """Keep back a request the daily allowance does not cover (S-147).
+
+        Raises AllowanceRefusal with the allowance's own text and marks the usage row
+        allowance_refused. It is not a provider failure: neither the circuit breaker nor the
+        quota cooldown hears of it.
+        """
+        reason = await self.allowance.refusal(turn_class(), candidates)
+        if reason:
+            self._record_attempt(candidates[0], REFUSED_KIND, error=reason)
+            raise AllowanceRefusal(reason)
 
     def _is_circuit_open(self) -> bool:
         """Check if circuit breaker is open."""
@@ -519,6 +535,7 @@ class LLMGateway:
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
             raise self._refused(model, "All configured LLM candidates are in quota cooldown")
+        await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -528,8 +545,8 @@ class LLMGateway:
                 messages,
                 enable_thinking=enable_thinking,
             )
-            # Only the server writes the operator-notice label (S-277).
-            provider_messages = guard_label(provider_messages, self.config)
+            # Only the server writes the operator-notice label (S-277) and the allowance label (S-147).
+            provider_messages = guard_line(guard_label(provider_messages, self.config))
 
             kwargs: dict[str, Any] = {
                 "model": resolved_model,
@@ -691,6 +708,7 @@ class LLMGateway:
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
             raise self._refused(model, "All configured LLM candidates are in quota cooldown")
+        await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -700,8 +718,8 @@ class LLMGateway:
                 messages,
                 enable_thinking=enable_thinking,
             )
-            # Only the server writes the operator-notice label (S-277).
-            provider_messages = guard_label(provider_messages, self.config)
+            # Only the server writes the operator-notice label (S-277) and the allowance label (S-147).
+            provider_messages = guard_line(guard_label(provider_messages, self.config))
 
             kwargs: dict[str, Any] = {
                 "model": resolved_model,

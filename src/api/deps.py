@@ -2,6 +2,7 @@
 FastAPI dependencies for the Aria Brain API.
 """
 
+import logging
 from typing import AsyncGenerator
 
 from fastapi import HTTPException, Request
@@ -9,6 +10,8 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.session import AsyncSessionLocal, LiteLLMSessionLocal
+
+logger = logging.getLogger("aria.api.deps")
 
 
 async def get_db() -> AsyncGenerator[AsyncSession, None]:
@@ -175,3 +178,79 @@ async def refuse_isolated_session_on_a_turn(
     """
     if request is not None and names_a_turn(request) and await _is_isolated_session(agent_id, session_id):
         raise HTTPException(403, ISOLATED_SESSION_REFUSED)
+
+
+# ── The class of a session's requests (S-147) ────────────────────────────────
+# Three classes, named by role (aria_engine/allowance.py). The class is set here, from what the
+# server knows of a session's origin: never from a body, a tool argument or text.
+
+async def _class_of_session(session_id: str) -> str | None:
+    """The class of what a session is doing now, or None when there is no such row.
+
+    A turn that another turn started keeps that turn's class while it runs; otherwise it is the
+    class the session was given when it was created.
+    """
+    import uuid
+
+    from sqlalchemy import select
+
+    from aria_engine.allowance import class_of_running_turn, session_class
+    from db.models import EngineChatSession
+
+    running = class_of_running_turn(session_id)
+    if running:
+        return running
+    async with AsyncSessionLocal() as db:
+        row = (await db.execute(
+            select(EngineChatSession.metadata_json, EngineChatSession.session_type)
+            .where(EngineChatSession.id == uuid.UUID(str(session_id)))
+        )).first()
+    return session_class(row[0], row[1]) if row else None
+
+
+async def calling_session_class(request: Request | None) -> str | None:
+    """The class of the turn on which this request was made; None when it names no session.
+
+    A turn the request starts runs in this class (aria_engine.allowance.turn_started_from), so a
+    message sent from one turn into another session is not served from that session's share.
+    """
+    caller = calling_session_id(request) if request is not None else ""
+    if not caller:
+        return None
+    try:
+        return await _class_of_session(caller)
+    except Exception as exc:
+        logger.warning("Class of the calling session not read: %s", exc)
+        return None
+
+
+async def metadata_with_request_class(metadata: dict | None, session_type: str) -> dict:
+    """Session metadata with the class of its requests, from the session's origin.
+
+    ``metadata`` comes from metadata_with_starter. A session started on a turn takes the class of
+    the session that started it; a scheduled session takes the class of its job
+    (aria_engine.cron_jobs.metadata, synced from aria_mind/cron_jobs.yaml); any other session is
+    the operator's chat. What a body holds under the server's two keys is dropped. When the
+    origin cannot be read, the session type decides.
+    """
+    from aria_engine.allowance import CLASS_KEY, LINE_KEY, job_class, session_class
+
+    cleaned = {key: value for key, value in (metadata or {}).items() if key not in (CLASS_KEY, LINE_KEY)}
+    found = None
+    try:
+        starter = cleaned.get(SESSION_STARTER_KEY)
+        if starter:
+            found = await _class_of_session(starter)
+        elif session_type == "cron" and cleaned.get("cron_job_id"):
+            from sqlalchemy import select
+
+            from db.models import EngineCronJob
+
+            async with AsyncSessionLocal() as db:
+                row = (await db.execute(
+                    select(EngineCronJob.metadata_json).where(EngineCronJob.id == str(cleaned["cron_job_id"]))
+                )).first()
+            found = job_class((row[0] or {}).get(CLASS_KEY)) if row else None
+    except Exception as exc:
+        logger.warning("Request class not read, the session type decides: %s", exc)
+    return {**cleaned, CLASS_KEY: found or session_class(None, session_type)}

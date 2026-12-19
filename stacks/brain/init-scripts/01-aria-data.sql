@@ -220,6 +220,7 @@ CREATE TABLE IF NOT EXISTS aria_data.model_usage (
     provider VARCHAR(50),
     response_model VARCHAR(200),
     call_kind VARCHAR(30),
+    request_class VARCHAR(20),
     input_tokens INTEGER DEFAULT 0,
     output_tokens INTEGER DEFAULT 0,
     cost_usd NUMERIC(10, 6) DEFAULT 0,

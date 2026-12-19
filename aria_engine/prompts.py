@@ -277,12 +277,14 @@ class PromptAssembler:
         db_session_factory,
         tools: list[dict[str, Any]] | None = None,
         scheduled: bool = False,
+        allowance_line: str = "",
     ) -> AssembledPrompt:
         """
         Assemble prompt with agent-specific data from the database.
 
         Loads agent_prompt, goals, and mind_files from DB, then calls assemble().
-        A scheduled session's prompt is closed by the operator's notice, when there is one.
+        A scheduled session's prompt is closed by the operator's notice, when there is one; a cycle
+        of the agent's own class carries the server's allowance line before it (S-147).
         """
         from sqlalchemy import select
 
@@ -340,6 +342,9 @@ class PromptAssembler:
             mind_files=mind_files,
         )
         if scheduled:
+            if allowance_line:
+                from aria_engine.allowance import with_cycle_line
+                assembled = with_cycle_line(assembled, agent, allowance_line)
             from aria_engine.operator_notice import close_scheduled_prompt
             assembled = close_scheduled_prompt(assembled, agent_id, agent, self.config)
         return assembled

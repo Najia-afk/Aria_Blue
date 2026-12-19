@@ -684,6 +684,14 @@
       }
     },
     {
+      "name": "get_allowance",
+      "description": "Read your daily allowance of model requests: what is yours now and still today, what your last cycle used, the next refill, the operator's two reserves and the hour they are released. Read-only; the same numbers as the allowance line of a work cycle.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
       "name": "write_artifact",
       "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. Categories: archive, bugs, deep, deliveries, drafts, exports, income_ops, knowledge, logs, medium, memory, moltbook, plans, research, sandbox, skills, specs, surface, tickets, work.",
       "parameters": {

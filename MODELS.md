@@ -44,6 +44,7 @@ LiteLLM Router
 - Routes to the correct provider based on `models.yaml` configuration
 - OpenRouter chooses a currently available free model compatible with request features
 - Automatic fallback stays on free models; the daily account quota is not bypassed by model rotation
+- The daily quota is shared out by the `allowance:` block of `models.yaml` (reserves for the operator's chat and jobs, the rest for the agent's own work); the limit itself is read from the provider
 - Kimi is not part of automatic routing
 - All usage is tracked for cost monitoring
 

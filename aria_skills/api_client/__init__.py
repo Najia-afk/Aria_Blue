@@ -1171,6 +1171,14 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Failed to get jobs: {e}")
     
+    async def get_allowance(self) -> SkillResult:
+        """Read the daily allowance of model requests (the numbers of the line in a cycle prompt)."""
+        try:
+            resp = await self._request_with_retry("GET", "/engine/allowance")
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to get the allowance: {self._failure_reason(e)}")
+
     async def sync_jobs(self) -> SkillResult:
         """Sync jobs from scheduler."""
         try:

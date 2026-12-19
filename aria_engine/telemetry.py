@@ -18,10 +18,11 @@ logger = logging.getLogger("aria.engine.telemetry")
 # these kinds and no other row; only LLMGateway._record_attempt writes them.
 PROVIDER_REQUEST_KINDS = frozenset({"tool_iteration", "final", "summary", "stream", "rotated", "failed"})
 # Recorded, never counted as a request: quota_refused (the provider answered with its quota
-# error), not_sent (refused before any provider: quota cooldown, circuit breaker), ws_turn (token
+# error), not_sent (refused before any provider: quota cooldown, circuit breaker),
+# allowance_refused (kept back by the daily allowance: aria_engine/allowance.py), ws_turn (token
 # estimates of a WebSocket turn), sentiment (the local scorer), external (POST /model-usage).
 # NULL: the row was written before the column existed.
-OTHER_USAGE_KINDS = frozenset({"quota_refused", "not_sent", "ws_turn", "sentiment", "external"})
+OTHER_USAGE_KINDS = frozenset({"quota_refused", "not_sent", "allowance_refused", "ws_turn", "sentiment", "external"})
 _STORED_TEXT_LIMIT = 200
 
 
@@ -47,10 +48,13 @@ def usage_row(
     error_message: str | None = None,
     response_model: str | None = None,
     session_id=None,
+    request_class: str | None = None,
 ):
     """The one place where a row of aria_data.model_usage is built; every writer calls it.
 
     call_kind is required: a row without a kind was written before the column existed.
+    request_class is the class of the turn that made the request (aria_engine/allowance.py);
+    only the gateway knows one.
     """
     from db.models import ModelUsage
 
@@ -67,6 +71,7 @@ def usage_row(
         success=success,
         error_message=stored_text(error_message),
         session_id=session_id,
+        request_class=request_class,
     )
 
 
@@ -83,6 +88,7 @@ async def log_model_usage(
     success: bool = True,
     error_message: str | None = None,
     response_model: str | None = None,
+    request_class: str | None = None,
 ) -> None:
     """Log an LLM call to aria_data.model_usage."""
     try:
@@ -97,6 +103,7 @@ async def log_model_usage(
             success=success,
             error_message=error_message,
             response_model=response_model,
+            request_class=request_class,
             # session_id left NULL — FK targets aria_data.agent_sessions,
             # not aria_engine.chat_sessions
         )

@@ -71,6 +71,7 @@ api_client__<function>({"param": "value"})
 - `trigger_schedule_tick` - Trigger manual tick
 - `get_jobs` - Get scheduled jobs (live: bool)
 - `sync_jobs` - Sync jobs from aria
+- `get_allowance` - Read the daily allowance of model requests: yours now and today, last cycle, next refill, the reserves (no arguments)
 
 ## Configuration
 
