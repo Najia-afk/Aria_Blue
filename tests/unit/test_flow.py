@@ -371,6 +371,22 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent)
 
 
+def test_a_table_that_is_not_counted_is_a_dash_with_its_reason_and_idle_and_a_router_has_no_count(api):
+    client, _, _, flow = api
+    body, _, groups = _node(client, "store:memory")
+    held = next(tables for key, _, tables in flow.STORE_GROUPS if key == "memory")
+    uncounted = [name for name, created in held if created is None]
+    # 16-U: "not counted" is never a phrase down a column: a dash, and why as its title; such a table is idle.
+    assert uncounted and [row["label"] for row in groups["tables"] if row.get("uncounted") == flow.NOT_COUNTED] == uncounted
+    assert not [row for row in groups["tables"] if "not counted" in row["sub"]]
+    dashes = [child for child in body["children"] if child.get("counted") is False]
+    assert all((child["sub"], child["title"], child["count"]) == ("—", flow.NOT_COUNTED, None) for child in dashes)
+    assert not [child for child in body["children"] if "not counted" in child["sub"]]
+    assert body["idle"] == len(held) - 2 and body["limit"] == FLOW["children"]
+    routers = client.get("/flow/node/api").json()
+    assert routers["idle"] == 0 and all(child["no_count"] and child["count"] is None for child in routers["children"])
+
+
 def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):
     client, session, listed, flow = api
     for unknown in ("nothing", "agent:ghost", "store:nothing", "table:aria_data.memories"):
@@ -687,8 +703,8 @@ def test_every_table_of_the_orm_is_in_exactly_one_store_group_and_a_new_one_fall
     assert other["tables"] and other["sub"] == f"{len(other['tables'])} tables" and other["opens"] is True
     body, figures, groups = _node(client, f"store:{last}")
     assert figures["Tables"] == len(other["tables"]) and figures["Rows written in the period"] is None
-    assert len(body["children"]) + body["more_children"] == len(other["tables"]) and body["idle"] == 0
-    assert {child["sub"] for child in body["children"]} == {"not counted"} and {child["count"] for child in body["children"]} == {None}
+    assert len(body["children"]) + body["more_children"] == len(other["tables"]) and body["idle"] == len(other["tables"])
+    assert {(child["sub"], child["title"]) for child in body["children"]} == {("—", flow.NOT_COUNTED)} and {child["count"] for child in body["children"]} == {None}
     # Only a table the catalog counts is read for its rows of the period.
     counted = {name for rule in FLOW["stores"] for name in rule.get("tables", [])}
     assert {name for _, _, tables in flow.STORE_GROUPS for name, column in tables if column is not None} == counted

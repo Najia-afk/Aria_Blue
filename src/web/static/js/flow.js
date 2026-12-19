@@ -12,7 +12,8 @@
  *
  * A trace (16-T) is the answer of GET /flow/trace?from=<id>: its steps are drawn over the boxes they
  * join, a measured step solid with its count, a declared step dashed with none, and listed in the
- * panel. What had no traffic in the period is drawn muted after what moved, or hidden by one switch.
+ * panel. What had no traffic in the period is out of sight behind one line ("N idle") until the switch
+ * "Hide idle" is put off; then it is drawn muted after what moved. Her choice is kept in the browser.
  */
 (function () {
     // `main` runs along the layers (x in columns, y when stacked), `cross` across them.
@@ -45,7 +46,8 @@
     // The nodes and edges to draw. `details` maps a node id to the answer of its inside, `open` holds
     // the ids that are open. Each node carries its depth under its parent; a hidden agent's lines go
     // to the nearest agent that is drawn, and lines of one kind between the same two nodes are one.
-    function graph(answer, details, open, hideIdle) {
+    function graph(answer, details, open, hideIdle, path) {
+        const onPath = path || new Map();
         const byId = new Map(answer.nodes.map(node => [node.id, node]));
         const parentOf = node => (node.parent != null && node.parent !== node.id && byId.has(node.parent) ? node.parent : null);
         // One rule for what had no traffic in the period (16-T): an agent that no line with a count touches,
@@ -56,7 +58,8 @@
         const unknown = ends(answer.edges.filter(edge => edge.count == null));
         const moved = (node, met = new Set()) => busy.has(node.id) || unknown.has(node.id) || (!met.has(node.id) && Boolean(met.add(node.id))
             && answer.nodes.some(other => parentOf(other) === node.id && moved(other, met)));
-        const isIdle = node => node.role === 'agent' && !moved(node);
+        // A store group is idle the same way; it is never hidden: it is drawn muted, after the groups that moved.
+        const isIdle = node => (node.role === 'agent' || /^store:/.test(node.id)) && !moved(node);
         const ordered = [...answer.nodes].sort((a, b) => Number(isIdle(a)) - Number(isIdle(b)));
         const under = id => ordered.filter(other => parentOf(other) === id);
         const nodes = [];
@@ -77,7 +80,7 @@
         const show = (node, depth, parent) => {
             if (seen.has(node.id)) return;
             const idle = isIdle(node);
-            if (idle && hideIdle) {
+            if (idle && hideIdle && node.role === 'agent') {
                 const before = seen.size;
                 agentLayer = agentLayer || node.layer;
                 hide(node, null);
@@ -91,34 +94,40 @@
             under(node.id).forEach(other => (isOpen ? show(other, depth + 1, node.id) : hide(other, node.id)));
             const detail = isOpen ? details.get(node.id) : null;
             if (!detail) return;
-            let hidden = 0;
-            (detail.children || []).forEach(child => {
-                if (drawn.has(child.id) || byId.has(child.id)) return;
-                const quiet = child.count === 0;
-                if (quiet && hideIdle) {
-                    hidden += 1;
-                    return;
-                }
-                add({ role: 'child', sub: '', ...child, layer: node.layer, child: true, ...(quiet ? { idle: true } : {}) }, depth + 1, node.id);
-            });
-            // Beyond the children the read draws; with the idle hidden, those of them that are not idle.
-            const quietOnes = detail.idle > 0 ? detail.idle : 0;
-            const beyond = (detail.more_children || 0) - (hideIdle ? Math.max(0, quietOnes - hidden) : 0);
+            const fresh = child => !drawn.has(child.id) && !byId.has(child.id);
+            const listed = (detail.children || []).filter(fresh);
+            const lit = (onPath.get(node.id) || []).filter(fresh);
+            const wanted = new Set(lit.map(child => child.id));
+            const known = new Set(listed.map(child => child.id));
+            const quiet = child => child.count === 0 || child.counted === false;
+            // With the idle hidden a child at 0, or one that is not counted, is not drawn; of the children
+            // that have no count at all (the routers) a lit trace leaves those it passes through. What is on
+            // the path of a lit trace is drawn first, also when the read does not hold it among its children.
+            const kept = child => !hideIdle || !(quiet(child) || (wanted.size > 0 && child.no_count === true));
+            const shown = [...listed.filter(child => wanted.has(child.id)), ...lit.filter(child => !known.has(child.id)),
+                ...listed.filter(child => !wanted.has(child.id) && kept(child))].slice(0, detail.limit > 0 ? detail.limit : Infinity);
+            shown.forEach(child => add({ role: 'child', sub: '', ...child, layer: node.layer, child: true,
+                                         ...(quiet(child) ? { idle: true } : {}) }, depth + 1, node.id));
+            const all = listed.length + (detail.more_children || 0);
+            const quietAll = detail.idle > 0 ? detail.idle : 0;
+            const quietShown = shown.filter(quiet).length;
+            // Beyond the children that are drawn; with the idle hidden, those of them that are not idle.
+            const beyond = hideIdle ? all - quietAll - (shown.length - quietShown) : all - shown.length;
             if (beyond > 0) {
                 add({ id: `${node.id}:more`, layer: node.layer, role: 'more', label: `${beyond} more`,
                       sub: 'in the panel', child: true, more: node.id }, depth + 1, node.id);
             }
-            // The last line under an open node whose idle children are hidden: how many the read counts.
-            if (hideIdle && quietOnes > 0) {
-                add({ id: `${node.id}:idle`, layer: node.layer, role: 'more', label: `${quietOnes} idle`,
-                      sub: '', child: true, more: node.id }, depth + 1, node.id);
+            // In place of the idle children that are hidden: one muted line that says how many the read counts.
+            if (hideIdle && quietAll - quietShown > 0) {
+                add({ id: `${node.id}:idle`, layer: node.layer, role: 'more', label: `${quietAll - quietShown} idle`,
+                      sub: '', child: true, more: node.id, idle: true }, depth + 1, node.id);
             }
         };
         ordered.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });
         // Parents that name each other have no root: such agents are drawn as roots.
         ordered.forEach(node => show(node, 0, null));
         if (idleAgents > 0) {
-            add({ id: 'agents:idle', layer: agentLayer, role: 'more', label: `${idleAgents} idle`, sub: '', child: true, more: 'agents:idle' }, 0, null);
+            add({ id: 'agents:idle', layer: agentLayer, role: 'more', label: `${idleAgents} idle`, sub: '', child: true, more: 'agents:idle', idle: true }, 0, null);
         }
 
         // The lines to the children of an open node are taken off the line to the node itself.
@@ -153,6 +162,22 @@
             held.parts = joined(held.parts, edge.parts);
         });
         return { nodes, edges: [...merged.values()] };
+    }
+
+    // The children a lit trace passes through, by the box they stand under: each node of its answer names
+    // where it stands (`at`: the child, then its box).
+    function pathChildren(trace) {
+        const held = new Map();
+        ((trace && trace.nodes) || []).forEach(node => {
+            const [child, box] = node.at || [];
+            if (!child || !box) return;
+            const list = held.get(box) || [];
+            if (!list.some(one => one.id === child)) {
+                list.push({ id: child, label: child === node.id ? node.short || node.label : node.sub || child });
+            }
+            held.set(box, list);
+        });
+        return held;
     }
 
     // A line through points that turns only at right angles, its corners rounded.
@@ -318,7 +343,7 @@
 
     // Without a page (a test of the functions above) there is nothing to draw.
     if (typeof document === 'undefined') {
-        if (typeof module === 'object' && module) module.exports = { graph, layout, pathData };
+        if (typeof module === 'object' && module) module.exports = { graph, layout, pathData, pathChildren };
         return;
     }
 
@@ -337,10 +362,26 @@
     const tip = document.getElementById('flow-tip');
     const panel = document.getElementById('flow-panel');
     const still = window.matchMedia('(prefers-reduced-motion: reduce)');
+    // Her choice of "Hide idle" is kept in this browser; until she makes one, what is idle is hidden.
+    const IDLE_CHOICE = 'aria.flow.idle';
+    function chosen() {
+        try {
+            return window.localStorage.getItem(IDLE_CHOICE);
+        } catch (_) {
+            return null;
+        }
+    }
+    function keep(choice) {
+        try {
+            window.localStorage.setItem(IDLE_CHOICE, choice);
+        } catch (_) {
+            // A browser without a store keeps the default.
+        }
+    }
     const state = {
         minutes: null, answer: null, drawing: null, drawn: '', view: { k: 1, x: 0, y: 0 }, poll: null,
         edges: new Map(), nodes: new Map(), details: new Map(), open: new Set(), selected: null, focus: null,
-        quiet: new Set(), trace: null, plan: null, items: null, reading: null, matches: 12, hideIdle: false,
+        quiet: new Set(), trace: null, plan: null, items: null, reading: null, matches: 12, hideIdle: chosen() !== 'shown',
     };
     // Between the line of a read and the line of a write of the same two boxes.
     const TRACE_PAIR = 6;
@@ -473,7 +514,7 @@
 
     function spoken(node) {
         const opened = node.opens ? (state.open.has(node.id) ? 'open' : 'closed, press to open') : '';
-        return [node.label || node.id, subLine(node), opened, node.idle ? 'no traffic in the period' : ''].filter(Boolean).join(', ');
+        return [node.label || node.id, node.title || subLine(node), opened, node.idle ? 'no traffic in the period' : ''].filter(Boolean).join(', ');
     }
 
     // A node is a button: a press opens or closes it and shows it in the panel.
@@ -490,6 +531,7 @@
         const frame = make('rect', { x: box.x, y: box.y, width: box.width, height: box.height, rx: node.depth > 0 ? 7 : 10 });
         if (place.caption) into.append(make('text', { class: 'flow-caption', x: box.x + 2, y: box.y - 7 }, place.caption));
         into.append(group);
+        if (node.title) group.append(make('title', {}, node.title));
         if (node.depth > 0) {
             // A child is one line: its name, and its figure at the right.
             const middle = box.y + box.height / 2;
@@ -591,7 +633,7 @@
     function draw() {
         const answer = state.answer;
         const stacked = isStacked();
-        const drawing = graph(answer, state.details, state.open, state.hideIdle);
+        const drawing = graph(answer, state.details, state.open, state.hideIdle, pathChildren(state.trace && state.trace.answer));
         const wanted = shape(answer, drawing, stacked);
         state.drawing = drawing;
         if (wanted === state.drawn) {
@@ -724,7 +766,8 @@
     function clearTrace() {
         state.trace = null;
         document.getElementById('flow-filter').value = '';
-        drawTrace();
+        if (state.answer) draw();
+        else drawTrace();
         showTraceState();
         showPanel();
     }
@@ -975,8 +1018,15 @@
         });
         input.addEventListener('blur', close);
         document.getElementById('flow-trace-clear').addEventListener('click', clearTrace);
-        document.getElementById('flow-hide-idle').addEventListener('change', event => {
-            state.hideIdle = event.target.checked;
+        const idle = document.getElementById('flow-hide-idle');
+        idle.checked = state.hideIdle;
+        idle.addEventListener('change', () => {
+            state.hideIdle = idle.checked;
+            keep(idle.checked ? 'hidden' : 'shown');
+            // A store group in which nothing was written is drawn closed again; a press opens it.
+            if (idle.checked && state.drawing) {
+                state.drawing.nodes.filter(node => node.idle && !node.child).forEach(node => state.open.delete(node.id));
+            }
             redraw();
         });
     }
@@ -985,9 +1035,10 @@
 
     function figureList(pairs) {
         const list = html('dl', 'status-figures');
-        pairs.forEach(([term, value, missing, tone]) => {
+        pairs.forEach(([term, value, missing, tone, title]) => {
             const name = term instanceof Node ? term : html('dt', '', term);
             const held = html('dd', '', value);
+            if (title) held.title = title;
             held.classList.toggle('unavailable', Boolean(missing));
             toneFigure(held, missing ? null : tone);
             list.append(name, held);
@@ -1016,7 +1067,9 @@
         if (group.what) block.append(html('p', 'status-source', group.what));
         if (group.rows == null) block.append(html('p', 'status-source', 'not available'));
         else if (!group.rows.length) block.append(html('p', 'status-source', 'none'));
-        else block.append(figureList(group.rows.map(row => [rowTerm(row), 'count' in row ? figure(row.count) : '', 'count' in row && row.count == null, countTone(row.count)])));
+        // A row that is not counted holds a dash, and why as its title: not "not available", which it is not.
+        else block.append(figureList(group.rows.map(row => (row.uncounted ? [rowTerm(row), '—', false, null, row.uncounted]
+            : [rowTerm(row), 'count' in row ? figure(row.count) : '', 'count' in row && row.count == null, countTone(row.count)]))));
         if (group.more > 0) block.append(html('p', 'status-source', `and ${group.more} more`));
         return block;
     }
@@ -1126,7 +1179,7 @@
             return entry;
         });
         entries.push(html('li', 'flow-legend-note', 'A figure on a line: what moved along it in the period; more dots, moving faster: more. A faint line: none. A dotted line: not available. ▸: a box that opens.'));
-        entries[entries.length - 1].append(html('span', 'flow-legend-trace', 'A muted box: no traffic in the period. In a trace, a solid line with a figure was measured in the period; a dashed line without a figure is declared in the code and was not counted. Its head points towards the database for a write and back from it for a read. ◆: a guard stands on the step.'));
+        entries[entries.length - 1].append(html('span', 'flow-legend-trace', 'A muted box: no traffic in the period; with "Hide idle" on, what did not move is one line "N idle". —: not counted, a count would read the whole table. In a trace, a solid line with a figure was measured in the period; a dashed line without a figure is declared in the code and was not counted. Its head points towards the database for a write and back from it for a read. ◆: a guard stands on the step.'));
         document.getElementById('flow-legend').replaceChildren(...entries);
     }
 
@@ -1273,6 +1326,7 @@
     function nodeTip(node) {
         const lines = [html('strong', '', node.label || node.id)];
         if (subLine(node)) lines.push(html('span', '', subLine(node)));
+        if (node.title) lines.push(html('span', 'flow-tip-part', node.title));
         if (node.opens) lines.push(html('span', 'flow-tip-part', state.open.has(node.id) ? 'Press to close it.' : 'Press to open it.'));
         (Array.isArray(node.tables) ? node.tables : []).forEach(table => lines.push(html('span', 'flow-tip-part', table)));
         return lines;

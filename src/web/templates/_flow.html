@@ -507,6 +507,9 @@
     .flow-svg.is-tracing .flow-node:not(.is-traced) {
         opacity: 0.28;
     }
+    .flow-svg.is-tracing .flow-node.is-traced {
+        opacity: 1;
+    }
     .flow-trace-line {
         fill: none;
         stroke: var(--flow-colour);
@@ -601,7 +604,7 @@
         </div>
         <button type="button" class="flow-button" id="flow-trace-clear" hidden>Clear</button>
         <span class="flow-read" id="flow-trace-state" role="status"></span>
-        <label class="flow-idle"><input type="checkbox" id="flow-hide-idle"> Hide idle</label>
+        <label class="flow-idle"><input type="checkbox" id="flow-hide-idle" checked> Hide idle</label>
     </div>
     <div class="flow-body">
         <div class="flow-stage" id="flow-stage">

@@ -505,6 +505,9 @@ def _tool_calls(*columns, where=()):
 
 
 NEVER = "never"
+# A table whose rows are not counted: a dash where its figure would stand and, as its title, why.
+DASH = "\u2014"
+NOT_COUNTED = "not counted: a count would read the whole table"
 
 
 def _newest(column, *where):
@@ -760,7 +763,7 @@ def _api_inside(app) -> dict:
         "kind": "api", "label": "API", "sub": "FastAPI routes",
         "figures": [_figure("Routers", len(counted)), _figure("Routes", sum(counted.values()))],
         "groups": [_group("routers", "Routers", "The modules whose routes the application serves, with their number of routes.", routers)],
-        "children": [_child(f"router:{row['label']}", row["label"], f"{row['count']} routes", None, role="router") for row in routers],
+        "children": [_child(f"router:{row['label']}", row["label"], f"{row['count']} routes", None, role="router", no_count=True) for row in routers],
         "edges": [],
     }
 
@@ -782,10 +785,9 @@ async def _store_inside(node_id: str, source: _Source, since: datetime) -> dict 
     estimate = None if stats is None else {f"{schema}.{name}": int(rows) for schema, name, rows in stats}
     about = lambda name: "estimate not available" if estimate is None or name not in estimate else f"about {estimate[name]} rows"  # noqa: E731
     # A table whose rows are not counted (the catalog's rule) says so; it is neither idle nor busy.
-    tables = [_row(name, count=None if column_ is None or written is None else written.get(name, 0),
-                   sub=about(name) if column_ is not None else f"{about(name)} · not counted",
-                   estimate=None if estimate is None else estimate.get(name)) for name, column_ in held]
-    uncounted = {name for name, column_ in held if column_ is None}
+    tables = [_row(name, count=None if column_ is None or written is None else written.get(name, 0), sub=about(name),
+                   estimate=None if estimate is None else estimate.get(name),
+                   **({} if column_ is not None else {"uncounted": NOT_COUNTED})) for name, column_ in held]
     what = "Rows created in this table in the period."
     return {
         "kind": "store", "label": label, "sub": f"{len(held)} tables",
@@ -798,8 +800,9 @@ async def _store_inside(node_id: str, source: _Source, since: datetime) -> dict 
                           "database's own statistics estimate (pg_stat_user_tables, not a count) and, where the catalog "
                           "counts them, the rows created in the period.", tables)],
         "children": [_child(f"table:{row['label']}", row["label"].split(".")[-1],
-                            "not counted" if row["label"] in uncounted else f"{row['count']} written", row["count"], role="table")
-                     for row in _busiest(tables) if row["count"] is not None or row["label"] in uncounted],
+                            DASH if "uncounted" in row else f"{row['count']} written", row["count"], role="table",
+                            **({"counted": False, "title": NOT_COUNTED} if "uncounted" in row else {}))
+                     for row in _busiest(tables) if row["count"] is not None or "uncounted" in row],
         "edges": [_edge("orm", f"table:{row['label']}", "write", None, what, count=row["count"]) for row in tables if row["count"]],
     }
 
@@ -835,9 +838,10 @@ def _drawn(inside: dict) -> dict:
     """The children a page draws under the open node, within the catalog's number, and the edges that reach them."""
     kept = inside["children"][:_FLOW["children"]]
     ids = {child["id"] for child in kept}
-    # idle: the children with a count of the period that is 0, drawn or not: what "Hide idle" of a page hides.
-    return {"children": kept, "more_children": len(inside["children"]) - len(kept),
-            "idle": sum(1 for child in inside["children"] if child.get("count") == 0),
+    # idle: the children whose count of the period is 0 and those that are not counted, drawn or not: what
+    # "Hide idle" of a page hides. limit: the children a page draws under one node at most.
+    return {"children": kept, "more_children": len(inside["children"]) - len(kept), "limit": _FLOW["children"],
+            "idle": sum(1 for child in inside["children"] if child.get("count") == 0 or child.get("counted") is False),
             "edges": [edge for edge in inside["edges"] if edge["target"] in ids and edge["count"]]}
 
 
@@ -1024,8 +1028,8 @@ class _Trace:
         self.label: str | None = None
 
     # The nodes of a path: each names the boxes of the drawing it stands in, nearest first.
-    def node(self, node_id: str, kind: str, label, sub: str = "", at=()) -> str:
-        self.nodes.setdefault(node_id, {"id": node_id, "kind": kind, "label": _name(label), "sub": sub or "", "at": list(at)})
+    def node(self, node_id: str, kind: str, label, sub: str = "", at=(), **more) -> str:
+        self.nodes.setdefault(node_id, {"id": node_id, "kind": kind, "label": _name(label), "sub": sub or "", "at": list(at), **more})
         return node_id
 
     def job(self, job_id) -> str:
@@ -1045,7 +1049,8 @@ class _Trace:
         return self.node(route["id"], "route", key, sub=route["router"], at=(f"router:{route['router']}", "api"))
 
     def table(self, name: str) -> str:
-        return self.node(f"table:{name}", "table", name, at=[box for box in (f"table:{name}", _store_of(name)) if box])
+        return self.node(f"table:{name}", "table", name, at=[box for box in (f"table:{name}", _store_of(name)) if box],
+                         short=name.split(".")[-1])
 
     def step(self, source: str, target: str, kind: str, basis: str, what: str, count=None, guards=(), **more) -> None:
         """One step. Counts of a measured step add up; a declared step beside a measured one of its kind is not kept."""
