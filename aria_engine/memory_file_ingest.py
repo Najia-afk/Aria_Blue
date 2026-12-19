@@ -45,6 +45,8 @@ from sqlalchemy import delete, func, select, update
 
 logger = logging.getLogger("aria.memory_file_ingest")
 
+# The curated memory as the container sees it. Which host folder is mounted there is the instance's
+# setting (U-5: ARIA_SOUVENIRS_DIR of the compose file); this path and the stored keys stay.
 SOUVENIRS_ROOT = Path(__file__).resolve().parent.parent / "aria_souvenirs"
 # Code snapshots mirrored into each dated folder -- not knowledge, skip them.
 IGNORE_DIR_NAMES = {"aria_files"}
@@ -389,6 +391,10 @@ async def _ingest(session_factory, max_files: int | None) -> dict[str, Any]:
 
     if not SOUVENIRS_ROOT.exists():
         logger.warning("aria_souvenirs/ not found at %s", SOUVENIRS_ROOT)
+        return stats
+
+    if not (SOUVENIRS_ROOT / INCLUDE_FILE_NAME).exists() and next(_iter_souvenir_markdown_files(), None) is None:
+        # U-5: the curated memory of a new instance is empty. Nothing is read, written or removed.
         return stats
 
     try:
