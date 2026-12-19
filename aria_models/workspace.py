@@ -35,6 +35,9 @@ _NUMBERS = (
     "search.default_limit", "search.max_limit", "search.matches_per_file", "search.context_lines",
     "search.snippet_chars", "search.max_chars", "search.max_query_chars", "search.max_file_bytes",
     "search.seconds",
+    "digests.review.default_hours", "digests.review.max_hours", "digests.review.rows",
+    "digests.review.text_chars", "digests.brief.feedback_posts", "digests.brief.feedback_chars",
+    "digests.brief.published_posts", "digests.brief.activities", "digests.brief.text_chars",
 )
 
 
