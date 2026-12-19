@@ -17,7 +17,8 @@ Runtime agent lifecycle management for Aria.
 - `send_to_agent` — send follow-up message to a persistent sub-agent session (the same
   refusal applies to a session of an isolated agent or without an agent)
 - `read_delegate_transcript` — read what a delegated session did (task, calls, arguments, tool
-  results), in pages; only for a session delegated from the session that calls it
+  results), in pages; only for a session that the calling agent delegated, read from the
+  session that delegated it or from a later session of that agent
 - `terminate_agent` — end an engine session; an id the engine does not hold is answered with
   an error, not with "terminated"
 - `get_agent_stats` — usage metrics for a session
