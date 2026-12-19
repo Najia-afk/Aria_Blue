@@ -1725,6 +1725,35 @@ class AriaAPIClient(BaseSkill):
                 )
             return SkillResult.fail(self._artifact_error("store semantic memory", e))
 
+    async def supersede_memory(
+        self, memory_id: str, correction: str | None = None, superseded_by: str | None = None,
+        reason: str | None = None, **kwargs,
+    ) -> SkillResult:
+        """Mark a semantic memory as superseded by a correction (S-155). The memory stays readable."""
+        if refused := self._unknown_arguments(self.supersede_memory, kwargs):
+            return SkillResult.fail(refused)
+        try:
+            given = {"correction": correction, "superseded_by": superseded_by, "reason": reason}
+            resp = await self._request_with_retry(
+                "POST", f"/memories/semantic/{memory_id}/supersede",
+                json={name: value for name, value in given.items() if value})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            if why := self._embedding_failure(e):
+                return SkillResult.fail(f"Nothing was marked and no correction was stored: {why}. Call again later.")
+            return SkillResult.fail(f"Nothing was marked: {self._failure_reason(e)}")
+
+    async def contest_memory_mark(self, memory_id: str, evidence: str, **kwargs) -> SkillResult:
+        """Contest the superseded mark on a semantic memory, with evidence (S-155). The mark stays, contested."""
+        if refused := self._unknown_arguments(self.contest_memory_mark, kwargs):
+            return SkillResult.fail(refused)
+        try:
+            resp = await self._request_with_retry(
+                "POST", f"/memories/semantic/{memory_id}/contest", json={"evidence": evidence})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"The contest was not recorded: {self._failure_reason(e)}")
+
     # ========================================
     # Sentiment Events (S-47)
     # ========================================

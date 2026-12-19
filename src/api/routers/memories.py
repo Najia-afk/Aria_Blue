@@ -1129,6 +1129,8 @@ async def unified_memory_search(
                         "importance": mem.importance,
                         "source": mem.source,
                         "created_at": _dt_iso_utc(mem.created_at),
+                        # S-155: a superseded memory shows its mark
+                        **({"superseded_by": str(mem.superseded_by)} if getattr(mem, "superseded_by", None) else {}),
                     })
         except Exception as e:
             # S-164: an answer without its semantic part says so, with the reason when it is the embedding.

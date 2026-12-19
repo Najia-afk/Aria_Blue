@@ -826,6 +826,10 @@ class SemanticMemory(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
     accessed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     access_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    # S-155: the semantic memory that replaced this one. The row stays and stays readable. No key
+    # and no index: an additive column on an existing table; who marked, when, why and every
+    # contest are under metadata.validity.
+    superseded_by: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
 
 
 Index("idx_semantic_category", SemanticMemory.category)

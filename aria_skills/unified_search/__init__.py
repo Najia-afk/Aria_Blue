@@ -200,13 +200,16 @@ class SemanticBackend(SearchBackend):
             query=query, limit=limit, category=category, min_importance=min_importance)
 
     def _result(self, item):
+        metadata = item.get("metadata", {})
+        if item.get("superseded_by"):  # S-155: the mark of a superseded memory travels with the result
+            metadata = {**(metadata or {}), "superseded_by": item["superseded_by"]}
         return SearchResult(
             content=item.get("content", ""),
             score=float(item.get("similarity", item.get("score", 0.5))),
             source="semantic",
             category=item.get("category", ""),
             importance=float(item.get("importance") or 0),
-            metadata=item.get("metadata", {}),
+            metadata=metadata,
             original_id=str(item.get("id", "")),
         )
 
