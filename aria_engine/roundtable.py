@@ -355,11 +355,13 @@ class Roundtable:
             2. Fill remaining slots with L2 agents scoring > 0.0 (sorted desc)
             3. Include L3 agents only if score > 0.4 AND slot available
             4. Hard cap at max_agents
+            5. An isolated agent is never selected
 
         Returns:
             Ordered list of agent_ids (L1 first, then L2, then L3 by score).
         """
         from aria_engine.routing import compute_specialty_match
+        from aria_engine.tool_registry import metadata_marks_isolated
 
         try:
             all_agents = list(self._pool._agents.values())
@@ -371,6 +373,8 @@ class Roundtable:
 
         for agent in all_agents:
             if getattr(agent, "status", "offline") in ("offline", "disabled", "error"):
+                continue
+            if metadata_marks_isolated(getattr(agent, "metadata", None)):
                 continue
             fp = getattr(agent, "_focus_profile", None)
             delegation_level = (fp.get("delegation_level") if fp else None) or 2

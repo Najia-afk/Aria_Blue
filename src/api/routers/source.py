@@ -15,7 +15,8 @@ tests/unit/test_source_access.py):
   2. Allowlist: the first component(s) must name one of SOURCE_ROOTS.
   3. Deny by name, checked on every component before the filesystem is
      touched and again on the resolved path: secrets, keys, databases,
-     hidden files, .git, __pycache__, certs, node_modules, aria_memories.
+     hidden files, .git, __pycache__, certs, node_modules, aria_memories,
+     operator (the operator's own folder under aria_mind).
   4. Containment: the real path must stay inside the real root.
   5. No symlink is traversed when opening: the resolved path is walked
      component by component with O_NOFOLLOW, so a path swapped for a symlink
@@ -104,6 +105,8 @@ DENY_NAME_GLOBS: tuple[str, ...] = (
 )
 DENY_DIR_NAMES: frozenset[str] = frozenset({
     ".git", "__pycache__", "certs", "node_modules", "aria_memories",
+    # aria_mind/operator: the operator's notice, its archive, a file that was refused.
+    "operator",
 })
 
 _COMPONENT_RE = re.compile(r"[A-Za-z0-9._-]{1,255}")
@@ -202,7 +205,8 @@ def _resolve(path: str) -> tuple[str, list[str]]:
         raise _refuse(
             403, "denied_name", path,
             f"'{path}' is blocked by the source read policy (secrets, keys, databases, hidden files, "
-            ".git, __pycache__, certs, node_modules, aria_memories). It cannot be read; do not retry.",
+            ".git, __pycache__, certs, node_modules, aria_memories, operator). "
+            "It cannot be read; do not retry.",
         )
 
     root_real = _source_roots().get(logical_root)

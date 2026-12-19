@@ -1214,12 +1214,18 @@ class ChatEngine:
         """
         Auto-select agents for a roundtable/swarm based on pheromone score.
 
-        Returns top 4 enabled agents (including current agent).
+        Returns top 4 enabled agents (including current agent). An isolated agent is
+        never selected, and nobody is selected for the session of an isolated agent.
         """
         from db.models import EngineAgentState
 
+        from aria_engine.tool_registry import is_agent_isolated, metadata_marks_isolated
+
+        if current_agent_id and await is_agent_isolated(db, current_agent_id):
+            return []
+
         result = await db.execute(
-            select(EngineAgentState.agent_id)
+            select(EngineAgentState.agent_id, EngineAgentState.metadata_json)
             .where(
                 EngineAgentState.enabled == True,
                 EngineAgentState.status != "disabled",
@@ -1228,7 +1234,7 @@ class ChatEngine:
             .order_by(EngineAgentState.pheromone_score.desc())
             .limit(6)
         )
-        candidates = [r[0] for r in result]
+        candidates = [r[0] for r in result if not metadata_marks_isolated(r[1])]
 
         # Ensure current agent is included
         if current_agent_id and current_agent_id not in candidates:

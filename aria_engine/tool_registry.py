@@ -78,6 +78,44 @@ def metadata_marks_isolated(metadata: Any) -> bool:
     return isinstance(metadata, dict) and bool(metadata.get("isolated"))
 
 
+# Said by every route that keeps what the agent sync alone writes.
+DECLARED_ISOLATED = (
+    "an isolated agent is declared in aria_mind/AGENTS.md (isolated: true) "
+    "and written by the agent sync only"
+)
+
+
+def isolation_refusal(
+    metadata: Any, skills: Any, system_prompt: Any, changes: dict[str, Any],
+) -> str | None:
+    """Why a route may not write ``changes`` to an agent's row, or None when it may.
+
+    ``metadata``, ``skills`` and ``system_prompt`` are the stored columns; ``changes`` holds the
+    values asked for under the same three names. No route sets or removes the flag. The skills,
+    the system prompt and the mind files of an isolated agent stay as stored: a value equal to
+    the stored one is no change, any other is refused. A row that is not isolated is refused
+    nothing but the flag.
+    """
+    isolated = metadata_marks_isolated(metadata)
+    asked = changes.get("metadata") or {}
+    every_agent = ToolRegistry.ALLOWED_L0_SKILLS  # held whether the row lists them or not
+    if "isolated" in asked and metadata_marks_isolated(asked) != isolated:
+        what = "'isolated' is"
+    elif not isolated:
+        return None
+    elif "skills" in changes and (
+        set(changes["skills"] or []) | every_agent != set(skills or []) | every_agent
+    ):
+        what = "The skills of an isolated agent are"
+    elif "system_prompt" in changes and (changes["system_prompt"] or "") != (system_prompt or ""):
+        what = "The system prompt of an isolated agent is"
+    elif "mind_files" in asked and asked["mind_files"] != metadata.get("mind_files"):
+        what = "The mind files of an isolated agent are"
+    else:
+        return None
+    return f"{what} not changed here: {DECLARED_ISOLATED}. Nothing was saved."
+
+
 async def is_agent_isolated(db: Any, agent_id: str | None) -> bool:
     """Whether ``agent_id`` is declared isolated. Isolated agents are given no memory.
 

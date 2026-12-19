@@ -60,6 +60,11 @@ class AgentError(EngineError):
     pass
 
 
+class IsolatedAgentError(AgentError):
+    """A change to what aria_mind/AGENTS.md declares for an isolated agent was refused."""
+    pass
+
+
 class ContextError(EngineError):
     """Context assembly errors."""
     pass

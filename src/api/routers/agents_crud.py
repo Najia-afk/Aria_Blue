@@ -147,36 +147,30 @@ def _row_to_response(row) -> AgentResponse:
 
 
 def _keep_isolation(row, updates: dict[str, Any]) -> None:
-    """Keep ``isolated`` and the skills of an isolated agent as they are stored.
+    """Keep ``isolated``, and the skills, prompt and mind files of an isolated agent, as stored.
 
-    Both are declared in aria_mind/AGENTS.md and written by the agent sync only.
-    An update that asks for other values is refused, so isolation is not switched
-    off and the skill list is not widened through this route.
+    An isolated agent is declared in aria_mind/AGENTS.md and written by the agent sync only.
+    An update that asks for other values is refused, so isolation is not switched off and
+    neither the skills, the prompt nor the mind files are replaced through this route.
     """
-    from aria_engine.tool_registry import ToolRegistry, metadata_marks_isolated
+    from aria_engine.tool_registry import isolation_refusal, metadata_marks_isolated
 
+    reason = isolation_refusal(row.metadata_json, row.skills, row.system_prompt, updates)
+    if reason:
+        raise HTTPException(409, reason)
     isolated = metadata_marks_isolated(row.metadata_json)
     if "metadata" in updates:
         new_meta = dict(updates["metadata"] or {})
-        if "isolated" in new_meta and metadata_marks_isolated(new_meta) != isolated:
-            raise HTTPException(
-                409,
-                "'isolated' is not changed here: it is declared in AGENTS.md "
-                "(isolated: true) and written by the agent sync. Nothing was saved.",
-            )
         new_meta.pop("isolated", None)
         if isolated:
             new_meta["isolated"] = True
+            new_meta.pop("mind_files", None)
+            if "mind_files" in row.metadata_json:
+                new_meta["mind_files"] = row.metadata_json["mind_files"]
         updates["metadata"] = new_meta
-    if isolated and "skills" in updates:
-        every_agent = ToolRegistry.ALLOWED_L0_SKILLS  # held whether the row lists them or not
-        if set(updates["skills"] or []) | every_agent != set(row.skills or []) | every_agent:
-            raise HTTPException(
-                409,
-                "The skills of an isolated agent are not changed here: they are declared "
-                "in AGENTS.md and written by the agent sync. Nothing was saved.",
-            )
-        del updates["skills"]
+    if isolated:
+        updates.pop("skills", None)
+        updates.pop("system_prompt", None)
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -227,8 +221,18 @@ async def get_agent_db(agent_id: str):
 
 @router.post("/agents/db", response_model=AgentResponse, status_code=201)
 async def create_agent_db(body: AgentCreate):
-    """Create a new agent entry."""
+    """Create a new agent entry.
+
+    ``isolated`` is not accepted in the metadata, whatever the agent id: no route sets the flag.
+    """
     from db.models import EngineAgentState
+
+    from aria_engine.tool_registry import DECLARED_ISOLATED
+
+    if "isolated" in body.metadata:
+        raise HTTPException(
+            409, f"'isolated' is not set here: {DECLARED_ISOLATED}. Nothing was saved."
+        )
 
     async for db in _get_db():
         existing = await db.execute(
@@ -265,8 +269,8 @@ async def create_agent_db(body: AgentCreate):
 async def update_agent_db(agent_id: str, body: AgentUpdate):
     """Update an existing agent. Only provided fields are changed.
 
-    ``isolated`` and the skills of an isolated agent are kept as stored; a request
-    that asks for other values is refused with 409.
+    ``isolated``, and the skills, the system prompt and the mind files of an isolated
+    agent, are kept as stored; a request that asks for other values is refused with 409.
     """
     from db.models import EngineAgentState
 
@@ -293,8 +297,10 @@ async def update_agent_db(agent_id: str, body: AgentUpdate):
 
 @router.delete("/agents/db/{agent_id}")
 async def delete_agent_db(agent_id: str):
-    """Delete an agent entry."""
+    """Delete an agent entry. The row of an isolated agent is not deleted (409)."""
     from db.models import EngineAgentState
+
+    from aria_engine.tool_registry import DECLARED_ISOLATED, metadata_marks_isolated
 
     async for db in _get_db():
         result = await db.execute(
@@ -303,6 +309,11 @@ async def delete_agent_db(agent_id: str):
         row = result.scalar_one_or_none()
         if not row:
             raise HTTPException(404, f"Agent '{agent_id}' not found")
+        if metadata_marks_isolated(row.metadata_json):
+            raise HTTPException(
+                409,
+                f"An isolated agent is not deleted here: {DECLARED_ISOLATED}. Nothing was deleted.",
+            )
         await db.delete(row)
         await db.commit()
         return {"status": "deleted", "agent_id": agent_id}

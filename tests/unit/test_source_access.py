@@ -30,7 +30,7 @@ DENIED_FILES = [
     "aws_credentials.json", "data.sqlite", "data.sqlite3", "cache.db",
     ".hidden_notes", "store.pfx", "trust.jks",
 ]
-DENIED_DIRS = [".git", "__pycache__", "certs", "node_modules", "aria_memories"]
+DENIED_DIRS = [".git", "__pycache__", "certs", "node_modules", "aria_memories", "operator"]
 
 
 def _write(path: Path, text: str) -> None:
@@ -274,6 +274,30 @@ def test_nested_aria_memories_inside_aria_mind_is_not_exposed(client, tree):
     assert "aria_memories" not in {entry["name"] for entry in _tree(client, "aria_mind").json()["entries"]}
 
 
+def test_the_operators_folder_is_not_exposed(client, tree, monkeypatch):
+    from aria_engine.config import EngineConfig
+
+    for name in ("NOTICE.md", "NOTICE.example.md", "archive/2026-12-18_1405.md", "refused.md"):
+        _write(tree / "aria_mind" / "operator" / name, DENIED_SECRET)
+    os.symlink("operator/NOTICE.md", tree / "aria_mind" / "CURRENT.md")
+    os.symlink("operator", tree / "aria_mind" / "notes")
+
+    for path in ("NOTICE.md", "NOTICE.example.md", "archive/2026-12-18_1405.md", "refused.md", "absent.md"):
+        _assert_refused(_file(client, f"aria_mind/operator/{path}"), {403}, tree)
+    for path in ("aria_mind/operator", "aria_mind/operator/archive", "aria_mind/Operator", "aria_mind/notes"):
+        _assert_refused(_tree(client, path), {403}, tree)
+    for path in ("aria_mind/CURRENT.md", "aria_mind/notes/NOTICE.md", "aria_mind/OPERATOR/NOTICE.md"):
+        _assert_refused(_file(client, path), {403}, tree)
+    listed = _tree(client, "aria_mind").json()
+    assert "operator" not in {entry["name"] for entry in listed["entries"]} and listed["hidden"] >= 1
+    assert _file(client, "aria_mind/SOUL.md").status_code == 200  # the rest of the root is read as before
+
+    # The folder that is refused is the one the notice lies in by default.
+    monkeypatch.delenv("ARIA_OPERATOR_NOTICE_PATH", raising=False)
+    notice = Path(EngineConfig().operator_notice_path)
+    assert notice.parent.name in source_router.DENY_DIR_NAMES and notice.parent.parent.name == "aria_mind"
+
+
 # ── Deny by name ─────────────────────────────────────────────────────────────
 
 @pytest.mark.parametrize("name", DENIED_FILES + [
@@ -300,7 +324,7 @@ def test_denied_names_answer_the_same_whether_or_not_the_file_exists(client):
 
 @pytest.mark.parametrize("name", [
     "__init__.py", "skill.json", "identity.py", "tokenizer.py", "environment.py", "keys.py", "db.py",
-    "SECURITY.md", "idle.py",
+    "SECURITY.md", "idle.py", "operator_notice.py", "operators.py",
 ])
 def test_ordinary_source_names_are_not_denied(name):
     assert source_router._is_denied_name(name) is False

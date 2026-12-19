@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import Session as _OrmSession
 
 from aria_engine.config import EngineConfig
-from aria_engine.exceptions import EngineError
+from aria_engine.exceptions import EngineError, IsolatedAgentError
 from db.models import EngineAgentState
 
 logger = logging.getLogger("aria.engine.agent_pool")
@@ -673,10 +673,19 @@ class AgentPool:
         temperature: float | None = None,
         skills: list[str] | None = None,
     ) -> "EngineAgent":
-        """Update config fields for an existing agent (in-memory + DB)."""
+        """Update config fields for an existing agent (in-memory + DB).
+
+        The skills and the system prompt of an isolated agent stay as stored: asking
+        for other values raises IsolatedAgentError before anything is changed.
+        """
         agent = self._agents.get(agent_id)
         if agent is None:
             raise EngineError(f"Agent {agent_id!r} not found in pool")
+
+        asked = {"system_prompt": system_prompt, "skills": skills}
+        asked = {name: value for name, value in asked.items() if value is not None}
+        if asked and await self._keeps_isolated_definition(agent_id, asked):
+            system_prompt = skills = None  # equal to what is stored: nothing to write
 
         if model is not None:
             agent.model = model
@@ -710,6 +719,26 @@ class AgentPool:
         if focus_type is not None:
             await agent.load_focus_profile(self._db_engine)
         return agent
+
+    async def _keeps_isolated_definition(self, agent_id: str, asked: dict[str, Any]) -> bool:
+        """Whether the stored row is isolated. Raises when ``asked`` differs from what it holds."""
+        from aria_engine.tool_registry import isolation_refusal, metadata_marks_isolated
+
+        async with self._db_engine.begin() as conn:
+            result = await conn.execute(
+                select(
+                    EngineAgentState.metadata_json,
+                    EngineAgentState.skills,
+                    EngineAgentState.system_prompt,
+                ).where(EngineAgentState.agent_id == agent_id)
+            )
+            row = result.first()
+        if row is None:
+            return False
+        reason = isolation_refusal(row[0], row[1], row[2], asked)
+        if reason:
+            raise IsolatedAgentError(reason)
+        return metadata_marks_isolated(row[0])
 
     def get_status(self) -> dict[str, Any]:
         """Get pool status summary."""

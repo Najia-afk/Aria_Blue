@@ -687,14 +687,22 @@ track it and `aria_mind/` is mounted read-only, so only the operator writes it, 
 adds the head of that file, under a label that carries the file's date, to the end of the system prompt
 of every scheduled session of a non-isolated agent. A new or changed file is read at the next scheduled
 session, without a restart. Settings: `operator_notice_path`, `operator_notice_head_chars` (0 = off)
-and `operator_notice_answer_dir` in `aria_engine/config.py`.
+and `operator_notice_answer_dir` in `aria_engine/config.py`. The block says that it appears once, at
+the end of the system prompt: the same heading in any other text sent to a model is replaced by a
+marker. The folder `aria_mind/operator/` is not served by the source routes (`/source/tree`,
+`/source/file`), so neither the archive nor a refused file is read through a tool.
 
 - Write it from `aria_mind/operator/NOTICE.example.md`: facts in the agent's tool vocabulary, under 25
   lines. The text goes to the model provider and to the agent that writes public posts.
 - Check it before the restart, from the repository root: `.venv/bin/python -m aria_engine.operator_notice`
   prints the block a scheduled session will receive, or `REFUSED` with the line that is shaped like a
-  key, a network address or an absolute path. A refused file adds nothing, and `aria-api` logs
-  `Operator notice NOT added` at every scheduled session until the line is rewritten.
+  key (20 characters or more that change kind as a generated key does), a value written as
+  `name=value` or `name: value` under a name that holds key, token, secret or password, a URL with a
+  password, a network address or an absolute path. A refused file adds nothing, and `aria-api` logs
+  `Operator notice NOT added` at every scheduled session until the line is rewritten. The check is a
+  safety net under your own reading: a short password in a sentence or a host name passes it.
+- When the file is longer than `operator_notice_head_chars`, the last line of the block says how many
+  of its characters are shown, and the check prints a line that starts with `CUT:`. Shorten the file.
 - The file holds the current notice only. Before writing a new one, move the old file to
   `aria_mind/operator/archive/`, named by the date in its label.
 - An answer is the artifact named in the last line of the block (by default under

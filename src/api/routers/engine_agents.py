@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from aria_engine.agent_pool import AgentPool
+from aria_engine.exceptions import IsolatedAgentError
 
 logger = logging.getLogger("aria.api.engine_agents")
 
@@ -146,7 +147,11 @@ async def update_agent(
     body: AgentUpdate,
     pool: AgentPool = Depends(get_loaded_pool),
 ) -> AgentSummary:
-    """Patch config fields on a live agent (model, prompt, focus, temperature, skills)."""
+    """Patch config fields on a live agent (model, prompt, focus, temperature, skills).
+
+    The skills and the system prompt of an isolated agent are kept as stored: a request
+    that asks for other values is refused with 409, and nothing is changed.
+    """
     try:
         agent = await pool.update_agent_config(
             agent_id,
@@ -157,6 +162,8 @@ async def update_agent(
             skills=body.skills,
         )
         return AgentSummary(**agent.get_summary())
+    except IsolatedAgentError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
     except Exception as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
 

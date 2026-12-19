@@ -14,6 +14,7 @@ Features:
 - Modular sections that can be enabled/disabled
 """
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -23,6 +24,19 @@ from typing import Any
 from aria_engine.config import EngineConfig
 
 logger = logging.getLogger("aria.engine.prompts")
+
+# A mind file is named as aria_mind/AGENTS.md names it: one bare file name such as SOUL.md.
+# No separator, no "..", nothing absolute or hidden: the list is stored in a row that a route
+# can edit, and the file it names is loaded into a prompt.
+_MIND_FILE_NAME = re.compile(r"[A-Za-z0-9_-][A-Za-z0-9._-]{0,254}")
+
+
+def _names_a_mind_file(entry: Any) -> bool:
+    """Whether an entry of ``mind_files`` is a bare file name. Any other entry is logged."""
+    if isinstance(entry, str) and _MIND_FILE_NAME.fullmatch(entry):
+        return True
+    logger.warning("Mind file entry skipped, not a bare file name: %.80r", entry)
+    return False
 
 
 @dataclass
@@ -133,6 +147,7 @@ class PromptAssembler:
         }
         # Default: load all if mind_files not specified
         files_to_load = mind_files if mind_files else list(_mind_file_sections.keys())
+        files_to_load = [name for name in files_to_load if _names_a_mind_file(name)]
 
         # Build sections
         sections: list[PromptSection] = []
@@ -335,7 +350,11 @@ class PromptAssembler:
 
         Uses cache with TTL to avoid re-reading on every message.
         Falls back to reading from the legacy aria_mind/ root if soul/ doesn't exist.
+        Only a bare file name is looked for, and only a file that lies inside the mind
+        directory once links are resolved is read.
         """
+        if not _names_a_mind_file(filename):
+            return None
         now = time.monotonic()
 
         # Check cache
@@ -353,6 +372,10 @@ class PromptAssembler:
 
         if not file_path.exists():
             logger.debug("Soul file not found: %s", filename)
+            return None
+        real, folders = file_path.resolve(), (soul_dir.resolve(), soul_dir.parent.resolve())
+        if not (real.is_file() and any(real.is_relative_to(folder) for folder in folders)):
+            logger.warning("Mind file skipped, not a file inside the mind directory: %s", filename)
             return None
 
         try:
