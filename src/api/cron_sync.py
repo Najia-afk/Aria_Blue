@@ -92,6 +92,22 @@ def _transform_job(job: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
+# ── Who owns the switch of a job (U-3) ───────────────────────────────────────
+
+def _start_disabled() -> bool:
+    """Whether a job new to the database starts disabled and a row keeps the switch it has.
+    Off unless CRON_JOBS_START_DISABLED says so: then the file decides at every start, as before."""
+    return os.getenv("CRON_JOBS_START_DISABLED", "false").strip().lower() in ("true", "1", "yes")
+
+
+def _with_operator_switch(job_data: Dict[str, Any], existing_row: Any, start_disabled: bool) -> Dict[str, Any]:
+    """The job as it is written when the operator owns the switch: disabled when it is new,
+    with the switch of its row otherwise. Unchanged when the setting is off."""
+    if not start_disabled:
+        return job_data
+    return {**job_data, "enabled": existing_row.enabled if existing_row is not None else False}
+
+
 # ── Core sync function ──────────────────────────────────────────────────────
 
 async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
@@ -119,6 +135,7 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
 
     transformed = [_transform_job(j) for j in raw_jobs]
     stats = {"inserted": 0, "updated": 0, "unchanged": 0}
+    start_disabled = _start_disabled()
 
     async with AsyncSessionLocal() as session:
         async with session.begin():
@@ -129,6 +146,7 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
             for job_data in transformed:
                 job_id = job_data["id"]
                 existing_row = existing.get(job_id)
+                job_data = _with_operator_switch(job_data, existing_row, start_disabled)
 
                 if existing_row is None:
                     # INSERT new job

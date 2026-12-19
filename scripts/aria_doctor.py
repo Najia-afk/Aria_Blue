@@ -3,6 +3,7 @@
 
     python3 scripts/aria_doctor.py check [--env-file F] [--example F] [--compose F] [--all]
     python3 scripts/aria_doctor.py init  [--env-file F] [--example F]
+    python3 scripts/aria_doctor.py pin   [--env-file F] [--example F] [--write]
 
 check compares an env file with .env.example and the compose file and prints one line per finding:
 a verdict, a name, a reason. It never prints a value and changes nothing.
@@ -14,6 +15,10 @@ Exit code: 0 without a FAIL, 1 with one, 2 when a file is missing.
 
 init writes a new env file from .env.example, mode 0600, with a random value for every name of the
 example's "@generated" line. It refuses to overwrite a file that exists.
+
+pin is for an instance that already runs, before a product default changes under it (U-3). It names
+every setting of the example's "@pinned" lines that the env file does not set; with --write it appends
+each with the default the instance ran with. A name the file sets is never touched.
 
 Standard library only: it runs before anything is installed.
 """
@@ -33,6 +38,8 @@ SETTING = re.compile(r"[A-Z][A-Z0-9_]*")
 SECRET_NAME = re.compile(r"(PASSWORD|SECRET|TOKEN|BEARER|KEY)(_|$)")
 PLACEHOLDER = re.compile(r"your[-_ ].*here|change[-_ ]?me|replace[-_ ]?with|^<.*>$|^x{3,}$|\.\.\.$", re.I)
 GENERATED = re.compile(r"^#[ \t]*@generated[ \t]+(.+)$", re.M)
+PINNED = re.compile(r"^#[ \t]*@pinned[ \t]+(.+)$", re.M)
+PIN_COMMENT = "# Written by aria_doctor.py pin: the defaults this instance ran with before they changed (UPGRADING.md)"
 REFERENCE = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)(:?[-?+])?(.*)", re.S)
 HOST_SCRIPTS = (".sh", ".py", ".ps1")
 ORDER = ("FAIL", "WARN", "NOTE", "OK")
@@ -144,6 +151,12 @@ def generated_names(example_text):
             name, _, prefix = word.partition(":")
             listed[name] = prefix
     return listed
+
+
+def pinned_values(example_text):
+    """name -> value, from the "# @pinned" lines of .env.example: the default each name had before the
+    product default changed. The one list of what pin writes."""
+    return dict(word.partition("=")[::2] for line in PINNED.findall(example_text) for word in line.split())
 
 
 def _judge_secret(name, values, example_value, reference, generated):
@@ -264,10 +277,36 @@ def init(args):
     return 0
 
 
+def pin(args):
+    for path in (args.env_file, args.example):
+        if not path.is_file():
+            print(f"missing: {path}", file=sys.stderr)
+            return 2
+    env_text = args.env_file.read_text(encoding="utf-8", errors="replace")
+    env = read_env(env_text)
+    pinned = pinned_values(args.example.read_text(encoding="utf-8", errors="replace"))
+    missing = [name for name in pinned if name not in env]
+    for name in pinned:
+        if name not in env:
+            reason = ("written" if args.write else "would be written") + " with the default this instance ran with"
+        elif env[name][-1]:
+            reason = "set in the file: left as it is"
+        else:
+            reason = "set in the file and empty: left as it is, the new default applies to it"
+        print(f"{'KEEP' if name in env else 'PIN':<5}{name:<38}{reason}")
+    if args.write and missing:
+        lines = [PIN_COMMENT] + [f"{name}={pinned[name]}" for name in missing]
+        with open(args.env_file, "a", encoding="utf-8", newline="\n") as out:
+            out.write(("" if not env_text or env_text.endswith("\n") else "\n") + "\n".join(lines) + "\n")
+    print(f"{len(missing)} of {len(pinned)} names " + ("written to" if args.write else "to write to")
+          + f" {args.env_file}." + ("" if args.write else " Nothing was changed; add --write to write them."))
+    return 0
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Check an env file, or write a fresh one. Never prints a value.")
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, run in (("check", check), ("init", init)):
+    for name, run in (("check", check), ("init", init), ("pin", pin)):
         command = commands.add_parser(name)
         command.set_defaults(run=run)
         command.add_argument("--env-file", type=Path, default=STACK / ".env")
@@ -276,6 +315,8 @@ def main(argv=None):
             command.add_argument("--compose", type=Path, default=STACK / "docker-compose.yml")
             command.add_argument("--scripts", type=Path, default=ROOT / "scripts")
             command.add_argument("--all", action="store_true", help="also print the names that are in order")
+        if name == "pin":
+            command.add_argument("--write", action="store_true", help="append the names to the env file")
     args = parser.parse_args(argv)
     return args.run(args)
 
