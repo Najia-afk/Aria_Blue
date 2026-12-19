@@ -8,7 +8,7 @@ ORM:    SQLAlchemy 2.0 async
 import logging
 import os
 import re
-from sqlalchemy import text
+from sqlalchemy import insert, select, text
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from config import DATABASE_URL, SCHEMA_LOCK_TIMEOUT_MS, SCHEMA_STATEMENT_TIMEOUT_MS
-from .models import Base
+from .models import Base, SchemaStep
 
 logger = logging.getLogger("aria.db")
 
@@ -116,6 +116,33 @@ def _validate_table_name(name: str) -> str:
 _schema_report: dict = {"ran": False, "steps": 0, "failed": []}
 # SQLSTATE of "it is already there" (schema, relation, column, object): another creator was first.
 _ALREADY_THERE = frozenset({"42P06", "42P07", "42701", "42710"})
+# The record of schema steps as this bootstrap sees it (S-207): the names in the record and the
+# highest number there, what the database held when the bootstrap began, what each name stands for.
+_steps: dict = {"recorded": set(), "last": 0, "there": frozenset(), "seen": {}}
+# What the database holds, as (kind, schema, name, column): schemas, extensions, relations, columns.
+_WHAT_IS_THERE = (
+    "SELECT 'schema', '', CAST(nspname AS text), '' FROM pg_catalog.pg_namespace "
+    "UNION ALL SELECT 'extension', '', CAST(extname AS text), '' FROM pg_catalog.pg_extension "
+    "UNION ALL SELECT 'relation', CAST(n.nspname AS text), CAST(c.relname AS text), '' "
+    "FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE n.nspname NOT IN ('pg_catalog', 'pg_toast', 'information_schema') "
+    "UNION ALL SELECT 'column', CAST(n.nspname AS text), CAST(c.relname AS text), CAST(a.attname AS text) "
+    "FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid = a.attrelid "
+    "JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace "
+    "WHERE a.attnum > 0 AND NOT a.attisdropped "
+    "AND n.nspname NOT IN ('pg_catalog', 'pg_toast', 'information_schema')"
+)
+# A hand-written step that says IF NOT EXISTS, by the shape of its one statement: what it makes.
+_IF_NOT_EXISTS = re.compile(
+    r'CREATE (?P<kind>SCHEMA|EXTENSION) IF NOT EXISTS "?(?P<name>[\w-]+)"?'
+    r"|CREATE (?:UNIQUE )?INDEX IF NOT EXISTS (?P<index>\w+) ON (?P<index_schema>\w+)\.\w+ [^;]*"
+    r"|ALTER TABLE (?P<schema>\w+)\.(?P<table>\w+) ADD COLUMN IF NOT EXISTS (?P<column>\w+) "
+    r"(?:(?!\b(?:ADD|ALTER|DROP)\b)[^;])*"
+)
+# B-84: what is never a start-up step: a statement that destroys, or an index built CONCURRENTLY
+# (the bootstrap is one transaction). Such a step is an operator command with a dry run.
+_NOT_AT_START = re.compile(
+    r"^\s*(?:DROP|TRUNCATE|DELETE|UPDATE)\b|^\s*ALTER\b.*\b(?:DROP|RENAME)\b|\bCONCURRENTLY\b", re.I | re.S)
 
 
 def schema_report() -> dict:
@@ -123,23 +150,81 @@ def schema_report() -> dict:
     return {**_schema_report, "failed": list(_schema_report["failed"])}
 
 
+def _made_by(sql):
+    """The object a step makes when its statement says IF NOT EXISTS, as (kind, schema, name, column).
+
+    Where that object is there the statement does nothing, so the step counts as run without
+    the lock the statement takes. None for any other statement: it runs once.
+    """
+    if isinstance(sql, (CreateTable, CreateIndex)):
+        table = sql.element if isinstance(sql, CreateTable) else sql.element.table
+        return ("relation", table.schema, sql.element.name, "") if sql.if_not_exists else None
+    found = _IF_NOT_EXISTS.fullmatch(sql) if isinstance(sql, str) else None
+    if not found:
+        return None
+    if found["kind"]:
+        return (found["kind"].lower(), "", found["name"], "")
+    if found["index"]:
+        return ("relation", found["index_schema"], found["index"], "")
+    return ("column", found["schema"], found["table"], found["column"])
+
+
+def _driver_error(e) -> tuple:
+    """The driver's error under a SQLAlchemy error, its SQLSTATE, and the name the report gets."""
+    cause = getattr(e, "orig", None) or e
+    code = str(getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None) or "")
+    # The log and /health/db (which needs no login) get the error class and its SQLSTATE,
+    # never the text of a database error: it can quote a stored value.
+    return cause, code, f"{type(cause).__name__} {code}".strip()
+
+
+def _step_failed(label: str, error: str, statements) -> bool:
+    """Put a failed step into the log and the report; it gets no line in the record and runs again."""
+    try:
+        statement = " ".join(" ".join(str(part) for part in statements).split())[:300]
+    except Exception:
+        statement = label
+    logger.error("Schema step failed [%s]: %s | statement: %s", label, error, statement)
+    _schema_report["failed"].append({"step": label, "error": error})
+    return False
+
+
 async def _run_isolated(conn, label: str, sql):
-    """Execute a DDL statement inside a SAVEPOINT so failures don't poison
-    the outer transaction.  Returns True on success, False on error."""
-    _schema_report["steps"] += 1
+    """Run one schema step, once, inside a SAVEPOINT so failures don't poison
+    the outer transaction.  Returns True on success, False on error.
+
+    A step whose name is in the record is not run again (S-207). A step that says IF NOT EXISTS
+    about an object the database already held gets its line without its statement, so it takes
+    no lock. Statement and line share the SAVEPOINT: both stay or neither.
+    """
+    statements = sql if isinstance(sql, list) else [sql]
+    made = _made_by(statements[-1])
+    what = made or " ".join(str(statements[-1]).split())
+    if _steps["seen"].setdefault(label, what) != what:
+        return _step_failed(label, "name used by another step", statements)
+    if label in _steps["recorded"]:
+        return True
+    if any(isinstance(part, str) and _NOT_AT_START.search(part) for part in statements):
+        return _step_failed(label, "not a start-up step (B-84)", statements)
+    present = made in _steps["there"]
+    _schema_report["steps"] += 0 if present else 1
     sp_name = f"sp_{label.replace('.', '_').replace('-', '_')[:50]}"
     try:
         await conn.execute(text(f"SAVEPOINT {sp_name}"))
-        if isinstance(sql, str):
-            await conn.execute(text(sql))
-        else:
-            await conn.execute(sql)
+        for part in [] if present else statements:
+            await conn.execute(text(part) if isinstance(part, str) else part)
+        line = {"number": _steps["last"] + 1, "step": label,
+                "outcome": SchemaStep.PRESENT if present else SchemaStep.RAN}
+        await conn.execute(insert(SchemaStep), line)
         await conn.execute(text(f"RELEASE SAVEPOINT {sp_name}"))
+        _steps["recorded"].add(label)
+        _steps["last"] = line["number"]
+        if not present:
+            logger.info("Schema step %d [%s]: ran", line["number"], label)
         return True
     except Exception as e:
         await conn.execute(text(f"ROLLBACK TO SAVEPOINT {sp_name}"))
-        cause = getattr(e, "orig", None) or e
-        code = str(getattr(cause, "sqlstate", None) or getattr(cause, "pgcode", None) or "")
+        cause, code, error = _driver_error(e)
         # The catalog's own unique violation is read from the first line of the driver's message:
         # the lines after it can quote a stored value.
         first_line = str(cause).partition("\n")[0]
@@ -147,16 +232,32 @@ async def _run_isolated(conn, label: str, sql):
             # The object exists (a catalog race with another creator): the step's goal is met.
             logger.info("Schema step [%s]: already there (%s)", label, code)
             return True
-        try:
-            statement = " ".join(str(sql).split())[:300]
-        except Exception:
-            statement = label
-        # The log and /health/db (which needs no login) get the error class and its SQLSTATE,
-        # never the text of a database error: it can quote a stored value.
-        error = f"{type(cause).__name__} {code}".strip()
-        logger.error("Schema step failed [%s]: %s | statement: %s", label, error, statement)
-        _schema_report["failed"].append({"step": label, "error": error})
-        return False
+        return _step_failed(label, error, statements)
+
+
+async def _open_step_record(conn) -> None:
+    """Read what the database holds and which steps ran here; the first step makes the record (S-207).
+
+    A record that is there and cannot be read stops the bootstrap: no step runs a second time
+    because its line was not seen.
+    """
+    record = SchemaStep.__table__
+    _steps.update(recorded=set(), last=0, there=frozenset(), seen={})
+    try:
+        await conn.execute(text("SAVEPOINT sp_schema_catalog"))
+        there = (await conn.execute(text(_WHAT_IS_THERE))).all()
+        await conn.execute(text("RELEASE SAVEPOINT sp_schema_catalog"))
+        _steps["there"] = frozenset(tuple(row) for row in there)
+    except Exception as e:
+        # Without the catalog a new step runs its IF NOT EXISTS statement, as every step did before the record.
+        await conn.execute(text("ROLLBACK TO SAVEPOINT sp_schema_catalog"))
+        _step_failed("schema_catalog", _driver_error(e)[2], [_WHAT_IS_THERE])
+    known = (await conn.execute(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": record.fullname})).all()
+    if known and known[0][0]:
+        lines = (await conn.execute(select(SchemaStep.number, SchemaStep.step))).all()
+        _steps.update(recorded={row[1] for row in lines}, last=max((row[0] for row in lines), default=0))
+    await _run_isolated(conn, f"table_{record.name}", [
+        f"CREATE SCHEMA IF NOT EXISTS {record.schema}", CreateTable(record, if_not_exists=True)])
 
 
 def _signing_key_row():
@@ -184,6 +285,13 @@ async def ensure_schema() -> None:
 
     Every DDL runs inside a SAVEPOINT so one failure doesn't cascade and
     poison the whole transaction (fixes InFailedSqlTransaction cascade).
+
+    Every step runs once (S-207): it gets a number and a line in aria_engine.schema_steps, and
+    a step with a line is not run again. A step added later runs at the next start: a new ORM
+    table or index, a line in the column list, or a `_run_isolated` call under a name of its own.
+    B-84: this is one transaction at API start, so a long or destructive step is never one of
+    these: no drop, rename or rewrite, no index built CONCURRENTLY, no index or constraint on
+    a large existing table. Such a step is an operator command with a dry run.
     """
     _schema_report.update(ran=False, steps=0, failed=[])
     async with async_engine.begin() as conn:
@@ -194,6 +302,7 @@ async def ensure_schema() -> None:
         await conn.execute(setting, {"name": "statement_timeout", "value": f"{int(SCHEMA_STATEMENT_TIMEOUT_MS)}ms"})
         await conn.execute(text("SELECT pg_advisory_xact_lock(hashtext(:name))"), {"name": "aria.ensure_schema"})
         await conn.execute(setting, {"name": "lock_timeout", "value": f"{int(SCHEMA_LOCK_TIMEOUT_MS)}ms"})
+        await _open_step_record(conn)
         # Create named schemas — nothing in public
         for schema_name in ("aria_data", "aria_engine", "litellm"):
             await _run_isolated(conn, f"schema_{schema_name}",
@@ -306,10 +415,11 @@ async def ensure_schema() -> None:
         bad = [step["step"] for step in _schema_report["failed"]]
         (logger.error if bad else logger.info)(
             "Schema bootstrap: %d steps ran, %d failed%s", _schema_report["steps"], len(bad),
-            f": {bad}" if bad else f" ({len(created)} tables ensured)",
+            f": {bad}" if bad else f" ({len(created)} tables ensured, {len(_steps['recorded'])} steps in the record)",
         )
     _schema_report.update(  # reached only when the transaction committed
         ran=True, lock_timeout_ms=SCHEMA_LOCK_TIMEOUT_MS, statement_timeout_ms=SCHEMA_STATEMENT_TIMEOUT_MS,
+        recorded=len(_steps["recorded"]),
     )
 
 

@@ -663,6 +663,25 @@ Index("idx_akr_service", ApiKeyRotation.service)
 Index("idx_akr_rotated", ApiKeyRotation.rotated_at.desc())
 
 
+class SchemaStep(Base):
+    """One step of ensure_schema() (db/session.py) that is done on this database (S-207).
+
+    ensure_schema() writes the line when the step's statement runs, or when the object the step
+    makes was already there; a step with a line is not run again. Nothing else writes it.
+    Clean-up: none. A row is never removed: removing one makes its step run again.
+    """
+
+    __tablename__ = "schema_steps"
+    __table_args__ = {"schema": "aria_engine"}
+
+    RAN, PRESENT = "ran", "present"  # outcome: the statement ran here / its object was already there
+
+    number: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    step: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    outcome: Mapped[str] = mapped_column(String(20), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
 class EngineSigningKey(Base):
     """A key that the engine signs with and the API verifies with: one row per purpose (S-220).
 
