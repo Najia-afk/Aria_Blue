@@ -310,6 +310,24 @@ class CloseTicketRun(_TicketBody):
     deliverable_path: str | None = None
 
 
+class QueueTicket(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/queue: who gets the ticket, and where it goes when it is handed in."""
+    agent: str | None = Field(default=None, max_length=100)
+    focus: str | None = Field(default=None, max_length=100)
+    move_to: str | None = Field(default=None, max_length=20)
+    note: str | None = None
+    paths: list[str] = Field(default_factory=list)
+
+
+class ExecutorResult(_TicketBody):
+    """Request body for POST /tickets/queue/{entry_id}/result: how the specialist's turn ended. The key is the claim's."""
+    idempotency_key: str
+    status: str
+    content: str | None = None
+    artifacts: list[str] = Field(default_factory=list)
+    error: str | None = None
+
+
 class AskCheck(_TicketBody):
     """Request body for POST /tickets/{ticket_id}/checks: a check of the catalog's list and its parameters."""
     check: str

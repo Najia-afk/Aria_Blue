@@ -189,6 +189,43 @@ class TicketsSkill(BaseSkill):
             f"The check '{check}' of ticket {ticket_id}", self._api.post, f"/tickets/{ticket_id}/checks", body,
         )
 
+    # ── The executor's queue (S-226) ─────────────────────────────────────────
+
+    @logged_method()
+    async def queue_ticket(
+        self, ticket_id: str, agent: str | None = None, focus: str | None = None, move_to: str | None = None,
+        note: str | None = None, paths: list[str] | None = None,
+    ) -> SkillResult:
+        """Queue a ticket for the executor: a specialist gets the whole ticket, and the result returns as one event."""
+        body = _sent(agent=agent, focus=focus, move_to=move_to, note=note, paths=paths)
+        return await self._write(
+            f"The queue entry of ticket {ticket_id}", self._api.post, f"/tickets/{ticket_id}/queue", body,
+        )
+
+    @logged_method()
+    async def withdraw_queued(self, entry_id: str) -> SkillResult:
+        """Take a queued ticket back before the executor started it."""
+        return await self._write(
+            f"The withdrawal of queue entry {entry_id}", self._api.post, f"/tickets/queue/{entry_id}/withdraw", {},
+        )
+
+    @logged_method()
+    async def queued_tickets(
+        self, state: str | None = None, ticket_id: str | None = None, limit: int | None = None,
+    ) -> SkillResult:
+        """The entries of the executor's queue, newest first, each with the event of its result once it has one."""
+        return await self._read("The executor's queue", "/tickets/queue", state=state, ticket_id=ticket_id, limit=limit)
+
+    @logged_method()
+    async def ticket_events(
+        self, ticket_id: str, newest_first: bool | None = None, limit: int | None = None, offset: int | None = None,
+    ) -> SkillResult:
+        """The history of a ticket: every change and every result, oldest first, or newest first when asked."""
+        return await self._read(
+            f"The events of ticket {ticket_id}", f"/tickets/{ticket_id}/events",
+            newest_first=newest_first, limit=limit, offset=offset,
+        )
+
     # ── Sprints ──────────────────────────────────────────────────────────────
 
     @logged_method()

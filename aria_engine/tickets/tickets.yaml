@@ -11,6 +11,8 @@ retention:
   ticket_criteria: kept
   ticket_links: kept
   ticket_runs: kept
+  # S-226: an entry of the executor's queue ends (closed, withdrawn, expired, not started) and is kept with its ticket.
+  ticket_queue: kept
   sprints: kept
   # S-222: a check result is kept with its ticket; a register entry is the record of an operator's decision.
   ticket_checks: kept
@@ -71,6 +73,39 @@ runs:
   open_per_specialist_session: 1
   # The model of a run is an id of aria_models/models.yaml, never a provider's name.
   model: catalog_id
+
+# S-226: the executor runs what an agent queued on a turn of its own, one entry at a time, and
+# chooses nothing: no entry, no work. An entry names a ticket, the agent that gets it (the one
+# that queued it, or an agent it can delegate to: aria_skills/agent_manager) and the state the
+# ticket moves to when the work is handed in. The claim opens a run of the ticket under a lease.
+# Leases expire by time: a lease that ran out while no turn of its session is running closes the
+# run as expired_outcome (the ticket goes where that outcome says), leaves a lease_expired event,
+# and the entry returns to the queue until it was claimed max_attempts times; then it ends as
+# `expired` and stays in the table. Nothing removes an entry.
+executor:
+  enabled: true
+  tick_seconds: 30
+  # Added to the time limit of a delegated turn (aria_engine/limits.py): the engine waits for the
+  # turn that long, and the lease runs out later than that, so a failed turn is reported first.
+  message_margin_seconds: 90
+  lease_margin_seconds: 180
+  max_attempts: 2
+  session_type: scoped
+  # How a specialist's turn ended -> the outcome its run is closed with (run_outcomes, above).
+  # done: the turn ended by itself; cut: the engine ended it at its budget; blocked: its answer
+  # begins with blocked_answer; failed: the turn was not served.
+  outcome_of_turn: {done: finished, cut: released, blocked: released, failed: failed}
+  blocked_answer: "BLOCKED:"
+  expired_outcome: released
+  entry_states:
+    queued:      {label: Waits for the executor, open: true}
+    claimed:     {label: A specialist is at work, open: true}
+    closed:      {label: Result recorded on the ticket}
+    withdrawn:   {label: Taken back before it started}
+    expired:     {label: Every lease ran out}
+    not_started: {label: Could not be started}
+  paths_per_entry: 20
+  path_chars: 300
 
 # Information, not a rule: a ticket states how many of its runs ended unfinished, and
 # needs_attention once that reaches the threshold its holder set on it (attention_after_runs).
@@ -259,7 +294,8 @@ relation_kinds:
   supersedes:      {label: Supersedes}
 
 events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
-         check_run, check_settled, registered]
+         check_run, check_settled, registered,
+         queued, queue_withdrawn, queue_not_started, lease_expired, executor_result]
 
 # private: kept from an isolated agent (the publisher), from public posts, from exports and from
 # the repository. The agent a private ticket is assigned to, the coordinator and the operator read it.

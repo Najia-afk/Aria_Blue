@@ -78,4 +78,18 @@ the left still works today. If one is retired later, calling it answers with the
 The hourly tools (`hourly_goals__*` and the hourly goal tools of `api_client`) have no ticket
 counterpart and stay as they are.
 
+## The executor's queue (S-226)
+
+The executor runs only what you queue; it chooses no work.
+
+- `tickets__queue_ticket({"ticket_id": "...", "agent": "devops", "move_to": "done", "paths": ["..."], "note": "..."})`:
+  a specialist gets the whole ticket in its prompt; the answer shows the exact packet.
+- `tickets__queued_tickets({"ticket_id": "..."})`: the state of each entry and, in `result`, the event of its result.
+- `tickets__ticket_events({"ticket_id": "...", "newest_first": true})`: the history; an `executor_result` event names
+  the specialist's `session_id`, the artifact paths and the move that was made.
+- `tickets__withdraw_queued({"entry_id": "..."})`: take an entry back before it started.
+
+A lease that runs out returns the ticket to ready and the entry to the queue, with a `lease_expired` event,
+as often as the catalog allows (`executor.max_attempts`); then the entry ends as expired. `agent_manager__spawn_focused_agent` stays as it is.
+
 Not in this skill: opening and closing a run on a ticket (the executor does that).

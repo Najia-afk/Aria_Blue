@@ -70,7 +70,8 @@ def test_the_table_of_the_skill_guide_is_the_table_of_the_manifest_and_its_calls
 
 WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/tickets/goal-1/transitions": "MoveTicket",
           "/tickets/goal-1/criteria": "CreateCriterion", "/tickets/goal-1/criteria/c-1": "UpdateCriterion",
-          "/tickets/goal-1/checks": "AskCheck", "/tickets/sprints": "CreateSprint"}
+          "/tickets/goal-1/checks": "AskCheck", "/tickets/sprints": "CreateSprint",
+          "/tickets/goal-1/queue": "QueueTicket"}
 
 
 @pytest.mark.asyncio
@@ -94,6 +95,12 @@ WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/ticke
      call.post("/tickets/goal-1/checks", data={"check": "artifact_exists", "params": {"path": "aria_memories/notes/n.md"}})),
     ("create_sprint", {"name": "sprint-9", "starts_on": "2026-12-21", "capacity": 8},
      call.post("/tickets/sprints", data={"name": "sprint-9", "starts_on": "2026-12-21", "capacity": 8})),
+    # S-226: the executor's queue and the event log
+    ("queue_ticket", {"ticket_id": "goal-1", "focus": "research", "move_to": "done", "paths": ["aria_memories/notes/n.md"]},
+     call.post("/tickets/goal-1/queue", data={"focus": "research", "move_to": "done", "paths": ["aria_memories/notes/n.md"]})),
+    ("queued_tickets", {"ticket_id": "goal-1"}, call.get("/tickets/queue", params={"ticket_id": "goal-1"})),
+    ("ticket_events", {"ticket_id": "goal-1", "newest_first": True},
+     call.get("/tickets/goal-1/events", params={"newest_first": True})),
 ])
 async def test_a_tool_is_one_request_with_the_fields_that_were_given(api, method, arguments, sent):
     import schemas.requests as requests

@@ -25,6 +25,7 @@ from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError
 from aria_engine import private_session
 from aria_engine.session_titles import resolve_session_title
+from aria_engine.tickets.kept import sessions_not_held
 from aria_engine.turns_in_progress import running_sessions
 from db.models import (
     Base,
@@ -768,7 +769,7 @@ class NativeSessionManager:
                 EngineChatMessage,
                 EngineChatMessage.session_id == EngineChatSession.id,
             )
-            .where(EngineChatSession.updated_at < cutoff, private_session.kept_sessions())
+            .where(EngineChatSession.updated_at < cutoff, private_session.kept_sessions(), sessions_not_held())
             .group_by(EngineChatSession.id)
         )
 
@@ -965,6 +966,7 @@ class NativeSessionManager:
             EngineChatSession.session_type == session_type,
             EngineChatSession.updated_at < cutoff,
             private_session.kept_sessions(),
+            sessions_not_held(),
         )
 
         async with self._async_session() as session:

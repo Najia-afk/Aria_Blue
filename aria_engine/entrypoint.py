@@ -32,6 +32,7 @@ class AriaEngine:
         self.config = config or EngineConfig.from_env()
         self._shutdown_event = asyncio.Event()
         self._scheduler = None
+        self._ticket_executor = None
         self._agent_pool = None
         self._health_server = None
         self._db_engine = None
@@ -70,6 +71,7 @@ class AriaEngine:
         # Phase 4: Start scheduler (cron jobs from DB)
         await self._init_scheduler()
         logger.info("✅ Phase 4: Scheduler started")
+        await self._init_ticket_executor()
 
         # Phase 5: Health endpoint
         await self._init_health()
@@ -134,6 +136,13 @@ class AriaEngine:
         )
         await self._scheduler.start()
 
+    async def _init_ticket_executor(self):
+        """Start the executor of the ticket queue (S-226): it runs what an agent queued, nothing else."""
+        from aria_engine.tickets.executor import TicketExecutor
+
+        self._ticket_executor = TicketExecutor()
+        await self._ticket_executor.start()
+
     async def _init_health(self):
         """Minimal aiohttp health server on port 8081."""
         try:
@@ -162,6 +171,8 @@ class AriaEngine:
 
     async def _cleanup(self):
         """Graceful shutdown."""
+        if self._ticket_executor:
+            await self._ticket_executor.stop()
         if self._scheduler:
             await self._scheduler.stop()
         if self._agent_pool:
