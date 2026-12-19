@@ -145,7 +145,7 @@ def test_search_writes_nothing_and_records_the_access_after_the_answer_only_when
     plain = http.get("/memories/search", params={"query": "what did we learn"}).json()
 
     assert request.writes == [] and api.record.sent == []  # a bare GET changes nothing, anywhere
-    assert list(plain) == ["memories", "query"]
+    assert list(plain) == ["memories", "query", "withheld"] and plain["withheld"] == {}  # S-175: nothing kept back
     shape = (_columns(Memory) - {"embedding"}) | {"similarity", "effective_importance"}
     assert all(set(memory) == shape for memory in plain["memories"])
     assert [(m["access_count"], m["similarity"], m["effective_importance"]) for m in plain["memories"]] == [

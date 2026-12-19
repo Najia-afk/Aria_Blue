@@ -204,8 +204,8 @@ def test_a_search_on_agent_work_gets_no_personal_row_and_is_told_how_many(api):
 
     own = api.read_as(api.scope.OWNER_CHAT, "personal").http.get("/memories/search", params={"query": "tea"})
     assert own.json()["withheld"] == {}  # B-64: a personal memory is usable in the owner's session at once
-    assert api.db.classes_read("SELECT aria_data.semantic_memories.id") == [["public", "internal", "personal"]]
-    assert not any("GROUP BY" in sql for sql in api.db.sql)
+    # A reader that receives every class a row can hold: nothing is added to the index read (S-145).
+    assert len(api.db.sql) == 1 and "sensitivity IN" not in api.db.sql[0]
 
 
 def test_every_listing_and_text_search_of_her_tools_goes_through_the_filter(api):
