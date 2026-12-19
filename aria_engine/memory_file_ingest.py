@@ -27,15 +27,12 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import math
 import os
 import re
-import asyncio
 from datetime import date, datetime, timezone
 from pathlib import Path
 from typing import Any
 
-import httpx
 from sqlalchemy import func, select, update
 
 logger = logging.getLogger("aria.memory_file_ingest")
@@ -43,14 +40,12 @@ logger = logging.getLogger("aria.memory_file_ingest")
 SOUVENIRS_ROOT = Path(__file__).resolve().parent.parent / "aria_souvenirs"
 # Code snapshots mirrored into each dated folder -- not knowledge, skip them.
 IGNORE_DIR_NAMES = {"aria_files"}
-# The shared generate_embedding() in routers.memories uses a 2.5s timeout
-# tuned for interactive chat-context injection -- too tight for a bulk pass
-# over hundreds of files, where it was silently tripping the 120s fallback
-# circuit breaker mid-batch (degrading the rest of the run to low-quality
-# hash vectors without erroring). Batch ingestion calls LiteLLM directly with
-# its own generous timeout + retry instead, and never persists a fallback
-# vector -- a failed embedding is recorded as an error and the file is left
-# for the next (idempotent) run.
+# An interactive embedding has a short timeout and a breaker, tuned for the
+# recall of a chat turn -- too tight for a bulk pass over hundreds of files.
+# Batch ingestion calls the one embedding function (aria_engine.embeddings)
+# with its own generous timeout + retries, which neither obeys nor opens the
+# breaker. A failed embedding is recorded as an error and the file is left
+# for the next (idempotent) run: no vector is ever stored in its place.
 BATCH_EMBED_TIMEOUT_SECONDS = 30.0
 BATCH_EMBED_RETRIES = 2
 SOURCE_TAG = "aria_souvenirs_file"
@@ -112,38 +107,14 @@ def _iter_souvenir_markdown_files():
 
 
 async def _generate_embedding_batch(text: str) -> list[float]:
-    """Fetch a real embedding with a batch-appropriate timeout + retry.
+    """The one embedding function with a bulk pass's patience: timeout + retries, no breaker.
 
-    Raises on failure instead of ever returning a hash-based fallback
-    vector -- callers must treat a raised exception as "skip this file",
-    not "persist something anyway".
+    Raises on failure -- callers must treat a raised exception as "skip this
+    file", not "persist something anyway".
     """
-    from aria_models.loader import get_embedding_model
+    from aria_engine.embeddings import embed_text
 
-    litellm_url = os.environ.get("LITELLM_URL", "http://litellm:4000")
-    litellm_key = os.environ.get("LITELLM_MASTER_KEY", "")
-    model = get_embedding_model() or "embedding"
-
-    last_exc: Exception | None = None
-    for attempt in range(BATCH_EMBED_RETRIES + 1):
-        try:
-            async with httpx.AsyncClient() as client:
-                resp = await client.post(
-                    f"{litellm_url}/v1/embeddings",
-                    json={"model": model, "input": text},
-                    headers={"Authorization": f"Bearer {litellm_key}"},
-                    timeout=httpx.Timeout(BATCH_EMBED_TIMEOUT_SECONDS),
-                )
-                resp.raise_for_status()
-                embedding = resp.json().get("data", [{}])[0].get("embedding")
-                if isinstance(embedding, list) and embedding:
-                    return embedding
-                raise ValueError("empty embedding from LiteLLM response")
-        except Exception as exc:
-            last_exc = exc
-            if attempt < BATCH_EMBED_RETRIES:
-                await asyncio.sleep(1.5 * (attempt + 1))
-    raise last_exc or RuntimeError("embedding failed with no exception captured")
+    return await embed_text(text, timeout=BATCH_EMBED_TIMEOUT_SECONDS, retries=BATCH_EMBED_RETRIES)
 
 
 async def repair_zero_embeddings(
@@ -155,6 +126,7 @@ async def repair_zero_embeddings(
     """Repair a bounded legacy zero-vector cohort without altering source text."""
     from db.models import SemanticMemory
     from aria_models.loader import get_embedding_model
+    from aria_engine.embeddings import vector_problem
 
     if not 1 <= limit <= 100:
         raise ValueError("limit must be between 1 and 100")
@@ -186,10 +158,7 @@ async def repair_zero_embeddings(
                     vector = embeddings.get(digest)
                     if vector is None:
                         vector = await _generate_embedding_batch(embedded_text)
-                        if (not isinstance(vector, list) or len(vector) != 768
-                                or not all(isinstance(value, (int, float)) and not isinstance(value, bool)
-                                           and math.isfinite(value) for value in vector)
-                                or not any(value != 0 for value in vector)):
+                        if vector_problem(vector):
                             raise ValueError("invalid replacement embedding")
                         embeddings[digest] = vector
                     original_metadata = row.metadata_json or {}

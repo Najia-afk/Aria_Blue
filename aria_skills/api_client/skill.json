@@ -207,7 +207,7 @@
     },
     {
       "name": "delete_memory",
-      "description": "Delete a memory by key.",
+      "description": "Delete a memory by key. When no memory has the key, nothing is deleted and the call fails with that reason.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -217,6 +217,20 @@
           }
         },
         "required": ["key"]
+      }
+    },
+    {
+      "name": "get_data_health",
+      "description": "Read the daily data-health rows, newest first. Each row holds, for one day, the number of rows in every store and the retrieval canary: recall at k of semantic search on the evaluation set named in the answer, or why it was not measured. One row is written a day; no model is called to read it.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer",
+            "description": "How many of the newest rows to return (default: 7)"
+          }
+        },
+        "required": []
       }
     },
     {

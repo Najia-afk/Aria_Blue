@@ -332,12 +332,15 @@ class MemoryCacheManager:
 
     def get_vector_health(self) -> dict[str, Any]:
         """Return vector dimensionality and source health metrics."""
+        from aria_models.loader import get_embedding_dimensions
+
+        expected = get_embedding_dimensions()
         total_source = self._fallback_count + self._remote_count
         return {
             "dimensions_seen": dict(self._embedding_dims_seen),
-            "expected_dims": 768,
+            "expected_dims": expected,
             "dimension_consistent": len(self._embedding_dims_seen) <= 1
-                                    and 768 in self._embedding_dims_seen or not self._embedding_dims_seen,
+                                    and expected in self._embedding_dims_seen or not self._embedding_dims_seen,
             "remote_count": self._remote_count,
             "fallback_count": self._fallback_count,
             "remote_ratio": round(self._remote_count / total_source, 4) if total_source else 1.0,

@@ -1,0 +1,10 @@
+{
+  "k": 2,
+  "queries": [
+    {"id": "quota", "query": "when does the quota block end", "expected": ["m1"]},
+    {"id": "souvenir", "query": "december sprint souvenir",
+     "expected": [{"metadata.file_path": "aria_souvenirs/synthetic/SOUVENIR.md"}]},
+    {"id": "two-rows", "query": "allowance reserves and working memory export", "expected": ["m4", "m5"]},
+    {"id": "missing", "query": "sprint prompt core modules", "expected": ["m2", "m9"]}
+  ]
+}

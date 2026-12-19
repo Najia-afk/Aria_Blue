@@ -22,6 +22,7 @@ from db.models import Memory, SemanticMemory, WorkingMemory, Thought, LessonLear
 from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector, SummarizeSession, UpdateMemory
+from aria_engine.embeddings import EmbeddingError, embed_text
 
 try:
     from aria_models.loader import (
@@ -40,12 +41,9 @@ except ImportError:
     def _normalize_temperature(model_id: str, temperature: float | None) -> float | None:
         return temperature
 
-# LiteLLM connection for embeddings
+# LiteLLM connection of the session summary; embeddings go through aria_engine.embeddings
 LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm:4000")
 LITELLM_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
-EMBED_REMOTE_TIMEOUT_SECONDS = float(os.environ.get("EMBED_REMOTE_TIMEOUT_SECONDS", "2.5"))
-EMBED_REMOTE_RETRY_AFTER_SECONDS = int(os.environ.get("EMBED_REMOTE_RETRY_AFTER_SECONDS", "120"))
-_EMBED_REMOTE_DISABLED_UNTIL: datetime | None = None
 
 logger = logging.getLogger(__name__)
 
@@ -218,52 +216,8 @@ async def create_or_update_memory(
 # ===========================================================================
 
 async def generate_embedding(text: str) -> list[float]:
-    """Return a valid learned embedding or fail explicitly without a substitute."""
-    import httpx
-    global _EMBED_REMOTE_DISABLED_UNTIL
-
-    # ── Check memory cache first ────────────────────────────────────────
-    try:
-        from aria_engine.memory_cache import get_memory_cache
-        _mcache = get_memory_cache()
-        cached = _mcache.get_embedding(text)
-        if cached is not None:
-            _mcache.record_embedding_latency(0.0, source="cached")
-            return cached
-    except Exception:
-        _mcache = None
-
-    now_utc = datetime.now(timezone.utc)
-    if _EMBED_REMOTE_DISABLED_UNTIL and now_utc < _EMBED_REMOTE_DISABLED_UNTIL:
-        raise RuntimeError("embedding service is temporarily unavailable")
-
-    _t0 = time.monotonic()
-    try:
-        async with httpx.AsyncClient() as client:
-            resp = await client.post(
-                f"{LITELLM_URL}/v1/embeddings",
-                json={"model": _get_embedding_model(), "input": text},
-                headers={"Authorization": f"Bearer {LITELLM_KEY}"},
-                timeout=httpx.Timeout(EMBED_REMOTE_TIMEOUT_SECONDS),
-            )
-            resp.raise_for_status()
-            embedding = resp.json().get("data", [{}])[0].get("embedding")
-            if (isinstance(embedding, list) and len(embedding) == 768
-                    and all(isinstance(value, (int, float)) and not isinstance(value, bool)
-                            and math.isfinite(value) for value in embedding)
-                    and any(value != 0 for value in embedding)):
-                _EMBED_REMOTE_DISABLED_UNTIL = None
-                _lat = (time.monotonic() - _t0) * 1000
-                if _mcache:
-                    _mcache.put_embedding(text, embedding)
-                    _mcache.record_embedding_latency(_lat, source="remote")
-                    _mcache.record_embedding_dims(len(embedding))
-                return embedding
-            raise ValueError("invalid embedding from LiteLLM response")
-    except Exception as exc:
-        _EMBED_REMOTE_DISABLED_UNTIL = datetime.now(timezone.utc) + timedelta(seconds=EMBED_REMOTE_RETRY_AFTER_SECONDS)
-        logger.warning("LiteLLM embedding failed; refusing substitute vector: %s", exc)
-        raise RuntimeError("embedding service failed to return a valid vector") from exc
+    """The vector of ``text`` from the one embedding function (S-164), or its EmbeddingError."""
+    return await embed_text(text)
 
 
 @router.get("/memories/semantic/stats")
@@ -898,7 +852,9 @@ async def get_memory_by_key(key: str, db: AsyncSession = Depends(get_db)):
 
 @router.delete("/memories/{key}")
 async def delete_memory(key: str, db: AsyncSession = Depends(get_db)):
-    await db.execute(delete(Memory).where(Memory.key == key))
+    result = await db.execute(delete(Memory).where(Memory.key == key))
+    if not result.rowcount:
+        raise HTTPException(status_code=404, detail="No memory has this key")
     await db.commit()
     return {"deleted": True, "key": key}
 
@@ -1132,6 +1088,7 @@ async def unified_memory_search(
         else [t.strip() for t in types.split(",")]
     )
     results: list[dict] = []
+    not_searched: dict[str, str] = {}
 
     # 1. Semantic search (vector)
     if "semantic" in search_types:
@@ -1163,8 +1120,10 @@ async def unified_memory_search(
                         "source": mem.source,
                         "created_at": _dt_iso_utc(mem.created_at),
                     })
-        except Exception:
-            pass
+        except Exception as e:
+            # S-164: an answer without its semantic part says so, with the reason when it is the embedding.
+            not_searched["semantic"] = str(e) if isinstance(e, EmbeddingError) else type(e).__name__
+            logger.warning("Semantic part of /memory-search not run: %s", not_searched["semantic"])
 
     # 2. KV Memory text search
     if "kv" in search_types:
@@ -1303,6 +1262,7 @@ async def unified_memory_search(
         "results": results[:limit * 2],
         "total": len(results),
         "by_type": type_counts,
+        **({"not_searched": not_searched} if not_searched else {}),
     }
 
 

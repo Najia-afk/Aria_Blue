@@ -242,16 +242,10 @@ class EmbeddingSentimentClassifier:
 
     # ── embedding generation ────────────────────────────────────────
     async def _embed(self, text: str) -> list[float]:
-        """Generate embedding via LiteLLM proxy using configured model."""
-        import httpx
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.post(
-                f"{self._litellm_url}/v1/embeddings",
-                json={"model": self._embedding_model, "input": text[:2000]},
-                headers={"Authorization": f"Bearer {self._litellm_key}"},
-            )
-            resp.raise_for_status()
-            return resp.json()["data"][0]["embedding"]
+        """The vector of ``text`` from the one embedding function (S-164); it raises when there is none."""
+        from aria_engine.embeddings import embed_text
+
+        return await embed_text(text[:2000])
 
     # ── reference lookup via API ────────────────────────────────────
     async def _find_nearest_references(

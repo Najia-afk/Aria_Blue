@@ -11,10 +11,8 @@ Sentiment endpoints have been extracted to routers/sentiment.py.
 
 import hashlib
 import logging
-import os
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
@@ -30,33 +28,12 @@ from db.models import (
 )
 from deps import get_db
 
-try:
-    from aria_models.loader import get_embedding_model as _get_embedding_model
-except ImportError:
-    def _get_embedding_model() -> str:
-        return ""
-
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm:4000")
-LITELLM_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
+# S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
+from aria_engine.embeddings import embed_text as _generate_embedding
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/analysis", tags=["Analysis"])
-
-
-async def _generate_embedding(text: str) -> list[float]:
-    """Generate embedding via LiteLLM embedding endpoint.
-    Falls back to zero-vector if Ollama/LiteLLM is unreachable (timeout 5s).
-    """
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            f"{LITELLM_URL}/v1/embeddings",
-            json={"model": _get_embedding_model(), "input": text},
-            headers={"Authorization": f"Bearer {LITELLM_KEY}"},
-            timeout=5,
-        )
-        resp.raise_for_status()
-        return resp.json()["data"][0]["embedding"]
 
 
 def _compact_text(text: str | None, limit: int = 280) -> str:

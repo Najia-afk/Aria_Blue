@@ -318,6 +318,20 @@ class AriaAPIClient(BaseSkill):
             return f"the API answered HTTP {status}"
         return f"the API answered HTTP {status}: {detail.strip().splitlines()[0][:300]}"
 
+    @staticmethod
+    def _embedding_failure(exc: Exception) -> str | None:
+        """S-164: the reason a route wrote when it could not embed (its HTTP 502), else None."""
+        response = getattr(exc, "response", None)
+        if getattr(response, "status_code", None) != 502:
+            return None
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            return None
+        if isinstance(detail, str) and detail.startswith("Embedding generation failed"):
+            return detail.splitlines()[0][:300]
+        return None
+
     _RETRY_OR_CORRECT = (
         "What you can do: if the reason names a problem with the call, correct it and call again; "
         "otherwise call again later."
@@ -405,12 +419,22 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.fail(self._artifact_error("set memory", e))
     
     async def delete_memory(self, key: str) -> SkillResult:
-        """Delete a memory."""
+        """Delete a memory. A key that holds no memory deletes nothing, and the answer says so."""
         try:
             resp = await self._request_with_retry("DELETE", f"/memories/{key}")
             return SkillResult.ok({"deleted": True, "key": key})
         except Exception as e:
+            if getattr(getattr(e, "response", None), "status_code", None) == 404:
+                return SkillResult.fail(f"Nothing was deleted: {self._failure_reason(e)}")
             return SkillResult.fail(f"Failed to delete memory: {e}")
+
+    async def get_data_health(self, days: int = 7) -> SkillResult:
+        """DA-9: the daily data-health rows, newest first: rows per store and the retrieval canary."""
+        try:
+            resp = await self._request_with_retry("GET", "/data-health", params={"days": days})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to get data health: {self._failure_reason(e)}")
     
     # ========================================
     # Goals
@@ -1695,6 +1719,10 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("POST", "/memories/semantic", json=data)
             return self._stored_or_fail("store semantic memory", resp.json())
         except Exception as e:
+            if reason := self._embedding_failure(e):
+                return SkillResult.fail(
+                    f"The semantic memory was NOT stored: {reason}. No copy of it was kept. Call again later."
+                )
             return SkillResult.fail(self._artifact_error("store semantic memory", e))
 
     # ========================================
@@ -1742,6 +1770,8 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("GET", "/memories/search", params=params)
             return SkillResult.ok(resp.json())
         except Exception as e:
+            if reason := self._embedding_failure(e):
+                return SkillResult.fail(f"Semantic search was not run: {reason}")
             return SkillResult.fail(f"Failed to search semantic memories: {e}")
 
     async def search_archived_conversations(

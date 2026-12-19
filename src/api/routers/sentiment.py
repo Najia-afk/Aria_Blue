@@ -17,7 +17,6 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any
 
-import httpx
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
@@ -33,14 +32,9 @@ from db.models import (
 from deps import get_db
 from schemas.requests import SentimentFeedback
 
-try:
-    from aria_models.loader import get_embedding_model as _get_embedding_model
-except ImportError:
-    def _get_embedding_model() -> str:
-        return ""
+# S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
+from aria_engine.embeddings import embed_text as _generate_embedding
 
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm:4000")
-LITELLM_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
 
 logger = logging.getLogger(__name__)
 
@@ -62,19 +56,17 @@ _TRANSCRIPT_TIME_RE = re.compile(
 )
 
 
-async def _generate_embedding(text: str) -> list[float]:
-    """Generate embedding via LiteLLM embedding endpoint.
-    Falls back to zero-vector if Ollama/LiteLLM is unreachable (timeout 5s).
+async def _embedding_or_none(text: str, failures: list[str]) -> list[float] | None:
+    """The vector of ``text``, or None with the reason added to ``failures`` (S-164).
+
+    A sentiment row is stored for search with a real vector or not at all.
     """
-    async with httpx.AsyncClient() as client:
-        resp = await client.post(
-            f"{LITELLM_URL}/v1/embeddings",
-            json={"model": _get_embedding_model(), "input": text},
-            headers={"Authorization": f"Bearer {LITELLM_KEY}"},
-            timeout=5,
-        )
-        resp.raise_for_status()
-        return resp.json()["data"][0]["embedding"]
+    try:
+        return await _generate_embedding(text)
+    except Exception as e:
+        logger.warning("Sentiment not stored for search, embedding failed: %s", e)
+        failures.append(str(e))
+        return None
 
 
 def _sentiment_label_from_valence(valence: float) -> str:
@@ -430,11 +422,11 @@ async def analyze_message_sentiment(req: SentimentRequest, db: AsyncSession = De
             content_text = (f"Sentiment: {sentiment.primary_emotion} "
                             f"(v={sentiment.valence:.2f}, a={sentiment.arousal:.2f}, d={sentiment.dominance:.2f})")
 
-            try:
-                embedding = await _generate_embedding(content_text)
-            except Exception as e:
-                logger.warning("Embedding generation failed: %s", e)
-                embedding = [0.0] * 768
+            failures: list[str] = []
+            embedding = await _embedding_or_none(content_text, failures)
+            if embedding is None:
+                result.update(stored=False, reason=failures[0])
+                return result
             mem = SemanticMemory(
                 content=content_text,
                 summary=content_text[:100],
@@ -508,6 +500,7 @@ async def backfill_sentiment_from_sessions(
 
         stored = 0
         skipped = 0
+        semantic_failures: list[str] = []
         sample: list[dict[str, Any]] = []
 
         for msg in messages:
@@ -625,21 +618,17 @@ async def backfill_sentiment_from_sessions(
 
             # Also store semantic memory for search
             if req.store_semantic:
-                try:
-                    embedding = await _generate_embedding(text)
-                except Exception as e:
-                    logger.warning("Embedding generation failed: %s", e)
-                    embedding = [0.0] * 768
-
-                db.add(SemanticMemory(
-                    content=text,
-                    summary=text[:100],
-                    category="sentiment",
-                    embedding=embedding,
-                    importance=max(0.3, abs(float(sentiment.valence))),
-                    source="session_backfill",
-                    metadata_json=_build_sentiment_metadata(sentiment, text, origin),
-                ))
+                embedding = await _embedding_or_none(text, semantic_failures)
+                if embedding is not None:
+                    db.add(SemanticMemory(
+                        content=text,
+                        summary=text[:100],
+                        category="sentiment",
+                        embedding=embedding,
+                        importance=max(0.3, abs(float(sentiment.valence))),
+                        source="session_backfill",
+                        metadata_json=_build_sentiment_metadata(sentiment, text, origin),
+                    ))
 
             stored += 1
 
@@ -653,6 +642,8 @@ async def backfill_sentiment_from_sessions(
             "messages_found": len(messages),
             "stored": 0 if req.dry_run else stored,
             "skipped": skipped,
+            "semantic_not_stored": len(semantic_failures),
+            **({"semantic_reason": semantic_failures[0]} if semantic_failures else {}),
             "sample": sample,
         }
     except Exception as e:
@@ -821,28 +812,26 @@ async def analyze_realtime_user_reply_sentiment(
         db.add(event)
 
         semantic_id: str | None = None
+        semantic_failures: list[str] = []
         if req.store_semantic:
             content_text = (
                 f"Sentiment: {sentiment.primary_emotion} "
                 f"(v={sentiment.valence:.2f}, a={sentiment.arousal:.2f}, d={sentiment.dominance:.2f})"
             )
-            try:
-                embedding = await _generate_embedding(text)
-            except Exception as e:
-                logger.warning("Embedding generation failed: %s", e)
-                embedding = [0.0] * 768
-            mem = SemanticMemory(
-                content=content_text,
-                summary=content_text[:100],
-                category="sentiment",
-                embedding=embedding,
-                importance=max(0.3, abs(float(sentiment.valence))),
-                source="realtime_reply",
-                metadata_json=metadata,
-            )
-            db.add(mem)
-            await db.flush()
-            semantic_id = str(mem.id)
+            embedding = await _embedding_or_none(text, semantic_failures)
+            if embedding is not None:
+                mem = SemanticMemory(
+                    content=content_text,
+                    summary=content_text[:100],
+                    category="sentiment",
+                    embedding=embedding,
+                    importance=max(0.3, abs(float(sentiment.valence))),
+                    source="realtime_reply",
+                    metadata_json=metadata,
+                )
+                db.add(mem)
+                await db.flush()
+                semantic_id = str(mem.id)
 
         await db.commit()
 
@@ -851,6 +840,7 @@ async def analyze_realtime_user_reply_sentiment(
             "message_id": str(message_row.id),
             "event_id": str(event.id),
             "semantic_id": semantic_id,
+            **({"semantic_reason": semantic_failures[0]} if semantic_failures else {}),
             "tone_recommendation": tone,
             "sentiment": {
                 "sentiment": sentiment_label,
@@ -905,6 +895,7 @@ async def backfill_sentiment_from_session_messages(
 
         scored = 0
         skipped_existing = 0
+        semantic_failures: list[str] = []
         sample: list[dict[str, Any]] = []
 
         for message_row in messages:
@@ -973,22 +964,19 @@ async def backfill_sentiment_from_session_messages(
                     f"Sentiment: {sentiment.primary_emotion} "
                     f"(v={sentiment.valence:.2f}, a={sentiment.arousal:.2f}, d={sentiment.dominance:.2f})"
                 )
-                try:
-                    embedding = await _generate_embedding(text)
-                except Exception as e:
-                    logger.warning("Embedding generation failed: %s", e)
-                    embedding = [0.0] * 768
-                db.add(
-                    SemanticMemory(
-                        content=content_text,
-                        summary=content_text[:100],
-                        category="sentiment",
-                        embedding=embedding,
-                        importance=max(0.3, abs(float(sentiment.valence))),
-                        source="backfill_session_messages",
-                        metadata_json=_build_sentiment_metadata(sentiment, text, origin),
+                embedding = await _embedding_or_none(text, semantic_failures)
+                if embedding is not None:
+                    db.add(
+                        SemanticMemory(
+                            content=content_text,
+                            summary=content_text[:100],
+                            category="sentiment",
+                            embedding=embedding,
+                            importance=max(0.3, abs(float(sentiment.valence))),
+                            source="backfill_session_messages",
+                            metadata_json=_build_sentiment_metadata(sentiment, text, origin),
+                        )
                     )
-                )
 
             scored += 1
 
@@ -1000,6 +988,8 @@ async def backfill_sentiment_from_session_messages(
             "messages_scanned": len(messages),
             "scored": scored,
             "skipped_existing": skipped_existing,
+            "semantic_not_stored": len(semantic_failures),
+            **({"semantic_reason": semantic_failures[0]} if semantic_failures else {}),
             "sample": sample,
         }
     except Exception as e:
