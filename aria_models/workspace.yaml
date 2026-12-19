@@ -283,7 +283,7 @@ flow:
     # their order, back: drawn back from its target (a read comes back from the database), and both: a
     # request and its answer, a head at each end.
     kinds:
-      - {key: schedule, label: Scheduled run, colour: amber}
+      - {key: schedule, label: Scheduled run, colour: amber, through: chat_engine}
       - {key: delegation, label: Delegation, colour: pink}
       - {key: tool, label: Tool call, colour: cyan, both: true}
       - {key: holds, label: Holds the skill, colour: cyan}

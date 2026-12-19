@@ -109,8 +109,9 @@
             const kept = child => !hideIdle || !(quiet(child) || (wanted.size > 0 && child.no_count === true));
             const shown = [...listed.filter(child => wanted.has(child.id)), ...lit.filter(child => !known.has(child.id)),
                 ...listed.filter(child => !wanted.has(child.id) && kept(child))].slice(0, detail.limit > 0 ? detail.limit : Infinity);
+            // A child that is drawn only because the lit trace passes through it shows no figure: not a 0 beside the path.
             shown.forEach(child => add({ role: 'child', sub: '', ...child, layer: node.layer, child: true,
-                                         ...(quiet(child) ? { idle: true } : {}) }, depth + 1, node.id));
+                                         ...(!quiet(child) ? {} : wanted.has(child.id) ? { sub: '' } : { idle: true }) }, depth + 1, node.id));
             const all = listed.length + (detail.more_children || 0);
             const quietAll = detail.idle > 0 ? detail.idle : 0;
             const quietShown = shown.filter(quiet).length;
@@ -521,6 +522,11 @@
         }
     }
 
+    // A name a little wider than its box is written a little smaller before it is cut.
+    function squeeze(text, width, size) {
+        for (let at = size - 0.5; at >= size - 2.5 && text.getComputedTextLength() > width; at -= 0.5) text.setAttribute('font-size', at);
+    }
+
     function subLine(node) {
         return [node.isolated ? 'isolated' : '', node.sub || ''].filter(Boolean).join(' · ');
     }
@@ -563,6 +569,7 @@
                 make('text', { class: 'flow-node-icon', x: badge.x, y: badge.y + 0.5 }, node.icon || '◻️'),
                 label, sub);
             if (mark) group.append(make('text', { class: 'flow-node-mark', x: box.x + box.width - 14, y: box.y + box.height - 9 }, mark));
+            squeeze(label, box.width - 20, plan.g.label);
             fit(label, box.width - 20);
             fit(sub, box.width - (mark ? 34 : 20));
         }

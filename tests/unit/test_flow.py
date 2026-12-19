@@ -408,7 +408,7 @@ def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_thr
     assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["tool"] and body["legend"] == FLOW["legend"]
     steps = {kind["key"]: kind for kind in FLOW["trace"]["kinds"]}
     assert steps["request"]["through"] == ["api_client", "guards"] and {key for key, kind in steps.items() if kind.get("both")} == {"tool", "request"}
-    assert not steps["read"].get("both") and steps["read"]["back"] is True
+    assert not steps["read"].get("both") and steps["read"]["back"] is True and steps["schedule"]["through"] == "chat_engine"
     # The box of the guards: the refusals of the period by guard, with the reading of GET /security-events/guards.
     from aria_engine import guard_events
 

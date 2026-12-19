@@ -753,8 +753,9 @@ def test_with_the_idle_hidden_an_open_api_draws_the_routers_of_the_lit_trace_and
     under = lambda box: [(node["id"], node["label"]) for node in nodes if node.get("under") == box]  # noqa: E731
     # A router the read does not hold among its children is drawn when the trace passes through it.
     assert under("api") == [("router:r1", "r1"), ("router:r7", "r7"), ("api:more", "6 more")]
-    # A table on the path is drawn though nothing was written to it; the other stays behind the line.
+    # A table on the path is drawn though nothing was written to it, without a 0 beside it; the other stays behind the line.
     assert under("store:still") == [("table:aria_data.slow", "slow"), ("store:still:idle", "1 idle")]
+    assert next(node for node in nodes if node["id"] == "table:aria_data.slow")["sub"] == ""
     # Without a trace: the first routers by their number of routes, and no table at all.
     nodes = _pure(expression, QUIET, insides, None)["nodes"]
     assert under("api") == [("router:r0", "r0"), ("router:r1", "r1"), ("router:r2", "r2"), ("api:more", "5 more")]
