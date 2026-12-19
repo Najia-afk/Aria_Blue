@@ -52,19 +52,18 @@ def _header(html):
 def test_no_link_of_the_old_header_is_lost_and_the_operations_pages_are_linked():
     hrefs = [link["href"] for link in LINKS]
     assert len(BEFORE) == 43 and len(hrefs) == len(set(hrefs))
-    assert [href for href in BEFORE + ORPHANS if href not in hrefs and href not in TABS] == []
+    gone = set(TABS) | set(FOLDED)
+    assert [href for href in BEFORE + ORPHANS if href not in hrefs and href not in gone] == []
     assert [href for href in hrefs if "model" in href] == ["/models"]
+    assert not set(FOLDED) & set(hrefs)
+    # Tickets is the main view of the work: the first link of its section.
+    assert hrefs.index("/tickets") < hrefs.index("/sprint-board") < hrefs.index("/proposals")
 
 
 @pytest.mark.parametrize("old", TABS)
 def test_the_old_address_of_a_models_page_leads_to_its_tab(dashboard, old):
     answer = dashboard.client.get(old)
     assert answer.status_code == 301 and answer.headers["Location"].endswith(TABS[old])
-
-    assert [href for href in BEFORE + ORPHANS if href not in hrefs and href not in FOLDED] == []
-    assert not set(FOLDED) & set(hrefs)
-    # Tickets is the main view of the work: the first link of its section.
-    assert hrefs.index("/tickets") < hrefs.index("/sprint-board") < hrefs.index("/proposals")
 
 
 @pytest.mark.parametrize("path, target", FOLDED.items())
