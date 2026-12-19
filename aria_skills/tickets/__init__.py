@@ -245,8 +245,8 @@ class TicketsSkill(BaseSkill):
         """Wake a ticket every day or week at a time, or once: the executor queues it then, charged to your own share."""
         body = _sent(every=every, at=at, weekday=weekday, on=on, agent=agent, focus=focus, move_to=move_to,
                      note=note, paths=paths)
-        return await self._write(
-            f"The schedule of ticket {ticket_id}", self._api.post, f"/tickets/{ticket_id}/schedule", body,
+        return await self._stored(
+            f"The schedule of ticket {ticket_id}", self._api.post(f"/tickets/{ticket_id}/schedule", data=body),
         )
 
     @logged_method()
@@ -254,13 +254,14 @@ class TicketsSkill(BaseSkill):
         self, state: str | None = None, ticket_id: str | None = None, limit: int | None = None,
     ) -> SkillResult:
         """Your schedules, the next wake-up first; with state 'ended', the archive."""
-        return await self._read("Your schedule", "/tickets/schedules", state=state, ticket_id=ticket_id, limit=limit)
+        params = _sent(state=state, ticket_id=ticket_id, limit=limit)
+        return await self._read("Your schedule", self._api.get("/tickets/schedules", params=params or None))
 
     @logged_method()
     async def end_schedule(self, schedule_id: str) -> SkillResult:
         """End a schedule: it wakes nothing any more and stays readable."""
-        return await self._write(
-            f"The end of schedule {schedule_id}", self._api.post, f"/tickets/schedules/{schedule_id}/end", {},
+        return await self._stored(
+            f"The end of schedule {schedule_id}", self._api.post(f"/tickets/schedules/{schedule_id}/end", data={}),
         )
 
     # ── Sprints ──────────────────────────────────────────────────────────────
