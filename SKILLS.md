@@ -32,7 +32,7 @@ Every skill lives in `aria_skills/<skill_name>/` with at minimum:
 aria_skills/<skill>/
 ├── __init__.py      # Skill class extending BaseSkill
 ├── skill.json       # Manifest (layer, tools, dependencies)
-└── SKILL.md         # Documentation (optional)
+└── SKILL.md         # The guide Aria reads (skill_guide__read)
 ```
 
 ### BaseSkill Framework
@@ -52,10 +52,9 @@ Skills are auto-discovered by the `SkillRegistry` via the `@SkillRegistry.regist
 
 ## Creating a New Skill
 
-Read the full specification and step-by-step guide:
+One guide tells how: [aria_skills/HOW_TO_ADD_A_SKILL.md](aria_skills/HOW_TO_ADD_A_SKILL.md).
 
-- [Skill Standard](aria_skills/SKILL_STANDARD.md) — naming, structure, required class methods
-- [Skill Creation Guide](aria_skills/SKILL_CREATION_GUIDE.md) — walkthrough with examples
+- [Skill Standard](aria_skills/SKILL_STANDARD.md) — what a manifest and a skill class must contain
 - [Skill Template](aria_skills/_template/) — scaffold for new skills
 
 ---

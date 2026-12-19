@@ -9,8 +9,11 @@ hold no command, and each standing rule of the owner is a dated record.
 U-1: one page holds the quick start, the four pages that each gave a procedure point to it, and the
 compose recipes of the Makefile name the compose file.
 U-14: the README states memory, disk, the daily free requests and what goes to which third party; its
-memory figure follows the limits of the stack, and it names each remote model endpoint of the catalog."""
+memory figure follows the limits of the stack, and it names each remote model endpoint of the catalog.
+S-200: one guide tells how to write a skill and its example manifest has the shape of the template's;
+the lessons are grouped by theme, each under the heading of its day."""
 import fnmatch
+import json
 import posixpath
 import re
 import shutil
@@ -64,6 +67,8 @@ OPERATIONS = "docs/operations/"
 DECISIONS = "docs/decisions/"
 QUICK_START = "docs/operations/quickstart.md"
 RESOURCES = "## What it needs, what it costs, where your data goes"
+SKILL_GUIDE = "aria_skills/HOW_TO_ADD_A_SKILL.md"
+LESSONS = "tasks/lessons.md"
 # The marks of a first start: the script that writes the settings file, a clone, a copy of the example
 # file, the bare start of every service.
 FIRST_START = re.compile(r"first-run\.(?:sh|ps1)|git clone|cp [\w/.]*\.env\.example|compose up -d[ \t]*(?:$|[`#])", re.M)
@@ -367,6 +372,32 @@ def test_the_readme_names_each_remote_model_endpoint_of_the_catalog():
     assert remote and [name for name in sorted(remote) if name not in section] == [], \
         "under 'Where your data goes', name each remote endpoint a model of the catalog is called at"
     assert "allowance:" in section and "50" in section and "1,000" in section, "the daily free requests and who shares them out"
+
+
+def test_one_guide_tells_how_to_write_a_skill_and_the_others_point_to_it():
+    for name in ("aria_skills/SKILL_CREATION_GUIDE.md", "aria_skills/SKILL_STANDARD.md", "SKILLS.md", "CONTRIBUTING.md"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert SKILL_GUIDE in {place for _, _, place, _ in _links(name, text)}, f"{name} points to the one skill guide"
+        assert not re.search(r"cp -r aria_skills/_template|aria_skills/__init__\.py", text), f"{name} repeats no step of the guide"
+    guide = (ROOT / SKILL_GUIDE).read_text(encoding="utf-8")
+    assert "aria_skills/__init__.py" not in guide, "auto-wiring needs no import line: the guide tells none"
+    example = json.loads(re.search(r"```json\n(.*?)\n```", guide, re.S).group(1))
+    template = json.loads((ROOT / "aria_skills/_template/skill.json").read_text(encoding="utf-8"))
+    assert set(example) == set(template), "the manifest of the guide has the keys of the template's manifest"
+    assert example["name"].startswith("aria-") and template["name"].startswith("aria-")
+    assert not [tool["name"] for tool in example["tools"] + template["tools"] if "__" in tool["name"]], \
+        "a manifest names a tool by its method; the engine adds the skill in front"
+
+
+def test_the_lessons_are_grouped_by_theme_and_each_keeps_the_heading_of_its_day():
+    text = (ROOT / LESSONS).read_text(encoding="utf-8")
+    themes = re.findall(r"^- \[(.+?)\]\(#[\w-]+\)$", _section(LESSONS, "## Themes"), re.M)
+    headings = [line[3:] for line in _outside_code(text, spans=False).splitlines() if line.startswith("## ")]
+    assert len(themes) >= 6 and headings == ["Themes"] + themes, "each second-level heading is a theme of the list at the top"
+    assert [title for title in themes if re.search(r"\d{4}|Sprint|S-\d", title)] == [], "a theme is a subject, not a sprint or a day"
+    for theme in re.split(r"^## ", text, flags=re.M)[2:]:
+        first = [line for line in theme.splitlines()[1:] if line.strip()][0]
+        assert first.startswith("### "), f"under '{theme.splitlines()[0]}' a lesson stands below the heading of its day"
 
 
 def test_each_standing_rule_is_a_dated_record_under_the_title_the_sprint_prompt_gives_it():

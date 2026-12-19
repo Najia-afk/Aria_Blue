@@ -61,29 +61,7 @@ How the layers are built: [ARCHITECTURE.md](ARCHITECTURE.md). Which skill sits i
 
 ## Creating a New Skill
 
-See `aria_skills/SKILL_CREATION_GUIDE.md` for the complete guide. Quick summary:
-
-```bash
-# Use the template
-cp -r aria_skills/_template aria_skills/my_new_skill
-```
-
-Every skill must:
-1. Extend `BaseSkill` from `aria_skills/base.py`
-2. Register via `@SkillRegistry.register` decorator
-3. Include `skill.json` manifest with name, description, layer, and emoji
-4. Use `api_client` for any database access (never direct SQL)
-5. Return `SkillResult.ok()` or `SkillResult.fail()` from all methods
-6. Include the `@logged_method()` decorator on public methods
-
-### Skill Module Structure
-
-```
-aria_skills/my_skill/
-├── __init__.py      # Skill class extending BaseSkill
-├── skill.json       # Manifest (name, description, emoji, layer)
-└── SKILL.md         # Documentation (optional but recommended)
-```
+One guide tells how to write a skill: [aria_skills/HOW_TO_ADD_A_SKILL.md](aria_skills/HOW_TO_ADD_A_SKILL.md). What its manifest and its class must contain: [aria_skills/SKILL_STANDARD.md](aria_skills/SKILL_STANDARD.md).
 
 ---
 
@@ -208,7 +186,7 @@ Which directory holds what: [STRUCTURE.md](STRUCTURE.md). Every document, with t
 ## Getting Help
 
 - **Architecture questions**: See `ARCHITECTURE.md`
-- **Skill development**: See `aria_skills/SKILL_CREATION_GUIDE.md` and `aria_skills/SKILL_STANDARD.md`
+- **Skill development**: See `aria_skills/HOW_TO_ADD_A_SKILL.md` and `aria_skills/SKILL_STANDARD.md`
 - **API reference**: See `API.md` and `docs/API_ENDPOINT_INVENTORY.md`
 - **Running and deploying**: See `docs/operations/`
 - **Decisions and standing rules**: See `docs/decisions/`

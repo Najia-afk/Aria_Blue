@@ -66,11 +66,10 @@ What the owner decided, written down once.
 | Document | The question it answers |
 |---|---|
 | [SKILLS.md](../SKILLS.md) | What is a skill, what are the five layers, how does a skill heal itself? |
-| [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) | How do I write a skill? |
-| [aria_skills/SKILL_CREATION_GUIDE.md](../aria_skills/SKILL_CREATION_GUIDE.md) | The longer tutorial with patterns, written before auto-wiring. |
+| [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) | How do I write a skill? The one guide. |
+| [aria_skills/SKILL_CREATION_GUIDE.md](../aria_skills/SKILL_CREATION_GUIDE.md) | Where did the tutorial go? A pointer to the guide above. |
 | [aria_skills/SKILL_STANDARD.md](../aria_skills/SKILL_STANDARD.md) | What must a skill manifest and a skill class contain? |
 | [aria_skills/SKILL_AUTO_WIRING_SPEC.md](../aria_skills/SKILL_AUTO_WIRING_SPEC.md) | How was auto-wiring specified and built? A record of 2026-03-12, kept where Aria can read it. |
-| [aria_skills/_template/README.md](../aria_skills/_template/README.md) | What is in the skill template? |
 | `aria_skills/<skill>/SKILL.md` | One per skill: what do its tools do? Served to Aria by `skill_guide__read`; read by path, never moved. |
 
 ## Aria's own files
@@ -97,7 +96,7 @@ For development sessions, not for Aria. The review and audit prompts carry proje
 | [prompts/sprint/ceremonies.md](../prompts/sprint/ceremonies.md) | How do planning, standup, review and retrospective run? |
 | [prompts/sprint/working-with-aria.md](../prompts/sprint/working-with-aria.md) | When may a session ask Aria, and what does it read instead? |
 | [prompts/agent-workflow.md](../prompts/agent-workflow.md) | How does a session plan, verify and record lessons? |
-| [tasks/lessons.md](../tasks/lessons.md) | What did earlier sessions learn? |
+| [tasks/lessons.md](../tasks/lessons.md) | What did earlier sessions learn? Grouped by theme. |
 | [prompts/ARIA_AAA_SYSTEM_REVIEW_SWARM.md](../prompts/ARIA_AAA_SYSTEM_REVIEW_SWARM.md) | How is the whole system reviewed? |
 | [prompts/ARIA_PROJECT_REVIEW_SWARM.md](../prompts/ARIA_PROJECT_REVIEW_SWARM.md) | The shorter full-project review. |
 | [prompts/ARIA_P0_ARCHITECTURE_REVIEW_COMPLETE.md](../prompts/ARIA_P0_ARCHITECTURE_REVIEW_COMPLETE.md) | The deep architecture review. |
@@ -127,6 +126,7 @@ Records. Nothing here is maintained; each says so in its first line and points b
 | [docs/archive/MODEL_CENTRALISATION_SPRINT.md](archive/MODEL_CENTRALISATION_SPRINT.md) | The sprint prompt that moved every model name into the catalog | [MODELS.md](../MODELS.md) |
 | [docs/archive/P0_SANDBOX_AND_SKILL_LOADING_AUDIT.md](archive/P0_SANDBOX_AND_SKILL_LOADING_AUDIT.md) | The audit of the sandbox and of skill loading, 2026-03-12 | [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) |
 | [docs/archive/ARIA_COMPLETE_REFERENCE.md](archive/ARIA_COMPLETE_REFERENCE.md) | A development reference of February 2026 | this page |
+| [docs/archive/SKILL_CREATION_GUIDE.md](archive/SKILL_CREATION_GUIDE.md) | The skill tutorial written before auto-wiring | [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) |
 | [docs/archive/DEPLOYMENT_2026-12-18.md](archive/DEPLOYMENT_2026-12-18.md) | The parts of the deployment guide that no page took over: the deploy to a remote host, the variable tables, the script runner, the checklists | [docs/operations/deploy.md](operations/deploy.md) |
 | [docs/archive/STRUCTURE_2026-02-24.md](archive/STRUCTURE_2026-02-24.md) | The full directory tree with counts and module lists, last checked against the files on 2026-02-24 | [STRUCTURE.md](../STRUCTURE.md) |
 

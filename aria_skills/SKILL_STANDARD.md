@@ -1,14 +1,18 @@
 # Aria Skill Standard v2.0
 
+> The reference for the manifest and the skill class. How to write a skill, step by step: [HOW_TO_ADD_A_SKILL.md](HOW_TO_ADD_A_SKILL.md), the one guide.
+
 ## 5-Layer Hierarchy
 
-| Layer | Name | Description | Examples |
-|-------|------|-------------|----------|
-| 0 | Kernel | Read-only identity & security | input_guard |
-| 1 | API Client | Sole DB gateway | api_client |
-| 2 | Core | Essential runtime skills | llm, litellm, health, session_manager, model_switcher, moonshot |
-| 3 | Domain | Feature-specific skills | research, moltbook, market_data, social, memeothy, database, knowledge_graph, goals, telegram, brainstorm, community, portfolio, fact_check, experiment, data_pipeline, sandbox, working_memory, ci_cd, security_scan, pytest_runner, agent_manager |
-| 4 | Orchestration | Planning & scheduling | schedule, hourly_goals, performance, pipeline_skill |
+| Layer | Name | Description |
+|-------|------|-------------|
+| 0 | Kernel | Read-only identity & security |
+| 1 | API Client | Sole DB gateway |
+| 2 | Core | Essential runtime skills |
+| 3 | Domain | Feature-specific skills |
+| 4 | Orchestration | Planning & scheduling |
+
+Which skill sits in which layer is the `layer` field of its `skill.json`, and nowhere else.
 
 ## Layer Rules
 - Lower layers MUST NOT import from higher layers
@@ -21,7 +25,7 @@
 aria_skills/<skill_name>/
     __init__.py     # Exports skill class with @SkillRegistry.register
     skill.json      # v2 manifest (see schema below)
-    SKILL.md        # Documentation (optional)
+    SKILL.md        # The guide Aria reads through skill_guide__read
 ```
 
 ## Naming Convention
@@ -116,7 +120,7 @@ The `focus_affinity` array declares which agent focus modes benefit from this sk
 |-------|-------------|----------------|
 | `orchestrator` | System coordination & planning | api_client, litellm, model_switcher, session_manager, goals, schedule, pipeline_skill, performance, working_memory, agent_manager |
 | `devsecops` | Security, CI/CD, testing | input_guard, security_scan, ci_cd, pytest_runner, sandbox |
-| `data` | Data processing & knowledge | database, data_pipeline, experiment, knowledge_graph |
+| `data` | Data processing & knowledge | data_pipeline, experiment, knowledge_graph |
 | `trader` | Market analysis & portfolio | market_data, portfolio |
 | `creative` | Content creation & ideation | brainstorm, memeothy, social |
 | `social` | Community & communication | moltbook, social, telegram, community, memeothy |
@@ -152,6 +156,7 @@ Each tool in the `tools` array must contain:
 
 **Tool naming rules:**
 - Use snake_case matching the Python method name
+- The engine registers the tool as `<directory>__<name>`: that is the name an agent calls
 - Name should be descriptive: `create_post`, not `post`
 - Include all parameters the method accepts
 - Mark truly required params in the `required` array
