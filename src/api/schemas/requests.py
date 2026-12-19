@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from pydantic import BaseModel, Field, field_validator
+from datetime import datetime
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 # ── activities.py ──────────────────────────────────────────────────────────
@@ -205,6 +207,88 @@ class ReviewProposal(BaseModel):
     status: str
     note: str | None = None
     done_by: str | None = None
+
+
+# ── tickets.py ─────────────────────────────────────────────────────────────
+# No body names `verified`, `verified_at` or `evidence`: only server code writes them (B-31, B-41).
+# A field that a body does not have is refused, not dropped, so the caller is told.
+
+class _TicketBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class CreateTicket(_TicketBody):
+    """Request body for POST /tickets."""
+    title: str = Field(min_length=1, max_length=255)
+    description: str | None = None
+    kind: str | None = None
+    priority: int = 2
+    rank: int | None = None
+    assigned_to: str | None = Field(default=None, max_length=100)
+    tags: list[str] = Field(default_factory=list)
+    sprint: str | None = Field(default=None, max_length=100)
+    parent_id: str | None = None
+    private: bool = False
+    due_date: datetime | None = None
+    attention_after_runs: int | None = Field(default=None, ge=1)
+    criteria: list[str] = Field(default_factory=list)
+
+
+class UpdateTicket(_TicketBody):
+    """Request body for PATCH /tickets/{ticket_id}: only the fields that are sent change."""
+    title: str | None = Field(default=None, min_length=1, max_length=255)
+    description: str | None = None
+    priority: int | None = None
+    rank: int | None = None
+    progress: float | None = Field(default=None, ge=0, le=100)
+    assigned_to: str | None = Field(default=None, max_length=100)
+    tags: list[str] | None = None
+    sprint: str | None = Field(default=None, max_length=100)
+    board_column: str | None = Field(default=None, max_length=50)
+    position: int | None = None
+    parent_id: str | None = None
+    private: bool | None = None
+    due_date: datetime | None = None
+    met_by_agent: bool | None = None
+    attention_after_runs: int | None = Field(default=None, ge=1)
+
+
+class MoveTicket(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/transitions."""
+    to: str
+    reason: str | None = None
+    block_kind: str | None = None
+
+
+class CreateCriterion(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/criteria."""
+    criterion: str = Field(min_length=1)
+
+
+class UpdateCriterion(_TicketBody):
+    """Request body for PATCH /tickets/{ticket_id}/criteria/{criterion_id}."""
+    criterion: str | None = Field(default=None, min_length=1)
+    met_by_agent: bool | None = None
+
+
+class CreateTicketLink(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/links."""
+    kind: str
+    target: str
+
+
+class ClaimTicket(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/runs. Only the operator names an agent or a session."""
+    agent_id: str | None = Field(default=None, max_length=100)
+    session_id: str | None = None
+    model: str | None = None
+
+
+class CloseTicketRun(_TicketBody):
+    """Request body for PATCH /tickets/{ticket_id}/runs/{run_id}."""
+    outcome: str
+    note: str | None = None
+    block_kind: str | None = None
 
 
 # ── security.py ────────────────────────────────────────────────────────────

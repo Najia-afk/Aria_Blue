@@ -283,6 +283,30 @@ def test_the_operator_log_table_is_made_at_start(session, monkeypatch):
     assert "REFERENCES" not in table and report["failed"] == []
 
 
+def test_the_ticket_tables_are_made_at_start_beside_the_old_tables_which_no_step_touches(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch)
+    sql = [statement for statement, _ in conn.statements]
+    for name in ("tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events"):
+        table = next(s for s in sql if s.startswith(f"CREATE TABLE IF NOT EXISTS aria_data.{name} "))
+        own = table.count("REFERENCES aria_data.tickets (id)") + table.count("REFERENCES aria_data.ticket_runs (id)")
+        assert table.count("REFERENCES") == own  # no key to a table that was there
+    tickets = next(s for s in sql if s.startswith("CREATE TABLE IF NOT EXISTS aria_data.tickets "))
+    assert "parent_id UUID" in tickets and "parent_id UUID NOT NULL" not in tickets  # B-39
+    assert "rank INTEGER" in tickets and "priority INTEGER" in tickets  # B-32
+    assert "met_by_agent BOOLEAN" in tickets and "verified VARCHAR(30)" in tickets  # B-31, B-41
+    from sqlalchemy.dialects import postgresql  # the default dialect leaves out the WHERE of a partial index
+
+    one_open_run = sorted(
+        " ".join(str(step.compile(dialect=postgresql.dialect())).split()).split(" ON ", 1)[1] for step in conn.raw
+        if str(getattr(getattr(step, "element", None), "name", "")).startswith("uq_ticket_runs_open"))
+    assert one_open_run == [  # B-42
+        "aria_data.ticket_runs (session_id) WHERE ended_at IS NULL AND specialist",
+        "aria_data.ticket_runs (ticket_id) WHERE ended_at IS NULL",
+    ]
+    assert not [s for s in sql if "ticket" in s and ("aria_data.goals" in s or "improvement_proposals" in s)]
+    assert report["failed"] == []
+
+
 def test_health_reports_missing_columns_and_a_bootstrap_that_did_not_run(session, monkeypatch):
     tables = session.Base.metadata.sorted_tables
     names, every = [(t.name,) for t in tables], [(t.schema, t.name, c.name) for t in tables for c in t.columns]

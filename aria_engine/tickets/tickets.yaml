@@ -1,0 +1,158 @@
+# The catalog of the ticket module (S-221): the one place of its states, kinds, origins, marks and
+# limits. The API serves it whole at GET /tickets/metadata. Routes, the migration command and,
+# later, tools, pages and prompts read it: none of them holds one of these lists.
+schema_version: 1
+
+# What removes rows: nothing. Tickets and their events are kept (the events are the audit trail);
+# criteria, links and runs are kept with them. No job, route or command deletes a row.
+retention:
+  tickets: kept
+  ticket_events: kept
+  ticket_criteria: kept
+  ticket_links: kept
+  ticket_runs: kept
+
+# Who makes a move: an agent (any caller that is not the operator) or the operator (the operator key).
+roles: [agent, operator]
+
+# open: work can still be done. finished: the ticket got an end date. met: an agent that moves a
+# ticket here says it is met (its own mark, never the server's). entered_by run: only an open run
+# puts a ticket here, and only closing that run takes it out. needs: what a move here must name.
+states:
+  triage:   {label: Triage,   colour: "#8b949e", order: 1, open: true,  claimable: true}
+  ready:    {label: Ready,    colour: "#58a6ff", order: 2, open: true,  claimable: true}
+  running:  {label: Running,  colour: "#d29922", order: 3, open: true,  entered_by: run}
+  review:   {label: Review,   colour: "#a371f7", order: 4, open: true,  claimable: true}
+  blocked:  {label: Blocked,  colour: "#f85149", order: 5, open: true,  needs: block_kind}
+  done:     {label: Done,     colour: "#3fb950", order: 6, open: false, finished: true, met: true}
+  rejected: {label: Rejected, colour: "#6e7681", order: 7, open: false, finished: true}
+  archived: {label: Archived, colour: "#484f58", order: 8, open: false}
+initial_state: triage
+
+# The moves a ticket can make, by the state it is in. None is made by the server on its own: a
+# ticket whose runs end unfinished is reported (attention, below) and stays where it is.
+transitions:
+  triage:   [ready, blocked, done, rejected]
+  ready:    [triage, blocked, done, rejected]
+  running:  []
+  review:   [ready, blocked, done, rejected]
+  blocked:  [triage, ready, done, rejected]
+  done:     [triage, ready, archived]
+  rejected: [triage, archived]
+  archived: [triage]
+
+# The gates that the goal and proposal routes hold today, kept in this store: only the operator
+# takes a ticket out of a block of these kinds. (A kind's own limits: agent_transitions, below.)
+operator_only:
+  leaving_block: [needs_operator]
+
+block_kinds:
+  needs_operator:   {label: Waits for the operator}
+  depends_on:       {label: Waits for another ticket}
+  waiting_external: {label: Waits for something outside}
+  no_allowance:     {label: Waits for the allowance}
+
+# What a closed run leaves behind. attempt: the run ended without handing the work in.
+run_outcomes:
+  finished: {state: review,  label: Work handed in}
+  released: {state: ready,   label: Given back unfinished, attempt: true}
+  failed:   {state: ready,   label: Failed, attempt: true}
+  blocked:  {state: blocked, label: Blocked, attempt: true}
+
+# One open run per ticket, and one per session of a specialist (an agent whose registry row names
+# a parent). The coordinator holds, edits, orders and parks any number of tickets. Two unique
+# indexes of ticket_runs enforce both; a refused claim names the ticket that is held.
+runs:
+  open_per_ticket: 1
+  open_per_specialist_session: 1
+  # The model of a run is an id of aria_models/models.yaml, never a provider's name.
+  model: catalog_id
+
+# Information, not a rule: a ticket states how many of its runs ended unfinished, and
+# needs_attention once that reaches the threshold its holder set on it (attention_after_runs).
+# Without a threshold nothing is flagged. Nothing returns a ticket to planning by itself.
+attention:
+  default_after_runs: null
+  automatic_transition: none
+
+# The words of the `status` column, which the goal and proposal routes read and write: the word
+# a state is stored under, and the state (with its block kind) that a stored word stands for.
+# held_columns: a board column that holds an open ticket whatever its status says.
+status_words:
+  goal:
+    of_state: {triage: pending, ready: active, running: active, review: active, blocked: on_hold, done: completed, rejected: cancelled}
+    to_state:
+      pending: [triage]
+      active: [ready]
+      paused: [blocked, needs_operator]
+      on_hold: [blocked, needs_operator]
+      completed: [done]
+      cancelled: [rejected]
+    held_columns: {on_hold: [blocked, needs_operator]}
+  proposal:
+    of_state: {triage: proposed, ready: approved, running: approved, review: approved, done: implemented, rejected: rejected}
+    to_state:
+      proposed: [triage]
+      approved: [ready]
+      implemented: [done]
+      rejected: [rejected]
+
+# agent_transitions: where it is given, an agent makes only these moves and claims only from these
+# states; the operator makes every move. The operator decides a proposal, an agent carries an
+# approved one out. (The evidence check of each kind is added here with the completion rules.)
+kinds:
+  goal:       {label: Goal, status_words: goal}
+  document:   {label: Document, status_words: goal}
+  operations: {label: Operations, status_words: goal}
+  code:       {label: Code, status_words: goal}
+  judgment:   {label: Judgment, status_words: goal}
+  proposal:
+    label: Proposal
+    status_words: proposal
+    agent_transitions: {ready: [done], review: [ready, done]}
+default_kind: goal
+
+origins:
+  agent:    {label: Created on an agent's turn}
+  operator: {label: Created by the operator}
+  api:      {label: Created with the API key outside a turn}
+  legacy_goal:     {label: Copied from a goal of before the module, kind: goal, copied_from: aria_data.goals}
+  legacy_proposal: {label: Copied from a proposal of before the module, kind: proposal, copied_from: aria_data.improvement_proposals}
+
+# Two marks, on a ticket and on each criterion; neither overwrites the other.
+marks:
+  met_by_agent: {label: Met according to the agent, written_by: [agent, operator]}
+  verified:
+    label: Verified by a check
+    written_by: server
+    values:
+      passed: {label: The check passed}
+      failed: {label: The check failed}
+      not_run_before_module: {label: "Check not run, before the module"}
+  legacy_verified: not_run_before_module
+
+# parent is not a relation: it is the column tickets.parent_id.
+relation_kinds:
+  blocks:          {label: Blocks}
+  discovered_from: {label: Discovered from}
+  duplicates:      {label: Duplicates}
+  supersedes:      {label: Supersedes}
+
+events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated]
+
+# private: kept from an isolated agent (the publisher), from public posts, from exports and from
+# the repository. The agent a private ticket is assigned to, the coordinator and the operator read it.
+privacy:
+  kept_from: [isolated_agents, public_posts, exports, repository]
+
+limits:
+  list_page: 50
+  list_page_max: 200
+  description_chars: 20000
+  criterion_chars: 2000
+  criteria_per_ticket: 30
+  note_chars: 2000
+  packet_description_chars: 4000
+  packet_criteria: 20
+  packet_links: 20
+  migration_batch: 200
