@@ -109,6 +109,24 @@ def test_already_there_is_not_a_failure_and_a_stored_value_is_shown_nowhere(sess
     assert any("Schema step failed [idx_idx_model_usage_model]: UniqueViolation 23505" in e for e in errors)
 
 
+def test_the_signing_key_row_is_made_at_start_and_no_statement_text_or_log_holds_its_value(session, monkeypatch, caplog):
+    from db.models import EngineSigningKey
+
+    first, second = (session._signing_key_row().compile().params for _ in range(2))
+    assert first["purpose"] == EngineSigningKey.TURN_IDENTITY and len(first["secret"]) == 64
+    assert first["secret"] != second["secret"]  # a fresh value at every start; the stored row is kept
+
+    monkeypatch.setattr("secrets.token_hex", lambda size: "ab" * size)
+    conn, report = _bootstrap(session, monkeypatch, {"INSERT INTO aria_engine.signing_keys": _db_error(
+        "InsufficientPrivilege", "42501", "permission denied for table signing_keys")})
+    steps = [sql for sql, _ in conn.statements if "aria_engine.signing_keys" in sql]
+    assert steps[0].startswith("CREATE TABLE IF NOT EXISTS aria_engine.signing_keys")
+    assert steps[1].startswith("INSERT INTO aria_engine.signing_keys (purpose, secret) VALUES (")
+    assert steps[1].endswith("ON CONFLICT (purpose) DO NOTHING")
+    assert report["failed"] == [{"step": "turn_signing_key", "error": "InsufficientPrivilege 42501"}]
+    assert "ab" * 32 not in caplog.text + "".join(sql for sql, _ in conn.statements)
+
+
 def test_health_reports_missing_columns_and_a_bootstrap_that_did_not_run(session, monkeypatch):
     tables = session.Base.metadata.sorted_tables
     names, every = [(t.name,) for t in tables], [(t.schema, t.name, c.name) for t in tables for c in t.columns]

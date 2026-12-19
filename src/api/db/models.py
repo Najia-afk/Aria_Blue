@@ -656,6 +656,24 @@ Index("idx_akr_service", ApiKeyRotation.service)
 Index("idx_akr_rotated", ApiKeyRotation.rotated_at.desc())
 
 
+class EngineSigningKey(Base):
+    """A key that the engine signs with and the API verifies with: one row per purpose (S-220).
+
+    The row is made once by ensure_schema() (db/session.py) and read by
+    aria_engine/turn_signing.py; no route, tool or generic table reader serves it.
+    Clean-up: none. Code never removes a row; the operator replaces a key by hand.
+    """
+
+    __tablename__ = "signing_keys"
+    __table_args__ = {"schema": "aria_engine"}
+
+    TURN_IDENTITY = "turn_identity"  # the purpose of the key that signs the caller identity
+
+    purpose: Mapped[str] = mapped_column(String(50), primary_key=True)
+    secret: Mapped[str] = mapped_column(String(128), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+
+
 # ── Agent Performance (pheromone scoring) ─────────────────────────────────
 
 class AgentPerformance(Base):

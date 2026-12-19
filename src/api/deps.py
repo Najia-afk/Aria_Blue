@@ -3,6 +3,7 @@ FastAPI dependencies for the Aria Brain API.
 """
 
 import logging
+from dataclasses import dataclass
 from typing import AsyncGenerator
 
 from fastapi import HTTPException, Request
@@ -53,9 +54,9 @@ def refuse_test_write(request: Request, source: str | None = None) -> None:
 
 # ── Who is calling (S-220a) ──────────────────────────────────────────────────
 # The engine names the agent and the session whose turn is running on every API request of that
-# turn (aria_skills/turn_identity.py). These two functions and names_a_turn (below) are the only
-# readers. The names are not signed yet (S-220): use them to refuse, never to grant more than
-# the API key grants.
+# turn (aria_skills/turn_identity.py). These two functions and names_a_turn (below) read the
+# names as they were sent, signed or not: use them to refuse, never to grant more than the API
+# key grants. What a route may grant on is verified_caller (S-220, below).
 
 def calling_session_id(request: Request) -> str:
     """The chat session on whose turn this request was made, or "" when none was named."""
@@ -85,6 +86,42 @@ async def registered_caller(request: Request, db: AsyncSession) -> str:
         return ""
     found = await db.execute(select(EngineAgentState.agent_id).where(EngineAgentState.agent_id == name))
     return name if found.first() else ""
+
+
+# ── Who is calling, proven (S-220) ───────────────────────────────────────────
+# The engine signs the two names and the time with a key that only the engine and the API read
+# (aria_engine/turn_signing.py); the operator is known by the operator key. A route may grant on
+# a VerifiedCaller. A request with no signature, a bad one or an old one is nobody here, with no
+# error: it is treated as before, and the readers above still serve to refuse.
+
+@dataclass(frozen=True)
+class VerifiedCaller:
+    """Who made a request, as far as it is proven: the operator, an agent on a turn of a session, or nobody."""
+
+    operator: bool = False
+    agent: str = ""
+    session: str = ""
+
+
+async def verified_caller(request: Request) -> VerifiedCaller:
+    """The proven identity of a request. Never raises; what is not proven stays empty.
+
+    ``agent`` can be empty beside a session: the turn of a session that has no agent.
+    """
+    from aria_skills import turn_identity
+    from auth import is_operator_request
+
+    operator = is_operator_request(request)
+    if not (request.headers.get(turn_identity.SIGNATURE_HEADER) or "").strip():
+        return VerifiedCaller(operator=operator)
+    from aria_engine.turn_signing import ensure_signing_key
+
+    await ensure_signing_key(AsyncSessionLocal)
+    turn = turn_identity.verified_turn(request.headers)
+    if turn is None:
+        logger.warning("Caller signature not accepted (bad, old, or no key in this process): the names only refuse")
+        return VerifiedCaller(operator=operator)
+    return VerifiedCaller(operator=operator, agent=turn[0], session=calling_session_id(request))
 
 
 # ── Who started a session (S-167) ────────────────────────────────────────────

@@ -114,6 +114,11 @@ async def lifespan(app: FastAPI):
         print(f"⚠️  Database init failed: {e}")
         _logger.error("Schema bootstrap did not complete: %s", e)
 
+    # S-220: the key that signs the caller identity, from the row the schema steps made.
+    from aria_engine.turn_signing import load_signing_key
+    from sqlalchemy.ext.asyncio import AsyncSession
+    await load_signing_key(lambda: AsyncSession(async_engine, expire_on_commit=False))
+
     # ── Phase 1: Seed DB tables (models + agents) BEFORE engine pool loads ──
     # Models must be in DB before LLM gateway resolves them.
     # Agents must be in DB before AgentPool.load_agents() reads them.
