@@ -318,7 +318,7 @@ def test_memory_cache_page_says_created_in_the_period_not_total(viewer, dashboar
     assert seen.errors == []
 
 
-# ── /model-usage ─────────────────────────────────────────────────────────────
+# ── /models, the Usage tab (it was /model-usage) ─────────────────────────────
 
 USAGE_API = {
     "/model-usage/stats": {"period_hours": 24, "total_requests": 1000, "total_tokens": 2500000, "total_cost": 0.0,
@@ -333,7 +333,7 @@ USAGE_API = {
 
 def test_model_usage_page_shows_the_skill_average_under_its_name_and_no_derived_figure(viewer, dashboard):
     dashboard.api.update(USAGE_API)
-    seen = open_page(viewer, dashboard, "/model-usage")
+    seen = open_page(viewer, dashboard, "/models")
     settle(viewer, "document.getElementById('stat-latency').textContent !== '-'")
 
     assert viewer.locator(".stat-card", has=viewer.locator("#stat-latency")).locator("h4").text_content() == "Avg Skill Latency"
@@ -352,7 +352,7 @@ def test_model_usage_page_gives_no_average_and_no_rate_for_a_period_without_call
     quiet = {"total_invocations": 0, "success_rate": 0.0, "avg_duration_ms": 0.0, "total_tokens": 0, "unique_skills": 0}
     dashboard.api.update({**USAGE_API, "/skills/insights": {"hours": 24, "summary": quiet, "by_skill": []},
                           "/model-usage/stats": {**USAGE_API["/model-usage/stats"], "total_requests": 0, "avg_latency_ms": 0}})
-    seen = open_page(viewer, dashboard, "/model-usage", theme)
+    seen = open_page(viewer, dashboard, "/models", theme)
     settle(viewer, "document.getElementById('stat-latency').textContent !== '-'")
 
     assert texts(viewer, "stat-latency", "stat-latency-sub", "skill-stat-success") == {
@@ -635,7 +635,7 @@ def test_markup_in_an_answer_is_shown_as_text_on_the_corrected_pages(viewer, das
     ("/sessions", "Agent Sessions", "<h1>💬 Agent Sessions</h1>"),
     ("/chat/", "Aria Chat", 'id="chatTitle"'),
     ("/memory-cache", "Memory Cache", "<h1>🧠 Memory Cache</h1>"),
-    ("/model-usage", "Model Usage", "<h1>🤖 Model Usage</h1>"),
+    ("/models", "Models", "<h1>🤖 Models</h1>"),
     ("/", "Home", "<h1>Aria Blue</h1>"),
     ("/memories", "Memories - Aria", "<h1>💾 Aria's Memories</h1>"),
 ])

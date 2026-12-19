@@ -1,12 +1,5 @@
-{% extends "base.html" %}
-{% block title %}Aria - Model Manager{% endblock %}
-
-{% block content %}
-<div class="hero hero-compact">
-    <h1 class="hero-title">⚙️ Model Manager</h1>
-    <p class="hero-subtitle">Add, edit, enable/disable LLM models — DB-backed CRUD</p>
-</div>
-
+{# The Manage tab of the Models page: models.html imports this file and places its body. #}
+{% macro body() %}
 <!-- Action Bar -->
 <div class="section-card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
     <button class="btn btn-primary btn-sm" onclick="openAddModal()">➕ Add Model</button>
@@ -56,13 +49,9 @@
             <!-- Row 2 -->
             <div class="form-group">
                 <label for="fProvider">Provider</label>
-                <select id="fProvider" name="provider" class="form-input">
-                    <option value="litellm">litellm</option>
-                    <option value="ollama">ollama</option>
-                    <option value="openrouter">openrouter</option>
-                    <option value="moonshot">moonshot</option>
-                    <option value="other">other</option>
-                </select>
+                <input id="fProvider" name="provider" maxlength="50" list="providerNames"
+                       placeholder="empty: the API's default" class="form-input" autocomplete="off">
+                <datalist id="providerNames"></datalist>
             </div>
             <div class="form-group">
                 <label for="fTier">Tier</label>
@@ -85,17 +74,17 @@
             <div class="form-group" style="grid-column:1/-1;">
                 <label for="fLitellmModel">LiteLLM Model String</label>
                 <input id="fLitellmModel" name="litellm_model" maxlength="300"
-                       placeholder="moonshot/kimi-k2.5 or openrouter/provider/model" class="form-input">
+                       placeholder="provider/full-model-name" class="form-input">
             </div>
             <div class="form-group">
                 <label for="fApiKey">API Key (or os.environ/VAR)</label>
                 <input id="fApiKey" name="litellm_api_key" maxlength="500"
-                       placeholder="os.environ/MOONSHOT_KIMI_KEY" class="form-input">
+                       placeholder="os.environ/MY_PROVIDER_KEY" class="form-input">
             </div>
             <div class="form-group">
                 <label for="fApiBase">API Base URL</label>
                 <input id="fApiBase" name="litellm_api_base" maxlength="500"
-                       placeholder="https://api.moonshot.ai/v1" class="form-input">
+                       placeholder="https://provider.example/v1" class="form-input">
             </div>
             <!-- Row 5: Costs -->
             <div class="form-group">
@@ -246,7 +235,8 @@ const API = API_BASE_URL;
 let allModels = [];
 let editingId = null;
 
-document.addEventListener('DOMContentLoaded', () => loadModels());
+// The tab asks the API for nothing until it is shown.
+document.addEventListener('DOMContentLoaded', () => ModelsPage.whenShown('manage', loadModels));
 
 async function loadModels() {
     const provider = document.getElementById('filterProvider').value;
@@ -275,13 +265,15 @@ function updateProviderFilter() {
     const sel = document.getElementById('filterProvider');
     const current = sel.value;
     const providers = [...new Set(allModels.map(m => m.provider))].sort();
-    // Keep existing options
+    // Keep existing options; the same names are offered in the form
+    const names = document.getElementById('providerNames');
     const existingValues = [...sel.options].map(o => o.value);
     providers.forEach(p => {
         if (!existingValues.includes(p)) {
             const opt = document.createElement('option');
             opt.value = p; opt.textContent = p;
             sel.appendChild(opt);
+            names.appendChild(opt.cloneNode(true));
         }
     });
     sel.value = current;
@@ -389,7 +381,7 @@ async function saveModel(e) {
     e.preventDefault();
     const body = {
         name: document.getElementById('fName').value,
-        provider: document.getElementById('fProvider').value,
+        provider: document.getElementById('fProvider').value.trim() || undefined,
         tier: document.getElementById('fTier').value,
         context_window: parseInt(document.getElementById('fContextWindow').value) || 8192,
         max_tokens: parseInt(document.getElementById('fMaxTokens').value) || 4096,
@@ -487,4 +479,4 @@ function showToast(msg, type = 'success') {
     setTimeout(() => el.remove(), 4000);
 }
 </script>
-{% endblock %}
+{% endmacro %}

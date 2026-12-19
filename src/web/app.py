@@ -126,9 +126,7 @@ NAVIGATION = (
         'Settings',
         _section(
             'Models',
-            _link('🤖 Models & Pricing', '/models'),
-            _link('⚙️ Model Manager', '/model-manager', '/models/manager'),
-            _link('📊 Model Usage', '/model-usage'),
+            _link('🤖 Models', '/models'),
         ),
         _section(
             'Identity and access',
@@ -682,7 +680,8 @@ def create_app():
     @app.route('/models/manager')
     @app.route('/model-manager')
     def models_manager():
-        return render_template('models_manager.html')
+        # The Manage tab of /models — redirect for bookmarks
+        return redirect('/models#manage', code=301)
 
     @app.route('/agents/manager')
     @app.route('/agent-manager')
@@ -785,7 +784,8 @@ def create_app():
 
     @app.route('/model-usage')
     def model_usage():
-        return render_template('model_usage.html')
+        # The Usage tab of /models — redirect for bookmarks
+        return redirect('/models#usage', code=301)
 
     @app.route('/cron')
     @app.route('/cron/')
