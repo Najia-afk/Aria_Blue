@@ -2,7 +2,14 @@
 {% block title %}Home{% endblock %}
 
 {% block extra_css %}
+{% include "_operator_status.html" %}
 <style>
+    .home-questions {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+        gap: 16px;
+        margin: 0 0 20px;
+    }
     .host-stats-widget {
         background: var(--bg-secondary);
         border-radius: 12px;
@@ -147,6 +154,56 @@
     </div>
 </div>
 
+{# S-184: the three questions the operator comes with. Every answer is read from the API. #}
+<section class="home-questions" aria-label="Aria at a glance">
+    <div class="status-card" aria-labelledby="home-healthy-heading">
+        <h2 id="home-healthy-heading">Is she healthy?</h2>
+        <p class="status-source">The API, the services it needs, the scheduler and today's allowance. <a href="/operations/health/">System Health →</a></p>
+        <dl class="status-figures">
+            <dt>API status (<code>GET /health</code>)</dt>
+            <dd id="home-api-status">-</dd>
+            <dt>Database, as the API sees it</dt>
+            <dd id="home-database">-</dd>
+            <dt>Required services that are up</dt>
+            <dd id="home-services-up">-</dd>
+            <dt>Scheduler</dt>
+            <dd id="home-scheduler">-</dd>
+            <dt>Model requests that are hers now</dt>
+            <dd id="home-hers-now">-</dd>
+            <dt>Model requests are blocked until (your local time)</dt>
+            <dd id="home-blocked-until">-</dd>
+        </dl>
+    </div>
+    <div class="status-card" aria-labelledby="home-did-heading">
+        <h2 id="home-did-heading">What did she do?</h2>
+        <p class="status-source">As the API counts it. <a href="/activities">Activities →</a></p>
+        <dl class="status-figures">
+            <dt>Activities on <span id="home-activity-day">the latest day reported</span> (UTC day)</dt>
+            <dd id="home-activities-day">-</dd>
+            <dt>Model requests<span id="home-requests-period"></span></dt>
+            <dd id="home-model-requests">-</dd>
+            <dt>Latest activity</dt>
+            <dd id="home-latest-activity">-</dd>
+            <dt>Latest activity at (your local time)</dt>
+            <dd id="home-latest-activity-at">-</dd>
+        </dl>
+    </div>
+    <div class="status-card" aria-labelledby="home-needs-heading">
+        <h2 id="home-needs-heading">What needs you?</h2>
+        <p class="status-source">What waits for a decision of the operator, and what did not run.</p>
+        <dl class="status-figures">
+            <dt><a href="/proposals">Proposals waiting for review</a></dt>
+            <dd id="home-proposals-waiting">-</dd>
+            <dt>Actions held in the consent queue</dt>
+            <dd id="home-consent-queue">-</dd>
+            <dt><a href="/operations/allowance/">Jobs whose last run failed</a></dt>
+            <dd id="home-jobs-failed">-</dd>
+            <dt><a href="/operations/allowance/">Jobs whose last run was skipped</a></dt>
+            <dd id="home-jobs-skipped">-</dd>
+        </dl>
+    </div>
+</section>
+
 <section class="stats-grid">
     <div class="stat-card">
         <div class="stat-icon">🧠</div>
@@ -170,10 +227,10 @@
         </div>
     </div>
     <div class="stat-card">
-        <div class="stat-icon">✅</div>
+        <div class="stat-icon">🩺</div>
         <div class="stat-info">
-            <span class="stat-value status-online">ONLINE</span>
-            <span class="stat-label">Status</span>
+            <span class="stat-value" id="stat-status">-</span>
+            <span class="stat-label">API Status</span>
         </div>
     </div>
 </section>
@@ -247,7 +304,7 @@
 <section>
     <div class="home-card-header" style="margin-top:8px;">
         <h2 class="section-title" style="margin:0;">Overview</h2>
-        <button class="btn btn-secondary" onclick="loadHomeOverview()">Refresh</button>
+        <button class="btn btn-secondary" onclick="loadHomeOverview(); loadHomeQuestions()">Refresh</button>
     </div>
     <div class="home-analytics-grid">
         <div class="home-card">
@@ -544,6 +601,99 @@
                 ['#22c55e', '#10b981', '#3b82f6', '#8b5cf6', '#f59e0b', '#f97316']
             );
         }
+        showHomeDigest(
+            timelineRes.status === 'fulfilled' ? timelineRes.value : null,
+            activitiesRes.status === 'fulfilled' ? activitiesRes.value : null,
+        );
+    }
+
+    // ── S-184: the three questions ──────────────────────────────────────────
+    // Every figure is a value of an API answer, or the words "not available" (showApiValue).
+    const DIGEST_HOURS = 24;
+    const PROPOSAL_WAITING = 'proposed';
+
+    function markProblem(id, problem) {
+        document.getElementById(id).classList.toggle('problem', Boolean(problem));
+    }
+
+    function showHomeHealth(health, services, cron, allowance) {
+        const status = health && health.status;
+        showApiValue('home-api-status', status);
+        showApiValue('home-database', health && health.database);
+        showApiValue('stat-status', status, word => String(word).toUpperCase());
+        document.getElementById('stat-status').classList.toggle('status-online', status === 'healthy');
+
+        const required = services ? Object.values(services).filter(service => service && !service.optional) : [];
+        const up = required.filter(service => service.status === 'up').length;
+        showApiValue('home-services-up', required.length ? `${up} of ${required.length}` : null);
+        markProblem('home-services-up', up < required.length);
+
+        const running = cron && cron.scheduler_running;
+        showApiValue('home-scheduler', running, on => on ? 'running' : 'not running');
+        markProblem('home-scheduler', running === false);
+
+        showApiValue('home-hers-now', allowance && allowance.agent && allowance.agent.left_now);
+        showApiValue('home-blocked-until', blockedUntilText(allowance));
+        markProblem('home-blocked-until', allowance && allowance.blocked_until);
+    }
+
+    // The day and the row come from the two answers the overview below is drawn from.
+    function showHomeDigest(timeline, activities) {
+        const days = Array.isArray(timeline) ? timeline.filter(entry => entry && entry.day) : [];
+        const latest = days.reduce((newest, entry) => (!newest || entry.day > newest.day ? entry : newest), null);
+        if (latest) document.getElementById('home-activity-day').textContent = latest.day;
+        showApiValue('home-activities-day', latest && latest.count);
+
+        const rows = activities && (activities.items || activities.activities || activities);
+        const last = Array.isArray(rows) && rows.length ? rows[0] : null;
+        showApiValue('home-latest-activity', last && ([last.action, last.description].filter(Boolean).join(': ') || null));
+        showApiValue('home-latest-activity-at', last && last.created_at, formatDateTime);
+    }
+
+    function showHomeUsage(usage) {
+        const period = usage && usage.period_hours;
+        document.getElementById('home-requests-period').textContent = period == null ? '' : `, last ${period} h`;
+        showApiValue('home-model-requests', usage && usage.total_requests);
+    }
+
+    function showHomeNeeds(proposals, consent, cron) {
+        const failed = jobsWithLastStatus(cron, JOB_FAILED);
+        const skipped = jobsWithLastStatus(cron, JOB_SKIPPED);
+        showApiValue('home-proposals-waiting', proposals && proposals.total);
+        showApiValue('home-consent-queue', consent && consent.length);
+        showApiValue('home-jobs-failed', failed && failed.length);
+        showApiValue('home-jobs-skipped', skipped && skipped.length);
+        markProblem('home-jobs-failed', failed && failed.length);
+    }
+
+    // The service tiles, from the answer of GET /status that the health block reads too.
+    function showServiceTiles(services) {
+        if (!services) {
+            document.querySelectorAll('.service-status').forEach(el => {
+                el.textContent = '...';
+                el.className = 'service-status loading';
+            });
+            return;
+        }
+        for (const [name, info] of Object.entries(services)) {
+            const el = document.getElementById('status-' + name);
+            if (el) {
+                el.textContent = info.status === 'up' ? 'ONLINE' : 'OFFLINE';
+                el.className = 'service-status ' + (info.status === 'up' ? 'online' : 'offline');
+            }
+        }
+    }
+
+    async function loadHomeQuestions() {
+        const [health, services, cron, allowance, usage, proposals, consent] = await Promise.all([
+            readApi('/health'), readApi('/status'), readApi('/engine/cron'), readApi('/engine/allowance'),
+            readApi(`/model-usage/stats?hours=${DIGEST_HOURS}`),
+            readApi(`/proposals?status=${PROPOSAL_WAITING}&per_page=1&lean=true`), readConsentQueue(),
+        ]);
+        showHomeHealth(health, services, cron, allowance);
+        showHomeUsage(usage);
+        showHomeNeeds(proposals, consent, cron);
+        showServiceTiles(services);
     }
 
     async function updateHostStats() {
@@ -592,26 +742,7 @@
         })
         .catch(() => {});
 
-    // Load service status
-    fetch(`${window.ARIA_API_BASE_URL}/status`)
-        .then(r => r.json())
-        .then(data => {
-            for (const [name, info] of Object.entries(data)) {
-                const el = document.getElementById('status-' + name);
-                if (el) {
-                    el.textContent = info.status === 'up' ? 'ONLINE' : 'OFFLINE';
-                    el.className = 'service-status ' + (info.status === 'up' ? 'online' : 'offline');
-                }
-            }
-        })
-        .catch(() => {
-            // Set all to loading if API fails
-            document.querySelectorAll('.service-status').forEach(el => {
-                el.textContent = '...';
-                el.className = 'service-status loading';
-            });
-        });
-
+    loadHomeQuestions();
     loadHomeOverview();
     updateHostStats();
     setInterval(updateHostStats, 30000);

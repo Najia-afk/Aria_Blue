@@ -384,6 +384,29 @@ def test_allowance_page_labels_every_figure_and_types_no_number_and_no_markup(da
 
 # ── / (home) ─────────────────────────────────────────────────────────────────
 
+HOME_FIGURES = ("home-api-status", "home-database", "home-services-up", "home-scheduler", "home-hers-now",
+                "home-blocked-until", "home-activities-day", "home-model-requests", "home-latest-activity",
+                "home-latest-activity-at", "home-proposals-waiting", "home-consent-queue", "home-jobs-failed",
+                "home-jobs-skipped")
+
+
+def test_home_asks_the_three_questions_first_and_types_no_answer(dashboard):
+    html = dashboard.client.get("/").get_data(as_text=True)
+    page = html[html.index('<main id="main-content">'):html.index("</main>")]
+
+    # The three questions stand above everything else the page counts.
+    places = [page.index(question) for question in ("Is she healthy?", "What did she do?", "What needs you?")]
+    assert places == sorted(places) and places[-1] < page.index('class="stats-grid"')
+    # Each answer stands behind its label and starts empty: none is typed in the template.
+    for name in HOME_FIGURES:
+        assert re.search(rf'</dt>\s*<dd id="{name}">-</dd>', page), name
+    # The status card read ONLINE whatever the API said (Review 5, finding 8).
+    assert "ONLINE</span>" not in page and '<span class="stat-value" id="stat-status">-</span>' in page
+    # What needs the operator leads to the page where it is decided, or explained.
+    assert page.count('<a href="/proposals">') == 1 and page.count('<a href="/operations/allowance/">') == 2
+    assert "/static/js/operator-status.js?v=" in html
+
+
 def test_home_shows_the_time_of_each_row_and_the_date_of_the_last_activity(viewer, dashboard):
     dashboard.api.update({
         "/stats": {"activities_count": 9001, "thoughts_count": 9002, "memories_count": 9003,
@@ -481,7 +504,8 @@ def test_memories_page_names_the_store_it_counts_and_the_page_its_categories_com
 
 
 @pytest.mark.parametrize("path", ["engine/sessions/stats", "model-usage/stats", "models/available", "schedule",
-                                  "engine/allowance", "engine/cron", "heartbeat",
+                                  "engine/allowance", "engine/cron", "heartbeat", "health", "proposals",
+                                  "memories/pending_consent_actions",
                                   "engine/agents", "skills/health/dashboard", "sessions/stats", "sessions/hourly",
                                   "memory-cache/analytics", "skills/insights", "thoughts"])
 def test_routes_the_pages_read_get_the_standard_key_and_nothing_stronger(dashboard, path):
