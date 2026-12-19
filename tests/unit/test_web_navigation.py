@@ -167,14 +167,17 @@ def test_one_entry_is_marked_in_the_header_with_its_group_and_one_tab_in_the_fam
 
 
 def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_registry(dashboard):
-    [browse] = [family for family in GROUPS["Memory"] if family["label"] == "Browse"]
+    [browse] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Browse")]
     assert [page["href"] for page in browse["pages"]] == [
         "/memories", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records"]
     strip = _strip(dashboard.client.get("/memory-explorer").get_data(as_text=True))
-    assert 'class="family-tabs" role="navigation" aria-label="Memory: Browse"' in strip
+    assert f'class="family-tabs" role="navigation" aria-label="Memory: {browse["label"]}"' in strip
     assert re.findall(r'<a href="([^"]+)" class="family-tab"[^>]*>([^<]+)</a>', strip) == [
         (page["href"], page["label"]) for page in browse["pages"]]
-    assert {link["href"]: link["label"] for link in LINKS}["/knowledge-cache"] == "Knowledge graph queries"
+    assert {link["href"]: link["label"] for link in LINKS}["/knowledge-cache"].endswith(" Knowledge graph queries")
+    # Every entry of the menu and every family carries its icon before its name (the owner, 19 December).
+    assert [link["label"] for link in LINKS if not re.match(r"\S+ \w", link["label"]) or link["label"][0].isalnum()] == []
+    assert [f["label"] for families in GROUPS.values() for f in families if f["label"][0].isalnum()] == []
     # A family of one page, a link of the bar and a page no link leads to have no strip.
     for path in ("/memory-search", "/agents", "/models", "/", "/swarm-recap"):
         assert 'class="family-tabs"' not in dashboard.client.get(path).get_data(as_text=True), path
@@ -202,7 +205,7 @@ def test_every_old_address_and_every_page_is_two_clicks_away_at_most(dashboard):
 
 @pytest.mark.parametrize("width", [1440, 390])
 def test_in_a_browser_the_family_tabs_lie_under_the_header_keep_the_width_and_answer_the_keyboard(browser, dashboard, width):
-    [browse] = [family for family in GROUPS["Memory"] if family["label"] == "Browse"]
+    [browse] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Browse")]
     page = browser.new_page(viewport={"width": width, "height": 900})
     page.set_default_timeout(5000)
     try:
@@ -222,7 +225,7 @@ def test_in_a_browser_the_family_tabs_lie_under_the_header_keep_the_width_and_an
         assert [label.strip() for label in families.all_text_contents()] == [family["label"] for family in GROUPS["Memory"]]
         families.last.wait_for(state="visible")                 # at 1440 px the group fades in
         assert all(families.nth(n).is_visible() for n in range(families.count()))
-        assert page.locator('.nav-dropdown.open a[aria-current="true"]').text_content().strip() == "Browse"
+        assert page.locator('.nav-dropdown.open a[aria-current="true"]').text_content().strip().endswith(" Browse")
         page.keyboard.press("Escape")
 
         page.locator(".family-tab").first.focus()
@@ -231,7 +234,7 @@ def test_in_a_browser_the_family_tabs_lie_under_the_header_keep_the_width_and_an
         assert focused[0] == "/memory-explorer" and focused[1] != "none"
         page.keyboard.press("Enter")
         page.wait_for_url(f"{ORIGIN}/memory-explorer", wait_until="domcontentloaded")
-        assert page.locator('.family-tab[aria-current="page"]').text_content() == "Semantic"
+        assert page.locator('.family-tab[aria-current="page"]').text_content().strip().endswith(" Semantic")
     finally:
         page.close()
 
