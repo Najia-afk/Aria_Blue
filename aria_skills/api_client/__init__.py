@@ -1855,7 +1855,7 @@ class AriaAPIClient(BaseSkill):
         accepted and no longer switches that off; with false the answer says so in ``note``.
 
         S-163: an activity is stored by its outcome; a bare label and a tool call printed as
-        text are not stored, and ``not_stored`` counts them by reason.
+        text are not stored; the answer then counts by reason, in ``not_stored``, what it did not store.
         """
         if refused := self._unknown_arguments(self.seed_memories, kwargs):
             return SkillResult.fail(refused)

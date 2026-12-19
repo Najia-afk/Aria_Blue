@@ -435,7 +435,8 @@ async def seed_semantic_memories(
     the answer says so in ``note``.
 
     S-163: an activity is stored by its outcome (aria_engine.seed_text.activity_record); a bare
-    label and a tool call printed as text are not stored. ``not_stored`` counts them by reason.
+    label and a tool call printed as text are not stored; the answer then counts by reason, in
+    ``not_stored``, what it did not store.
     """
     import logging
 
@@ -685,10 +686,6 @@ async def seed_semantic_memories(
     answer = {
         "seeded": seeded,
         "skipped": skipped + already_stored + no_payload + tool_call_text,
-        "not_stored": {
-            "already_stored": already_stored, "no_payload": no_payload,
-            "tool_call_text": tool_call_text, "empty_or_too_short": skipped,
-        },
         "errors": errors,
         "sources": {
             "thoughts": len(thoughts),
@@ -696,6 +693,12 @@ async def seed_semantic_memories(
             "archived_sessions": len(archived_sessions),
         },
     }
+    if no_payload or tool_call_text:
+        # Said only when it happened: a seed that withheld nothing answers with the keys it always had.
+        answer["not_stored"] = {
+            "already_stored": already_stored, "no_payload": no_payload,
+            "tool_call_text": tool_call_text, "empty_or_too_short": skipped,
+        }
     if not skip_existing:
         # The switch is still accepted and no longer switches anything: the answer says so.
         answer["note"] = (

@@ -834,7 +834,7 @@
     },
     {
       "name": "seed_memories",
-      "description": "Backfill semantic_memories from recent activities and thoughts. Generates pgvector embeddings and stores them for pattern recognition, sentiment analysis, and semantic search. Should be called periodically by memory_bridge cron. An activity is stored by its outcome (the text of its details); an activity that is only a label and a thought that is a tool call printed as text are not stored, and not_stored counts them by reason.",
+      "description": "Backfill semantic_memories from recent activities and thoughts. Generates pgvector embeddings and stores them for pattern recognition, sentiment analysis, and semantic search. Should be called periodically by memory_bridge cron. An activity is stored by its outcome (the text of its details); an activity that is only a label and a thought that is a tool call printed as text are not stored; the answer then counts by reason, in not_stored, what it did not store.",
       "parameters": {
         "type": "object",
         "properties": {
