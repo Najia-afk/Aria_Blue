@@ -7,7 +7,7 @@ import asyncio
 import copy
 import sys
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -373,6 +373,77 @@ def test_a_full_queue_drops_its_oldest_rows_and_counts_them(log, monkeypatch):
     for number in range(5):
         log.recorder.put({"n": number})
     assert [row["n"] for row in log.recorder.rows] == [2, 3, 4] and log.recorder.dropped == 2
+
+
+# ── What was measured, read ──────────────────────────────────────────────────
+
+SINCE = NOW - timedelta(hours=1)
+
+
+def _measured(own):
+    """A session that answers four groups of requests (some name the log's own table), one caller and the oldest row."""
+    ticket = ("tickets", "tickets__read", "aria", "GET", "/tickets/{ticket_id}")
+    groups = [
+        (*ticket, ["aria_data.tickets", own], [], 4, 1, 80),
+        (*ticket, ["aria_data.ticket_links", "aria_data.tickets"], [], 6, 0, 120),
+        ("tickets", "tickets__note", "aria", "POST", "/tickets/{ticket_id}/notes",
+         ["aria_data.tickets"], ["aria_data.ticket_notes", own], 2, 2, 30),
+        (None, None, None, "GET", "/status", [], [own], 3, 0, 9),
+    ]
+    return _Store(("GROUP BY aria_engine.request_log.skill", groups),
+                  ("GROUP BY aria_engine.request_log.caller", [("dashboard", "GET", "/status", 3, 0, 9)]),
+                  ("min(aria_engine.request_log.at)", [SINCE]))
+
+
+def test_measured_paths_split_the_groups_by_table_and_never_answer_the_logs_own_table(log):
+    import request_flow
+
+    db = _measured(log.own_table())
+    rows = asyncio.run(request_flow.measured_paths(db, SINCE, NOW))
+    assert rows[0] == {"skill": "tickets", "tool": "tickets__read", "agent": "aria", "method": "GET",
+                       "route": "/tickets/{ticket_id}", "table": "aria_data.tickets", "access": "read",
+                       "requests": 10, "failures": 1, "ms_avg": 20.0}
+    assert [(row["tool"], row["table"], row["access"], row["requests"]) for row in rows[1:]] == [
+        ("tickets__read", "aria_data.ticket_links", "read", 6),
+        (None, None, None, 3),   # it touched no table but the log's own: the route is measured, the table is not answered
+        ("tickets__note", "aria_data.ticket_notes", "write", 2),
+        ("tickets__note", "aria_data.tickets", "read", 2),
+    ]
+    assert log.own_table() not in repr(rows)
+    sent = db.sent[0][0]
+    assert "count(*) FILTER (WHERE aria_engine.request_log.status >= " in sent and " LIMIT " in sent
+    assert "aria_engine.request_log.at >= " in sent and "aria_engine.request_log.at < " in sent
+
+    one, cut = asyncio.run(request_flow._paths(db, SINCE, NOW, 1, tool="tickets__read", session="s-1", table="aria_data.tickets"))
+    asked = db.sent[-1][0]
+    assert [row["table"] for row in one] == ["aria_data.tickets"] and cut is True
+    assert "request_log.tool = " in asked and "request_log.session_id = " in asked and asked.count("@>") == 2
+    assert asyncio.run(request_flow.measured_paths(db, SINCE, NOW, table=log.own_table())) == []
+
+    assert asyncio.run(request_flow.measured_callers(db, SINCE, NOW)) == [
+        {"caller": "dashboard", "method": "GET", "route": "/status", "requests": 3, "failures": 0, "ms_avg": 3.0}]
+
+
+def test_get_flow_measured_answers_the_period_what_was_cut_and_since_when_the_measure_exists(log):
+    from deps import get_db
+    from routers import flow_measured
+
+    db = _measured(log.own_table())
+
+    async def _session():
+        yield db
+    app = FastAPI()
+    app.include_router(flow_measured.router)
+    app.dependency_overrides[get_db] = _session
+    answer = TestClient(app).get("/flow/measured", params={"minutes": 999999, "tool": "tickets__read", "limit": 2}).json()
+    limits = workspace.value("request_log", "read")
+
+    assert answer["minutes"] == limits["max_minutes"]
+    assert answer["cut"] == {"paths": True, "limit": 2, "max_minutes": limits["max_minutes"]}
+    assert len(answer["paths"]) == 2 and answer["callers"][0]["caller"] == "dashboard"
+    assert answer["recording_since"] == SINCE.isoformat() and answer["recording"]["enabled"] is True
+    assert datetime.fromisoformat(answer["until"]) - datetime.fromisoformat(answer["since"]) == timedelta(minutes=limits["max_minutes"])
+    assert TestClient(app).get("/flow/measured", params={"minutes": 0}).status_code == 422
 
 
 # ── PostgreSQL: the table, its indexes, the removal ──────────────────────────
