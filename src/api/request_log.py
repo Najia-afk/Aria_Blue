@@ -194,10 +194,15 @@ def listen() -> None:
 
 # ── Who is calling ───────────────────────────────────────────────────────────
 
+# A browser sends this with every request it makes itself. The operator's browser reaches the API
+# through the reverse proxy as well as through the web container, which names itself: a request
+# that says nothing but carries this header is the dashboard too. A description, like the others.
+BROWSER_HEADER = "Sec-Fetch-Mode"
+
 _READ_HEADERS = {name.lower().encode(): name for name in (
     turn_identity.AGENT_HEADER, turn_identity.SESSION_HEADER, turn_identity.SIGNED_AT_HEADER,
     turn_identity.SIGNATURE_HEADER, request_origin.SKILL_HEADER, request_origin.TOOL_HEADER,
-    request_origin.CALLER_HEADER,
+    request_origin.CALLER_HEADER, BROWSER_HEADER,
 )}
 
 
@@ -214,7 +219,8 @@ def caller_of(headers) -> dict:
     skill = plain(headers.get(request_origin.SKILL_HEADER), _NAME_CHARS)
     tool = plain(headers.get(request_origin.TOOL_HEADER))
     said = (headers.get(request_origin.CALLER_HEADER) or "").strip().lower()
-    kind = TOOL if skill or tool else said if said in (request_origin.DASHBOARD, request_origin.SCHEDULER) else OTHER
+    kind = (TOOL if skill or tool else said if said in (request_origin.DASHBOARD, request_origin.SCHEDULER)
+            else request_origin.DASHBOARD if headers.get(BROWSER_HEADER) else OTHER)
     return {"caller": kind, "agent_id": plain(agent, _NAME_CHARS) or None, "session_id": plain(session, _NAME_CHARS) or None,
             "signed": turn is not None, "skill": skill or None, "tool": tool or None}
 

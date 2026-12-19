@@ -263,6 +263,7 @@ def test_a_streamed_answer_is_one_row_at_its_end_and_what_runs_after_the_respons
     ({CALLER_HEADER: "dashboard"}, ("dashboard", None, None, None, None)),
     ({CALLER_HEADER: "Scheduler"}, ("scheduler", None, None, None, None)),
     ({CALLER_HEADER: "operator"}, ("other", None, None, None, None)),
+    ({"Sec-Fetch-Mode": "cors"}, ("dashboard", None, None, None, None)),   # the browser, through the reverse proxy
     (TOOL, ("tool", "aria", "s-1", "tickets", "tickets__read")),
     ({**TOOL, CALLER_HEADER: "dashboard"}, ("tool", "aria", "s-1", "tickets", "tickets__read")),
     ({AGENT_HEADER: "aria", TOOL_HEADER: "bad\x00name"}, ("other", "aria", None, None, None)),
