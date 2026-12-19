@@ -3,14 +3,14 @@
 One row for every document of the repository, with the question it answers.
 
 - **A page is on this map, or the guard fails.** `tests/unit/test_document_guards.py` checks that every Markdown file is listed here and that every relative link in every document resolves.
-- **A fact has one owner, and a page does not copy it.** Models: `aria_models/models.yaml`. Tools: the `skill.json` of each skill. Agents: `aria_mind/AGENTS.md`. Scheduled jobs: `aria_mind/cron_jobs.yaml`. Services, images and ports: `stacks/brain/docker-compose.yml`. Settings: `stacks/brain/.env.example`. Tables: `src/api/db/models.py`. Routes: `src/api/routers/`.
+- **A fact has one owner, and a page does not copy it.** Models: `aria_models/models.yaml`. Tools: the `skill.json` of each skill. Agents: `aria_mind/AGENTS.md`. Scheduled jobs: `aria_mind/cron_jobs.yaml`. Services, images and ports: `stacks/brain/docker-compose.yml`. Settings: `stacks/brain/.env.example`. Tables: `src/api/db/models.py`. Routes: `src/api/routers/`. Ticket states, kinds and checks: `aria_engine/tickets/tickets.yaml`. Pages of the dashboard and their menu: the registry `NAVIGATION` in `src/web/app.py`. Focus personas: `aria_mind/soul/focus.py`. Agent roles: `aria_agents/base.py`.
 - **A dated document is a record.** It is retired to `docs/archive/` and listed at the end of this page. The souvenir folders (`aria_souvenirs/`) and Aria's own store (`aria_memories/`) are not documents and are not listed.
 
 ## Start here
 
 | Document | The question it answers |
 |---|---|
-| [README.md](../README.md) | What is Aria, what does she need and cost, where does my data go, and where do I go next? |
+| [README.md](../README.md) | What is Aria, how is she built, what can she do, how do I start, what does she need and cost, where does my data go, and how do I change her safely? Its two screenshots are `docs/images/architecture.png` and `docs/images/tickets-activity.png`. |
 | [docs/operations/quickstart.md](operations/quickstart.md) | How do I get from a clone to a running instance and a first chat? The one procedure. |
 | [CHANGELOG.md](../CHANGELOG.md) | What changed, and when? |
 | [UPGRADING.md](../UPGRADING.md) | What must I do when I move to a newer version? Schema steps, rebuilds and changed variables of each change set. |
@@ -41,12 +41,12 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 |---|---|
 | [ARCHITECTURE.md](../ARCHITECTURE.md) | How does Aria think, and how do the parts fit: layers, data path, memory, safety? |
 | [STRUCTURE.md](../STRUCTURE.md) | Which directory holds what? |
-| [API.md](../API.md) | How are the REST API, GraphQL and the dashboard organised? |
-| [docs/API_ENDPOINT_INVENTORY.md](API_ENDPOINT_INVENTORY.md) | Which endpoints existed on 2026-02-26? A snapshot: the routers are the source. |
-| [src/api/db/MODELS.md](../src/api/db/MODELS.md) | What do the ORM models hold? Written in February 2026: `src/api/db/models.py` is the source. |
+| [API.md](../API.md) | How are the REST API, GraphQL and the dashboard organised, and which page is in which menu? |
+| [docs/API_ENDPOINT_INVENTORY.md](API_ENDPOINT_INVENTORY.md) | Which endpoints existed on 2026-02-26? A snapshot, superseded on 19 December 2026 by [docs/reference/api.md](reference/api.md). |
+| [src/api/db/MODELS.md](../src/api/db/MODELS.md) | What did the ORM models hold in February 2026? Superseded on 19 December 2026 by [docs/reference/data-model.md](reference/data-model.md). |
 | [MODELS.md](../MODELS.md) | How are models chosen and routed? |
 | [aria_models/README.md](../aria_models/README.md) | How does code load the model catalog? |
-| [docs/ANALYSIS_SYSTEM.md](ANALYSIS_SYSTEM.md) | How do sentiment and pattern analysis work? |
+| [docs/ANALYSIS_SYSTEM.md](ANALYSIS_SYSTEM.md) | How do sentiment analysis and memory compression work? Its part on pattern recognition is superseded: the note at its top says by what. |
 | [docs/RPG_SYSTEM.md](RPG_SYSTEM.md) | How does the role-play engine work? |
 
 ## Reference, generated

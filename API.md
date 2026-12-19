@@ -8,7 +8,7 @@ The API is the **sole database gateway** — all skills and agents access data t
 
 ### REST Routers
 
-All routers live in `src/api/routers/`, one file per router: REST and WebSocket endpoints. The GraphQL schema is in `src/api/gql/`. Their numbers are not repeated here: the directory is the source.
+All routers live in `src/api/routers/`, one file per router: REST and WebSocket endpoints. The GraphQL schema is in `src/api/gql/`. Their numbers are not repeated here: the directory is the source. Every route, with its file and the key it asks for, is on the generated page [docs/reference/api.md](docs/reference/api.md).
 
 **→ [`src/api/routers/`](src/api/routers/)**
 
@@ -28,6 +28,9 @@ Key endpoints:
 | `/models/db` | LLM model CRUD — create, update, delete, sync from models.yaml |
 | `/models/available` | Active models for chat UI model selector |
 | `/tickets` | Ticket core (S-221) — catalog at `/tickets/metadata`, tickets, criteria, links, runs, events, packet |
+| `/tickets/activity` | Tickets by day and state: what the activity chart of the Tickets page draws |
+| `/flow`, `/flow/node/{id}` | The architecture as nodes and edges with the counts of a period, and the inside of one node: what the Architecture page draws |
+| `/analysis/patterns` | Pattern detection over tickets, job runs, tool calls and memories, and the store of its findings |
 | `/engine/chat` | Engine chat sessions — create, message, export, history |
 | `/engine/cron` | Cron job management — CRUD + trigger + history |
 | `/engine/agents` | Engine agent state + performance metrics |
@@ -57,41 +60,41 @@ Source: `src/api/security_middleware.py`
 
 SQLAlchemy 2.0 async models and session management:
 
-- Models: `src/api/db/models.py` — 42 ORM models across two schemas (`aria_data`, `aria_engine`)
+- Models: `src/api/db/models.py` — the ORM models of two schemas (`aria_data`, `aria_engine`)
 - Session: `src/api/db/session.py` — auto-creates both schemas on startup
-- Documentation: `src/api/db/MODELS.md`
+- Documentation: the generated page [docs/reference/data-model.md](docs/reference/data-model.md) lists every table, what writes it and what removes its rows; `src/api/db/MODELS.md` is a page of February 2026
 - Schema changes: there is no migration directory; `ensure_schema()` in `src/api/db/session.py` creates missing tables, columns and indexes at API start. Each step runs once: it gets a number and a line in `aria_engine.schema_steps`, and a step with a line is not run again (`GET /health/db` shows `schema_bootstrap.steps`, the steps run by the last start, and `recorded`). A long or destructive change is never a step of the start: it is an operator command with a dry run
 
 ---
 
 ## Dashboard — Flask + Chart.js
 
-A Flask application with 55 Jinja2 templates, Chart.js visualizations, tabbed layouts, and auto-refresh.
+A Flask application with Jinja2 templates and Chart.js charts. It shows what the API answers.
 
 The Flask app includes a reverse proxy for seamless `/api/*` forwarding.
 
 ### Source
 
 - App: `src/web/app.py`
-- Templates: `src/web/templates/` (55 pages)
+- Templates: `src/web/templates/`
+- Menu: the registry `NAVIGATION` in `src/web/app.py`, the one list of pages; the header of every page is drawn from it
 - Static assets: `src/web/static/`
 
-### Key Pages
+### Pages
 
-| Page | Features |
-|------|----------|
-| Dashboard | Overview stats, service status, host metrics |
-| Models | LLM routing, wallets, spend tracking |
-| Sessions | Agent sessions with cron toggle |
-| Goals | Main goals + hourly goals, progress charts |
-| Skills | Skill registry with status overview |
-| Operations | Cron jobs, scheduled tasks, heartbeat |
-| Security | Threat detection, security events |
-| Working Memory | DB context + checkpoint management + file snapshot |
-| Knowledge | Knowledge graph entities + relations |
-| Soul | Soul documents + file browsers (`aria_mind/`, `aria_memories/`) |
+The header shows Home, Chat and five menus. Pages that belong together form a family: the header shows a family as one entry, and each of its pages shows the others as a strip of tabs. As of 19 December 2026:
 
-Browse `src/web/templates/*.html` for the full list.
+| Menu | Families and pages |
+|---|---|
+| Home | Headline figures, the ticket activity chart, the live architecture diagram |
+| Chat | The chat with Aria and the list of sessions |
+| Memory | Search; Browse (Memories, Semantic, Working, By class, Library, Records); Journal (Activities, Thoughts, Timeline); Graphs (Knowledge graph, Memory graph, Embedding clusters); Health (Memory health, Review queue, Consolidation, Memory cache, Knowledge graph queries) |
+| Work | Tickets (Tickets, Sprint board, Proposals); Insights (Lessons, Patterns, Sentiment); Creative Pulse; Social (Social, Sources, Roundtable, RPG) |
+| Agents | Agents; Sessions; Focus profiles; Skills (Health, Graph, Stats) |
+| Operations | Architecture; Schedule (Cron jobs, Queue manager, Allowance and failed jobs); Health (System health, Heartbeat, Performance); API docs |
+| Settings | Models; Security; Soul & Identity |
+
+Tickets is the one work page. Agents is one page with tabs, and so is Models. The Operations Hub and the Services page were folded in on 19 December 2026: `/operations` leads to Home and `/services` to the Architecture page.
 
 ---
 
@@ -99,4 +102,4 @@ Browse `src/web/templates/*.html` for the full list.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — System design and data flow
 - [AUDIT_REPORT.md](docs/archive/AUDIT_REPORT.md) — Per-page web audit with API call analysis
-- [DEPLOYMENT.md](DEPLOYMENT.md) — Service URLs and how to access
+- [docs/operations/services.md](docs/operations/services.md) — Services, images and ports

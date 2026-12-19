@@ -1,12 +1,14 @@
 # Aria Blue ⚡️ — Architecture
 
 > **Last updated:** March 2026 | Reflects aria_engine v3.0.0
+>
+> **19 December 2026:** her work items are tickets (a goal or a proposal is written through to one), her daily requests are an allowance, and the dashboard draws this architecture live on its Architecture page, from `GET /flow`. The [README](README.md#what-she-can-do) sums up what exists today and the [CHANGELOG](CHANGELOG.md) what changed; the sections below on how she thinks were written in March 2026.
 
 ## Overview
 
 Aria is an autonomous AI agent built on a layered architecture. She operates as an **orchestrating consciousness** — breaking tasks into delegatable work, routing to specialized agents, and synthesizing results. She runs on a self-driven work cycle with goal tracking, persistent memory, and full observability.
 
-Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM (OpenRouter, Moonshot/Kimi, local MLX).
+Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM: OpenRouter for reasoning, Moonshot/Kimi when chosen by name, and local models on the host for embeddings and sentiment.
 
 ---
 
@@ -235,6 +237,8 @@ Handles automatic title generation and session rotation:
 
 ### Swarm Consensus (`aria_engine/swarm.py`)
 
+> 19 December 2026: no tool of Aria starts a swarm; she uses a roundtable (`agent_manager__start_roundtable`). The swarm routes of the API remain.
+
 When a single agent isn't enough, `SwarmOrchestrator` runs a multi-agent consensus loop:
 
 ```
@@ -307,7 +311,7 @@ Requires 2–12 agents; raises `EngineError` outside that range.
 | `aria_warehouse` | `aria_engine` | Chat sessions, messages, cron jobs, agent state, config, LLM models, agent tools, circuit-breaker state, rate-limit windows — engine infrastructure |
 | `litellm` | `public` | LiteLLM Prisma tables (isolated to prevent migration conflicts) |
 
-Every ORM model has an explicit schema annotation in `src/api/db/models.py`. No tables in `public` schema.
+Every ORM model has an explicit schema annotation in `src/api/db/models.py`. No tables in `public` schema. Every table, with what writes it and what removes its rows, is on the generated page [docs/reference/data-model.md](docs/reference/data-model.md).
 
 New tables added March 2026: `aria_engine.circuit_breaker_state` (R-01) and `aria_engine.rate_limit_windows` (R-02) — both created by `ensure_schema()` on startup and populated via SQLAlchemy ORM; no Alembic dependency.
 
@@ -345,6 +349,24 @@ Implementation details: `aria_mind/memory.py`, `aria_skills/working_memory/`, `a
 ```
 
 Services, images and ports: [docs/operations/services.md](docs/operations/services.md). Their owner is `stacks/brain/docker-compose.yml`.
+
+### Built with
+
+This list stood in the README until 19 December 2026. Versions are not repeated here: their owners are the compose file and the generated inventory, [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+| Part | Technology |
+|---|---|
+| Engine | `aria_engine`: agent orchestration and tool execution, in Python |
+| Model gateway | [LiteLLM](https://github.com/BerriAI/litellm): one proxy for every model call |
+| Local models | [Ollama](https://ollama.com/) for embeddings, [MLX](https://github.com/ml-explore/mlx) on Apple Silicon for sentiment (optional); both run on the host |
+| API | [FastAPI](https://fastapi.tiangolo.com/) and [Strawberry GraphQL](https://strawberry.rocks/) |
+| ORM | [SQLAlchemy 2.0](https://www.sqlalchemy.org/), async |
+| Database | [PostgreSQL](https://www.postgresql.org/) with pgvector; Aria's database and LiteLLM's are separate |
+| Dashboard | [Flask](https://flask.palletsprojects.com/) and [Chart.js](https://www.chartjs.org/) |
+| Containers | [Docker Compose](https://docs.docker.com/compose/) |
+| Monitoring | [Prometheus](https://prometheus.io/) and [Grafana](https://grafana.com/), an optional profile |
+| Reverse proxy | [Traefik](https://traefik.io/), HTTPS |
+| Language | Python 3.13 |
 
 ---
 

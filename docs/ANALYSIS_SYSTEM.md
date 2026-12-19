@@ -1,5 +1,7 @@
 # Aria Analysis System — Sentiment, Patterns, Compression
 
+> Superseded on 19 December 2026, for pattern recognition, by [docs/reference/tools.md](reference/tools.md) (the four `pattern_recognition` tools) and [docs/reference/api.md](reference/api.md) (the routes under `/analysis/patterns`): detection now reads tickets, job runs, tool calls and memories, and writes its own store, `aria_data.pattern_findings`, not semantic memory. For sentiment, since the same day only messages a person writes in an interactive session are scored. The counts of lines and endpoints below are of February 2026.
+
 > Documentation of Aria's cognitive analysis subsystem: sentiment analysis, behavioral pattern recognition, and memory compression.
 
 ---

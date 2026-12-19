@@ -6,24 +6,25 @@ Which directory holds what. Counts, file lists and module lists are not kept her
 
 | Path | What it holds |
 |---|---|
-| `aria_mind/` | Aria's own files. Identity and soul (`SOUL.md`, `IDENTITY.md` and `soul/` never change), what each agent is told (`AGENTS.md`, `TOOLS.md` and the other mind files), the scheduled jobs (`cron_jobs.yaml`), the modules of the mind |
-| `aria_engine/` | The engine: chat, the model gateway, scheduling, sessions, tool execution |
-| `aria_skills/` | One folder for each skill: `skill.json` (the manifest: its tools and its layer), `__init__.py` (the code), `SKILL.md` (the guide Aria reads) |
+| `aria_mind/` | Aria's own files. Identity and soul (`SOUL.md`, `IDENTITY.md` and `soul/` never change), what each agent is told (`AGENTS.md`, `TOOLS.md` and the other mind files), the scheduled jobs (`cron_jobs.yaml`), the modules of the mind. `CHANGES.md` tells her what each deploy changed, `README.md` (generated) says which file is in which agent's prompt, `operator/` holds the notice the operator writes after a deploy |
+| `aria_engine/` | The engine: chat, the model gateway, scheduling, sessions, tool execution, the allowance, the guards. `aria_engine/tickets/` holds the ticket catalog (`tickets.yaml`) and the executor |
+| `aria_skills/` | One folder for each skill: `skill.json` (the manifest: its tools and its layer), `__init__.py` (the code), `SKILL.md` (the guide Aria reads). `turn_identity.py` signs the requests of a turn |
 | `aria_agents/` | Agent loading and multi-agent orchestration |
-| `aria_models/` | The model catalog, `models.yaml`, and its loader |
+| `aria_models/` | The model catalog, `models.yaml`, and its loader; `workspace.yaml`, the categories, roots and limits of her workspace |
 | `aria_memories/` | The one place Aria writes: memories, logs, deliveries. Git tracks little of it |
 | `aria_souvenirs/` | Dated sprint records, one folder for each date. Not documents: never edited after their date |
-| `src/api/` | The FastAPI backend: `routers/`, the ORM models in `db/models.py` |
-| `src/web/` | The Flask dashboard and its templates |
+| `src/api/` | The FastAPI backend: `routers/`, the ORM models in `db/models.py`, the schema steps in `db/session.py`. `data/` holds the component inventory and its licence policy. The operator commands that clean or copy a store are modules here (for example `cleanup_commands.py`, `tickets_migrate.py`) |
+| `src/web/` | The Flask dashboard: `app.py` with the one registry of the menu, `templates/`, `static/`. `static/vendor/versions.json` names the versions of the front-end libraries |
 | `stacks/brain/` | The stack: `docker-compose.yml`, `.env.example`, the LiteLLM, Traefik and Prometheus configuration, `init-scripts/` for an empty database, identity seeds, `locks/` |
 | `stacks/sandbox/` | The image of the code sandbox |
-| `deploy/` | Host files: launchd agents and the MLX guide for macOS in `deploy/mac/`, Grafana dashboards |
-| `scripts/` | Host scripts: first run, backup, seeds, health, generators |
+| `deploy/` | Host files: launchd agents and the MLX guide for macOS in `deploy/mac/`, unit templates for launchd and systemd with their renderer in `deploy/templates/`, `compose-safe-defaults.patch` (the safe defaults of a first run, prepared and not applied), Grafana dashboards |
+| `scripts/` | Host scripts: first run, backup, seeds, health; the operator commands (`aria_doctor.py`, `aria_export.sh`, `aria_uninstall.sh`); the generators (`generate_reference_docs.py`, `component_inventory.py`) |
 | `tests/` | `tests/unit` and `tests/skills` are the core of the host suite, whose full list of paths is in `CONTRIBUTING.md` ("Running Tests"); most files directly under `tests/`, and `tests/integration` and `tests/e2e`, call a running API |
-| `docs/` | Documents: the map, `docs/operations/`, `docs/decisions/`, feature pages, `docs/archive/` |
-| `prompts/` | Prompts for development sessions |
+| `docs/` | Documents: the map (`docs/index.md`), `docs/operations/`, `docs/reference/` (generated from the code), `docs/decisions/`, `docs/images/` (the two screenshots the README shows), feature pages, `docs/archive/` |
+| `prompts/` | Prompts for development sessions; the sprint prompt has its modules in `prompts/sprint/` |
 | `tasks/` | `tasks/lessons.md`: what earlier sessions learned |
 | `articles/`, `images/` | Published texts; image assets |
+| `.github/workflows/` | The CI workflow, `ci.yml` |
 
 ## Root files
 
@@ -31,9 +32,28 @@ Which directory holds what. Counts, file lists and module lists are not kept her
 |---|---|
 | `README.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `LICENSE` | Overview, history, how to contribute, licence |
 | `ARCHITECTURE.md`, `SKILLS.md`, `MODELS.md`, `API.md` | How Aria is built |
+| `UPGRADING.md` | What an upgrade needs: schema steps, rebuilds and changed variables of each change set |
+| `THIRD_PARTY_NOTICES.md` | The generated inventory of packages, images, models and front-end libraries with their licences |
 | `DEPLOYMENT.md` | A pointer to `docs/operations/` |
 | `Makefile` | Shortcuts; `make help` lists them |
 | `Dockerfile`, `pyproject.toml` | The engine image and the Python project |
+
+## Added on 18 and 19 December 2026
+
+Where the work of these two days lives, by area. [CHANGELOG.md](CHANGELOG.md) says what each does.
+
+| Area | Where |
+|---|---|
+| Tickets | `aria_engine/tickets/`; `aria_skills/tickets/`; `src/api/routers/tickets.py`, `ticket_reads.py`, `ticket_checks.py`, `ticket_queue.py` and `ticket_schedule.py`; `src/api/ticket_mirror.py` (goals and proposals written through); `src/web/templates/tickets.html` and `ticket_detail.html` |
+| Memory | `aria_engine/embeddings.py`, `recall_policy.py`, `memory_scope.py` and `private_session.py`; `src/api/routers/memory_validity.py`, `memory_scope.py`, `memory_review.py`, `recall_log.py` and `data_health.py`; `src/web/templates/memory_area.html` |
+| Allowance | `aria_engine/allowance.py`; `src/api/routers/engine_allowance.py` and `allowance_moves.py`; `src/web/templates/engine_allowance.html` |
+| Guards and security | `aria_engine/turn_signing.py`, `aria_skills/turn_identity.py`, `aria_engine/guard_events.py`; `src/api/advisory_watch.py` and `src/api/routers/advisories.py`; `src/api/data/` |
+| Live architecture | `src/api/routers/flow.py`; `src/web/templates/architecture.html` and `_flow.html`; `src/web/static/js/flow.js` |
+| Patterns | `src/api/pattern_detection.py` and `pattern_findings.py` |
+| Her workspace | `aria_models/workspace.yaml`; `src/api/routers/workspace.py`, `artifact_index.py` and `history.py` |
+| Engine | `aria_engine/env.py`, `limits.py`, `runs.py`, `version.py`; `deferred.py` (built, switched off) |
+| Documents | `docs/index.md`, `docs/operations/`, `docs/reference/`, `docs/decisions/`, `docs/OPERATOR_COMMANDS.md`, `UPGRADING.md`, `THIRD_PARTY_NOTICES.md`, `aria_mind/CHANGES.md`, `aria_mind/README.md`, `prompts/sprint/` |
+| Operator tooling | `scripts/aria_doctor.py`, `aria_export.sh`, `aria_uninstall.sh`, `aria_backup_rotate.sh`; `deploy/templates/`; `deploy/compose-safe-defaults.patch`; `.github/workflows/ci.yml` |
 
 ## The data path
 

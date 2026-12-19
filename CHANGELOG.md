@@ -10,6 +10,69 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## 2026-12-19 — Tickets, memory scopes, the allowance, one dashboard
+
+**Theme:** Work becomes tickets, memory says whose it is and whether it still holds, the daily requests are shared out, the guards leave a record, and the dashboard is put in order. Installed in several deploys on 18 and 19 December. What each change means for Aria, in her tool vocabulary: [aria_mind/CHANGES.md](aria_mind/CHANGES.md). What an upgrade needs: [UPGRADING.md](UPGRADING.md).
+
+### Added
+- **Tickets.** One catalog (`aria_engine/tickets/tickets.yaml`) for states, kinds, checks and limits; ticket tables, and routes under `/tickets`. A goal or a proposal she writes is a ticket in the same transaction; experiments and fact-check claims are ticket kinds. A ticket carries criteria with two marks (hers, and the server's from a check), links, runs, events and its cost in provider requests and tokens. Sprints with dates and capacity, and sub-tickets, can be stored.
+- **A `tickets` skill of 19 tools** beside her goal, sprint and hourly tools, which all stay.
+- **An executor with a queue.** It runs the tickets she queues, and nothing else: the specialist gets the whole ticket, the result comes back as one event on the ticket.
+- **Her own schedule.** She puts a recurrence (every day, every week) or one time on a ticket; the executor queues it when due, charged to her own share.
+- **Memory validity.** A semantic memory can be marked as superseded and the mark can be contested; the memory stays readable and recall sends the correction in its place.
+- **Recall policy and recall log.** Recall follows a policy by session type and agent; a log keeps what was put into a turn, by ids, for 30 days. A chat answer shows what recall put into its turn.
+- **Memory scopes.** Memories and sessions carry `owner_id`, `sensitivity` and `provenance`; one filter decides what a reader gets, and an answer counts what was withheld.
+- **A private session.** Not archived, not scored, not used for seeding; its messages are deleted when it ends.
+- **Memory pages.** A browse by class, source and time, a review queue and a health view, all read only. A daily row of data health with a retrieval canary.
+- **Her workspace.** One index of her files with a mark keep or scratch, one search over her files and the source she may read, and a receipt for every write (bytes, lines, hash).
+- **The allowance.** The engine reads the provider's daily limit of free-model requests and shares it out (`allowance:` in `aria_models/models.yaml`): reserves for the operator's chat and the operator's jobs, the rest hers. She reads it with `api_client__get_allowance` and in one server-written line of each work cycle, and moves requests inside her own share (hold, advance). A page shows the allowance and why a job failed or was skipped.
+- **The live architecture.** `GET /flow` answers the architecture as nodes and edges with the counts of a period, `GET /flow/node/{id}` the inside of one node; the page `/architecture` draws them.
+- **Pattern findings in their own store** (`aria_data.pattern_findings`), and a Patterns page that ranks what recurs.
+- **Lessons** counted from stored failures without a model call; one call that returns what a review job or the social brief reads.
+- **Generated reference pages** (`docs/reference/`: routes, tools, jobs, models, tables) with a test that fails when one is out of date; the map of every document (`docs/index.md`); `docs/operations/`; `docs/decisions/`; `UPGRADING.md`.
+- **Operator commands**: a doctor for the settings file, a generator for it, an export and an uninstall (`docs/OPERATOR_COMMANDS.md`). A new instance shows a set-up checklist and empty states.
+
+### Changed
+- **`/tickets` is the one work page**: the activity chart first, views by kind, proposals decided there.
+- **Home** opens with headline figures beside the ticket activity chart, and the live architecture under them.
+- **One Agents page** (the manager, the pool and its performance as tabs) and **one Models page** with three tabs; the old addresses lead to them.
+- **The menu** shows families; a page of a family shows its sibling pages as a strip of tabs. Every old address is two clicks away at most.
+- **The Operations Hub and the Services page are folded in**: `/operations` leads to Home, `/services` to the architecture page.
+- **Pattern detection** reads tickets, job runs, tool calls and memories, and no longer writes its findings into semantic memory.
+- **The cache pages** show counters by process; **Performance** shows each run of her review jobs with the tickets of its period.
+- **Work cycle.** For each step she chooses to do it herself or to delegate it. There is no fixed count of tool calls; the allowance is the measure. Her cycles spread over the 24 hours, and a cycle without room is skipped, not failed.
+- **Public posts** are sent from a stored draft only (`draft_id`), by another agent than the one that wrote it.
+- **Delegation** returns the delegate's answer; its transcript is read with a tool of its own, also in later sessions.
+- **Sentiment** is scored only for messages a person writes in an interactive session.
+- **One source for each fact.** The engine's limits are one group; shared variables have one reader (`aria_engine/env.py`); a skill has one manifest; her workspace's categories and limits are in `aria_models/workspace.yaml`; the version is written once (3.0.0).
+
+### Fixed
+- Twelve tools answered ok although nothing was stored. A failed write now names what was not stored, why, and what to do next.
+- `performance__log_review` failed on every call; `unified_search__memory_search` always returned no result; `schedule__list_jobs` was always empty; a semantic search with a rare category returned nothing.
+- The skill list differed after each restart; a roundtable's session and turns were deleted about an hour after it ended.
+- Seven dashboard pages showed figures that were invented or read from the wrong field; they show what the API gives, or "not available".
+
+### Security
+- Every request of a turn is signed with the identity of its agent.
+- Schema changes are numbered steps; each runs once and leaves a row in `aria_engine.schema_steps`.
+- A refusal of a guard (consent gate, signed identity, allowance, memory scope, private session, a path outside `aria_memories/`) is stored as one security event; the Security page opens with one line for each guard.
+- One generated inventory of every package, image, model and front-end library, checked against a licence list (`THIRD_PARTY_NOTICES.md`). A job that looks the inventory up in a public advisory database ships disabled.
+- The dashboard sends security headers and a content policy with every page, sanitises Markdown, and forwards a write only when it comes from one of its own pages.
+- A key in a query string never reaches a log line.
+
+### Cleaned up, exported first
+- Exact copies in semantic memory were merged: 37,671 rows became 12,479.
+- The copies of activity records in the table of tool calls, made since September, were removed; skill statistics count tool calls only.
+- The tracing module and engine metrics that nothing wrote are gone, as are six unread `skill.yaml` files and the menu entry for a Moltbook page that never came.
+
+### Built, not active until a maintenance window
+- Deferred loading of tools and reference sections (`ARIA_DEFERRED_LOADING`).
+- Reading goals and proposals from ticket rows (`GOALS_READ_FROM_TICKETS`).
+- A history of the files of her workspace: it needs the git program in the API image.
+- Front-end libraries served by the dashboard itself instead of public CDNs.
+
+---
+
 ## 2026-12-13 — Sprint 11 (aria_v3_131226)
 
 **Theme:** Recovery (NAS backups), then everything two months of unattended running exposed. Details, evidence and tickets: `aria_souvenirs/aria_v3_131226/`.
