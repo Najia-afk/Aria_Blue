@@ -114,6 +114,8 @@ SCHEMA_STATEMENT_TIMEOUT_MS = int(os.getenv("SCHEMA_STATEMENT_TIMEOUT_MS", "6000
 
 # ── Filesystem paths ────────────────────────────────────────────────────────
 ARIA_AGENTS_ROOT = os.getenv("ARIA_AGENTS_ROOT", "/app/agents")
+# U-4, U-11: the instance directory as this container sees it; empty when none is mounted.
+ARIA_INSTANCE_PATH = os.getenv("ARIA_INSTANCE_PATH", "")
 ARIA_JOBS_PATH = os.getenv("ARIA_JOBS_PATH", "/app/jobs.json")
 
 # ── Runtime ──────────────────────────────────────────────────────────────────

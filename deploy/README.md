@@ -6,6 +6,7 @@ Files for the machine that runs the stack; nothing here starts it. From a clone 
 
 | Path | What it is |
 |---|---|
+| `compose-safe-defaults.patch` | The safe defaults of a first run and the instance directory, as a patch of the compose file that is not applied yet: [UPGRADING.md](../UPGRADING.md#safe-defaults-and-the-instance-directory-prepared-not-applied) |
 | `mac/MLX_SETUP.md` | [How to run the local MLX model server](mac/MLX_SETUP.md) on an Apple Silicon host |
 | `mac/com.aria.mlx-server.plist` | The launchd agent of the MLX server |
 | `mac/com.aria.nas-backup.plist` | The launchd agent of the NAS backup: [backups and restore](../docs/operations/backups-and-restore.md) |

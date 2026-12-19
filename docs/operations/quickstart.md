@@ -26,6 +26,8 @@ curl -s http://localhost:8000/health    # 5. the API answers
 
 Two more commands belong to this path: `make env-init` sets up the settings file in place of step 1, and `make doctor` checks it after step 2, before anything starts. Both, with the other operator commands, are described in `docs/OPERATOR_COMMANDS.md`; upgrading an instance is `UPGRADING.md`.
 
+A new instance says so: the home page shows a set-up checklist and three things to say first, and the Sprint Board says that no goal exists yet. Both go away with the first conversation and the first goal. The checklist's first line is the doctor's verdict once the instance directory is mounted ([UPGRADING.md](../../UPGRADING.md#safe-defaults-and-the-instance-directory-prepared-not-applied)): `python3 scripts/aria_doctor.py check --report instance/doctor_report.json`.
+
 ## What each step does
 
 1. `make check-env` runs `scripts/first-run.sh --auto`. It checks that Docker and Compose answer, copies `stacks/brain/.env.example` to `stacks/brain/.env` and writes a generated value for each secret of the stack. It asks nothing, keeps the default ports, and does nothing when the file exists.
@@ -42,7 +44,7 @@ She starts working on her own. The scheduled jobs of `aria_mind/cron_jobs.yaml` 
 
 | To | See |
 |---|---|
-| Give her semantic memory and model-based sentiment: Ollama and MLX on the host | [host-services.md](host-services.md) |
+| Give her semantic memory and model-based sentiment: Ollama and MLX on the host. Until the embedding model answers, a line at the top of every page says what is off: no recall, no semantic writes | [host-services.md](host-services.md) |
 | Load the identity and working-memory seeds | [configuration.md, "Seeds"](configuration.md#seeds) |
 | Back up the database and her memories | [backups-and-restore.md](backups-and-restore.md) |
 | Look at logs, health and the database | [runbook.md](runbook.md) |

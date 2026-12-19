@@ -154,6 +154,23 @@
     </div>
 </div>
 
+{# U-11: a new instance has nothing to show yet. setup-guide.js shows this when the API says so. #}
+<section class="first-run" data-empty-state="home" aria-labelledby="first-run-heading" hidden>
+    <h2 id="first-run-heading">Nothing has happened here yet</h2>
+    <p>This instance is new: it holds no conversation and no activity. The figures below fill in as she works.</p>
+    <h3>Set-up checklist</h3>
+    <ol class="setup-checklist" data-setup-checklist></ol>
+    <h3>Three things to say first</h3>
+    <p>None of them needs a tool: she answers from what she is given at the start of a conversation.</p>
+    <ul class="first-prompts">
+        <li>Who are you, in three sentences?</li>
+        <li>What will you do on your own while I am away, and where do I see it?</li>
+        <li>What would you like to know about me before we start?</li>
+    </ul>
+    <p><a class="btn btn-primary" href="/chat/">Open the chat</a></p>
+</section>
+<script src="/static/js/setup-guide.js?v={{ build_ts }}"></script>
+
 {# S-184: the three questions the operator comes with. Every answer is read from the API. #}
 <section class="home-questions" aria-label="Aria at a glance">
     <div class="status-card" aria-labelledby="home-healthy-heading">

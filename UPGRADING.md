@@ -38,6 +38,45 @@ Which file rebuilds which service:
 | `src/web/Dockerfile`, `src/web/requirements.txt` | `aria-web` |
 | `stacks/sandbox/` | `aria-sandbox`, `sandbox-egress` |
 
+## Safe defaults and the instance directory (prepared, not applied)
+
+Adoption by others needs defaults that are safe on a first run. They change in one file,
+`deploy/compose-safe-defaults.patch`, which is **not applied** to `stacks/brain/docker-compose.yml`
+yet. An instance that already runs first writes down the default it ran with, so that nothing
+changes for it; a new instance gets the new defaults.
+
+| Setting | New default | What it does | An instance that already runs keeps |
+|---|---|---|---|
+| `ARIA_BIND_ADDRESS` | `127.0.0.1` | Every published port answers on this machine only | every interface |
+| `ARIA_ENV` (API) | `production` | With no API key set the API answers 503 instead of running open | `dev` |
+| `CRON_JOBS_START_DISABLED` | `true` | A job new to the database starts disabled; the switch of the Cron Jobs page survives a restart | `false`: `aria_mind/cron_jobs.yaml` decides at every start |
+| `ARIA_BROWSER_LAN_CIDRS` | empty | The browser opens no private address | the two ranges of `aria_skills/browser/__init__.py` |
+| `ARIA_SOUVENIRS_DIR` | `../../instance/souvenirs` | The curated memory she indexes comes from the instance and is empty at first | `../../aria_souvenirs` |
+
+The old values are written once, on the `@pinned` lines of `stacks/brain/.env.example`. The patch
+also mounts the instance directory read-only at `/instance` in `aria-engine` and `aria-api`
+(`ARIA_INSTANCE_DIR`, default `../../instance`, untracked) and sets `ARIA_INSTANCE_PATH=/instance`
+there: `instance/mind/<FILE>.md` then takes the place of the file of the same name in `aria_mind/`
+in every prompt, and `instance/doctor_report.json` feeds the set-up checklist of the home page.
+With no such file the prompts are what they were.
+
+On an instance that already runs, in this order:
+
+1. `python3 scripts/aria_doctor.py pin` names the settings `.env` does not set and changes nothing;
+   `python3 scripts/aria_doctor.py pin --write` appends them. A name the file already sets is left
+   alone: read what `pin` says about it, an empty value takes the new default.
+2. `git apply --check deploy/compose-safe-defaults.patch`, then `git apply deploy/compose-safe-defaults.patch`.
+3. `cd stacks/brain && docker compose config | grep -n -E "host_ip|ARIA_ENV|CRON_JOBS_START_DISABLED|aria_souvenirs"`
+   shows what the containers will get: the old values. Then recreate, service by service
+   ([docs/operations/deploy.md](docs/operations/deploy.md)).
+
+Before step 2, look at two things. `ARIA_BIND_ADDRESS=0.0.0.0` publishes on IPv4 only: an instance
+that is reached over IPv6 sets the address it needs. And `ARIA_ENV` is passed to the API for the
+first time: a `.env` that already holds `ARIA_ENV=production` turns the closed mode on.
+
+Not in the patch: a login for the dashboard with a generated passphrase. Until it exists, the
+loopback address is what keeps a new dashboard private.
+
 ## Change sets
 
 The lists below were read from the repository: tables from `src/api/db/models.py`, columns from the

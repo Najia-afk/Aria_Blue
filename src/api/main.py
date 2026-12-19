@@ -639,6 +639,7 @@ from routers.digests import router as digests_router
 from routers.history import router as history_router
 from routers.rpg import router as rpg_router
 from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
+from routers.setup_status import router as setup_status_router
 
 app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 # S-103: All data routers require API key
@@ -668,6 +669,7 @@ app.include_router(models_config_router, dependencies=_api_deps)
 app.include_router(models_crud_router, dependencies=_api_deps)
 app.include_router(working_memory_router, dependencies=_api_deps)
 app.include_router(data_health_router, dependencies=_api_deps)
+app.include_router(setup_status_router, dependencies=_api_deps)  # U-6: what is off; U-11: what is left to set up
 app.include_router(skills_router, dependencies=_api_deps)
 app.include_router(lessons_router, dependencies=_api_deps)
 app.include_router(proposals_router, dependencies=_api_deps)

@@ -73,6 +73,10 @@ if HAS_PYDANTIC:
             default=str(Path(__file__).parent.parent / "aria_memories"),
             alias="ARIA_MEMORIES_PATH",
         )
+        # Instance directory (U-4): the folder of this installation, outside the product files and
+        # outside what the agent writes. Empty: none. Its mind/<FILE>.md takes the place of the
+        # mind file of that name in every prompt (aria_engine/prompts.py).
+        instance_path: str = Field(default="", alias="ARIA_INSTANCE_PATH")
         # Operator notice (S-277): the file only the operator writes, how many of its characters
         # close a scheduled prompt (0 = none), and the artifact folder that receives an answer.
         operator_notice_path: str = Field(
@@ -191,6 +195,8 @@ else:
         memories_path: str = field(default_factory=lambda: os.environ.get(
             "ARIA_MEMORIES_PATH", str(Path(__file__).parent.parent / "aria_memories")
         ))
+        # Instance directory (U-4): see the validated class above.
+        instance_path: str = field(default_factory=lambda: os.environ.get("ARIA_INSTANCE_PATH", ""))
         # Operator notice (S-277): see the validated class above.
         operator_notice_path: str = field(default_factory=lambda: os.environ.get(
             "ARIA_OPERATOR_NOTICE_PATH",
