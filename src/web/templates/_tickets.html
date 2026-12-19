@@ -1,0 +1,151 @@
+{# What the ticket pages share: the styles of the operator's status views, their own, and the script that reads the catalog. #}
+{% include "_operator_status.html" %}
+<style>
+    .tickets-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+    }
+    .tickets-header h1 {
+        font-size: 24px;
+        margin: 0;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    .tickets-tools {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 12px;
+        color: var(--text-secondary);
+    }
+    .tickets-tools a,
+    .tickets-notice a {
+        color: inherit;
+        text-decoration: underline;
+    }
+    .tickets-notice {
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 12px 16px;
+        margin: 0 0 16px;
+        font-size: 13px;
+    }
+    .tickets-filter {
+        display: flex;
+        align-items: center;
+        gap: 8px 12px;
+        flex-wrap: wrap;
+        margin: 0 0 16px;
+    }
+    .tickets-filter label {
+        font-size: 13px;
+        color: var(--text-secondary);
+    }
+    .tickets-filter select {
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
+        border: 1px solid var(--border-default);
+        border-radius: 6px;
+        padding: 6px 8px;
+        font-size: 13px;
+    }
+    .tickets-views {
+        display: flex;
+        gap: 8px;
+        margin-left: auto;
+    }
+    .tickets-views button[aria-pressed="true"] {
+        border-color: var(--text-primary);
+        font-weight: 600;
+    }
+    .tickets-card {
+        margin-bottom: 16px;
+    }
+    .tickets-pager {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-top: 12px;
+        font-size: 13px;
+    }
+    .status-table td a {
+        color: inherit;
+        text-decoration: underline;
+    }
+    /* The colour of a state is a dot: the words keep the colour of the text around them. */
+    .ticket-state {
+        white-space: nowrap;
+    }
+    .ticket-state::before {
+        content: '';
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        margin-right: 6px;
+        border-radius: 50%;
+        background: var(--ticket-state-colour, var(--text-secondary));
+    }
+    #tickets-board-view > h2,
+    .ticket-title {
+        font-size: 16px;
+        font-weight: 600;
+        margin: 0 0 4px;
+        overflow-wrap: anywhere;
+    }
+    .status-figures dd a {
+        color: inherit;
+        text-decoration: underline;
+    }
+    .ticket-board {
+        display: flex;
+        align-items: flex-start;
+        gap: 12px;
+        overflow-x: auto;
+        padding-bottom: 8px;
+    }
+    .ticket-column {
+        flex: 1 0 220px;
+        max-width: 320px;
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 12px;
+    }
+    .ticket-column h2 {
+        display: flex;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        margin: 0 0 8px;
+    }
+    .ticket-card {
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+        padding: 8px;
+        margin-top: 8px;
+        font-size: 13px;
+        overflow-wrap: anywhere;
+    }
+    .ticket-card a {
+        color: inherit;
+        text-decoration: underline;
+    }
+    .ticket-card-meta,
+    .ticket-note {
+        font-size: 12px;
+        color: var(--text-secondary);
+        margin: 4px 0 0;
+    }
+    .ticket-text {
+        margin: 0;
+        font-size: 13px;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+</style>
+<script src="/static/js/tickets.js?v={{ build_ts }}"></script>

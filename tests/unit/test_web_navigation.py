@@ -72,6 +72,8 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/memory-search", "/memory-search", "Memory"),
     ("/knowledge-cache", "/knowledge-cache", "Memory"),
     ("/goals", "/sprint-board", "Work"),
+    ("/tickets", "/tickets", "Work"),
+    ("/tickets/T-abc", "/tickets", "Work"),
     ("/operations", "/operations", "Operations"),
     ("/operations/cron/", "/operations/cron/", "Operations"),
     ("/operations/agents/aria/prompt", "/operations/agents/", "Operations"),

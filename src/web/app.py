@@ -68,6 +68,7 @@ NAVIGATION = (
         _section(
             'Goals and insight',
             _link('📋 Sprint Board', '/sprint-board', '/goals'),
+            _link('🎫 Tickets', '/tickets'),
             _link('💡 Proposals', '/proposals'),
             _link('📚 Lessons Learned', '/lessons'),
             _link('💭 Sentiment', '/sentiment'),
@@ -676,6 +677,17 @@ def create_app():
     @app.route('/goals')
     def sprint_board():
         return render_template('sprint_board.html')
+
+    @app.route('/tickets')
+    @app.route('/tickets/')
+    def tickets():
+        """The tickets as a list and as a board by state. Read-only: the page sends GET and nothing else."""
+        return render_template('tickets.html')
+
+    @app.route('/tickets/<ticket_id>')
+    def ticket_detail(ticket_id):
+        """One ticket: its fields, criteria, links, runs and events. Read-only, like the list."""
+        return render_template('ticket_detail.html', ticket_id=ticket_id)
 
     @app.route('/heartbeat')
     def heartbeat():

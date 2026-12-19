@@ -1,0 +1,272 @@
+{% extends "base.html" %}
+{% block title %}Ticket{% endblock %}
+
+{% block extra_css %}
+{% include "_tickets.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="tickets-header" id="ticket" data-ticket="{{ ticket_id }}">
+    <h1>Ticket</h1>
+    <div class="tickets-tools">
+        <a href="/tickets">All tickets</a>
+        <span>Read at <span id="ticket-read-at">-</span>, your local time</span>
+        <button class="btn btn-secondary" type="button" id="ticket-refresh">Refresh</button>
+    </div>
+</div>
+<p class="status-source">Read-only: nothing on this page changes the ticket. The labels of states, kinds, origins, marks and
+    relations are the ones of the catalog at <code>GET /tickets/metadata</code>.</p>
+
+<p class="tickets-notice" id="ticket-none" hidden>No ticket is stored under this id.
+    <span id="ticket-none-switch" hidden>No ticket is stored at all: Aria's goals and proposals are copied into tickets at
+        the switch to the ticket module; until then they are on the <a href="/sprint-board">Sprint Board</a> and the
+        <a href="/proposals">Proposals</a> page.</span></p>
+
+<section class="status-card tickets-card" aria-labelledby="ticket-title">
+    <h2 class="ticket-title" id="ticket-title">-</h2>
+    <p class="status-source">From <code>GET /tickets/&lt;id&gt;</code>. Times are your local time.</p>
+    <dl class="status-figures">
+        <dt>Ticket id</dt>
+        <dd id="ticket-id">-</dd>
+        <dt>State</dt>
+        <dd id="ticket-state">-</dd>
+        <dt>Kind</dt>
+        <dd id="ticket-kind">-</dd>
+        <dt>Origin</dt>
+        <dd id="ticket-origin">-</dd>
+        <dt>Status word (what the goal and proposal routes read)</dt>
+        <dd id="ticket-status">-</dd>
+        <dt>Owner</dt>
+        <dd id="ticket-owner">-</dd>
+        <dt>Rank (the holder's own order)</dt>
+        <dd id="ticket-rank">-</dd>
+        <dt>Priority</dt>
+        <dd id="ticket-priority">-</dd>
+        <dt>Progress</dt>
+        <dd id="ticket-progress">-</dd>
+        <dt>Sprint</dt>
+        <dd id="ticket-sprint">-</dd>
+        <dt>Parent ticket</dt>
+        <dd id="ticket-parent">-</dd>
+        <dt>Tags</dt>
+        <dd id="ticket-tags">-</dd>
+        <dt>Private</dt>
+        <dd id="ticket-private">-</dd>
+        <dt>Due</dt>
+        <dd id="ticket-due">-</dd>
+        <dt>Created</dt>
+        <dd id="ticket-created">-</dd>
+        <dt>Updated</dt>
+        <dd id="ticket-updated">-</dd>
+        <dt>Ended</dt>
+        <dd id="ticket-completed">-</dd>
+        <dt>Copied from its old row</dt>
+        <dd id="ticket-migrated">-</dd>
+        <dt id="ticket-met-label">-</dt>
+        <dd id="ticket-met">-</dd>
+        <dt id="ticket-verified-label">-</dt>
+        <dd id="ticket-verified">-</dd>
+    </dl>
+    <h3>Description</h3>
+    <p class="ticket-text" id="ticket-description">-</p>
+</section>
+
+<section class="status-card tickets-card" aria-labelledby="criteria-heading">
+    <h2 id="criteria-heading">Criteria</h2>
+    <p class="status-source">Two marks on each criterion: what an agent says, and what a check of the server found. Neither
+        overwrites the other.</p>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>Criterion</th><th id="criteria-met-label">-</th><th id="criteria-verified-label">-</th><th>What the check found</th></tr></thead>
+            <tbody id="ticket-criteria"></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="status-card tickets-card" aria-labelledby="links-heading">
+    <h2 id="links-heading">Links</h2>
+    <p class="status-source">Relations from and to this ticket. The parent is a field of the ticket, above.</p>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>From</th><th>Relation</th><th>To</th></tr></thead>
+            <tbody id="ticket-links"></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="status-card tickets-card" aria-labelledby="runs-heading">
+    <h2 id="runs-heading">Runs</h2>
+    <p class="status-source">What the runs on this ticket came to. Each run that was opened or closed is an event, below.</p>
+    <dl class="status-figures">
+        <dt>Open run</dt>
+        <dd id="runs-open">-</dd>
+        <dt>Runs that ended</dt>
+        <dd id="runs-ended">-</dd>
+        <dt>Runs that ended unfinished</dt>
+        <dd id="runs-unfinished">-</dd>
+        <dt>Unfinished runs after which the holder wants to be told</dt>
+        <dd id="runs-threshold">-</dd>
+        <dt>Needs attention (information only: nothing moves the ticket)</dt>
+        <dd id="runs-attention">-</dd>
+    </dl>
+</section>
+
+<section class="status-card tickets-card" aria-labelledby="events-heading">
+    <h2 id="events-heading">Events</h2>
+    <p class="status-source">From <code>GET /tickets/&lt;id&gt;/events</code>, oldest first.
+        <span id="events-full" hidden>The answer was full: these are the oldest events, there may be newer ones.</span></p>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>When</th><th>Event</th><th>Actor</th><th>Key</th><th>From</th><th>To</th><th>Details</th></tr></thead>
+            <tbody id="ticket-events"></tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script data-page-script>
+    const TICKET = document.getElementById('ticket').dataset.ticket;
+    let catalog = null;
+    let loads = 0;
+
+    const yesNo = value => value ? 'yes' : 'no';
+    const listOf = value => Array.isArray(value) ? value : null;
+    const stateLabel = state => catalogLabel(catalog, 'states', state);
+    const when = name => row => ticketField(row, name, formatDateTime);
+    const held = (name, format) => row => ticketField(row, name, format);
+
+    // The agent's mark on a ticket or a criterion: who set it and when, where the answer says so.
+    function agentMark(row) {
+        if (!row || !('met_by_agent' in row)) return null;
+        if (!row.met_by_agent) return 'no';
+        return ['yes', row.met_by && `by ${row.met_by}`, row.met_at && formatDateTime(row.met_at)].filter(Boolean).join(', ');
+    }
+
+    // The server's mark: the catalog's words for its value, and when the check ran.
+    function checkMark(row) {
+        if (!row || !('verified' in row)) return null;
+        if (row.verified == null) return 'no check recorded';
+        const label = catalogLabel(catalogEntry(catalog, 'marks', 'verified'), 'values', row.verified);
+        return row.verified_at ? `${label}, ${formatDateTime(row.verified_at)}` : label;
+    }
+
+    // Where each field of the ticket goes, and what is shown there.
+    const FIELDS = {
+        'ticket-title': held('title'),
+        'ticket-id': held('ticket_id'),
+        'ticket-state': ticket => stateBadge(catalog, ticket.state, ticket.block_kind),
+        'ticket-kind': held('kind', kind => catalogLabel(catalog, 'kinds', kind)),
+        'ticket-origin': held('origin', origin => catalogLabel(catalog, 'origins', origin)),
+        'ticket-status': held('status'),
+        'ticket-owner': held('assigned_to'),
+        'ticket-rank': held('rank'),
+        'ticket-priority': held('priority'),
+        'ticket-progress': held('progress'),
+        'ticket-sprint': held('sprint'),
+        'ticket-parent': ticket => ticket.parent_id ? ticketLink(ticket.parent_id, ticket.parent_id) : ticketField(ticket, 'parent_id'),
+        'ticket-tags': held('tags', tags => Array.isArray(tags) ? tags.join(', ') || TICKET_NOT_SET : String(tags)),
+        'ticket-private': held('private', yesNo),
+        'ticket-due': when('due_date'),
+        'ticket-created': when('created_at'),
+        'ticket-updated': when('updated_at'),
+        'ticket-completed': when('completed_at'),
+        'ticket-migrated': when('migrated_at'),
+        'ticket-met': agentMark,
+        'ticket-verified': checkMark,
+        'ticket-description': held('description'),
+    };
+
+    // The two marks are named by the catalog, on the ticket and above its criteria.
+    function showMarkLabels() {
+        for (const [mark, place] of [['met_by_agent', 'met'], ['verified', 'verified']]) {
+            for (const id of [`ticket-${place}-label`, `criteria-${place}-label`]) {
+                document.getElementById(id).textContent = catalogLabel(catalog, 'marks', mark);
+            }
+        }
+    }
+
+    function criterionCells(row) {
+        return [ticketField(row, 'criterion'), agentMark(row), checkMark(row), ticketField(row, 'evidence')];
+    }
+
+    function linkEnd(ticket, id) {
+        if (id == null) return null;
+        return id === ticket.id ? 'this ticket' : ticketLink(id, id);
+    }
+
+    function linkCells(ticket, link) {
+        return [linkEnd(ticket, link.ticket_id),
+                ticketField(link, 'kind', kind => catalogLabel(catalog, 'relation_kinds', kind)),
+                linkEnd(ticket, link.target_id)];
+    }
+
+    function openRunText(runs) {
+        if (!runs || !('open' in runs)) return null;
+        const run = runs.open;
+        if (!run) return 'none';
+        return [run.agent_id || 'agent not named', run.started_at && `since ${formatDateTime(run.started_at)}`,
+                run.model && `model ${run.model}`].filter(Boolean).join(', ');
+    }
+
+    function showRuns(runs) {
+        showTicketValue('runs-open', openRunText(runs));
+        showTicketValue('runs-ended', ticketField(runs, 'ended'));
+        showTicketValue('runs-unfinished', ticketField(runs, 'unfinished'));
+        showTicketValue('runs-threshold', ticketField(runs, 'attention_after_runs'));
+        showTicketValue('runs-attention', ticketField(runs, 'needs_attention', yesNo));
+    }
+
+    function eventDetails(event) {
+        if (!event || !('details' in event)) return null;
+        const said = Object.entries(event.details || {}).filter(([, value]) => value != null);
+        return said.map(([name, value]) => `${name}: ${typeof value === 'object' ? JSON.stringify(value) : value}`).join('; ') || 'none';
+    }
+
+    function eventCells(event) {
+        return [ticketField(event, 'created_at', formatDateTime), ticketField(event, 'event'), ticketField(event, 'actor'),
+                ticketField(event, 'key_class'), ticketField(event, 'from_state', stateLabel),
+                ticketField(event, 'to_state', stateLabel), eventDetails(event)];
+    }
+
+    function showEvents(answer) {
+        const events = answer ? listOf(answer.events) : null;
+        showRows('ticket-events', events, eventCells, 'No event is recorded.');
+        document.getElementById('events-full').hidden = !(events && Number.isFinite(answer.limit) && events.length >= answer.limit);
+    }
+
+    // The most events one answer holds is a limit of the catalog; without it the API's own page is asked for.
+    function eventsPath() {
+        const most = catalog && catalog.limits && catalog.limits.list_page_max;
+        return `${ticketPath(TICKET)}/events${most ? `?limit=${encodeURIComponent(most)}` : ''}`;
+    }
+
+    // A ticket the API does not know (404) is said to be not stored; with no ticket at all, why.
+    async function showNotStored(missing) {
+        const stored = missing ? await readApi('/tickets?limit=1') : null;
+        document.getElementById('ticket-none').hidden = !missing;
+        document.getElementById('ticket-none-switch').hidden = !(stored && stored.total === 0);
+    }
+
+    async function loadTicket() {
+        const turn = ++loads;
+        if (!catalog) catalog = await readTicketCatalog();
+        const [answer, history] = await Promise.all([readTicketAnswer(ticketPath(TICKET)), readApi(eventsPath())]);
+        if (turn !== loads) return;
+        const ticket = answer.data && answer.data.id ? answer.data : null;
+        showMarkLabels();
+        Object.entries(FIELDS).forEach(([id, value]) => showTicketValue(id, value(ticket || {})));
+        showRows('ticket-criteria', ticket && listOf(ticket.criteria), criterionCells, 'This ticket has no criterion.');
+        showRows('ticket-links', ticket && listOf(ticket.links), link => linkCells(ticket, link),
+            'This ticket has no link to another ticket.');
+        showRuns(ticket && ticket.runs);
+        showEvents(history);
+        await showNotStored(answer.status === 404);
+        document.getElementById('ticket-read-at').textContent = new Date().toLocaleString();
+    }
+
+    document.getElementById('ticket-refresh').addEventListener('click', loadTicket);
+    loadTicket();
+    pollWhenVisible(loadTicket, TICKET_REFRESH_MS);
+</script>
+{% endblock %}
