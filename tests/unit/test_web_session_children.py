@@ -55,8 +55,8 @@ def test_a_sub_session_is_folded_under_its_parent_with_a_count_or_leads_to_it():
     for page, draw in ((by_agent, "AriaSessionChildren.fold(children, subSessionLine)"), (chat, "AriaSessionChildren.fold(children, drawSubSession)")):
         assert draw in page and "AriaSessionChildren.jobName(" in page and "AriaSessionChildren.parentId(" in page
         assert "folded.add(child.session_id)" in page and "!folded.has(s.id)" in page   # not listed twice
-        assert "`/chat/${encodeURIComponent(parent)}`" in page                           # the way to a parent not shown
         assert "innerHTML" not in page
+    assert "`/chat/${encodeURIComponent(parent)}`" in by_agent                           # the way to a parent not shown
     assert "sub-sessions: ${NOT_AVAILABLE}" in by_agent
 
 
@@ -68,3 +68,32 @@ def test_the_chat_list_asks_for_the_children_of_what_it_shows_and_opens_one_as_a
     assert "!subSessionsAsked.has(id)" in CHAT and "AriaSessionChildren.read(ids)" in CHAT
     assert "item.addEventListener('click', () => switchSession(child.session_id));" in CHAT
     assert "const sessMeta = allSessions.find(s => s.id === sid) || knownSubSession(sid);" in CHAT
+
+
+def test_a_sub_session_shown_on_its_own_says_what_started_it_and_the_line_opens_the_parent():
+    block = _between(CHAT, "// ── The session that started another", "// After the list is drawn")
+    # In the row, under its badges; the title of the parent, and its job when the parent is scheduled.
+    assert "if (parent) meta.after(startedByLink(parent, 'started by', 'session-started-by'));" in CHAT and "↑ parent" not in CHAT
+    assert "const job = parent && parent.session_type === 'cron' ? AriaSessionChildren.jobName(parent) : '';" in block
+    assert "return `${lead} ${title}${job ? ` · ${job}` : ''}`;" in block
+    link = _between(block, "function startedByLink(", "function showStartedBy(")
+    assert "link.href = `/chat/${encodeURIComponent(parentId)}`;" in link and "switchSession(parentId);" in link
+    # A parent the list does not hold is read once, from the route the chat already asks for one session.
+    assert block.count("fetch(") == 2 and block.count("fetch(`/api/engine/sessions/${encodeURIComponent(") == 2
+    assert "if (!parentReads[parentId]) {" in block and "method:" not in block and "innerHTML" not in block
+
+
+def test_in_a_session_another_started_the_task_is_not_shown_as_written_by_the_operator(dashboard):
+    block = _between(CHAT, "// ── The session that started another", "// After the list is drawn")
+    # The label of a message of role user: the agent of the parent session, or words that say as much.
+    assert "return agent || 'the agent that started this session';" in block
+    assert "if (role !== 'user' || !sessionStarter) return;" in block and "if (label) label.textContent = starterName();" in block
+    drawn = CHAT[CHAT.index("    function createMessageElement(role, content, opts = {}) {"):]
+    assert "        labelStarterMessage(msg, role);\n        return msg;\n    }\n" in drawn[:drawn.index("\n    function ", 10)]
+    assert "? userDisplayName" in drawn                                    # every other session: as it was
+    # One line above the conversation leads to the parent; it is set whenever a session is opened.
+    assert "line.replaceChildren(...(parentId ? [startedByLink(parentId, 'Started by', '')] : []));" in block
+    assert "chatMessages.parentNode.insertBefore(line, chatMessages);" in block
+    opened = CHAT[CHAT.index("    async function loadSession(sid) {"):]
+    assert "showSessionStarter(sid, sessMeta);" in opened[:opened.index("/messages?limit=")]
+    assert dashboard.client.get("/chat/").status_code == 200

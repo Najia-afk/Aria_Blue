@@ -971,7 +971,15 @@
 .session-children { margin: 0 0 4px 14px; padding-left: 8px; border-left: 2px solid rgba(102, 126, 234, 0.25); }
 .session-children-toggle { background: none; border: none; padding: 2px 4px; font-size: 0.7rem; color: var(--text-muted, #888); cursor: pointer; }
 .session-children-toggle:hover { color: var(--text-primary, #e0e0e0); }
-.session-parent-link { font-size: 0.68rem; color: var(--text-muted, #888); text-decoration: underline; }
+.session-started-by {
+    display: block; margin-top: 2px; font-size: 0.68rem; color: var(--text-muted, #888); text-decoration: underline;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.started-by-line {
+    padding: 6px 16px; font-size: 11px; text-align: center; color: var(--text-muted, #888);
+    background: var(--bg-tertiary, #2a2a2a); border-bottom: 1px solid var(--border-color, #333);
+}
+.started-by-line a { color: inherit; }
 
 .session-empty {
     text-align: center;
@@ -1852,6 +1860,9 @@
     let subSessions = {};                 // parent id → what it started, as GET /engine/sessions/children answers
     const subSessionsAsked = new Set();   // parents asked since the list was last read
     let shownSessions = [];               // the list as filtered, before sub-sessions are folded
+    let sessionStarter = '';              // the session that started the open one, '' when none did
+    const parentFacts = {};               // sessions the list does not hold, read one by one: id → record, or null
+    const parentReads = {};               // id → the read under way or done
     let sidebarVisible = true;
     let modelsData = [];
     let pendingMessage = null;  // buffer first message until WS opens
@@ -2445,6 +2456,100 @@
         return drawn;
     }
 
+    // ── The session that started another: named in the list and in the open conversation ──
+    function knownSession(id) {
+        return (id && (allSessions.find(s => s.id === id) || knownSubSession(id) || parentFacts[id])) || null;
+    }
+
+    // A parent the list does not hold is read once, from the route of one session.
+    function readParent(parentId) {
+        if (!parentReads[parentId]) {
+            parentReads[parentId] = (async () => {
+                try {
+                    const resp = await fetch(`/api/engine/sessions/${encodeURIComponent(parentId)}`);
+                    parentFacts[parentId] = resp.ok ? await resp.json() : null;
+                } catch (e) {
+                    parentFacts[parentId] = null;
+                }
+                return parentFacts[parentId];
+            })();
+        }
+        return parentReads[parentId];
+    }
+
+    // "started by <parent title> · <job>": the job when the parent is scheduled.
+    function startedByText(parentId, lead) {
+        const parent = knownSession(parentId);
+        const title = parent ? (parent.title || 'Untitled') : `session ${parentId.slice(0, 8)}`;
+        const job = parent && parent.session_type === 'cron' ? AriaSessionChildren.jobName(parent) : '';
+        return `${lead} ${title}${job ? ` · ${job}` : ''}`;
+    }
+
+    // The line opens the parent.
+    function startedByLink(parentId, lead, className) {
+        const link = sessionLabel('a', className, startedByText(parentId, lead));
+        link.href = `/chat/${encodeURIComponent(parentId)}`;
+        link.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            switchSession(parentId);
+        });
+        if (!knownSession(parentId)) {
+            readParent(parentId).then(() => { link.textContent = startedByText(parentId, lead); });
+        }
+        return link;
+    }
+
+    function showStartedBy(parentId) {
+        let line = document.getElementById('startedByLine');
+        if (!line) {
+            line = document.createElement('div');
+            line.id = 'startedByLine';
+            line.className = 'started-by-line';
+            const chatMessages = document.getElementById('chatMessages');
+            chatMessages.parentNode.insertBefore(line, chatMessages);
+        }
+        line.hidden = !parentId;
+        line.replaceChildren(...(parentId ? [startedByLink(parentId, 'Started by', '')] : []));
+    }
+
+    // In a session another session started, a message of role user was written by the agent of
+    // that session, not by the operator. Only the label drawn here says so: nothing stored changes.
+    function starterName() {
+        const parent = knownSession(sessionStarter);
+        const agent = parent && parent.agent_id !== 'unknown' ? parent.agent_id : '';
+        return agent || 'the agent that started this session';
+    }
+
+    function labelStarterMessage(msg, role) {
+        if (role !== 'user' || !sessionStarter) return;
+        const label = msg.querySelector('.message-role');
+        if (label) label.textContent = starterName();
+    }
+
+    function setSessionStarter(parentId) {
+        sessionStarter = parentId;
+        showStartedBy(parentId);
+        const relabel = () => {
+            if (sessionStarter !== parentId) return;
+            document.querySelectorAll('#chatMessages .message.user').forEach(msg => labelStarterMessage(msg, 'user'));
+        };
+        relabel();
+        if (parentId && !knownSession(parentId)) readParent(parentId).then(relabel);
+    }
+
+    async function showSessionStarter(sid, sessMeta) {
+        setSessionStarter(sessMeta ? AriaSessionChildren.parentId(sessMeta) : '');
+        if (sessMeta) return;
+        // Not in the list (opened by its address, or older than the list): its own record names its starter.
+        try {
+            const resp = await fetch(`/api/engine/sessions/${encodeURIComponent(sid)}`);
+            if (resp.ok && sid === sessionId) setSessionStarter(AriaSessionChildren.parentId(await resp.json()));
+        } catch (e) {
+            console.warn('Starter of the session not read:', e);
+        }
+    }
+
     // After the list is drawn: the job of a scheduled session, the way to a parent that is not in
     // the list, and under each session what it started.
     function showSubSessions(container, sessions) {
@@ -2455,14 +2560,9 @@
             if (!s || !meta) return;
             const job = AriaSessionChildren.jobName(s);
             if (job) meta.append(sessionLabel('span', 'session-type-badge', `job: ${job}`));
+            // Shown on its own (its parent is not in the list as filtered): one line says what started it.
             const parent = AriaSessionChildren.parentId(s);
-            if (parent) {
-                const up = sessionLabel('a', 'session-parent-link', '↑ parent');
-                up.href = `/chat/${encodeURIComponent(parent)}`;
-                up.title = 'The session that started this one';
-                up.addEventListener('click', event => event.stopPropagation());
-                meta.append(up);
-            }
+            if (parent) meta.after(startedByLink(parent, 'started by', 'session-started-by'));
             const children = subSessions[s.id] || [];
             if (children.length) item.after(AriaSessionChildren.fold(children, drawSubSession));
         });
@@ -3234,6 +3334,7 @@
             addCopyButton(block.closest('pre'));
         });
 
+        labelStarterMessage(msg, role);
         return msg;
     }
 
@@ -3354,6 +3455,7 @@
         const isAgentSession = AGENT_SESSION_TYPES.has(stype);
         const isArchivedSession = (sessMeta?.status === 'archived' || sessMeta?.source_table === 'archive');
         const isReadOnlySession = isAgentSession || isArchivedSession;
+        showSessionStarter(sid, sessMeta);
         showPrivateBanner(sessMeta?.privacy_mode === 'private' ? (sessMeta.status === 'ended' ? 'ended' : 'live') : '');
 
         // Show/hide read-only banner for non-interactive or archived sessions
