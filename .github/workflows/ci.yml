@@ -1,0 +1,73 @@
+# Continuous integration (U-9): the host suite, the architecture check and the document guards.
+# No secret is used, the token can only read, every action is pinned to a commit and nothing is
+# pushed. It runs on a push to main and on a pull request, with the code and the token of the
+# pull request itself: a fork never gets the token of this repository.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PIP_DISABLE_PIP_VERSION_CHECK: "1"
+
+jobs:
+  host-suite:
+    name: Host suite (tests/unit, tests/skills)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      # The library sets of the engine, the API and the dashboard, and the test tools.
+      - name: Install
+        run: python -m pip install -e ".[checks,api]" -r src/api/requirements.txt -r src/web/requirements.txt
+      # No running instance is needed or reached: a live test is skipped unless ARIA_TEST_API_URL names one.
+      - name: Host suite
+        run: python -m pytest tests/unit tests/skills -q
+
+  architecture:
+    name: Architecture check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -e ".[checks]"
+      - name: Architecture check
+        run: python tests/check_architecture.py
+      - name: Architecture tests
+        run: python -m pytest tests/test_architecture.py -q
+
+  document-guards:
+    name: Document guards
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+      - name: Install
+        run: python -m pip install -e ".[checks]"
+      - name: Document guards
+        run: python -m pytest tests/unit/test_document_guards.py -q
