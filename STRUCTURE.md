@@ -48,7 +48,7 @@ Where the work of these two days lives, by area. [CHANGELOG.md](CHANGELOG.md) sa
 | Memory | `aria_engine/embeddings.py`, `recall_policy.py`, `memory_scope.py` and `private_session.py`; `src/api/routers/memory_validity.py`, `memory_scope.py`, `memory_review.py`, `recall_log.py` and `data_health.py`; `src/web/templates/memory_area.html` |
 | Allowance | `aria_engine/allowance.py`; `src/api/routers/engine_allowance.py` and `allowance_moves.py`; `src/web/templates/engine_allowance.html` |
 | Guards and security | `aria_engine/turn_signing.py`, `aria_skills/turn_identity.py`, `aria_engine/guard_events.py`; `src/api/advisory_watch.py` and `src/api/routers/advisories.py`; `src/api/data/` |
-| Live architecture | `src/api/routers/flow.py`; `src/api/declared_map.py` (what a tool, a route and a table can reach, read from the code); the catalog section `flow` in `aria_models/workspace.yaml`; `src/web/templates/architecture.html` and `_flow.html`; `src/web/static/js/flow.js` |
+| Live architecture | `src/api/routers/flow.py`; `src/api/declared_map.py` (what a tool, a route and a table can reach, read from the code); `src/api/request_log.py` (every request recorded: caller, route template, tables read and written) and `src/api/request_flow.py` with `routers/flow_measured.py` (what was measured); the catalog section `flow` in `aria_models/workspace.yaml`; `src/web/templates/architecture.html` and `_flow.html`; `src/web/static/js/flow.js` |
 | Patterns | `src/api/pattern_detection.py` and `pattern_findings.py` |
 | Her workspace | `aria_models/workspace.yaml`; `src/api/routers/workspace.py`, `artifact_index.py` and `history.py` |
 | Engine | `aria_engine/env.py`, `limits.py`, `runs.py`, `version.py`; `deferred.py` (built, switched off) |
