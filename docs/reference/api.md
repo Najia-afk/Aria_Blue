@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-361 routes. Every path is below the root path `/api` of the app.
+366 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -92,7 +92,8 @@ Included without a route of its own in `src/api/routers/`:
 | Method | Path | Handler | Key |
 |---|---|---|---|
 | POST | `/analysis/patterns/detect` | `detect_patterns` | api |
-| GET | `/analysis/patterns/history` | `get_pattern_history` | api |
+| GET | `/analysis/patterns/findings` | `list_pattern_findings` | api |
+| GET | `/analysis/patterns/history` | `list_pattern_findings` | api |
 | POST | `/analysis/compression/run` | `run_compression` | api |
 | GET | `/analysis/compression/history` | `get_compression_history` | api |
 | POST | `/analysis/compression/auto-run` | `run_auto_compression` | api |
@@ -114,6 +115,12 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/artifacts/{category}/{filename:path}` | `read_artifact` | api |
 | GET | `/artifacts` | `list_artifacts` | api |
 | DELETE | `/artifacts/{category}/{filename:path}` | `delete_artifact` | api |
+
+## src/api/routers/creative.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/creative/work` | `creative_work` | api |
 
 ## src/api/routers/data_health.py
 
@@ -238,6 +245,7 @@ Included without a route of its own in `src/api/routers/`:
 | Method | Path | Handler | Key |
 |---|---|---|---|
 | GET | `/flow` | `flow` | api |
+| GET | `/flow/node/{node_id}` | `flow_node` | api |
 
 ## src/api/routers/goals.py
 
@@ -476,6 +484,7 @@ Included without a route of its own in `src/api/routers/`:
 
 | Method | Path | Handler | Key |
 |---|---|---|---|
+| GET | `/security-events/guards` | `api_security_guards` | api |
 | GET | `/security-events` | `api_security_events` | api |
 | POST | `/security-events` | `create_security_event` | api |
 | GET | `/security-events/stats` | `api_security_stats` | api |

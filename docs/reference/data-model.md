@@ -3,10 +3,10 @@
 
 Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-67 tables in 2 schemas (`aria_data`, `aria_engine`).
+68 tables in 2 schemas (`aria_data`, `aria_engine`).
 
 - **Written by** is found by reading the code under `src`, `aria_engine`, `aria_agents`, `aria_mind`, `aria_skills`, `scripts`: a model that is constructed (insert), a model named in an insert, update or delete statement, a row that is loaded and then changed or deleted, a table named in an SQL string. A write the reading cannot follow is not listed.
-- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 55 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
+- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 56 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pattern_findings`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
 
 ## aria_data
 
@@ -199,8 +199,8 @@ Model `SecurityEvent`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_security_threat_level` (threat_level), `idx_security_threat_type` (threat_type), `idx_security_created` (created_at), `idx_security_blocked` (blocked), `idx_security_threat_created` (threat_level, created_at)
-- Written by: `aria_engine/session_protection.py` (insert); `src/api/routers/security.py` (insert, delete)
-- Clean-up: not stated in the model; rows are deleted by `src/api/routers/security.py`
+- Written by: `aria_engine/guard_events.py` (insert, update); `aria_engine/session_protection.py` (insert); `src/api/routers/security.py` (insert, delete); `src/api/security_events_cleanup.py` (delete)
+- Clean-up: not stated in the model; rows are deleted by `src/api/routers/security.py`, `src/api/security_events_cleanup.py`
 
 ### aria_data.stack_components
 
@@ -343,8 +343,20 @@ Model `SemanticMemory`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_semantic_category` (category), `idx_semantic_importance` (importance), `idx_semantic_created` (created_at), `idx_semantic_source` (source), `idx_semantic_source_content_md5` (source, text('md5(content)')), `idx_semantic_cat_importance` (category, importance), `idx_semantic_accessed` (accessed_at)
-- Written by: `aria_engine/memory_file_ingest.py` (insert, update, delete); `src/api/cleanup_commands.py` (update); `src/api/routers/analysis.py` (insert, update); `src/api/routers/memories.py` (insert, update); `src/api/routers/sentiment.py` (insert, delete)
+- Written by: `aria_engine/memory_file_ingest.py` (insert, update, delete); `src/api/cleanup_commands.py` (update); `src/api/routers/analysis.py` (insert); `src/api/routers/memories.py` (insert, update); `src/api/routers/sentiment.py` (insert, delete)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/memory_file_ingest.py`, `src/api/routers/sentiment.py`
+
+### aria_data.pattern_findings
+
+Model `PatternFinding`. What detection found to recur: one row per kind and subject, brought up to date by each detection.
+
+- Columns: `id` UUID, `kind` String(40), `subject` String(300), `support` Integer, `recent` Integer, `period_days` Integer, `trend` String(20), `confidence` Float, `evidence` JSONB, `details` JSONB, `first_seen` DateTime, `last_seen` DateTime, `detected_at` DateTime, `created_at` DateTime
+- Primary key: `id`
+- Foreign keys: none
+- Unique: none
+- Indexes: `uq_pattern_findings_kind_subject` (kind, subject), `idx_pattern_findings_support` (support)
+- Written by: `src/api/pattern_findings.py` (insert, update, delete)
+- Clean-up: not stated in the model; rows are deleted by `src/api/pattern_findings.py`
 
 ### aria_data.artifact_index
 
@@ -403,7 +415,7 @@ Model `Ticket`. One unit of work. A copied goal keeps its id, its goal_id (``tic
 - Foreign keys: `parent_id` → `aria_data.tickets.id`
 - Unique: `ticket_id`
 - Indexes: `idx_tickets_state` (state), `idx_tickets_status` (status), `idx_tickets_origin` (origin), `idx_tickets_parent` (parent_id), `idx_tickets_rank` (rank)
-- Written by: `src/api/routers/tickets.py` (insert, update); `src/api/ticket_mirror.py` (insert, update); `src/api/tickets_migrate.py` (insert)
+- Written by: `src/api/creative_tickets.py` (insert); `src/api/routers/tickets.py` (insert, update); `src/api/ticket_mirror.py` (insert, update); `src/api/tickets_migrate.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_criteria

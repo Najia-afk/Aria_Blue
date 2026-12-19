@@ -140,7 +140,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__supersede_memory` | `memory_id`*, `correction`, `superseded_by`, `reason` | Mark a semantic memory as superseded by a correction. The memory is kept and stays readable; every search result of it shows superseded_by; recall sends the correction in its place. Give correction (… |
 | `api_client__contest_memory_mark` | `memory_id`*, `evidence`* | Contest the superseded mark on a semantic memory, with your evidence. The mark stays and reads as contested; recall sends the memory to you again, labelled; every contest and its evidence is kept in… |
 | `api_client__get_recall_log` | `limit`, `session_id`, `kind` | Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sen… |
-| `api_client__detect_patterns` | `category`, `limit` | Run pattern detection on semantic memories. Finds recurring themes, behaviors, and anomalies. |
+| `api_client__detect_patterns` | `category`, `limit` | Have the API find what recurs in the last weeks: ticket kinds that get blocked or reopened, ticket titles made again, a job that fails again with the same error, a tool that fails or answers no rows… |
 | `api_client__derive_lessons` | `days` | Have the API count the failures that repeat in your stored events (failed tool calls and failed runs of scheduled jobs) and store each as a lesson. No model is involved: it is a count. Returns {perio… |
 | `api_client__get_lessons` | `page`, `per_page` | Read-only. List the stored lessons, most recent first: {items: [{id, error_pattern, error_type, skill_name, resolution, occurrences, last_occurred, effectiveness, context}], total, page, pages}. A le… |
 | `api_client__record_lesson` | `error_pattern`*, `error_type`*, `resolution`*, `skill_name`, `context` | Record what resolves an error, or a new lesson. With the error_pattern of a stored lesson (pass it unchanged) the resolution replaces the stored one and the lesson's occurrences rise by one; with a n… |
@@ -448,14 +448,14 @@ Ollama local LLM interface — generate text and chat via local Ollama server.
 
 ## pattern_recognition
 
-Detect behavioral patterns in memory streams â€” topic recurrence, temporal habits, sentiment drift, emerging interests, knowledge gaps
+Find what recurs in what happened (tickets, job runs, tool calls, subjects of memories) and read the findings store
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `pattern_recognition__detect_patterns` | `memories`, `min_confidence`, `store` | Run full pattern detection on a list of memories. Fetches from semantic memory if none provided. |
-| `pattern_recognition__get_recurring` | `min_frequency` | Get recurring topic patterns from the frequency tracker. |
-| `pattern_recognition__get_emerging` | `min_growth_rate` | Get newly emerging topics with growth rate above threshold. |
-| `pattern_recognition__get_pattern_stats` | — | Get statistics from the last pattern detection run â€” counts by type, new vs persistent. |
+| `pattern_recognition__detect_patterns` | `memories`, `min_confidence`, `store` | Have the API find what recurs in the last weeks: ticket kinds that get blocked or reopened, ticket titles made again, a job that fails again with the same error, a tool that fails or answers no rows… |
+| `pattern_recognition__get_recurring` | `min_frequency` | Read the findings store: what recurs at least min_frequency times a day, the most frequent first. Returns {recurring_topics: [{topic, kind, frequency_per_day, total_mentions, period_days, is_newly_re… |
+| `pattern_recognition__get_emerging` | `min_growth_rate` | Read the findings store: findings whose later half of the period holds at least min_growth_rate times the events of the earlier half, and findings with no earlier event (is_new). Returns {emerging_to… |
+| `pattern_recognition__get_pattern_stats` | — | Read the findings store: how many findings it holds by kind (by_type) and by trend, the period, and when detection last ran (last_detected_at). has_data is false while the store is empty. |
 
 ## performance
 
