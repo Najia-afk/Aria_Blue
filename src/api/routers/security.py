@@ -6,17 +6,26 @@ import json as json_lib
 import logging
 import uuid
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import SecurityEvent
-from deps import get_db
+from deps import TEST_WRITE_SOURCES, get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateSecurityEvent as CreateSecurityEventBody
 
 router = APIRouter(tags=["Security"])
 logger = logging.getLogger("aria.api.security")
+
+# S-15S.3: the sources of test rows, in lower case. A POST that names one is answered 422 and
+# stores nothing; security_events_cleanup.py exports and then deletes the rows that carry one.
+TEST_SOURCES = TEST_WRITE_SOURCES | {"integration-suite", "integration_suite", "audit"}
+TEST_SOURCE_REFUSED = "Write refused, nothing was stored: source '{source}' is a source of tests."
+
+
+def is_test_source(source: str | None) -> bool:
+    return (source or "").strip().lower() in TEST_SOURCES
 
 
 def _parse_jsonb(val, default):
@@ -67,7 +76,13 @@ async def api_security_events(
 
 
 @router.post("/security-events")
-async def create_security_event(body: CreateSecurityEventBody, db: AsyncSession = Depends(get_db)):
+async def create_security_event(
+    body: CreateSecurityEventBody, request: Request = None, db: AsyncSession = Depends(get_db),
+):
+    if request is not None:
+        refuse_test_write(request)
+    if is_test_source(body.source):
+        raise HTTPException(422, TEST_SOURCE_REFUSED.format(source=body.source))
     input_preview = body.input_preview or ""
     if input_preview and len(input_preview) > 500:
         input_preview = input_preview[:500] + "..."

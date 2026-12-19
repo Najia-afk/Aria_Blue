@@ -112,6 +112,18 @@ HIGH_SEVERITY_THREAT_TYPES = frozenset({
 })
 
 
+# S-15S.2: the text the scheduler sends for a job is the operator's own. It is exempt from the
+# pattern types named here and from nothing else: every other pattern still reads it.
+JOB_TEXT_EXEMPT = frozenset({"prompt_leak"})
+
+
+def is_job_text(session: Any) -> bool:
+    """Whether a message to ``session`` is a job's text: a session of type cron that names its job."""
+    metadata = getattr(session, "metadata_json", None)
+    return (getattr(session, "session_type", None) == "cron"
+            and isinstance(metadata, dict) and bool(metadata.get("cron_job_id")))
+
+
 class PromptInjectionError(EngineError):
     """Raised when a prompt injection attempt is detected and blocked."""
 
@@ -328,9 +340,13 @@ class SessionProtection:
         agent_id: str,
         role: str,
         content: str,
+        job_text: bool = False,
     ) -> str:
         """
         Validate message and check rate limits.
+
+        ``job_text``: the content is the text the scheduler sends for a job (is_job_text); the
+        pattern types of JOB_TEXT_EXEMPT do not read it.
 
         Performs all safety checks before a message is added:
         1. Content validation (length, encoding, role)
@@ -375,7 +391,8 @@ class SessionProtection:
         content = self.sanitize_content(content)
 
         # 4. Check prompt injection — block HIGH+ severity, log all
-        injection_match = self._check_injection(content, session_id, agent_id)
+        injection_match = self._check_injection(
+            content, session_id, agent_id, exempt=JOB_TEXT_EXEMPT if job_text else frozenset())
         if injection_match:
             threat_type, threat_pattern = injection_match
             blocked = threat_type in HIGH_SEVERITY_THREAT_TYPES
@@ -475,8 +492,9 @@ class SessionProtection:
         content: str,
         session_id: str,
         agent_id: str,
+        exempt: frozenset[str] = frozenset(),
     ) -> tuple[str, str] | None:
-        """Check for prompt injection patterns.
+        """Check for prompt injection patterns. A pattern whose type is in ``exempt`` is not read.
 
         Logs a warning but does not block — human review recommended.
 
@@ -484,6 +502,8 @@ class SessionProtection:
             ``(threat_type, pattern_str)`` on first match, ``None`` otherwise.
         """
         for pattern, threat_type in INJECTION_PATTERNS:
+            if threat_type in exempt:
+                continue
             if pattern.search(content):
                 logger.warning(
                     "Potential prompt injection detected in "

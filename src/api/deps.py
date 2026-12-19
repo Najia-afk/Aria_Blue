@@ -37,6 +37,10 @@ async def get_litellm_db() -> AsyncGenerator[AsyncSession, None]:
             raise
 
 
+# The sources a write names to say it is a test (S-144). routers/security.py adds its own to them.
+TEST_WRITE_SOURCES = frozenset({"pytest", "test", "test_runner", "sandbox_test"})
+
+
 def refuse_test_write(request: Request, source: str | None = None) -> None:
     """S-144: answer 422 when a write is explicitly marked as a test. Text is never inspected.
 
@@ -45,7 +49,7 @@ def refuse_test_write(request: Request, source: str | None = None) -> None:
     """
     if request.headers.get("X-Aria-Test", "").strip().lower() in {"1", "true", "yes"}:
         marker = "header X-Aria-Test"
-    elif (source or "").strip().lower() in {"pytest", "test", "test_runner", "sandbox_test"}:
+    elif (source or "").strip().lower() in TEST_WRITE_SOURCES:
         marker = f"source '{source}'"
     else:
         return
