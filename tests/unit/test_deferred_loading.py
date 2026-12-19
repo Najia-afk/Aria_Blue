@@ -432,3 +432,43 @@ async def test_on_the_prompt_lists_each_part_that_moved_with_the_call_that_retur
     assert listed and prompt.count(f"- {READ}(") == listed
     refused = await turn.execute("c2", READ, {"part": "HEARTBEAT.md#1"})
     assert not refused.success and "not one of your mind files" in json.loads(refused.content)["error"]
+
+
+# ── S-172: the token guards count the tool schemas that are sent ──────────────
+
+def _characters(model, messages):
+    """An estimate a test can predict: one token for every character of content."""
+    return sum(len(str(message.get("content") or "")) for message in messages)
+
+
+def test_the_hard_limit_counts_the_schemas_and_leaves_the_messages_what_is_left(loop, tools):
+    schemas, shrunk = len(json.dumps(tools)), {}
+
+    async def _shrink(db, session, messages, hard_limit, token_count):
+        shrunk.update(hard_limit=hard_limit, token_count=token_count)
+        return messages, 1
+
+    def _prepare(engine):
+        engine.gateway.estimate_tokens_for_messages = _characters
+        engine._get_model_token_limits = lambda model: (schemas + 2, schemas + 2)
+        engine._shrink_context_to_fit_hard_limit = _shrink
+
+    response, sent, _ = loop([LLMResponse(content="Done.", finish_reason="stop")], OFF, tools, _prepare)
+
+    # "TASK" alone is under the limit; with the schemas the request is two over it
+    assert shrunk == {"hard_limit": 2, "token_count": 4}
+    assert response.content == "Done." and response.context_compacted and len(sent) == 1
+
+
+def test_the_context_notice_counts_the_schemas(loop, tools):
+    schemas = len(json.dumps(tools))
+
+    def _prepare(engine):
+        engine.gateway.estimate_tokens_for_messages = _characters
+        engine._get_model_token_limits = lambda model: (schemas, 10 * schemas)
+
+    _, sent, _ = loop([LLMResponse(content="Done.", finish_reason="stop")], OFF, tools, _prepare)
+
+    notice = sent[0][2][-1]
+    assert notice["role"] == "system" and "[CONTEXT MONITOR]" in notice["content"]
+    assert f"({schemas + 4:,} / {10 * schemas:,} tokens)" in notice["content"]
