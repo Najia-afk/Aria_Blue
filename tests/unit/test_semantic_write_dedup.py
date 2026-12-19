@@ -33,9 +33,14 @@ class _Store:
         table = statement.get_final_froms()[0].name
         if table != "semantic_memories":
             found = self.tables.get(table, [])
-        elif "md5(" in sql:   # the lookup of S-153: the row of this source that holds this text
+        elif "md5(" in sql:   # the lookup of S-153: the row of this source that holds this text and this metadata
             self.lookups.append(sql)
-            found = [r.id for r in self.rows if (r.source, r.content) == (bound["source_1"], bound["md5_1"])][:1]
+            asked = next((value for value in bound.values() if isinstance(value, dict)), {})
+            found = [
+                r.id for r in self.rows
+                if (r.source, r.content) == (bound["source_1"], bound["md5_1"])
+                and all((r.metadata_json or {}).get(key) == value for key, value in asked.items())
+            ][:1]
         else:   # the seed route's older question: is this archived session stored?
             found = [sum(r.metadata_json.get("original_session_id") == bound["param_1"] for r in self.rows)]
         result = MagicMock()
@@ -103,6 +108,34 @@ def test_a_repeated_write_returns_the_existing_row_and_another_text_or_source_is
     assert len({first["id"], other_text["id"], other_source["id"]}) == 3 and len(store.rows) == 3
     assert "duplicate" not in other_text and "duplicate" not in other_source
     assert _asked_as_the_index_is_built(store)
+
+
+def test_a_repeat_is_a_repeat_only_when_the_row_holds_the_same_metadata(routes):
+    """The sentiment skill's text is its scores and the message is in the metadata: two messages
+    with equal scores are two rows, and the same call twice is one."""
+    from deps import get_db
+
+    store = _Store()
+
+    async def _session():
+        yield store
+
+    app = FastAPI()
+    app.include_router(routes.memories.router)
+    app.dependency_overrides[get_db] = _session
+    http = TestClient(app)
+
+    def write(snippet):
+        return http.post("/memories/semantic", json={
+            "content": "Sentiment: neutral (v=0.00, a=0.50, d=0.50)", "source": "sentiment_analysis",
+            "category": "sentiment", "metadata": {"valence": 0.0, "text_snippet": snippet},
+        }).json()
+
+    first, other = write("the build is green"), write("lunch at noon")
+    assert "duplicate" not in other and other["id"] != first["id"] and len(store.rows) == 2
+    assert store.rows[1].metadata_json["text_snippet"] == "lunch at noon"
+    assert write("the build is green") == {**first, "duplicate": True} and len(store.rows) == 2
+    assert _asked_as_the_index_is_built(store) and all(" @> " in sql for sql in store.lookups)
 
 
 def _seedable():

@@ -250,3 +250,13 @@ def test_stats_average_is_the_duration_of_one_provider_request(api):
     for call in (db.execute.await_args_list[0], db.execute.await_args_list[2]):
         compiled = call.args[0].compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
         assert average in " ".join(str(compiled).split())
+    # A row that is not a provider request (ws_turn, not_sent, quota_refused, sentiment, external)
+    # is in no count of requests and in no success rate; a row without a kind still counts.
+    counted = f"aria_data.model_usage.call_kind IS NULL OR aria_data.model_usage.call_kind IN {REQUEST_KINDS_SQL}"
+    totals_sql, success_sql, by_model_sql = (
+        " ".join(str(call.args[0].compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})).split())
+        for call in db.execute.await_args_list
+    )
+    assert f"count(aria_data.model_usage.id) FILTER (WHERE {counted}) AS total_requests" in totals_sql
+    assert f"count(aria_data.model_usage.id) FILTER (WHERE {counted}) AS requests" in by_model_sql
+    assert f"AND ({counted}) AND aria_data.model_usage.success IS true" in success_sql

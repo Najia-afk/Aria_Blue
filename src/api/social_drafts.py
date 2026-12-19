@@ -253,19 +253,19 @@ def what_follows_a_refusal(row: dict) -> str:
 def redo_to_link(refused: list[dict], platform: str, author: str, today: str) -> dict | None:
     """The refused draft that a draft saved now by ``author`` redoes, or None.
 
-    It is the oldest refused draft of the same platform and writer whose redo the scheduler
-    started today and that has no redo yet.
+    Redo steps run one at a time, so the writer is answering the redo the scheduler started last
+    today for that writer. The draft saved now is its redo when it is of the same platform and no
+    redo is linked yet. An earlier redo that saved nothing is never picked up by a later save: its
+    post and parent would go out with another draft's text.
     """
-    for row in refused:
-        refusal = _refusal(row)
-        if (
-            row.get("platform") == platform
-            and _meta(row).get(AUTHOR_KEY) == author
-            and _day(refusal.get("redo_at")) == today
-            and not refusal.get("redo_draft_id")
-        ):
-            return row
-    return None
+    started = [
+        row for row in refused
+        if _meta(row).get(AUTHOR_KEY) == author and _day(_refusal(row).get("redo_at")) == today
+    ]
+    current = max(started, key=lambda row: str(_refusal(row).get("redo_at")), default=None)
+    if current is None or current.get("platform") != platform or _refusal(current).get("redo_draft_id"):
+        return None
+    return current
 
 
 def redo_metadata(refused: dict, metadata: dict) -> dict:

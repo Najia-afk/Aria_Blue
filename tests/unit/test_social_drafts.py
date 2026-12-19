@@ -206,7 +206,14 @@ def test_a_draft_saved_during_the_redo_run_takes_over_from_the_refused_draft():
     newer = _draft(row_id="newer", **_refused(redo_at=f"{TODAY}T18:40:00+00:00"))
     not_started = _draft(row_id="waiting", **_refused())
 
-    assert redo_to_link([older, newer], "moltbook_draft", "creator", TODAY) is older
+    # The writer answers the redo started last. One that saved nothing earlier is never picked up
+    # by a later save: its post and parent would go out with another draft's text.
+    assert redo_to_link([older, newer], "moltbook_draft", "creator", TODAY) is newer
+    linked = _draft(row_id="newer", **_refused(redo_at=f"{TODAY}T18:40:00+00:00", redo_draft_id=REDO_ID))
+    assert redo_to_link([older, linked], "moltbook_draft", "creator", TODAY) is None
+    reply = _draft("x_draft", row_id="reply", **_refused(redo_at=f"{TODAY}T18:50:00+00:00"))
+    assert redo_to_link([older, reply], "moltbook_draft", "creator", TODAY) is None
+    assert redo_to_link([older], "moltbook_draft", "creator", TODAY) is older
     assert redo_to_link([not_started], "moltbook_draft", "creator", TODAY) is None
     assert redo_to_link([older], "x_draft", "creator", TODAY) is None
     assert redo_to_link([older], "moltbook_draft", "aria", TODAY) is None

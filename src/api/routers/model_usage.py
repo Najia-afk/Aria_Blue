@@ -57,6 +57,11 @@ def _avg_request_latency():
     return func.coalesce(func.avg(ModelUsage.latency_ms).filter(is_request), 0).label("avg_latency")
 
 
+def _counts_as_request():
+    """Rows that are one request to a provider; a row written before call_kind existed counts too."""
+    return ModelUsage.call_kind.is_(None) | ModelUsage.call_kind.in_(sorted(PROVIDER_REQUEST_KINDS))
+
+
 # ── Endpoints ────────────────────────────────────────────────────────────────
 
 @router.get("/model-usage")
@@ -143,7 +148,11 @@ async def get_model_usage_stats(
     hours: int = 24,
     db: AsyncSession = Depends(get_db),
 ):
-    """Aggregate stats from aria_data.model_usage.  hours=0 → all time."""
+    """Aggregate stats from aria_data.model_usage.  hours=0 → all time.
+
+    A request is a provider request (_counts_as_request): a row of another kind adds its tokens
+    and cost, and is in no count of requests and no success rate.
+    """
     if hours > 0:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
         window_filter = and_(ModelUsage.created_at > cutoff, _db_non_test_usage_filter())
@@ -153,7 +162,7 @@ async def get_model_usage_stats(
     # Aggregate totals
     agg_result = await db.execute(
         select(
-            func.count(ModelUsage.id).label("total_requests"),
+            func.count(ModelUsage.id).filter(_counts_as_request()).label("total_requests"),
             func.coalesce(func.sum(ModelUsage.input_tokens + ModelUsage.output_tokens), 0).label("total_tokens"),
             func.coalesce(func.sum(ModelUsage.input_tokens), 0).label("input_tokens"),
             func.coalesce(func.sum(ModelUsage.output_tokens), 0).label("output_tokens"),
@@ -173,6 +182,7 @@ async def get_model_usage_stats(
         await db.execute(
             select(func.count(ModelUsage.id))
             .where(window_filter)
+            .where(_counts_as_request())
             .where(ModelUsage.success.is_(True))
         )
     ).scalar() or 0
@@ -183,7 +193,7 @@ async def get_model_usage_stats(
         select(
             ModelUsage.model,
             ModelUsage.provider,
-            func.count(ModelUsage.id).label("requests"),
+            func.count(ModelUsage.id).filter(_counts_as_request()).label("requests"),
             func.coalesce(func.sum(ModelUsage.input_tokens), 0).label("input_tokens"),
             func.coalesce(func.sum(ModelUsage.output_tokens), 0).label("output_tokens"),
             func.coalesce(func.sum(ModelUsage.cost_usd), 0).label("cost"),

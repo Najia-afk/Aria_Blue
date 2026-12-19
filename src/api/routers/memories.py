@@ -375,11 +375,12 @@ async def store_semantic_memory(
     refuse_test_write(request, source=source)
 
     # S-153: one row per (source, text). A repeat is answered with the row that holds it and is not embedded again.
-    duplicate = (await db.execute(
-        select(SemanticMemory.id)
-        .where(SemanticMemory.source == source, func.md5(SemanticMemory.content) == func.md5(content))
-        .limit(1)
-    )).scalar_one_or_none()
+    # The caller's metadata is part of what it stores (the text of a sentiment row is its scores, the
+    # message is in the metadata): a row is a repeat only if it holds that metadata too.
+    same = [SemanticMemory.source == source, func.md5(SemanticMemory.content) == func.md5(content)]
+    if metadata:
+        same.append(SemanticMemory.metadata_json.contains(metadata))
+    duplicate = (await db.execute(select(SemanticMemory.id).where(*same).limit(1))).scalar_one_or_none()
     if duplicate is not None:
         return {"id": str(duplicate), "stored": True, "duplicate": True}
 
