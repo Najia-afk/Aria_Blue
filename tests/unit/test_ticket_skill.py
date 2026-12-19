@@ -77,7 +77,6 @@ WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/ticke
 @pytest.mark.parametrize("method, arguments, sent", [
     ("list_tickets", {"status": "active", "limit": 5}, call.get("/tickets", params={"status": "active", "limit": 5})),
     ("list_tickets", {"state": "ready", "parent_id": "p-1"}, call.get("/tickets", params={"state": "ready", "parent_id": "p-1"})),
-    ("get_ticket", {"ticket_id": "goal-1"}, call.get("/tickets/goal-1", params=None)),
     ("board", {"sprint": "sprint-9"}, call.get("/tickets/board", params={"sprint": "sprint-9"})),
     ("board", {}, call.get("/tickets/board", params=None)),
     ("waiting_for_operator", {}, call.get("/tickets/triage", params=None)),
@@ -219,3 +218,93 @@ def test_the_board_counts_every_state_and_shows_the_first_tickets_of_open_and_fi
     assert db.commits == 0 and db.added == []
     main = (ROOT / "src" / "api" / "main.py").read_text(encoding="utf-8")
     assert main.index("app.include_router(ticket_reads_router") < main.index("app.include_router(tickets_router")
+
+
+# ── S-227: what a ticket cost ────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+async def test_a_ticket_is_read_with_what_it_cost_and_is_still_read_when_the_cost_is_not():
+    total = {"provider_requests": 7, "input_tokens": 1200, "output_tokens": 300, "runs": 2, "runs_linked": 2}
+    skill, recorder = _skill()
+    recorder.get.side_effect = [SkillResult.ok({"ticket_id": "goal-1"}), SkillResult.ok({"total": total, "runs": [{}, {}]})]
+
+    read = await skill.get_ticket(ticket_id="goal-1")
+
+    assert recorder.mock_calls == [call.get("/tickets/goal-1", params=None), call.get("/tickets/goal-1/cost", params=None)]
+    assert read.success and read.data == {"ticket_id": "goal-1", "cost": total}
+
+    skill, recorder = _skill()
+    recorder.get.side_effect = [SkillResult.ok({"ticket_id": "goal-1"}), SkillResult.fail("GET /tickets/goal-1/cost failed: HTTP 500")]
+    kept = await skill.get_ticket(ticket_id="goal-1")
+    assert kept.success and kept.data["ticket_id"] == "goal-1" and "HTTP 500" in kept.data["cost"]["not_read"]
+
+    skill, recorder = _skill(SkillResult.fail("GET /tickets/nope failed: HTTP 404"))
+    assert not (await skill.get_ticket(ticket_id="nope")).success and len(recorder.mock_calls) == 1
+
+
+def _reads_client(api, monkeypatch, db):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    monkeypatch.delitem(sys.modules, "routers.ticket_reads", raising=False)
+    import routers.ticket_reads as reads
+
+    async def session():
+        yield db
+
+    app = FastAPI()
+    app.include_router(reads.router)
+    app.include_router(api.routes.router)
+    app.dependency_overrides[api.routes.get_db] = session
+    return TestClient(app)
+
+
+def test_the_cost_of_a_ticket_is_counted_from_the_usage_rows_of_its_runs(api, monkeypatch):
+    import uuid
+    from datetime import datetime, timezone
+
+    from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
+
+    ticket, at = _ticket(api), datetime(2026, 12, 19, 9, 0, tzinfo=timezone.utc)
+    session, engine_run = uuid.uuid4(), uuid.uuid4()
+    linked = api.models.TicketRun(id=uuid.uuid4(), ticket_id=ticket.id, session_id=session, engine_run_id=engine_run,
+                                  started_at=at, ended_at=at, outcome="finished")
+    loose = api.models.TicketRun(id=uuid.uuid4(), ticket_id=ticket.id, started_at=at)
+
+    def joined(sql):
+        return [(linked.id, 7, 9, 1200, 300, 0.0125)] if "model_usage" in sql else [(linked.id, 1)]
+
+    db = _Db(tickets=[ticket], ticket_runs=[linked, loose], ticket_runs_joined=joined)
+
+    cost = _reads_client(api, monkeypatch, db).get("/tickets/goal-1/cost").json()
+
+    assert cost["ticket_id"] == "goal-1" and cost["total"] == {
+        "provider_requests": 7, "usage_rows": 9, "input_tokens": 1200, "output_tokens": 300, "cost_usd": 0.0125,
+        "runs": 2, "runs_linked": 1, "runs_shared": 1}
+    first, second = cost["runs"]
+    assert (first["linked"], first["shared_with"], first["provider_requests"], first["engine_run_id"]) == (True, 1, 7, str(engine_run))
+    assert (second["linked"], second["shared_with"], second["provider_requests"], second["input_tokens"]) == (False, 0, 0, 0)
+    assert "not linked" in cost["note"] and db.commits == 0 and db.added == []
+    # The link: a usage row inside the run's time, of its session, of its engine run or of a run that one started.
+    usage = " ".join(next(sql for sql in db.sql if "JOIN aria_data.model_usage" in sql).split())
+    assert "model_usage.created_at >= aria_data.ticket_runs.started_at" in usage
+    assert "model_usage.created_at <= coalesce(aria_data.ticket_runs.ended_at, now())" in usage
+    assert "model_usage.session_id = aria_data.ticket_runs.session_id OR aria_data.model_usage.run_id = aria_data.ticket_runs.engine_run_id" in usage
+    assert "runs.parent_run_id = aria_data.ticket_runs.engine_run_id" in usage
+    assert "FILTER (WHERE aria_data.model_usage.call_kind IN" in usage and PROVIDER_REQUEST_KINDS
+
+
+def test_a_run_opened_on_a_ticket_names_the_open_engine_run_of_its_session(api):
+    import uuid
+
+    from tests.unit.test_tickets_core import _client
+
+    engine_run = uuid.uuid4()
+    db = _Db(tickets=[_ticket(api)], runs=[engine_run])
+
+    answer = _client(api, db).post("/tickets/goal-1/runs", json={})
+
+    assert answer.status_code == 200, answer.text
+    opened = next(row for row in db.added if isinstance(row, api.models.TicketRun))
+    assert opened.engine_run_id == engine_run and str(opened.session_id) == api.session
+    assert "aria_engine.runs.ended_at IS NULL" in " ".join(sql for sql in db.sql if "FROM aria_engine.runs" in sql)

@@ -55,7 +55,7 @@
     },
     {
       "name": "get_ticket",
-      "description": "Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its newest check results, what its runs came to, and the moves open to you (`transitions`).",
+      "description": "Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its newest check results, what its runs came to, the moves open to you (`transitions`), and in `cost` what it cost so far: provider_requests, input_tokens, output_tokens, cost_usd, counted from the usage rows written while a run of the ticket was open (runs, runs_linked, runs_shared say how far that count reaches).",
       "parameters": {
         "type": "object",
         "properties": {

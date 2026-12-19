@@ -35,7 +35,7 @@ tickets__<tool>(<json_args>)
 | Tool | What it does |
 |------|--------------|
 | `list_tickets` | List tickets, filtered by state, status word, kind, sprint, parent or agent |
-| `get_ticket` | One ticket with its criteria, links, checks and runs |
+| `get_ticket` | One ticket with its criteria, links, checks and runs, and in `cost` its provider requests and tokens |
 | `board` | Counts by state, the first tickets of each state, the stored sprints |
 | `waiting_for_operator` | The tickets that wait for the operator |
 | `create_ticket` | A new ticket, or a sub-ticket with `parent_id` |

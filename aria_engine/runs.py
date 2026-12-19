@@ -66,6 +66,24 @@ async def _open_run_of(db, session_id, kind: str | None = None) -> uuid.UUID | N
     return (await db.execute(query.order_by(EngineRun.started_at.desc()).limit(1))).scalar_one_or_none()
 
 
+async def open_run_of_session(db, session_id) -> uuid.UUID | None:
+    """The newest open run of a session, for a row that names it (a ticket run, S-227); None when it has none."""
+    if not session_id:
+        return None
+    try:
+        return await _open_run_of(db, session_id)
+    except Exception as exc:
+        logger.warning("Open run of session %s not read: %s", session_id, exc)
+        return None
+
+
+def runs_started_by(run_id):
+    """The ids of the runs that a run started, as a query: what a count that follows a run reads (S-227)."""
+    from db.models import EngineRun
+
+    return select(EngineRun.id).where(EngineRun.parent_run_id == run_id)
+
+
 async def open_run(
     db_factory, *, kind: str, job_id: str | None = None, agent_id: str | None = None,
     session_id=None, started_by_session=None,

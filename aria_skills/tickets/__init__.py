@@ -99,8 +99,12 @@ class TicketsSkill(BaseSkill):
 
     @logged_method()
     async def get_ticket(self, ticket_id: str) -> SkillResult:
-        """One ticket with its criteria, links, checks and what its runs came to."""
-        return await self._read(f"Ticket {ticket_id}", f"/tickets/{ticket_id}")
+        """One ticket with its criteria, links, checks, what its runs came to and what it cost (S-227)."""
+        ticket = await self._read(f"Ticket {ticket_id}", f"/tickets/{ticket_id}")
+        if ticket.success and isinstance(ticket.data, dict):
+            cost = await self._read("The cost", f"/tickets/{ticket_id}/cost")
+            ticket.data = {**ticket.data, "cost": (cost.data or {}).get("total") if cost.success else {"not_read": cost.error}}
+        return ticket
 
     @logged_method()
     async def board(self, sprint: str | None = None) -> SkillResult:

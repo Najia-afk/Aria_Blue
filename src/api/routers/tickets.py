@@ -19,6 +19,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import ticket_evidence as evidence
+from aria_engine import runs as engine_runs
 from aria_engine.tickets import catalog
 from auth import OPERATOR, key_class
 from db.models import EngineAgentState, Sprint, Ticket, TicketCriterion, TicketEvent, TicketLink, TicketRun
@@ -667,6 +668,7 @@ async def open_run(ticket_id: str, body: ClaimTicket, request: Request, db: Asyn
     specialist = await _is_specialist(db, agent)
     await _refuse_second_claim(db, ticket, session if specialist else None)
     run = TicketRun(id=uuid.uuid4(), ticket_id=ticket.id, agent_id=agent, session_id=session, specialist=specialist,
+                    engine_run_id=await engine_runs.open_run_of_session(db, session),  # S-227: what the ticket cost
                     model=_catalog_model(body.model), started_at=_now())
     was = ticket.state
     _enter(ticket, catalog.run_state(), None, actor)
