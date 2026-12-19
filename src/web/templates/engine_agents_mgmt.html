@@ -348,13 +348,6 @@
             <label>Focus Type</label>
             <select id="panelFocusType">
                 <option value="">general</option>
-                <option value="research">research</option>
-                <option value="devops">devops</option>
-                <option value="creative">creative</option>
-                <option value="security">security</option>
-                <option value="social">social</option>
-                <option value="analysis">analysis</option>
-                <option value="sprint">sprint</option>
             </select>
         </div>
         <div class="form-group">
@@ -379,7 +372,7 @@
 (function() {
     'use strict';
 
-    const API = '/api/engine';
+    const API = API_BASE_URL + '/engine';
     let agents = [];
     let pollInterval = null;
 
@@ -388,7 +381,29 @@
         security: '🛡️', social: '📱', sprint: '🏃',
     };
 
+    // Focus names come from the registry of focus profiles (GET /engine/focus): none is typed here (S-260)
+    function addFocusOption(value) {
+        const select = document.getElementById('panelFocusType');
+        if (!value || Array.from(select.options).some(o => o.value === value)) return;
+        const option = document.createElement('option');
+        option.value = value;
+        option.textContent = value;
+        select.appendChild(option);
+    }
+
+    async function loadFocusOptions() {
+        try {
+            const resp = await fetch(`${API}/focus`);
+            if (!resp.ok) return;
+            const profiles = await resp.json();
+            (Array.isArray(profiles) ? profiles : []).forEach(p => addFocusOption(p.focus_id));
+        } catch (e) {
+            console.warn('Focus profiles not loaded:', e);
+        }
+    }
+
     document.addEventListener('DOMContentLoaded', () => {
+        loadFocusOptions();
         loadAgents();
         pollInterval = pollWhenVisible(loadAgents, 15000); // Poll every 15s
     });
@@ -511,6 +526,7 @@
         document.getElementById('panelTemp').value = agent.temperature || 0.7;
         document.getElementById('panelTempVal').textContent = agent.temperature || 0.7;
         document.getElementById('panelPrompt').value = agent.system_prompt || '';
+        addFocusOption(agent.focus_type);  // a focus without a profile is shown and kept, not replaced
         document.getElementById('panelFocusType').value = agent.focus_type || '';
 
         // Load models into selector

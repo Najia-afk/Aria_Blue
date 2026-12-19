@@ -152,6 +152,10 @@ def test_memory_block_quotes_rows_with_their_source_and_puts_the_own_hand_off_fi
 async def _run_work_cycle(handoff_answer, own_rows=(STORED,)):
     """One work_cycle of a non-isolated agent against a scripted API: the HTTP client afterwards."""
     scheduler = EngineScheduler.__new__(EngineScheduler)
+
+    async def _from_the_row(job_id, job_key):  # what cron_jobs.yaml states and the job's row keeps (S-256)
+        return "work_cycle"
+    scheduler._thought_category = _from_the_row
     scheduler._agent_is_isolated = AsyncMock(return_value=False)
     http = MagicMock()
     http.get.side_effect = [_response(200, {"context": [STORED]}), _response(200, {"items": list(own_rows)})]

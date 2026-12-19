@@ -464,7 +464,7 @@
 (function() {
     'use strict';
 
-    const API = '/api/engine/cron';
+    const API = API_BASE_URL + '/engine/cron';
     let cronJobs = [];
 
     document.addEventListener('DOMContentLoaded', loadCronJobs);

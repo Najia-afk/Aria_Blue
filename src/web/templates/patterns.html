@@ -134,7 +134,7 @@
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
 <script>
-const API = window.ARIA_API_BASE_URL || '';
+const API = API_BASE_URL;
 let allPatterns = [];
 let allMemories = 0;  // total memories in the system
 let typeChart, confidenceChart, bubbleChart;

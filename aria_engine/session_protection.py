@@ -36,14 +36,20 @@ DEFAULT_MAX_MESSAGES_PER_HOUR = 200
 DEFAULT_MAX_MESSAGES_PER_SESSION = 500
 # The longest window a limit counts: a stored window holds no event older than this.
 WINDOW_SECONDS = 3600.0
-AGENT_RATE_LIMITS = {
-    "main": {"per_minute": 30, "per_hour": 300},
-    "aria-talk": {"per_minute": 20, "per_hour": 200},
-    "aria-analyst": {"per_minute": 15, "per_hour": 150},
-    "aria-devops": {"per_minute": 15, "per_hour": 150},
-    "aria-creator": {"per_minute": 15, "per_hour": 150},
-    "aria-memeothy": {"per_minute": 10, "per_hour": 100},
-}
+
+
+def declared_limits(rate_limit: Any, per_minute: int, per_hour: int) -> dict[str, int]:
+    """The limits of one agent: ``per_minute`` and ``per_hour`` of the ``rate_limit`` of its
+    definition (``agent_state.rate_limit``, from aria_mind/AGENTS.md), else the given defaults."""
+    declared = rate_limit if isinstance(rate_limit, dict) else {}
+    return {
+        "per_minute": _positive(declared.get("per_minute"), per_minute),
+        "per_hour": _positive(declared.get("per_hour"), per_hour),
+    }
+
+
+def _positive(value: Any, default: int) -> int:
+    return value if isinstance(value, int) and not isinstance(value, bool) and value > 0 else default
 
 # ── Validation ────────────────────────────────────────────────
 
@@ -230,6 +236,9 @@ class SessionProtection:
             SlidingWindow
         )
 
+        # What each agent's definition says of its own limits, read with the windows (S-255)
+        self._agent_rate_limits: dict[str, Any] = {}
+
         # Advisory lock set (track which sessions are locked)
         self._locks: dict[str, asyncio.Lock] = {}
 
@@ -257,6 +266,22 @@ class SessionProtection:
                 self._agent_windows[row["window_key"]] = window
 
         logger.debug("Loaded %d persisted rate-limit windows", len(rows))
+        await self.load_agent_limits()
+
+    async def load_agent_limits(self) -> None:
+        """Read the ``rate_limit`` of every agent's definition. Called once after process start:
+        a limit changed later counts from the next start."""
+        from db.models import EngineAgentState
+
+        try:
+            async with self._db.connect() as conn:
+                result = await conn.execute(select(EngineAgentState.agent_id, EngineAgentState.rate_limit))
+                self._agent_rate_limits = {row[0]: row[1] for row in result.all()}
+        except Exception as exc:
+            logger.warning("Agent rate limits not read, the defaults apply: %s", exc)
+
+    def _limits_of(self, agent_id: str) -> dict[str, int]:
+        return declared_limits(self._agent_rate_limits.get(agent_id), self._max_per_minute, self._max_per_hour)
 
     async def _save_window(
         self,
@@ -387,13 +412,7 @@ class SessionProtection:
             )
 
         # 6. Rate limiting — per agent (aggregate across sessions)
-        agent_limits = AGENT_RATE_LIMITS.get(
-            agent_id,
-            {
-                "per_minute": self._max_per_minute,
-                "per_hour": self._max_per_hour,
-            },
-        )
+        agent_limits = self._limits_of(agent_id)
         agent_window = self._agent_windows[agent_id]
         agent_minute = agent_window.count_in_window(60)
         if agent_minute >= agent_limits["per_minute"]:
@@ -623,13 +642,7 @@ class SessionProtection:
             }
 
         if agent_id and agent_id in self._agent_windows:
-            limits = AGENT_RATE_LIMITS.get(
-                agent_id,
-                {
-                    "per_minute": self._max_per_minute,
-                    "per_hour": self._max_per_hour,
-                },
-            )
+            limits = self._limits_of(agent_id)
             w = self._agent_windows[agent_id]
             status["agent"] = {
                 "per_minute": w.count_in_window(60),

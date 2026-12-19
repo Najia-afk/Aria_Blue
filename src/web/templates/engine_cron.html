@@ -178,8 +178,7 @@
 
 {% block extra_js %}
 <script>
-const API_BASE = '/api/engine/cron';
-
+const API_BASE = API_BASE_URL + '/engine/cron';
 function humanSchedule(schedule) {
     if (schedule.endsWith('m')) return `Every ${schedule.slice(0, -1)} min`;
     if (schedule.endsWith('h')) return `Every ${schedule.slice(0, -1)} hr`;

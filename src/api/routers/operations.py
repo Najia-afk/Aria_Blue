@@ -15,6 +15,7 @@ from sqlalchemy import delete, select, update, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine.job_attributes import ICON_KEY
 from aria_engine.scheduler import parse_schedule
 
 from config import ARIA_JOBS_PATH
@@ -697,6 +698,8 @@ def _cron_job_to_dict(job: EngineCronJob) -> dict:
         "success_count": job.success_count,
         "fail_count": job.fail_count,
         "max_duration_seconds": job.max_duration_seconds,
+        # The sign of the job, as aria_mind/cron_jobs.yaml states it (S-256, S-260)
+        "icon": (job.metadata_json or {}).get(ICON_KEY),
     }
 
 

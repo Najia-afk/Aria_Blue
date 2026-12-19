@@ -199,3 +199,24 @@ def test_validation_error_is_engine_error():
 def test_session_full_error_is_engine_error():
     from aria_engine.exceptions import EngineError
     assert issubclass(SessionFullError, EngineError)
+
+
+# ── S-255: an agent's limits come from its definition, not from a map of names ──
+
+def test_an_agents_limits_are_read_from_its_definition_else_the_defaults():
+    import aria_engine.session_protection as module
+
+    assert not hasattr(module, "AGENT_RATE_LIMITS")
+    protector = SessionProtection(MagicMock(), max_per_minute=20, max_per_hour=200)
+    assert protector._limits_of("devops") == {"per_minute": 20, "per_hour": 200}
+
+    protector._agent_rate_limits = {
+        "devops": {"per_minute": 3},
+        "creator": {"posts_per_hour": 2, "comments_per_day": 50},
+        # declared today and never enforced: enforcing it is a change of value, not this ticket
+        "aria_talk": {"messages_per_minute": 10},
+        "broken": {"per_minute": "many", "per_hour": 0},
+    }
+    assert protector._limits_of("devops") == {"per_minute": 3, "per_hour": 200}
+    for agent_id in ("creator", "aria_talk", "broken", "unknown"):
+        assert protector._limits_of(agent_id) == {"per_minute": 20, "per_hour": 200}

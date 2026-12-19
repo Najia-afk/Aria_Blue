@@ -273,6 +273,7 @@ class EngineAgent:
             "skills": self.skills,
             "capabilities": self.capabilities,
             "timeout_seconds": self.timeout_seconds,
+            "rate_limit": self.rate_limit,
             "current_session_id": self.current_session_id,
             "current_task": self.current_task,
             "pheromone_score": self.pheromone_score,

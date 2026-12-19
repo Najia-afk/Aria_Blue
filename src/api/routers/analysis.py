@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import (
     ActivityLog,
+    EngineCronJob,
     EngineChatMessageArchive,
     EngineChatSessionArchive,
     SemanticMemory,
@@ -31,6 +32,7 @@ from deps import get_db
 
 # S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
 from aria_engine.embeddings import embed_text as _generate_embedding
+from aria_engine.job_attributes import ORIGIN_KEY
 from aria_engine.seed_text import activity_record, is_tool_call_text
 
 logger = logging.getLogger(__name__)
@@ -511,6 +513,9 @@ async def seed_semantic_memories(
         .limit(limit)
     )
     activities = (await db.execute(activity_stmt)).scalars().all()
+    # Jobs whose skill logs an activity under the job's own name (cron_jobs.yaml, S-256)
+    job_rows = (await db.execute(select(EngineCronJob.id, EngineCronJob.metadata_json))).all()
+    job_actions = {job_id for job_id, metadata in job_rows if (metadata or {}).get(ORIGIN_KEY) == "cron"}
 
     for i in range(0, len(activities), batch_size):
         batch = activities[i : i + batch_size]
@@ -536,8 +541,7 @@ async def seed_semantic_memories(
                 continue
 
             # Classify origin from action name
-            _cron_actions = {"cron_execution", "heartbeat", "session_cleanup",
-                             "memory_consolidation", "db_maintenance", "memory_bridge"}
+            _cron_actions = {"cron_execution", "heartbeat"} | job_actions
             if a.action in _cron_actions or (a.action or "").startswith("cron_"):
                 origin = "cron"
             elif a.action in ("goal_work", "goal_blocked") and (details.get("job") or details.get("cron")):

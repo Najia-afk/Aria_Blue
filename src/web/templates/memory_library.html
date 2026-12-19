@@ -32,7 +32,7 @@
 {% block extra_js %}
 <script>
 const libraryState = {files: [], page: 1, pages: 1, total: 0, pageSize: 40, asked: 0};
-const libraryApi = {{ api_base_url|tojson }};
+const libraryApi = API_BASE_URL;
 const libraryStatus = document.getElementById('library-status');
 function renderLibrary() {
     const body = document.getElementById('library-rows');

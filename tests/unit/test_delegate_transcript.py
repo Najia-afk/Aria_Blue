@@ -28,7 +28,7 @@ from aria_skills.api_client import AriaAPIClient
 from aria_skills.base import SkillConfig
 from aria_skills import turn_identity
 from aria_skills.turn_identity import AGENT_HEADER, SESSION_HEADER, begin_turn, turn_headers
-from routers import engine_chat, engine_sessions
+from routers import engine_agents, engine_chat, engine_sessions
 
 ROOT = Path(__file__).resolve().parents[2]
 CALLER = "11111111-0000-4000-8000-000000000001"
@@ -338,6 +338,10 @@ async def test_a_delegate_is_read_on_a_turn_of_the_session_that_delegated_it_and
     app = FastAPI()
     app.include_router(engine_chat.router)
     app.include_router(engine_sessions.router)
+    app.include_router(engine_agents.router)  # the skill reads its delegates there (S-255)
+    app.dependency_overrides[engine_agents.get_loaded_pool] = lambda: SimpleNamespace(get_status=lambda: {
+        "total_agents": 1, "max_concurrent": 1, "status_counts": {}, "agents": [{"agent_id": "creator"}],
+    })
     app.dependency_overrides[engine_chat._get_engine] = lambda: _Engine(sessions)
     app.dependency_overrides[engine_chat._get_prompt_assembler] = lambda: None
     skill = AgentManagerSkill(SkillConfig(name="agent_manager"))
