@@ -122,13 +122,16 @@ async def test_graph_backend(mock_api_client):
 
 @pytest.mark.asyncio
 async def test_memory_backend(mock_api_client):
-    mock_api_client.get_memories = AsyncMock(return_value=SkillResult.ok([
-        {"content": "some test data", "category": "general", "id": "m1"},
-    ]))
+    # What GET /memory-search?types=kv answers for a key-value row; tests/test_search_contracts.py
+    # holds this shape to the route (S-160: the backend read "content" rows no route answered).
+    mock_api_client.search_memories_text = AsyncMock(return_value=SkillResult.ok({"query": "test", "results": [
+        {"type": "kv_memory", "id": "m1", "title": "test_plan", "content": "some test data", "category": "general", "relevance": 0.5},
+    ], "total": 1}))
     backend = MemoryBackend(mock_api_client)
     results = await backend.search("test")
     assert len(results) == 1
     assert results[0].source == "memory"
+    assert results[0].content == "test_plan: some test data"
 
 
 @pytest.mark.asyncio
@@ -158,7 +161,7 @@ async def test_skill_search(mock_api_client):
         {"content": "semantic result", "similarity": 0.9, "id": "s1"},
     ]))
     mock_api_client.graph_search = AsyncMock(return_value=SkillResult.ok({"results": []}))
-    mock_api_client.get_memories = AsyncMock(return_value=SkillResult.ok([]))
+    mock_api_client.search_memories_text = AsyncMock(return_value=SkillResult.ok({"results": []}))
 
     with patch("aria_skills.api_client.get_api_client", new_callable=AsyncMock, return_value=mock_api_client):
         skill = UnifiedSearchSkill(SkillConfig(name="unified_search"))
@@ -214,15 +217,16 @@ async def test_skill_graph_search(mock_api_client):
 
 @pytest.mark.asyncio
 async def test_skill_memory_search(mock_api_client):
-    mock_api_client.get_memories = AsyncMock(return_value=SkillResult.ok([
-        {"content": "some memory about coding", "category": "general", "id": "m1"},
-    ]))
+    mock_api_client.search_memories_text = AsyncMock(return_value=SkillResult.ok({"query": "coding", "results": [
+        {"type": "kv_memory", "id": "m1", "title": "coding_notes", "content": "some memory about coding", "category": "general", "relevance": 0.5},
+    ], "total": 1}))
     with patch("aria_skills.api_client.get_api_client", new_callable=AsyncMock, return_value=mock_api_client):
         skill = UnifiedSearchSkill(SkillConfig(name="unified_search"))
         await skill.initialize()
         result = await skill.memory_search(query="coding")
     assert result.success
     assert result.data["backend"] == "memory"
+    assert result.data["total_results"] == 1
 
 
 @pytest.mark.asyncio
