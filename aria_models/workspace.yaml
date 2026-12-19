@@ -49,6 +49,16 @@ artifacts:
   receipt:
     head_lines: 5
     head_chars: 600
+  # History of her files (S-228): the API commits each write and delete of a file whose category
+  # lives forever, with the agent as author, into a git directory outside this tree
+  # (ARIA_WORKSPACE_GIT_DIR). A larger file than max_file_bytes is written but not committed.
+  # No job removes a commit; the operator packs or deletes the directory (src/api/workspace_history.py).
+  history:
+    max_file_bytes: 1048576
+    default_entries: 10
+    max_entries: 50
+    diff_chars: 8000
+    seconds: 5.0
 
 source:
   # Logical roots of her own code, in the order they are shown. Nothing else is reachable.
@@ -59,6 +69,8 @@ source:
     - aria_models
     - aria_mind
     - src/api
+    # tasks/lessons.md: what was learned while building her (S-275), so that she can search it.
+    - tasks
   max_path_chars: 512
   tree:
     max_entries: 500
@@ -69,6 +81,39 @@ source:
     max_file_bytes: 1048576
     max_line_chars: 1000
     max_content_chars: 100000
+
+# GET /digests/review and GET /digests/brief (S-235): what a review job and the social brief
+# read, computed by the API in one answer. rows is the rows of one section; *_chars is how much
+# of a title, an error or a post one row keeps.
+digests:
+  review:
+    default_hours: 6
+    max_hours: 168
+    rows: 20
+    text_chars: 240
+  brief:
+    # Platforms as the publisher stores them: what readers said, and what went out.
+    feedback_platforms: [moltbook_feedback, x_feedback]
+    published_platforms: [moltbook]
+    feedback_posts: 1
+    feedback_chars: 4000
+    published_posts: 3
+    activities: 20
+    text_chars: 600
+    # The memory holding the month's X spending; {month} is YYYY-MM (UTC).
+    budget_key: "x_budget_{month}"
+
+# POST /lessons/derive (S-275): lessons counted from the stored events, without a model.
+lessons:
+  derive:
+    default_days: 7
+    max_days: 30
+    # Failed events of one kind in the period before they are a lesson.
+    min_events: 3
+    # Events read from one source in one derivation; ids of the newest events a lesson names.
+    max_events: 5000
+    event_ids: 20
+    max_lessons: 50
 
 # GET /workspace/search, over her artifacts and the source roots above.
 search:

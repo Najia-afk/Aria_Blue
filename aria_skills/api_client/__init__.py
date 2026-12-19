@@ -1642,6 +1642,46 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(self._artifact_error("search workspace", e))
 
+    async def artifact_history(
+        self, category: str, filename: str, limit: int | None = None, commit: str | None = None, **ignored: Any,
+    ) -> SkillResult:
+        """What changed in one file of the workspace, when and by which agent; with commit, its diff (read-only)."""
+        try:
+            params: dict = {"category": category or "", "filename": filename or ""}
+            if limit is not None:
+                params["limit"] = int(limit)
+            if commit:
+                params["commit"] = commit
+            resp = await self._request_with_retry("GET", "/workspace/history", params=params)
+            return SkillResult.ok(self._note_ignored(self.artifact_history, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(self._artifact_error("read the history of an artifact", e))
+
+    # ── Digests (S-235) — pure reads computed by the API ───────────
+
+    async def review_inputs(self, hours: int | None = None, **ignored: Any) -> SkillResult:
+        """What a review reads, in one call: goals moved, failed jobs, proposals decided, posts (read-only)."""
+        try:
+            params = {"hours": int(hours)} if hours is not None else {}
+            resp = await self._request_with_retry("GET", "/digests/review", params=params)
+            return SkillResult.ok(self._note_ignored(self.review_inputs, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(
+                f"review_inputs failed: {self._failure_reason(e)}. The tools it replaces still work: "
+                "get_goals, get_jobs, get_proposals, get_social_posts."
+            )
+
+    async def brief_inputs(self, **ignored: Any) -> SkillResult:
+        """What the social brief reads, in one call: reader feedback, last posts, X budget, today's activities."""
+        try:
+            resp = await self._request_with_retry("GET", "/digests/brief")
+            return SkillResult.ok(self._note_ignored(self.brief_inputs, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(
+                f"brief_inputs failed: {self._failure_reason(e)}. The tools it replaces still work: "
+                "get_social_posts, get_memory, get_activities."
+            )
+
     # ── Batch Operations (S-167) ────────────────────────────────────
 
     async def batch_get(
@@ -2008,6 +2048,18 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to check known errors: {e}")
+
+    async def derive_lessons(self, days: int | None = None, **ignored: Any) -> SkillResult:
+        """Have the API count the repeated failures of the stored events into lessons (no model call)."""
+        try:
+            params = {"days": int(days)} if days is not None else {}
+            resp = await self._request_with_retry("POST", "/lessons/derive", params=params)
+            return SkillResult.ok(self._note_ignored(self.derive_lessons, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(
+                f"Failed to derive lessons: {self._failure_reason(e)}. Nothing was guessed; "
+                "get_lessons still lists what is stored."
+            )
 
     async def get_lessons(self, page: int = 1, per_page: int = 25) -> SkillResult:
         """List lessons learned."""

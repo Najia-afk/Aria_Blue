@@ -29,12 +29,19 @@ _NUMBERS = (
     "artifacts.listing.route.limit", "artifacts.listing.tool.limit",
     "artifacts.read.default_lines", "artifacts.read.max_lines", "artifacts.read.max_chars",
     "artifacts.receipt.head_lines", "artifacts.receipt.head_chars",
+    "artifacts.history.max_file_bytes", "artifacts.history.default_entries", "artifacts.history.max_entries",
+    "artifacts.history.diff_chars", "artifacts.history.seconds",
     "source.max_path_chars", "source.tree.max_entries", "source.tree.max_scan",
     "source.read.default_lines", "source.read.max_lines", "source.read.max_file_bytes",
     "source.read.max_line_chars", "source.read.max_content_chars",
     "search.default_limit", "search.max_limit", "search.matches_per_file", "search.context_lines",
     "search.snippet_chars", "search.max_chars", "search.max_query_chars", "search.max_file_bytes",
     "search.seconds",
+    "digests.review.default_hours", "digests.review.max_hours", "digests.review.rows",
+    "digests.review.text_chars", "digests.brief.feedback_posts", "digests.brief.feedback_chars",
+    "digests.brief.published_posts", "digests.brief.activities", "digests.brief.text_chars",
+    "lessons.derive.default_days", "lessons.derive.max_days", "lessons.derive.min_events",
+    "lessons.derive.max_events", "lessons.derive.event_ids", "lessons.derive.max_lessons",
 )
 
 

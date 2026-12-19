@@ -3,13 +3,16 @@ Lessons Learned endpoints — error recovery system (S5-02).
 """
 
 import logging
+from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.models import LessonLearned
+from aria_engine import runs as engine_runs
+from aria_models import workspace as workspace_catalog
+from db.models import EngineRun, LessonLearned, SkillInvocation
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateLesson, UpdateLesson
@@ -115,6 +118,139 @@ async def seed_lessons(db: AsyncSession = Depends(get_db)):
         created += max(0, result.rowcount)
     await db.commit()
     return {"seeded": created, "total": len(_KNOWN_PATTERNS)}
+
+
+# ── Lessons derived from stored events (S-275) ─────────────────────────────
+# Counted, not written by a model: a failure that repeats in the stored events becomes one row
+# of lessons_learned that names the events it comes from (context.events, B-135). No new store:
+# a derived row is a lesson like any other and is removed the same way, by DELETE /lessons/{id};
+# nothing expires it. Its error_type is one of the two below, never the type of the error, so
+# GET /lessons/check answers what it answered before.
+
+_DERIVE = workspace_catalog.value("lessons", "derive")
+DERIVED = "derived:"
+REPEATED_TOOL_FAILURE = "repeated_tool_failure"
+REPEATED_JOB_FAILURE = "repeated_job_failure"
+UNRESOLVED = "No resolution recorded yet."
+
+
+def _event_groups(invocations, runs) -> dict[str, dict]:
+    """Failed events by what failed: the lesson's error_pattern -> what it is and its events, newest first."""
+    groups: dict[str, dict] = {}
+    for call in invocations:
+        kind = call.error_type or "error"
+        group = groups.setdefault(f"{DERIVED}tool:{call.skill_name}.{call.tool_name}:{kind}"[:200], {
+            "error_type": REPEATED_TOOL_FAILURE, "skill_name": call.skill_name, "event_error": kind,
+            "what": f"calls of {call.skill_name}__{call.tool_name} ({kind})",
+            "table": SkillInvocation.__table__.fullname, "events": [],
+        })
+        group["events"].append((str(call.id), call.created_at))
+    for run in runs:
+        group = groups.setdefault(f"{DERIVED}job:{run.job_id}"[:200], {
+            "error_type": REPEATED_JOB_FAILURE, "skill_name": None, "event_error": engine_runs.FAILED,
+            "what": f"runs of the job {run.job_id}",
+            "table": EngineRun.__table__.fullname, "events": [],
+        })
+        group["events"].append((str(run.id), run.started_at))
+    return groups
+
+
+def _derived(group: dict, known) -> dict | None:
+    """What a group of failed events adds to its lesson; None when it adds nothing.
+
+    An event is counted once: only events after the last one the lesson counted are new. Without
+    a lesson, fewer than ``min_events`` of them are no lesson yet.
+    """
+    before = ((known.context or {}).get("events") or {}) if known is not None else {}
+    counted_until = datetime.fromisoformat(before["last"]) if before.get("last") else None
+    new = [event for event in group["events"] if counted_until is None or event[1] > counted_until]
+    if not new or (known is None and len(new) < _DERIVE["min_events"]):
+        return None
+    count = int(before.get("count") or 0) + len(new)
+    first = before.get("first") or min(when for _, when in new).isoformat()
+    last = max(when for _, when in new)
+    return {
+        "new_events": len(new), "last": last,
+        "events": {
+            "table": group["table"], "error": group["event_error"], "count": count, "first": first,
+            "last": last.isoformat(),
+            "ids": ([ident for ident, _ in new] + list(before.get("ids") or []))[:_DERIVE["event_ids"]],
+        },
+        "resolution": (
+            f"{UNRESOLVED} Derived from {count} failed {group['what']} between {first[:10]} and "
+            f"{last.date().isoformat()}; context.events names them."
+        ),
+    }
+
+
+@router.post("/lessons/derive")
+async def derive_lessons(
+    days: int | None = Query(None, ge=1, description="Length of the period in days, ending now."),
+    db: AsyncSession = Depends(get_db),
+):
+    """Store the failures that repeat in the stored events of the period as lessons. No model call.
+
+    Sources: failed tool calls (skill_invocations) and failed runs of scheduled jobs (runs). Each
+    lesson names its events in ``context.events``; calling this again counts no event twice, and a
+    resolution somebody recorded is kept.
+    """
+    days = min(days or _DERIVE["default_days"], _DERIVE["max_days"])
+    now = datetime.now(timezone.utc)
+    since = now - timedelta(days=days)
+    invocations = (await db.execute(
+        select(SkillInvocation).where(SkillInvocation.success.is_(False), SkillInvocation.created_at >= since)
+        .order_by(SkillInvocation.created_at.desc()).limit(_DERIVE["max_events"])
+    )).scalars().all()
+    runs = (await db.execute(
+        select(EngineRun).where(EngineRun.kind == engine_runs.CRON, EngineRun.outcome == engine_runs.FAILED,
+                                EngineRun.started_at >= since)
+        .order_by(EngineRun.started_at.desc()).limit(_DERIVE["max_events"])
+    )).scalars().all()
+    groups = _event_groups(invocations, runs)
+    known = {}
+    if groups:
+        found = await db.execute(select(LessonLearned).where(LessonLearned.error_pattern.in_(list(groups))))
+        known = {lesson.error_pattern: lesson for lesson in found.scalars().all()}
+
+    lessons: list[dict] = []
+    largest = sorted(groups.items(), key=lambda item: len(item[1]["events"]), reverse=True)
+    for pattern, group in largest[:_DERIVE["max_lessons"]]:
+        row = known.get(pattern)
+        derived = _derived(group, row)
+        if derived is None:
+            continue
+        context = {**((row.context or {}) if row is not None else {}),
+                   "derived": True, "derived_at": now.isoformat(), "events": derived["events"]}
+        if row is None:
+            row = LessonLearned(
+                error_pattern=pattern, error_type=group["error_type"], skill_name=group["skill_name"],
+                resolution=derived["resolution"], context=context, occurrences=derived["new_events"],
+                last_occurred=derived["last"], effectiveness=0.0,
+            )
+            db.add(row)
+        else:
+            row.context = context
+            row.occurrences = (row.occurrences or 0) + derived["new_events"]
+            row.last_occurred = derived["last"]
+            if (row.resolution or "").startswith(UNRESOLVED):
+                row.resolution = derived["resolution"]
+        lessons.append({
+            "error_pattern": pattern, "error_type": row.error_type, "skill_name": row.skill_name,
+            "occurrences": row.occurrences, "new_events": derived["new_events"],
+            "created": pattern not in known, "resolution": row.resolution, "events": derived["events"],
+        })
+    await db.commit()
+    return {
+        "period": {"days": days, "since": since.isoformat(), "until": now.isoformat()},
+        "events_read": {"failed_tool_calls": len(invocations), "failed_job_runs": len(runs)},
+        "lessons": lessons,
+        "created": sum(1 for lesson in lessons if lesson["created"]),
+        "updated": sum(1 for lesson in lessons if not lesson["created"]),
+        "note": (
+            f"Counted by the API from stored events, without a model. A failure becomes a lesson at "
+            f"{_DERIVE['min_events']} events in the period; an event is counted once."
+        ),
+    }
 
 
 @router.get("/lessons/dashboard")
