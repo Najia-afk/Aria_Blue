@@ -140,6 +140,10 @@ WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS = int(os.getenv("WORKING_MEMORY_CLEANUP_
 # Retention of aria_data.working_memory_checkpoints: the newest N copies are kept, never fewer than 1.
 WORKING_MEMORY_CHECKPOINTS_KEPT = max(1, int(os.getenv("WORKING_MEMORY_CHECKPOINTS_KEPT", "20")))
 
+# 16-D: the operator clean-up commands (cleanup_commands.py). None of them runs at start-up.
+# Rows exported, then deleted, per transaction.
+CLEANUP_BATCH_ROWS = max(1, int(os.getenv("CLEANUP_BATCH_ROWS", "500")))
+
 # ── Goals board (S-181a) ──────────────────────────────────────────────────────
 # Seconds between two runs that store the board columns (the column of a status, completed_at,
 # the archive 24 hours after completion). GET /goals/board computes them and writes nothing.
