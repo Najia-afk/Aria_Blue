@@ -47,8 +47,6 @@ logger = logging.getLogger("aria.api.flow")
 router = APIRouter(tags=["Flow"])
 
 _FLOW = workspace_catalog.value("flow")
-# What went out, as the brief digest names it: a post on one of these platforms is a post sent.
-_PUBLISHED = workspace_catalog.value("digests", "brief")["published_platforms"]
 
 # What is a choice comes from the catalog (section `flow`): the layers and their order, the fixed
 # boxes, the kinds of line with their label and colour, the store groups with the rule that puts a
@@ -104,6 +102,11 @@ def _t(model) -> str:
 
 def _store(key: str) -> str:
     return f"store:{key}"
+
+
+def _endpoint(key: str) -> str:
+    """The node of an endpoint outside Aria; the catalog names the endpoints."""
+    return f"endpoint:{key}"
 
 
 class _Source:
@@ -271,6 +274,7 @@ async def _trigger_edges(source: _Source, since: datetime) -> list[dict]:
         _stated("operator", "api", "dashboard", "The dashboard asks the API for what its pages show. Page loads are not stored."),
         _stated("engine", "skills", "job", "A skill or pipeline job calls its skill in the scheduler's process, and the skill reaches "
                 "the API through the API client. A run row does not say which kind of job it was."),
+        *[_stated(_endpoint(end["key"]), GUARDS_BOX, "webhook", end["receives"]) for end in _FLOW["endpoints"] if end.get("receives")],
     ]
 
 
@@ -297,6 +301,8 @@ async def _tool_edges(source: _Source, since: datetime, agents: _Agents) -> list
     rows = await source.rows("tool calls", _grouped(
         (SkillInvocation.agent_id, SkillInvocation.skill_name), SkillInvocation.created_at >= since))
     by_skill = _by(rows, 1)
+    leaving = (f"Tool calls of the skills that reach this endpoint, by skill ({_t(SkillInvocation)}; the catalog names the skills). "
+               "The skill calls its endpoint itself: these calls leave her without passing the API.")
     through = (f"Tool calls of all agents, by skill ({_t(SkillInvocation)}). A call reaches the API through "
                "api_client; the requests themselves are not stored, so this is the calls, not the requests.")
     return [
@@ -305,6 +311,9 @@ async def _tool_edges(source: _Source, since: datetime, agents: _Agents) -> list
         _edge("skills", "api_client", "tool", by_skill, through),
         _edge("api_client", GUARDS_BOX, "tool", by_skill, through),
         _edge(GUARDS_BOX, "api", "tool", by_skill, through),
+        *[_edge("skills", _endpoint(end["key"]), "tool",
+                None if by_skill is None else {skill: by_skill[skill] for skill in end["skills"] if by_skill.get(skill)}, leaving)
+          for end in _FLOW["endpoints"]],
     ]
 
 
@@ -364,11 +373,16 @@ async def _write_edges(source: _Source, since: datetime) -> list[dict]:
 
 
 async def _post_edges(source: _Source, since: datetime) -> list[dict]:
+    """Posts sent end on the endpoint of their platform: the catalog names the platforms of an endpoint."""
+    ends = [end for end in _FLOW["endpoints"] if end.get("platforms")]
     rows = await source.rows("posts sent", _grouped(
-        (SocialPost.platform,), SocialPost.posted_at >= since, SocialPost.platform.in_(_PUBLISHED)))
-    what = (f"Posts sent, by platform ({_t(SocialPost)} on {', '.join(_PUBLISHED)}). "
-            "What readers answered is not counted.")
-    return [_edge("api", _store_with(SocialPost), "post", _by(rows, 0), what)]
+        (SocialPost.platform,), SocialPost.posted_at >= since,
+        SocialPost.platform.in_(sorted({platform for end in ends for platform in end["platforms"]}))))
+    sent = _by(rows, 0)
+    what = f"Posts sent on this platform, by the time they were posted ({_t(SocialPost)}). What readers answered is not counted."
+    return [_edge("skills", _endpoint(end["key"]), "post",
+                  None if sent is None else {platform: sent[platform] for platform in end["platforms"] if sent.get(platform)}, what)
+            for end in ends]
 
 
 async def _ticket_edges(source: _Source, since: datetime, agents: _Agents) -> list[dict]:
@@ -405,8 +419,11 @@ def _nodes(agents: _Agents) -> list[dict]:
     stores = [{"id": _store(key), "layer": _FLOW["stores_layer"], "role": "store", "label": label,
                "sub": f"{len(tables)} tables", "tables": [name for name, _ in tables], "opens": True,
                "icon": _FLOW["icons"].get("store")} for key, label, tables in STORE_GROUPS]
+    ends = [{"id": _endpoint(end["key"]), "layer": _FLOW["endpoints_layer"], "role": "endpoint", "label": end["label"],
+             "sub": end["sub"], "opens": False, "icon": end["icon"]} for end in _FLOW["endpoints"]]
     nodes: list[dict] = []
     for layer in _FLOW["layers"]:
+        nodes.extend(ends if layer["key"] == _FLOW["endpoints_layer"] else [])
         nodes.extend(box for box in boxes if box["layer"] == layer["key"])
         nodes.extend(agents.nodes() if layer["key"] == _FLOW["agents_layer"] else [])
         nodes.extend(stores if layer["key"] == _FLOW["stores_layer"] else [])
@@ -445,8 +462,8 @@ async def flow(
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         "periods": _FLOW["periods"],
         "refresh_seconds": _FLOW["refresh_seconds"],
-        "layers": [*({"key": key, "label": label} for key, label in LAYERS),
-                   {"key": OUTSIDE_LAYER[0], "label": OUTSIDE_LAYER[1], "outside": True}],
+        "layers": [{"key": layer["key"], "label": layer["label"], **({"outside": True} if layer.get("outside") else {})}
+                   for layer in _FLOW["layers"]],
         "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key], "both": key in _BOTH}
                   for key, label, heading, what in KINDS],
         "legend": _FLOW["legend"],
@@ -989,6 +1006,47 @@ async def _store_inside(node_id: str, source: _Source, since: datetime) -> dict 
     }
 
 
+async def _endpoint_inside(node_id: str, source: _Source, since: datetime) -> dict | None:
+    """An endpoint outside Aria: the tool calls of the period of the skills that reach it, by tool, with their
+    failures, and the posts sent on its platforms. Which site or address a call asked for is not read: the row
+    of a tool call does not say it, and the arguments of a call are not read from the messages."""
+    end = next((end for end in _FLOW["endpoints"] if _endpoint(end["key"]) == node_id), None)
+    if end is None:
+        return None
+    registry = skill_registry()
+    if registry is None:
+        source.unavailable.append("the skill registry")
+    rows = await source.rows("tool calls", _tool_calls(SkillInvocation.skill_name, SkillInvocation.tool_name, where=(
+        SkillInvocation.skill_name.in_(end["skills"]), SkillInvocation.created_at >= since)))
+    called: dict = {}
+    for skill, tool, success, count in rows or []:
+        pair = called.setdefault((_name(skill), _name(tool)), [0, 0])
+        pair[0], pair[1] = pair[0] + int(count), pair[1] + (int(count) if success is False else 0)
+    declared_tools = [(skill["name"], tool) for skill in registry or [] if skill["name"] in end["skills"] for tool in skill.get("tools") or []]
+    tools = None if rows is None else _busiest([
+        _row(tool, sub=skill, count=called.get((skill, tool), [0, 0])[0], failures=called.get((skill, tool), [0, 0])[1],
+             trace=f"tool:{skill}:{tool}") for skill, tool in [*declared_tools, *sorted(set(called) - set(declared_tools))]])
+    posts = None
+    if end.get("platforms"):
+        posts = _by(await source.rows("posts sent", _grouped(
+            (SocialPost.platform,), SocialPost.posted_at >= since, SocialPost.platform.in_(end["platforms"]))), 0)
+    return {
+        "kind": "endpoint", "label": end["label"], "sub": end["sub"],
+        "figures": [
+            _figure("Tool calls of the period", None if rows is None else sum(pair[0] for pair in called.values())),
+            _figure("Failed tool calls", None if rows is None else sum(pair[1] for pair in called.values())),
+            *([_figure("Posts sent in the period", None if posts is None else sum(posts.values()))] if end.get("platforms") else []),
+        ],
+        "groups": [
+            _group("tools", "Calls by tool", f"The tools of the skills that reach it, with their calls and failures of the period "
+                   f"({_t(SkillInvocation)}). Which site or address a call asked for is not stored with it.", tools),
+            _group("skills", "Skills that reach it", "The skills the catalog names for this endpoint; each calls it itself, not through the API.",
+                   [_row(skill, node=f"skill:{skill}") for skill in end["skills"]]),
+        ],
+        "children": [], "edges": [],
+    }
+
+
 def _plain_inside(node_id: str, agents: _Agents) -> dict | None:
     """A node without an inside of its own: its words, and for the ORM the tables its models map."""
     node = next((node for node in _nodes(agents) if node["id"] == node_id and node["role"] == node_id), None)
@@ -1017,6 +1075,8 @@ async def _inside(node_id: str, source: _Source, since: datetime, agents: _Agent
         return await _guards_inside(source, since)
     if node_id.startswith("store:"):
         return await _store_inside(node_id, source, since)
+    if node_id.startswith("endpoint:"):
+        return await _endpoint_inside(node_id, source, since)
     return _plain_inside(node_id, agents)
 
 
@@ -1051,7 +1111,8 @@ async def flow_node(
         "id": node_id,
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         **inside, **_drawn(inside),
-        "what": next((box.get("what") for box in _FLOW["boxes"] if box["id"] == node_id), None),
+        "what": next((one.get("what") for one in [*_FLOW["boxes"], *({**end, "id": _endpoint(end["key"])} for end in _FLOW["endpoints"])]
+                      if one["id"] == node_id), None),
         "link": links.get(node_id) or links.get(inside["kind"]),
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
     }
@@ -1081,6 +1142,8 @@ _WHAT = {
     "holds": "The agent's row lists the skill of this tool (the agent list). Not a call.",
     "job": f"The job is scheduled for this agent ({_t(EngineCronJob)}). Not a run.",
     "request": "The tool's handler calls this route (read from the code of the skill). Requests are not stored.",
+    "leaves": "Calls of this tool, whose skill reaches this endpoint itself (the catalog names the skills of an endpoint): the "
+              "tool calls stored with the messages where it is measured. What the endpoint answered is not stored.",
     "read": "The route's handler reads this table (read from the code of the router).",
     "write": "The route's handler writes this table (read from the code of the router).",
 }
@@ -1402,6 +1465,18 @@ class _Trace:
             for link in (self.mapped["tools"].get(tool_id) or {}).get("routes", []):
                 self.request(tool_id, link["route"], link["via"])
                 self.tables_of(link["route"])
+        for end in _FLOW["endpoints"]:
+            self.leaves(end)
+
+    def leaves(self, end: dict) -> None:
+        """The tools of the trace whose skill reaches this endpoint go on to it: measured where their calls are."""
+        tools = [node["id"] for node in list(self.nodes.values()) if node["kind"] == "tool" and node["sub"] in end["skills"]]
+        if not tools:
+            return
+        target = self.node(_endpoint(end["key"]), "endpoint", end["label"], sub=end["sub"], at=(_endpoint(end["key"]),))
+        for tool_id in tools:
+            called = sum(step["count"] for key, step in self.steps.items() if key[0] == "tool" and key[2] == tool_id and key[3] == MEASURED)
+            self.step(tool_id, target, "leaves", MEASURED if called else DECLARED, _WHAT["leaves"], called)
 
     def back(self, keys, only=None) -> set:
         """The tables of these routes and the tools whose handlers call them; the tools."""
@@ -1505,6 +1580,18 @@ async def _follow(start: str, trace: _Trace) -> bool:
         if tools:
             await trace.callers(tools.__contains__)
         trace.holders(tools)
+    elif kind == "endpoint":
+        end = next((end for end in _FLOW["endpoints"] if end["key"] == rest), None)
+        if end is None:
+            return False
+        tools = [tool for skill in end["skills"] for tool in mapped["skills"].get(skill, [])]
+        for skill in end["skills"]:
+            await trace.callers(lambda tool, skill=skill: tool.startswith(f"tool:{skill}:"), f'"{skill}__')
+        for tool_id in tools:
+            trace.tool(tool_id)
+        trace.holders(tools)
+        trace.node(_endpoint(rest), "endpoint", end["label"], sub=end["sub"], at=(_endpoint(rest),))
+        trace.leaves(end)
     elif kind == "session":
         if not await trace.from_session(rest):
             return False
@@ -1546,6 +1633,7 @@ def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
         *(item(route["id"], "route", key, route["router"]) for key, route in mapped["routes"].items()),
         *(item(_store(key), "store", label, f"{len(held)} tables") for key, label, held in STORE_GROUPS),
         *(item(f"table:{name}", "table", name) for name in sorted(Memory.metadata.tables)),
+        *(item(_endpoint(end["key"]), "endpoint", end["label"], end["sub"]) for end in _FLOW["endpoints"]),
     ]
 
 
@@ -1553,7 +1641,7 @@ def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
 async def flow_trace(
     start: str | None = Query(None, alias="from", max_length=300, description=(
         "What to trace: job:<id>, agent:<id>, skill:<name>, tool:<skill>:<tool>, router:<name>, "
-        "route:<METHOD> <path>, table:<schema.table>, store:<group>, or session:<id> for one conversation "
+        "route:<METHOD> <path>, table:<schema.table>, store:<group>, endpoint:<key>, or session:<id> for one conversation "
         "(from its own rows, whatever the period). Without it: the list of what can be traced.")),
     request: Request = None,
     minutes: int | None = Query(None, ge=1, description="Length of the period in minutes, ending now."),

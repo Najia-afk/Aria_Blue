@@ -837,3 +837,20 @@ def test_a_declared_line_is_dashed_without_a_figure_and_a_tool_call_has_a_head_a
     assert heads["Security and guards to API, Request to the API, declared, not counted"] == 2
     assert heads["Aria to Skills, Tool call, measured: 5"] == 2 and heads["Engine to Aria, Scheduled run, measured: 3"] == 1
     assert heads["Memory to API, Read, declared, not counted"] == 1 and "guards" in page.evaluate(TRACED) and seen.errors == []
+
+
+def test_an_idle_endpoint_is_behind_one_line_of_its_layer_until_a_lit_trace_passes_through_it():
+    answer = {**TREE, "layers": [*TREE["layers"], {"key": "out", "label": "Endpoints", "outside": True}],
+              "nodes": [*TREE["nodes"], _node("endpoint:a", "out", "A", "endpoint"), _node("endpoint:b", "out", "B", "endpoint")],
+              "edges": [*TREE["edges"], _edge("skills", "endpoint:a", "tool", 3), _edge("skills", "endpoint:b", "tool", 0)]}
+    there = lambda drawing: [node["id"] for node in drawing["nodes"] if node["layer"] == "out"]  # noqa: E731
+    hidden = _pure("flow.graph(args[0], new Map(), new Set(), true)", answer)
+    assert there(hidden) == ["endpoint:a", "out:idle"] and not [edge for edge in hidden["edges"] if "endpoint:b" in edge["id"]]
+    shown = _pure("flow.graph(args[0], new Map(), new Set(), false)", answer)
+    assert [(node["id"], node.get("idle", False)) for node in shown["nodes"] if node["layer"] == "out"] == [("endpoint:a", False), ("endpoint:b", True)]
+    trace = {"nodes": [_trace_node("endpoint:b", "endpoint", "B", ["endpoint:b"], "declared")]}
+    assert there(_pure("flow.graph(args[0], new Map(), new Set(), true, flow.pathChildren(args[1]))", answer, trace)) == ["endpoint:a", "endpoint:b"]
+    # The endpoints stand beside the layers, after the models, under their own caption.
+    places = _pure("plan([], false)", answer, {})["places"]
+    assert places["endpoint:a"]["outside"] and places["endpoint:a"]["caption"] == "Endpoints" and places["gateway"]["caption"] == "Models"
+    assert places["endpoint:a"]["slot"] > places["gateway"]["slot"]

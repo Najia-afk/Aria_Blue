@@ -61,11 +61,13 @@
         const moved = (node, met = new Set()) => busy.has(node.id) || unknown.has(node.id) || (!met.has(node.id) && Boolean(met.add(node.id))
             && answer.nodes.some(other => parentOf(other) === node.id && moved(other, met)));
         // A store group is idle the same way; it is never hidden: it is drawn muted, after the groups that moved.
-        const isIdle = node => (node.role === 'agent' || /^store:/.test(node.id)) && !moved(node);
+        // An endpoint outside too; like an idle agent it is hidden behind one line of its layer.
+        const isIdle = node => (node.role === 'agent' || /^(store|endpoint):/.test(node.id)) && !moved(node);
+        const hides = node => node.role === 'agent' || /^endpoint:/.test(node.id);
         const ordered = [...answer.nodes].sort((a, b) => Number(isIdle(a)) - Number(isIdle(b)));
         const under = id => ordered.filter(other => parentOf(other) === id);
         const nodes = [];
-        let idleAgents = 0, agentLayer = null;
+        const hiddenIn = new Map();
         const drawn = new Set();
         const stands = new Map();
         const seen = new Set();
@@ -82,11 +84,11 @@
         const show = (node, depth, parent) => {
             if (seen.has(node.id)) return;
             const idle = isIdle(node);
-            if (idle && hideIdle && node.role === 'agent') {
+            // What a lit trace passes through is not hidden as idle.
+            if (idle && hideIdle && hides(node) && !onPath.has(node.id)) {
                 const before = seen.size;
-                agentLayer = agentLayer || node.layer;
                 hide(node, null);
-                idleAgents += seen.size - before;
+                hiddenIn.set(node.layer, (hiddenIn.get(node.layer) || 0) + seen.size - before);
                 return;
             }
             seen.add(node.id);
@@ -130,9 +132,8 @@
         ordered.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });
         // Parents that name each other have no root: such agents are drawn as roots.
         ordered.forEach(node => show(node, 0, null));
-        if (idleAgents > 0) {
-            add({ id: 'agents:idle', layer: agentLayer, role: 'more', label: `${idleAgents} idle`, sub: '', child: true, more: 'agents:idle', idle: true }, 0, null);
-        }
+        hiddenIn.forEach((count, layer) => add({ id: `${layer}:idle`, layer, role: 'more', label: `${count} idle`, sub: '',
+                                                 child: true, more: `${layer}:idle`, idle: true }, 0, null));
 
         // The lines to the children of an open node are taken off the line to the node itself.
         const whole = answer.edges.map(edge => ({ ...edge }));
@@ -174,7 +175,12 @@
         const held = new Map();
         ((trace && trace.nodes) || []).forEach(node => {
             const [child, box] = node.at || [];
-            if (!child || !box) return;
+            if (!child) return;
+            // A node that stands for itself (an agent, an endpoint) is on the path too.
+            if (!box) {
+                if (!held.has(child)) held.set(child, []);
+                return;
+            }
             const list = held.get(box) || [];
             if (!list.some(one => one.id === child)) {
                 list.push({ id: child, label: child === node.id ? node.short || node.label : node.sub || child });
@@ -260,8 +266,8 @@
         // Beside the layers (the models): a row beneath them, each node a column with its children,
         // the first column behind the layer that feeds the row.
         const columns = [];
-        beside.forEach(({ layer, nodes }) => nodes.forEach(node => {
-            if (node.depth === 0 || !columns.length) columns.push({ nodes: [node], caption: columns.length ? null : layer.label });
+        beside.forEach(({ layer, nodes }) => nodes.forEach((node, at) => {
+            if (node.depth === 0 || !columns.length) columns.push({ nodes: [node], caption: at === 0 ? layer.label : null });
             else columns[columns.length - 1].nodes.push(node);
         }));
         const besideIds = new Set(columns.flatMap(column => column.nodes.map(node => node.id)));
@@ -771,12 +777,12 @@
 
     // What a trace can start from: an id of the answers, by its kind.
     function traceable(id) {
-        return /^(job|agent|skill|tool|router|route|table|store|session):./.test(String(id)) && !/:(more|idle|other)$/.test(String(id));
+        return /^(job|agent|skill|tool|router|route|table|store|endpoint|session):./.test(String(id)) && !/:(more|idle|other)$/.test(String(id));
     }
 
     // What a press lights: an item of the drawing, not a box of a layer and not a whole store group.
     function isItem(id) {
-        return traceable(id) && /^(job|agent|skill|tool|router|table):/.test(String(id));
+        return traceable(id) && /^(job|agent|skill|tool|router|table|endpoint):/.test(String(id));
     }
 
     async function readTrace(id) {

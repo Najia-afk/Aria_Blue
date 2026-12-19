@@ -121,8 +121,8 @@ def test_the_nodes_are_the_layers_in_order_the_listed_agents_and_the_store_group
     client, _, _, flow = api
     body = client.get("/flow").json()
     assert [layer["key"] for layer in body["layers"]] == [
-        "triggers", "turn", "agents", "skills", "api_client", "api", "orm", "database", "models"]
-    assert [layer.get("outside", False) for layer in body["layers"]] == [False] * 8 + [True]
+        "triggers", "turn", "agents", "skills", "api_client", "api", "orm", "database", "models", "endpoints"]
+    assert [layer.get("outside", False) for layer in body["layers"]] == [False] * 8 + [True, True]
     by_layer = {}
     for node in body["nodes"]:
         by_layer.setdefault(node["layer"], []).append(node["id"])
@@ -157,7 +157,7 @@ def test_every_edge_carries_the_count_of_its_rows_and_says_what_it_counts(api):
     assert count("chat_engine", "model_service", "embedding") == count("chat_engine", "store:memory", "recall") == 4
     assert count("chat_engine", "store:sessions", "recall") == 2
     assert [count("orm", f"store:{key}", "write") for key in ("memory", "tickets_goals", "sessions", "usage", "social")] == [7, 1, 40, 12, 3]
-    assert count("api", "orm", "write") == 63 and count("api", "store:social", "post") == 1
+    assert count("api", "orm", "write") == 63 and count("skills", "endpoint:moltbook", "post") == 1
     assert count("agent:aria", "store:tickets_goals", "ticket") == 2 and count("agent:analyst", "store:tickets_goals", "result") == 1
     assert all(edge["what"] and (edge["count"] is None or isinstance(edge["count"], int)) for edge in body["edges"])
     assert body["unavailable"] == []
@@ -189,7 +189,7 @@ def test_a_source_that_cannot_be_read_gives_null_and_the_rest_of_the_answer_stan
     # Without the list every agent is one node, and its counts are still those of the rows.
     assert [node["id"] for node in body["nodes"] if node["layer"] == "agents"] == ["agent:other"]
     assert edges["chat_engine", "agent:other", "schedule"]["count"] == 7
-    assert [edge["count"] for edge in _edges(body, "tool").values()] == [None] * 4
+    assert [edge["count"] for edge in _edges(body, "tool").values()] == [None] * (4 + len(FLOW["endpoints"]))
     assert edges["orm", "store:tickets_goals", "write"]["count"] is None and edges["api", "orm", "write"]["count"] is None
     assert edges["orm", "store:memory", "write"]["count"] == 7 and _edges(body, "delegation") == {}
 
@@ -402,12 +402,13 @@ def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_thr
     assert edges["engine", "store:sessions", "write"]["count"] == 7
     # What the code declares and nothing counts says so: no count, no parts.
     stated = {key: edge for key, edge in edges.items() if edge.get("basis") == "declared"}
-    assert set(stated) == {("operator", "api", "dashboard"), ("engine", "skills", "job"), ("model_service", "provider", "embedding")}
+    assert set(stated) == {("operator", "api", "dashboard"), ("engine", "skills", "job"), ("model_service", "provider", "embedding"),
+                           *((f"endpoint:{end['key']}", "guards", "webhook") for end in FLOW["endpoints"] if end.get("receives"))}
     assert all(edge["count"] is None and edge["parts"] == [] and edge["what"] for edge in stated.values())
     # A tool call is a request and its answer, in the layers and in a trace, which enters the API through the guards.
     assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["tool"] and body["legend"] == FLOW["legend"]
     steps = {kind["key"]: kind for kind in FLOW["trace"]["kinds"]}
-    assert steps["request"]["through"] == ["api_client", "guards"] and {key for key, kind in steps.items() if kind.get("both")} == {"tool", "request"}
+    assert steps["request"]["through"] == ["api_client", "guards"] and {key for key, kind in steps.items() if kind.get("both")} == {"tool", "request", "leaves"}
     assert not steps["read"].get("both") and steps["read"]["back"] is True and steps["schedule"]["through"] == "chat_engine"
     # The box of the guards: the refusals of the period by guard, with the reading of GET /security-events/guards.
     from aria_engine import guard_events
@@ -477,6 +478,74 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     child = next(child for child in node["children"] if child["id"] == "model:e-1")
     assert (child["sub"], child["counted"], child["count"]) == ("—", False, None) and child["title"].startswith("runtime-b")
     assert [(edge["source"], edge["target"]) for edge in node["edges"]] == [("provider", "model:m-1"), ("provider", "model:m-9")]
+
+
+def test_the_endpoints_outside_are_the_catalogs_with_the_calls_of_their_skills_and_the_posts_of_their_platforms(api):
+    client, session, _, flow = api
+    ends = FLOW["endpoints"]
+    assert ends and all(end["label"] and end["sub"] and end["icon"] and end["skills"] and end["what"] for end in ends)
+    # Every skill a rule names exists.
+    assert all((REPO / "aria_skills" / skill / "skill.json").is_file() for end in ends for skill in end["skills"])
+    first, posting = ends[0], next(end for end in ends if end.get("platforms"))
+    session.rows["aria_data.skill_invocations"] = [("aria", first["skills"][0], 4), ("aria", "goals", 7)]
+    session.rows["aria_data.social_posts"] = [(posting["platforms"][0], 2)]
+    body = client.get("/flow").json()
+    nodes = [node for node in body["nodes"] if node["role"] == "endpoint"]
+    assert [(node["id"], node["label"], node["sub"], node["icon"], node["layer"], node["opens"]) for node in nodes] == [
+        (f"endpoint:{end['key']}", end["label"], end["sub"], end["icon"], FLOW["endpoints_layer"], False) for end in ends]
+    assert body["layers"][-1]["key"] == FLOW["endpoints_layer"] and body["layers"][-1]["outside"] is True
+    edges = _edges(body)
+    # The calls leave from Skills, not from the API: the count of the endpoint's skills; an endpoint without one is at 0.
+    assert [edges["skills", f"endpoint:{end['key']}", "tool"]["count"] for end in ends] == [4] + [0] * (len(ends) - 1)
+    assert edges["skills", f"endpoint:{first['key']}", "tool"]["parts"] == [{"label": first["skills"][0], "count": 4}]
+    assert not [key for key in edges if key[0] == "api" and key[1].startswith("endpoint:")]
+    # A post sent ends on the endpoint of its platform, and on nothing else.
+    assert edges["skills", f"endpoint:{posting['key']}", "post"]["count"] == 2
+    assert not [key for key in edges if key[2] == "post" and not key[1].startswith("endpoint:")]
+    # An endpoint that also sends to the API: declared, into security and guards.
+    receiving = [end for end in ends if end.get("receives")]
+    assert receiving and all(edges[f"endpoint:{end['key']}", "guards", "webhook"]["basis"] == "declared" for end in receiving)
+    # Its panel: the calls of the period by tool, with their failures; a tool leads to its trace.
+    skill = first["skills"][0]
+    session.rows["calls"] = [(skill, "t-one", True, 3), (skill, "t-one", False, 1), (skill, "t-two", True, 2)]
+    node, figures, groups = _node(client, f"endpoint:{first['key']}")
+    assert figures == {"Tool calls of the period": 6, "Failed tool calls": 1} and node["what"] == first["what"] and node["children"] == []
+    called = {row["label"]: (row["count"], row["failures"], row["sub"], row["trace"]) for row in groups["tools"] if row["count"]}
+    assert called == {"t-one": (4, 1, skill, f"tool:{skill}:t-one"), "t-two": (2, 0, skill, f"tool:{skill}:t-two")}
+    assert [row["label"] for row in groups["skills"]] == first["skills"] and client.get("/flow/node/endpoint:nothing").status_code == 404
+    read = next(sql for sql, _ in session.sent if "skill_invocations" in sql and "tool_name" in sql)
+    assert read.lstrip().startswith("SELECT") and "created_at >=" in read and "skill_name IN" in read
+    # No key, label, skill or platform of an endpoint is typed in the route or in the script.
+    named = {word for end in ends for word in (end["key"], end["label"], *end["skills"], *end.get("platforms", []))}
+    route = ast.parse(Path(flow.__file__).read_text(encoding="utf-8"))
+    assert not {node.value for node in ast.walk(route) if isinstance(node, ast.Constant) and isinstance(node.value, str)} & named
+    script = (REPO / "src/web/static/js/flow.js").read_text(encoding="utf-8")
+    assert not (set(re.findall(r"['\"`]([A-Za-z0-9_.:-]+)['\"`]", script)) & named) - {"x"}
+
+
+def test_an_endpoint_is_traced_back_to_the_tools_that_reach_it_and_to_the_agents_and_jobs_that_called_them(traced, monkeypatch):
+    from collections import Counter
+
+    import routers.flow as flow
+
+    client = traced if hasattr(traced, "get") else next(part for part in traced if hasattr(part, "get"))
+    monkeypatch.setitem(flow._FLOW, "endpoints", [{"key": "outside", "label": "Outside", "sub": "a place", "icon": "#", "skills": ["goals"], "what": "x"}])
+    body = client.get("/flow/trace", params={"from": "endpoint:outside"}).json()
+    assert body["from"] == {"id": "endpoint:outside", "kind": "endpoint", "label": "Outside"}
+    steps, called = body["steps"], Counter()
+    for step in steps:
+        if step["kind"] == "tool" and step["basis"] == "measured":
+            called[step["target"]] += step["count"]
+    leaving = [step for step in steps if step["kind"] == "leaves"]
+    # Each tool of the endpoint's skills goes on to it: measured with the calls of the tool, else declared without a count.
+    assert leaving and called and {step["target"] for step in leaving} == {"endpoint:outside"}
+    assert {step["source"]: step["count"] for step in leaving if step["basis"] == "measured"} == dict(called)
+    assert all("count" not in step for step in steps if step["basis"] == "declared")
+    assert any(step["kind"] == "schedule" for step in steps) and "endpoint" in [group["key"] for group in body["groups"] if group["rows"]]
+    # It is in the filter's list, an agent's trace goes on to it, and an unknown one is not found.
+    assert {"id": "endpoint:outside", "kind": "endpoint", "label": "Outside", "sub": "a place"} in client.get("/flow/trace").json()["items"]
+    assert [step for step in client.get("/flow/trace", params={"from": "agent:aria"}).json()["steps"] if step["kind"] == "leaves"]
+    assert client.get("/flow/trace", params={"from": "endpoint:nothing"}).status_code == 404
 
 
 def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):
@@ -628,10 +697,10 @@ def test_a_job_is_traced_to_its_agent_its_tools_its_delegations_and_on_to_routes
         "allowance", "consent_gate", "signed_identity"}
     assert steps["request", "tool:goals:b", "route:GET /goals"]["via"] == "api_client.get_goals"
     # The path in the order of the layers; a node names the boxes of the drawing it stands in.
-    assert [group["key"] for group in body["groups"]] == ["job", "agent", "tool", "route", "table"]
+    assert [group["key"] for group in body["groups"]] == ["job", "agent", "tool", "route", "table", "endpoint"]
     assert [(row["id"], row.get("count")) for row in body["groups"][2]["rows"]] == [
         ("tool:goals:a", 2), ("tool:goals:b", 1), ("tool:tickets:t", 1)]
-    assert [group["bases"] for group in body["groups"]] == [["measured", "declared"], ["measured"], ["measured"], ["declared"], ["declared"]]
+    assert [group["bases"] for group in body["groups"][:5]] == [["measured", "declared"], ["measured"], ["measured"], ["declared"], ["declared"]]
     at = {node["id"]: node["at"] for node in body["nodes"]}
     assert at["tool:goals:a"] == ["skill:goals", "skills"] and at["route:POST /goals"] == ["router:goals", "api"]
     assert at["table:aria_data.goals"] == ["table:aria_data.goals", "store:tickets_goals"] and at["job:job-1"] == ["job:job-1", "engine"]

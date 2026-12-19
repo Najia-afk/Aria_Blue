@@ -127,9 +127,27 @@ flow:
     - {key: orm, label: ORM}
     - {key: database, label: Database}
     - {key: models, label: Models, outside: true}
+    - {key: endpoints, label: Endpoints outside Aria, outside: true}
   # The layer the agents stand in and the layer the store groups stand in.
   agents_layer: agents
   stores_layer: database
+  endpoints_layer: endpoints
+  # The endpoints outside Aria (16-U): where a tool call leaves her. skills: the skills whose tool calls reach it,
+  # counted from the stored tool calls; platforms: the platforms whose posts sent end on it; receives: the
+  # endpoint also sends to the API (the words of that line). The skills call their endpoint themselves, not
+  # through the API (aria_skills/<skill>/__init__.py). The route types none of these names.
+  endpoints:
+    - {key: web, label: The web, sub: pages she opened or scraped, icon: "\U0001F310", skills: [browser],
+       what: "Through the browser service, a browserless Chromium container: the browser skill asks it to open a page, take its snapshot or its screenshot, or scrape it. The skill calls the service itself, not through the API. Which page a call asked for is not stored with the call."}
+    - {key: code, label: Code sandbox, sub: the container that runs her code, icon: "\U0001F4E6", skills: [sandbox],
+       what: "The sandbox container runs the code she writes: the sandbox skill sends it code and files and asks it to run tests. The skill calls the container itself, not through the API."}
+    - {key: x, label: X, sub: "posts, replies, mentions", icon: "\U0001F426", skills: [x], platforms: [x],
+       what: "The x skill calls the X API itself: posts, replies and mentions, within its monthly budget."}
+    - {key: moltbook, label: Moltbook, sub: "posts, comments, votes", icon: "\U0001F4E3", skills: [moltbook], platforms: [moltbook],
+       what: "The moltbook skill calls the Moltbook API itself: posts, comments, votes and searches."}
+    - {key: telegram, label: Telegram, sub: "messages sent, updates read", icon: "\u2708\uFE0F", skills: [telegram],
+       receives: "Telegram sends what is written to the bot to the API's webhook route; it enters through security and guards. Declared: no count of it is read here.",
+       what: "The telegram skill calls the Telegram Bot API itself: it sends messages and asks for updates. Telegram also sends to the API, on its webhook route."}
   # The fixed boxes, in the order of their layer: label, sub-line, icon; opens: it has an inside to draw;
   # what: the words of its panel, what the code does there.
   boxes:
@@ -177,7 +195,7 @@ flow:
     - {key: write, label: Rows written, heading: Rows written, colour: blue,
        what: "Rows created in the period, by the creation time of each table."}
     - {key: post, label: Post sent, heading: Posts, colour: orange,
-       what: "Posts sent on the platforms of the brief digest."}
+       what: "Posts sent, on the endpoint of their platform."}
     - {key: ticket, label: Ticket queued, heading: Tickets queued, colour: yellow,
        what: "Tickets an agent queued for the executor."}
     - {key: result, label: Executor result, heading: Executor results, colour: lime,
@@ -187,6 +205,8 @@ flow:
        what: "The dashboard asks the API for what its pages show. Page loads are not stored: declared, not counted."}
     - {key: job, label: Skill or pipeline job, heading: Skill and pipeline jobs, colour: amber,
        what: "A job that is not a prompt calls its skill in the scheduler's process. Declared, not counted: a run row does not say which kind of job it was."}
+    - {key: webhook, label: Webhook received, heading: Webhooks received, colour: teal,
+       what: "An endpoint outside sends to a webhook route of the API. Declared, not counted."}
   # What stands at the entrance of the API beside the guards that store their refusals (aria_engine/guard_events.py):
   # named in the box of the guards, without a figure.
   entrance:
@@ -288,6 +308,7 @@ flow:
       - {key: tool, label: Tool call, colour: cyan, both: true}
       - {key: holds, label: Holds the skill, colour: cyan}
       - {key: request, label: Request to the API, colour: cyan, through: [api_client, guards], both: true}
+      - {key: leaves, label: "To an endpoint outside", colour: cyan, both: true}
       - {key: write, label: "Write: towards the database", colour: blue, through: orm}
       - {key: read, label: "Read: back from the database", colour: green, through: orm, back: true}
     # The groups of a path in the order a page lists them, by the kind of their nodes.
@@ -297,6 +318,7 @@ flow:
       - {key: tool, label: Tools}
       - {key: route, label: Routes}
       - {key: table, label: Tables}
+      - {key: endpoint, label: Endpoints}
   # The page of the dashboard a node leads to, by the id of the node, else by its kind.
   links:
     agent: {href: /agent-manager, label: Agents}
