@@ -2283,6 +2283,22 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(self._artifact_error("delete artifact", e))
 
+    async def mark_artifact(self, path: str, mark: str) -> SkillResult:
+        """Mark a file of aria_memories/, or every file below a folder, as 'keep' or 'scratch'."""
+        try:
+            resp = await self._request_with_retry("PUT", "/artifact-index/mark", json={"path": path, "mark": mark})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(self._artifact_error("mark artifact", e))
+
+    async def get_artifact_index(self, prefix: str = "", limit: int = 0) -> SkillResult:
+        """Files, bytes and marks per category; with a limit, the index rows at or below ``prefix``."""
+        try:
+            resp = await self._request_with_retry("GET", "/artifact-index", params={"prefix": prefix, "limit": limit})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(self._artifact_error("read the artifact index", e))
+
     # ========================================
     # Convenience Aliases & CRUD Shortcuts (S-112)
     # ========================================

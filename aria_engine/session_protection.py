@@ -34,6 +34,8 @@ logger = logging.getLogger("aria.engine.session_protection")
 DEFAULT_MAX_MESSAGES_PER_MINUTE = 20
 DEFAULT_MAX_MESSAGES_PER_HOUR = 200
 DEFAULT_MAX_MESSAGES_PER_SESSION = 500
+# The longest window a limit counts: a stored window holds no event older than this.
+WINDOW_SECONDS = 3600.0
 AGENT_RATE_LIMITS = {
     "main": {"per_minute": 30, "per_hour": 300},
     "aria-talk": {"per_minute": 20, "per_hour": 200},
@@ -155,7 +157,7 @@ class SlidingWindow:
         self.timestamps = [t for t in self.timestamps if t > cutoff]
         return len(self.timestamps)
 
-    def prune(self, max_age_seconds: float = 3600.0) -> None:
+    def prune(self, max_age_seconds: float = WINDOW_SECONDS) -> None:
         """Drop timestamps older than *max_age_seconds*."""
         cutoff = time.time() - max_age_seconds
         self.timestamps = [t for t in self.timestamps if t > cutoff]
@@ -172,7 +174,7 @@ class SlidingWindow:
     def from_iso_list(cls, iso_list: list[str]) -> "SlidingWindow":
         """Rebuild a window from a persisted ISO list."""
         sw = cls()
-        cutoff = time.time() - 3600.0
+        cutoff = time.time() - WINDOW_SECONDS
         for s in iso_list:
             try:
                 ts = datetime.fromisoformat(s).timestamp()

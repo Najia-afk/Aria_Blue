@@ -14,7 +14,7 @@ from pathlib import Path
 from stat import S_ISLNK, S_ISREG
 from urllib.parse import unquote
 
-from fastapi import APIRouter, HTTPException, Query, Request
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Query, Request
 from pydantic import BaseModel
 
 from aria_models import workspace as workspace_catalog
@@ -112,6 +112,14 @@ def _refuse_if_protected(path: Path) -> None:
             )
 
 
+def _index_later(background: BackgroundTasks | None, path: str, read: bool = False) -> None:
+    """After the answer, bring the index row of ``path`` up to date (S-237). Never fails the call."""
+    if background is not None:
+        import artifact_index
+
+        background.add_task(artifact_index.note, path, read)
+
+
 def _canonical_artifact_parts(category: str, subfolder: str | None, filename: str) -> list[str]:
     """Path of an artifact below its category, as one canonical list of segments.
 
@@ -179,7 +187,7 @@ def _write_receipt(filepath: Path, with_tail: bool = False) -> dict:
 
 
 @router.post("/artifacts")
-async def write_artifact(body: ArtifactWriteRequest):
+async def write_artifact(body: ArtifactWriteRequest, background: BackgroundTasks = None):
     """Write a file artifact to aria_memories/<category>/<subfolder>/<filename>.
 
     The returned ``path`` (relative to aria_memories/) and ``filename``
@@ -288,6 +296,7 @@ async def write_artifact(body: ArtifactWriteRequest):
         if requested != rel_path:
             # Tell the caller the file is not where a plain join would put it.
             result["normalized_from"] = requested
+        _index_later(background, rel_path)
         return result
     except HTTPException:
         raise
@@ -409,6 +418,7 @@ async def read_artifact(
     start_line: int | None = Query(None, ge=1, description="First line to return, from 1."),
     max_lines: int | None = Query(None, ge=1, description="Number of lines to return."),
     tail: int | None = Query(None, ge=1, description="Return the last N lines instead."),
+    background: BackgroundTasks = None,
 ):
     """Read a file artifact from aria_memories/<category>/<filename>.
 
@@ -475,6 +485,7 @@ async def read_artifact(
             )
         if by_lines:
             result.update(_line_range(content, start_line, max_lines, tail))
+        _index_later(background, Path(result["path"]).as_posix(), read=True)
         return result
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="File is not valid UTF-8 text")
@@ -549,7 +560,7 @@ async def list_artifacts(
 # ── Delete Artifact ──────────────────────────────────────────────────────────
 
 @router.delete("/artifacts/{category}/{filename:path}")
-async def delete_artifact(category: str, filename: str):
+async def delete_artifact(category: str, filename: str, background: BackgroundTasks = None):
     """Delete a file artifact from aria_memories.
 
     The path is taken exactly as given (no rescue of near misses): a delete
@@ -571,6 +582,7 @@ async def delete_artifact(category: str, filename: str):
 
     try:
         filepath.unlink()
+        _index_later(background, filepath.relative_to(ARIA_MEMORIES_PATH).as_posix())
         return {"success": True, "deleted": f"{category}/{filename}"}
     except Exception as e:
         logger.warning("Artifact delete failed: %s", e)

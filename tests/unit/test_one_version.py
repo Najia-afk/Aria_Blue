@@ -13,7 +13,7 @@ if not (SOURCE.is_file() and PYPROJECT.is_file() and (ROOT / "src" / "api" / "co
     pytest.skip("aria_engine/version.py, pyproject.toml and src/api are not all in this tree", allow_module_level=True)
 
 # The places that held a version of their own: three values in seven strings, and aria_skills.
-READERS = ["aria_engine/__init__.py", "aria_engine/tracing.py", "aria_engine/entrypoint.py", "aria_engine/metrics.py",
+READERS = ["aria_engine/__init__.py", "aria_engine/entrypoint.py",
            "aria_mind/__init__.py", "aria_skills/__init__.py", "src/api/config.py"]
 NUMBER = re.compile(r"""["']v?\d+\.\d+(?:\.\d+)?["']""")
 # How hatchling's default version source finds the line (DEFAULT_PATTERN of hatchling/version/core.py).

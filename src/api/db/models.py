@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Index, UniqueConstraint, text,
+    BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Index, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -871,6 +871,35 @@ class RecallLog(Base):
 
 Index("idx_recall_log_created", RecallLog.created_at.desc())
 Index("idx_recall_log_session", RecallLog.session_id)
+
+
+# ── Artifact index (S-237) ───────────────────────────────────────────────────
+
+class ArtifactIndex(Base):
+    """One row per file under aria_memories/: what the file is and whether she keeps it (S-237).
+
+    Path, category, size, time and hash are derived from the file: the artifact routes write a
+    row with the file and a reconcile makes the rows equal the files. Clean-up: a row goes when
+    its file goes (the delete route, the reconcile); no row outlives its file. The mark and the
+    time of the last read are the only values a rebuild from the files would not find again.
+    """
+    __tablename__ = "artifact_index"
+    __table_args__ = {"schema": "aria_data"}
+
+    KEEP, SCRATCH = "keep", "scratch"
+
+    path: Mapped[str] = mapped_column(Text, primary_key=True)  # relative to aria_memories/
+    category: Mapped[str] = mapped_column(String(50), nullable=False)
+    size_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    modified_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    mark: Mapped[str | None] = mapped_column(String(10))
+    marked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    indexed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+
+
+Index("idx_artifact_index_category", ArtifactIndex.category)
 
 
 # ── Lessons Learned (S5-02) ──────────────────────────────────────────────────

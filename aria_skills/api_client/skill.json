@@ -836,6 +836,42 @@
       }
     },
     {
+      "name": "mark_artifact",
+      "description": "Mark a file of aria_memories/, or every file below a folder, as 'keep' (it is never moved to archive/) or 'scratch' (its folder may be moved to archive/ once nobody wrote or read it for the stated time and a notice under archive/notices/ named it). Nothing is deleted either way, and archive/ stays readable with read_artifact.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Path relative to aria_memories/: a file as list_artifacts returns it in `path` (e.g. 'research/notes.md') or a folder (e.g. 'logs/EXP-038')"
+          },
+          "mark": {
+            "type": "string",
+            "enum": ["keep", "scratch"],
+            "description": "'keep' or 'scratch'"
+          }
+        },
+        "required": ["path", "mark"]
+      }
+    },
+    {
+      "name": "get_artifact_index",
+      "description": "The index of your workspace files. Without arguments: files, bytes, keep and scratch marks per category. With `limit`: the rows at or below `prefix`, each with size, modified time, sha256, mark and last read.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "prefix": {
+            "type": "string",
+            "description": "A file or folder relative to aria_memories/ (e.g. 'logs' or 'research/notes.md'); empty for everything"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Rows to return, at most 500 (default 0: the summary only)"
+          }
+        }
+      }
+    },
+    {
       "name": "list_source",
       "description": "Read-only. List ONE directory of your own source code (non-recursive). Pass a repository-relative directory such as 'aria_skills/focus'; omit path (or pass '') to get the readable roots. Returns {path, entries: [{name, type: 'dir'|'file'|'symlink', size (bytes, files only), path}], count, truncated, hidden}. Pass an entry's 'path' unchanged to list_source (dir) or read_source (file). Secrets, hidden files, caches and aria_memories are never listed ('hidden' counts them); for aria_memories use list_artifacts. Call this before read_source instead of guessing a file name.",
       "parameters": {

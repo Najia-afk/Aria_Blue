@@ -140,6 +140,19 @@ WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS = int(os.getenv("WORKING_MEMORY_CLEANUP_
 # Retention of aria_data.working_memory_checkpoints: the newest N copies are kept, never fewer than 1.
 WORKING_MEMORY_CHECKPOINTS_KEPT = max(1, int(os.getenv("WORKING_MEMORY_CHECKPOINTS_KEPT", "20")))
 
+# 16-D: the operator clean-up commands (cleanup_commands.py). None of them runs at start-up.
+# Rows exported, then deleted, per transaction.
+CLEANUP_BATCH_ROWS = max(1, int(os.getenv("CLEANUP_BATCH_ROWS", "500")))
+# S-237: a folder of aria_memories/ goes to archive/ when nobody wrote or read a file in it for
+# the idle days and a notice named it at least the notice days before. Nothing is deleted.
+ARTIFACT_ARCHIVE_IDLE_DAYS = max(1, int(os.getenv("ARTIFACT_ARCHIVE_IDLE_DAYS", "30")))
+ARTIFACT_ARCHIVE_NOTICE_DAYS = max(0, int(os.getenv("ARTIFACT_ARCHIVE_NOTICE_DAYS", "7")))
+# Categories whose files are scratch unless marked "keep"; anywhere else a file is kept unless
+# marked "scratch". Which categories belong here is the owner's decision (review 9, question 3).
+ARTIFACT_SCRATCH_CATEGORIES = frozenset(
+    name.strip() for name in os.getenv("ARTIFACT_SCRATCH_CATEGORIES", "logs,sandbox").split(",") if name.strip()
+)
+
 # ── Goals board (S-181a) ──────────────────────────────────────────────────────
 # Seconds between two runs that store the board columns (the column of a status, completed_at,
 # the archive 24 hours after completion). GET /goals/board computes them and writes nothing.
