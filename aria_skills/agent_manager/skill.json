@@ -23,7 +23,7 @@
     },
     {
       "name": "spawn_agent",
-      "description": "Spawn a new agent session with context protocol.",
+      "description": "Spawn a new agent session with context protocol. A session of an isolated agent or without an agent is refused from a turn (aria_mind/AGENTS.md says which agents are isolated).",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -91,7 +91,7 @@
           "focus": { "type": "string", "description": "Focus area (devsecops, data, creative, research, memory, ...)" },
           "agent": { "type": "string", "enum": ["devops", "analyst", "creator", "memory"], "description": "Specialist that runs the task with its own skills and prompt files. Chosen from the focus when omitted." },
           "tools": { "type": "array", "items": { "type": "string" }, "description": "Tool/skill names the task is expected to need (a hint)" },
-          "model": { "type": "string", "description": "Optional LLM model ID (defaults to system model)" },
+          "model": { "type": "string", "description": "Optional. A model id of the catalog (aria_models/models.yaml) that supports tool calling and is not of the paid tier; leave it out for the default model. Any other value is refused before anything starts, with the reason and the ids you can name." },
           "persistent": { "type": "boolean", "description": "If true, session stays open for follow-ups. If false (default), session auto-closes after response.", "default": false }
         },
         "required": ["task", "focus"]

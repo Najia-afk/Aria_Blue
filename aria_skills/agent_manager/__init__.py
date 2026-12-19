@@ -77,22 +77,61 @@ class AgentManagerSkill(BaseSkill):
 
     # ── Helpers ───────────────────────────────────────────────────
 
-    async def _validate_model(self, model: str) -> bool:
-        """Check that *model* exists and is enabled in models.yaml via API."""
+    # Why a delegation may not name a model, by the verdict of aria_models.loader.get_delegation_models.
+    MODEL_REFUSALS = {
+        "no_tool_calling": "does not support tool calling, which a delegated task needs",
+        "no_tier": "has no tier in the catalog, so what it costs is not known",
+        "paid": (
+            "is of the paid tier: named in a delegation it becomes the delegate's own model and spends "
+            "money, and whether a delegation may name it is the owner's decision, which is not taken yet"
+        ),
+    }
+    MODEL_UNKNOWN = (
+        "is not a model id of the catalog (aria_models/models.yaml); a provider's own model name "
+        "is not accepted"
+    )
+
+    def _delegation_model(self, model: Any) -> tuple[str | None, str | None]:
+        """(catalog id, None) when a delegation may name ``model``, else (None, why not).
+
+        The ids come from aria_models/models.yaml through its loader: the entries that support
+        tool calling and are not paid. No id is typed here and no request is made. A blank name
+        is no name: (None, None).
+        """
+        asked = str(model).strip()
+        if not asked:
+            return None, None
         try:
-            result = await self._api.get("/models")
-            if not result or not result.data:
-                return False
-            models = result.data if isinstance(result.data, list) else result.data.get("models", [])
-            for m in models:
-                mid = m.get("id") or m.get("model_id") or ""
-                if mid == model and m.get("enabled", True):
-                    return True
-            return False
-        except Exception:
-            # If we can't validate, allow it through (fail-open)
-            self.logger.warning(f"Could not validate model '{model}', allowing")
-            return True
+            from aria_models.loader import get_delegation_models, normalize_model_id
+
+            verdicts = get_delegation_models()
+            model_id = normalize_model_id(asked)
+        except Exception as exc:
+            return None, (
+                f"Nothing was started: the model catalog could not be read ({type(exc).__name__}), so "
+                f"model {asked[:60]!r} was not accepted. Leave `model` out to use the default model."
+            )
+        usable = [name for name, why_not in verdicts.items() if why_not is None]
+        if model_id in usable:
+            return model_id, None
+        reason = self.MODEL_REFUSALS.get(verdicts.get(model_id), self.MODEL_UNKNOWN)
+        return None, (
+            f"Nothing was started: model {asked[:60]!r} {reason}. Model ids a delegation can name: "
+            f"{', '.join(usable) or 'none'}. Leave `model` out to use the default model."
+        )
+
+    # The file that the API's refusal of a session of an isolated agent or of no agent names (S-236).
+    ISOLATED_SESSION_MARK = "aria_mind/AGENTS.md"
+
+    def _isolated_session_refusal(self, result: Any) -> str | None:
+        """What to answer when the API refused, with 403, to open or drive such a session; else None."""
+        error = getattr(result, "error", None)
+        if not isinstance(error, str) or "HTTP 403: " not in error or self.ISOLATED_SESSION_MARK not in error:
+            return None
+        return (
+            f"{error.split('HTTP 403: ', 1)[1]} Agents you can delegate to: "
+            f"{', '.join(self.DELEGATE_AGENTS)} (agent_manager__spawn_focused_agent)."
+        )
 
     def _trip_subagent_circuit(self, reason: str) -> None:
         self._subagent_circuit_until = datetime.now(timezone.utc) + timedelta(
@@ -149,12 +188,13 @@ class AgentManagerSkill(BaseSkill):
         """Spawn an agent session with optional context protocol.
 
         Args:
-            agent_type: Agent ID (e.g. "analyst", "creator", "devops")
+            agent_type: Agent ID (e.g. "analyst", "creator", "devops"). The API refuses, on a
+                turn, a session of an isolated agent or of no agent (aria_mind/AGENTS.md).
             context: Optional dict with context protocol fields:
                 task, constraints, budget_tokens, deadline_seconds,
                 parent_id, priority, tools_allowed, memory_scope
-            model: Optional LLM model ID from models.yaml to use for this agent.
-                If None, the system default model is used.
+            model: Optional model id of the catalog that supports tool calling and is not
+                paid (_delegation_model). If None, the system default model is used.
         """
         if not self._api:
             return SkillResult.fail("Not initialized")
@@ -163,11 +203,11 @@ class AgentManagerSkill(BaseSkill):
         if context and not context.get("task"):
             return SkillResult.fail("Context must include a non-empty 'task' field")
 
-        # Validate model if specified
+        # A named model must be one a delegation may name; refused before anything is sent (S-236)
         if model:
-            valid = await self._validate_model(model)
-            if not valid:
-                return SkillResult.fail(f"Unknown or disabled model: {model}")
+            model, refusal = self._delegation_model(model)
+            if refusal:
+                return SkillResult.fail(refusal)
 
         body: dict[str, Any] = {
             "agent_id": agent_type,
@@ -180,6 +220,9 @@ class AgentManagerSkill(BaseSkill):
 
         try:
             result = await self._api.post("/engine/chat/sessions", data=body)
+            if refused := self._isolated_session_refusal(result):
+                self._log_usage("spawn_agent", False, error=refused)
+                return SkillResult.fail(f"No session was opened. {refused}")
             if not result:
                 raise Exception(result.error)
             data = result.data
@@ -477,8 +520,8 @@ class AgentManagerSkill(BaseSkill):
                 agent's own skill list decides what it can call)
             agent: Declared agent to run the task: devops, analyst, creator or
                 memory. Chosen from the focus when omitted.
-            model: Optional LLM model ID from models.yaml to use.
-                If None, the system default model is used.
+            model: Optional model id of the catalog that supports tool calling and is
+                not paid (_delegation_model). If None, the system default model is used.
             persistent: If False (default), the session is closed after the
                 first response (ephemeral / one-shot).  If True, the session
                 stays open so the caller can send follow-ups via
@@ -495,11 +538,11 @@ class AgentManagerSkill(BaseSkill):
                 "Use direct tools in this session instead."
             )
 
-        # Validate model if specified
+        # A named model must be one a delegation may name; refused before anything is sent (S-236)
         if model:
-            valid = await self._validate_model(model)
-            if not valid:
-                return SkillResult.fail(f"Unknown or disabled model: {model}")
+            model, refusal = self._delegation_model(model)
+            if refusal:
+                return SkillResult.fail(refusal)
 
         tools = list(tools or [])
         focus = (focus or "").strip()
@@ -716,6 +759,10 @@ class AgentManagerSkill(BaseSkill):
                 },
                 timeout=180,
             )
+            # A refusal is an answer, not a failed channel: the circuit stays closed (S-236)
+            if refused := self._isolated_session_refusal(msg_result):
+                self._log_usage("send_to_agent", False, error=refused)
+                return SkillResult.fail(f"The message was not sent. {refused}")
             if not msg_result or not msg_result.success:
                 err = msg_result.error if msg_result else "No response"
                 raise Exception(f"Message send failed: {err}")

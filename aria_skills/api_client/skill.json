@@ -231,7 +231,7 @@
           },
           "status": {
             "type": "string",
-            "description": "Filter by status (pending, in_progress, completed)"
+            "description": "Filter by goal status (pending, active, completed, paused, on_hold, cancelled, in_progress). Leave it out for goals of every status. A board column or 'all' is not a status: when such a name matches nothing, the answer lists the valid names in status_filter"
           }
         }
       }

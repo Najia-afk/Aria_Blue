@@ -196,9 +196,13 @@ async def create_session(
 
     A session created on a turn records the session whose turn it was as its starter
     (deps.metadata_with_starter): taken from the request, never from the body.
-    """
-    from deps import metadata_with_starter
 
+    A request made on a turn does not open a session of an isolated agent or of no agent
+    (deps.refuse_isolated_session_on_a_turn, S-236): 403. Other requests are not looked at.
+    """
+    from deps import metadata_with_starter, refuse_isolated_session_on_a_turn
+
+    await refuse_isolated_session_on_a_turn(request, agent_id=body.agent_id)
     try:
         # Assemble system prompt from soul files if caller didn't provide one
         system_prompt = body.system_prompt
@@ -384,14 +388,20 @@ async def send_message(
     session_id: str,
     body: SendMessageRequest,
     engine: ChatEngine = Depends(_get_engine),
+    request: Request = None,
 ):
     """
     Send a message to a session and get a non-streaming response.
 
     For streaming responses, use the WebSocket endpoint at /ws/chat/{session_id}.
+
+    A request made on a turn does not drive a session of an isolated agent or of no agent
+    (deps.refuse_isolated_session_on_a_turn, S-236): 403. Other requests are not looked at.
     """
     from aria_engine.exceptions import SessionError, LLMError
+    from deps import refuse_isolated_session_on_a_turn
 
+    await refuse_isolated_session_on_a_turn(request, session_id=session_id)
     try:
         response: ChatResponse = await engine.send_message(
             session_id=session_id,

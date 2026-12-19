@@ -277,6 +277,7 @@ class GoalSchedulerSkill(BaseSkill):
                 archive_goals = _normalize_goal_list(archive_resp.data)
 
             goals: list[dict[str, Any]]
+            status_note = None
             if normalized_status in board_column_statuses and board_columns:
                 goals = list(board_columns.get(normalized_status or "", []))
             elif normalized_status in {"archived", "archive"}:
@@ -299,6 +300,8 @@ class GoalSchedulerSkill(BaseSkill):
                 ]
             else:
                 goals = list(api_goals)
+                # The API says so when the name is no goal status and matched nothing (S-236)
+                status_note = resp.data.get("status_filter") if isinstance(resp.data, dict) else None
 
             if priority is not None:
                 goals = [g for g in goals if _priority_value(g) == int(priority)]
@@ -323,6 +326,7 @@ class GoalSchedulerSkill(BaseSkill):
                 "total": len(goals),
                 "filters_applied": {"status": status, "priority": priority, "tag": tag, "limit": limit},
                 "board_counts": board_counts,
+                **({"status_filter": status_note} if status_note else {}),
             })
         except Exception as e:
             self.logger.warning(f"API list_goals failed, using fallback: {e}")

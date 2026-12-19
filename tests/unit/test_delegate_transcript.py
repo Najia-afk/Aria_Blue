@@ -67,6 +67,12 @@ def _row(role, content, tool_calls=None, tool_results=None):
     return {"role": role, "content": content, "tool_calls": tool_calls, "tool_results": tool_results}
 
 
+@pytest.fixture(autouse=True)
+def no_isolated_agent(monkeypatch):
+    """The chat routes ask whether a turn opens or drives an isolated agent's session (S-236): none here."""
+    monkeypatch.setattr(deps, "_is_isolated_session", AsyncMock(return_value=False))
+
+
 def _stored_turn():
     """One delegated turn as both engines store it: the closing message repeats calls and results."""
     calls = [

@@ -50,8 +50,9 @@ def refuse_test_write(request: Request, source: str | None = None) -> None:
 
 # ── Who is calling (S-220a) ──────────────────────────────────────────────────
 # The engine names the agent and the session whose turn is running on every API request of that
-# turn (aria_skills/turn_identity.py). These two functions are the only readers. The names are
-# not signed yet (S-220): use them to refuse, never to grant more than the API key grants.
+# turn (aria_skills/turn_identity.py). These two functions and names_a_turn (below) are the only
+# readers. The names are not signed yet (S-220): use them to refuse, never to grant more than
+# the API key grants.
 
 def calling_session_id(request: Request) -> str:
     """The chat session on whose turn this request was made, or "" when none was named."""
@@ -109,3 +110,68 @@ def started_by_calling_session(metadata: dict | None, request: Request) -> bool:
     """
     caller = calling_session_id(request)
     return bool(caller) and isinstance(metadata, dict) and metadata.get(SESSION_STARTER_KEY) == caller
+
+
+# ── Sessions that a turn may not open or drive (S-236) ───────────────────────
+# A session of an isolated agent holds the public-channel tools, and a session without an agent
+# is offered every tool. Their scheduled jobs and the operator's dashboard open and drive them,
+# and those name no turn. A request that names one is refused: the names are used to refuse only.
+
+ISOLATED_SESSION_REFUSED = (
+    "Refused: a session of an isolated agent, or a session without an agent, is not opened or driven "
+    "from an agent's turn; its scheduled jobs and the operator run it. Agents and their `isolated` flag "
+    "are declared in aria_mind/AGENTS.md. An agent whose declaration cannot be read counts as isolated."
+)
+
+
+def names_a_turn(request: Request) -> bool:
+    """Whether the request names a running turn: an agent or a session, in the headers of S-220a."""
+    from aria_skills.turn_identity import AGENT_HEADER, SESSION_HEADER
+
+    return any((request.headers.get(name) or "").strip() for name in (AGENT_HEADER, SESSION_HEADER))
+
+
+async def _agent_of_stored_session(db: AsyncSession, session_id: str) -> tuple[bool, str | None]:
+    """(True, its agent id) for a stored chat session; (False, None) when the id names none."""
+    import uuid
+
+    from sqlalchemy import select
+
+    from db.models import EngineChatSession
+
+    try:
+        key = uuid.UUID(str(session_id))
+    except ValueError:
+        return False, None
+    row = (await db.execute(select(EngineChatSession.agent_id).where(EngineChatSession.id == key))).first()
+    return (True, row[0]) if row else (False, None)
+
+
+async def _is_isolated_session(agent_id: str | None, session_id: str | None) -> bool:
+    """Whether the session to open (for ``agent_id``) or to drive (``session_id``) is isolated or agentless.
+
+    A session to drive is judged by the agent of its stored row; one that is not stored is left to
+    the engine, which answers 404 as before. Isolation is the rule of S-151
+    (aria_engine.tool_registry.is_agent_isolated: no agent and a failed lookup count as isolated).
+    The lookup has a database session of its own, closed here, before the route runs a turn.
+    """
+    from aria_engine.tool_registry import is_agent_isolated
+
+    async with AsyncSessionLocal() as db:
+        if session_id is not None:
+            stored, agent_id = await _agent_of_stored_session(db, session_id)
+            if not stored:
+                return False
+        return await is_agent_isolated(db, agent_id)
+
+
+async def refuse_isolated_session_on_a_turn(
+    request: Request | None, *, agent_id: str | None = None, session_id: str | None = None,
+) -> None:
+    """Answer 403 when a turn opens or drives a session of an isolated agent or of no agent.
+
+    ``agent_id`` is the agent of a session to open; ``session_id`` names a session to drive. A
+    request that names no turn is not looked at: no query is made and nothing new can fail.
+    """
+    if request is not None and names_a_turn(request) and await _is_isolated_session(agent_id, session_id):
+        raise HTTPException(403, ISOLATED_SESSION_REFUSED)

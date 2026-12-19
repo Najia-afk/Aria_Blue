@@ -9,11 +9,13 @@ Runtime agent lifecycle management for Aria.
 
 ## Main Tools
 - `list_agents` — list active agent sessions
-- `spawn_agent` — create a raw session (engine table)
+- `spawn_agent` — create a raw session (engine table); from a turn the API refuses a session
+  of an isolated agent or without an agent (`aria_mind/AGENTS.md` says which agents are isolated)
 - `spawn_focused_agent` — spawn → task → response, with `persistent` flag:
   - `persistent=false` (default): ephemeral, auto-closes after response
   - `persistent=true`: session stays open for multi-turn follow-ups
-- `send_to_agent` — send follow-up message to a persistent sub-agent session
+- `send_to_agent` — send follow-up message to a persistent sub-agent session (the same
+  refusal applies to a session of an isolated agent or without an agent)
 - `read_delegate_transcript` — read what a delegated session did (task, calls, arguments, tool
   results), in pages; only for a session delegated from the session that calls it
 - `terminate_agent` — end an engine session; an id the engine does not hold is answered with
@@ -35,6 +37,13 @@ session_id = result["session_id"]
 follow_up = send_to_agent(session_id=session_id, message="Now refine that...")
 terminate_agent(session_id=session_id)
 ```
+
+## The `model` argument
+`spawn_focused_agent` and `spawn_agent` accept `model` when it is a model id of the catalog
+(`aria_models/models.yaml`) that supports tool calling and is not of the paid tier; the list is
+derived from the catalog (`aria_models.loader.get_delegation_models`), never typed. Any other
+value is refused before a session is created, with the reason and the ids that can be named;
+the refusal does not open the sub-agent circuit. Without `model` the default model is used.
 
 ## What a delegation returns
 `spawn_focused_agent` and `send_to_agent` return the outcome, not the delegate's transcript:

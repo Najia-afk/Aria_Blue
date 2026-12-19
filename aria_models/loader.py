@@ -498,6 +498,27 @@ def list_models_with_reasoning(catalog: dict[str, Any] | None = None) -> list[st
     return [mid for mid, entry in models.items() if entry.get("reasoning")]
 
 
+def get_delegation_models(catalog: dict[str, Any] | None = None) -> dict[str, str | None]:
+    """Which catalog ids a delegation may name as the delegate's model, derived from each entry.
+
+    Maps every model id to None when it may be named, else to why not: ``no_tool_calling`` (a
+    delegated task calls tools), ``no_tier`` (what it costs is not stated) or ``paid``: a named
+    model is the session's own model, and the gateway's spend cap filters only the fallbacks
+    behind it. No id is listed here; a new catalog entry is judged by its own fields.
+    """
+    catalog = catalog or load_catalog()
+    models = catalog.get("models", {}) if catalog else {}
+    verdicts: dict[str, str | None] = {}
+    for model_id, entry in models.items():
+        if not isinstance(entry, dict) or entry.get("tool_calling") is not True:
+            verdicts[model_id] = "no_tool_calling"
+        elif not entry.get("tier"):
+            verdicts[model_id] = "no_tier"
+        else:
+            verdicts[model_id] = "paid" if str(entry["tier"]).strip().lower() == "paid" else None
+    return verdicts
+
+
 def build_litellm_config_entries(catalog: dict[str, Any] | None = None) -> list[dict[str, Any]]:
     """Generate litellm model_list entries from models.yaml.
     

@@ -83,6 +83,38 @@ def _verify_deliverable_path(goal_id: str, claimed: str) -> dict:
 
 # ── Goals ────────────────────────────────────────────────────────────────────
 
+# The goal statuses this API stores and charts, and the names the list filter reads as one group.
+# The one definition of this router: the list, its note on a wrong name and the history chart read it.
+GOAL_STATUSES = ("pending", "active", "completed", "paused", "on_hold", "cancelled")
+STATUS_FILTER_GROUPS: dict[str, tuple[str, ...]] = {
+    "active": ("active", "in_progress"),
+    "in_progress": ("active", "in_progress"),
+    "on_hold": ("on_hold", "paused"),
+    "paused": ("on_hold", "paused"),
+}
+STATUS_FILTER_NAMES = (*GOAL_STATUSES, *(name for name in STATUS_FILTER_GROUPS if name not in GOAL_STATUSES))
+
+
+def _status_filter_note(status: str | None, total: int) -> dict | None:
+    """S-236: what to add to a list that is empty because the status asked for is no goal status.
+
+    None for a name the filter knows and whenever a goal matched: those answers stay as they are.
+    """
+    asked = (status or "").strip().lower()
+    if not asked or total or asked in STATUS_FILTER_NAMES:
+        return None
+    return {
+        "asked": asked if re.fullmatch(r"[a-z0-9_-]{1,40}", asked) else None,  # echoed only as a plain word
+        "valid": list(STATUS_FILTER_NAMES),
+        "read_together": [list(group) for group in sorted(set(STATUS_FILTER_GROUPS.values()))],
+        "note": (
+            "That name is not a goal status, so no goal matched. Use one of `valid` (the names in one "
+            "list of `read_together` return the same goals), or leave status out for goals of every "
+            "status. A board column is not a status: the goal board lists goals by column."
+        ),
+    }
+
+
 @router.get("/goals")
 async def list_goals(
     page: int = 1,
@@ -93,13 +125,7 @@ async def list_goals(
     base = select(Goal).order_by(Goal.priority.asc(), Goal.created_at.desc())  # 1 is the most urgent: first (S-216)
     if status:
         normalized = status.strip().lower()
-        status_aliases: dict[str, tuple[str, ...]] = {
-            "active": ("active", "in_progress"),
-            "in_progress": ("active", "in_progress"),
-            "on_hold": ("on_hold", "paused"),
-            "paused": ("on_hold", "paused"),
-        }
-        allowed_statuses = status_aliases.get(normalized, (normalized,))
+        allowed_statuses = STATUS_FILTER_GROUPS.get(normalized, (normalized,))
         base = base.where(Goal.status.in_(allowed_statuses))
 
     count_stmt = select(func.count()).select_from(base.subquery())
@@ -109,7 +135,10 @@ async def list_goals(
     result = await db.execute(stmt)
     items = [g.to_dict() for g in result.scalars().all()]
 
-    return build_paginated_response(items, total, page, limit)
+    answer = build_paginated_response(items, total, page, limit)
+    if note := _status_filter_note(status, total):
+        answer["status_filter"] = note
+    return answer
 
 
 @router.post("/goals")
@@ -333,7 +362,7 @@ async def goal_history(
         Goal.status.in_(["completed", "cancelled"]),
     ).group_by("day", Goal.status)
 
-    all_statuses = {"pending", "active", "completed", "paused", "on_hold", "cancelled"}
+    all_statuses = set(GOAL_STATUSES)
     data = {}
 
     for stmt in (non_terminal, terminal):
