@@ -502,6 +502,7 @@ async def purge_ghost_sessions(
 
     Ghost sessions are created by cron tasks or page visits that never
     received a message. They are safe to purge — no data is lost.
+    A session whose turn is running is never one of them.
     The background task runs this automatically every 10 minutes.
     """
     mgr = await _get_manager()

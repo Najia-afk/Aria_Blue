@@ -14,7 +14,7 @@ Replaces aria_skills/session_manager with direct DB access:
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from sqlalchemy import select, insert, update, delete, func, and_, or_, cast, literal
 from sqlalchemy.dialects.postgresql import JSONB as PG_JSONB
@@ -24,6 +24,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError
 from aria_engine.session_titles import resolve_session_title
+from aria_engine.turns_in_progress import running_sessions
 from db.models import (
     Base,
     EngineChatSession,
@@ -39,6 +40,17 @@ DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 200
 MAX_TITLE_LENGTH = 200
 MAX_MESSAGE_LENGTH = 100_000  # 100KB per message
+
+
+def _sessions_at_work() -> list[UUID]:
+    """The sessions whose turn is running now: their messages are stored when the turn ends."""
+    at_work = []
+    for session_id in running_sessions():
+        try:
+            at_work.append(UUID(session_id))
+        except ValueError:
+            continue
+    return at_work
 
 
 class NativeSessionManager:
@@ -1208,6 +1220,9 @@ class NativeSessionManager:
         roundtable and a swarm store their turns without counting them. Such a
         session is archived with its messages, as every other clean-up does.
 
+        A session whose turn is running is not a ghost either: a turn stores its
+        messages when it ends, so a first turn has none yet. It is left as it is.
+
         Args:
             older_than_minutes: Sessions with message_count=0 older than this
                 are deleted. Pass 0 to delete all ghosts regardless of age.
@@ -1230,6 +1245,9 @@ class NativeSessionManager:
                     )
                 else:
                     where_clause = EngineChatSession.message_count == 0
+                at_work = _sessions_at_work()
+                if at_work:
+                    where_clause = and_(where_clause, EngineChatSession.id.notin_(at_work))
 
                 kept = await session.execute(
                     select(EngineChatSession.id).where(where_clause, has_messages)

@@ -177,3 +177,38 @@ def test_the_ghost_purge_archives_a_session_that_holds_messages_and_deletes_only
     assert holding_messages.startswith("SELECT") and "EXISTS (SELECT" in holding_messages and "NOT (EXISTS" not in holding_messages
     assert empty.startswith("DELETE FROM aria_engine.chat_sessions") and "NOT (EXISTS (SELECT" in empty
     assert "aria_engine.chat_messages.session_id = aria_engine.chat_sessions.id" in empty
+    assert "NOT IN" not in holding_messages + empty  # no turn is running
+
+
+@pytest.mark.parametrize("older_than_minutes", [15, 60, 0])
+def test_no_purge_takes_a_session_whose_turn_is_running(real_models, monkeypatch, older_than_minutes):
+    """A first turn has stored no message yet: the session is neither deleted as empty nor archived."""
+    from aria_engine import turns_in_progress
+    from aria_engine.session_manager import NativeSessionManager
+
+    at_work, statements = uuid4(), []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        def begin(self):
+            return self
+
+        async def execute(self, statement):
+            statements.append(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"render_postcompile": True}))
+            return SimpleNamespace(all=lambda: [])
+
+    monkeypatch.setitem(turns_in_progress._running, str(at_work), 1)
+    monkeypatch.setitem(turns_in_progress._running, "not-a-stored-session", 1)
+    manager = NativeSessionManager.__new__(NativeSessionManager)
+    manager._async_session = Session
+
+    assert asyncio.run(manager.delete_ghost_sessions(older_than_minutes=older_than_minutes)) == 0
+    assert [str(s).split(" ")[0] for s in statements] == ["SELECT", "DELETE"]
+    for statement in statements:
+        assert "aria_engine.chat_sessions.id NOT IN (" in str(statement)
+        assert at_work in statement.params.values()

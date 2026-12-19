@@ -18,6 +18,11 @@ def is_running(session_id: Any) -> bool:
     return _running[str(session_id)] > 0
 
 
+def running_sessions() -> list[str]:
+    """The sessions whose turn is running in this process."""
+    return [key for key, turns in _running.items() if turns > 0]
+
+
 @contextmanager
 def turn_running(session_id: Any):
     """The session is running until the block ends, however it ends."""
