@@ -1,23 +1,291 @@
 /**
- * The architecture flow (14-V): the block of templates/_flow.html, on /architecture and on the home page.
+ * The architecture flow (14-V, 14-Z): the block of templates/_flow.html, on /architecture and on the home page.
  *
- * Everything drawn is a value of the answer of GET /flow: the boxes are its nodes, the lines its
- * edges, the legend its kinds, the period choices its periods. A count the answer does not hold
- * reads "not available". Dots move along an edge that had traffic in the period: more of them,
- * and faster, the higher its count; an edge without traffic is faint and still. SVG built from
- * elements and text nodes: no library, no markup made from an answer, no other host.
+ * Everything drawn is a value of the answer of GET /flow or, for a node that was opened, of
+ * GET /flow/node/{id}: the boxes are their nodes and children, the lines their edges, the legend
+ * the kinds, the period choices the periods, the panel the figures and lists of the node. A count
+ * the answers do not hold reads "not available". An agent with a parent is drawn under its parent
+ * when the parent is open; closed, the parent carries the lines of its agents as one line with
+ * their sum. Dots move along a line that had traffic in the period. SVG and text nodes only: no
+ * library, no markup made from an answer, no other host.
  */
 (function () {
+    // `main` runs along the layers (x in columns, y when stacked), `cross` across them.
+    const WIDE = {
+        box: { main: 128, cross: 52 }, child: { main: 128, cross: 30 }, gap: { main: 42, cross: 14, child: 8 },
+        indent: 10, perLine: Infinity, lane: 7, beside: 26, label: 12, sub: 10.5,
+    };
+    const STACKED = {
+        box: { main: 46, cross: 126 }, child: { main: 38, cross: 126 }, gap: { main: 34, cross: 10, child: 10 },
+        indent: 0, perLine: 2, lane: 5, beside: 12, label: 12, sub: 10.5,
+    };
+    const OUTSIDE_GAP = 26;
+    const CORNER = 9;
+    // Between two lines that run side by side in a gap, and between two lines of the same two nodes.
+    const CHANNEL = 4;
+    const PAIR = 6;
+
+    // ── What is drawn: pure functions of the answers and of what is open ─────
+
+    function total(a, b) {
+        return a == null ? (b == null ? null : b) : b == null ? a : a + b;
+    }
+
+    function joined(a, b) {
+        const counts = new Map();
+        [...(a || []), ...(b || [])].forEach(part => counts.set(part.label, total(counts.get(part.label), part.count)));
+        return [...counts].map(([label, count]) => ({ label, count })).sort((x, y) => (y.count || 0) - (x.count || 0));
+    }
+
+    // The nodes and edges to draw. `details` maps a node id to the answer of its inside, `open` holds
+    // the ids that are open. Each node carries its depth under its parent; a hidden agent's lines go
+    // to the nearest agent that is drawn, and lines of one kind between the same two nodes are one.
+    function graph(answer, details, open) {
+        const byId = new Map(answer.nodes.map(node => [node.id, node]));
+        const parentOf = node => (node.parent != null && node.parent !== node.id && byId.has(node.parent) ? node.parent : null);
+        const under = id => answer.nodes.filter(other => parentOf(other) === id);
+        const nodes = [];
+        const drawn = new Set();
+        const stands = new Map();
+        const seen = new Set();
+        const add = (node, depth, parent) => {
+            nodes.push({ ...node, depth, under: parent });
+            drawn.add(node.id);
+        };
+        const hide = (node, stand) => {
+            if (seen.has(node.id)) return;
+            seen.add(node.id);
+            stands.set(node.id, stand);
+            under(node.id).forEach(other => hide(other, stand));
+        };
+        const show = (node, depth, parent) => {
+            if (seen.has(node.id)) return;
+            seen.add(node.id);
+            add(node, depth, parent);
+            stands.set(node.id, node.id);
+            const isOpen = open.has(node.id);
+            under(node.id).forEach(other => (isOpen ? show(other, depth + 1, node.id) : hide(other, node.id)));
+            const detail = isOpen ? details.get(node.id) : null;
+            if (!detail) return;
+            (detail.children || []).forEach(child => {
+                if (drawn.has(child.id) || byId.has(child.id)) return;
+                add({ role: 'child', sub: '', ...child, layer: node.layer, child: true }, depth + 1, node.id);
+            });
+            if (detail.more_children > 0) {
+                add({ id: `${node.id}:more`, layer: node.layer, role: 'more', label: `${detail.more_children} more`,
+                      sub: 'in the panel', child: true, more: node.id }, depth + 1, node.id);
+            }
+        };
+        answer.nodes.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });
+        // Parents that name each other have no root: such agents are drawn as roots.
+        answer.nodes.forEach(node => show(node, 0, null));
+
+        // The lines to the children of an open node are taken off the line to the node itself.
+        const whole = answer.edges.map(edge => ({ ...edge }));
+        const inner = [];
+        open.forEach(id => {
+            const detail = details.get(id);
+            if (!detail || !drawn.has(id)) return;
+            (detail.edges || []).forEach(edge => {
+                if (!drawn.has(edge.target) || byId.has(edge.target)) return;
+                inner.push({ ...edge });
+                const outer = whole.find(other => other.kind === edge.kind && other.source === edge.source && other.target === id);
+                if (!outer || typeof outer.count !== 'number' || typeof edge.count !== 'number') return;
+                outer.count = Math.max(0, outer.count - edge.count);
+                outer.rest = true;
+                outer.parts = [];
+            });
+        });
+        const merged = new Map();
+        [...whole.filter(edge => !(edge.rest && edge.count === 0)), ...inner].forEach(edge => {
+            const source = stands.get(edge.source) || (drawn.has(edge.source) ? edge.source : null);
+            const target = stands.get(edge.target) || (drawn.has(edge.target) ? edge.target : null);
+            if (!source || !target || source === target) return;
+            const id = `${edge.kind}:${source}>${target}`;
+            const held = merged.get(id);
+            if (!held) {
+                merged.set(id, { ...edge, id, source, target, of: 1 });
+                return;
+            }
+            held.of += 1;
+            held.count = total(held.count, edge.count);
+            held.parts = joined(held.parts, edge.parts);
+        });
+        return { nodes, edges: [...merged.values()] };
+    }
+
+    // A line through points that turns only at right angles, its corners rounded.
+    function rounded(points) {
+        const reach = (a, b) => Math.hypot(b[0] - a[0], b[1] - a[1]);
+        const steps = [['M', ...points[0]]];
+        for (let at = 1; at < points.length - 1; at++) {
+            const [before, here, after] = [points[at - 1], points[at], points[at + 1]];
+            const r = Math.min(CORNER, reach(before, here) / 2, reach(here, after) / 2);
+            const toward = (a, b) => {
+                const d = reach(a, b) || 1;
+                return [a[0] + ((b[0] - a[0]) * r) / d, a[1] + ((b[1] - a[1]) * r) / d];
+            };
+            steps.push(['L', ...toward(here, before)], ['Q', ...here, ...toward(here, after)]);
+        }
+        steps.push(['L', ...points[points.length - 1]]);
+        return steps;
+    }
+
+    // Between two nodes of one line (an agent and the agent it delegated to): a bow beside them.
+    function bow(g, s, t, off) {
+        const down = t.c >= s.c ? 1 : -1;
+        const a = s.c + down * Math.min(8, s.hc - 4) + off, b = t.c - down * Math.min(8, t.hc - 4) + off;
+        const m1 = s.m + s.hm, m2 = t.m + t.hm;
+        const out = Math.max(m1, m2) + Math.min(g.gap.main - 20, 12 + 0.05 * Math.abs(b - a));
+        return [['M', m1, a], ['C', out, a, out, b, m2, b]];
+    }
+
+    // Where each node stands and the way of each line, in (main, cross) points.
+    //   - one line of nodes per layer (two nodes a line when stacked), a child under its parent and indented;
+    //     in columns the first node of every layer stands in one row and the rest hangs beneath it, so
+    //     that a node that opens moves no other layer;
+    //   - a line to the next layer is one curve; a line that passes layers leaves into the gap behind its
+    //     node, runs along a lane beside all layers and comes down the gap in front of its target: no loop;
+    //   - lines of one kind from one node, or to one node, share their lane (they read as one line that
+    //     forks), lines of the same two nodes run side by side.
+    function layout(drawing, layers, stacked) {
+        const g = stacked ? STACKED : WIDE;
+        const pitch = g.box.main + g.gap.main;
+        const places = new Map();
+        const band = [], beside = [];
+        layers.forEach(layer => {
+            const nodes = drawing.nodes.filter(node => node.layer === layer.key);
+            if (layer.outside && !stacked) {
+                if (nodes.length) beside.push({ layer, nodes });
+                return;
+            }
+            for (let at = 0; at < nodes.length; at += g.perLine) {
+                band.push({ layer, first: at === 0, nodes: nodes.slice(at, at + g.perLine) });
+            }
+        });
+        const sizeOf = node => (node.depth > 0 ? g.child : g.box);
+        const gapOf = node => (node.depth > 0 ? g.gap.child : g.gap.cross);
+        const span = nodes => nodes.reduce((sum, node, index) => sum + sizeOf(node).cross + (index ? gapOf(node) : 0), 0);
+        const stand = (nodes, slot, start, outside, caption) => {
+            let at = start;
+            nodes.forEach((node, index) => {
+                const size = sizeOf(node);
+                if (index) at += gapOf(node);
+                places.set(node.id, {
+                    node, slot, outside, hm: size.main / 2, hc: size.cross / 2,
+                    m: slot * pitch + g.box.main / 2 + Math.min(node.depth, 3) * g.indent, c: at + size.cross / 2,
+                    caption: index === 0 ? caption : null,
+                });
+                at += size.cross;
+            });
+        };
+        let low = 0, high = 0;
+        band.forEach((line, slot) => {
+            const whole = span(line.nodes);
+            const start = stacked ? -whole / 2 : -sizeOf(line.nodes[0]).cross / 2;
+            stand(line.nodes, slot, start, false, line.first ? line.layer.label : null);
+            low = Math.min(low, start);
+            high = Math.max(high, start + whole);
+        });
+        // Beside the layers (the models): a row beneath them, each node a column with its children,
+        // the first column behind the layer that feeds the row.
+        const columns = [];
+        beside.forEach(({ layer, nodes }) => nodes.forEach(node => {
+            if (node.depth === 0 || !columns.length) columns.push({ nodes: [node], caption: columns.length ? null : layer.label });
+            else columns[columns.length - 1].nodes.push(node);
+        }));
+        const besideIds = new Set(columns.flatMap(column => column.nodes.map(node => node.id)));
+        const feeders = drawing.edges.filter(edge => places.has(edge.source) && besideIds.has(edge.target))
+            .map(edge => places.get(edge.source).slot);
+        const first = feeders.length ? Math.min(...feeders) + 1 : 0;
+        columns.forEach((column, index) => stand(column.nodes, first + index, 0, true, column.caption));
+
+        const ends = drawing.edges.map(edge => ({ edge, s: places.get(edge.source), t: places.get(edge.target), off: 0 }))
+            .filter(({ s, t }) => s && t && s !== t);
+        const pairs = new Map();
+        ends.forEach(end => {
+            const key = [end.edge.source, end.edge.target].sort().join('|');
+            pairs.set(key, [...(pairs.get(key) || []), end]);
+        });
+        pairs.forEach(list => list.forEach((end, index) => { end.off = (index - (list.length - 1) / 2) * PAIR; }));
+        const row = place => (place.outside ? 'o' : 'b');
+        const indexOf = (map, key) => {
+            if (!map.has(key)) map.set(key, map.size);
+            return map.get(key);
+        };
+        const lanes = { '-1': new Map(), 1: new Map() };
+        const channels = new Map();
+        const channel = (gap, key) => {
+            if (!channels.has(gap)) channels.set(gap, new Map());
+            return indexOf(channels.get(gap), key);
+        };
+        const passing = ends.filter(({ s, t }) => s.outside !== t.outside || (t.slot !== s.slot && t.slot !== s.slot + 1));
+        passing.sort((a, b) => Math.abs(a.t.slot - a.s.slot) - Math.abs(b.t.slot - b.s.slot));
+        // Lines of one kind that leave one node, or that reach one node, are one bundle: whichever is more.
+        const bundles = new Map();
+        const count = key => bundles.set(key, (bundles.get(key) || 0) + 1);
+        passing.forEach(({ edge }) => { count(`${edge.source}>|${edge.kind}`); count(`>${edge.target}|${edge.kind}`); });
+        passing.forEach(end => {
+            const { edge, s, t } = end;
+            const [leaving, reaching] = [`${edge.source}>|${edge.kind}`, `>${edge.target}|${edge.kind}`];
+            const key = bundles.get(reaching) > bundles.get(leaving) ? reaching : leaving;
+            // In columns the lanes run above the row of first nodes, and those of the row beside the layers
+            // between the layers and that row; stacked, on the side that is nearer to the two nodes.
+            end.side = s.outside || t.outside ? 1 : stacked && s.c + t.c > low + high ? 1 : -1;
+            end.lane = indexOf(lanes[end.side], key);
+            end.out = channel(`${row(s)}${s.slot}>`, key);
+            end.into = channel(`>${row(t)}${t.slot}`, key);
+        });
+        // The row beside the layers stands under the layers it is drawn beneath, not under the tallest one.
+        const above = [...places.values()].filter(place => !place.outside && place.slot >= first && place.slot < first + columns.length);
+        const under = stacked || !above.length ? high : Math.max(...above.map(place => place.c + place.hc));
+        const top = under + g.beside + g.lane * lanes[1].size + OUTSIDE_GAP;
+        const sides = new Map();
+        places.forEach(place => {
+            if (place.outside) place.c += top;
+            const key = `${row(place)}${place.slot}`;
+            const held = sides.get(key) || { left: Infinity, right: -Infinity };
+            sides.set(key, { left: Math.min(held.left, place.m - place.hm), right: Math.max(held.right, place.m + place.hm) });
+        });
+        const paths = new Map();
+        ends.forEach(end => {
+            const { edge, s, t, off } = end;
+            const from = s.m + s.hm, to = t.m - t.hm, sc = s.c + off, tc = t.c + off;
+            if (end.side == null) {
+                const mid = (from + to) / 2;
+                paths.set(edge.id, t.slot === s.slot ? bow(g, s, t, off) : [['M', from, sc], ['C', mid, sc, mid, tc, to, tc]]);
+                return;
+            }
+            const lane = (end.side < 0 ? low : under) + end.side * (g.beside + g.lane * end.lane);
+            const out = sides.get(`${row(s)}${s.slot}`).right + 7 + CHANNEL * end.out;
+            const into = sides.get(`${row(t)}${t.slot}`).left - 7 - CHANNEL * end.into;
+            paths.set(edge.id, rounded([[from, sc], [out, sc], [out, lane], [into, lane], [into, tc], [to, tc]]));
+        });
+        return { g, stacked, places, paths, low, high };
+    }
+
+    function pathData(plan, steps) {
+        return steps.map(([command, ...numbers]) => {
+            const points = [];
+            for (let at = 0; at < numbers.length; at += 2) {
+                const [m, c] = [numbers[at], numbers[at + 1]];
+                points.push(plan.stacked ? `${c.toFixed(1)} ${m.toFixed(1)}` : `${m.toFixed(1)} ${c.toFixed(1)}`);
+            }
+            return `${command}${points.join(' ')}`;
+        }).join(' ');
+    }
+
+    // Without a page (a test of the functions above) there is nothing to draw.
+    if (typeof document === 'undefined') {
+        if (typeof module === 'object' && module) module.exports = { graph, layout, pathData };
+        return;
+    }
+
     const SVG = 'http://www.w3.org/2000/svg';
-    // Width of the block under which the layers stack (a phone); above it they are columns.
+    // Width of the drawing under which the layers stack (a phone); above it they are columns.
     const STACK_BELOW = 760;
     // Until the API has said how often to ask again (refresh_seconds of its answer).
     const FIRST_REFRESH_MS = 30000;
-    // `main` runs along the layers (x in columns, y when stacked), `cross` across them.
-    const WIDE = { box: { main: 124, cross: 52 }, gap: { main: 34, cross: 22 }, perLine: 6, lane: 8, beside: 30, label: 12, sub: 10.5 };
-    const STACKED = { box: { main: 46, cross: 126 }, gap: { main: 30, cross: 10 }, perLine: 2, lane: 5, beside: 12, label: 12, sub: 10.5 };
-    const OUTSIDE_GAP = 84;
-    const CORNER = 12;
     const MAX_DOTS = 6;
     const ZOOM = { min: 0.6, max: 5, step: 1.3 };
     const ICONS = {
@@ -30,8 +298,13 @@
     const stage = document.getElementById('flow-stage');
     const svg = document.getElementById('flow-svg');
     const tip = document.getElementById('flow-tip');
+    const panel = document.getElementById('flow-panel');
     const still = window.matchMedia('(prefers-reduced-motion: reduce)');
-    const state = { minutes: null, answer: null, drawn: '', view: { k: 1, x: 0, y: 0 }, poll: null, edges: new Map() };
+    const state = {
+        minutes: null, answer: null, drawing: null, drawn: '', view: { k: 1, x: 0, y: 0 }, poll: null,
+        edges: new Map(), nodes: new Map(), details: new Map(), open: new Set(), selected: null, focus: null,
+        quiet: new Set(),
+    };
 
     function make(name, attributes, ...children) {
         const element = document.createElementNS(SVG, name);
@@ -56,128 +329,76 @@
         return /^[a-z_]+$/.test(String(key)) ? String(key) : 'unknown';
     }
 
-    async function readFlow() {
+    function when(value) {
+        const moment = value ? new Date(value) : null;
+        return moment && !Number.isNaN(moment.getTime()) ? moment.toLocaleString() : '';
+    }
+
+    async function read(path) {
         const query = state.minutes ? `?minutes=${encodeURIComponent(state.minutes)}` : '';
         try {
-            const response = await fetch(`${window.ARIA_API_BASE_URL}/flow${query}`);
-            const answer = response.ok ? await response.json() : null;
-            const whole = answer && ['layers', 'nodes', 'edges', 'kinds'].every(key => Array.isArray(answer[key]));
-            return whole ? answer : null;
+            const response = await fetch(`${window.ARIA_API_BASE_URL}${path}${query}`);
+            return response.ok ? await response.json() : null;
         } catch (_) {
             return null;
         }
     }
 
-    function periodText(minutes) {
-        if (minutes === 60) return 'last hour';
-        return minutes % 60 === 0 ? `${minutes / 60} h` : `${minutes} min`;
+    async function readFlow() {
+        const answer = await read('/flow');
+        const whole = answer && ['layers', 'nodes', 'edges', 'kinds'].every(key => Array.isArray(answer[key]));
+        return whole ? answer : null;
     }
 
-    // ── Layout: where each node stands ──────────────────────────────────────
+    // The inside of one node; null when the API does not answer it.
+    async function readNode(id) {
+        const answer = await read(`/flow/node/${encodeURIComponent(id)}`);
+        return answer && Array.isArray(answer.figures) && Array.isArray(answer.groups) ? answer : null;
+    }
+
+    // A node of the answer has an inside to read; a child drawn under an open node only when it says so.
+    function canRead(id) {
+        const node = nodeOf(id);
+        return Boolean(node) && (!node.child || Boolean(node.read));
+    }
+
+    // The insides of the open nodes and of the node in the panel, read again with every answer.
+    async function readInsides() {
+        const ids = [...new Set([...state.open, ...(state.selected ? [state.selected] : [])])]
+            .filter(id => state.details.has(id) || canRead(id));
+        const answers = await Promise.all(ids.map(readNode));
+        state.details = new Map(ids.map((id, at) => [id, answers[at]]).filter(([, answer]) => answer));
+    }
+
+    function periodText(minutes) {
+        if (minutes % 1440 === 0 && minutes > 1440) return `${minutes / 1440} days`;
+        if (minutes === 60) return '1 hour';
+        return minutes % 60 === 0 ? `${minutes / 60} hours` : `${minutes} min`;
+    }
 
     function isStacked() {
         return stage.clientWidth < STACK_BELOW;
     }
 
-    // The nodes by id with their place: slot along the layers, index and centre across them.
-    function layout(answer, stacked) {
-        const g = stacked ? STACKED : WIDE;
-        const pitch = g.box.main + g.gap.main;
-        const places = new Map();
-        const lines = [];
-        const outside = [];
-        answer.layers.forEach(layer => {
-            const nodes = answer.nodes.filter(node => node.layer === layer.key);
-            if (layer.outside && !stacked) {
-                outside.push({ layer, nodes });
-                return;
-            }
-            for (let at = 0; at < nodes.length; at += g.perLine) {
-                lines.push({ layer, first: at === 0, nodes: nodes.slice(at, at + g.perLine) });
-            }
-        });
-        let low = 0, high = 0;
-        lines.forEach((line, slot) => {
-            const step = g.box.cross + g.gap.cross;
-            const start = -((line.nodes.length - 1) * step) / 2;
-            line.nodes.forEach((node, index) => {
-                const c = start + index * step;
-                places.set(node.id, { node, slot, index, m: slot * pitch + g.box.main / 2, c, outside: false, caption: line.first && index === 0 ? line.layer.label : null });
-                low = Math.min(low, c - g.box.cross / 2);
-                high = Math.max(high, c + g.box.cross / 2);
-            });
-        });
-        outside.forEach(({ layer, nodes }) => nodes.forEach((node, slot) => {
-            places.set(node.id, { node, slot, index: 0, m: slot * pitch + g.box.main / 2, c: high + OUTSIDE_GAP + g.box.cross / 2, outside: true, caption: slot === 0 ? layer.label : null });
-        }));
-        return { g, stacked, places, low, high, counts: lines.map(line => line.nodes.length), lanes: { '-1': 0, '1': 0 } };
+    function nodeOf(id) {
+        const drawn = state.drawing && state.drawing.nodes.find(candidate => candidate.id === id);
+        return drawn || (state.answer && state.answer.nodes.find(candidate => candidate.id === id)) || null;
     }
 
-    // ── Routes: the line of one edge, in (main, cross) points ───────────────
-
-    function route(plan, s, t) {
-        const { g } = plan;
-        const hm = g.box.main / 2, hc = g.box.cross / 2;
-        if (s === t) {
-            const m = s.m + hm;
-            return [['M', m, s.c - 9], ['C', m + 34, s.c - 30, m + 34, s.c + 30, m, s.c + 9]];
-        }
-        if (s.outside !== t.outside) {
-            const down = t.outside ? 1 : -1;
-            const a = s.c + down * hc, b = t.c - down * hc, mid = (a + b) / 2;
-            return [['M', s.m, a], ['C', s.m, mid, t.m, mid, t.m, b]];
-        }
-        if (s.slot === t.slot) {
-            const a = s.c + 10, b = t.c - 10, m = s.m + hm;
-            const bulge = Math.min(g.gap.main - 8, 22 + 0.1 * Math.abs(b - a));
-            return [['M', m, a], ['C', m + bulge, a, m + bulge, b, m, b]];
-        }
-        const from = s.m + hm, to = t.m - hm;
-        if (t.slot === s.slot + 1) return [['M', from, s.c], ...bend(from, s.c, to, t.c)];
-        const between = plan.counts.slice(s.slot + 1, t.slot);
-        if (!s.outside && t.slot > s.slot && between.every(count => count % 2 === 0)) {
-            const half = g.gap.main / 2;
-            return [['M', from, s.c], ...bend(from, s.c, from + half, 0), ['L', to - half, 0], ...bend(to - half, 0, to, t.c)];
-        }
-        return aroundTheBand(plan, s, t, from, to);
+    function nameOf(id) {
+        const node = nodeOf(id);
+        return node ? node.label || node.id : String(id);
     }
 
-    function bend(m1, c1, m2, c2) {
-        const mid = (m1 + m2) / 2;
-        return [['C', mid, c1, mid, c2, m2, c2]];
-    }
-
-    // Out of the source into the gap behind it, along a lane beside the band, down the gap in front of the target.
-    function aroundTheBand(plan, s, t, from, to) {
-        const side = t.c < -1 ? -1 : t.c > 1 ? 1 : s.c > 1 ? 1 : -1;
-        const lane = plan.lanes[side]++;
-        const beside = (side < 0 ? plan.low : plan.high) + side * (plan.g.beside + plan.g.lane * lane);
-        const out = from + 7 + (plan.g.lane - 3) * (lane % 5), back = to - 7 - (plan.g.lane - 3) * (lane % 5);
-        const along = back >= out ? 1 : -1, r = CORNER;
-        return [
-            ['M', from, s.c], ['Q', out, s.c, out, s.c + side * r],
-            ['L', out, beside - side * r], ['Q', out, beside, out + along * r, beside],
-            ['L', back - along * r, beside], ['Q', back, beside, back, beside - side * r],
-            ['L', back, t.c + side * r], ['Q', back, t.c, to, t.c],
-        ];
-    }
-
-    function pathData(plan, steps) {
-        return steps.map(([command, ...numbers]) => {
-            const points = [];
-            for (let at = 0; at < numbers.length; at += 2) {
-                const [m, c] = [numbers[at], numbers[at + 1]];
-                points.push(plan.stacked ? `${c.toFixed(1)} ${m.toFixed(1)}` : `${m.toFixed(1)} ${c.toFixed(1)}`);
-            }
-            return `${command}${points.join(' ')}`;
-        }).join(' ');
+    function kindLabel(key) {
+        const kind = state.answer.kinds.find(candidate => candidate.key === key);
+        return kind ? kind.label : String(key);
     }
 
     // ── Drawing ─────────────────────────────────────────────────────────────
 
     function corner(plan, place) {
-        const { box } = plan.g;
-        const [width, height] = plan.stacked ? [box.cross, box.main] : [box.main, box.cross];
+        const [width, height] = plan.stacked ? [2 * place.hc, 2 * place.hm] : [2 * place.hm, 2 * place.hc];
         const [x, y] = plan.stacked ? [place.c, place.m] : [place.m, place.c];
         return { x: x - width / 2, y: y - height / 2, width, height };
     }
@@ -195,27 +416,48 @@
         return [node.isolated ? 'isolated' : '', node.sub || ''].filter(Boolean).join(' · ');
     }
 
+    function spoken(node) {
+        const opened = node.opens ? (state.open.has(node.id) ? 'open' : 'closed, press to open') : '';
+        return [node.label || node.id, subLine(node), opened].filter(Boolean).join(', ');
+    }
+
+    // A node is a button: a press opens or closes it and shows it in the panel.
     function drawNode(plan, place, into) {
         const { node } = place;
         const box = corner(plan, place);
         const role = ICONS[node.role] ? node.role : 'unknown';
-        const group = make('g', {
-            class: `flow-node flow-role-${role}${node.isolated ? ' is-isolated' : ''}`, tabindex: '0', role: 'img',
-            'aria-label': [node.label, subLine(node)].filter(Boolean).join(', '),
-        });
-        const label = make('text', { class: 'flow-node-label', x: box.x + 10, y: box.y + box.height / 2 - 3, 'font-size': plan.g.label }, node.label || node.id);
-        const sub = make('text', { class: 'flow-node-sub', x: box.x + 10, y: box.y + box.height / 2 + 13, 'font-size': plan.g.sub }, subLine(node));
-        // The icon is a badge on the corner: the name and the sub-line keep the width of the box.
-        const badge = { x: box.x + box.width - 13, y: box.y + 1 };
-        group.append(
-            make('rect', { x: box.x, y: box.y, width: box.width, height: box.height, rx: 10 }),
-            make('circle', { class: 'flow-node-badge', cx: badge.x, cy: badge.y, r: 10.5 }),
-            make('text', { class: 'flow-node-icon', x: badge.x, y: badge.y + 0.5 }, ICONS[role] || '◻️'),
-            label, sub);
+        const open = state.open.has(node.id);
+        const classes = ['flow-node', `flow-role-${role}`, node.isolated ? 'is-isolated' : '', node.depth > 0 ? 'is-child' : '',
+            node.more ? 'is-more' : '', open ? 'is-open' : ''].filter(Boolean).join(' ');
+        const group = make('g', { class: classes, tabindex: '0', role: 'button', 'aria-label': spoken(node), 'data-node': node.id });
+        if (node.opens) group.setAttribute('aria-expanded', String(open));
+        const mark = node.opens ? (open ? '▾' : '▸') : '';
+        const frame = make('rect', { x: box.x, y: box.y, width: box.width, height: box.height, rx: node.depth > 0 ? 7 : 10 });
         if (place.caption) into.append(make('text', { class: 'flow-caption', x: box.x + 2, y: box.y - 7 }, place.caption));
         into.append(group);
-        [label, sub].forEach(text => fit(text, box.width - 20));
-        listen(group, () => nodeTip(node));
+        if (node.depth > 0) {
+            // A child is one line: its name, and its figure at the right.
+            const middle = box.y + box.height / 2;
+            const label = make('text', { class: 'flow-node-label', x: box.x + 9, y: middle, 'dominant-baseline': 'central', 'font-size': plan.g.label - 1 }, node.label || node.id);
+            const sub = make('text', { class: 'flow-node-sub', x: box.x + box.width - 9, y: middle, 'dominant-baseline': 'central', 'text-anchor': 'end', 'font-size': plan.g.sub - 1 }, [subLine(node), mark].filter(Boolean).join(' '));
+            group.append(frame, label, sub);
+            fit(sub, box.width * 0.45);
+            fit(label, box.width - 24 - sub.getComputedTextLength());
+        } else {
+            const label = make('text', { class: 'flow-node-label', x: box.x + 10, y: box.y + box.height / 2 - 3, 'font-size': plan.g.label }, node.label || node.id);
+            const sub = make('text', { class: 'flow-node-sub', x: box.x + 10, y: box.y + box.height / 2 + 13, 'font-size': plan.g.sub }, subLine(node));
+            // The icon is a badge on the corner: the name and the sub-line keep the width of the box.
+            const badge = { x: box.x + box.width - 13, y: box.y + 1 };
+            group.append(frame,
+                make('circle', { class: 'flow-node-badge', cx: badge.x, cy: badge.y, r: 10.5 }),
+                make('text', { class: 'flow-node-icon', x: badge.x, y: badge.y + 0.5 }, ICONS[role] || '◻️'),
+                label, sub);
+            if (mark) group.append(make('text', { class: 'flow-node-mark', x: box.x + box.width - 14, y: box.y + box.height - 9 }, mark));
+            fit(label, box.width - 20);
+            fit(sub, box.width - (mark ? 34 : 20));
+        }
+        state.nodes.set(node.id, group);
+        listen(group, () => nodeTip(node), () => press(node), () => around(node.id));
     }
 
     function dotsOf(count) {
@@ -250,62 +492,70 @@
         }
     }
 
+    // The count of a line that had traffic is written on its middle.
+    function showCount(drawing) {
+        const { edge, line, label } = drawing;
+        const shown = edge.count > 0;
+        label.textContent = shown ? String(edge.count) : '';
+        if (!shown) return;
+        const point = line.getPointAtLength(line.getTotalLength() / 2);
+        label.setAttribute('x', point.x.toFixed(1));
+        label.setAttribute('y', point.y.toFixed(1));
+    }
+
     function showEdge(drawing, edge) {
         drawing.edge = edge;
         const traffic = edge.count == null ? 'is-unknown' : edge.count > 0 ? 'is-active' : 'is-idle';
         drawing.group.setAttribute('class', `flow-edge flow-kind-${word(edge.kind)} ${traffic}`);
         drawing.hit.setAttribute('aria-label', `${nameOf(edge.source)} to ${nameOf(edge.target)}, ${kindLabel(edge.kind)}: ${figure(edge.count)}`);
         drawDots(drawing);
+        showCount(drawing);
     }
 
     function drawEdge(plan, edge, into) {
-        const s = plan.places.get(edge.source), t = plan.places.get(edge.target);
-        if (!s || !t) return;
-        const data = pathData(plan, route(plan, s, t));
+        const steps = plan.paths.get(edge.id);
+        if (!steps) return;
+        const data = pathData(plan, steps);
         const line = make('path', { class: 'flow-line', d: data });
         const dots = make('g');
+        const label = make('text', { class: 'flow-count' });
         const hit = make('path', { class: 'flow-hit', d: data, tabindex: '0', role: 'img' });
-        const group = make('g', {}, line, dots, hit);
+        const group = make('g', {}, line, dots, label, hit);
         into.append(group);
-        const drawing = { edge, group, line, dots, hit, data };
+        const drawing = { edge, group, line, dots, label, hit, data };
         state.edges.set(edge.id, drawing);
         showEdge(drawing, edge);
-        listen(hit, () => edgeTip(drawing.edge));
-    }
-
-    function nameOf(id) {
-        const node = state.answer.nodes.find(candidate => candidate.id === id);
-        return node ? node.label || node.id : String(id);
-    }
-
-    function kindLabel(key) {
-        const kind = state.answer.kinds.find(candidate => candidate.key === key);
-        return kind ? kind.label : String(key);
+        listen(hit, () => edgeTip(drawing.edge), null, () => ({ nodes: [edge.source, edge.target], edges: [edge.id] }));
     }
 
     // What decides whether the drawing is made again or only its counts are shown anew.
-    function shape(answer, stacked) {
-        return JSON.stringify([stacked, answer.layers, answer.nodes, answer.edges.map(edge => edge.id)]);
+    function shape(answer, drawing, stacked) {
+        return JSON.stringify([stacked, answer.layers, drawing.nodes, drawing.edges.map(edge => edge.id), [...state.open]]);
     }
 
-    function draw(answer) {
+    function draw() {
+        const answer = state.answer;
         const stacked = isStacked();
-        const wanted = shape(answer, stacked);
-        state.answer = answer;
+        const drawing = graph(answer, state.details, state.open);
+        const wanted = shape(answer, drawing, stacked);
+        state.drawing = drawing;
         if (wanted === state.drawn) {
-            answer.edges.forEach(edge => {
-                const drawing = state.edges.get(edge.id);
-                if (drawing && drawing.edge.count !== edge.count) showEdge(drawing, edge);
-                else if (drawing) drawing.edge = edge;
+            drawing.edges.forEach(edge => {
+                const held = state.edges.get(edge.id);
+                if (held && held.edge.count !== edge.count) showEdge(held, edge);
+                else if (held) held.edge = edge;
             });
+            markSelected();
             return;
         }
-        const plan = layout(answer, stacked);
+        const plan = layout(drawing, answer.layers, stacked);
         const edges = make('g'), nodes = make('g');
         const view = make('g', { class: 'flow-view' }, edges, nodes);
         state.edges.clear();
+        state.nodes.clear();
         svg.replaceChildren(view);
-        answer.edges.forEach(edge => drawEdge(plan, edge, edges));
+        svg.classList.remove('is-dimming');
+        drawing.edges.forEach(edge => drawEdge(plan, edge, edges));
         plan.places.forEach(place => drawNode(plan, place, nodes));
         const box = view.getBBox();
         const edge = stacked ? 6 : 12;
@@ -313,11 +563,163 @@
         state.drawn = wanted;
         state.view = { k: 1, x: 0, y: 0 };
         applyView();
+        markSelected();
+        // The node that was pressed is a new element after the drawing is made again: it keeps the focus.
+        const pressed = state.focus && state.nodes.get(state.focus);
+        state.focus = null;
+        if (pressed) {
+            state.silent = true;
+            pressed.focus({ preventScroll: true });
+            state.silent = false;
+        }
     }
 
     function redraw() {
         state.drawn = '';
-        if (state.answer) draw(state.answer);
+        if (state.answer) draw();
+    }
+
+    function markSelected() {
+        state.nodes.forEach((group, id) => group.classList.toggle('is-selected', id === state.selected));
+    }
+
+    // Pointing at a node or a line leaves it and what it touches bright, and dims the rest.
+    function around(id) {
+        const edges = state.drawing.edges.filter(edge => edge.source === id || edge.target === id);
+        return { nodes: [id, ...edges.flatMap(edge => [edge.source, edge.target])], edges: edges.map(edge => edge.id) };
+    }
+
+    function light(lit) {
+        dim();
+        lit.nodes.forEach(id => { if (state.nodes.has(id)) state.nodes.get(id).classList.add('is-lit'); });
+        lit.edges.forEach(id => { if (state.edges.has(id)) state.edges.get(id).group.classList.add('is-lit'); });
+        svg.classList.add('is-dimming');
+    }
+
+    function dim() {
+        svg.classList.remove('is-dimming');
+        svg.querySelectorAll('.is-lit').forEach(element => element.classList.remove('is-lit'));
+    }
+
+    // A press on a node: it opens or closes when it has an inside to draw, and it is shown in the panel.
+    async function press(node) {
+        const id = node.more || node.id;
+        hideTip();
+        if (node.opens) {
+            if (state.open.has(id)) state.open.delete(id);
+            else state.open.add(id);
+        }
+        state.focus = node.id;
+        await select(id);
+    }
+
+    async function select(id, named) {
+        state.selected = id;
+        if (!state.details.has(id) && (named || canRead(id))) {
+            const inside = await readNode(id);
+            if (inside) state.details.set(id, inside);
+        }
+        if (state.answer) draw();
+        showPanel();
+    }
+
+    // A row of the panel that names a node leads to it: its parents open so that it is drawn.
+    function reveal(id) {
+        const byId = new Map(state.answer.nodes.map(node => [node.id, node]));
+        const seen = new Set();
+        for (let node = byId.get(id); node && node.parent && !seen.has(node.parent); node = byId.get(node.parent)) {
+            seen.add(node.parent);
+            state.open.add(node.parent);
+        }
+        select(id, true);
+    }
+
+    // ── The panel: the figures of the node that was pressed ─────────────────
+
+    function figureList(pairs) {
+        const list = html('dl', 'status-figures');
+        pairs.forEach(([term, value, missing]) => {
+            const name = term instanceof Node ? term : html('dt', '', term);
+            const held = html('dd', '', value);
+            held.classList.toggle('unavailable', Boolean(missing));
+            list.append(name, held);
+        });
+        return list;
+    }
+
+    function rowTerm(row) {
+        const term = html('dt');
+        if (row.node) {
+            const button = html('button', 'flow-row-button', row.label);
+            button.type = 'button';
+            button.addEventListener('click', () => reveal(row.node));
+            term.append(button);
+        } else {
+            term.append(row.label);
+        }
+        const words = [row.sub, when(row.time), row.failures > 0 ? `${row.failures} failed` : ''].filter(Boolean);
+        if (words.length) term.append(html('small', row.failures > 0 ? 'flow-row-words has-failures' : 'flow-row-words', words.join(' · ')));
+        return term;
+    }
+
+    function groupBlock(group) {
+        const block = html('section', 'flow-panel-group');
+        block.append(html('h4', '', group.label));
+        if (group.what) block.append(html('p', 'status-source', group.what));
+        if (group.rows == null) block.append(html('p', 'status-source', 'not available'));
+        else if (!group.rows.length) block.append(html('p', 'status-source', 'none'));
+        else block.append(figureList(group.rows.map(row => [rowTerm(row), 'count' in row ? figure(row.count) : '', 'count' in row && row.count == null])));
+        if (group.more > 0) block.append(html('p', 'status-source', `and ${group.more} more`));
+        return block;
+    }
+
+    // The lines of the drawing that touch the node, each with its count.
+    function linesOf(id) {
+        const rows = state.drawing.edges.filter(edge => edge.source === id || edge.target === id).map(edge => ({
+            label: edge.source === id ? `→ ${nameOf(edge.target)}` : `← ${nameOf(edge.source)}`,
+            sub: kindLabel(edge.kind), count: edge.count,
+        }));
+        return rows.length ? { label: 'Lines', what: 'What moved along the lines of this node in the period.', rows, more: 0 } : null;
+    }
+
+    function linkLine(link) {
+        const line = html('p', 'status-source flow-panel-link');
+        // A link of the answer is followed only when it is a path of this dashboard.
+        if (!link || !/^\/[A-Za-z0-9/_-]*$/.test(String(link.href))) return line;
+        const anchor = html('a', '', `${link.label || 'Its page'} →`);
+        anchor.href = link.href;
+        line.append(anchor);
+        return line;
+    }
+
+    function showPanel() {
+        const id = state.selected;
+        const node = id ? nodeOf(id) : null;
+        const inside = id ? state.details.get(id) : null;
+        const shown = Boolean(id && state.answer && (node || inside));
+        const was = panel.hidden;
+        panel.hidden = !shown;
+        card.classList.toggle('has-panel', shown);
+        if (!shown) return;
+        const close = html('button', 'flow-button', '×');
+        close.type = 'button';
+        close.setAttribute('aria-label', 'Close the panel');
+        close.addEventListener('click', () => { state.selected = null; showPanel(); markSelected(); });
+        const head = html('div', 'flow-panel-head');
+        const title = html('h3', '', (inside && inside.label) || (node && node.label) || id);
+        title.id = 'flow-panel-title';
+        head.append(title, close);
+        const parts = [head, html('p', 'status-source', inside ? inside.sub || '' : subLine(node))];
+        if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null])));
+        else if (canRead(id)) parts.push(html('p', 'status-source', 'The inside of this node is not available: the API did not answer it.'));
+        const lines = linesOf(id);
+        [...(lines ? [lines] : []), ...(inside ? inside.groups : [])].forEach(group => parts.push(groupBlock(group)));
+        if (inside && inside.more_children > 0) parts.push(html('p', 'status-source', `${inside.more_children} more are in the lists above and not drawn.`));
+        const missing = inside && Array.isArray(inside.unavailable) ? inside.unavailable : [];
+        if (missing.length) parts.push(html('p', 'status-source', `Not available now: ${missing.join(', ')}.`));
+        if (inside) parts.push(linkLine(inside.link));
+        panel.replaceChildren(...parts);
+        if (was) panel.scrollTop = 0;
     }
 
     // ── The words around the drawing ────────────────────────────────────────
@@ -335,21 +737,87 @@
         document.getElementById('flow-period').textContent = current == null ? '' : `, ${periodText(current)}`;
     }
 
+    // When the answer on the page was read: the end of its period, else the moment it arrived.
+    function showRead(answer) {
+        const moment = answer && answer.period && answer.period.until ? new Date(answer.period.until) : new Date();
+        const known = answer && !Number.isNaN(moment.getTime());
+        document.getElementById('flow-read').textContent = known ? `read at ${moment.toLocaleTimeString()}` : 'not read';
+    }
+
     function showLegend(answer) {
         const entries = answer.kinds.map(kind => {
             const entry = html('li', `flow-kind-${word(kind.key)}`);
             entry.append(html('span', 'flow-swatch'), kind.label);
             return entry;
         });
-        entries.push(html('li', 'flow-legend-note', 'More dots, moving faster: more in the period. A faint line: none. A dotted line: not available.'));
+        entries.push(html('li', 'flow-legend-note', 'A figure on a line: what moved along it in the period; more dots, moving faster: more. A faint line: none. A dotted line: not available. ▸: a box that opens.'));
         document.getElementById('flow-legend').replaceChildren(...entries);
     }
 
+    // The figures as a table (the page of the architecture only): the lines of one kind under one
+    // heading that says once what they count; those without traffic wait behind one control.
+    function kindRows(kind, edges) {
+        const body = html('tbody', `flow-kind-${word(kind.key)}`);
+        const heading = html('th', '');
+        heading.colSpan = 3;
+        heading.scope = 'rowgroup';
+        heading.append(html('span', 'flow-swatch'), html('span', 'flow-group-name', kind.heading || kind.label),
+            html('span', 'flow-group-what', kind.what || edges[0].what || ''));
+        const head = html('tr', 'flow-group');
+        head.append(heading);
+        body.append(head);
+        const shown = state.quiet.has(kind.key);
+        const idle = [];
+        edges.forEach(edge => {
+            const row = html('tr');
+            const count = html('td', 'flow-figure', figure(edge.count));
+            count.classList.toggle('unavailable', edge.count == null);
+            row.append(html('td', '', nameOf(edge.source)), html('td', '', nameOf(edge.target)), count);
+            if (edge.count === 0) {
+                row.hidden = !shown;
+                idle.push(row);
+            }
+            body.append(row);
+        });
+        if (!idle.length) return body;
+        const words = open => `${open ? 'Hide' : 'Show'} the ${idle.length} with no traffic`;
+        const button = html('button', 'flow-button flow-still', words(shown));
+        button.type = 'button';
+        button.setAttribute('aria-expanded', String(shown));
+        button.addEventListener('click', () => {
+            const open = !state.quiet.has(kind.key);
+            if (open) state.quiet.add(kind.key);
+            else state.quiet.delete(kind.key);
+            idle.forEach(row => { row.hidden = !open; });
+            button.textContent = words(open);
+            button.setAttribute('aria-expanded', String(open));
+        });
+        const cell = html('td');
+        cell.colSpan = 3;
+        cell.append(button);
+        const last = html('tr', 'flow-still-row');
+        last.append(cell);
+        body.append(last);
+        return body;
+    }
+
     function showTable(answer) {
-        if (typeof showRows !== 'function') return;
-        showRows('flow-rows', answer ? answer.edges : null,
-            edge => [nameOf(edge.source), nameOf(edge.target), kindLabel(edge.kind), edge.count, edge.what],
-            'The answer holds no edge.');
+        const table = document.getElementById('flow-table');
+        if (!table) return;
+        table.querySelectorAll('tbody').forEach(body => body.remove());
+        const bodies = answer ? answer.kinds.map(kind => [kind, answer.edges.filter(edge => edge.kind === kind.key)])
+            .filter(([, edges]) => edges.length).map(([kind, edges]) => kindRows(kind, edges)) : [];
+        if (bodies.length) {
+            table.append(...bodies);
+            return;
+        }
+        const cell = html('td', answer ? '' : 'unavailable', answer ? 'The answer holds no line.' : 'not available');
+        cell.colSpan = 3;
+        const row = html('tr');
+        row.append(cell);
+        const body = html('tbody');
+        body.append(row);
+        table.append(body);
     }
 
     function showUnavailable(answer) {
@@ -365,26 +833,39 @@
         line.textContent = text || '';
     }
 
+    // One read of the page: the flow, then the insides of what is open, drawn together.
     async function load() {
+        const refresh = document.getElementById('flow-refresh');
+        refresh.setAttribute('aria-busy', 'true');
         const answer = await readFlow();
+        if (answer) {
+            state.answer = answer;
+            await readInsides();
+        }
+        refresh.removeAttribute('aria-busy');
         hideTip();
+        showRead(answer);
         if (!answer) {
             state.answer = null;
+            state.drawing = null;
             state.drawn = '';
             state.edges.clear();
+            state.nodes.clear();
             svg.replaceChildren();
             svg.removeAttribute('viewBox');
             showState('The architecture flow is not available: the API did not answer it.');
             showTable(null);
             showUnavailable(null);
+            showPanel();
             return;
         }
         showState('');
-        draw(answer);
+        draw();
         showPeriods(answer);
         showLegend(answer);
         showTable(answer);
         showUnavailable(answer);
+        showPanel();
         follow(answer.refresh_seconds);
     }
 
@@ -404,6 +885,8 @@
             html('span', 'flow-tip-figure', `${kindLabel(edge.kind)}: ${figure(edge.count)}`),
             html('span', '', edge.what || ''),
         ];
+        if (edge.of > 1) lines.push(html('span', '', `One line for ${edge.of}: the agents under a closed agent count with it.`));
+        if (edge.rest) lines.push(html('span', '', 'Without what is drawn on the lines to its children.'));
         (Array.isArray(edge.parts) ? edge.parts : []).forEach(part => lines.push(html('span', 'flow-tip-part', `${part.label}: ${figure(part.count)}`)));
         return lines;
     }
@@ -411,6 +894,7 @@
     function nodeTip(node) {
         const lines = [html('strong', '', node.label || node.id)];
         if (subLine(node)) lines.push(html('span', '', subLine(node)));
+        if (node.opens) lines.push(html('span', 'flow-tip-part', state.open.has(node.id) ? 'Press to close it.' : 'Press to open it.'));
         (Array.isArray(node.tables) ? node.tables : []).forEach(table => lines.push(html('span', 'flow-tip-part', table)));
         return lines;
     }
@@ -429,17 +913,43 @@
         tip.hidden = true;
     }
 
-    function listen(element, lines) {
+    // `lines`: the words of the tooltip. `pressed`: what a click, Enter or the space bar does (a line
+    // has none: a click shows its figure). `lit`: what stays bright while the element is pointed at.
+    function listen(element, lines, pressed, lit) {
         const middle = () => {
             const box = element.getBoundingClientRect();
             return [box.left + box.width / 2, box.top + box.height / 2];
         };
-        element.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') showTip(lines(), event.clientX, event.clientY); });
+        element.addEventListener('pointerenter', event => {
+            if (event.pointerType === 'touch') return;
+            showTip(lines(), event.clientX, event.clientY);
+            light(lit());
+        });
         element.addEventListener('pointermove', event => { if (event.pointerType !== 'touch' && !tip.hidden) showTip(lines(), event.clientX, event.clientY); });
-        element.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') hideTip(); });
-        element.addEventListener('click', event => { showTip(lines(), event.clientX || middle()[0], event.clientY || middle()[1]); event.stopPropagation(); });
-        element.addEventListener('focus', () => showTip(lines(), ...middle()));
-        element.addEventListener('blur', hideTip);
+        element.addEventListener('pointerleave', event => {
+            if (event.pointerType === 'touch') return;
+            hideTip();
+            dim();
+        });
+        element.addEventListener('click', event => {
+            event.stopPropagation();
+            if (pressed) pressed();
+            else showTip(lines(), event.clientX || middle()[0], event.clientY || middle()[1]);
+        });
+        element.addEventListener('keydown', event => {
+            if (!pressed || (event.key !== 'Enter' && event.key !== ' ')) return;
+            event.preventDefault();
+            pressed();
+        });
+        element.addEventListener('focus', () => {
+            if (state.silent) return;
+            showTip(lines(), ...middle());
+            light(lit());
+        });
+        element.addEventListener('blur', () => {
+            hideTip();
+            dim();
+        });
     }
 
     // ── Pan, zoom, full screen ──────────────────────────────────────────────
@@ -538,6 +1048,7 @@
     }
 
     function watchTools() {
+        document.getElementById('flow-refresh').addEventListener('click', load);
         document.getElementById('flow-zoom-in').addEventListener('click', () => zoomMiddle(ZOOM.step));
         document.getElementById('flow-zoom-out').addEventListener('click', () => zoomMiddle(1 / ZOOM.step));
         document.getElementById('flow-fit').addEventListener('click', () => { state.view = { k: 1, x: 0, y: 0 }; applyView(); });
@@ -552,7 +1063,8 @@
             if (card.classList.contains('flow-max')) setFull(false);
         });
         still.addEventListener('change', () => state.edges.forEach(drawDots));
-        // The layers stack or stand in columns by the width of the block, also after a turn of the phone.
+        // The layers stack or stand in columns by the width of the drawing: after a turn of the phone,
+        // and when the panel takes its place beside it.
         let stacked = isStacked();
         new ResizeObserver(() => {
             if (isStacked() === stacked) return;

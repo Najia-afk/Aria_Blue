@@ -1,6 +1,9 @@
-{# The architecture flow (14-V): one block, drawn by static/js/flow.js from the answer of GET /flow.
-   Nothing is typed here but its headings: boxes, lines, legend, periods and figures are the API's.
-   A page that includes it includes _operator_status.html first (the card and the table styles). #}
+{# The architecture flow (14-V, 14-Z): one block, drawn by static/js/flow.js from the answers of GET /flow
+   and, for a box that was opened, GET /flow/node/{id}. Nothing is typed here but its headings: boxes,
+   lines, legend, periods, the panel and the figures are the API's.
+   A page that includes it includes _operator_status.html first (the card, the figure and the table styles).
+   With flow_page_link set (the home page) the table of all figures is not drawn: one link leads to
+   the page of the architecture, where it lives. #}
 <style>
     .flow-card {
         margin: 0 0 20px;
@@ -41,6 +44,94 @@
         border-color: var(--text-primary);
         font-weight: 600;
     }
+    .flow-read {
+        align-self: center;
+        font-size: 12px;
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+    .flow-button[aria-busy="true"] {
+        opacity: 0.6;
+    }
+    /* The drawing, and beside it the panel of the box that was pressed; beneath it on a narrow screen. */
+    .flow-body {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 12px;
+        align-items: start;
+    }
+    .flow-card.has-panel .flow-body {
+        grid-template-columns: minmax(0, 1fr) minmax(240px, 290px);
+    }
+    .flow-panel {
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        background: var(--bg-secondary);
+        padding: 12px 14px;
+        max-height: 760px;
+        overflow: auto;
+    }
+    .flow-panel[hidden] {
+        display: none;
+    }
+    .flow-panel-head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 8px;
+    }
+    .flow-panel h3 {
+        margin: 0;
+        font-size: 15px;
+        overflow-wrap: anywhere;
+    }
+    .flow-panel h4 {
+        margin: 14px 0 2px;
+        font-size: 11px;
+        font-weight: 600;
+        letter-spacing: 0.6px;
+        text-transform: uppercase;
+        color: var(--text-secondary);
+    }
+    .flow-panel .status-source {
+        margin: 2px 0 6px;
+    }
+    .flow-panel .status-figures {
+        margin-top: 6px;
+    }
+    .flow-panel .status-figures dt {
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+    }
+    .flow-row-words {
+        display: block;
+        font-size: 11.5px;
+        color: var(--text-secondary);
+    }
+    .flow-row-words.has-failures {
+        color: var(--text-primary);
+    }
+    .flow-row-button {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-align: left;
+        text-decoration: underline;
+        cursor: pointer;
+    }
+    .flow-panel-link {
+        margin-top: 12px;
+    }
+    @media (max-width: 900px) {
+        .flow-card.has-panel .flow-body {
+            grid-template-columns: minmax(0, 1fr);
+        }
+        .flow-panel {
+            max-height: none;
+        }
+    }
     .flow-stage {
         position: relative;
         overflow: hidden;
@@ -68,6 +159,50 @@
         font-size: 13px;
         color: var(--text-secondary);
         text-align: center;
+    }
+    .flow-node {
+        cursor: pointer;
+    }
+    .flow-node,
+    .flow-edge {
+        transition: opacity 0.12s;
+    }
+    /* Pointing at a box or a line dims what it does not touch. */
+    .flow-svg.is-dimming .flow-node:not(.is-lit),
+    .flow-svg.is-dimming .flow-edge:not(.is-lit) {
+        opacity: 0.14;
+    }
+    .flow-node.is-child rect {
+        fill: var(--bg-tertiary);
+    }
+    .flow-node.is-more rect {
+        stroke-dasharray: 3 3;
+    }
+    .flow-node.is-open rect,
+    .flow-node.is-selected rect {
+        stroke: var(--text-primary);
+    }
+    .flow-node.is-selected rect {
+        stroke-width: 2.2;
+    }
+    .flow-node:focus-visible rect {
+        stroke: var(--text-primary);
+        stroke-width: 2.6;
+    }
+    .flow-node-mark {
+        font-size: 10px;
+        fill: var(--text-secondary);
+    }
+    .flow-count {
+        font-size: 9.5px;
+        font-weight: 600;
+        fill: var(--flow-colour);
+        stroke: var(--bg-primary);
+        stroke-width: 3px;
+        paint-order: stroke;
+        text-anchor: middle;
+        dominant-baseline: central;
+        pointer-events: none;
     }
     .flow-node rect {
         fill: var(--bg-secondary);
@@ -199,6 +334,54 @@
         cursor: pointer;
         color: var(--text-secondary);
     }
+    /* The table of all figures: no word of a name or a heading is broken; it scrolls inside its card. */
+    .flow-table {
+        max-width: 860px;
+    }
+    .flow-table th,
+    .flow-table td {
+        white-space: nowrap;
+        overflow-wrap: normal;
+    }
+    .flow-table .flow-figure {
+        width: 1%;
+        text-align: right;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+    }
+    .flow-table td.flow-figure.unavailable {
+        font-weight: 400;
+    }
+    .flow-table .flow-group th {
+        padding-top: 18px;
+        color: var(--text-primary);
+        font-size: 14px;
+        letter-spacing: normal;
+        text-transform: none;
+        white-space: normal;
+    }
+    .flow-table .flow-swatch {
+        display: inline-block;
+        margin-right: 8px;
+    }
+    .flow-group-what {
+        display: block;
+        max-width: 78ch;
+        margin-top: 2px;
+        font-size: 12px;
+        font-weight: 400;
+        color: var(--text-secondary);
+        white-space: normal;
+    }
+    .flow-table tr[hidden] {
+        display: none;
+    }
+    .flow-table .flow-still-row td {
+        border-bottom: 0;
+    }
+    .flow-still {
+        font-size: 12px;
+    }
     .flow-card:fullscreen,
     .flow-card.flow-max {
         display: flex;
@@ -213,9 +396,13 @@
         inset: 0;
         z-index: 3000;
     }
+    .flow-card:fullscreen .flow-body,
+    .flow-card.flow-max .flow-body {
+        flex: 1 1 auto;
+        align-items: stretch;
+    }
     .flow-card:fullscreen .flow-stage,
     .flow-card.flow-max .flow-stage {
-        flex: 1 1 auto;
         min-height: 240px;
     }
     .flow-card:fullscreen .flow-svg,
@@ -260,9 +447,13 @@
     <div class="flow-header">
         <div>
             <h2 id="flow-heading">How she works, live</h2>
-            <p class="status-source">Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Hover or tap a line for its figure.{% if flow_page_link %} <a href="/architecture">Architecture →</a>{% endif %}</p>
+            <p class="status-source">Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}</p>
         </div>
         <div class="flow-tools">
+            <div class="flow-periods" role="group" aria-label="Reading">
+                <button type="button" class="flow-button" id="flow-refresh">Refresh</button>
+                <span class="flow-read" id="flow-read" role="status"></span>
+            </div>
             <div class="flow-periods" id="flow-periods" role="group" aria-label="Period"></div>
             <div class="flow-zoom" role="group" aria-label="View of the drawing">
                 <button type="button" class="flow-button" id="flow-zoom-out" aria-label="Zoom out">−</button>
@@ -272,21 +463,25 @@
             </div>
         </div>
     </div>
-    <div class="flow-stage" id="flow-stage">
-        <svg class="flow-svg" id="flow-svg" role="group" aria-label="The architecture as boxes and lines"></svg>
-        <p class="flow-state" id="flow-state">Reading the flow…</p>
-        <div class="flow-tip" id="flow-tip" role="status" hidden></div>
+    <div class="flow-body">
+        <div class="flow-stage" id="flow-stage">
+            <svg class="flow-svg" id="flow-svg" role="group" aria-label="The architecture as boxes and lines; a box is a button"></svg>
+            <p class="flow-state" id="flow-state">Reading the flow…</p>
+            <div class="flow-tip" id="flow-tip" role="status" hidden></div>
+        </div>
+        <aside class="flow-panel" id="flow-panel" aria-labelledby="flow-panel-title" aria-live="polite" hidden></aside>
     </div>
     <ul class="flow-legend" id="flow-legend" aria-label="Legend"></ul>
     <p class="status-source" id="flow-unavailable" hidden></p>
+    {% if not flow_page_link %}
     <details class="flow-figures">
-        <summary>The figures as a table</summary>
+        <summary>All figures as a table</summary>
         <div class="status-table-wrap">
-            <table class="status-table">
-                <thead><tr><th>From</th><th>To</th><th>Kind</th><th>Count</th><th>What it counts</th></tr></thead>
-                <tbody id="flow-rows"></tbody>
+            <table class="status-table flow-table" id="flow-table">
+                <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col" class="flow-figure">Count</th></tr></thead>
             </table>
         </div>
     </details>
+    {% endif %}
 </section>
 <script src="/static/js/flow.js?v={{ build_ts }}"></script>
