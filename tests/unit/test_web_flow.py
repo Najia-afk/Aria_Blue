@@ -796,3 +796,43 @@ def test_a_press_lights_the_relations_of_an_item_and_the_lines_end_on_the_childr
     assert page.locator(".flow-trace-step").count() == 0 and "is-tracing" not in (page.get_attribute("#flow-svg", "class") or "")
     assert page.locator("#flow-trace-clear").is_hidden() and page.locator('[data-node="table:aria_data.goals"]').count() == 0
     assert page.locator('[data-node="table:aria_data.memories"]').count() == 1 and seen.errors == []
+
+
+def test_a_declared_line_is_dashed_without_a_figure_and_a_tool_call_has_a_head_at_each_end_through_the_guards(page, dashboard):
+    sentence = "A line with a head at each end is a request and its answer."
+    answer = {**TREE, "legend": [sentence],
+              "kinds": [*[{**kind, "both": kind["key"] == "tool"} for kind in TREE["kinds"]],
+                        {"key": "dashboard", "label": "Dashboard read", "heading": "Dashboard reads", "what": "Declared."}],
+              "nodes": [*TREE["nodes"][:6], _node("guards", "api", "Security and guards", opens=True), *TREE["nodes"][6:]],
+              "edges": [*TREE["edges"], {**_edge("engine", "api", "dashboard", None), "basis": "declared"},
+                        _edge("skills", "guards", "tool", 8), _edge("guards", "api", "tool", 8)]}
+    dashboard.api["/flow/trace"] = {**TRACE, "kinds": [
+        {**kind, "both": kind["key"] in ("tool", "request"), "through": ["api_client", "guards"] if kind["key"] == "request" else kind["through"]}
+        for kind in TRACE["kinds"]]}
+    seen = _open(page, dashboard, answer=answer)
+    dash = "element => getComputedStyle(element).strokeDasharray"
+    # Declared: dashed, no figure, no dot, and its words say so; it is not a count that is missing.
+    stated = page.locator(".flow-edge.is-declared")
+    assert stated.count() == 1 and stated.locator(".flow-line").evaluate(dash) != "none"
+    assert stated.locator(".flow-hit").get_attribute("aria-label") == "Engine to API, Dashboard read: declared, not counted"
+    assert stated.locator(".flow-count").text_content() == "" and stated.locator("circle").count() == 0
+    # Measured: solid, with its figure.
+    measured = page.locator('.flow-edge:has(.flow-hit[aria-label="Skills to Security and guards, Tool call: 8"])')
+    assert measured.locator(".flow-line").evaluate(dash) == "none" and measured.locator(".flow-count").text_content() == "8"
+    # A tool call is a request and its answer: a head at each end, and the legend says so in one sentence.
+    heads = page.evaluate("Object.fromEntries([...document.querySelectorAll('.flow-edge')].map(edge => "
+                          "[edge.querySelector('.flow-hit').getAttribute('aria-label'), edge.querySelectorAll('.flow-head').length]))")
+    assert heads["Skills to Security and guards, Tool call: 8"] == heads["Security and guards to API, Tool call: 8"] == 2
+    assert heads["Engine to Model gateway, Provider request: 9"] == heads["Engine to API, Dashboard read: declared, not counted"] == 0
+    assert page.locator("#flow-legend").inner_text().count(sentence) == 1
+    cell = page.locator("#flow-table td.flow-figure[title]")
+    assert cell.count() == 1 and cell.text_content() == "—" and "unavailable" not in cell.get_attribute("class")
+    # A lit relation enters the API through the guards; a request has two heads, a read keeps its one, back.
+    page.locator('[data-node="agent:aria"]').click()
+    page.wait_for_selector(".flow-trace-step")
+    heads = page.evaluate("Object.fromEntries([...document.querySelectorAll('.flow-trace-step')].map(step => "
+                          "[step.getAttribute('aria-label'), step.querySelectorAll('.flow-trace-head').length]))")
+    assert heads["Skills to Security and guards, Request to the API, declared, not counted"] == 2
+    assert heads["Security and guards to API, Request to the API, declared, not counted"] == 2
+    assert heads["Aria to Skills, Tool call, measured: 5"] == 2 and heads["Engine to Aria, Scheduled run, measured: 3"] == 1
+    assert heads["Memory to API, Read, declared, not counted"] == 1 and "guards" in page.evaluate(TRACED) and seen.errors == []

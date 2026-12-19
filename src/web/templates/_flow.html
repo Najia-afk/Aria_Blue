@@ -260,8 +260,18 @@
         fill: none;
         stroke: var(--flow-colour);
         stroke-width: 1.6;
-        stroke-dasharray: 6 5;
         stroke-linecap: round;
+    }
+    /* Measured: solid, with its figure. Declared in the code and not counted: dashed, without one. */
+    .flow-edge.is-declared .flow-line {
+        opacity: 0.75;
+        stroke-dasharray: 6 5;
+    }
+    .flow-head {
+        fill: var(--flow-colour);
+    }
+    .flow-edge.is-idle .flow-head {
+        opacity: 0.3;
     }
     .flow-edge.is-idle .flow-line {
         opacity: 0.3;

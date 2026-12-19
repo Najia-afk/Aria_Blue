@@ -41,12 +41,24 @@ def _parse_jsonb(val, default):
     return val
 
 
-def _guard_rows(guard: str):
-    """The rows of one guard (aria_engine/guard_events.py): by its name, or the blocked rows of its source."""
+def _guard_rows(guard: str, events=None):
+    """The rows of one guard (aria_engine/guard_events.py): by its name, or the blocked rows of its source.
+    ``events``: the model of the stored events when a reader of another module (the flow) brings its own."""
+    events = SecurityEvent if events is None else events
     source = guard_events.BY_SOURCE.get(guard)
     if source:
-        return and_(SecurityEvent.source == source, SecurityEvent.blocked == True)  # noqa: E712
-    return SecurityEvent.threat_type == guard
+        return and_(events.source == source, events.blocked == True)  # noqa: E712
+    return events.threat_type == guard
+
+
+def _refusals(events=None):
+    """How many refusals one row stands for: the count the helper wrote on its own row, else one."""
+    events = SecurityEvent if events is None else events
+    return case(
+        (events.details["guard"].astext == events.threat_type,
+         cast(events.details["count"].astext, Integer)),
+        else_=1,
+    )
 
 
 def _latest(created, counted_again: str | None) -> str | None:
@@ -66,11 +78,7 @@ async def api_security_guards(db: AsyncSession = Depends(get_db)):
     window its row began in; any other row is one refusal. A guard without a row answers null.
     """
     now = datetime.now(timezone.utc)
-    refusals = case(
-        (SecurityEvent.details["guard"].astext == SecurityEvent.threat_type,
-         cast(SecurityEvent.details["count"].astext, Integer)),
-        else_=1,
-    )
+    refusals = _refusals()
 
     def within(**age):
         return func.coalesce(func.sum(refusals).filter(SecurityEvent.created_at > now - timedelta(**age)), 0)

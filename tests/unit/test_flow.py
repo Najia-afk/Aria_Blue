@@ -121,7 +121,7 @@ def test_the_nodes_are_the_layers_in_order_the_listed_agents_and_the_store_group
     client, _, _, flow = api
     body = client.get("/flow").json()
     assert [layer["key"] for layer in body["layers"]] == [
-        "operator", "engine", "agents", "skills", "api_client", "api", "orm", "database", "models"]
+        "triggers", "turn", "agents", "skills", "api_client", "api", "orm", "database", "models"]
     assert [layer.get("outside", False) for layer in body["layers"]] == [False] * 8 + [True]
     by_layer = {}
     for node in body["nodes"]:
@@ -145,17 +145,17 @@ def test_every_edge_carries_the_count_of_its_rows_and_says_what_it_counts(api):
     edges = _edges(body)
     count = lambda *key: edges[key]["count"]  # noqa: E731
     # Scheduled runs by agent; an agent without a run has an edge with 0, an unlisted id is not dropped.
-    assert [count("engine", f"agent:{name}", "schedule") for name in ("aria", "analyst", "publisher", "other")] == [5, 0, 0, 2]
-    assert edges["engine", "agent:aria", "schedule"]["parts"] == [{"label": "success", "count": 4}, {"label": "none", "count": 1}]
+    assert [count("chat_engine", f"agent:{name}", "schedule") for name in ("aria", "analyst", "publisher", "other")] == [5, 0, 0, 2]
+    assert edges["chat_engine", "agent:aria", "schedule"]["parts"] == [{"label": "success", "count": 4}, {"label": "none", "count": 1}]
     assert count("agent:aria", "agent:analyst", "delegation") == 2 and count("agent:other", "agent:analyst", "delegation") == 1
     assert count("agent:aria", "skills", "tool") == 7 and count("agent:publisher", "skills", "tool") == 0
-    assert count("skills", "api_client", "tool") == count("api_client", "api", "tool") == 11
+    assert count("skills", "api_client", "tool") == count("api_client", "guards", "tool") == count("guards", "api", "tool") == 11
     # Provider requests by class and by provider; the operator's chat is its class.
-    assert count("operator", "engine", "chat") == 5 and count("engine", "gateway", "model") == 12
+    assert count("operator", "chat_engine", "chat") == 5 and count("chat_engine", "gateway", "model") == 12
     assert edges["gateway", "provider", "model"]["parts"] == [{"label": "p1", "count": 11}, {"label": "p2", "count": 1}]
     # A recall that was off by policy searched nothing and is not counted.
-    assert count("engine", "embedding", "embedding") == count("engine", "store:memory", "recall") == 4
-    assert count("engine", "store:sessions", "recall") == 2
+    assert count("chat_engine", "embedding", "embedding") == count("chat_engine", "store:memory", "recall") == 4
+    assert count("chat_engine", "store:sessions", "recall") == 2
     assert [count("orm", f"store:{key}", "write") for key in ("memory", "tickets_goals", "sessions", "usage", "social")] == [7, 1, 40, 12, 3]
     assert count("api", "orm", "write") == 63 and count("api", "store:social", "post") == 1
     assert count("agent:aria", "store:tickets_goals", "ticket") == 2 and count("agent:analyst", "store:tickets_goals", "result") == 1
@@ -188,8 +188,8 @@ def test_a_source_that_cannot_be_read_gives_null_and_the_rest_of_the_answer_stan
     assert session.rollbacks == 3
     # Without the list every agent is one node, and its counts are still those of the rows.
     assert [node["id"] for node in body["nodes"] if node["layer"] == "agents"] == ["agent:other"]
-    assert edges["engine", "agent:other", "schedule"]["count"] == 7
-    assert [edge["count"] for edge in _edges(body, "tool").values()] == [None, None, None]
+    assert edges["chat_engine", "agent:other", "schedule"]["count"] == 7
+    assert [edge["count"] for edge in _edges(body, "tool").values()] == [None] * 4
     assert edges["orm", "store:tickets_goals", "write"]["count"] is None and edges["api", "orm", "write"]["count"] is None
     assert edges["orm", "store:memory", "write"]["count"] == 7 and _edges(body, "delegation") == {}
 
@@ -209,7 +209,7 @@ def test_the_flow_gives_each_agent_its_parent_and_counts_the_rows_that_name_no_a
     nodes = {node["id"]: node for node in body["nodes"]}
     assert [nodes[f"agent:{name}"]["parent"] for name in ("aria", "analyst", "publisher")] == [None, "agent:aria", "agent:aria"]
     assert [node["id"] for node in body["nodes"] if node["opens"]] == [
-        "engine", "agent:aria", "skills", "api", *(f"store:{key}" for key, _, _ in flow.STORE_GROUPS), "gateway", "provider"]
+        "engine", "agent:aria", "skills", "guards", "api", *(f"store:{key}" for key, _, _ in flow.STORE_GROUPS), "gateway", "provider"]
     # Two runs of an unlisted id, a delegation whose starter is archived, a tool call without an agent.
     other = nodes["agent:other"]
     assert (other["label"], other["count"], other["sub"], other["parent"]) == ("No agent recorded", 4, "4 rows of the period", None)
@@ -346,7 +346,7 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert figures == {"Models used": 2, "Provider requests": 7, "Tokens in": 111, "Tokens out": 23, "Models of the catalog": 1}
     assert [(row["label"], row["key"], row["count"], row["tokens_in"], row["tokens_out"]) for row in groups["models"]] == [
         ("Model One", "m-1", 6, 101, 21), ("m-2", "m-2", 1, 10, 2)]
-    assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("engine", "model:m-1", 6), ("engine", "model:m-2", 1)]
+    assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("chat_engine", "model:m-1", 6), ("chat_engine", "model:m-2", 1)]
     body, figures, groups = _node(client, "provider")
     assert [(row["label"], row["count"]) for row in groups["providers"]] == [("p1", 6), ("p2", 1)] and figures["Providers used"] == 2
     assert [edge["source"] for edge in body["edges"]] == ["gateway", "gateway"] and body["link"] == FLOW["links"]["models"]
@@ -385,6 +385,50 @@ def test_a_table_that_is_not_counted_is_a_dash_with_its_reason_and_idle_and_a_ro
     assert body["idle"] == len(held) - 2 and body["limit"] == FLOW["children"]
     routers = client.get("/flow/node/api").json()
     assert routers["idle"] == 0 and all(child["no_count"] and child["count"] is None for child in routers["children"])
+
+
+def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_through_security_and_guards(api):
+    client, session, _, flow = api
+    body = client.get("/flow").json()
+    by_layer = {}
+    for node in body["nodes"]:
+        by_layer.setdefault(node["layer"], []).append(node["id"])
+    assert by_layer["triggers"] == ["operator", "engine"] and by_layer["turn"] == ["chat_engine"] and by_layer["api"] == ["guards", "api"]
+    edges = _edges(body)
+    # 16-U: neither trigger points at an agent: both start a turn, which runs in the chat engine of the API.
+    assert not [key for key in edges if key[0] in ("operator", "engine") and key[1].startswith("agent:")]
+    assert edges["operator", "chat_engine", "chat"]["count"] == 5 and edges["engine", "chat_engine", "schedule"]["count"] == 7
+    assert edges["engine", "store:sessions", "write"]["count"] == 7
+    # What the code declares and nothing counts says so: no count, no parts.
+    stated = {key: edge for key, edge in edges.items() if edge.get("basis") == "declared"}
+    assert set(stated) == {("operator", "api", "dashboard"), ("engine", "skills", "job")}
+    assert all(edge["count"] is None and edge["parts"] == [] and edge["what"] for edge in stated.values())
+    # A tool call is a request and its answer, in the layers and in a trace, which enters the API through the guards.
+    assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["tool"] and body["legend"] == FLOW["legend"]
+    steps = {kind["key"]: kind for kind in FLOW["trace"]["kinds"]}
+    assert steps["request"]["through"] == ["api_client", "guards"] and {key for key, kind in steps.items() if kind.get("both")} == {"tool", "request"}
+    assert not steps["read"].get("both") and steps["read"]["back"] is True
+    # The box of the guards: the refusals of the period by guard, with the reading of GET /security-events/guards.
+    from aria_engine import guard_events
+
+    session.rows["aria_data.security_events"] = [(3,)]
+    node, figures, groups = _node(client, "guards")
+    stored = list(guard_events.GUARDS)
+    assert stored and set(flow.declared_code.GUARDS) <= set(stored)
+    assert {row["label"]: row["count"] for row in groups["guards"] if row["label"] in stored} == dict.fromkeys(stored, 3)
+    # The security middleware counts in memory: it is named, with a dash and why, never with a 0.
+    assert [row["label"] for row in groups["guards"] if row.get("uncounted") == flow.NOT_STORED] == [one["label"] for one in FLOW["entrance"]]
+    assert figures["Guards"] == len(stored) + len(FLOW["entrance"]) and figures["Refusals of the period"] == 3 * len(stored)
+    assert node["what"] == flow._box("guards")["what"] and node["edges"] == [] and node["kind"] == "guards"
+    read = [sql for sql, _ in session.sent if "security_events" in sql]
+    assert len(read) >= len(stored) and all(sql.lstrip().startswith("SELECT") and "created_at >=" in sql for sql in read)
+    # A guard that refused nothing is idle; a reading that fails is said, not counted as none.
+    session.rows["aria_data.security_events"] = [(0,)]
+    quiet = client.get("/flow/node/guards").json()
+    assert quiet["idle"] == len(quiet["children"]) + quiet["more_children"]
+    session.broken.add("aria_data.security_events")
+    node, figures, _ = _node(client, "guards")
+    assert figures["Refusals of the period"] is None and "refusals of the guards" in node["unavailable"]
 
 
 def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):

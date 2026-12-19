@@ -57,7 +57,7 @@
         // one line. A count that is not available makes nothing idle.
         const ends = edges => new Set(edges.flatMap(edge => [edge.source, edge.target]));
         const busy = ends(answer.edges.filter(edge => edge.count > 0));
-        const unknown = ends(answer.edges.filter(edge => edge.count == null));
+        const unknown = ends(answer.edges.filter(edge => edge.count == null && edge.basis !== 'declared'));
         const moved = (node, met = new Set()) => busy.has(node.id) || unknown.has(node.id) || (!met.has(node.id) && Boolean(met.add(node.id))
             && answer.nodes.some(other => parentOf(other) === node.id && moved(other, met)));
         // A store group is idle the same way; it is never hidden: it is drawn muted, after the groups that moved.
@@ -397,6 +397,16 @@
         return element;
     }
 
+    // The head of a line at its end, or at its start pointing back (a request and its answer have both).
+    function headOf(path, atStart, name, size) {
+        const length = path.getTotalLength();
+        const tip = path.getPointAtLength(atStart ? 0 : length);
+        const before = path.getPointAtLength(atStart ? Math.min(length, 6) : Math.max(0, length - 6));
+        const angle = (Math.atan2(tip.y - before.y, tip.x - before.x) * 180) / Math.PI;
+        return make('path', { class: name, d: `M0 0L-${size} -${size / 2}L-${size} ${size / 2}Z`,
+            transform: `translate(${tip.x.toFixed(1)} ${tip.y.toFixed(1)}) rotate(${angle.toFixed(1)})` });
+    }
+
     function html(tag, className, text) {
         const element = document.createElement(tag);
         if (className) element.className = className;
@@ -560,6 +570,14 @@
         listen(group, () => nodeTip(node), () => press(node), () => around(node.id));
     }
 
+    function isStated(edge) {
+        return edge.basis === 'declared';
+    }
+
+    function countWords(edge) {
+        return isStated(edge) ? 'declared, not counted' : figure(edge.count);
+    }
+
     function dotsOf(count) {
         if (!(count > 0)) return 0;
         return Math.min(MAX_DOTS, 1 + Math.floor(Math.log2(count)));
@@ -605,9 +623,10 @@
 
     function showEdge(drawing, edge) {
         drawing.edge = edge;
-        const traffic = edge.count == null ? 'is-unknown' : edge.count > 0 ? 'is-active' : 'is-idle';
+        // A declared line is not one whose count is missing: the code goes that way and nothing counts it.
+        const traffic = isStated(edge) ? 'is-declared' : edge.count == null ? 'is-unknown' : edge.count > 0 ? 'is-active' : 'is-idle';
         drawing.group.setAttribute('class', `flow-edge ${kindClass(edge.kind)} ${traffic}`);
-        drawing.hit.setAttribute('aria-label', `${nameOf(edge.source)} to ${nameOf(edge.target)}, ${kindLabel(edge.kind)}: ${figure(edge.count)}`);
+        drawing.hit.setAttribute('aria-label', `${nameOf(edge.source)} to ${nameOf(edge.target)}, ${kindLabel(edge.kind)}: ${countWords(edge)}`);
         drawDots(drawing);
         showCount(drawing);
     }
@@ -622,6 +641,8 @@
         const hit = make('path', { class: 'flow-hit', d: data, tabindex: '0', role: 'img' });
         const group = make('g', {}, line, dots, label, hit);
         into.append(group);
+        const kind = state.answer.kinds.find(candidate => candidate.key === edge.kind);
+        if (kind && kind.both) group.insertBefore(make('g', {}, headOf(line, false, 'flow-head', 7), headOf(line, true, 'flow-head', 7)), hit);
         const drawing = { edge, group, line, dots, label, hit, data };
         state.edges.set(edge.id, drawing);
         showEdge(drawing, edge);
@@ -828,10 +849,8 @@
             const point = path.getPointAtLength(length * share);
             return { x: point.x.toFixed(1), y: point.y.toFixed(1) };
         };
-        const end = path.getPointAtLength(length), before = path.getPointAtLength(Math.max(0, length - 6));
-        const angle = (Math.atan2(end.y - before.y, end.x - before.x) * 180) / Math.PI;
-        group.append(make('path', { class: 'flow-trace-head', d: 'M0 0L-9 -4.5L-9 4.5Z',
-            transform: `translate(${end.x.toFixed(1)} ${end.y.toFixed(1)}) rotate(${angle.toFixed(1)})` }));
+        group.append(headOf(path, false, 'flow-trace-head', 9));
+        if (kind.both) group.append(headOf(path, true, 'flow-trace-head', 9));
         if (measured) group.append(make('text', { class: 'flow-count flow-trace-count', ...at(0.5) }, figure(line.count)));
         if (line.guards.size) {
             const mark = make('text', { class: 'flow-trace-guard', ...at(0.25) }, '◆');
@@ -861,10 +880,11 @@
             const a = standIn(nodes.get(step.source)), b = standIn(nodes.get(step.target));
             if (!a || !b) return;
             [...boxes(nodes.get(step.source)), ...boxes(nodes.get(step.target))].forEach(id => lit.add(id));
-            const through = (kinds.get(step.kind) || {}).through;
-            const middle = through && plan.places.has(through) && through !== a && through !== b ? through : null;
-            [a, b, middle].filter(Boolean).forEach(id => lit.add(id));
-            (middle ? [[a, middle], [middle, b]] : [[a, b]]).forEach(([from, to]) => {
+            // The way of a step: its two ends and, between them, the boxes its kind passes through that are drawn.
+            const way = [a, ...[].concat((kinds.get(step.kind) || {}).through || [])
+                .filter(id => plan.places.has(id) && id !== a && id !== b), b];
+            way.forEach(id => lit.add(id));
+            way.slice(1).map((to, at) => [way[at], to]).forEach(([from, to]) => {
                 if (from === to) return;
                 const [s, t] = (kinds.get(step.kind) || {}).back ? [to, from] : [from, to];
                 const key = [step.kind, step.basis, s, t].join('|');
@@ -1109,7 +1129,7 @@
     function linesOf(id) {
         const rows = state.drawing.edges.filter(edge => edge.source === id || edge.target === id).map(edge => ({
             label: edge.source === id ? `→ ${nameOf(edge.target)}` : `← ${nameOf(edge.source)}`,
-            sub: kindLabel(edge.kind), count: edge.count,
+            sub: kindLabel(edge.kind), ...(isStated(edge) ? { uncounted: 'declared in the code, not counted' } : { count: edge.count }),
         }));
         return rows.length ? { label: 'Lines', what: 'What moved along the lines of this node in the period.', rows, more: 0 } : null;
     }
@@ -1151,6 +1171,7 @@
         const isSkill = Boolean(inside && inside.kind === 'skill');
         const words = isSkill ? ['Skill', inside.sub].filter(Boolean).join(' · ') : inside ? inside.sub || '' : subLine(node);
         const parts = [head, html('p', 'status-source', words)];
+        if (inside && inside.what) parts.push(html('p', 'status-source flow-panel-what', inside.what));
         if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null, one.time ? null : countTone(one.value)])));
         else if (canRead(id)) parts.push(html('p', 'status-source', 'The inside of this node is not available: the API did not answer it.'));
         if (isSkill) parts.push(calledTools(inside));
@@ -1193,8 +1214,9 @@
             entry.append(html('span', 'flow-swatch'), kind.label);
             return entry;
         });
-        entries.push(html('li', 'flow-legend-note', 'A figure on a line: what moved along it in the period; more dots, moving faster: more. A faint line: none. A dotted line: not available. ▸: a box that opens.'));
+        entries.push(html('li', 'flow-legend-note', 'A figure on a line: what moved along it in the period; more dots, moving faster: more. A faint line: none. A dashed line without a figure: declared in the code, not counted. A dotted line: not available. ▸: a box that opens.'));
         entries[entries.length - 1].append(html('span', 'flow-legend-trace', 'A muted box: no traffic in the period; with "Hide idle" on, what did not move is one line "N idle". —: not counted, a count would read the whole table. In a trace, a solid line with a figure was measured in the period; a dashed line without a figure is declared in the code and was not counted. Its head points towards the database for a write and back from it for a read. ◆: a guard stands on the step.'));
+        (Array.isArray(answer.legend) ? answer.legend : []).forEach(words => entries[entries.length - 1].append(html('span', 'flow-legend-trace', words)));
         document.getElementById('flow-legend').replaceChildren(...entries);
     }
 
@@ -1214,8 +1236,9 @@
         const idle = [];
         edges.forEach(edge => {
             const row = html('tr');
-            const count = html('td', 'flow-figure', figure(edge.count));
-            count.classList.toggle('unavailable', edge.count == null);
+            const count = html('td', 'flow-figure', isStated(edge) ? '—' : figure(edge.count));
+            if (isStated(edge)) count.title = 'declared in the code, not counted';
+            count.classList.toggle('unavailable', edge.count == null && !isStated(edge));
             toneFigure(count, countTone(edge.count));
             row.append(html('td', '', nameOf(edge.source)), html('td', '', nameOf(edge.target)), count);
             if (edge.count === 0) {
@@ -1329,7 +1352,7 @@
     function edgeTip(edge) {
         const lines = [
             html('strong', '', `${nameOf(edge.source)} → ${nameOf(edge.target)}`),
-            html('span', 'flow-tip-figure', `${kindLabel(edge.kind)}: ${figure(edge.count)}`),
+            html('span', 'flow-tip-figure', `${kindLabel(edge.kind)}: ${countWords(edge)}`),
             html('span', '', edge.what || ''),
         ];
         if (edge.of > 1) lines.push(html('span', '', `One line for ${edge.of}: the agents under a closed agent count with it.`));

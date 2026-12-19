@@ -38,7 +38,7 @@ from aria_models import workspace as workspace_catalog
 from db.models import (
     ActivityLog, AgentSession, EngineAgentState, EngineChatMessage, EngineChatMessageArchive, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
     ImprovementProposal, KnowledgeEntity, KnowledgeRelation, LessonLearned, Memory, ModelUsage, RecallLog,
-    SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
+    SecurityEvent, SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
     TicketRun, WebsiteSource, WorkingMemory,
 )
 from deps import SESSION_STARTER_KEY, get_db
@@ -58,6 +58,8 @@ LAYERS = tuple((layer["key"], layer["label"]) for layer in _FLOW["layers"] if no
 OUTSIDE_LAYER = next((layer["key"], layer["label"]) for layer in _FLOW["layers"] if layer.get("outside"))
 KINDS = tuple((kind["key"], kind["label"], kind["heading"], kind["what"]) for kind in _FLOW["kinds"])
 _COLOUR = {kind["key"]: kind["colour"] for kind in _FLOW["kinds"]}
+# The kinds of line that are a request and its answer: a page draws a head at each end.
+_BOTH = frozenset(kind["key"] for kind in _FLOW["kinds"] if kind.get("both"))
 # The nodes with an inside a page can draw under them; an agent has one when it has sub-agents.
 OPENS = frozenset(box["id"] for box in _FLOW["boxes"] if box.get("opens"))
 
@@ -81,11 +83,14 @@ def store_groups(tables, rules=_FLOW["stores"], created=_FLOW["created_columns"]
 
 STORE_GROUPS = store_groups(Memory.metadata.tables)
 OTHER_AGENTS = "agent:other"
+# Where a turn of an agent runs (the chat engine the API builds), and the entrance of the API: boxes of the catalog.
+TURN = "chat_engine"
+GUARDS_BOX = "guards"
 _SEARCHED = (recall_policy.SENT, recall_policy.NOTHING)
 NOTE = (
     "Every count is the rows of the period in the table its edge names, counted by the API without a model. "
     "null: the source could not be read. Requests of api_client to the API are not stored: the edges between "
-    "the skills and the API carry the tool calls."
+    "the skills and the API carry the tool calls. An edge with basis declared is read from the code: it has no count."
 )
 
 
@@ -202,6 +207,16 @@ def _edge(source: str, target: str, kind: str, parts: dict | None, what: str, co
             "count": count, "what": what, "parts": _parts(parts)}
 
 
+def _stated(source: str, target: str, kind: str, what: str) -> dict:
+    """A line the code declares and no stored row counts: a page draws it dashed, without a figure."""
+    return {**_edge(source, target, kind, None, what, count=None), "basis": DECLARED}
+
+
+def _box(box_id: str) -> dict:
+    """A fixed box as the catalog words it."""
+    return next(box for box in _FLOW["boxes"] if box["id"] == box_id)
+
+
 def _name(value) -> str:
     return "none" if value is None else str(value)
 
@@ -236,7 +251,24 @@ async def _schedule_edges(source: _Source, since: datetime, agents: _Agents) -> 
         EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED)))
     what = (f"Runs of scheduled jobs the scheduler started for this agent, by outcome ({_t(EngineRun)}, kind "
             f"{engine_runs.CRON}; none: still open). A skipped cycle was not started and is not counted.")
-    return [_edge("engine", node, "schedule", parts, what) for node, parts in _by_agent(agents, rows).items()]
+    posted = ("Runs of scheduled jobs the scheduler started, by outcome: a prompt job is posted to the API's chat endpoint as a "
+              f"scheduled session and its turn runs in the chat engine ({_t(EngineRun)}, kind {engine_runs.CRON}). The row does not "
+              "say which kind of job ran: a skill or pipeline job, which does not pass here, counts too.")
+    return [_edge("engine", TURN, "schedule", _by(rows, 1), posted),
+            *[_edge(TURN, node, "schedule", parts, what) for node, parts in _by_agent(agents, rows).items()]]
+
+
+async def _trigger_edges(source: _Source, since: datetime) -> list[dict]:
+    """What a trigger does beside starting a turn: the scheduler's own rows, measured, and the ways the code declares."""
+    rows = await source.rows("rows of the scheduler", _grouped((EngineRun.outcome,), EngineRun.kind == engine_runs.CRON, EngineRun.started_at >= since))
+    return [
+        _edge("engine", _store_with(EngineRun), "write", _by(rows, 0),
+              f"Run rows the scheduler wrote itself in the period, by outcome, a skipped cycle too ({_t(EngineRun)}, kind "
+              f"{engine_runs.CRON}). These rows do not pass the API; they are also among the rows written of their store group."),
+        _stated("operator", "api", "dashboard", "The dashboard asks the API for what its pages show. Page loads are not stored."),
+        _stated("engine", "skills", "job", "A skill or pipeline job calls its skill in the scheduler's process, and the skill reaches "
+                "the API through the API client. A run row does not say which kind of job it was."),
+    ]
 
 
 def _delegations(since: datetime):
@@ -268,7 +300,8 @@ async def _tool_edges(source: _Source, since: datetime, agents: _Agents) -> list
         *[_edge(node, "skills", "tool", parts, f"Tool calls this agent made, by skill ({_t(SkillInvocation)}).")
           for node, parts in _by_agent(agents, rows).items()],
         _edge("skills", "api_client", "tool", by_skill, through),
-        _edge("api_client", "api", "tool", by_skill, through),
+        _edge("api_client", GUARDS_BOX, "tool", by_skill, through),
+        _edge(GUARDS_BOX, "api", "tool", by_skill, through),
     ]
 
 
@@ -279,10 +312,11 @@ async def _model_edges(source: _Source, since: datetime) -> list[dict]:
     by_class, by_provider = _by(rows, 0), _by(rows, 1)
     table = f"{_t(ModelUsage)}, the call kinds of a provider request"
     return [
-        _edge("operator", "engine", "chat", None,
-              f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}).",
+        _edge("operator", TURN, "chat", None,
+              f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}). "
+              "A chat turn enters the API at its chat endpoint and runs in the chat engine there.",
               count=None if by_class is None else by_class.get(allowance.OPERATOR_CHAT, 0)),
-        _edge("engine", "gateway", "model", by_class, f"Provider requests, by request class ({table})."),
+        _edge(TURN, "gateway", "model", by_class, f"Provider requests, by request class ({table})."),
         _edge("gateway", "provider", "model", by_provider, f"Provider requests, by provider ({table})."),
     ]
 
@@ -294,12 +328,12 @@ async def _recall_edges(source: _Source, since: datetime) -> list[dict]:
     counted = (f"{_t(RecallLog)}, outcome {' or '.join(_SEARCHED)}; a recall that was off by policy or "
                "kept from an isolated agent did not search and is not counted")
     return [
-        _edge("engine", "embedding", "embedding", of_kind(recall_policy.SEMANTIC),
+        _edge(TURN, "embedding", "embedding", of_kind(recall_policy.SEMANTIC),
               f"Queries of semantic recalls: each is embedded by the local model or answered from its cache ({counted}). "
               "Embeddings made when a memory is stored are not here."),
-        _edge("engine", _store_with(SemanticMemory), "recall", of_kind(recall_policy.SEMANTIC),
+        _edge(TURN, _store_with(SemanticMemory), "recall", of_kind(recall_policy.SEMANTIC),
               f"Semantic recalls that searched her memories, by outcome ({counted})."),
-        _edge("engine", _store_with(EngineChatSession), "recall", of_kind(recall_policy.ARCHIVE),
+        _edge(TURN, _store_with(EngineChatSession), "recall", of_kind(recall_policy.ARCHIVE),
               f"Recalls that searched the archived conversations, by outcome ({counted})."),
     ]
 
@@ -393,6 +427,7 @@ async def flow(
     edges = [
         *await _model_edges(source, since),
         *await _schedule_edges(source, since, agents),
+        *await _trigger_edges(source, since),
         *await _delegation_edges(source, since, agents),
         *await _tool_edges(source, since, agents),
         *await _write_edges(source, since),
@@ -406,8 +441,9 @@ async def flow(
         "refresh_seconds": _FLOW["refresh_seconds"],
         "layers": [*({"key": key, "label": label} for key, label in LAYERS),
                    {"key": OUTSIDE_LAYER[0], "label": OUTSIDE_LAYER[1], "outside": True}],
-        "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key]}
+        "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key], "both": key in _BOTH}
                   for key, label, heading, what in KINDS],
+        "legend": _FLOW["legend"],
         "nodes": _nodes(agents),
         "edges": edges,
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
@@ -679,7 +715,7 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
     ordered = None if jobs is None else sorted(jobs, key=lambda job: (job[4] or never, str(job[1])), reverse=True)
     state = lambda job: " · ".join(["enabled" if job[3] else "disabled", job[5] or "never run"])  # noqa: E731
     return {
-        "kind": "engine", "label": "Engine", "sub": "scheduler, sessions",
+        "kind": "engine", "label": _box("engine")["label"], "sub": _box("engine")["sub"],
         "figures": [
             _figure("Scheduled jobs", None if jobs is None else len(jobs)),
             _figure("Enabled", None if jobs is None else sum(1 for job in jobs if job[3])),
@@ -725,7 +761,7 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
     listed = None if rows is None else _busiest([
         _row((names or {}).get(key, key) if by_model else key, count=one["count"], key=key, tokens_in=one["in"], tokens_out=one["out"],
              sub=f"{one['in']} tokens in · {one['out']} out · {', '.join(sorted(one['with']))}") for key, one in used.items()])
-    prefix, feeder = ("model", "engine") if by_model else ("provider", "gateway")
+    prefix, feeder = ("model", TURN) if by_model else ("provider", "gateway")
     what = f"Provider requests of the period ({_t(ModelUsage)}, the call kinds of a provider request)."
     return {
         "kind": "models", "label": "Model gateway" if by_model else "Provider",
@@ -760,11 +796,65 @@ def _api_inside(app) -> dict:
     counted: Counter = Counter(route.endpoint.__module__.rsplit(".", 1)[-1] for route in _api_routes(app.routes))
     routers = _busiest([_row(name, count=count) for name, count in counted.items()])
     return {
-        "kind": "api", "label": "API", "sub": "FastAPI routes",
+        "kind": "api", "label": _box("api")["label"], "sub": _box("api")["sub"],
         "figures": [_figure("Routers", len(counted)), _figure("Routes", sum(counted.values()))],
         "groups": [_group("routers", "Routers", "The modules whose routes the application serves, with their number of routes.", routers)],
         "children": [_child(f"router:{row['label']}", row["label"], f"{row['count']} routes", None, role="router", no_count=True) for row in routers],
         "edges": [],
+    }
+
+
+NOT_STORED = "declared in the code: its refusals are not stored"
+
+
+def _refusal_reading():
+    """The reading of GET /security-events/guards: the guards that store their refusals with their words, the
+    rows of one guard and what one row counts; None when it cannot be had here."""
+    try:
+        from aria_engine import guard_events
+        from routers.security import _guard_rows, _refusals
+
+        return dict(guard_events.GUARDS), _guard_rows, _refusals
+    except Exception as exc:
+        logger.warning("flow: the reading of the guards could not be had: %s", exc)
+        return None
+
+
+async def _guards_inside(source: _Source, since: datetime) -> dict:
+    """The entrance of the API: each guard that stores its refusals with those of the period, then what stores
+    none: the security middleware (the catalog names it) and a guard the code declares (declared_map.py)."""
+    box, reading = _box(GUARDS_BOX), _refusal_reading()
+    if reading is None:
+        source.unavailable.append("the guards that store their refusals")
+    stored, of_guard, refusals = reading or ({}, None, None)
+    counted = {}
+    for guard in stored:
+        rows = await source.rows("refusals of the guards", select(func.coalesce(func.sum(refusals(SecurityEvent)), 0)).where(
+            of_guard(guard, SecurityEvent), SecurityEvent.created_at >= since))
+        counted[guard] = None if rows is None else int(rows[0][0] or 0) if rows else 0
+    known = [count for count in counted.values() if count is not None]
+    unstored = (*((one["key"], one["label"], one["what"]) for one in _FLOW["entrance"]),
+                *((guard, guard, words) for guard, words in declared_code.GUARDS.items() if guard not in stored))
+    rows = _busiest([_row(guard, key=guard, count=counted[guard], sub=words) for guard, words in stored.items()]) + [
+        _row(label, key=key, count=None, sub=words, uncounted=NOT_STORED) for key, label, words in unstored]
+
+    def child(row: dict) -> dict:
+        silent = "uncounted" in row
+        sub = DASH if silent else "not available" if row["count"] is None else f"{row['count']} refused"
+        return _child(f"guard:{row['key']}", row["label"], sub, row["count"], role="guard",
+                      title=f"{row['sub']} ({NOT_STORED})" if silent else row["sub"], **({"counted": False} if silent else {}))
+
+    return {
+        "kind": GUARDS_BOX, "label": box["label"], "sub": box["sub"],
+        "figures": [
+            _figure("Guards", len(rows)), _figure("Guards that store their refusals", len(stored) if reading else None),
+            _figure("Refusals of the period", sum(known) if len(known) == len(stored) and reading else None),
+            _figure("Guards that refused", sum(1 for count in known if count) if len(known) == len(stored) and reading else None),
+        ],
+        "groups": [_group("guards", "Guards", "Each guard that stores its refusals with those of the period "
+                          f"({_t(SecurityEvent)}: a row is one refusal, or as many as it counts of the same one), then the "
+                          "guards the code declares that store none.", rows)],
+        "children": [child(row) for row in rows], "edges": [],
     }
 
 
@@ -829,6 +919,8 @@ async def _inside(node_id: str, source: _Source, since: datetime, agents: _Agent
         return await _models_inside(node_id, source, since)
     if node_id == "api":
         return _api_inside(app)
+    if node_id == GUARDS_BOX:
+        return await _guards_inside(source, since)
     if node_id.startswith("store:"):
         return await _store_inside(node_id, source, since)
     return _plain_inside(node_id, agents)
@@ -865,6 +957,7 @@ async def flow_node(
         "id": node_id,
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         **inside, **_drawn(inside),
+        "what": next((box.get("what") for box in _FLOW["boxes"] if box["id"] == node_id), None),
         "link": links.get(node_id) or links.get(inside["kind"]),
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
     }
@@ -1385,7 +1478,7 @@ async def flow_trace(
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         "bases": [{"key": key, "label": label, "what": what} for key, label, what in BASES],
         "kinds": [{"key": kind["key"], "label": kind["label"], "colour": kind["colour"], "through": kind.get("through"),
-                   "back": bool(kind.get("back"))} for kind in _TRACE["kinds"]],
+                   "back": bool(kind.get("back")), "both": bool(kind.get("both"))} for kind in _TRACE["kinds"]],
         "note": TRACE_NOTE,
     }
     missing = [*([] if listed is not None else ["the agent list"]), *mapped["unavailable"]]
