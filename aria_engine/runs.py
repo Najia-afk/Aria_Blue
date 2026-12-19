@@ -84,6 +84,16 @@ def runs_started_by(run_id):
     return select(EngineRun.id).where(EngineRun.parent_run_id == run_id)
 
 
+def cron_runs_since(since):
+    """The runs of scheduled jobs started since a moment, counted by outcome, as a query: what
+    "Cron runs today" of GET /stats reads (15-H). A run that has not ended counts as "open"."""
+    from db.models import EngineRun
+
+    return (select(func.coalesce(EngineRun.outcome, "open"), func.count())
+            .where(EngineRun.kind == CRON, EngineRun.started_at >= since)
+            .group_by(EngineRun.outcome))
+
+
 async def open_run(
     db_factory, *, kind: str, job_id: str | None = None, agent_id: str | None = None,
     session_id=None, started_by_session=None,
