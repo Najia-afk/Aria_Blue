@@ -102,6 +102,24 @@ def is_operator_request(request: Request) -> bool:
     return bool(presented) and secrets.compare_digest(presented, ARIA_ADMIN_KEY)
 
 
+def key_class(request: Request) -> str:
+    """The class of the key a request was made with, for the record of who acted (C-9).
+
+    OPERATOR: the dashboard's operator key. "admin": the admin key as API key, as the admin
+    routes ask for it. "api": the standard key. "none": no key that this server knows, also
+    when none is configured.
+    """
+    def presents(header: str, key: str) -> bool:
+        value = request.headers.get(header, "")
+        return bool(key and value) and secrets.compare_digest(value.encode(), key.encode())
+
+    if presents("X-Operator-Key", ARIA_ADMIN_KEY):
+        return OPERATOR
+    if presents("X-API-Key", ARIA_ADMIN_KEY):
+        return "admin"
+    return "api" if presents("X-API-Key", ARIA_API_KEY) else "none"
+
+
 async def validate_ws_api_key(api_key: str | None) -> bool:
     """Validate API key for WebSocket connections.
 

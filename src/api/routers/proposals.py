@@ -15,6 +15,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from auth import OPERATOR, is_operator_request
+from operator_log import name_action
 from db.models import ImprovementProposal
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
@@ -164,6 +165,7 @@ async def review_proposal(
     else:
         _record_decision(proposal, note, decided_by)
     proposal.status = new_status
+    name_action(request, f"proposal.{new_status}", str(proposal.id))  # C-9: the log names the decision
     await db.commit()
     return {"updated": True, "id": str(proposal.id), "status": new_status}
 
@@ -178,5 +180,6 @@ async def delete_proposal(proposal_id: str, request: Request, db: AsyncSession =
     if not row:
         raise HTTPException(status_code=404, detail="Proposal not found")
     await db.delete(row)
+    name_action(request, "proposal.deleted", proposal_id)
     await db.commit()
     return {"deleted": True, "id": proposal_id}

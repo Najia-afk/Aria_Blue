@@ -676,6 +676,26 @@ class EngineSigningKey(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
 
+class OperatorAction(Base):
+    """One action of the operator that has no ticket: an approval, a rejection, a deletion, an admin route (C-9).
+
+    Append-only: src/api/operator_log.py inserts, and no code updates or deletes a row (a
+    database role enforces it later: DA-7). Clean-up: none; a row is never removed.
+    """
+
+    __tablename__ = "operator_actions"
+    __table_args__ = {"schema": "aria_engine"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    key_class: Mapped[str] = mapped_column(String(20), nullable=False)  # the classes: auth.key_class
+    action: Mapped[str] = mapped_column(String(200), nullable=False)
+    target: Mapped[str | None] = mapped_column(String(500))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+Index("idx_operator_actions_created", OperatorAction.created_at.desc())
+
+
 # ── Agent Performance (pheromone scoring) ─────────────────────────────────
 
 class AgentPerformance(Base):

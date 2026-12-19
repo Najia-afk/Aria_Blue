@@ -138,6 +138,13 @@ def test_runs_table_and_the_run_of_a_usage_row_are_made_at_start_with_no_key_to_
     assert report["failed"] == []
 
 
+def test_the_operator_log_table_is_made_at_start(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch)
+    table = next(s for s, _ in conn.statements if s.startswith("CREATE TABLE IF NOT EXISTS aria_engine.operator_actions "))
+    assert all(f"{column} " in table for column in ("key_class", "action", "target", "created_at"))
+    assert "REFERENCES" not in table and report["failed"] == []
+
+
 def test_health_reports_missing_columns_and_a_bootstrap_that_did_not_run(session, monkeypatch):
     tables = session.Base.metadata.sorted_tables
     names, every = [(t.name,) for t in tables], [(t.schema, t.name, c.name) for t in tables for c in t.columns]
