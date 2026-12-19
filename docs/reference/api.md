@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-359 routes. Every path is below the root path `/api` of the app.
+361 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -221,6 +221,7 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/engine/sessions` | `list_sessions` | api |
 | GET | `/engine/sessions/stats` | `get_session_stats` | api |
 | GET | `/engine/sessions/archived` | `list_archived_sessions` | api |
+| GET | `/engine/sessions/children` | `list_child_sessions` | api |
 | GET | `/engine/sessions/{session_id}` | `get_session` | api |
 | GET | `/engine/sessions/{session_id}/messages` | `get_session_messages` | api |
 | GET | `/engine/sessions/{session_id}/transcript` | `read_session_transcript` | api |
@@ -609,6 +610,7 @@ Included without a route of its own in `src/api/routers/`:
 | Method | Path | Handler | Key |
 |---|---|---|---|
 | GET | `/tickets/board` | `ticket_board` | api |
+| GET | `/tickets/activity` | `ticket_activity` | api |
 | GET | `/tickets/{ticket_id}/cost` | `ticket_cost` | api |
 
 ## src/api/routers/ticket_schedule.py
