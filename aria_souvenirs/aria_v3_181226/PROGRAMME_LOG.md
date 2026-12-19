@@ -388,3 +388,30 @@ are unexplained and the lead cannot read the log (`gh` is not logged in on this 
 
 **Scratch database `aria_restore_drill`** (1.8 GB, restored from the 13:54 dump and then used
 for rehearsals) is still in `aria-db`. The clones under `~/.aria_clones/` are kept.
+
+## 2026-12-19 16:40 to 17:10 UTC — CI explained and fixed; branches deleted; this folder committed
+
+**CI.** The owner sent the failed job of `5cd0a29`. Read through the GitHub tool, its log shows
+17 failures in three files, all after one fixture of `test_isolated_agent_gets_no_memory.py`:
+`monkeypatch.setattr(db.models, "EngineAgentState", …)` on the `MagicMock` that stands in for
+`db` under `tests/unit`. With pytest 9.2 (CI installs the newest) the undo deletes the name, a
+`MagicMock` remembers a deleted name, and every later `from db.models import EngineAgentState`
+fails, so no agent row is read and no notice is added. Reproduced here by upgrading pytest
+(17 failed), fixed in `tests/unit/conftest.py` (a stub module whose `__delattr__` forgets), with
+a test. All four test environments now run pytest 9.2.0 and pytest-asyncio 1.5.0; CI's command
+passes here in one process (3,220 passed). The lead's earlier guess (a logger) was wrong, and
+two attempts to reproduce on Linux were not needed: the log was readable all along.
+
+**Branches.** `dev/2026-09-25-sprint8` and `feature/secure-nas-local-llm`, both contained in
+`main`, deleted here and on GitHub at the owner's request. Only `main` remains.
+
+**This folder.** The owner: "commit all but remove the sensitive data". 116 files committed
+with 109 home paths written as `~`, two private addresses removed and one example key written
+as a placeholder; the scan of the push finds nothing. The unredacted originals are kept outside
+the repository, in the vault. The folder is still held out of Aria's memory
+(`ingest_include.yaml`), which is a separate decision.
+
+**Running:** 16-T, the trace through the layers of the diagram (a job, an agent, a skill, a
+tool, a route, a table or one conversation, both ways; measured steps solid with counts,
+declared steps dashed; a filter; one rule for idle items; the diagram's lists moved to the
+catalog and read from the registries).

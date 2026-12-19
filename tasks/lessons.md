@@ -763,3 +763,12 @@ Created aria_souvenirs/aria_v3_240226 with 8 reports + 17 sprint ticket files (5
   every lane for eight hours overnight. State the default and go on.
 - **What the owner sees outranks what the plan says.** Most of the day's work came
   from her screenshots of pages the plan called finished.
+- **The local test environment runs CI's versions.** CI installs the newest pytest on
+  every run; the lead's environments were one release behind, where a fixture's undone
+  patch left the `db` stand-in intact. On pytest 9.2 it deleted a name from the stand-in
+  and 17 later tests failed, in CI only, for two pushes. Upgrade the test tools before a
+  push, and read the failed job's log itself (the GitHub tool returns it) instead of
+  reasoning from a screenshot of its last lines.
+- **A stand-in that answers every name must keep doing so.** A `MagicMock` remembers a
+  deleted attribute for ever; a stub module shared by a whole test process needs a
+  `__delattr__` that forgets instead.
