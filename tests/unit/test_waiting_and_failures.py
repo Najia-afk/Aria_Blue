@@ -43,7 +43,8 @@ def test_the_runs_that_failed_or_were_skipped_are_listed_with_their_reason(api, 
     assert {"cron", "work_cycle", REVIEW["rows"]} <= {v for v in params.values() if isinstance(v, (str, int))}
     assert ["failed", "skipped"] in [list(v) for v in params.values() if isinstance(v, (list, tuple))]
     since = next(v for v in params.values() if isinstance(v, datetime))
-    assert timedelta(hours=11, minutes=59) < NOW - since + timedelta(minutes=1) < timedelta(hours=12, minutes=2)
+    # The clock is read here, not at import: in one long process NOW is minutes old by now.
+    assert timedelta(hours=11, minutes=59) < datetime.now(timezone.utc) - since < timedelta(hours=12, minutes=1)
     assert all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent)  # it only reads
 
 
