@@ -19,7 +19,7 @@ Which directory holds what. Counts, file lists and module lists are not kept her
 | `stacks/sandbox/` | The image of the code sandbox |
 | `deploy/` | Host files: launchd agents and the MLX guide for macOS in `deploy/mac/`, Grafana dashboards |
 | `scripts/` | Host scripts: first run, backup, seeds, health, generators |
-| `tests/` | `tests/unit` and `tests/skills` are the host suite; the files directly under `tests/`, `tests/integration` and `tests/e2e` call a running API |
+| `tests/` | `tests/unit` and `tests/skills` are the core of the host suite, whose full list of paths is in `CONTRIBUTING.md` ("Running Tests"); most files directly under `tests/`, and `tests/integration` and `tests/e2e`, call a running API |
 | `docs/` | Documents: the map, `docs/operations/`, `docs/decisions/`, feature pages, `docs/archive/` |
 | `prompts/` | Prompts for development sessions |
 | `tasks/` | `tasks/lessons.md`: what earlier sessions learned |
