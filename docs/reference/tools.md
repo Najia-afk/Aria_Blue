@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-351 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+355 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 11 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 67 | — | — |
+| `api_client` | 1 | 68 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -49,7 +49,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `social` | 3 | 7 | `api_client`, `moltbook` | active |
 | `sprint_manager` | 3 | 7 | `api_client` | active |
 | `telegram` | 3 | 4 | `api_client` | active |
-| `tickets` | 4 | 16 | `api_client` | active |
+| `tickets` | 4 | 19 | `api_client` | active |
 | `unified_search` | 3 | 4 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
@@ -122,6 +122,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__get_jobs` | `live` | Get scheduled jobs. |
 | `api_client__sync_jobs` | — | Sync jobs from scheduler. |
 | `api_client__get_allowance` | — | Read your daily allowance of model requests: what is yours now and still today, what your last cycle used, the next refill, the operator's two reserves and the hour they are released. Read-only; the… |
+| `api_client__move_allowance` | `action`*, `requests`, `ticket_id`, `until`, `note`, `move_id`, `day` | Your share of the daily allowance is yours to move. action 'hold': keep `requests` of your share back for a larger task: they start no work cycle and no scheduled wake-up of yours; a queue entry of t… |
 | `api_client__get_job_failures` | `hours`, `job` | Read-only. Why a scheduled job failed or was not started: the runs of the period that failed or were skipped, newest first: {period, runs: [{run_id, job, agent, outcome, started_at, ended_at, reason}… |
 | `api_client__get_consent_queue` | — | Read-only. What waits for the operator after the consent gate blocked a high-impact call of yours: {waiting: [{queued_at, tool, reason, status, arguments}], total, by_status, kept}, newest first. Not… |
 | `api_client__write_artifact` | `content`*, `filename`*, `category`, `subfolder`, `mode` | Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace ca… |
@@ -688,6 +689,9 @@ Tickets: one store of work with states, criteria, checks and sprints. Beside the
 | `tickets__queue_ticket` | `ticket_id`*, `agent`, `focus`, `move_to`, `note`, `paths` | Queue a ticket for the executor, which runs only what you queue. It starts a session of the agent you name with the whole ticket in its prompt (title, description, every criterion with its marks, due… |
 | `tickets__withdraw_queued` | `entry_id`* | Take a queued ticket back before the executor started it. An entry a specialist is at work on is not withdrawn: it ends with its result. |
 | `tickets__queued_tickets` | `state`, `ticket_id`, `limit` | Read the executor's queue, newest entry first: each entry with its state (`states` in the answer says what each means), the agent, the attempts, the session_id of the specialist, and in `result` the… |
+| `tickets__schedule_ticket` | `ticket_id`*, `every`, `at`, `weekday`, `on`, `agent`, `focus`, `move_to`, `note`, `paths` | Your own schedule: wake a ticket every day or every week at a time (UTC), or once. At that time the executor queues the ticket as tickets__queue_ticket does, for you or an agent you can delegate to,… |
+| `tickets__scheduled_tickets` | `state`, `ticket_id`, `limit` | Read your schedules, the next wake-up first: each with its cadence, next_due_at, the agent, how many wake-ups started (fired) and were skipped, and the entry of the newest one (last_entry_id). With s… |
+| `tickets__end_schedule` | `schedule_id`* | End one of your schedules: it wakes nothing any more and stays readable in the archive. An entry it queued already runs to its result. |
 | `tickets__ticket_events` | `ticket_id`*, `newest_first`, `limit`, `offset` | Read the history of a ticket: every change with who made it and when, and what the executor recorded. An executor_result event names the specialist's session_id, the artifact paths, the move made and… |
 | `tickets__create_sprint` | `name`*, `starts_on`, `ends_on`, `capacity`, `note` | Store a sprint: a name with optional dates, capacity and note. A name that is there is refused, and the refusal says what it holds. Tickets enter it with tickets__plan_sprint. |
 | `tickets__plan_sprint` | `sprint`*, `ticket_ids`* | Put tickets into a sprint: each carries the sprint name. One write per ticket; the answer names every ticket and fails if one was not changed. |

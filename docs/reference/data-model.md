@@ -3,7 +3,7 @@
 
 Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-65 tables in 2 schemas (`aria_data`, `aria_engine`).
+67 tables in 2 schemas (`aria_data`, `aria_engine`).
 
 - **Written by** is found by reading the code under `src`, `aria_engine`, `aria_agents`, `aria_mind`, `aria_skills`, `scripts`: a model that is constructed (insert), a model named in an insert, update or delete statement, a row that is loaded and then changed or deleted, a table named in an SQL string. A write the reading cannot follow is not listed.
 - **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 55 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
@@ -446,13 +446,25 @@ Model `TicketRun`. One piece of work on a ticket by one session; open until ``en
 
 Model `TicketQueueEntry`. One ticket an agent queued for the executor (S-226): who gets it and where the ticket goes when it is handed in.
 
-- Columns: `id` UUID, `ticket_id` UUID, `state` String(20), `queued_by` String(100), `queued_by_session` UUID, `request_class` String(30), `agent_id` String(100), `focus` String(100), `move_to` String(20), `note` Text, `paths` JSONB, `attempts` Integer, `claim_key` UUID, `claimed_at` DateTime, `lease_expires_at` DateTime, `session_id` UUID, `run_id` UUID, `result_event_id` UUID, `reason` Text, `created_at` DateTime, `ended_at` DateTime
+- Columns: `id` UUID, `ticket_id` UUID, `state` String(20), `queued_by` String(100), `queued_by_session` UUID, `request_class` String(30), `agent_id` String(100), `focus` String(100), `move_to` String(20), `note` Text, `paths` JSONB, `attempts` Integer, `claim_key` UUID, `claimed_at` DateTime, `lease_expires_at` DateTime, `session_id` UUID, `run_id` UUID, `result_event_id` UUID, `reason` Text, `schedule_id` UUID, `due_at` DateTime, `created_at` DateTime, `ended_at` DateTime
 - Primary key: `id`
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`; `run_id` → `aria_data.ticket_runs.id`
 - Unique: none
 - Indexes: `uq_ticket_queue_open_ticket` (ticket_id), `idx_ticket_queue_state` (state, created_at)
-- Written by: `src/api/routers/ticket_queue.py` (insert, update)
+- Written by: `src/api/routers/ticket_queue.py` (insert, update); `src/api/routers/ticket_schedule.py` (insert)
 - Clean-up: none. An entry ends (the states: the catalog's executor.entry_states) and is kept with its ticket; an expired lease returns it to the queue or ends it as expired. Nothing removes a row.
+
+### aria_data.ticket_schedules
+
+Model `TicketSchedule`. A recurrence, or one time, an agent put on a ticket (S-272): when it is due the ticket is queued for the executor.
+
+- Columns: `id` UUID, `ticket_id` UUID, `state` String(20), `every` String(10), `at` String(5), `weekday` String(3), `next_due_at` DateTime, `agent_id` String(100), `focus` String(100), `move_to` String(20), `note` Text, `paths` JSONB, `created_by` String(100), `created_by_session` UUID, `created_at` DateTime, `last_due_at` DateTime, `last_entry_id` UUID, `fired` Integer, `skipped` Integer, `ended_at` DateTime, `ended_by` String(100), `reason` Text
+- Primary key: `id`
+- Foreign keys: `ticket_id` → `aria_data.tickets.id`
+- Unique: none
+- Indexes: `idx_ticket_schedules_due` (state, next_due_at)
+- Written by: `src/api/routers/ticket_schedule.py` (insert, update)
+- Clean-up: at most schedule.max_active rows are active; at the bound a new one is not stored and the agent is asked which to end. An ended row is kept: the archive. Nothing removes a row.
 
 ### aria_data.ticket_events
 
@@ -779,6 +791,18 @@ Model `EngineProviderQuotaState`. What a provider last reported for one quota, a
 - Indexes: none
 - Written by: `aria_engine/allowance.py` (insert); `aria_engine/llm_gateway.py` (insert)
 - Clean-up: not stated in the model
+
+### aria_engine.allowance_moves
+
+Model `EngineAllowanceMove`. What the agent moved inside its own share of the allowance (S-276): requests held back, or brought forward.
+
+- Columns: `id` UUID, `kind` String(20), `requests` Integer, `ticket_id` UUID, `note` Text, `until_at` DateTime, `created_by` String(100), `created_by_session` UUID, `created_at` DateTime, `ended_at` DateTime, `ended_reason` Text
+- Primary key: `id`
+- Foreign keys: none
+- Unique: none
+- Indexes: `idx_allowance_moves_day` (created_at)
+- Written by: `src/api/routers/allowance_moves.py` (insert); `src/api/routers/ticket_queue.py` (update)
+- Clean-up: nothing removes a row. Rows of earlier days are the archive; allowance.moves.per_day (aria_models/models.yaml) bounds the rows of a day.
 
 ### aria_engine.rate_limit_windows
 
