@@ -322,7 +322,10 @@ class SessionManagerSkill(BaseSkill):
         try:
             if dry_run:
                 sessions = await self._fetch_sessions(limit=200)
-                ghosts = [s for s in sessions if s.get("message_count", 0) == 0]
+                ghosts = [
+                    s for s in sessions
+                    if s.get("message_count", 0) == 0 and not s.get("turn_running")
+                ]
                 return SkillResult.ok({
                     "dry_run": True,
                     "ghost_count": len(ghosts),

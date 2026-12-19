@@ -2,8 +2,10 @@
 
 Two FastAPI dependencies write it once a route has done its work: ``log_admin_action`` on the
 routers behind the admin key, and ``log_operator_action`` on the other routers, where it records
-only a request made with the dashboard's operator key. A read is not an action. A route that
-raises records nothing.
+a request made with the dashboard's operator key and one whose caller a route took for the
+operator (``auth.is_operator_request``: every caller, when no admin key is configured outside
+production). The row holds the class of the key the request really came with. A read is not an
+action. A route that raises records nothing.
 
 The action is the method and the path of the route, and the target is its path parameters,
 unless the route names them (``name_action``): a review is recorded as the decision it made.
@@ -15,7 +17,7 @@ import logging
 
 from starlette.requests import HTTPConnection
 
-from auth import OPERATOR, key_class
+from auth import OPERATOR, key_class, was_taken_for_the_operator
 
 logger = logging.getLogger("aria.api.operator_log")
 
@@ -68,7 +70,8 @@ async def log_admin_action(request: HTTPConnection):
 
 
 async def log_operator_action(request: HTTPConnection):
-    """Dependency of the other routers: records what was done with the dashboard's operator key."""
+    """Dependency of the other routers: records what was done with the operator key, or as the operator."""
     yield
-    if _is_action(request) and key_class(request) == OPERATOR:
-        await record(request, OPERATOR)
+    made_with = key_class(request)
+    if _is_action(request) and (made_with == OPERATOR or was_taken_for_the_operator(request)):
+        await record(request, made_with)

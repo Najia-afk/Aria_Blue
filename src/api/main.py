@@ -619,6 +619,7 @@ try:
     from .routers.skills import router as skills_router
     from .routers.lessons import router as lessons_router
     from .routers.proposals import router as proposals_router
+    from .routers.tickets import router as tickets_router
     from .routers.analysis import router as analysis_router
     from .routers.sentiment import router as sentiment_router
     from .routers.engine_cron import router as engine_cron_router
@@ -662,6 +663,7 @@ except ImportError:
     from routers.skills import router as skills_router
     from routers.lessons import router as lessons_router
     from routers.proposals import router as proposals_router
+    from routers.tickets import router as tickets_router
     from routers.analysis import router as analysis_router
     from routers.sentiment import router as sentiment_router
     from routers.engine_cron import router as engine_cron_router
@@ -711,6 +713,7 @@ app.include_router(data_health_router, dependencies=_api_deps)
 app.include_router(skills_router, dependencies=_api_deps)
 app.include_router(lessons_router, dependencies=_api_deps)
 app.include_router(proposals_router, dependencies=_api_deps)
+app.include_router(tickets_router, dependencies=_api_deps)
 app.include_router(analysis_router, dependencies=_api_deps)
 app.include_router(sentiment_router, dependencies=_api_deps)
 app.include_router(engine_cron_router, dependencies=_api_deps)

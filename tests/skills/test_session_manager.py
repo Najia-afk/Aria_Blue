@@ -258,6 +258,18 @@ async def test_cleanup_orphans_dry_run(session_skill, mock_api_client):
 
 
 @pytest.mark.asyncio
+async def test_cleanup_orphans_dry_run_leaves_out_a_session_whose_turn_is_running(session_skill, mock_api_client):
+    """A first turn has stored no message yet: the session is at work, not a ghost."""
+    raw = [
+        {"id": "ghost-1", "agent_id": "aria", "session_type": "interactive", "message_count": 0},
+        {"id": "at-work-1", "agent_id": "aria", "session_type": "cron", "message_count": 0, "turn_running": True},
+    ]
+    mock_api_client.get = AsyncMock(return_value=_sessions_payload(*raw))
+    result = await session_skill.cleanup_orphans(dry_run=True)
+    assert [ghost["id"] for ghost in result.data["ghosts"]] == ["ghost-1"]
+
+
+@pytest.mark.asyncio
 async def test_cleanup_orphans_live(session_skill, mock_api_client):
     """Live orphan cleanup calls the ghosts DELETE endpoint."""
     mock_api_client.delete = AsyncMock(return_value=SkillResult.ok({"deleted": 4}))

@@ -49,11 +49,15 @@ class _Sessions:
     """Stands in for NativeSessionManager: sessions and their stored messages, by id."""
 
     def __init__(self):
-        self.sessions, self.messages, self.reads = {}, {}, []
+        self.sessions, self.messages, self.reads, self.agents = {}, {}, [], {}
 
     def add(self, session_id, metadata, messages=(), agent_id="creator"):
-        self.sessions[session_id] = {"session_id": session_id, "agent_id": agent_id, "metadata": metadata}
+        self.sessions[session_id] = {"session_id": session_id, "agent_id": agent_id or "unknown", "metadata": metadata}
         self.messages[session_id] = list(messages)
+        self.agents[session_id] = agent_id
+
+    async def stored_agent_id(self, session_id):
+        return self.agents.get(session_id) or None
 
     async def get_session(self, session_id):
         return self.sessions.get(session_id)
@@ -219,6 +223,17 @@ def test_the_caller_cannot_be_named_in_the_query_or_by_a_browser_header(client, 
 # ── The same agent, in a later session (S-220) ───────────────────────────────
 
 LATER = "88888888-0000-4000-8000-000000000008"
+CREATORS_LATER = "99999999-0000-4000-8000-000000000009"
+UNKNOWNS_LATER = "aaaaaaaa-0000-4000-8000-00000000000a"
+UNREGISTERED_LATER = "bbbbbbbb-0000-4000-8000-00000000000b"
+AGENTLESS = "cccccccc-0000-4000-8000-00000000000c"
+LATER_OF = {"creator": CREATORS_LATER, "unknown": UNKNOWNS_LATER}
+# What the database holds of the signed sessions: the stored agent of each, when it is a registered one.
+SIGNED_SESSIONS = {LATER: "aria", CREATORS_LATER: "creator", UNKNOWNS_LATER: "unknown"}
+
+
+def await_(awaitable):
+    return asyncio.run(awaitable)
 
 
 @pytest.fixture
@@ -226,7 +241,14 @@ def signed(monkeypatch):
     """Headers of a turn as the engine signs them; the API holds the same key."""
     monkeypatch.setattr(turn_identity, "_signing_key", b"the key of this test")
 
-    def _headers(agent, session=LATER):
+    async def registered_agent_of(session_id):
+        return SIGNED_SESSIONS.get(session_id, "")
+
+    monkeypatch.setattr(deps, "_registered_agent_of_session", registered_agent_of)
+
+    def _headers(agent, session=None):
+        session = session or LATER_OF.get(agent, LATER)
+
         def turn():
             begin_turn(agent, session)
             return turn_headers()
@@ -251,6 +273,8 @@ def test_a_later_session_reads_nothing_without_a_verified_name_of_the_agent_that
         (DELEGATE, {AGENT_HEADER: "aria", SESSION_HEADER: LATER}),  # her name, unsigned: as before S-220
         (DELEGATE, {**signed("creator"), AGENT_HEADER: "aria"}),    # another agent's signature under her name
         (DELEGATE, signed("creator")),                              # another agent: the delegate's own
+        (DELEGATE, signed("aria", session=CREATORS_LATER)),         # her name, signed for a session of another agent
+        (DELEGATE, signed("aria", session=UNREGISTERED_LATER)),     # a session whose agent is not registered
         (OTHERS_DELEGATE, as_aria),                                 # started by a session of another agent
         (BEFORE_DEPLOY, as_aria),                                   # no recorded starter
         (OPERATOR_CHAT, as_aria),                                   # started outside a turn
@@ -264,6 +288,18 @@ def test_a_later_session_reads_nothing_without_a_verified_name_of_the_agent_that
 
     monkeypatch.setattr(turn_identity, "_signing_key", b"a key this API does not hold")
     response = client.get(f"/engine/sessions/{DELEGATE}/transcript", headers=as_aria)
+    assert (response.status_code, response.json()) == (404, REFUSED)
+    assert sessions.reads == []
+
+
+def test_a_session_stored_without_an_agent_started_nothing_that_an_agent_of_any_name_reads(client, sessions, signed):
+    """get_session names an empty agent "unknown": a signed turn of an agent of that name reads nothing by it."""
+    sessions.add(AGENTLESS, {"origin": "api"}, agent_id=None)
+    sessions.add(OTHER, {"task": "t", KEY: AGENTLESS}, [_row("user", "started by a session without an agent")])
+    assert (await_(sessions.get_session(AGENTLESS)))["agent_id"] == "unknown"
+
+    response = client.get(f"/engine/sessions/{OTHER}/transcript", headers=signed("unknown"))
+
     assert (response.status_code, response.json()) == (404, REFUSED)
     assert sessions.reads == []
 

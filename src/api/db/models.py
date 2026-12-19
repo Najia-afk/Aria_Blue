@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
-    BigInteger, Boolean, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Index, UniqueConstraint, text,
+    BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Index, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -962,6 +962,175 @@ class ImprovementProposal(Base):
 Index("idx_proposal_status", ImprovementProposal.status)
 Index("idx_proposal_risk", ImprovementProposal.risk_level)
 Index("idx_proposal_category", ImprovementProposal.category)
+
+
+# ── Tickets (S-221) and their additive structures (B-39) ────────────────────
+# One store of work, beside the goals and the proposals until her routes read it. A command
+# copies both into it (src/api/tickets_migrate.py); the old tables stay as they are. States,
+# kinds, origins, marks and limits: aria_engine/tickets/tickets.yaml.
+# Clean-up: none. No row of these six tables is ever removed: tickets and their events are kept.
+
+class Sprint(Base):
+    """A sprint: a name with its dates and its capacity (B-39).
+
+    A ticket names its sprint by ``sprint``, as a goal does; a row here gives that name dates.
+    """
+
+    __tablename__ = "sprints"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    starts_on: Mapped[Any | None] = mapped_column(Date)
+    ends_on: Mapped[Any | None] = mapped_column(Date)
+    capacity: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+class Ticket(Base):
+    """One unit of work. A copied goal keeps its id, its goal_id (``ticket_id``) and every column of a goal.
+
+    ``status`` is the word the goal and proposal routes use, kept as it was stored; ``state`` is
+    the module's state. ``rank`` is the holder's own order, apart from ``priority`` (B-32).
+    Two marks (B-31, B-41): ``met_by_agent`` is what an agent says, ``verified`` what a check
+    of the server found; only server code writes the second, and neither overwrites the other.
+    ``private``: kept from an isolated agent, public posts, exports and the repository (B-47).
+    """
+
+    __tablename__ = "tickets"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    origin: Mapped[str] = mapped_column(String(30), nullable=False)
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    block_kind: Mapped[str | None] = mapped_column(String(30))
+    title: Mapped[str] = mapped_column(String(255), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str | None] = mapped_column(String(50))
+    priority: Mapped[int] = mapped_column(Integer, server_default=text("2"))
+    rank: Mapped[int | None] = mapped_column(Integer)
+    progress: Mapped[float] = mapped_column(Numeric(5, 2), server_default=text("0"))
+    due_date: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sprint: Mapped[str | None] = mapped_column(String(100), server_default=text("'backlog'"))
+    board_column: Mapped[str | None] = mapped_column(String(50), server_default=text("'backlog'"))
+    position: Mapped[int] = mapped_column(Integer, server_default=text("0"))
+    assigned_to: Mapped[str | None] = mapped_column(String(100))
+    tags: Mapped[list | None] = mapped_column(JSONB, server_default=text("'[]'::jsonb"))
+    parent_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"))  # B-39
+    met_by_agent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    met_by: Mapped[str | None] = mapped_column(String(100))
+    met_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified: Mapped[str | None] = mapped_column(String(30))  # a mark of the catalog; server code only
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    private: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    attention_after_runs: Mapped[int | None] = mapped_column(Integer)  # B-43: the holder's threshold; information only
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))  # a kind's own fields
+    migrated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # when the copy last read its old row
+
+
+Index("idx_tickets_state", Ticket.state)
+Index("idx_tickets_status", Ticket.status)
+Index("idx_tickets_origin", Ticket.origin)
+Index("idx_tickets_parent", Ticket.parent_id)
+Index("idx_tickets_rank", Ticket.rank)
+
+
+class TicketCriterion(Base):
+    """One criterion of a ticket, with the same two marks as the ticket (B-31, B-41)."""
+
+    __tablename__ = "ticket_criteria"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    criterion: Mapped[str] = mapped_column(Text, nullable=False)
+    met_by_agent: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    met_by: Mapped[str | None] = mapped_column(String(100))
+    met_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    verified: Mapped[str | None] = mapped_column(String(30))  # server code only
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    evidence: Mapped[str | None] = mapped_column(Text)  # what the check found; server code only
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+Index("idx_ticket_criteria_ticket", TicketCriterion.ticket_id, TicketCriterion.position)
+
+
+class TicketLink(Base):
+    """A relation from one ticket to another, of a kind of the catalog (the parent is tickets.parent_id)."""
+
+    __tablename__ = "ticket_links"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    target_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+Index("uq_ticket_links", TicketLink.ticket_id, TicketLink.kind, TicketLink.target_id, unique=True)
+Index("idx_ticket_links_target", TicketLink.target_id)
+
+
+class TicketRun(Base):
+    """One piece of work on a ticket by one session; open until ``ended_at`` is set (B-42).
+
+    session_id and engine_run_id (aria_engine.runs) carry no key: a session is archived and
+    purged, and this row stays. ``model`` is an id of aria_models/models.yaml (B-40).
+    """
+
+    __tablename__ = "ticket_runs"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    agent_id: Mapped[str | None] = mapped_column(String(100))
+    session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    specialist: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    engine_run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    model: Mapped[str | None] = mapped_column(String(200))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # NULL: the run is open
+    outcome: Mapped[str | None] = mapped_column(String(20))
+    note: Mapped[str | None] = mapped_column(Text)
+
+
+# B-42: one open run per ticket, and one per session of a specialist.
+Index("uq_ticket_runs_open_ticket", TicketRun.ticket_id, unique=True, postgresql_where=text("ended_at IS NULL"))
+Index("uq_ticket_runs_open_specialist_session", TicketRun.session_id, unique=True,
+      postgresql_where=text("ended_at IS NULL AND specialist"))
+Index("idx_ticket_runs_ticket", TicketRun.ticket_id, TicketRun.started_at.desc())
+
+
+class TicketEvent(Base):
+    """What happened to a ticket, who did it and with which key. Append-only: nothing updates or deletes a row."""
+
+    __tablename__ = "ticket_events"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    event: Mapped[str] = mapped_column(String(40), nullable=False)  # the events: the catalog
+    actor: Mapped[str | None] = mapped_column(String(100))  # the operator, or an agent its signature proves
+    key_class: Mapped[str | None] = mapped_column(String(20))  # auth.key_class
+    session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.ticket_runs.id"))
+    from_state: Mapped[str | None] = mapped_column(String(20))
+    to_state: Mapped[str | None] = mapped_column(String(20))
+    details: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
+Index("idx_ticket_events_ticket", TicketEvent.ticket_id, TicketEvent.created_at)
+
 
 
 # ── Cache Metric Snapshots ───────────────────────────────────────────────────

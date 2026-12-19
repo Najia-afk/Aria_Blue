@@ -3,6 +3,7 @@
 Routers mounted as src/api/main.py mounts them, with the two dependencies of the operator log.
 A stand-in for the session factory: no database.
 """
+import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,6 +143,50 @@ def test_the_key_class_of_a_request(log, headers, expected):
     import auth
 
     assert auth.key_class(SimpleNamespace(headers=headers)) == expected
+
+
+def test_a_key_of_other_characters_is_a_wrong_key_not_an_error(http, log):
+    import auth
+
+    odd = "cl\u00e9".encode("latin-1")  # as a header arrives: any byte, read as one character
+    assert auth.is_operator_request(SimpleNamespace(headers={"X-Operator-Key": "cl\u00e9"})) is False
+    assert asyncio.run(auth.validate_ws_api_key("cl\u00e9")) is False
+    assert http.delete("/goals/g-1", headers={"X-API-Key": odd}).status_code == 401
+    assert http.post("/admin/services/aria-api/restart", headers={"X-API-Key": odd}).status_code == 403
+    assert http.delete("/goals/g-1", headers={**API, "X-Operator-Key": odd}).json() == {"deleted": True}
+    assert log.rows == []
+
+
+def test_a_caller_taken_for_the_operator_without_a_configured_key_leaves_a_row_with_its_real_key_class(log, monkeypatch):
+    import auth
+    import operator_log
+
+    router = APIRouter()
+
+    @router.patch("/proposals/{proposal_id}")
+    async def review(proposal_id: str, request: Request):
+        if not auth.is_operator_request(request):
+            raise HTTPException(403, "operator only")
+        return {"updated": True}
+
+    @router.delete("/goals/{goal_id}")
+    async def remove(goal_id: str):  # asks nobody who the caller is
+        return {"deleted": True}
+
+    app = FastAPI()
+    app.include_router(router, dependencies=[Depends(auth.require_api_key), Depends(operator_log.log_operator_action)])
+    http = TestClient(app)
+    monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", "")
+
+    assert http.patch("/proposals/p-1", headers=API).status_code == 200
+    assert http.delete("/goals/g-1", headers=API).status_code == 200
+    assert log.rows == [("api", "PATCH /proposals/{proposal_id}", "proposal_id=p-1")]
+    monkeypatch.setattr(auth, "ARIA_API_KEY", "")
+    assert http.patch("/proposals/p-2").status_code == 200
+    assert log.rows[1:] == [("none", "PATCH /proposals/{proposal_id}", "proposal_id=p-2")]
+    monkeypatch.setattr(auth, "_IS_PRODUCTION", True)  # nobody is the operator there without a key
+    assert http.patch("/proposals/p-3").status_code in (403, 503)
+    assert len(log.rows) == 2
 
 
 def test_no_key_configured_is_no_key_class(log, monkeypatch):

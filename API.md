@@ -27,6 +27,7 @@ Key endpoints:
 | `/agents/db` | Agent CRUD — create, update, enable/disable, delete, sync from AGENTS.md |
 | `/models/db` | LLM model CRUD — create, update, delete, sync from models.yaml |
 | `/models/available` | Active models for chat UI model selector |
+| `/tickets` | Ticket core (S-221) — catalog at `/tickets/metadata`, tickets, criteria, links, runs, events, packet |
 | `/engine/chat` | Engine chat sessions — create, message, export, history |
 | `/engine/cron` | Cron job management — CRUD + trigger + history |
 | `/engine/agents` | Engine agent state + performance metrics |
