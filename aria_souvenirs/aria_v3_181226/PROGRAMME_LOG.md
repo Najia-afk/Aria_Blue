@@ -427,3 +427,57 @@ with the real application: for `job:work_cycle` 28 measured and 47 declared step
 declared step with a count, an unknown session 404. The catalog (`flow` in
 `aria_models/workspace.yaml`) now holds the layers, boxes, kinds of line and store groups; the
 lead added four groups there, so one table of 68 is left in "Other" instead of 32.
+
+## 2026-12-19 17:45 to 19:35 UTC — the diagram made true; requests measured; last pushes
+
+**`s13-11` live 17:45 UTC.** The trace, deployed inside the 17:30–19:00 window at the owner's
+order ("DO IT NOW"). The lead said the running social job was safe because only the API was
+restarted; that was wrong (a turn runs in the API, see below). The job had ended three seconds
+before the restart.
+
+**What the code does, read after the owner doubted the lead's account.** The engine container
+holds the scheduler only. For a prompt job it asks the allowance, opens a run, then calls the
+API: it creates a session and posts the job's text as a message. The turn of a scheduled session
+therefore runs in the API process, like a turn of the operator's chat: prompt, recall, her model
+gateway, the tool registry, the skills, the API client back into the API's routes. Three things
+the lead had told the owner were false and were withdrawn: that scheduled sessions run in the
+engine container with a cache of their own; that chat requests pass the LiteLLM service (they go
+straight to the address the catalog gives a model; only embeddings and the sentiment scorer use
+the service); and the reason given above for the 17:45 deploy.
+
+**16-U (46 + 11 + 6 steps).** Idle items hidden by default; pressing an item lights its
+relations; two triggers through a "Chat engine" box; "Security and guards" at the API's entrance
+with measured refusals; her model gateway, LiteLLM, providers and models; five endpoints outside
+(the web, the code sandbox, X, Moltbook, Telegram); delegations visible by default. All of it in
+the catalog section `flow`, nothing typed in the code.
+
+**16-R (19 steps).** `aria_engine.request_log`: one row per request (route template, status,
+duration, caller kind, agent, session, skill, tool, tables the ORM read and wrote; no content,
+address or key; 14 days; pruned without an export, a stated exception). `GET /flow/measured`.
+Rehearsed on the restored copy with real requests through the application. The diagram and its
+trace show a tool → route → table step as measured wherever rows exist; the log keeps itself out
+of the picture.
+
+**`s13-12` live 19:10 UTC** (after a work cycle ended), **`s13-13` 19:26, `s13-15` 19:29;
+origin/main = `e53d544`.** Schema: 5 steps, 0 failed. Suite at `s13-13`: engine 2948, api 2951,
+web 336, own-process files pass (pytest 9.2).
+
+**The live diagram against the database, 7 days.** Equal: tool calls by agent (6,480; 849; 515;
+400; 106; 81), delegations (14), scheduled runs started (24), calls to the web, the sandbox, X
+and Moltbook (25; 125; 16; 33), the dashboard's requests. Not equal at first: model calls (735
+drawn, about 11,060 stored: only rows with a kind were counted, and the kind is recorded since
+01:23 UTC), and a box "Other agents" that was the run-time sub-agent `sub-devsecops`. Fixed in
+`s13-13` and read again: 1,066 for 24 hours and 11,062 for 7 days, on the page and in the table.
+
+**Also shipped.** Home's three questions in colour; its External Services block removed; the
+rows of its three lists no longer squeezed (a regression of the lead's own overflow fix); System
+Health names an optional service that is not installed once instead of as DOWN; a request of the
+operator's browser through the reverse proxy is counted as the dashboard's; the README shows the
+diagram of seven days.
+
+**Not verified at the end.** No work cycle ran after 19:10 UTC (the allowance skipped 19:25), so
+no tool row is in the request log yet: whether a real tool call carries its skill and tool is
+unseen, and one of the registry's two handler paths is not wrapped. The engine's own calls
+(executor claim, heartbeat) are stored as "other". `/social` is 181 px too wide on a phone.
+`tests/test_chat_activity_dom.py` has one failing test outside CI's set. With every box of the
+diagram open at once, figures overlap.

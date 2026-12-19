@@ -104,3 +104,20 @@ change of Compose or of an image, so a maintenance window. The advisory watch jo
 Packages delivered by agents over the night and the day: 43 (29 before 13:00 UTC, 14 after). Deploys: 10. Tests at the last full run: engine
 2,890, API 2,892, web 325, four own-process files. Schema steps run in production: about 75,
 none failed. Rows removed with an export: about 67,500.
+
+## The evening (added at 19:35 UTC)
+
+The owner kept reading the architecture page and it became the day's last work. By the end it
+is drawn from the catalog and the registries, hides what did not move, lights the path of
+whatever is pressed, and shows both triggers, the guards at the API's entrance, the model path
+and the endpoints outside. The API now records every request (`aria_engine.request_log`), so the
+half of a path that was only readable from the code (tool → route → table) is measured from
+19:10 UTC on. Read against the database over seven days, every figure of the diagram is equal
+after one correction (model calls).
+
+She corrected the lead twice on how Aria works, and the code agreed with her both times: a
+scheduled job is an API call from the scheduler, and its turn runs in the API; chat requests do
+not pass the LiteLLM service. The log has the detail.
+
+First thing next session: look at the request log after a work cycle and confirm that tool rows
+carry their skill and tool; then the items listed under "Open, for Najia" above.
