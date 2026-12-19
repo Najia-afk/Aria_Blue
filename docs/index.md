@@ -13,6 +13,8 @@ One row for every document of the repository, with the question it answers.
 | [README.md](../README.md) | What is Aria, what does she need and cost, where does my data go, and where do I go next? |
 | [docs/operations/quickstart.md](operations/quickstart.md) | How do I get from a clone to a running instance and a first chat? The one procedure. |
 | [CHANGELOG.md](../CHANGELOG.md) | What changed, and when? |
+| [UPGRADING.md](../UPGRADING.md) | What must I do when I move to a newer version? Schema steps, rebuilds and changed variables of each change set. |
+| [docs/OPERATOR_COMMANDS.md](OPERATOR_COMMANDS.md) | Which commands does the operator run: doctor, env generator, export, uninstall? |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up for development, run the tests and propose a change? |
 
 ## Running it
