@@ -6,6 +6,7 @@ The catalog of these tests names states and kinds the real one does not hold: a 
 them has read them from GET /tickets/metadata and typed none.
 """
 import re
+from types import SimpleNamespace
 
 import pytest
 
@@ -43,7 +44,7 @@ LIST_LOADED = "document.getElementById('tickets-read-at').textContent !== '-'"
 LIST_FIGURES = ("tickets-stored", "tickets-matching", "tickets-shown")
 OPTIONS = "id => [...document.querySelectorAll('#' + id + ' option')].map(option => [option.value, option.textContent])"
 TEXTS = "selector => [...document.querySelectorAll(selector)].map(element => element.textContent)"
-READS_ONLY = (TEMPLATES / "_tickets.html", TEMPLATES / "tickets.html", STATIC / "js" / "tickets.js",
+READS_ONLY = (TEMPLATES / "_tickets.html", TEMPLATES / "tickets.html", TEMPLATES / "ticket_detail.html", STATIC / "js" / "tickets.js",
               STATIC / "js" / "operator-status.js")
 
 
@@ -168,4 +169,128 @@ def test_tickets_page_says_not_available_and_not_that_none_is_stored_when_the_ap
     viewer.click("#tickets-view-board")
     settle(viewer, "document.querySelectorAll('#tickets-board .ticket-note').length === 1")
     assert "not available" in viewer.locator("#tickets-board").text_content()
+    assert seen.errors == []
+
+
+# ── /tickets/<id> ────────────────────────────────────────────────────────────
+
+TICKET = {
+    "id": FIRST, "ticket_id": "T-1", "kind": "errand", "origin": "desk", "state": "later", "block_kind": "rain",
+    "title": MARKUP, "description": "Line one\n<b>line two</b>", "status": "active", "priority": 2, "rank": None,
+    "progress": 40.0, "due_date": None, "created_at": "2026-06-14T00:00:00Z", "updated_at": "2026-06-15T00:00:00Z",
+    "completed_at": None, "sprint": "backlog", "assigned_to": "aria", "tags": ["home", "food"], "parent_id": SECOND,
+    "met_by_agent": True, "met_by": "aria", "met_at": "2026-06-15T00:00:00Z", "verified": "passed", "verified_at": None,
+    "private": False, "attention_after_runs": 2, "migrated_at": None, "transitions": [],
+    "criteria": [
+        {"criterion": "Bread is <i>home</i>", "met_by_agent": True, "met_by": "aria", "met_at": None,
+         "verified": None, "verified_at": None, "evidence": None},
+        # A mark the catalog does not name is shown as the API stored it.
+        {"criterion": "Receipt kept", "met_by_agent": False, "met_by": None, "met_at": None,
+         "verified": "odd", "verified_at": "2026-06-15T00:00:00Z", "evidence": "receipt.txt holds the line"}],
+    "links": [{"ticket_id": FIRST, "kind": "blocks", "target_id": SECOND},
+              {"ticket_id": SECOND, "kind": "unlisted", "target_id": FIRST}],
+    "runs": {"open": None, "ended": 3, "unfinished": 2, "attention_after_runs": 2, "needs_attention": True},
+}
+EVENTS = {"ticket_id": "T-1", "limit": 200, "offset": 0, "events": [
+    {"event": "created", "actor": "aria", "key_class": "standard", "from_state": None, "to_state": "now", "details": {},
+     "created_at": "2026-06-14T00:00:00Z"},
+    {"event": "run_closed", "actor": None, "key_class": "standard", "from_state": "now", "to_state": "later",
+     "details": {"outcome": "failed", "block_kind": None}, "created_at": None}]}
+TICKET_FIELDS = ("ticket-title", "ticket-id", "ticket-state", "ticket-kind", "ticket-origin", "ticket-status", "ticket-owner",
+                 "ticket-rank", "ticket-priority", "ticket-progress", "ticket-sprint", "ticket-parent", "ticket-tags",
+                 "ticket-private", "ticket-due", "ticket-created", "ticket-updated", "ticket-completed", "ticket-migrated",
+                 "ticket-met", "ticket-verified", "ticket-description")
+RUN_FIGURES = ("runs-open", "runs-ended", "runs-unfinished", "runs-threshold", "runs-attention")
+MARK_LABELS = ("ticket-met-label", "ticket-verified-label", "criteria-met-label", "criteria-verified-label")
+TICKET_TABLES = ("ticket-criteria", "ticket-links", "ticket-events")
+TICKET_LOADED = "document.getElementById('ticket-read-at').textContent !== '-'"
+
+
+def test_ticket_page_labels_every_field_and_types_no_mark_no_number_and_no_markup(dashboard):
+    html, page = _main(dashboard, "/tickets/T-1")
+
+    assert "<title>Ticket</title>" in html and html.count("<h1>Ticket</h1>") == 1 and ADMIN not in html
+    assert 'data-ticket="T-1"' in page and not re.search(r">\s*\d", page)
+    for name in TICKET_FIELDS[1:-1] + RUN_FIGURES:
+        assert re.search(rf'<dt[^>]*>[^<]+</dt>\s*<dd id="{name}">-</dd>', page), name
+    # The names of the two marks are the catalog's: the page starts without them.
+    for name in MARK_LABELS:
+        assert f'id="{name}">-</' in page, name
+    assert [f'<tbody id="{body}"></tbody>' in page for body in TICKET_TABLES] == [True, True, True]
+    # The id of the address is written into the page as text.
+    odd = dashboard.client.get("/tickets/%22%3E%3Cimg%20src=x%3E").get_data(as_text=True)
+    assert "<img src=x>" not in odd and "&lt;img src=x&gt;" in odd
+
+
+def test_ticket_page_shows_the_fields_both_marks_the_links_the_runs_and_the_events(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets/T-1": TICKET, "/tickets/T-1/events": EVENTS})
+    seen = open_page(viewer, dashboard, "/tickets/T-1")
+    settle(viewer, TICKET_LOADED)
+    viewer.wait_for_timeout(200)  # time for an injected image to fail and run its handler
+
+    assert texts(viewer, *TICKET_FIELDS) == {
+        "ticket-title": MARKUP, "ticket-id": "T-1", "ticket-state": "Kept for later: Waits for the rain",
+        "ticket-kind": "An errand", "ticket-origin": "Written at the desk", "ticket-status": "active",
+        "ticket-owner": "aria", "ticket-rank": "not set", "ticket-priority": "2", "ticket-progress": "40",
+        "ticket-sprint": "backlog", "ticket-parent": SECOND, "ticket-tags": "home, food", "ticket-private": "no",
+        "ticket-due": "not set", "ticket-created": "14/06/2026, 12:00:00", "ticket-updated": "15/06/2026, 12:00:00",
+        "ticket-completed": "not set", "ticket-migrated": "not set", "ticket-met": "yes, by aria, 15/06/2026, 12:00:00",
+        "ticket-verified": "The check passed", "ticket-description": "Line one\n<b>line two</b>"}
+    assert texts(viewer, *MARK_LABELS) == {
+        "ticket-met-label": "Met, says the agent", "ticket-verified-label": "Found by a check",
+        "criteria-met-label": "Met, says the agent", "criteria-verified-label": "Found by a check"}
+    assert viewer.evaluate(TABLE_ROWS, "ticket-criteria") == [
+        ["Bread is <i>home</i>", "yes, by aria", "no check recorded", "not set"],
+        ["Receipt kept", "no", "odd, 15/06/2026, 12:00:00", "receipt.txt holds the line"]]
+    assert viewer.evaluate(TABLE_ROWS, "ticket-links") == [
+        ["this ticket", "Stands in the way of", SECOND], [SECOND, "unlisted", "this ticket"]]
+    assert texts(viewer, *RUN_FIGURES) == {"runs-open": "none", "runs-ended": "3", "runs-unfinished": "2",
+                                           "runs-threshold": "2", "runs-attention": "yes"}
+    assert viewer.evaluate(TABLE_ROWS, "ticket-events") == [
+        ["14/06/2026, 12:00:00", "created", "aria", "standard", "not set", "Worked on now", "none"],
+        ["not set", "run_closed", "not set", "standard", "Worked on now", "Kept for later", "outcome: failed"]]
+    assert viewer.evaluate("document.querySelector('#ticket-parent a').getAttribute('href')") == f"/tickets/{SECOND}"
+    assert viewer.evaluate("[window.__xss, document.querySelectorAll('#main-content img, #main-content b, #main-content i').length]") == [None, 0]
+    assert viewer.evaluate("[document.getElementById('ticket-none').hidden, document.getElementById('events-full').hidden]") == [True, True]
+
+    # The page of events is the largest the catalog allows.
+    assert {"/api/tickets/T-1", "/api/tickets/T-1/events?limit=200"} <= set(seen.requests)
+    _only_reads_with_the_standard_key(dashboard)
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_ticket_page_says_that_the_ticket_is_not_stored_and_that_the_goals_are_copied_at_the_switch(
+        viewer, dashboard, monkeypatch, theme):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": NO_TICKETS})
+    answered = requests.request
+
+    def upstream(method, url, headers, **more):
+        if url.endswith("/tickets/gone"):
+            return SimpleNamespace(content=b'{"detail": "Ticket not found"}', status_code=404,
+                                   headers={"content-type": "application/json"})
+        return answered(method, url, headers, **more)
+
+    monkeypatch.setattr(requests, "request", upstream)
+    seen = open_page(viewer, dashboard, "/tickets/gone", theme)
+    settle(viewer, TICKET_LOADED)
+
+    notice = " ".join(viewer.locator("#ticket-none").text_content().split())
+    assert viewer.locator("#ticket-none").is_visible() and viewer.locator("#ticket-none-switch").is_visible()
+    assert "No ticket is stored under this id." in notice and "copied into tickets at the switch" in notice
+    assert set(texts(viewer, *TICKET_FIELDS, *RUN_FIGURES).values()) == {"not available"}
+    for words in ("#ticket-none", "#ticket-id", ".status-figures dt", "#ticket-criteria td", ".tickets-tools a"):
+        assert viewer.evaluate(CONTRAST, words) >= 4.5, words
+    assert seen.errors == []
+
+
+def test_ticket_page_says_not_available_and_not_that_it_is_not_stored_when_the_api_does_not_answer(viewer, dashboard):
+    seen = open_page(viewer, dashboard, "/tickets/T-1")
+    settle(viewer, TICKET_LOADED)
+
+    assert set(texts(viewer, *TICKET_FIELDS, *RUN_FIGURES).values()) == {"not available"}
+    assert [viewer.evaluate(TABLE_ROWS, body) for body in TICKET_TABLES] == [[["not available"]]] * 3
+    # Without the catalog a mark keeps the name the API gives its field.
+    assert texts(viewer, *MARK_LABELS[:2]) == {"ticket-met-label": "met_by_agent", "ticket-verified-label": "verified"}
+    assert not viewer.locator("#ticket-none").is_visible()
     assert seen.errors == []

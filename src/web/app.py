@@ -684,6 +684,11 @@ def create_app():
         """The tickets as a list and as a board by state. Read-only: the page sends GET and nothing else."""
         return render_template('tickets.html')
 
+    @app.route('/tickets/<ticket_id>')
+    def ticket_detail(ticket_id):
+        """One ticket: its fields, criteria, links, runs and events. Read-only, like the list."""
+        return render_template('ticket_detail.html', ticket_id=ticket_id)
+
     @app.route('/heartbeat')
     def heartbeat():
         return render_template('heartbeat.html')

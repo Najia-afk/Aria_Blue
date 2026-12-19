@@ -9,6 +9,8 @@
  */
 
 const TICKET_CATALOG_PATH = '/tickets/metadata';
+// How often a ticket page reads again while its tab is shown.
+const TICKET_REFRESH_MS = 60000;
 // A field the answer holds without a value. A field the answer does not hold reads "not available".
 const TICKET_NOT_SET = 'not set';
 // A colour of the catalog is used only when it is one.
@@ -60,6 +62,14 @@ function ticketElement(tag, className, ...children) {
     if (className) element.className = className;
     element.append(...children.map(child => child instanceof Node ? child : apiValueText(child)));
     return element;
+}
+
+// Put a text, or an element built from text nodes, into the element `id`.
+function showTicketValue(id, value) {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.replaceChildren(value instanceof Node ? value : apiValueText(value));
+    element.classList.toggle('unavailable', value == null);
 }
 
 function ticketPath(id) {
