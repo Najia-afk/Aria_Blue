@@ -309,7 +309,7 @@ async def test_memory_search_says_that_its_semantic_part_was_not_run(monkeypatch
 
 
 @pytest.mark.asyncio
-async def test_semantic_search_tool_says_that_the_embedding_failed():
+async def test_semantic_search_and_store_tools_say_that_the_embedding_failed():
     from aria_skills.api_client import AriaAPIClient
     from aria_skills.base import SkillConfig
 
@@ -322,3 +322,6 @@ async def test_semantic_search_tool_says_that_the_embedding_failed():
     client._request_with_retry = AsyncMock(side_effect=failed)
     answer = await client.search_memories_semantic(query="a decision")
     assert not answer.success and answer.error == f"Semantic search was not run: {detail}"
+    refused = await client.store_memory_semantic(content="a durable decision")
+    assert not refused.success
+    assert refused.error == f"The semantic memory was NOT stored: {detail}. No copy of it was kept. Call again later."

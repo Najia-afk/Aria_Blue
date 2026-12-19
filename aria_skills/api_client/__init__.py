@@ -1719,6 +1719,10 @@ class AriaAPIClient(BaseSkill):
             resp = await self._request_with_retry("POST", "/memories/semantic", json=data)
             return self._stored_or_fail("store semantic memory", resp.json())
         except Exception as e:
+            if reason := self._embedding_failure(e):
+                return SkillResult.fail(
+                    f"The semantic memory was NOT stored: {reason}. No copy of it was kept. Call again later."
+                )
             return SkillResult.fail(self._artifact_error("store semantic memory", e))
 
     # ========================================
