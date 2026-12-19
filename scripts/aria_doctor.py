@@ -27,6 +27,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 STACK = ROOT / "stacks" / "brain"
 NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+# What a setting is called. An unknown name of another shape may be a pasted value: it is not printed.
+SETTING = re.compile(r"[A-Z][A-Z0-9_]*")
 # A secret is recognised by its name, never by its value.
 SECRET_NAME = re.compile(r"(PASSWORD|SECRET|TOKEN|BEARER|KEY)(_|$)")
 PLACEHOLDER = re.compile(r"your[-_ ].*here|change[-_ ]?me|replace[-_ ]?with|^<.*>$|^x{3,}$|\.\.\.$", re.I)
@@ -61,6 +63,14 @@ def read_env(text):
         name, value = _assignment(line)
         if name:
             found.setdefault(name, []).append(value)
+    return found
+
+
+def first_lines(text):
+    """name -> the number of the first line that sets it."""
+    found = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        found.setdefault(_assignment(line)[0], number)
     return found
 
 
@@ -164,21 +174,24 @@ def _judge_unpassed(in_example, scripts):
     return "NOTE", "the compose file passes it to no container"
 
 
-def findings(env, example, references, readers, generated):
-    """(verdict, name, reason) for every name of the env file and of .env.example. No value is part of it."""
+def findings(env, example, references, readers, generated, where):
+    """(verdict, name, reason) for every name of the env file and of .env.example. No value is part of it:
+    a name that neither file knows and that is not shaped like a setting is shown as its line number."""
     found = []
     for name in list(example) + [name for name in env if name not in example]:
         values, reference = env.get(name), references.get(name)
+        known = name in example or reference is not None or SETTING.fullmatch(name)
+        shown = name if known else f"line {where.get(name, '?')}"
         if values and len(values) > 1:
-            found.append(("WARN", name, f"set {len(values)} times: the last line is the one Compose uses"))
+            found.append(("WARN", shown, f"set {len(values)} times: the last line is the one Compose uses"))
         if is_secret(name):
             verdict, reason = _judge_secret(name, values, (example.get(name) or [""])[-1], reference, generated)
-            found.append((verdict, name, reason))
+            found.append((verdict, shown, reason))
         if reference is None:
             verdict, reason = _judge_unpassed(name in example, readers.get(name))
-            found.append((verdict, name, reason))
+            found.append((verdict, shown, reason))
         elif not is_secret(name):
-            found.append(("OK", name, "passed to " + ", ".join(reference["services"])))
+            found.append(("OK", shown, "passed to " + ", ".join(reference["services"])))
     return found
 
 
@@ -187,13 +200,14 @@ def check(args):
         if not path.is_file():
             print(f"missing: {path}", file=sys.stderr)
             return 2
-    env = read_env(args.env_file.read_text(encoding="utf-8", errors="replace"))
+    env_text = args.env_file.read_text(encoding="utf-8", errors="replace")
+    env = read_env(env_text)
     example_text = args.example.read_text(encoding="utf-8", errors="replace")
     example = read_env(example_text)
     references = compose_references(args.compose.read_text(encoding="utf-8", errors="replace"))
     names = set(env) | set(example)
     readers = host_readers(args.scripts, names - set(references)) if args.scripts.is_dir() else {}
-    found = findings(env, example, references, readers, generated_names(example_text))
+    found = findings(env, example, references, readers, generated_names(example_text), first_lines(env_text))
     for verdict in ORDER[:None if args.all else -1]:
         for _, name, reason in [row for row in found if row[0] == verdict]:
             print(f"{verdict:<5}{name:<38}{reason}")

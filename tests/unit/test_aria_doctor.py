@@ -20,6 +20,8 @@ if not all(path.is_file() for path in (DOCTOR, EXAMPLE, COMPOSE, FIRST_RUN)):
 
 TYPED_KEY = "sk-or-v1-0123456789abcdef-typed-by-the-operator"
 NAS_ADDRESS = "198.51.100.77"
+# A value pasted on a line of its own: its "=" padding makes it look like a name.
+STRAY = "c2VjcmV0dmFsdWU0NTY3ODkwYWJj"
 
 
 def _doctor(*words):
@@ -79,9 +81,12 @@ def test_check_names_a_placeholder_an_empty_secret_and_a_name_no_container_gets_
     example = _values(EXAMPLE)
     _set(env, OPEN_ROUTER_KEY=example["OPEN_ROUTER_KEY"], DB_PASSWORD="", LITELLM_MASTER_KEY="sk-change-me",
          MOONSHOT_KIMI_KEY="<your key>", ARIA_ADMIN_TOKEN="", OPENROUTER_KEY=TYPED_KEY, NAS_BACKUP_HOST=NAS_ADDRESS)
+    with env.open("a", encoding="utf-8") as more:
+        more.write(f"{STRAY}=\n")
     code, said = _doctor("check", "--env-file", env)
     found = _verdicts(said)
     assert code == 1
+    assert STRAY not in said and re.search(r"^WARN +line \d+ +unknown", said, re.M)
     assert found["OPEN_ROUTER_KEY"][0] == ("FAIL", "holds the placeholder of .env.example, not a key")
     assert found["DB_PASSWORD"][0][0] == "FAIL" and "aria-db" in found["DB_PASSWORD"][0][1]
     assert [found[name][0][0] for name in ("LITELLM_MASTER_KEY", "MOONSHOT_KIMI_KEY", "ARIA_ADMIN_TOKEN")] == \
