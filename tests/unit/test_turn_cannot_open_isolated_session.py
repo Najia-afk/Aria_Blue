@@ -78,6 +78,9 @@ class _Tables:
             row = self.agents.get(key)
         elif sql.startswith("SELECT aria_engine.chat_sessions.agent_id FROM aria_engine.chat_sessions WHERE"):
             row = self.sessions.get(str(key))
+        elif sql.startswith(("SELECT aria_engine.chat_sessions.metadata,", "SELECT aria_engine.cron_jobs.metadata ")):
+            self.queries.pop()  # S-147 reads the class of a session's requests: not a lookup of this rule
+            row = None
         else:
             raise AssertionError(f"unexpected statement: {sql}")
         return SimpleNamespace(first=lambda: row)

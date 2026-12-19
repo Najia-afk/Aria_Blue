@@ -764,6 +764,8 @@ async def test_a_turn_started_from_another_turn_keeps_that_turns_class(orm, monk
             return _Rows(caller_rows or [])
 
     monkeypatch.setattr(deps, "AsyncSessionLocal", lambda: _Session(database, writes=False))
+    # Whether a turn may drive the target is S-236's rule, with its own tests: here it may.
+    monkeypatch.setattr(deps, "refuse_isolated_session_on_a_turn", AsyncMock())
     seen, started_in_its_name = [], []
 
     async def send_message(session_id, content, enable_thinking, enable_tools):
