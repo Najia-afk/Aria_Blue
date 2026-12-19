@@ -1,13 +1,17 @@
 """S-282: schema steps at API start: one bootstrap at a time, time limits, visible failures. Fake connection, no database."""
 import asyncio
 import logging
+import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
 from sqlalchemy import TextClause
+from sqlalchemy.schema import CreateIndex
 
+INIT_SQL = Path(__file__).resolve().parents[2] / "stacks" / "brain" / "init-scripts"
 SET = "SELECT set_config(:name, :value, true)"
 _engine = lambda conn: SimpleNamespace(begin=lambda: conn, connect=lambda: conn)
 
@@ -185,6 +189,31 @@ def test_only_one_if_not_exists_statement_counts_as_run_when_its_object_is_there
     assert made("CREATE INDEX IF NOT EXISTS i ON aria_data.goals (id); DROP TABLE aria_data.goals") is None
     assert made("CREATE INDEX i ON aria_data.goals (id)") is None
     assert made('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"') == ("extension", "", "uuid-ossp", "")
+
+
+def test_every_index_of_the_init_sql_is_made_by_ensure_schema_alone(session, monkeypatch):
+    # DA-10: five indexes lived only in the init SQL, one of them the unique index behind message
+    # de-duplication. An empty database gets them from the ORM; where they are, nothing is created.
+    from sqlalchemy.dialects import postgresql
+
+    plain = lambda sql: re.sub(r"\s*([(),])\s*", r"\1", " ".join(sql.split())).rstrip(";")
+    name = lambda sql: sql.split(" ON ")[0].split()[-1]
+    conn, _ = _bootstrap(session, monkeypatch)
+    made = {plain(str(raw.compile(dialect=postgresql.dialect()))) for raw in conn.raw if isinstance(raw, CreateIndex)}
+    made |= {plain(sql) for sql, _ in conn.statements if sql.startswith("CREATE INDEX")}  # the hand-written ones
+    init = [plain(found.group(0)) for path in sorted(INIT_SQL.glob("*.sql"))
+            for found in re.finditer(r"CREATE (?:UNIQUE )?INDEX [^;]+;", path.read_text())]
+    assert len(init) > 100 and [sql for sql in init if name(sql) not in {name(sql) for sql in made}] == []
+    only_there = [sql for sql in init if name(sql) in (
+        "idx_heartbeat_job_name", "idx_agent_sessions_aria_sid", "idx_agent_sessions_external_sid",
+        "idx_ecm_agent", "uq_ecm_session_client_message_id_user")]
+    assert len(only_there) == 5 and [sql for sql in only_there if sql not in made] == []  # the same definition
+
+    there = [("relation", sql.split(" ON ")[1].split(".")[0], name(sql), "") for sql in only_there]
+    here, _ = _bootstrap(session, monkeypatch, answers={CATALOG: there})
+    names = {name(sql) for sql in only_there}
+    assert not names & {name(sql) for sql, _ in here.statements if sql.startswith("CREATE") and " ON " in sql}
+    assert [line["outcome"] for line in _lines(here) if line["step"][4:] in names] == ["present"] * 5
 
 
 def test_failed_step_is_an_error_with_its_statement_and_the_start_goes_on(session, monkeypatch, caplog):

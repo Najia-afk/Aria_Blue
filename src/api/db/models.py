@@ -410,6 +410,7 @@ class HeartbeatLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
 
+Index("idx_heartbeat_job_name", HeartbeatLog.job_name)
 Index("idx_heartbeat_created", HeartbeatLog.created_at.desc())
 
 
@@ -529,8 +530,9 @@ Index("idx_agent_sessions_status", AgentSession.status)
 Index("idx_agent_sessions_type", AgentSession.session_type)
 Index("idx_agent_sessions_agent_started", AgentSession.agent_id, AgentSession.started_at.desc())
 Index("idx_agent_sessions_metadata_gin", AgentSession.metadata_json, postgresql_using="gin")
-Index("idx_agent_sessions_aria_sid", text("(metadata ->> 'aria_session_id')"))
-Index("idx_agent_sessions_external_sid", text("(metadata ->> 'external_session_id')"))
+# On the column, so the index belongs to the table: an Index over text() alone was never created (DA-10).
+Index("idx_agent_sessions_aria_sid", AgentSession.metadata_json["aria_session_id"].astext)
+Index("idx_agent_sessions_external_sid", AgentSession.metadata_json["external_session_id"].astext)
 
 
 class SessionMessage(Base):
@@ -1029,6 +1031,12 @@ class EngineChatMessage(Base):
     session: Mapped["EngineChatSession"] = relationship("EngineChatSession", back_populates="messages")
 
 
+Index("idx_ecm_agent", EngineChatMessage.agent_id)
+# The unique index behind message de-duplication: one user message per session and client_message_id (DA-10).
+Index(
+    "uq_ecm_session_client_message_id_user", EngineChatMessage.session_id, EngineChatMessage.client_message_id,
+    unique=True, postgresql_where=text("role = 'user' AND client_message_id IS NOT NULL AND client_message_id <> ''"),
+)
 Index("idx_ecm_session", EngineChatMessage.session_id)
 Index("idx_ecm_role", EngineChatMessage.role)
 Index("idx_ecm_created", EngineChatMessage.created_at)
