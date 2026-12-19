@@ -1,0 +1,110 @@
+# Documents: the map
+
+One row for every document of the repository, with the question it answers.
+
+- **A page is on this map, or the guard fails.** `tests/unit/test_document_guards.py` checks that every Markdown file is listed here and that every relative link in every document resolves.
+- **A fact has one owner, and a page does not copy it.** Models: `aria_models/models.yaml`. Tools: the `skill.json` of each skill. Agents: `aria_mind/AGENTS.md`. Scheduled jobs: `aria_mind/cron_jobs.yaml`. Services, images and ports: `stacks/brain/docker-compose.yml`. Settings: `stacks/brain/.env.example`. Tables: `src/api/db/models.py`. Routes: `src/api/routers/`.
+- **A dated document is a record.** It is retired to `docs/archive/` and listed at the end of this page. The souvenir folders (`aria_souvenirs/`) and Aria's own store (`aria_memories/`) are not documents and are not listed.
+
+## Start here
+
+| Document | The question it answers |
+|---|---|
+| [README.md](../README.md) | What is Aria, and where do I go next? |
+| [CHANGELOG.md](../CHANGELOG.md) | What changed, and when? |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up for development, run the tests and propose a change? |
+
+## Running it
+
+| Document | The question it answers |
+|---|---|
+| [DEPLOYMENT.md](../DEPLOYMENT.md) | How do I install, configure, deploy, back up and troubleshoot the stack? |
+| [docs/RUNBOOK.md](RUNBOOK.md) | Which command restarts a service, checks its health or rolls a patch back? |
+| [deploy/README.md](../deploy/README.md) | What is in the `deploy/` folder? |
+| [deploy/mac/MLX_SETUP.md](../deploy/mac/MLX_SETUP.md) | How do I run the local MLX model server on an Apple Silicon host? |
+| [stacks/brain/ENV.md](../stacks/brain/ENV.md) | What does each environment variable of the stack mean? |
+| [stacks/sandbox/README.md](../stacks/sandbox/README.md) | What is the code sandbox container? |
+
+## How it is built
+
+| Document | The question it answers |
+|---|---|
+| [ARCHITECTURE.md](../ARCHITECTURE.md) | How does Aria think, and how do the parts fit: layers, data path, memory, safety? |
+| [STRUCTURE.md](../STRUCTURE.md) | Which directory holds what? |
+| [API.md](../API.md) | How are the REST API, GraphQL and the dashboard organised? |
+| [docs/API_ENDPOINT_INVENTORY.md](API_ENDPOINT_INVENTORY.md) | Which endpoints existed on 2026-02-26? A snapshot: the routers are the source. |
+| [src/api/db/MODELS.md](../src/api/db/MODELS.md) | What do the ORM models hold? Written in February 2026: `src/api/db/models.py` is the source. |
+| [MODELS.md](../MODELS.md) | How are models chosen and routed? |
+| [aria_models/README.md](../aria_models/README.md) | How does code load the model catalog? |
+| [docs/ANALYSIS_SYSTEM.md](ANALYSIS_SYSTEM.md) | How do sentiment and pattern analysis work? |
+| [docs/RPG_SYSTEM.md](RPG_SYSTEM.md) | How does the role-play engine work? |
+| `docs/reference/*.md` | Reference pages generated from code, when present. Never edited by hand. |
+
+## Skills
+
+| Document | The question it answers |
+|---|---|
+| [SKILLS.md](../SKILLS.md) | What is a skill, what are the five layers, how does a skill heal itself? |
+| [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) | How do I write a skill? |
+| [aria_skills/SKILL_CREATION_GUIDE.md](../aria_skills/SKILL_CREATION_GUIDE.md) | The longer tutorial with patterns, written before auto-wiring. |
+| [aria_skills/SKILL_STANDARD.md](../aria_skills/SKILL_STANDARD.md) | What must a skill manifest and a skill class contain? |
+| [aria_skills/SKILL_AUTO_WIRING_SPEC.md](../aria_skills/SKILL_AUTO_WIRING_SPEC.md) | How was auto-wiring specified and built? A record of 2026-03-12, kept where Aria can read it. |
+| [aria_skills/_template/README.md](../aria_skills/_template/README.md) | What is in the skill template? |
+| `aria_skills/<skill>/SKILL.md` | One per skill: what do its tools do? Served to Aria by `skill_guide__read`; read by path, never moved. |
+
+## Aria's own files
+
+Run-time input, not documentation: what the agents are told. They change only under their own tickets.
+
+| Document | The question it answers |
+|---|---|
+| `aria_mind/*.md` | What is each agent told about identity, tools, goals, security, memory and the heartbeat? `aria_mind/AGENTS.md` declares which agent loads which file. `SOUL.md`, `IDENTITY.md` and `aria_mind/soul/` never change. |
+| [aria_mind/CHANGES.md](../aria_mind/CHANGES.md) | What did each deploy change for Aria? Written for her. |
+| [aria_mind/operator/NOTICE.example.md](../aria_mind/operator/NOTICE.example.md) | How does the operator write the notice the agents read after a deploy? |
+| `stacks/brain/identity_seed.default/*.md` | Which identity files are copied into her memory on a new instance? |
+
+## Session prompts
+
+For development sessions, not for Aria. The review and audit prompts carry project facts of March 2026: take facts from the owners named at the top of this page.
+
+| Document | The question it answers |
+|---|---|
+| [prompts/PO_SCRUM_SPRINT.md](../prompts/PO_SCRUM_SPRINT.md) | How does a sprint session work: roles, hard constraints, commands? |
+| [prompts/sprint/context.md](../prompts/sprint/context.md) | What does a session read first? |
+| [prompts/sprint/ticket-format.md](../prompts/sprint/ticket-format.md) | How is a ticket written? |
+| [prompts/sprint/execution-and-deploy.md](../prompts/sprint/execution-and-deploy.md) | How is a ticket executed, tested and deployed? |
+| [prompts/sprint/ceremonies.md](../prompts/sprint/ceremonies.md) | How do planning, standup, review and retrospective run? |
+| [prompts/sprint/working-with-aria.md](../prompts/sprint/working-with-aria.md) | When may a session ask Aria, and what does it read instead? |
+| [prompts/agent-workflow.md](../prompts/agent-workflow.md) | How does a session plan, verify and record lessons? |
+| [tasks/lessons.md](../tasks/lessons.md) | What did earlier sessions learn? |
+| [prompts/ARIA_AAA_SYSTEM_REVIEW_SWARM.md](../prompts/ARIA_AAA_SYSTEM_REVIEW_SWARM.md) | How is the whole system reviewed? |
+| [prompts/ARIA_PROJECT_REVIEW_SWARM.md](../prompts/ARIA_PROJECT_REVIEW_SWARM.md) | The shorter full-project review. |
+| [prompts/ARIA_P0_ARCHITECTURE_REVIEW_COMPLETE.md](../prompts/ARIA_P0_ARCHITECTURE_REVIEW_COMPLETE.md) | The deep architecture review. |
+| [prompts/SKILL_AUDIT_SPRINT.md](../prompts/SKILL_AUDIT_SPRINT.md) | How are the skills audited? |
+| [prompts/PO_DOC_IMPLEMENTATION_GAP_ANALYSIS.md](../prompts/PO_DOC_IMPLEMENTATION_GAP_ANALYSIS.md) | How are the documents compared with the implementation? |
+| [prompts/PO_MEGA_REPO_CLEANUP_PROMPT_V2.md](../prompts/PO_MEGA_REPO_CLEANUP_PROMPT_V2.md) | How is the repository cleaned up? |
+| `prompts/rpg/*.md` | What is each role-play agent told? |
+
+## Published texts
+
+| Document | The question it answers |
+|---|---|
+| [articles/article_llm_self_awareness_experiment.md](../articles/article_llm_self_awareness_experiment.md) | What did the self-awareness experiment show? |
+| [articles/linkedin_article_llm_self_awareness.md](../articles/linkedin_article_llm_self_awareness.md) | The short version of that article. |
+
+## Archive
+
+Records. Nothing here is maintained; each says so in its first line and points back to this page.
+
+| Record | What it was | Where the question is answered now |
+|---|---|---|
+| [docs/archive/AUDIT_REPORT.md](archive/AUDIT_REPORT.md) | The audit of the site and the API at v1.1 | [CHANGELOG.md](../CHANGELOG.md) |
+| [docs/archive/PRODUCTION_REVIEW_2026-10-18.md](archive/PRODUCTION_REVIEW_2026-10-18.md) | The review of the running system on 2026-10-18, with its deployment addendum | [CHANGELOG.md](../CHANGELOG.md) |
+| [docs/archive/RELEASE_NOTES_golden-v3.md](archive/RELEASE_NOTES_golden-v3.md) | The notes of the release of 2026-02-28 | [CHANGELOG.md](../CHANGELOG.md) |
+| [docs/archive/benchmarks.md](archive/benchmarks.md) | Engine benchmarks of 2026-02-19, with their data in `benchmarks.json` | no later measurement |
+| [docs/archive/STREAMING_TOOL_PIPELINE_PROJECT.md](archive/STREAMING_TOOL_PIPELINE_PROJECT.md) | The plan of the streaming and tool pipeline review, March 2026 | [ARCHITECTURE.md](../ARCHITECTURE.md) |
+| [docs/archive/MODEL_CENTRALISATION_SPRINT.md](archive/MODEL_CENTRALISATION_SPRINT.md) | The sprint prompt that moved every model name into the catalog | [MODELS.md](../MODELS.md) |
+| [docs/archive/P0_SANDBOX_AND_SKILL_LOADING_AUDIT.md](archive/P0_SANDBOX_AND_SKILL_LOADING_AUDIT.md) | The audit of the sandbox and of skill loading, 2026-03-12 | [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) |
+| [docs/archive/ARIA_COMPLETE_REFERENCE.md](archive/ARIA_COMPLETE_REFERENCE.md) | A development reference of February 2026 | this page |
+
+`docs/archive/system_prompt.txt` is a prompt of February 2026 that nothing reads.

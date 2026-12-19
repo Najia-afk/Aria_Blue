@@ -1,3 +1,5 @@
+> **Retired on 2026-12-19** (it was the one file of `plans/`). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # Streaming & Tool Pipeline — Full Review Project
 
 ## Mission
@@ -13,7 +15,7 @@ Stabilize Aria chat streaming and tool execution pipeline end-to-end, reduce lat
 - DB message schema (`src/api/db/models.py`)
 - WS/integration/e2e tests (`tests/**`)
 
-> **Verification commands.** `<host suite paths>` stands for the explicit paths of the host suite, stated once in [CONTRIBUTING.md](../CONTRIBUTING.md#running-tests). pytest is never given the whole `tests/` directory: part of it sends requests to a running API.
+> **Verification commands.** `<host suite paths>` stands for the explicit paths of the host suite, stated once in [CONTRIBUTING.md](../../CONTRIBUTING.md#running-tests). pytest is never given the whole `tests/` directory: part of it sends requests to a running API.
 
 ## Executive Summary (Validated)
 1. Tool turns are often executed with a stream pass plus a second complete pass, which can inflate latency/cost.

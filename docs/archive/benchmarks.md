@@ -1,3 +1,5 @@
+> **Retired on 2026-12-19** (it was in `docs/`). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # Aria Engine Benchmarks
 
 **Python:** 3.13  

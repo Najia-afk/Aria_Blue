@@ -1,12 +1,16 @@
 """S-195: no document and no make target offers pytest on the whole tests/ directory, and no document
 holds a private network address, an account or a key path. Every prompt file is read. Reads tracked
 files only; the one command it runs is `git ls-files`.
-S-196: every path the sprint prompt (its core and its modules) names exists."""
+S-196: every path the sprint prompt (its core and its modules) names exists.
+S-197: every relative link of every document resolves, the map (docs/index.md) lists every document,
+and a dated document is in docs/archive/ and points to the map."""
 import fnmatch
+import posixpath
 import re
 import shutil
 import subprocess
 from pathlib import Path
+from urllib.parse import unquote
 
 import pytest
 
@@ -38,6 +42,18 @@ HOST_DETAIL = re.compile(r"/(?:Users|home)/\w|\.ssh/(?!authorized_keys\b)\w|ssh[
 PATH_WORD = re.compile(r"[\w.<>*-]+(?:/[\w.<>*-]+)*/?")
 # Named on purpose although git never tracks it: the operator keeps it on the host.
 HOST_ONLY = ("stacks/brain/.env",)
+# A link in a fenced block or in a code span is an example, not a link.
+CODE_SPAN = re.compile(r"`[^`\n]*`")
+LINK = re.compile(r"\]\(\s*<?([^)\s>]+)>?[^)]*\)|(?:src|href)=[\"']([^\"']+)[\"']|^[ \t]*\[[^\]]+\]:[ \t]*(\S+)", re.M)
+HEADING = re.compile(r"#{1,6}[ \t]+(.*?)[ \t#]*$")
+# The dated souvenirs and the agent's run-time store are no documents: not on the map, their links not read.
+DATED = ("aria_souvenirs/", "aria_memories/")
+# Where the agent writes at run time: git tracks little of it, so a link into it resolves on the host only.
+RUNTIME_STORE = "aria_memories/"
+# A link of the agent's own files, which the ticket of this guard may not edit: the mind files have theirs.
+LINKS_NOT_OURS = {("aria_mind/ARIA.md", "aria_models/models.yaml")}
+MAP = "docs/index.md"
+ARCHIVE = "docs/archive/"
 
 
 def _tracked(*patterns):
@@ -86,6 +102,75 @@ def _found(pattern, name, text):
 
 def _offers_the_whole_directory(text):
     return bool(WHOLE_DIRECTORY.search(text) or NO_PATH.search(text))
+
+
+def _markdown():
+    """(name, text) of every tracked Markdown file outside the dated material: the documents of the map."""
+    return [(name, (ROOT / name).read_text(encoding="utf-8", errors="replace"))
+            for name in _tracked("*.md") if not name.startswith(DATED) and (ROOT / name).is_file()]
+
+
+def _outside_code(text, spans=True):
+    """The text line for line, with fenced blocks emptied and, unless told otherwise, code spans removed."""
+    kept, fenced = [], False
+    for line in text.splitlines():
+        if line.lstrip().startswith(("```", "~~~")):
+            fenced = not fenced
+            kept.append("")
+        else:
+            kept.append("" if fenced else CODE_SPAN.sub("", line) if spans else line)
+    return "\n".join(kept)
+
+
+def _anchors(text):
+    """The anchors a page offers: one for each heading, formed as the forge forms them, and the named ones."""
+    seen, anchors = {}, set(re.findall(r"(?:name|id)=\"([^\"]+)\"", text))
+    for line in _outside_code(text, spans=False).splitlines():
+        heading = HEADING.match(line)
+        if heading:
+            title = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", heading.group(1)).lower()
+            slug = re.sub(r"[^\w\- ]", "", title).replace(" ", "-")
+            anchors.add(f"{slug}-{seen[slug]}" if slug in seen else slug)
+            seen[slug] = seen.get(slug, 0) + 1
+    return anchors
+
+
+def _links(name, text):
+    """(line, target, the path from the repository root it leads to, anchor) of each relative link of a document."""
+    prose = _outside_code(text)
+    for hit in LINK.finditer(prose):
+        target = next(part for part in hit.groups() if part)
+        if re.match(r"[A-Za-z][A-Za-z0-9+.-]*:|//", target):
+            continue
+        path, _, anchor = target.partition("#")
+        path = unquote(path.split("?")[0])
+        if not path:
+            place = name
+        elif path.startswith("/"):
+            place = posixpath.normpath(path.lstrip("/"))
+        else:
+            place = posixpath.normpath(posixpath.join(posixpath.dirname(name), path))
+        yield prose.count("\n", 0, hit.start()) + 1, target, "" if place == "." else place, anchor
+
+
+def _broken_links(documents, tracked):
+    """file:line: target, for each relative link that leads to no tracked file, to no folder of tracked files,
+    or to an anchor its page does not offer."""
+    folders = {""} | {name[:cut] for name in tracked for cut in range(len(name)) if name[cut] == "/"}
+    pages, offered, broken = dict(documents), {}, []
+    for name, text in documents:
+        for line, target, place, anchor in _links(name, text):
+            if place.startswith(RUNTIME_STORE) or (name, target) in LINKS_NOT_OURS:
+                continue
+            if anchor and place in pages:
+                if place not in offered:
+                    offered[place] = _anchors(pages[place])
+                found = anchor.lower() in offered[place]
+            else:
+                found = place in tracked or place in folders
+            if not found:
+                broken.append(f"{name}:{line}: {target}")
+    return broken
 
 
 @pytest.mark.parametrize("line", [
@@ -151,6 +236,52 @@ def test_no_document_holds_an_account_or_a_key_path():
     assert any(name.startswith("prompts/") for name, _ in documents), "the prompt files were not read"
     found = [hit for name, text in documents for hit in _found(HOST_DETAIL, name, text)]
     assert found == [], "write [account], [address], [key]: the operator keeps the real values in stacks/brain/.env"
+
+
+@pytest.mark.parametrize("text, targets", [
+    ('see [the map](docs/index.md) and [the rules](../a.md#top "title")', ["docs/index.md", "../a.md#top"]),
+    ('<img src="aria_mind/x.png" alt="x">', ["aria_mind/x.png"]),
+    ("[ref]: stacks/brain/ENV.md", ["stacks/brain/ENV.md"]),
+    ("[site](https://example.org/a.md), [mail](mailto:a@example.org)", []),
+    ("`[text](gone.md)` is how a link is written", []),
+    ("```\n[text](gone.md)\n```", [])])
+def test_relative_links_are_recognised(text, targets):
+    assert [target for _, target, _, _ in _links("README.md", text)] == targets
+
+
+def test_a_link_leads_to_a_tracked_file_a_folder_or_an_anchor_of_its_page():
+    tracked = {"README.md", "docs/index.md", "aria_skills/api_client/skill.json"}
+    pages = [("README.md", "# Aria\n## Quick Start\n[a](docs/index.md) [b](aria_skills/) [c](#quick-start) [d](docs/gone.md) "
+                           "[e](docs/index.md#nowhere) [f](../outside.md) [g](aria_memories/logs/cycle.json)"),
+             ("docs/index.md", "# Documents: the map\n[up](../README.md#aria) [code](../aria_skills/api_client/skill.json#l3)")]
+    assert _broken_links(pages, tracked) == [
+        "README.md:3: docs/gone.md", "README.md:3: docs/index.md#nowhere", "README.md:3: ../outside.md"]
+
+
+def test_every_relative_link_in_tracked_markdown_resolves():
+    documents = _markdown()
+    assert len(documents) > 50, "the tracked documents were not found"
+    assert _broken_links(documents, set(_tracked())) == [], "correct the target, or drop the link with the page it led to"
+
+
+def test_the_map_lists_every_document():
+    text = (ROOT / MAP).read_text(encoding="utf-8")
+    listed = {place for _, _, place, _ in _links(MAP, text)}
+    families = [re.sub(r"<[^>]*>", "*", span) for span in re.findall(r"`([^`\n]*[*<][^`\n]*)`", text)]
+    unlisted = [name for name, _ in _markdown() if name != MAP and name not in listed
+                and not any(fnmatch.fnmatchcase(name, family) for family in families)]
+    assert unlisted == [], "one row in docs/index.md for each: the question the page answers"
+
+
+def test_a_dated_document_is_in_the_archive_and_points_to_the_map():
+    documents = _markdown()
+    dated = [name for name, _ in documents if re.search(r"20\d\d-?\d\d-?\d\d", name) and not name.startswith(ARCHIVE)]
+    assert dated == [], "a document with a date in its name is a record: retire it to docs/archive/"
+    archived = [(name, text) for name, text in documents if name.startswith(ARCHIVE)]
+    assert archived, "docs/archive/ was not found"
+    lost = [name for name, text in archived
+            if MAP not in [place for line, _, place, _ in _links(name, text) if line <= 3]]
+    assert lost == [], "the first lines of a retired document say that it is one, and link to the map"
 
 
 @pytest.mark.parametrize("text, named", [

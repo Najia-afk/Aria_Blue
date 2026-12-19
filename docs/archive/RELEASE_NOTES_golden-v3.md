@@ -1,3 +1,5 @@
+> **Retired on 2026-12-19** (it was `RELEASE_NOTES.md` at the root). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # Release Notes — golden-v3
 
 **Release tag:** `golden-v3`  

@@ -94,20 +94,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for the full guide — API keys, environment 
 
 ## Documentation
 
-| Document | Purpose |
-|----------|---------|
-| **[ARCHITECTURE.md](ARCHITECTURE.md)** | System design, layer diagram, data flow, Aria's self-architecture |
-| **[DEPLOYMENT.md](DEPLOYMENT.md)** | How to deploy, configure, and operate the stack |
-| **[DEPLOYMENT.md](DEPLOYMENT.md)** (Ollama macOS launchd) | Persistent Ollama auto-start/auto-restart on macOS (`launchd`) |
-| **[SKILLS.md](SKILLS.md)** | Skill system, 5-layer hierarchy, how to create new skills |
-| **[MODELS.md](MODELS.md)** | Model routing strategy, tiers, configuration |
-| **[API.md](API.md)** | REST API, GraphQL, dashboard, security middleware |
-| **[STRUCTURE.md](STRUCTURE.md)** | Repository directory layout |
-| **[CHANGELOG.md](CHANGELOG.md)** | Version history |
-| **[docs/RUNBOOK.md](docs/RUNBOOK.md)** | Operational runbook |
-| **[docs/API_ENDPOINT_INVENTORY.md](docs/API_ENDPOINT_INVENTORY.md)** | Comprehensive endpoint reference |
-| **[docs/RPG_SYSTEM.md](docs/RPG_SYSTEM.md)** | Pathfinder 2e RPG engine |
-| **[docs/ANALYSIS_SYSTEM.md](docs/ANALYSIS_SYSTEM.md)** | Sentiment & pattern analysis |
+Every document is on one page, each with the question it answers: **[docs/index.md](docs/index.md)**, the map. Start there.
 
 ### Source-of-Truth Files
 

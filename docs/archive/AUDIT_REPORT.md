@@ -1,3 +1,5 @@
+> **Retired document** (the audit of v1.1). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # Aria Blue — Complete Website & API Audit Report
 
 > **⚠️ HISTORICAL DOCUMENT** — This audit was conducted during v1.1. Current version is v3.0.0. Many findings have been resolved or superseded. See CHANGELOG.md for current state.

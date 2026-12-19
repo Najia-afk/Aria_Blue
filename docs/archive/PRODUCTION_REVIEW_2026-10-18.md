@@ -1,3 +1,5 @@
+> **Retired on 2026-12-19** (it was in `docs/`). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # Aria Production Review - 2026-10-18
 
 > Deployment update: core memory/runtime repairs were subsequently authorized and
@@ -43,13 +45,13 @@ case for evidence-aware retrieval, not a wholesale platform rewrite.
   ingestion, commits, branches, external posts, or PRs were performed. This report
   is the only workspace file added by the review.
 - Followed the review constraints in the
-  [souvenir review procedure](../aria_souvenirs/aria_v3_070326/ARIA_AAA_SYSTEM_REVIEW_SWARM.md#L264):
+  [souvenir review procedure](../../aria_souvenirs/aria_v3_070326/ARIA_AAA_SYSTEM_REVIEW_SWARM.md#L264):
   memory/souvenir trees read-only, immutable core preserved, findings ticketed.
   This is a production-safe assessment, not a claim to have executed that old
   document's entire multi-agent/interview protocol. Existing Aria artifacts were
   used as first-person evidence; no new conversation or agent job was started.
 - The public website was initially fetched read-only before locating the
-  [browser-only policy](../aria_souvenirs/web_access_policy.md), then corroborated
+  [browser-only policy](../../aria_souvenirs/web_access_policy.md), then corroborated
   through the existing Docker `aria-browser`. Dashboard browser inspection used
   the editor's integrated browser. No external publishing credentials were tested.
 
@@ -62,10 +64,10 @@ but 200 through port 5050. The Flask proxy injects its own API credential, has n
 application login gate in the inspected setup, accepts write methods as well as
 GET, and is exempt from CSRF. The web port is bound on all host interfaces.
 
-Evidence: [proxy](../src/web/app.py#L88),
-[credential injection](../src/web/app.py#L98),
-[CSRF exemption](../src/web/app.py#L139),
-[port mapping](../stacks/brain/docker-compose.yml#L466).
+Evidence: [proxy](../../src/web/app.py#L88),
+[credential injection](../../src/web/app.py#L98),
+[CSRF exemption](../../src/web/app.py#L139),
+[port mapping](../../stacks/brain/docker-compose.yml#L466).
 
 This establishes unauthorized standard-data access for anyone able to reach that
 port. It does **not** establish public internet reachability, admin takeover, or
@@ -95,9 +97,9 @@ cooldown. The configured primary and backup share a quota key: they are not
 independent quota resilience. Container health is measuring availability, not
 successful useful work.
 
-Evidence: [model routing](../aria_models/models.yaml#L138),
-[static backup](../aria_models/models.yaml#L190),
-[job contracts](../aria_mind/cron_jobs.yaml#L25).
+Evidence: [model routing](../../aria_models/models.yaml#L138),
+[static backup](../../aria_models/models.yaml#L190),
+[job contracts](../../aria_mind/cron_jobs.yaml#L25).
 
 **Action:** replace/disable the unavailable fallback after checking provider
 availability, alert on task success rates, and pause expensive repeated attempts
@@ -117,10 +119,10 @@ not established in the first pass; exceptions can be reduced to debug logs. The
 second pass below confirms a specific thought-envelope defect, without claiming
 it explains all missing activity data or semantic persistence failures.
 
-Evidence: [latest consolidation](../aria_memories/knowledge/consolidations/consolidation_20261018_0633.json),
-[DB bridge and consolidation](../aria_mind/heartbeat.py#L830),
-[summarization and category gate](../aria_mind/memory.py#L239),
-[semantic persistence bridge](../aria_mind/memory.py#L341).
+Evidence: [latest consolidation](../../aria_memories/knowledge/consolidations/consolidation_20261018_0633.json),
+[DB bridge and consolidation](../../aria_mind/heartbeat.py#L830),
+[summarization and category gate](../../aria_mind/memory.py#L239),
+[semantic persistence bridge](../../aria_mind/memory.py#L341).
 
 **Action:** test a known goal outcome, a decision, and an error through the actual
 API response envelopes into the brain pipeline. Require preserved provenance,
@@ -143,12 +145,12 @@ Three sampled claimed file deliverables were absent at their recorded paths:
 today does not prove they never existed. Directory deliverables and logical graph
 identifiers were excluded from this conclusion.
 
-Evidence: [completion claim](../aria_memories/logs/work_cycle_2026-10-18_0930.json),
-[integration plan](../aria_memories/deliveries/pattern_identity_production_integration_2026-10-15.md),
-[missing hook claim](../aria_memories/logs/work_cycle_2026-10-14_0948.json).
+Evidence: [completion claim](../../aria_memories/logs/work_cycle_2026-10-18_0930.json),
+[integration plan](../../aria_memories/deliveries/pattern_identity_production_integration_2026-10-15.md),
+[missing hook claim](../../aria_memories/logs/work_cycle_2026-10-14_0948.json).
 
 There is also a separate source-level risk in
-[heartbeat goal progress](../aria_mind/heartbeat.py#L599): progress is incremented
+[heartbeat goal progress](../../aria_mind/heartbeat.py#L599): progress is incremented
 before verified execution and retained after partial/failed PEVR work. No
 `heartbeat`/`goal_work` activities occurred in the seven-day query, so that path
 is **not** established as the cause of the observed completion mismatch.
@@ -165,8 +167,8 @@ so generic HTTP dispatch is not necessarily classified by the operation it carri
 This is not a strong enough boundary for future git or publishing privileges.
 No bypass or destructive action was attempted in this review.
 
-Evidence: [approval flags and risk classification](../aria_engine/tool_registry.py#L80),
-[execution checkpoint](../aria_engine/tool_registry.py#L823).
+Evidence: [approval flags and risk classification](../../aria_engine/tool_registry.py#L80),
+[execution checkpoint](../../aria_engine/tool_registry.py#L823).
 
 Recent proposals also request automated changes to `IDENTITY.md`/`SOUL.md`.
 Those proposals conflict with the immutable-core contract; they are not approved
@@ -183,9 +185,9 @@ The API traceback identifies `ModuleNotFoundError: No module named 'numpy'`.
 The browser reproduced an `Internal server error` alert and an empty plot.
 Neither NumPy nor scikit-learn is declared in the inspected API requirements.
 
-Evidence: [projection implementation](../src/api/routers/memories.py#L724),
-[API dependency list](../src/api/requirements.txt),
-[API image build](../src/api/Dockerfile).
+Evidence: [projection implementation](../../src/api/routers/memories.py#L724),
+[API dependency list](../../src/api/requirements.txt),
+[API image build](../../src/api/Dockerfile).
 
 **Action:** declare the dependencies intentionally supported by the API image,
 test both modes in that built image, and show an inline unavailable/error state
@@ -207,9 +209,9 @@ filter in that query. Recalled text is truncated to 500 characters and injected
 without explicit freshness/verification context. Age-weighting stored importance
 therefore does not itself make chat retrieval prefer fresh, trusted knowledge.
 
-Evidence: [recall selection](../aria_engine/memory_cache.py#L395),
-[memory formatting](../aria_engine/memory_cache.py#L485),
-[activity seeding](../src/api/routers/analysis.py#L506).
+Evidence: [recall selection](../../aria_engine/memory_cache.py#L395),
+[memory formatting](../../aria_engine/memory_cache.py#L485),
+[activity seeding](../../src/api/routers/analysis.py#L506).
 
 No rows in the metadata sample were explicitly marked fallback=true, but 7,258
 were unmarked; that is not proof all vectors are semantically healthy. The shared
@@ -227,19 +229,19 @@ The assembler has a 60-second cache, but that does not refresh an existing
 session's stored prompt. Its goal query asks for status `active`; the observed
 board had zero such rows, with current work instead in `doing`/`in_progress`.
 
-Evidence: [session creation](../src/api/routers/engine_chat.py#L182),
-[stored prompt use](../aria_engine/chat_engine.py#L936),
-[goal query](../aria_engine/prompts.py#L296).
+Evidence: [session creation](../../src/api/routers/engine_chat.py#L182),
+[stored prompt use](../../aria_engine/chat_engine.py#L936),
+[goal query](../../aria_engine/prompts.py#L296).
 
 Souvenir ingestion is an explicit API action, not an automatically observed code
 change. It embeds and hashes only the first 6,000 characters of each file. Of 605
 eligible Markdown files on disk, 227 exceeded that length. Changes after that
 boundary can be invisible to both the stored text and its change detector.
 
-Evidence: [ingestion and truncated hash](../aria_engine/memory_file_ingest.py#L199),
-[ingestion endpoint](../src/api/routers/memories.py#L479).
+Evidence: [ingestion and truncated hash](../../aria_engine/memory_file_ingest.py#L199),
+[ingestion endpoint](../../src/api/routers/memories.py#L479).
 
-The [memory README](../aria_memories/README.md) still directs readers toward a
+The [memory README](../../aria_memories/README.md) still directs readers toward a
 February OpenClaw extraction project. Historical creative letters also contain
 operational percentages this review did not verify. Preserve the voice and history,
 but do not treat narrative assertions as current system telemetry.
@@ -265,10 +267,10 @@ isolates are a consequence of that presentation, not missing database relations.
 Its default limit is per selected type, not a total-node budget: the UI's
 `200 nodes` selection produced 583 nodes.
 
-Evidence: [memory graph construction](../src/api/routers/memories.py#L919),
-[edge caps](../src/api/routers/memories.py#L1063),
-[knowledge graph query](../src/api/routers/knowledge.py#L269),
-[skill graph](../src/api/routers/knowledge.py#L203).
+Evidence: [memory graph construction](../../src/api/routers/memories.py#L919),
+[edge caps](../../src/api/routers/memories.py#L1063),
+[knowledge graph query](../../src/api/routers/knowledge.py#L269),
+[skill graph](../../src/api/routers/knowledge.py#L203).
 
 The knowledge page's initial empty graph is intentional search-first behavior,
 confirmed in the browser. It is not itself a failure. Its fixed type selector,
@@ -284,17 +286,17 @@ presented as causal explanations or measured cognitive ability.
 ### R10 - Medium: Publishing And PR Capabilities Are Not End-To-End
 
 - X/Twitter is explicitly disabled in the
-  [social skill](../aria_skills/social/__init__.py#L121).
+  [social skill](../../aria_skills/social/__init__.py#L121).
 - Moltbook checking is disabled, but the daily
-  [social job](../aria_mind/cron_jobs.yaml#L96) still requests direct publication.
+  [social job](../../aria_mind/cron_jobs.yaml#L96) still requests direct publication.
   It had seven errors and no successes in the sampled week. Whether the account
   is currently banned was not independently checked; do not evade restrictions.
-- [Generic publish_post](../aria_skills/social/__init__.py#L307) changes a local
+- [Generic publish_post](../../aria_skills/social/__init__.py#L307) changes a local
   record's state; that is not proof of publication on an external platform.
-- The [CI/CD manifest](../aria_skills/ci_cd/skill.json) exposes workflow generation,
+- The [CI/CD manifest](../../aria_skills/ci_cd/skill.json) exposes workflow generation,
   validation, Dockerfile generation, and deployment analysis, not a dedicated
   branch/commit/push/PR executor. No root `.github` directory was present.
-- The current [patch draft](../aria_memories/work/sp6-t3/sp6-t3_result_preview_patch.md)
+- The current [patch draft](../../aria_memories/work/sp6-t3/sp6-t3_result_preview_patch.md)
   honestly says it is ready for application, but contains an estimated function
   signature and placeholder code. It is not a verified apply-ready diff.
 
@@ -514,7 +516,7 @@ There is no measured need to replace PostgreSQL with a separate vector service.
 
 ### M1 - High: Perfect Matches Are Rejected
 
-The actual [recall helper](../aria_engine/memory_cache.py#L447) computes
+The actual [recall helper](../../aria_engine/memory_cache.py#L447) computes
 `1 - (distance or 1.0)`. In a controlled invocation with all external dependencies
 mocked, distances `0.0`, `0.00000001`, `0.2`, and `0.8` produced retrieval results
 `false`, `true`, `true`, and `false`, respectively. Zero distance is the best match,
@@ -526,12 +528,12 @@ real helper, not just a test of a replacement arithmetic expression.
 
 ### M2 - High: Cache Keys Do Not Identify Complete Inputs
 
-The [embedding cache key](../aria_engine/memory_cache.py#L149) uses only the first
+The [embedding cache key](../../aria_engine/memory_cache.py#L149) uses only the first
 512 lowercased characters. Two inputs with the same long prefix and opposite
 assertions in the suffix received the same cache key and cached embedding in a
 controlled test of the actual cache.
 
-The [semantic cache key](../aria_engine/memory_cache.py#L194) uses only eight vector
+The [semantic cache key](../../aria_engine/memory_cache.py#L194) uses only eight vector
 coordinates rounded to six decimals. Two vectors with equal first eight values
 and opposite remaining 760 values returned the same cached result in another
 controlled test. No such distinct-vector prefix collisions occurred in the scanned
@@ -546,7 +548,7 @@ Preserve negation and content outside arbitrary prefixes.
 
 ### M3 - High: Fallback Vectors Are Not Reproducible Across Processes
 
-The [fallback encoder](../src/api/routers/memories.py#L280) uses Python's built-in
+The [fallback encoder](../../src/api/routers/memories.py#L280) uses Python's built-in
 `hash()`. Two fresh interpreter processes in the API container, with no configured
 `PYTHONHASHSEED`, produced different four-nonzero-coordinate vectors for identical
 text; their cosine similarity was zero. Remote calls were disabled by a mocked
@@ -563,9 +565,9 @@ leave a retryable representation state, not silently claim semantic availability
 
 ### M4 - High: Thoughts Are Lost At The Consolidation Boundary
 
-The [pagination producer](../src/api/pagination.py#L16) returns `items`.
-The real [get_thoughts client](../aria_skills/api_client/__init__.py#L204) preserves
-that envelope. The [heartbeat consumer](../aria_mind/heartbeat.py#L904) reads only
+The [pagination producer](../../src/api/pagination.py#L16) returns `items`.
+The real [get_thoughts client](../../aria_skills/api_client/__init__.py#L204) preserves
+that envelope. The [heartbeat consumer](../../aria_mind/heartbeat.py#L904) reads only
 `thoughts` from a dictionary and otherwise substitutes an empty list.
 
 A controlled check through the real client and real heartbeat bridge supplied one
@@ -588,16 +590,16 @@ proof of successful consolidation.
 
 ### M5 - High: Pattern Confidence Can Grow Without New Evidence
 
-The [frequency tracker](../aria_skills/pattern_recognition/__init__.py#L207) appends
+The [frequency tracker](../../aria_skills/pattern_recognition/__init__.py#L207) appends
 mentions on every analysis without deduplicating evidence IDs. In a controlled run,
 the same ten-memory batch was analyzed ten times by one recognizer. Only one
 memory mentioned the target topic. No topic-recurrence result appeared initially;
 its reported confidence reached about 0.501 on run five and 0.999 on run ten,
 without one new observation.
 
-The [scoring formula](../aria_skills/pattern_recognition/__init__.py#L304) scales
+The [scoring formula](../../aria_skills/pattern_recognition/__init__.py#L304) scales
 topic frequency and caps it. Other pattern types use fixed or differently defined
-scores. The [storage path](../aria_skills/pattern_recognition/__init__.py#L558)
+scores. The [storage path](../../aria_skills/pattern_recognition/__init__.py#L558)
 copies confidence into importance and writes derived patterns back into the same
 store the next analysis can consume. The API detector has a separate upsert path,
 so behavior is not identical across both entry points.
@@ -617,7 +619,7 @@ outcomes where a probability has an explicit meaning.
 
 ### M6 - Medium: Freshness And Usage Metrics Do Not Mean What They Suggest
 
-The [search endpoint](../src/api/routers/memories.py#L534) sets `accessed_at=now`
+The [search endpoint](../../src/api/routers/memories.py#L534) sets `accessed_at=now`
 before computing age from it. The real endpoint, invoked with mocked persistence,
 returned full importance 0.8 for a memory last accessed 90 days earlier. Its
 reported time decay is therefore neutralized in this path. The endpoint is also a

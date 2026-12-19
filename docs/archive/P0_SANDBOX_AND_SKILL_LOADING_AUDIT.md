@@ -1,3 +1,5 @@
+> **Retired on 2026-12-19** (it was in `prompts/`; a finished audit, not a prompt). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # P0 — Aria Sandbox & Skill Loading Audit
 
 **Date**: 2026-03-12

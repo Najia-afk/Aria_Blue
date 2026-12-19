@@ -533,8 +533,8 @@ pyproject.toml (dependencies, test config)
 Makefile (build/test targets)
 Dockerfile, Dockerfile.test
 .github/workflows/ (CI config)
-DEPLOYMENT.md, ROLLBACK.md, RELEASE_NOTES.md, CHANGELOG.md
-plans/ (architecture reviews, sprint plans)
+DEPLOYMENT.md, CHANGELOG.md, docs/index.md (the map: every document, one row)
+docs/archive/ (records: retired plans, reviews and prompts)
 aria_models/models.yaml (model list for M5 readiness)
 ```
 
