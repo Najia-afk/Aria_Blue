@@ -23,12 +23,14 @@ from aria_engine.tool_registry import ToolRegistry, _max_skills_per_agent
 ROOT = Path(__file__).resolve().parents[2]
 SETTING = "ARIA_MAX_SKILLS_PER_AGENT"
 ORCHESTRATOR = "aria"
-# What the declarations give the orchestrator today: 26 skills, the four of layer 4 included.
+# What the declarations give the orchestrator today: 27 skills, the five of layer 4 included.
+# `tickets` (S-225) is the newest and is of layer 4 with the most tools: at a limit that cuts it
+# falls off first, so no agent loses a skill it held before `tickets` was added.
 ORCHESTRATOR_SKILLS = [
     "agent_manager", "api_client", "brainstorm", "browser", "goals", "health", "hourly_goals", "input_guard",
     "knowledge_graph", "litellm", "llm", "memory_compression", "model_switcher", "moonshot", "ollama",
     "pattern_recognition", "performance", "pipeline_skill", "rpg_campaign", "rpg_pathfinder", "schedule",
-    "session_manager", "skill_guide", "sprint_manager", "unified_search", "working_memory",
+    "session_manager", "skill_guide", "sprint_manager", "tickets", "unified_search", "working_memory",
 ]
 # Run in a process of its own: the order in which Python walks a set of names changes with the hash seed.
 WIRING_SCRIPT = """
@@ -72,10 +74,10 @@ def limit(monkeypatch):
 
 # ── What she holds ────────────────────────────────────────────────────────────
 
-def test_the_orchestrator_holds_all_26_of_its_candidate_skills(limit):
+def test_the_orchestrator_holds_all_27_of_its_candidate_skills(limit):
     wired = _registry().build_agent_skill_map(_declared())
 
-    assert wired[ORCHESTRATOR] == ORCHESTRATOR_SKILLS and len(wired[ORCHESTRATOR]) == 26
+    assert wired[ORCHESTRATOR] == ORCHESTRATOR_SKILLS and len(wired[ORCHESTRATOR]) == 27
 
 
 def test_no_declared_agent_is_cut_at_the_default_limit(limit):
@@ -85,7 +87,7 @@ def test_no_declared_agent_is_cut_at_the_default_limit(limit):
     uncut = registry.build_agent_skill_map(declared)
 
     assert at_default == uncut
-    assert max(len(skills) for skills in uncut.values()) == 26 <= _max_skills_per_agent()
+    assert max(len(skills) for skills in uncut.values()) == 27 <= _max_skills_per_agent()
     for agent in declared:  # the isolated agent: its declared skills and the global one, whatever the limit
         if agent["isolated"]:
             assert uncut[agent["agent_id"]] == sorted({*agent["skills"], *ToolRegistry.ALLOWED_L0_SKILLS})
@@ -129,7 +131,7 @@ def test_every_process_start_gives_the_same_list_at_a_limit_that_cuts():
 
     assert len(lists) == 1
     wired = json.loads(lists.pop())
-    assert len(wired[ORCHESTRATOR]) == 25 and set(ORCHESTRATOR_SKILLS) - set(wired[ORCHESTRATOR]) == {"hourly_goals"}
+    assert len(wired[ORCHESTRATOR]) == 25 and set(ORCHESTRATOR_SKILLS) - set(wired[ORCHESTRATOR]) == {"hourly_goals", "tickets"}
 
 
 @pytest.mark.parametrize("value", [None, 25])
@@ -148,8 +150,9 @@ def test_a_second_start_from_the_stored_list_changes_nothing(limit, value):
 # ── When the limit is reached ─────────────────────────────────────────────────
 
 @pytest.mark.parametrize("value, falls_off", [
-    (25, ["hourly_goals"]),                                  # the limit until S-292
-    (23, ["hourly_goals", "performance", "pipeline_skill"]),  # most tools first; `schedule` has the fewest
+    (26, ["tickets"]),                                                   # what she held before S-225, whole
+    (25, ["hourly_goals", "tickets"]),                                   # the limit until S-292
+    (23, ["hourly_goals", "performance", "pipeline_skill", "tickets"]),  # most tools first; `schedule` has the fewest
 ])
 def test_at_a_lower_limit_the_skills_of_the_highest_layer_with_the_most_tools_fall_off(limit, caplog, value, falls_off):
     limit(value)

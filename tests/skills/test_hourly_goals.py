@@ -162,15 +162,15 @@ async def test_get_current_goals_api_failure(mock_api):
     skill._api = mock_api
     skill._status = SkillStatus.AVAILABLE
     mock_api.get = AsyncMock(side_effect=Exception("API down"))
-    # Pre-fill fallback data
+    # A copy in the process is not an answer: nothing writes it, so it would always say "no goals".
     current_hour = datetime.now(timezone.utc).hour
     skill._hourly_goals[current_hour] = [
         {"id": "hg_0", "status": "pending", "goal": "Fallback"},
     ]
 
     result = await skill.get_current_goals()
-    assert result.success
-    assert result.data["pending"] == 1
+    assert not result.success and result.data is None  # a read that failed says so
+    assert f"The hourly goals of hour {current_hour} were not read: API down. What you can do: " in result.error
 
 
 # ---------------------------------------------------------------------------

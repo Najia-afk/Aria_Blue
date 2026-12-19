@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "description": "Tickets: one store of work with states, criteria, checks and sprints. Beside the goal, sprint and hourly tools, which stay.",
   "author": "Aria Team",
-  "layer": 3,
+  "layer": 4,
   "status": "active",
   "dependencies": [
     "api_client"

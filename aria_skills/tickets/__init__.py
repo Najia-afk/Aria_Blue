@@ -2,10 +2,11 @@
 Tickets skill (S-225): her tools for the ticket module, beside the goal, sprint and hourly tools.
 
 Thin calls through the API client: a tool is one request to a route of the ticket module (a
-batch: one per ticket). States, kinds, close modes and limits are the catalog's
-(aria_engine/tickets/tickets.yaml, served at GET /tickets/metadata): none is typed here, and a
-refusal of the API names the words it takes. What each goal and sprint tool becomes is the
-``replaces`` table of skill.json, shown in SKILL.md.
+batch: one per ticket). Every path is written where it is called, so the path contract
+(tests/unit/test_api_path_contract.py) reads it. States, kinds, close modes and limits are the
+catalog's (aria_engine/tickets/tickets.yaml, served at GET /tickets/metadata): none is typed
+here, and a refusal of the API names the words it takes. What each goal and sprint tool becomes
+is the ``replaces`` table of skill.json, shown in SKILL.md.
 """
 from typing import Any
 
@@ -45,17 +46,20 @@ class TicketsSkill(BaseSkill):
 
     # ── One request, and what it answers ─────────────────────────────────────
 
-    async def _read(self, what: str, path: str, **params: Any) -> SkillResult:
+    @staticmethod
+    async def _read(what: str, request) -> SkillResult:
+        """The answer of a read (a request of the API client, not yet awaited), or why it was not read."""
         try:
-            result = await self._api.get(path, params=_sent(**params) or None)
+            result = await request
         except Exception as e:
             return SkillResult.fail(f"{what} was not read: {AriaAPIClient._failure_reason(e)}")
         return SkillResult.ok(result.data) if result else SkillResult.fail(f"{what} was not read: {result.error}")
 
-    async def _write(self, what: str, send, path: str, body: dict) -> SkillResult:
+    @staticmethod
+    async def _stored(what: str, request) -> SkillResult:
         """A write the API confirmed, or a failure that says what was not stored and why (S-284)."""
         try:
-            result = await send(path, data=body)
+            result = await request
         except Exception as e:
             return SkillResult.fail(AriaAPIClient._not_stored(what, e))
         if refused := AriaAPIClient._not_stored(what, result):
@@ -92,29 +96,28 @@ class TicketsSkill(BaseSkill):
         limit: int | None = None, offset: int | None = None,
     ) -> SkillResult:
         """Tickets in the holder's order (rank), then by priority, then newest first."""
-        return await self._read(
-            "The list of tickets", "/tickets", state=state, status=status, kind=kind, sprint=sprint,
-            parent_id=parent_id, assigned_to=assigned_to, limit=limit, offset=offset,
-        )
+        params = _sent(state=state, status=status, kind=kind, sprint=sprint, parent_id=parent_id,
+                       assigned_to=assigned_to, limit=limit, offset=offset)
+        return await self._read("The list of tickets", self._api.get("/tickets", params=params or None))
 
     @logged_method()
     async def get_ticket(self, ticket_id: str) -> SkillResult:
         """One ticket with its criteria, links, checks, what its runs came to and what it cost (S-227)."""
-        ticket = await self._read(f"Ticket {ticket_id}", f"/tickets/{ticket_id}")
+        ticket = await self._read(f"Ticket {ticket_id}", self._api.get(f"/tickets/{ticket_id}", params=None))
         if ticket.success and isinstance(ticket.data, dict):
-            cost = await self._read("The cost", f"/tickets/{ticket_id}/cost")
+            cost = await self._read("The cost", self._api.get(f"/tickets/{ticket_id}/cost", params=None))
             ticket.data = {**ticket.data, "cost": (cost.data or {}).get("total") if cost.success else {"not_read": cost.error}}
         return ticket
 
     @logged_method()
     async def board(self, sprint: str | None = None) -> SkillResult:
         """How many tickets each state holds and the first of each, for one sprint or for all tickets."""
-        return await self._read("The board", "/tickets/board", sprint=sprint)
+        return await self._read("The board", self._api.get("/tickets/board", params=_sent(sprint=sprint) or None))
 
     @logged_method()
     async def waiting_for_operator(self) -> SkillResult:
         """The tickets that wait for the operator, oldest first, each with the decisions open to it."""
-        return await self._read("The list of what waits for the operator", "/tickets/triage")
+        return await self._read("The list of what waits for the operator", self._api.get("/tickets/triage", params=None))
 
     # ── Writes ───────────────────────────────────────────────────────────────
 
@@ -128,7 +131,7 @@ class TicketsSkill(BaseSkill):
         """A new ticket in the catalog's first state; with parent_id, a sub-ticket of that ticket."""
         body = _sent(title=title, description=description, kind=kind, priority=priority, due_date=due_date,
                      parent_id=parent_id, tags=tags, sprint=sprint, criteria=criteria, private=private, details=details)
-        return await self._write(f"Ticket '{title}'", self._api.post, "/tickets", body)
+        return await self._stored(f"Ticket '{title}'", self._api.post("/tickets", data=body))
 
     @logged_method()
     async def update_ticket(
@@ -147,7 +150,9 @@ class TicketsSkill(BaseSkill):
                 "update_ticket", "the call names no field to change.",
                 f"name at least one field; to change the state of the ticket call {move}.",
             ))
-        return await self._write(f"The change of ticket {ticket_id}", self._api.patch, f"/tickets/{ticket_id}", body)
+        return await self._stored(
+            f"The change of ticket {ticket_id}", self._api.patch(f"/tickets/{ticket_id}", data=body),
+        )
 
     @logged_method()
     async def move_ticket(
@@ -156,8 +161,8 @@ class TicketsSkill(BaseSkill):
     ) -> SkillResult:
         """Move a ticket to one of the states its answer lists in ``transitions``."""
         body = _sent(to=to, reason=reason, block_kind=block_kind, close_as=close_as, deliverable_path=deliverable_path)
-        return await self._write(
-            f"The move of ticket {ticket_id} to '{to}'", self._api.post, f"/tickets/{ticket_id}/transitions", body,
+        return await self._stored(
+            f"The move of ticket {ticket_id} to '{to}'", self._api.post(f"/tickets/{ticket_id}/transitions", data=body),
         )
 
     @logged_method()
@@ -166,18 +171,20 @@ class TicketsSkill(BaseSkill):
         met: bool | None = None,
     ) -> SkillResult:
         """Add a criterion to a ticket; with criterion_id, reword that criterion or set your mark on it."""
-        if criterion_id:
-            body = _sent(criterion=criterion, met_by_agent=met)
-            path, send, what = f"/tickets/{ticket_id}/criteria/{criterion_id}", self._api.patch, "The change of criterion"
-        else:
-            body = _sent(criterion=criterion)
-            path, send, what = f"/tickets/{ticket_id}/criteria", self._api.post, "The new criterion"
+        body = _sent(criterion=criterion, met_by_agent=met) if criterion_id else _sent(criterion=criterion)
         if not body:
             return SkillResult.fail(AriaAPIClient._not_run(
                 "set_criterion", "the call names neither a text nor a mark.",
                 "give criterion (the text) to add one, or criterion_id with criterion or met to change one.",
             ))
-        return await self._write(f"{what} of ticket {ticket_id}", send, path, body)
+        if criterion_id:
+            return await self._stored(
+                f"The change of criterion of ticket {ticket_id}",
+                self._api.patch(f"/tickets/{ticket_id}/criteria/{criterion_id}", data=body),
+            )
+        return await self._stored(
+            f"The new criterion of ticket {ticket_id}", self._api.post(f"/tickets/{ticket_id}/criteria", data=body),
+        )
 
     @logged_method()
     async def ask_check(
@@ -185,8 +192,8 @@ class TicketsSkill(BaseSkill):
     ) -> SkillResult:
         """Ask the server to run a check of the catalog on a ticket; its result is kept beside your mark."""
         body = _sent(check=check, params=params or {}, criterion_id=criterion_id)
-        return await self._write(
-            f"The check '{check}' of ticket {ticket_id}", self._api.post, f"/tickets/{ticket_id}/checks", body,
+        return await self._stored(
+            f"The check '{check}' of ticket {ticket_id}", self._api.post(f"/tickets/{ticket_id}/checks", data=body),
         )
 
     # ── Sprints ──────────────────────────────────────────────────────────────
@@ -198,7 +205,7 @@ class TicketsSkill(BaseSkill):
     ) -> SkillResult:
         """Store a sprint: a name with dates and a capacity. Tickets carry the name."""
         body = _sent(name=name, starts_on=starts_on, ends_on=ends_on, capacity=capacity, note=note)
-        return await self._write(f"Sprint '{name}'", self._api.post, "/tickets/sprints", body)
+        return await self._stored(f"Sprint '{name}'", self._api.post("/tickets/sprints", data=body))
 
     @logged_method()
     async def plan_sprint(self, sprint: str, ticket_ids: list[str]) -> SkillResult:
