@@ -126,7 +126,7 @@ Most new skills are **Layer 3**.
 
 ## Safety Limits
 
-- **25 skills max per agent** — if exceeded, lower-layer skills are kept, higher are trimmed
+- **30 skills max per agent** (the setting `ARIA_MAX_SKILLS_PER_AGENT`) — if exceeded, lower-layer skills are kept, higher are trimmed: within a layer the skill with the most tools falls off first, then by name, so the same skills fall off at every start, and the start log names them
 - **L0 allowlist** — only `input_guard` can declare layer 0 (prevents manifest poisoning)
 - **Fail-closed** — if an agent has no skills in DB, only L0 tools are available
 - **Streaming enforce** — capability is checked both at tool-list time AND at execution time
@@ -139,10 +139,11 @@ Most new skills are **Layer 3**.
 | Tool not available to agent | Check `layer` and `focus_affinity` in `skill.json` match agent's focus |
 | Aria doesn't know how to use it | Create/improve `SKILL.md` with examples |
 | Skill removed from agent after restart | `ARIA_SKILL_AUTO_WIRE=false` in env restores manual mode |
-| Agent has too many skills (trimmed) | Cap is 25. Increase `MAX_SKILLS_PER_AGENT` in `tool_registry.py` or use `exclude_skills` |
+| Agent has too many skills (trimmed) | The start log says `Agent … has N skills (cap=30) — trimming: …`. Raise `ARIA_MAX_SKILLS_PER_AGENT` or use `exclude_skills` |
 
 ## Environment Variables
 
 | Variable | Default | Effect |
 |----------|---------|--------|
 | `ARIA_SKILL_AUTO_WIRE` | `true` | Enable/disable auto-wiring. When false, `agents_sync.py` writes skills from AGENTS.md |
+| `ARIA_MAX_SKILLS_PER_AGENT` | `30` | The most skills one agent is wired with. It bounds the tool schemas sent with every call; it is not a provider limit. The orchestrator has the most candidates, 26 |

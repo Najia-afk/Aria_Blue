@@ -114,6 +114,7 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 | `ENGINE_HEALTH_PORT` | `8081` | — | Internal health-check port for the engine |
 | `ARIA_CONSENT_MODE` | `enforced` | — | Tool execution consent mode. `enforced` = high-impact tools require consent token in args. `disabled` = all gates open. Values: `enforced` \| `disabled` |
 | `SKILL_BACKFILL_ON_STARTUP` | `true` | — | Auto-register any missing skills into the DB when the engine starts |
+| `ARIA_MAX_SKILLS_PER_AGENT` | `30` | — | The most skills one agent is wired with at API start (`aria_engine/tool_registry.py`). Bounds the tool schemas sent with every call; the compose file does not pass it yet, so the default applies |
 | `ARIA_STRICT_AGENT_BOOT` | *(empty = false)* | — | Fail hard if any agent fails to load on startup instead of logging a warning |
 | `ARIA_STRICT_BOOT_REVIEW` | *(empty = false)* | — | Enforce boot-time review checks |
 | `STREAMING_PROMISED_ACTION_REPAIR` | `true` | — | Attempt to repair broken promised-action markers in streamed LLM output |

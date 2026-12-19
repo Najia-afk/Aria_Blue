@@ -142,6 +142,22 @@ async def is_agent_isolated(db: Any, agent_id: str | None) -> bool:
     return metadata_marks_isolated(row[0]) if row else False
 
 
+def _max_skills_per_agent(default: int = 30) -> int:
+    """The setting ARIA_MAX_SKILLS_PER_AGENT; ``default`` when it is unset or not a positive number.
+
+    The most skills one agent is wired with (ToolRegistry.build_agent_skill_map). It bounds the
+    tool schemas sent with every call and is not a provider limit. The default holds every
+    candidate skill of every declared agent (the orchestrator has the most, 26), with room for
+    skills added by hand in the agent table.
+    """
+    raw = os.getenv("ARIA_MAX_SKILLS_PER_AGENT", "").strip()
+    if raw.isdigit() and int(raw) > 0:
+        return int(raw)
+    if raw:
+        logger.warning("ARIA_MAX_SKILLS_PER_AGENT=%r is not a positive number; using %d", raw, default)
+    return default
+
+
 class ToolRegistry:
     """
     Discovers and manages tools from aria_skills.
@@ -649,8 +665,8 @@ class ToolRegistry:
     # Only these skills may declare layer 0 (global injection).
     ALLOWED_L0_SKILLS: frozenset[str] = frozenset(["input_guard"])
 
-    # Hard cap to prevent token explosion.
-    MAX_SKILLS_PER_AGENT: int = 25
+    # Hard cap to prevent token explosion: a setting, see _max_skills_per_agent.
+    MAX_SKILLS_PER_AGENT: int = _max_skills_per_agent()
 
     def build_agent_skill_map(
         self,
@@ -670,6 +686,8 @@ class ToolRegistry:
            the L0 allowlist: no core infrastructure, no affinity, no dependencies.
         8. A skill whose manifest says ``"exclusive": true`` (public channels) is
            held by isolated agents only, whatever the other rules computed.
+        9. At most MAX_SKILLS_PER_AGENT skills: the ones that sort last by
+           ``_trim_rank`` fall off, the same ones at every start.
 
         Args:
             agents: list of dicts with keys: agent_id, focus_type, skills, exclude_skills
@@ -726,19 +744,31 @@ class ToolRegistry:
 
             # Cap skill count (keep L0 + L1-L2 first, then by layer)
             if len(computed) > self.MAX_SKILLS_PER_AGENT:
+                prioritized = sorted(computed, key=self._trim_rank)
                 logger.warning(
-                    "Agent %s has %d skills (cap=%d) — trimming",
+                    "Agent %s has %d skills (cap=%d) — trimming: %s",
                     agent_id, len(computed), self.MAX_SKILLS_PER_AGENT,
-                )
-                prioritized = sorted(
-                    computed,
-                    key=lambda s: self._manifests.get(s, {}).get("layer", 3),
+                    ", ".join(sorted(prioritized[self.MAX_SKILLS_PER_AGENT:])),
                 )
                 computed = set(prioritized[: self.MAX_SKILLS_PER_AGENT])
 
             result[agent_id] = sorted(computed)
 
         return result
+
+    def _trim_rank(self, skill_name: str) -> tuple[int, int, str]:
+        """Sort key of the cap: the skills that sort last fall off.
+
+        The layer first, as before: core before domain before orchestration. Within a layer
+        the skill with fewer tools first, because the cap bounds what is sent with every call.
+        Then the name, which makes the key total: the same skills fall off at every start,
+        whatever order the set is walked in.
+        """
+        layer = self._manifests.get(skill_name, {}).get("layer", 3)
+        if not isinstance(layer, int) or not (0 <= layer <= 4):
+            layer = 4
+        tool_count = sum(tool.skill_name == skill_name for tool in self._tools.values())
+        return layer, tool_count, str(skill_name)
 
     def _resolve_deps(self, skills: set[str], _max_depth: int = 3) -> set[str]:
         """Resolve transitive dependencies for a skill set (cycle-safe)."""
