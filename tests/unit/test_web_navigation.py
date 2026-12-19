@@ -28,6 +28,8 @@ BEFORE = [
 ]
 # Pages no link led to (Review 5, finding 6).
 ORPHANS = ["/operations", "/operations/cron/", "/operations/health/", "/operations/agents/", "/agents"]
+# Pages that became a tab of the Models page (PKG 14-Y): the old address leads to the tab.
+TABS = {"/model-manager": "/models#manage", "/models/manager": "/models#manage", "/model-usage": "/models#usage"}
 
 
 def _web_module():
@@ -48,7 +50,14 @@ def _header(html):
 def test_no_link_of_the_old_header_is_lost_and_the_operations_pages_are_linked():
     hrefs = [link["href"] for link in LINKS]
     assert len(BEFORE) == 43 and len(hrefs) == len(set(hrefs))
-    assert [href for href in BEFORE + ORPHANS if href not in hrefs] == []
+    assert [href for href in BEFORE + ORPHANS if href not in hrefs and href not in TABS] == []
+    assert [href for href in hrefs if "model" in href] == ["/models"]
+
+
+@pytest.mark.parametrize("old", TABS)
+def test_the_old_address_of_a_models_page_leads_to_its_tab(dashboard, old):
+    answer = dashboard.client.get(old)
+    assert answer.status_code == 301 and answer.headers["Location"].endswith(TABS[old])
 
 
 @pytest.mark.parametrize("href", PAGES)
@@ -77,7 +86,7 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/operations", "/operations", "Operations"),
     ("/operations/cron/", "/operations/cron/", "Operations"),
     ("/operations/agents/aria/prompt", "/operations/agents/", "Operations"),
-    ("/models/manager", "/model-manager", "Settings"),
+    ("/models", "/models", "Settings"),
     ("/swarm-recap", "", ""),
 ])
 def test_one_link_is_marked_as_the_page_shown_and_its_group_with_it(dashboard, path, current, group):

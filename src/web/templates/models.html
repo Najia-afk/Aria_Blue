@@ -1,1002 +1,244 @@
 {% extends "base.html" %}
-{% set service_host = request.host.split(':')[0] %}
-{% block title %}Aria - Models & Usage{% endblock %}
-
-{% block content %}
-<div class="hero hero-compact">
-    <h1 class="hero-title">🤖 Models & Usage</h1>
-    <p class="hero-subtitle">AI Models, Wallet Balances & Token Consumption Analytics</p>
-</div>
-
-<!-- Quick Stats -->
-<div class="stats-row" id="stats-row">
-    <div class="stat-card">
-        <div class="stat-icon">💰</div>
-        <div class="stat-content">
-            <div class="stat-value" id="stat-balance">--</div>
-            <div class="stat-label">Total Balance</div>
-        </div>
-    </div>
-    <div class="stat-card">
-        <div class="stat-icon">📊</div>
-        <div class="stat-content">
-            <div class="stat-value" id="stat-tokens">--</div>
-            <div class="stat-label">Total Tokens</div>
-        </div>
-    </div>
-    <div class="stat-card">
-        <div class="stat-icon">💸</div>
-        <div class="stat-content">
-            <div class="stat-value" id="stat-spend">--</div>
-            <div class="stat-label">Total Spend</div>
-        </div>
-    </div>
-</div>
-
-<!-- Wallet Balances Section -->
-<div class="section-card" id="wallets">
-    <div class="section-header">
-        <h2 class="section-title">💰 Wallet Balances</h2>
-        <button class="btn btn-secondary btn-sm" onclick="loadModelBalances()">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-            </svg>
-            Refresh
-        </button>
-    </div>
-    <div class="balances-grid" id="balances-grid">
-        <!-- Skeleton cards -->
-        <div class="balance-card skeleton-card">
-            <div class="skeleton skeleton-text" style="width: 60%; height: 20px; margin-bottom: 12px;"></div>
-            <div class="skeleton skeleton-text" style="width: 80%; height: 32px; margin-bottom: 8px;"></div>
-            <div class="skeleton skeleton-text" style="width: 40%; height: 16px;"></div>
-        </div>
-        <div class="balance-card skeleton-card">
-            <div class="skeleton skeleton-text" style="width: 60%; height: 20px; margin-bottom: 12px;"></div>
-            <div class="skeleton skeleton-text" style="width: 80%; height: 32px; margin-bottom: 8px;"></div>
-            <div class="skeleton skeleton-text" style="width: 40%; height: 16px;"></div>
-        </div>
-        <div class="balance-card skeleton-card">
-            <div class="skeleton skeleton-text" style="width: 60%; height: 20px; margin-bottom: 12px;"></div>
-            <div class="skeleton skeleton-text" style="width: 80%; height: 32px; margin-bottom: 8px;"></div>
-            <div class="skeleton skeleton-text" style="width: 40%; height: 16px;"></div>
-        </div>
-    </div>
-</div>
-
-<!-- Token Usage Charts -->
-<div class="section-card" id="usage">
-    <div class="section-header">
-        <h2 class="section-title">📊 Token Consumption</h2>
-        <div class="header-actions">
-            <select id="chart-period" class="select-small" onchange="updateCharts()">
-                <option value="24h">Last 24 Hours</option>
-                <option value="7d" selected>Last 7 Days</option>
-                <option value="30d">Last 30 Days</option>
-                <option value="all">All Time</option>
-            </select>
-        </div>
-    </div>
-    <div class="charts-grid">
-        <div class="chart-container">
-            <h3 class="chart-title">Tokens by Provider</h3>
-            <canvas id="tokens-by-provider-chart"></canvas>
-        </div>
-        <div class="chart-container">
-            <h3 class="chart-title">Usage Over Time</h3>
-            <canvas id="usage-timeline-chart"></canvas>
-        </div>
-    </div>
-</div>
-
-<!-- Spend Analytics -->
-<div class="section-card" id="spend">
-    <div class="section-header">
-        <h2 class="section-title">💸 Spend Analytics</h2>
-    </div>
-    <div class="spend-cards-grid" id="spend-cards">
-        <div class="spend-card skeleton-card">
-            <div class="skeleton skeleton-text" style="width: 50%;"></div>
-            <div class="skeleton skeleton-text" style="width: 70%; height: 24px;"></div>
-        </div>
-        <div class="spend-card skeleton-card">
-            <div class="skeleton skeleton-text" style="width: 50%;"></div>
-            <div class="skeleton skeleton-text" style="width: 70%; height: 24px;"></div>
-        </div>
-        <div class="spend-card skeleton-card">
-            <div class="skeleton skeleton-text" style="width: 50%;"></div>
-            <div class="skeleton skeleton-text" style="width: 70%; height: 24px;"></div>
-        </div>
-        <div class="spend-card skeleton-card">
-            <div class="skeleton skeleton-text" style="width: 50%;"></div>
-            <div class="skeleton skeleton-text" style="width: 70%; height: 24px;"></div>
-        </div>
-    </div>
-    <div class="charts-grid" style="margin-top: var(--space-lg);">
-        <div class="chart-container">
-            <h3 class="chart-title">Usage by Model</h3>
-            <canvas id="spend-by-model-chart"></canvas>
-        </div>
-        <div class="chart-container">
-            <h3 class="chart-title">Cost Breakdown</h3>
-            <canvas id="cost-breakdown-chart"></canvas>
-        </div>
-    </div>
-</div>
-
-<!-- Recent Spend Logs -->
-<div class="section-card">
-    <div class="section-header">
-        <h2 class="section-title">📝 Recent API Calls</h2>
-        <div class="header-actions">
-            <select id="logs-limit" class="select-small" onchange="loadSpendLogs()">
-                <option value="20" selected>Last 20</option>
-                <option value="50">Last 50</option>
-            </select>
-            <button class="btn btn-secondary btn-sm" onclick="loadSpendLogs()">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                    <path d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
-                </svg>
-                Refresh
-            </button>
-        </div>
-    </div>
-    <div class="table-container">
-        <table class="data-table">
-            <thead>
-                <tr>
-                    <th>Time</th>
-                    <th>Model</th>
-                    <th>Tokens</th>
-                    <th>Cost</th>
-                    <th>Duration</th>
-                </tr>
-            </thead>
-            <tbody id="spend-logs-tbody">
-                <tr class="skeleton-row">
-                    <td><div class="skeleton skeleton-text"></div></td>
-                    <td><div class="skeleton skeleton-text"></div></td>
-                    <td><div class="skeleton skeleton-text"></div></td>
-                    <td><div class="skeleton skeleton-text"></div></td>
-                    <td><div class="skeleton skeleton-text"></div></td>
-                </tr>
-            </tbody>
-        </table>
-    </div>
-</div>
-{% endblock %}
+{# One Models page. Its tabs: Usage (model_usage.html), Pricing and balances (here), Manage (models_manager.html). #}
+{% import "model_usage.html" as usage %}
+{% import "models_manager.html" as manager %}
+{% block title %}Models{% endblock %}
 
 {% block extra_css %}
+{{ usage.css() }}
 <style>
-/* Stats Row */
-.stats-row {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-    gap: var(--space-md);
-    margin-bottom: var(--space-xl);
-}
-
-.stat-card {
-    background: var(--bg-secondary);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
-    padding: var(--space-lg);
-    display: flex;
-    align-items: center;
-    gap: var(--space-md);
-}
-
-.stat-icon {
-    font-size: 2rem;
-    width: 50px;
-    height: 50px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background: var(--bg-tertiary);
-    border-radius: var(--radius-md);
-}
-
-.stat-value {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--text-primary);
-}
-
-.stat-label {
-    font-size: 0.875rem;
-    color: var(--text-muted);
-}
-
-/* Balances Grid */
-.balances-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-    gap: var(--space-lg);
-}
-
-.balance-card {
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
-    padding: var(--space-lg);
-    position: relative;
-    overflow: hidden;
-}
-
-.balance-card::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    height: 4px;
-    background: linear-gradient(90deg, var(--accent-primary), var(--accent-secondary));
-}
-
-.balance-card.kimi::before {
-    background: linear-gradient(90deg, #8b5cf6, #a78bfa);
-}
-
-.balance-card.openrouter::before {
-    background: linear-gradient(90deg, #3b82f6, #60a5fa);
-}
-
-.balance-card.local::before {
-    background: linear-gradient(90deg, #22c55e, #4ade80);
-}
-
-.balance-header {
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-    margin-bottom: var(--space-md);
-}
-
-.balance-provider {
-    font-weight: 600;
-    color: var(--text-primary);
-}
-
-.balance-status {
-    font-size: 0.75rem;
-    padding: 2px 8px;
-    border-radius: var(--radius-full);
-    font-weight: 500;
-}
-
-.balance-status.ok { background: rgba(34, 197, 94, 0.2); color: #22c55e; }
-.balance-status.error { background: rgba(239, 68, 68, 0.2); color: #ef4444; }
-.balance-status.free { background: rgba(59, 130, 246, 0.2); color: #3b82f6; }
-
-.balance-amount {
-    font-size: 2rem;
-    font-weight: 700;
-    background: linear-gradient(135deg, var(--accent-primary), var(--accent-secondary));
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-    background-clip: text;
-    margin-bottom: var(--space-xs);
-}
-
-.balance-currency {
-    font-size: 0.875rem;
-    color: var(--text-muted);
-}
-
-.balance-details {
-    margin-top: var(--space-md);
-    padding-top: var(--space-md);
-    border-top: 1px solid var(--border-subtle);
-    font-size: 0.8rem;
-    color: var(--text-muted);
-}
-
-.balance-detail-row {
-    display: flex;
-    justify-content: space-between;
-    margin-bottom: 4px;
-}
-
-/* Charts */
-.charts-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-    gap: var(--space-lg);
-}
-
-.chart-container {
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
-    padding: var(--space-lg);
-    height: 350px;
-    position: relative;
-}
-
-.chart-container canvas {
-    max-height: 280px !important;
-}
-
-.chart-title {
-    font-size: 1rem;
-    font-weight: 600;
-    color: var(--text-primary);
-    margin-bottom: var(--space-md);
-}
-
-/* Spend Cards */
-.spend-cards-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
-    gap: var(--space-md);
-}
-
-.spend-card {
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-lg);
-    padding: var(--space-lg);
-    text-align: center;
-}
-
-.spend-card-label {
-    font-size: 0.875rem;
-    color: var(--text-muted);
-    margin-bottom: var(--space-sm);
-}
-
-.spend-card-value {
-    font-size: 1.5rem;
-    font-weight: 700;
-    color: var(--text-primary);
-}
-
-.spend-card-value.money {
-    color: #22c55e;
-}
-
-.spend-card-subtitle {
-    font-size: 0.75rem;
-    color: var(--text-muted);
-    margin-top: var(--space-xs);
-}
-
-/* Select */
-.select-small {
-    background: var(--bg-tertiary);
-    border: 1px solid var(--border-subtle);
-    border-radius: var(--radius-md);
-    padding: 6px 12px;
-    font-size: 0.875rem;
-    color: var(--text-primary);
-    cursor: pointer;
-}
-
-/* Skeleton Animation */
-.skeleton {
-    background: linear-gradient(90deg, var(--bg-tertiary) 25%, var(--bg-hover) 50%, var(--bg-tertiary) 75%);
-    background-size: 200% 100%;
-    animation: skeleton-loading 1.5s infinite;
-    border-radius: var(--radius-sm);
-}
-
-.skeleton-text {
-    height: 16px;
-    width: 100%;
-}
-
-.skeleton-card {
-    min-height: 100px;
-}
-
-@keyframes skeleton-loading {
-    0% { background-position: 200% 0; }
-    100% { background-position: -200% 0; }
-}
-
-/* Header Actions */
-.header-actions {
-    display: flex;
-    gap: var(--space-sm);
-    align-items: center;
-}
-
-/* Responsive */
-@media (max-width: 768px) {
-    .charts-grid {
-        grid-template-columns: 1fr;
+    /* ── The tabs of the page ── */
+    .models-tabs {
+        display: flex;
+        margin-bottom: 25px;
+        border-bottom: 2px solid var(--border-color);
+        overflow-x: auto;
     }
-    
-    .stats-row {
-        grid-template-columns: repeat(2, 1fr);
+    .models-tab {
+        padding: 12px 24px;
+        margin-bottom: -2px;
+        border-bottom: 2px solid transparent;
+        color: var(--text-secondary);
+        font-size: 15px;
+        font-weight: 600;
+        text-decoration: none;
+        white-space: nowrap;
     }
-}
+    .models-tab:hover { color: var(--text-primary); }
+    .models-tab.active { color: var(--accent-primary); border-bottom-color: var(--accent-primary); }
+    .models-panel { display: none; }
+    .models-panel.active { display: block; }
+
+    /* ── Balances ── */
+    .balances-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+        gap: 15px;
+        margin-bottom: 25px;
+    }
+    .balance-card {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
+        border-radius: 10px;
+        padding: 18px;
+    }
+    .balance-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 10px;
+    }
+    .balance-provider { font-weight: 600; color: var(--text-primary); }
+    .balance-status { font-size: 11px; padding: 2px 8px; border-radius: 10px; background: rgba(124,58,237,0.15); color: #a855f7; }
+    .balance-amount { font-size: 22px; font-weight: 700; color: var(--text-primary); }
+    .balance-note { font-size: 13px; color: var(--text-secondary); }
+    .balance-detail-row {
+        display: flex;
+        justify-content: space-between;
+        margin-top: 4px;
+        font-size: 12px;
+        color: var(--text-secondary);
+    }
 </style>
 {% endblock %}
 
+{% block content %}
+<div class="page-header">
+    <h1>🤖 Models</h1>
+    <p>Usage, prices and balances, and the list of models</p>
+</div>
+
+<nav class="models-tabs" aria-label="Models">
+    <a class="models-tab active" href="#usage" data-models-tab="usage">📊 Usage</a>
+    <a class="models-tab" href="#pricing" data-models-tab="pricing">💰 Pricing and balances</a>
+    <a class="models-tab" href="#manage" data-models-tab="manage">⚙️ Manage</a>
+</nav>
+
+<section class="models-panel active" id="models-panel-usage">
+{{ usage.body() }}
+</section>
+
+<section class="models-panel" id="models-panel-pricing">
+    <h3 class="section-title">
+        💰 Balances
+        <button class="btn btn-secondary btn-sm" id="balances-refresh" type="button">Refresh</button>
+    </h3>
+    <div class="balances-grid" id="balances-grid">
+        <p class="empty-state">Loading...</p>
+    </div>
+
+    <h3 class="section-title">🏷️ Prices</h3>
+    <table class="data-table">
+        <thead>
+            <tr><th>Model</th><th>Id</th><th>Tier</th><th>Input ($/1M tok)</th><th>Output ($/1M tok)</th><th>Cache Read ($/1M tok)</th></tr>
+        </thead>
+        <tbody id="pricing-body">
+            <tr><td colspan="6" class="empty-state">Loading...</td></tr>
+        </tbody>
+    </table>
+</section>
+
+<section class="models-panel" id="models-panel-manage">
+{{ manager.body() }}
+</section>
+{% endblock %}
+
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 <script data-page-script>
-const API_URL = API_BASE_URL;
-// Global data stores
-let spendData = null;
-let balanceData = null;
+// The address after # names the tab shown, so an old address of a page can lead to its tab.
+const ModelsPage = (() => {
+    const links = [...document.querySelectorAll('[data-models-tab]')];
+    const names = links.map(link => link.dataset.modelsTab);
+    const loaders = {};
+    const loaded = new Set();
 
-// Chart instances
-let providerChart = null;
-let timelineChart = null;
-let spendModelChart = null;
-let costBreakdownChart = null;
+    function active() {
+        const asked = location.hash.slice(1);
+        return names.includes(asked) ? asked : names[0];
+    }
 
-function chartTheme() {
-    const style = getComputedStyle(document.documentElement);
+    function show() {
+        const name = active();
+        links.forEach(link => link.classList.toggle('active', link.dataset.modelsTab === name));
+        document.querySelectorAll('.models-panel').forEach(
+            panel => panel.classList.toggle('active', panel.id === `models-panel-${name}`));
+        if (loaders[name] && !loaded.has(name)) {
+            loaded.add(name);
+            loaders[name]();
+        }
+    }
+
+    window.addEventListener('hashchange', show);
+    show();
     return {
-        text: style.getPropertyValue('--text-secondary').trim() || '#9ca3af',
-        grid: style.getPropertyValue('--border-subtle').trim() || 'rgba(255,255,255,0.05)',
+        active,
+        // `load` runs the first time the tab is shown: a tab that is not opened asks the API for nothing.
+        whenShown(name, load) {
+            loaders[name] = load;
+            show();
+        },
     };
+})();
+</script>
+{{ usage.script() }}
+<script data-page-script>
+// ── Pricing and balances ────────────────────────────────────────────────────
+// Both are drawn from what the API answers: a provider or a model is on the page because it is
+// in the answer, under the name the answer gives it. Nothing here knows one.
+
+function modelsNode(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    node.textContent = text ?? '';
+    return node;
 }
-window.addEventListener('aria-theme-changed', () => updateCharts().catch(e => console.error('chart theme refresh:', e)));
 
-// Pricing, calculateLogCost, formatNumber, formatMoney, getProvider, getProviderColor
-// are all provided by /static/js/pricing.js (loaded in base.html)
+function balanceWords(key) {
+    const words = String(key).replace(/_/g, ' ');
+    return words.charAt(0).toUpperCase() + words.slice(1);
+}
 
-// Load wallet balances
-async function loadModelBalances() {
+function balanceMoney(value, currency) {
+    return apiValueText(typeof value === 'number' ? value : null,
+        (amount) => `${amount.toFixed(2)}${currency ? ' ' + currency : ''}`);
+}
+
+// The fields a provider's answer may carry its balance in; every other figure is a detail row.
+const BALANCE_FIELDS = ['available', 'remaining'];
+
+function balanceCard(key, entry) {
+    const card = modelsNode('div', 'balance-card');
+    const header = card.appendChild(modelsNode('div', 'balance-header'));
+    header.appendChild(modelsNode('span', 'balance-provider', entry.provider || key));
+    if (entry.status === 'error') {
+        card.appendChild(modelsNode('div', 'balance-note', 'The balance could not be read'));
+        return card;
+    }
+    header.appendChild(modelsNode('span', 'balance-status', balanceWords(entry.status ?? 'not available')));
+    const balance = BALANCE_FIELDS.find(name => typeof entry[name] === 'number');
+    if (balance) card.appendChild(modelsNode('div', 'balance-amount', balanceMoney(entry[balance], entry.currency)));
+    if (entry.note) card.appendChild(modelsNode('div', 'balance-note', entry.note));
+    Object.entries(entry)
+        .filter(([name, value]) => name !== balance && (typeof value === 'number' || value === null))
+        .forEach(([name, value]) => {
+            const row = card.appendChild(modelsNode('div', 'balance-detail-row'));
+            row.appendChild(modelsNode('span', '', balanceWords(name)));
+            row.appendChild(modelsNode('span', '', balanceMoney(value, entry.currency)));
+        });
+    return card;
+}
+
+async function loadBalances() {
     const grid = document.getElementById('balances-grid');
-    
+    let answer;
     try {
-        balanceData = await fetchAriaData(`${API_URL}/providers/balances`, { timeout: 10000 });
-        
-        let html = '';
-        let totalUSD = 0;
-        
-        // Kimi balance (already in USD)
-        if (balanceData.kimi) {
-            const kimi = balanceData.kimi;
-            if (kimi.status === 'ok') {
-                const available = kimi.available || 0;
-                totalUSD += available;
-                html += `
-                    <div class="balance-card kimi">
-                        <div class="balance-header">
-                            <span class="balance-provider">🌙 ${kimi.provider}</span>
-                            <span class="balance-status ok">Active</span>
-                        </div>
-                        <div class="balance-amount">$${available.toFixed(2)}</div>
-                        <div class="balance-currency">US Dollars (USD)</div>
-                        <div class="balance-details">
-                            <div class="balance-detail-row">
-                                <span>Cash Balance:</span>
-                                <span>$${(kimi.cash || 0).toFixed(2)}</span>
-                            </div>
-                            <div class="balance-detail-row">
-                                <span>Voucher Balance:</span>
-                                <span>$${(kimi.voucher || 0).toFixed(2)}</span>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            } else {
-                html += `
-                    <div class="balance-card kimi">
-                        <div class="balance-header">
-                            <span class="balance-provider">🌙 Moonshot/Kimi</span>
-                            <span class="balance-status error">Error</span>
-                        </div>
-                        <div class="balance-amount">--</div>
-                        <div class="balance-currency">Could not fetch balance</div>
-                    </div>
-                `;
-            }
-        }
-        
-        // OpenRouter balance
-        if (balanceData.openrouter) {
-            const or = balanceData.openrouter;
-            if (or.status === 'ok') {
-                totalUSD += or.remaining || 0;
-                html += `
-                    <div class="balance-card openrouter">
-                        <div class="balance-header">
-                            <span class="balance-provider">🔀 ${or.provider}</span>
-                            <span class="balance-status ok">Active</span>
-                        </div>
-                        <div class="balance-amount">$${or.remaining?.toFixed(2) || '0.00'}</div>
-                        <div class="balance-currency">US Dollars (USD)</div>
-                        <div class="balance-details">
-                            <div class="balance-detail-row">
-                                <span>Credit Limit:</span>
-                                <span>$${or.limit?.toFixed(2) || '0.00'}</span>
-                            </div>
-                            <div class="balance-detail-row">
-                                <span>Used:</span>
-                                <span>$${or.usage?.toFixed(2) || '0.00'}</span>
-                            </div>
-                        </div>
-                    </div>
-                `;
-            } else if (or.status === 'free_tier') {
-                html += `
-                    <div class="balance-card openrouter">
-                        <div class="balance-header">
-                            <span class="balance-provider">🔀 OpenRouter</span>
-                            <span class="balance-status free">Free Tier</span>
-                        </div>
-                        <div class="balance-amount">FREE</div>
-                        <div class="balance-currency">${or.note || 'Using free models only'}</div>
-                    </div>
-                `;
-            }
-        }
-        
-        // Local models
-        if (balanceData.local) {
-            html += `
-                <div class="balance-card local">
-                    <div class="balance-header">
-                        <span class="balance-provider">🏠 ${balanceData.local.provider}</span>
-                        <span class="balance-status free">Free</span>
-                    </div>
-                    <div class="balance-amount">$0.00</div>
-                    <div class="balance-currency">${balanceData.local.note || 'Running locally - no cost'}</div>
-                </div>
-            `;
-        }
-        
-        grid.innerHTML = html || '<div class="empty-state"><p>No provider information available</p></div>';
-        
-        // Update stat
-        document.getElementById('stat-balance').textContent = '$' + totalUSD.toFixed(2);
-        
+        answer = await fetchAriaData(`${API_BASE_URL}/providers/balances`, { timeout: 10000 });
     } catch (error) {
         console.error('Error loading balances:', error);
-        grid.innerHTML = `
-            <div class="empty-state">
-                <div class="empty-state-icon">⚠️</div>
-                <p>Could not load provider balances</p>
-                <button class="btn btn-secondary" onclick="loadModelBalances()" style="margin-top: 1rem;">Retry</button>
-            </div>
-        `;
+        grid.replaceChildren(modelsNode('p', 'empty-state', 'The balances could not be read'));
+        return;
     }
+    // One card for each provider of the answer; a provider that is not configured has none.
+    const cards = Object.entries(answer || {})
+        .filter(([, entry]) => entry && typeof entry === 'object' && entry.status !== 'not_configured')
+        .map(([key, entry]) => balanceCard(key, entry));
+    grid.replaceChildren(...(cards.length ? cards : [modelsNode('p', 'empty-state', 'No provider is configured')]));
 }
 
-// === Shared Log Fetcher — reads from aria_data.model_usage ===
-let _spendLogsPromise = null;
-async function fetchSpendLogs(limit = 200) {
-    if (_spendLogsPromise) return _spendLogsPromise;
-    _spendLogsPromise = (async () => {
-        const raw = await fetchWithTimeout(`${API_URL}/model-usage?limit=${limit}&page=1`);
-        window._allSpendLogs = raw.items || [];
-        return window._allSpendLogs;
-    })();
-    try {
-        return await _spendLogsPromise;
-    } finally {
-        setTimeout(() => { _spendLogsPromise = null; }, 30000);
-    }
+function priceText(value) {
+    return apiValueText(typeof value === 'number' ? value : null, (price) => `$${price}`);
 }
 
-// Load global spend - calculate from tokens using pricing
-async function loadGlobalSpend() {
-    const container = document.getElementById('spend-cards');
-    
+function priceRow(model) {
+    const cost = model.cost || {};
+    const row = modelsNode('tr');
+    row.appendChild(modelsNode('td')).appendChild(modelsNode('span', 'model-name', model.name || model.id));
+    [model.id, model.tier, priceText(cost.input), priceText(cost.output), priceText(cost.cacheRead)]
+        .forEach(text => row.appendChild(modelsNode('td', '', text)));
+    return row;
+}
+
+async function loadPrices() {
+    const body = document.getElementById('pricing-body');
+    let models = null;
     try {
-        // All-time stats from aria_data.model_usage
-        const stats = await fetchWithTimeout(`${API_URL}/model-usage/stats?hours=0`);
-        
-        const totalSpend = stats.total_cost || 0;
-        const inputTokens = stats.input_tokens || 0;
-        const outputTokens = stats.output_tokens || 0;
-        const totalTokens = stats.total_tokens || 0;
-        const requestCount = stats.total_requests || 0;
-        
-        // Store for other uses
-        spendData = { spend: totalSpend, total_tokens: totalTokens, input_tokens: inputTokens, output_tokens: outputTokens, api_requests: requestCount };
-        
-        container.innerHTML = `
-            <div class="spend-card">
-                <div class="spend-card-label">Total Spend</div>
-                <div class="spend-card-value money">${formatMoney(totalSpend)}</div>
-                <div class="spend-card-subtitle">All-time API costs</div>
-            </div>
-            <div class="spend-card">
-                <div class="spend-card-label">Total Tokens</div>
-                <div class="spend-card-value">${formatNumber(totalTokens)}</div>
-                <div class="spend-card-subtitle">${formatNumber(inputTokens)} in / ${formatNumber(outputTokens)} out</div>
-            </div>
-            <div class="spend-card">
-                <div class="spend-card-label">API Requests</div>
-                <div class="spend-card-value">${formatNumber(requestCount)}</div>
-                <div class="spend-card-subtitle">Total completions</div>
-            </div>
-            <div class="spend-card">
-                <div class="spend-card-label">Avg Cost/Request</div>
-                <div class="spend-card-value money">${requestCount > 0 ? formatMoney(totalSpend / requestCount) : '$0.00'}</div>
-                <div class="spend-card-subtitle">Per API call</div>
-            </div>
-        `;
-        
-        // Update stats
-        document.getElementById('stat-tokens').textContent = formatNumber(totalTokens);
-        document.getElementById('stat-spend').textContent = formatMoney(totalSpend);
-        
+        models = Object.values((await fetchAriaData(`${API_BASE_URL}/models/config`)).models || {});
     } catch (error) {
-        console.error('Error loading spend:', error);
-        container.innerHTML = `
-            <div class="spend-card" style="grid-column: span 4;">
-                <div class="empty-state">
-                    <div class="empty-state-icon">⚠️</div>
-                    <p>Could not load spend data</p>
-                </div>
-            </div>
-        `;
+        console.error('Error loading prices:', error);
     }
+    if (models && models.length) {
+        body.replaceChildren(...models.map(priceRow));
+        return;
+    }
+    const cell = modelsNode('td', 'empty-state', models ? 'The catalog lists no model' : 'The prices could not be read');
+    cell.colSpan = 6;
+    body.replaceChildren(modelsNode('tr'));
+    body.firstChild.appendChild(cell);
 }
 
-// Load spend logs
-async function loadSpendLogs() {
-    const tbody = document.getElementById('spend-logs-tbody');
-    const limit = parseInt(document.getElementById('logs-limit')?.value || '25', 10);
-    
-    try {
-        // Reuse cached logs if available and limit fits
-        let logs;
-        const allLogs = await fetchSpendLogs();
-        logs = allLogs.slice(0, limit);
-        
-        if (!logs || logs.length === 0) {
-            tbody.innerHTML = `
-                <tr>
-                    <td colspan="5" class="empty-state">
-                        <div class="empty-state-icon">📝</div>
-                        <p>No recent API calls</p>
-                    </td>
-                </tr>
-            `;
-            return;
-        }
-        
-        tbody.innerHTML = logs.map(log => {
-            const date = new Date(log.created_at);
-            const tokens = log.total_tokens || ((log.input_tokens || 0) + (log.output_tokens || 0));
-            const cost = log.cost_usd || 0;
-            const duration = (log.latency_ms || 0) / 1000;
-            const displayModel = log.model || 'unknown';
-            
-            return `
-                <tr>
-                    <td>${date.toLocaleString()}</td>
-                    <td><code>${displayModel}</code></td>
-                    <td>${formatNumber(tokens)}</td>
-                    <td class="money">${formatMoney(cost)}</td>
-                    <td>${duration.toFixed(2)}s</td>
-                </tr>
-            `;
-        }).join('');
-        
-    } catch (error) {
-        console.error('Error loading spend logs:', error);
-        tbody.innerHTML = `
-            <tr>
-                <td colspan="5">
-                    <div class="empty-state">
-                        <div class="empty-state-icon">⚠️</div>
-                        <p>Could not load spend logs</p>
-                    </div>
-                </td>
-            </tr>
-        `;
-    }
-}
-
-// Get period in days from selector
-function getPeriodDays() {
-    const period = document.getElementById('chart-period')?.value || '7d';
-    switch (period) {
-        case '24h': return 1;
-        case '7d': return 7;
-        case '30d': return 30;
-        case 'all': return 365; // max 1 year
-        default: return 7;
-    }
-}
-
-// Filter logs by period
-function filterLogsByPeriod(logs, days) {
-    const cutoff = new Date();
-    cutoff.setDate(cutoff.getDate() - days);
-    return logs.filter(log => {
-        const logDate = new Date(log.created_at);
-        return logDate >= cutoff;
-    });
-}
-
-// Update charts with real data
-async function updateCharts() {
-    const periodDays = getPeriodDays();
-    
-    // Reuse logs already fetched by loadGlobalSpend (cached in window._allSpendLogs)
-    let allLogs = [];
-    try {
-        const logs = await fetchSpendLogs();
-        allLogs = filterLogsByPeriod(logs, periodDays);
-    } catch (err) {
-        if (window.ARIA_DEBUG) console.error('Failed to fetch spend logs:', err);
-    }
-    
-    // === TOKENS BY PROVIDER (Doughnut) - Real token usage, not model counts ===
-    const providerTokens = {};
-    allLogs.forEach(log => {
-        const provider = getProvider(log.model || '');
-        const tokens = log.total_tokens || ((log.input_tokens || 0) + (log.output_tokens || 0));
-        providerTokens[provider] = (providerTokens[provider] || 0) + tokens;
-    });
-    
-    const providers = Object.keys(providerTokens);
-    const tokenCounts = Object.values(providerTokens);
-    const colors = providers.map(p => getProviderColor(p));
-    
-    const providerCtx = document.getElementById('tokens-by-provider-chart');
-    if (providerCtx) {
-        if (providerChart) providerChart.destroy();
-        const theme = chartTheme();
-        
-        if (providers.length === 0) {
-            providerCtx.parentElement.innerHTML = `
-                <h3 class="chart-title">Tokens by Provider</h3>
-                <div class="empty-state" style="height: 250px; display: flex; align-items: center; justify-content: center;">
-                    <p>No token usage data for this period</p>
-                </div>`;
-        } else {
-            providerChart = new Chart(providerCtx.getContext('2d'), {
-                type: 'doughnut',
-                data: {
-                    labels: providers.map(p => p.charAt(0).toUpperCase() + p.slice(1)),
-                    datasets: [{
-                        data: tokenCounts,
-                        backgroundColor: colors,
-                        borderWidth: 0
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            position: 'right',
-                            labels: { color: theme.text, font: { size: 12 } }
-                        },
-                        tooltip: {
-                            callbacks: {
-                                label: (ctx) => `${ctx.label}: ${formatNumber(ctx.raw)} tokens`
-                            }
-                        }
-                    }
-                }
-            });
-        }
-    }
-    
-    // === USAGE OVER TIME (Line) - Aggregate by day/hour based on period ===
-    const timelineCtx = document.getElementById('usage-timeline-chart');
-    if (timelineCtx) {
-        if (timelineChart) timelineChart.destroy();
-        
-        const dayData = {};
-        const now = new Date();
-        
-        // Create date buckets based on period
-        const bucketCount = periodDays === 1 ? 24 : Math.min(periodDays, 30);
-        for (let i = bucketCount - 1; i >= 0; i--) {
-            const d = new Date(now);
-            if (periodDays === 1) {
-                d.setHours(d.getHours() - i);
-                d.setMinutes(0, 0, 0);
-            } else {
-                d.setDate(d.getDate() - i);
-            }
-            const key = periodDays === 1 
-                ? d.toISOString().slice(0, 13) // YYYY-MM-DDTHH
-                : d.toISOString().split('T')[0]; // YYYY-MM-DD
-            dayData[key] = 0;
-        }
-        
-        // Aggregate logs into buckets
-        allLogs.forEach(log => {
-            const logDate = new Date(log.created_at);
-            const key = periodDays === 1
-                ? logDate.toISOString().slice(0, 13)
-                : logDate.toISOString().split('T')[0];
-            if (dayData.hasOwnProperty(key)) {
-                const tokens = log.total_tokens || ((log.input_tokens || 0) + (log.output_tokens || 0));
-                dayData[key] += tokens;
-            }
-        });
-        
-        const labels = Object.keys(dayData).map(d => {
-            const date = new Date(d);
-            if (periodDays === 1) {
-                return date.toLocaleTimeString('en-US', { hour: 'numeric' });
-            } else if (periodDays <= 7) {
-                return date.toLocaleDateString('en-US', { weekday: 'short' });
-            } else {
-                return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-            }
-        });
-        const usageData = Object.values(dayData);
-        
-        timelineChart = new Chart(timelineCtx.getContext('2d'), {
-            type: 'line',
-            data: {
-                labels: labels,
-                datasets: [{
-                    label: 'Tokens',
-                    data: usageData,
-                    borderColor: '#8b5cf6',
-                    backgroundColor: 'rgba(139, 92, 246, 0.1)',
-                    fill: true,
-                    tension: 0.4,
-                    pointRadius: periodDays <= 7 ? 4 : 2,
-                    pointHoverRadius: 6
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => `${formatNumber(ctx.raw)} tokens`
-                        }
-                    }
-                },
-                scales: {
-                    x: { 
-                        grid: { color: chartTheme().grid }, 
-                        ticks: { color: chartTheme().text, maxRotation: 45 } 
-                    },
-                    y: { 
-                        grid: { color: chartTheme().grid }, 
-                        ticks: { 
-                            color: chartTheme().text,
-                            callback: (value) => formatNumber(value)
-                        },
-                        beginAtZero: true
-                    }
-                }
-            }
-        });
-    }
-    
-    // === USAGE BY MODEL (Horizontal Bar) - Top 5 models ===
-    const spendCtx = document.getElementById('spend-by-model-chart');
-    if (spendCtx) {
-        if (spendModelChart) spendModelChart.destroy();
-        
-        const modelTokens = {};
-        allLogs.forEach(log => {
-            const model = (log.model || 'unknown').split('/').pop();
-            const tokens = log.total_tokens || ((log.input_tokens || 0) + (log.output_tokens || 0));
-            modelTokens[model] = (modelTokens[model] || 0) + tokens;
-        });
-        
-        const sortedModels = Object.entries(modelTokens)
-            .sort((a, b) => b[1] - a[1])
-            .slice(0, 5);
-        
-        const topModels = sortedModels.map(([name]) => name.length > 25 ? name.slice(0, 22) + '...' : name);
-        const topTokens = sortedModels.map(([, tokens]) => tokens);
-        
-        spendModelChart = new Chart(spendCtx.getContext('2d'), {
-            type: 'bar',
-            data: {
-                labels: topModels.length > 0 ? topModels : ['No data'],
-                datasets: [{
-                    label: 'Tokens',
-                    data: topTokens.length > 0 ? topTokens : [0],
-                    backgroundColor: '#3b82f6',
-                    borderRadius: 4
-                }]
-            },
-            options: {
-                responsive: true,
-                maintainAspectRatio: false,
-                indexAxis: 'y',
-                plugins: {
-                    legend: { display: false },
-                    tooltip: {
-                        callbacks: {
-                            label: (ctx) => `${formatNumber(ctx.raw)} tokens`
-                        }
-                    }
-                },
-                scales: {
-                    x: { 
-                        grid: { color: chartTheme().grid }, 
-                        ticks: { 
-                            color: chartTheme().text,
-                            callback: (value) => formatNumber(value)
-                        }
-                    },
-                    y: { grid: { display: false }, ticks: { color: chartTheme().text, font: { size: 10 } } }
-                }
-            }
-        });
-    }
-    
-    // === COST BREAKDOWN (Pie) - Input vs Output tokens ===
-    const costCtx = document.getElementById('cost-breakdown-chart');
-    if (costCtx) {
-        if (costBreakdownChart) costBreakdownChart.destroy();
-        
-        let inputTokens = 0;
-        let outputTokens = 0;
-        
-        allLogs.forEach(log => {
-            inputTokens += log.input_tokens || 0;
-            outputTokens += log.output_tokens || 0;
-        });
-        
-        // Fallback to cached global stats
-        if (inputTokens === 0 && outputTokens === 0 && spendData) {
-            inputTokens = spendData.input_tokens || 0;
-            outputTokens = spendData.output_tokens || 0;
-        }
-        
-        if (inputTokens === 0 && outputTokens === 0) {
-            costCtx.parentElement.innerHTML = `
-                <h3 class="chart-title">Cost Breakdown</h3>
-                <div class="empty-state" style="height: 250px; display: flex; align-items: center; justify-content: center;">
-                    <p>No token data available</p>
-                </div>`;
-        } else {
-            costBreakdownChart = new Chart(costCtx.getContext('2d'), {
-                type: 'pie',
-                data: {
-                    labels: ['Input Tokens', 'Output Tokens'],
-                    datasets: [{
-                        data: [inputTokens, outputTokens],
-                        backgroundColor: ['#22c55e', '#f59e0b'],
-                        borderWidth: 0
-                    }]
-                },
-                options: {
-                    responsive: true,
-                    maintainAspectRatio: false,
-                    plugins: {
-                        legend: {
-                            position: 'bottom',
-                            labels: { color: chartTheme().text, font: { size: 12 } }
-                        },
-                        tooltip: {
-                            callbacks: {
-                                label: (ctx) => `${ctx.label}: ${formatNumber(ctx.raw)}`
-                            }
-                        }
-                    }
-                }
-            });
-        }
-    }
-}
-
-// Initialize on load
-document.addEventListener('DOMContentLoaded', async () => {
-    await AriaModels.init();
-    loadModelBalances();
-    await loadGlobalSpend();  // must complete before charts use cached logs
-    updateCharts();
-    loadSpendLogs();
-
-    // Real-time refresh: wallet balances + charts + recent calls
-    pollWhenVisible(() => loadModelBalances(), 30000);
-    pollWhenVisible(async () => {
-        await loadGlobalSpend();
-        updateCharts();
-        loadSpendLogs();
-    }, 30000);
-});
+document.getElementById('balances-refresh').addEventListener('click', loadBalances);
+ModelsPage.whenShown('pricing', () => { loadBalances(); loadPrices(); });
+pollWhenVisible(() => ModelsPage.active() === 'pricing' && loadBalances(), 30000);
 </script>
 {% endblock %}
