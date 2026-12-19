@@ -731,3 +731,35 @@ Created aria_souvenirs/aria_v3_240226 with 8 reports + 17 sprint ticket files (5
   each reviewer wrote one named file; none was allowed to restart, build or
   call a model. Two rules were added during the day and sent to the running
   reviewers, who revised their reports.
+
+### 19 December 2026: sprints 13 and 14, and the owner's day on the live pages
+
+- **A skipped test is not a passed test.** Every browser test of the dashboard was
+  skipped for weeks, by every agent and by the lead's own suite, because the web
+  test environment had no browser driver. The first run with it found a real
+  defect. The suite's summary line must be read for skips, not only for failures.
+- **Generated pages are regenerated last.** A line added by hand to
+  `aria_mind/CHANGES.md` after the generator ran made CI fail on the next push.
+  The order is: every hand edit, then the generators, then the suite, then the tag.
+- **A test reads the clock when it runs.** A constant `NOW` set at import was
+  compared with a time computed minutes later; it passed in short runs and failed
+  in CI's single long process.
+- **A backfill that runs at every start is a writer.** `startup_skill_backfill`
+  copied each activity into the table of tool calls, with no agent, at each start
+  of the API: 5,438 rows since September, a phantom node on the diagram and
+  inflated skill figures. Bound such code to the period it was written for.
+- **Open the live pages with the real data.** Three pages were wider than the
+  screen because of one long unbroken text each (Home on a phone by 8,248 px).
+  No stub had such a text. Twenty pages at two widths took two minutes and one
+  script; do it before saying a page is done.
+- **A figure is read from what is stored and current.** "Last activity" came from
+  a field of the agent pool that nothing updates, on two pages.
+- **Parallel packages need named files, and a merged test file needs reading.**
+  Nine packages ran at once with three small conflicts, all in the one test file
+  every menu change touches; the merge kept both sides and broke it each time.
+- **No heavy container on the production host.** Reproducing CI in a Linux
+  container ran out of memory twice next to the running services. Stop there.
+- **Never wait on a question while lanes run.** One question to the owner held
+  every lane for eight hours overnight. State the default and go on.
+- **What the owner sees outranks what the plan says.** Most of the day's work came
+  from her screenshots of pages the plan called finished.
