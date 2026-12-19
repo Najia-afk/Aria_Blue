@@ -156,7 +156,7 @@ api_client__get_proposal({"proposal_id": "UUID"})
 api_client__create_activity({"action": "proposal_written", "details": {"file": "plans/proposal_model_usage_index.md"}})
 ```
 
-## All 40 Active Skills
+## Active Skills by Category
 
 | Category | Skills |
 |----------|--------|
@@ -205,7 +205,7 @@ unified_search__search({"query": "security"})
 ## LLM Priority
 
 > **Model Priority**: Defined in `aria_models/models.yaml` — single source of truth. Do not hardcode model names elsewhere.
-> Quick rule: **local → free → paid (LAST RESORT)**.
+> Quick rule: **free, then paid (LAST RESORT)**. The local models only serve embeddings and sentiment.
 
 ## Rate Limits
 

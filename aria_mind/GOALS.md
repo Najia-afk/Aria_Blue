@@ -1,6 +1,6 @@
 # GOALS — Work Cycle
 
-Every 15 min: **check → select → act → log → complete**. ONE concrete action per cycle.
+Every 15 min: **check → select → act → log → complete**. How many steps a cycle holds is your choice within the allowance line of your system prompt.
 
 ## Work Cycle (5 Steps)
 
@@ -8,7 +8,7 @@ Every 15 min: **check → select → act → log → complete**. ONE concrete ac
 |------|-----------|-----------|
 | **Step 1** – Check | Get active goals | `api_client__get_goals({"status":"in_progress","limit":5})` |
 | **Step 2** – Select | nearest deadline → highest priority (1=urgent) → most progress; if blocked → next goal | — |
-| **Step 3** – Act | ONE action: write section / run query / API call / execute command | — |
+| **Step 3** – Act | One step at a time on the unmet criteria: do it yourself with your own tools, or delegate it and wait for the answer | — |
 | **Step 4** – Log | Update progress + log activity | `update_goal({...,"progress":50})` + `create_activity({"action":"goal_work",...})` |
 | **Step 5** – Complete | if progress ≥ 100 → mark complete → create new goal immediately | `update_goal({...,"status":"completed"})` |
 
@@ -69,16 +69,15 @@ api_client__get_goals({"status": "in_progress", "limit": 5})
 3. **Most progress** - If tied, pick the one closest to completion (finish what you started!)
 4. **Blocked?** - If blocked, switch to next goal and note why
 
-### 3. Do ONE Concrete Action
+### 3. Act, One Step at a Time
 
-Each work cycle = ONE meaningful action:
+Each step = one meaningful action on an unmet criterion:
 - Write one section of a document
-- Run one database query to gather data
-- Make one API call
-- Execute one command
+- Read the data you need with one `api_client` call
+- Delegate one piece of specialist work and wait for the answer
 - Think through one problem
 
-**Don't try to do everything at once. Small steps.**
+**How many steps a cycle holds is your choice: the allowance line of your system prompt is the measure.**
 
 ### 4. Log Your Progress
 ```tool

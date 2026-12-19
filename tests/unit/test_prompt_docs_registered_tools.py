@@ -19,6 +19,11 @@ from aria_engine.tool_registry import ToolRegistry
 ROOT = Path(__file__).resolve().parents[2]
 # HEARTBEAT.md is not a system-prompt file: the job contracts read it as an artifact every cycle.
 DOCS = ("TOOLS.md", "SKILLS.md", "AGENTS.md", "GOALS.md", "HEARTBEAT.md")
+# S-201: read by Aria, or loaded by some agents, but no skill catalogs: a container name such as
+# `aria-api` stands in backticks there, so their tool names are checked and their skill tokens are not.
+OTHER_DOCS = ("ARIA.md", "AWAKENING.md", "ORCHESTRATION.md", "MEMORY.md")
+# local → free: the order the mind files gave before free models did all reasoning (S-141).
+RETIRED_PRIORITY = re.compile(r"local\b[^\n|]{0,12}(?:→|->)\s*(?:openrouter\s+)?free", re.IGNORECASE)
 
 # `aria-api-client.get_goals(...)` documentation shorthand for api_client__get_goals
 _SHORTHAND = re.compile(r"aria-([a-z0-9]+(?:-[a-z0-9]+)*)\.([a-z_][a-z0-9_]*)")
@@ -185,6 +190,46 @@ def test_heartbeat_states_the_consent_gate_on_the_job_schedule_as_the_registry_a
     assert not any("schedul" in line.lower() for line in acting), (
         "HEARTBEAT.md lists a schedule change in a tier that acts without consent"
     )
+
+
+@pytest.mark.parametrize("name", OTHER_DOCS)
+def test_mind_file_names_only_registered_tools_and_no_retired_call(name):
+    text = (ROOT / "aria_mind" / name).read_text(encoding="utf-8")
+    registered, _ = _registered()
+    named = {f"{skill.replace('-', '_')}__{fn}" for skill, fn in _SHORTHAND.findall(text)} | set(_NATIVE.findall(text))
+    assert named, f"{name}: no tool name found to check"
+    assert sorted(named - registered) == [], f"{name} names tools that are not registered"
+    for retired in ("run_skill.py", "spawn_subagent", "`database` skill only", "database/raw SQL"):
+        assert retired not in text, f"{name} still documents {retired!r}"
+
+
+def test_no_mind_file_states_the_retired_model_priority():
+    """S-201: free models do all reasoning and tool work; a local model serves embeddings and sentiment only."""
+    assert RETIRED_PRIORITY.search("Priority: Local → Free Cloud → Paid") and RETIRED_PRIORITY.search("local -> free -> paid")
+    found = [path.name for path in sorted((ROOT / "aria_mind").glob("*.md"))
+             if RETIRED_PRIORITY.search(path.read_text(encoding="utf-8"))]
+    assert found == [], "free, then paid; the local models only serve embeddings and sentiment"
+
+
+def test_skills_md_puts_each_skill_in_the_layer_its_manifest_declares():
+    """S-201: the layer of a skill is the `layer` of its skill.json; the table of SKILLS.md follows it."""
+    import json
+
+    declared: dict[str, set[str]] = {}
+    for path in sorted((ROOT / "aria_skills").glob("*/skill.json")):
+        layer = json.loads(path.read_text(encoding="utf-8")).get("layer")
+        if not path.parent.name.startswith("_") and layer is not None:
+            declared.setdefault(f"L{layer}", set()).add(path.parent.name)
+    rows = [dict(zip(header, cells)) for header, cells in _tables((ROOT / "aria_mind" / "SKILLS.md").read_text(encoding="utf-8"))]
+    stated = {row["layer"].split()[0]: set(_BACKTICKED.findall(row["skills"])) for row in rows if "layer" in row and "skills" in row}
+    assert stated == declared
+
+
+def test_no_skill_guide_shows_a_call_in_a_form_that_cannot_be_called():
+    """S-201: `skill_guide__read` serves these pages to Aria; `aria-x.y(...)` is no tool name."""
+    found = [f"{path.parent.name}: {hit}" for path in sorted((ROOT / "aria_skills").glob("*/SKILL.md"))
+             for hit in re.findall(r"aria-[a-z-]+\.[a-z_]+\(", path.read_text(encoding="utf-8"))]
+    assert found == []
 
 
 def test_agent_models_exist_in_models_yaml():

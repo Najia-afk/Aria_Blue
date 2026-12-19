@@ -29,9 +29,7 @@ Headless browser access via the `aria-browser` (browserless/chromium) service. N
 browser__navigate({"url": "https://example.com"})
 browser__snapshot({"url": "https://example.com"})
 
-# Via aria agent tools
-aria-browser.navigate({"url": "https://example.com"})
-aria-browser.scrape({"url": "https://example.com", "elements": [{"selector": "h1"}]})
+browser__scrape({"url": "https://example.com", "elements": [{"selector": "h1"}]})
 ```
 
 ## Dependencies

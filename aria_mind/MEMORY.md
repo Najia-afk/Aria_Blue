@@ -135,9 +135,9 @@ The `api_client` skill exposes file artifact CRUD via REST endpoints on the API 
 | `/artifacts` | GET | `api_client__list_artifacts` | List files (optional category/pattern/limit) |
 | `/artifacts/{category}/{filename}` | DELETE | `api_client__delete_artifact` | Delete a file |
 
-> **Nested path example:** For `aria_memories/memory/logs/work_cycle_2026-02-27_0416.json`
-> use `category=memory` and `filename=logs/work_cycle_2026-02-27_0416.json`.
-> Or use `api_client__read_artifact_by_path` with the full relative path `memory/logs/work_cycle_2026-02-27_0416.json`.
+> **Nested path example:** For `aria_memories/memory/logs/work_cycle_<YYYY-MM-DD>_<HHMM>.json`
+> use `category=memory` and `filename=logs/work_cycle_<YYYY-MM-DD>_<HHMM>.json`.
+> No tool takes the full path: I always pass the category and the filename.
 
 All artifact operations are restricted to the `ALLOWED_CATEGORIES` whitelist and enforce path traversal protection.
 

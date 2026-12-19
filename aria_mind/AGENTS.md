@@ -3,7 +3,7 @@
 **Browser rule (ABSOLUTE):** ALWAYS use `aria-browser` for web access.
 NEVER `web_search` or `web_fetch`. No exceptions without human approval.
 
-**Model rule:** Source of truth = `aria_models/models.yaml`. Priority: Local → Free Cloud → Paid.
+**Model rule:** Source of truth = `aria_models/models.yaml`. Priority: free cloud for all reasoning and tool work, then paid (last resort). The local models only serve embeddings and sentiment.
 
 ---
 
@@ -350,10 +350,10 @@ timeout: 300s
 
 ## Coordination Rules (Extended)
 
-1. **aria** coordinates all sub-agents and does no specialist work herself: she chooses the
-   goal, delegates the action with `agent_manager__spawn_focused_agent` (`agent`: `devops`,
-   `analyst`, `creator` or `memory`), checks what came back and records progress. Scheduled
-   jobs run as the agent that owns the work, never as `aria` by default.
+1. **aria** coordinates all sub-agents: she chooses the goal and, for each step, does it
+   herself with her own tools or delegates it with `agent_manager__spawn_focused_agent`
+   (`agent`: `devops`, `analyst`, `creator` or `memory`), checks what came back and records
+   progress. Scheduled jobs run as the agent that owns the work, never as `aria` by default.
 2. Max 5 concurrent sub-agents
 3. Each agent has its own context window
 4. Shared memory via PostgreSQL
