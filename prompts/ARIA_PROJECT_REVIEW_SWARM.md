@@ -162,7 +162,7 @@ ls aria_memories/bugs/ 2>/dev/null | head -10
 
 ## 4) Ticket Format — AA+ Standard
 
-All identified issues must be expressed as AA+ tickets (see `prompts/PO_SCRUM_SPRINT.md` for full spec).
+All identified issues must be expressed as AA+ tickets (see `prompts/sprint/ticket-format.md` for full spec).
 
 Minimum structure per ticket:
 

@@ -1,5 +1,8 @@
 """S-195: no document and no make target offers pytest on the whole tests/ directory, and no document
-holds a private network address. Reads tracked files only; the one command it runs is `git ls-files`."""
+holds a private network address. Reads tracked files only; the one command it runs is `git ls-files`.
+S-196: the sprint prompt (its core and its modules) is read too; it holds no account and no key path,
+and every path it names exists."""
+import fnmatch
 import re
 import shutil
 import subprocess
@@ -16,6 +19,8 @@ if not (GIT and MAKEFILE.is_file() and (ROOT / ".git").exists()):
 
 # The agent's own files and the prompts are corrected by other tickets.
 EXCLUDED = ("aria_mind/", "aria_souvenirs/", "aria_memories/", "prompts/")
+# Corrected by S-196 and read again: the core of the sprint prompt and the modules it names.
+SPRINT_PROMPT = ("prompts/PO_SCRUM_SPRINT.md", "prompts/sprint/")
 # pytest, any options, then the directory itself: `pytest tests/ -v`, `python -m pytest -q tests`.
 WHOLE_DIRECTORY = re.compile(
     r"pytest(?:[ \t]+-[^\s`]+)*[ \t]+tests(?:/(?![\w-]|\.\w)|(?=[ \t]+-|[ \t]*[`\"'|;&)]|[ \t]*$))", re.M)
@@ -26,15 +31,50 @@ EXPLICIT_PATH = re.compile(r"pytest\b.*[ \t]tests/[\w.]")
 PRIVATE_ADDRESS = re.compile(
     r"(?<![\w.])(?:10\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}|192\.168\.[\dx*]{1,3})"
     r"\.[\dx*]{1,3}(?!\d|\.\d)")
+# An account in a home path, a key file, an SSH line with a real key. A <placeholder> is none of them.
+HOST_DETAIL = re.compile(r"/(?:Users|home)/\w|\.ssh/\w|ssh[ \t]+-i[ \t]+[^<\s]")
+# A word that can be a path of this repository; <placeholders> and * are part of the word.
+PATH_WORD = re.compile(r"[\w.<>*-]+(?:/[\w.<>*-]+)*/?")
+# Named on purpose although git never tracks it: the operator keeps it on the host.
+HOST_ONLY = ("stacks/brain/.env",)
+
+
+def _tracked(*patterns):
+    """Names of the tracked files, all of them or those that match the patterns."""
+    listed = subprocess.run([GIT, "-C", str(ROOT), "ls-files", "-z", "--", *patterns],
+                            capture_output=True, text=True, check=True).stdout
+    return [name for name in listed.split("\0") if name]
 
 
 def _documents():
-    """(name, text) of every tracked Markdown file outside the excluded folders."""
-    listed = subprocess.run([GIT, "-C", str(ROOT), "ls-files", "-z", "--", "*.md"],
-                            capture_output=True, text=True, check=True).stdout
-    names = [name for name in listed.split("\0") if name and not name.startswith(EXCLUDED)]
+    """(name, text) of every tracked Markdown file outside the excluded folders, and of the sprint prompt."""
+    names = [name for name in _tracked("*.md") if name.startswith(SPRINT_PROMPT) or not name.startswith(EXCLUDED)]
     return [(name, (ROOT / name).read_text(encoding="utf-8", errors="replace"))
             for name in names if (ROOT / name).is_file()]
+
+
+def _sprint_prompt():
+    """(name, text) of the core of the sprint prompt and of each of its modules."""
+    prompt = [(name, text) for name, text in _documents() if name.startswith(SPRINT_PROMPT)]
+    assert {name for name, _ in prompt} > {SPRINT_PROMPT[0]}, "the core and its modules were not found"
+    return prompt
+
+
+def _named_paths(text, top_level):
+    """The words of a text that name a file or a folder of this repository: a document by its name,
+    anything else by a first part that is a tracked entry of the repository root."""
+    words = {word.rstrip(".:") for word in re.split(r"[\s`|()\"',;]+", text)}
+    return sorted(word for word in words if PATH_WORD.fullmatch(word)
+                  and (word.endswith(".md") or ("/" in word and word.split("/")[0] in top_level)))
+
+
+def _missing(words, tracked):
+    """The named paths that are no tracked file, no folder of tracked files and no pattern that matches one."""
+    def exists(word):
+        pattern = re.sub(r"<[^>]*>|X{2,}", "*", word).rstrip("/")
+        return any(fnmatch.fnmatchcase(name, pattern) or fnmatch.fnmatchcase(name, pattern + "/*")
+                   for name in tracked)
+    return [word for word in words if word not in HOST_ONLY and not exists(word)]
 
 
 def _found(pattern, name, text):
@@ -92,3 +132,48 @@ def test_private_addresses_are_recognised(text, held):
 def test_no_document_holds_a_private_network_address():
     found = [hit for name, text in _documents() for hit in _found(PRIVATE_ADDRESS, name, text)]
     assert found == [], "write <host>: the operator keeps the real value in the untracked stacks/brain/.env"
+
+
+@pytest.mark.parametrize("text, held", [
+    ("checkout at `/Users/someone/aria`", True), ("SSH key at `~/.ssh/some_key`", True),
+    ("ssh -i some_key someone@server", True), ("logs under /home/someone/aria", True),
+    ("`<user>@<host>`, SSH key at `<key>`", False), ("ssh -i <key> <user>@<host>", False),
+    ("/Users/<user>/aria", False), ("venv at `.venv/`", False)])
+def test_host_details_are_recognised(text, held):
+    assert bool(HOST_DETAIL.search(text)) is held
+
+
+def test_the_sprint_prompt_holds_no_account_and_no_key_path():
+    found = [hit for name, text in _sprint_prompt() for hit in _found(HOST_DETAIL, name, text)]
+    assert found == [], "write <user>, <host>, <key>: the operator keeps the real values in stacks/brain/.env"
+
+
+@pytest.mark.parametrize("text, named", [
+    ("Review `plans/SPRINT_OVERVIEW.md` for state", ["plans/SPRINT_OVERVIEW.md"]),
+    ("ORM models in `src/database/`.", ["src/database/"]),
+    ("| `AUDIT_REPORT.md` | Latest audit |", ["AUDIT_REPORT.md"]),
+    ("Run `python tests/check_architecture.py`", ["tests/check_architecture.py"]),
+    ("| `lessons` | Review and update tasks/lessons.md |", ["tasks/lessons.md"]),
+    ("the ticket `aria_souvenirs/<latest>/sprint/E*-SXX-*.md`", ["aria_souvenirs/<latest>/sprint/E*-SXX-*.md"]),
+    ("accept/reject deliverables, the affected skill/tool, ✅/❌", []),
+    ("the page `/goals`, the route `GET /api/engine/chat`", []),
+    ("`.env` and `.env.example`, venv at `.venv/`, `skill.json`", []),
+    ("`<user>@<host>` and `docker logs aria-engine --tail=100`", []),
+    ("see https://example.org/tests/unit", [])])
+def test_the_words_that_name_a_repository_path_are_recognised(text, named):
+    assert _named_paths(text, {"plans", "src", "tests", "tasks", "aria_souvenirs"}) == named
+
+
+def test_a_named_path_is_a_tracked_file_a_folder_or_a_pattern_that_matches_one():
+    tracked = _tracked()
+    here = ["README.md", "tests/unit", "aria_mind/soul/", "aria_skills/<skill>/skill.json",
+            "aria_souvenirs/<latest>/SPRINT_<n>_BOARD.md", "aria_souvenirs/<latest>/sprint/E*-SXX-*.md", HOST_ONLY[0]]
+    gone = ["plans/SPRINT_OVERVIEW.md", "plans/sprint/E*-S*.md", "src/database/", "AUDIT_REPORT.md"]
+    assert _missing(here + gone, tracked) == gone
+
+
+def test_the_sprint_prompt_names_only_paths_that_exist():
+    tracked = _tracked()
+    top_level = {name.split("/")[0] for name in tracked}
+    missing = {name: _missing(_named_paths(text, top_level), tracked) for name, text in _sprint_prompt()}
+    assert {name: words for name, words in missing.items() if words} == {}, "name what replaced the path, or drop it"
