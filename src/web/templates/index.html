@@ -10,6 +10,15 @@
         gap: 16px;
         margin: 0 0 20px;
     }
+    /* A label keeps at least half of its card and wraps by phrase; a value wraps in what is left
+       of the row, and the one long line stands under its label. */
+    .home-questions .status-figures {
+        grid-template-columns: minmax(50%, 1fr) fit-content(40%);
+    }
+    #home-latest-activity {
+        grid-column: 1 / -1;
+        text-align: left;
+    }
     .host-stats-widget {
         background: var(--bg-secondary);
         border-radius: 12px;
@@ -660,6 +669,27 @@
         markProblem('home-blocked-until', allowance && allowance.blocked_until);
     }
 
+    // What she did last is the newest row that is work: a heartbeat row is the pulse of the
+    // scheduler, and its text is a record of subsystems.
+    const NOT_WORK = /^heartbeat/i;
+    const ACTIVITY_LINE_CHARS = 90;
+
+    function latestWork(rows) {
+        return Array.isArray(rows) ? rows.find(row => row && !NOT_WORK.test(row.action || '')) || null : null;
+    }
+
+    // One line of a row: what was done, by which skill or job, cut at ACTIVITY_LINE_CHARS.
+    function activityLine(row) {
+        const details = row.details && typeof row.details === 'object' ? row.details : {};
+        const job = details.job_name || details.job_id;
+        const by = row.skill ? `skill ${row.skill}` : job ? `job ${job}` : '';
+        const done = [row.action, by && `(${by})`].filter(Boolean).join(' ');
+        const said = typeof row.description === 'string' ? row.description.replace(/\s+/g, ' ').trim() : '';
+        const line = [done, said].filter(Boolean).join(': ');
+        if (!line) return null;
+        return line.length > ACTIVITY_LINE_CHARS ? `${line.slice(0, ACTIVITY_LINE_CHARS - 1).trimEnd()}…` : line;
+    }
+
     // The day and the row come from the two answers the overview below is drawn from.
     function showHomeDigest(timeline, activities) {
         const days = Array.isArray(timeline) ? timeline.filter(entry => entry && entry.day) : [];
@@ -668,8 +698,8 @@
         showApiValue('home-activities-day', latest && latest.count);
 
         const rows = activities && (activities.items || activities.activities || activities);
-        const last = Array.isArray(rows) && rows.length ? rows[0] : null;
-        showApiValue('home-latest-activity', last && ([last.action, last.description].filter(Boolean).join(': ') || null));
+        const last = latestWork(rows);
+        showApiValue('home-latest-activity', last && activityLine(last));
         showApiValue('home-latest-activity-at', last && last.created_at, formatDateTime);
     }
 
