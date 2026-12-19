@@ -53,6 +53,18 @@ restart: ## Restart API container
 	$(COMPOSE) restart $(API_CONTAINER)
 
 # ============================================================================
+# Set-up checks
+# ============================================================================
+
+.PHONY: doctor env-init
+
+doctor: ## Check stacks/brain/.env against .env.example and the compose file (names and verdicts, never a value)
+	@python3 scripts/aria_doctor.py check
+
+env-init: ## Write a new stacks/brain/.env with generated secrets (refuses to overwrite an existing file)
+	@python3 scripts/aria_doctor.py init
+
+# ============================================================================
 # Development
 # ============================================================================
 
