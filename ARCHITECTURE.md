@@ -346,6 +346,24 @@ Implementation details: `aria_mind/memory.py`, `aria_skills/working_memory/`, `a
 
 Services, images and ports: [docs/operations/services.md](docs/operations/services.md). Their owner is `stacks/brain/docker-compose.yml`.
 
+### Built with
+
+This list stood in the README until 19 December 2026. Versions are not repeated here: their owners are the compose file and the generated inventory, [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+| Part | Technology |
+|---|---|
+| Engine | `aria_engine`: agent orchestration and tool execution, in Python |
+| Model gateway | [LiteLLM](https://github.com/BerriAI/litellm): one proxy for every model call |
+| Local models | [Ollama](https://ollama.com/) for embeddings, [MLX](https://github.com/ml-explore/mlx) on Apple Silicon for sentiment (optional); both run on the host |
+| API | [FastAPI](https://fastapi.tiangolo.com/) and [Strawberry GraphQL](https://strawberry.rocks/) |
+| ORM | [SQLAlchemy 2.0](https://www.sqlalchemy.org/), async |
+| Database | [PostgreSQL](https://www.postgresql.org/) with pgvector; Aria's database and LiteLLM's are separate |
+| Dashboard | [Flask](https://flask.palletsprojects.com/) and [Chart.js](https://www.chartjs.org/) |
+| Containers | [Docker Compose](https://docs.docker.com/compose/) |
+| Monitoring | [Prometheus](https://prometheus.io/) and [Grafana](https://grafana.com/), an optional profile |
+| Reverse proxy | [Traefik](https://traefik.io/), HTTPS |
+| Language | Python 3.13 |
+
 ---
 
 ## Related

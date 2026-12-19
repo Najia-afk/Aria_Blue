@@ -1,55 +1,106 @@
-# Aria Blue ⚡️ — Autonomous AI Agent Platform
+# Aria Blue
 
-[![Python](https://img.shields.io/badge/Python-3.13+-blue.svg)](https://www.python.org/)
-[![FastAPI](https://img.shields.io/badge/FastAPI-v3.0_API-009688.svg)](https://fastapi.tiangolo.com/)
-[![Docker](https://img.shields.io/badge/Docker-Compose-2496ED.svg)](https://www.docker.com/)
-[![Aria Engine](https://img.shields.io/badge/Aria_Engine-Gateway-purple.svg)](https://github.com/Najia-afk/Aria_moltbot)
-[![PostgreSQL](https://img.shields.io/badge/PostgreSQL-pgvector-blue.svg)](https://www.postgresql.org/)
-[![License](https://img.shields.io/badge/License-Source%20Available-orange.svg)](#license)
+<img src="aria_mind/aria-profile-v1.png" alt="Aria Blue" width="140" align="right">
 
-<img src="aria_mind/aria-profile-v1.png" alt="Aria Blue" width="180" align="right" style="margin-left: 20px; border-radius: 10px;">
+Aria is an autonomous AI agent. She runs on her owner's machine as a set of Docker services and works without being asked: a scheduled work cycle starts every 15 minutes, and in it she chooses work from her goals and tickets, does each step with her own tools or hands it to a specialist agent, and records the result. She has her own memory, her own tickets and schedule, a daily allowance of model requests, and guards that refuse what she may not do and record each refusal. An operator talks to her in a chat and follows her work on a dashboard.
 
-Aria is an autonomous AI agent that **thinks like a CEO**: she analyzes tasks, delegates to specialized focus personas, runs parallel roundtable discussions across domains, and synthesizes results — all on a self-driven work cycle with goal tracking, persistent memory, and full observability.
+This repository holds what she is made of: the engine that runs her agents, her skills (the tools she calls), the API with its database schema, the dashboard, the files that tell each agent who it is, the Docker Compose stack, the tests and the documents.
 
-Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM (OpenRouter, Moonshot/Kimi, local MLX).
+![The live architecture diagram of the dashboard: the parts of Aria as boxes in layers, the models beside them, and lines between the parts that call each other](docs/images/architecture.png)
 
-> **Status (2026-12-18):** Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust, and publish none of its ports.
+*The Architecture page of the dashboard. It is drawn from what the API answers at `GET /flow`: the boxes are the parts that run, and the lines carry the calls counted in the chosen period.*
 
----
+![The activity chart of the Tickets page: tickets by day and state, as stacked bars](docs/images/tickets-activity.png)
 
-## Tech Stack
+*The chart that opens the Tickets page, the one page for her work: tickets by day and state.*
 
-| Layer | Technology |
-|-------|-----------|
-| **AI Gateway** | `aria_engine` — native Python agent orchestration, tool execution |
-| **LLM Router** | [LiteLLM](https://github.com/BerriAI/litellm) — multi-model routing, automatic failover |
-| **Local Inference** | [MLX](https://github.com/ml-explore/mlx) — Apple Silicon Metal GPU (optional) |
-| **API** | [FastAPI](https://fastapi.tiangolo.com/) + [Strawberry GraphQL](https://strawberry.rocks/) |
-| **ORM** | [SQLAlchemy 2.0](https://www.sqlalchemy.org/) async + [psycopg 3](https://www.psycopg.org/psycopg3/) |
-| **Database** | [PostgreSQL](https://www.postgresql.org/) — dual databases (Aria + LiteLLM isolated) |
-| **Dashboard** | [Flask](https://flask.palletsprojects.com/) + [Chart.js](https://www.chartjs.org/) |
-| **Containers** | [Docker Compose](https://docs.docker.com/compose/) — multi-service stack |
-| **Monitoring** | [Prometheus](https://prometheus.io/) + [Grafana](https://grafana.com/) |
-| **Reverse Proxy** | [Traefik](https://traefik.io/) — HTTPS, automatic TLS |
-| **Language** | Python 3.13 — async throughout, fully typed |
+## How it is built
 
-Image versions are not repeated here: their source is the compose file, [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml), and [docs/operations/services.md](docs/operations/services.md) lists them.
+Data moves along one path, and each layer talks only to the one next to it:
 
----
+```
+   The operator (dashboard and chat, src/web/)      The scheduler (jobs, her own ticket schedule)
+                          │                                        │
+                          ▼                                        ▼
+5  Mind and agents   aria_mind/, aria_agents/     who she is, which agents exist, what each is told
+4  Skills            aria_skills/<skill>/         her tools, declared in a skill.json for each skill
+3  api_client        aria_skills/api_client/      the one skill that calls the API
+2  API               src/api/routers/             FastAPI routes
+1  ORM               src/api/db/models.py         SQLAlchemy models, the only code that reaches the database
+   Database          PostgreSQL with pgvector     the service aria-db of stacks/brain/docker-compose.yml
+```
+
+- **The engine**, `aria_engine/`, runs the agents: chat turns, the scheduler, the ticket executor, tool calls, the allowance.
+- **A skill holds no SQL and no ORM.** It reaches the database only through `api_client`; `tests/check_architecture.py` checks it. The skills are also sorted in five levels of their own, L0 to L4: [SKILLS.md](SKILLS.md).
+- **Every model call goes through one gateway**, the LiteLLM proxy (the service `litellm`), configured from the catalog `aria_models/models.yaml`. Reasoning runs on free models of one provider; two local models on the host serve embeddings and sentiment.
+- **The dashboard**, `src/web/`, is a Flask application that shows what the API answers.
+
+On 19 December 2026 the generated reference counted 366 API routes, 68 tables in two schemas, 355 tools in 46 skills, 24 scheduled jobs of which 17 are enabled, and 6 models in the catalog. The pages of [docs/reference/](docs/reference/) are written from the code, and a test fails when one is out of date: read the current numbers there. The longer explanation is [ARCHITECTURE.md](ARCHITECTURE.md), which also lists [what she is built with](ARCHITECTURE.md#built-with).
+
+## What she can do
+
+**Memory.** Key-value memories, semantic memories searched by vector, a working memory with checkpoints and a knowledge graph, all in PostgreSQL.
+
+- Text is embedded in one place, `aria_engine/embeddings.py`, by a local model. A failed embedding is reported, never replaced by an empty vector.
+- A memory can be marked as superseded by a correction. It stays readable, shows the mark, and the mark can be contested. Nothing is deleted.
+- Recall follows a policy by session type and agent (`aria_engine/recall_policy.py`), and a recall log keeps for 30 days what was put into a turn, by ids.
+- A memory says whose it is, how sensitive it is (public, internal, personal or secret) and who wrote it. One filter decides what a reader gets, and an answer says how many rows were withheld.
+- The operator can open a private session: it is not archived, scored or used as a source of memories, and its messages are deleted when it ends.
+- The dashboard has a review queue and browse pages for memory. An operator command removes exact copies of a semantic memory, after exporting them.
+
+**Tickets.** A ticket is the unit of work. States, kinds, checks and limits are one catalog, `aria_engine/tickets/tickets.yaml`.
+
+- A goal or a proposal she writes is also a ticket, written in the same transaction. Experiments and fact-check claims are ticket kinds too.
+- A ticket carries criteria with two marks: met according to the agent, and verified by a check that only the server writes.
+- An executor runs the tickets she queues, and nothing else. She can put a ticket on her own schedule: every day, every week, or once.
+- `GET /tickets/<id>/cost` says what a ticket cost in provider requests and tokens.
+
+**Skills.** A skill is a folder under `aria_skills/` with a manifest, its code and a guide she can read. Among them: tickets, goals, working memory, knowledge graph, search over all her stores, delegation to specialist agents and roundtables, a headless browser, fact-checking, experiments, security scans, a test runner, posting to the social platforms she is given keys for. She can read her own source, and she writes only under `aria_memories/`. The full list with every argument: [docs/reference/tools.md](docs/reference/tools.md).
+
+**The model gateway and her allowance.** The free models of the provider are limited to a number of requests per day. The engine reads that limit from the provider and shares it out, as the `allowance:` block of `aria_models/models.yaml` says: a tenth is reserved for the operator's chat, a fifth for the jobs the operator scheduled, and the rest is hers. A quarter of her share is there at 00:00 UTC and the rest refills evenly through the day. She can move requests inside her own share: hold some back for a larger task, or bring part of the day's refill forward. A work cycle that has no room is skipped, not failed.
+
+**Guards and security events.** The guards are code, not instructions in a prompt:
+
+- every request of a turn is signed with the identity of its agent (`aria_engine/turn_signing.py`);
+- a consent gate holds a high-impact call, such as a change to the job schedule, until the operator agrees;
+- the allowance, the memory scopes, the private session and the limit of her writes to `aria_memories/` each refuse what they must;
+- the skill `input_guard` and the middleware of the API scan what comes in.
+
+A refusal is stored as one security event under the name of its guard, and the Security page lists the guards with their events. Schema changes are numbered steps that each run once. One generated inventory lists every package, image, model and front-end library with its licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). A job that looks the inventory up in a public advisory database is built and ships disabled.
+
+**The dashboard.** The header shows Home, Chat and five menus: Memory, Work, Agents, Operations and Settings. Pages that belong together form a family, and each page of a family shows the others as a strip of tabs.
+
+- Home opens with headline figures, the ticket activity chart and the live architecture diagram.
+- Tickets is the one work page: the activity chart first, then views by kind, and proposals are decided there.
+- Architecture draws the live diagram from `GET /flow`; a box opens with its own figures, read from `GET /flow/node/{id}`.
+- Agents is one page with tabs, and Models is one page with tabs.
+- Patterns ranks what recurs in her tickets, job runs, tool calls and memories, read from its own store. Performance shows each run of her review jobs.
+
+**Built, and switched off until a maintenance window.**
+
+- Deferred loading of tools and reference sections (`aria_engine/deferred.py`): off unless `ARIA_DEFERRED_LOADING` is set.
+- Reading goals and proposals from ticket rows: the setting `GOALS_READ_FROM_TICKETS` is unset. Today a goal is written to both stores and read from the goal table.
+- A history of the files of her workspace: it needs the git program in the API image and the setting `ARIA_WORKSPACE_GIT_DIR`. Until then the tool answers that history is not available.
+- Front-end libraries served by the dashboard itself (`src/web/static/vendor/`): the pages still load them from public CDNs.
 
 ## Quick Start
 
-One page takes you from a clone to a running instance and a first chat: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. It is the only place that holds those steps; in short: set up with `make env-init`, add your provider key, run `make doctor`, then start. Operator commands are in `docs/OPERATOR_COMMANDS.md`, upgrades in `UPGRADING.md`. Read the next section before you start.
+The steps are on one page, [docs/operations/quickstart.md](docs/operations/quickstart.md), and this is their summary. You need Docker with Compose v2, `git`, `make`, `bash` and a key of the model provider, OpenRouter. From the root of a clone:
 
----
+1. `make check-env` writes `stacks/brain/.env` from `stacks/brain/.env.example`, with a generated value for each secret and the default ports. It does nothing when the file exists.
+2. Set `OPEN_ROUTER_KEY` in that file to your key.
+3. `make doctor` checks the file. `make up` builds the images of this repository, downloads the others and starts the services. `make ps` lists them with their state.
+4. The API answers at `http://localhost:8000/health`, and the chat is at `http://localhost:5050/chat/`.
+
+She then starts working on her own: the first work cycle runs 15 minutes after the engine starts, and each cycle spends requests. Semantic memory needs the embedding model on the host: [docs/operations/host-services.md](docs/operations/host-services.md). Monitoring, tracing and the Tor proxy are optional profiles of the compose file and do not start by default. `make down` removes the containers and keeps the volumes. Read the next section before you start.
 
 ## What it needs, what it costs, where your data goes
 
-**Memory.** The memory limits of the services that start by default add up to about 4.5 GiB, and the headless browser has no limit. The limits are the `*_MEM_LIMIT` settings of `stacks/brain/.env.example` and the values written in `stacks/brain/docker-compose.yml`. A limit is a ceiling, not a need: a container VM of 6 GiB holds every limit and leaves room for the browser, while the 2 GiB default of some container runtimes is too small. The monitoring and tracing profiles and the model servers on the host (Ollama, MLX) come on top.
+**Memory.** The memory limits of the services that start by default add up to about 4.4 GiB, and the headless browser has no limit. The limits are the `*_MEM_LIMIT` settings of `stacks/brain/.env.example` and the values written in `stacks/brain/docker-compose.yml`. A limit is a ceiling, not a need: a container VM of 6 GiB holds every limit and leaves room for the browser, while the 2 GiB default of some container runtimes is too small. The optional profiles and the model servers on the host (Ollama, MLX) come on top.
 
-**Disk.** The six pinned images are about 2 GB to download (compressed, arm64, read from the registries on 2026-12-18) and several times that on disk: the LiteLLM image alone unpacks to about 5.5 GB. The services of this repository are built on the machine as further images. Keep 15 GB free for images; that figure is an estimate. The database volume, `aria_memories/` and the backups grow with use.
+**Disk.** The six pinned images are about 2 GB to download (compressed, arm64, read from the registries on 2026-12-18) and several times that on disk. The services of this repository are built on the machine as further images. Keep 15 GB free for images; that figure is an estimate. The database volume, `aria_memories/` and the backups grow with use.
 
-**Requests and cost.** Reasoning runs on free models of one provider, OpenRouter, and a free model costs nothing per request. What the provider limits is the number of free-model requests per account and UTC day: 50 for an account that has bought fewer than 10 credits, 1,000 once it has bought 10 (US$10 plus the provider's card fee), and 20 a minute in both cases ([provider FAQ](https://openrouter.ai/docs/faq), read on 2026-12-18). Her scheduled work is sized for the 1,000; 50 are spent within a few work cycles. No file of this repository holds the limit: the engine reads it from the provider and shares it out as an allowance, the `allowance:` block of `aria_models/models.yaml` ([how it works](docs/operations/configuration.md#api-keys)). A paid model is called only when it is chosen by name and its own key is set.
+**Requests and cost.** Reasoning runs on free models of one provider, OpenRouter, and a free model costs nothing per request. What the provider limits is the number of free-model requests per account and UTC day: 50 for an account that has bought fewer than 10 credits, 1,000 once it has bought 10, and 20 a minute in both cases ([provider FAQ](https://openrouter.ai/docs/faq), read on 2026-12-18). Her scheduled work is sized for the 1,000; 50 are spent within a few work cycles. No file of this repository holds the limit: the engine reads it from the provider and shares it out as the `allowance:` block of `aria_models/models.yaml` says ([how it works](docs/operations/configuration.md#api-keys)). A paid model is called only when it is chosen by name and its own key is set.
 
 **Where your data goes.** The database, her memories and the embedding and sentiment models stay on the machine. This leaves it:
 
@@ -68,53 +119,45 @@ One page takes you from a clone to a running instance and a first chat: **[docs/
 
 Keys, tokens and the names of these settings: `stacks/brain/.env.example`.
 
----
+## Where things are
 
-## Documentation
+Every document is on one map, each with the question it answers: [docs/index.md](docs/index.md).
 
-Every document is on one page, each with the question it answers: **[docs/index.md](docs/index.md)**, the map. Start there.
+| Path | What it holds |
+|---|---|
+| [`docs/`](docs/) | The map; [`docs/operations/`](docs/operations/) (run, deploy, back up, restore); [`docs/reference/`](docs/reference/) (generated: routes, tools, jobs, models, tables); [`docs/decisions/`](docs/decisions/README.md) (what the owner decided) |
+| [`aria_mind/`](aria_mind/) | Her own files: what each agent is told ([`AGENTS.md`](aria_mind/AGENTS.md) says which agent loads which file), the scheduled jobs (`cron_jobs.yaml`), her soul and identity, and [`CHANGES.md`](aria_mind/CHANGES.md), what each deploy changed for her |
+| [`aria_engine/`](aria_engine/) | The engine: chat, scheduler, sessions, tool execution, allowance, guards; the ticket catalog and executor in `aria_engine/tickets/` |
+| [`aria_skills/`](aria_skills/) | One folder for each skill: `skill.json`, the code, `SKILL.md`. How to write one: [`HOW_TO_ADD_A_SKILL.md`](aria_skills/HOW_TO_ADD_A_SKILL.md) |
+| [`aria_agents/`](aria_agents/), [`aria_models/`](aria_models/) | Agent loading and orchestration; the model catalog [`models.yaml`](aria_models/models.yaml) and its loader |
+| [`src/api/`](src/api/) | The API: [`routers/`](src/api/routers/), the ORM models in [`db/models.py`](src/api/db/models.py), the schema steps in `db/session.py` |
+| [`src/web/`](src/web/) | The dashboard: `app.py` with the one registry of its menu, [`templates/`](src/web/templates/), `static/` |
+| [`stacks/brain/`](stacks/brain/) | The stack: [`docker-compose.yml`](stacks/brain/docker-compose.yml), `.env.example`, the gateway and proxy configuration |
+| [`tests/`](tests/), [`scripts/`](scripts/) | The tests; host scripts and the generators of the reference pages and the inventory |
+| `aria_memories/` | The one place she writes: memories, logs, deliveries. Git tracks little of it |
 
-### Source-of-Truth Files
+The rest of the layout is [STRUCTURE.md](STRUCTURE.md); the history is [CHANGELOG.md](CHANGELOG.md); the operator's commands are in `docs/OPERATOR_COMMANDS.md`.
 
-These canonical files contain the live, authoritative data. Don't duplicate their contents — reference them.
+## How to change her safely
 
-| Data | Source |
-|------|--------|
-| Model catalog & routing | [`aria_models/models.yaml`](aria_models/models.yaml) |
-| Skill registry | [`aria_skills/*/skill.json`](aria_skills/) |
-| API routers | [`src/api/routers/`](src/api/routers/) |
-| ORM models | [`src/api/db/models.py`](src/api/db/models.py) |
-| Docker services | [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml) |
-| Focus personas | [`aria_mind/soul/focus.py`](aria_mind/soul/focus.py) |
-| Agent roles | [`aria_agents/base.py`](aria_agents/base.py) |
-| Dashboard templates | [`src/web/templates/`](src/web/templates/) |
-| Test suite | [`tests/`](tests/) |
-| Skill standard | [`aria_skills/SKILL_STANDARD.md`](aria_skills/SKILL_STANDARD.md) |
+A change keeps six hard constraints. They are stated in full, with the owner's standing decisions, in [prompts/PO_SCRUM_SPRINT.md](prompts/PO_SCRUM_SPRINT.md) and [docs/decisions/](docs/decisions/README.md).
 
----
+1. The data path above holds: no SQL and no ORM in a skill.
+2. Secrets live only in `stacks/brain/.env`, which git does not track. The repository changes `.env.example` only.
+3. No model name in Python code: models come from `aria_models/models.yaml`.
+4. A change works in Docker Compose on one machine.
+5. Aria writes only under `aria_memories/`.
+6. `aria_mind/SOUL.md`, `aria_mind/IDENTITY.md` and `aria_mind/soul/` never change.
 
-## Running Tests
+Before these comes decision 0: Aria is autonomous and stays so. A change is additive: a new tool arrives beside what she has, and nothing she uses is withdrawn or renamed.
 
-The test command is stated once, in [CONTRIBUTING.md](CONTRIBUTING.md#running-tests): the host suite, with its explicit paths. Do not give pytest the whole `tests/` directory: part of it sends requests to a running API.
+- **Tests.** The command is stated once, in [CONTRIBUTING.md](CONTRIBUTING.md#running-tests): the host suite, with its explicit paths; `make test` runs it. Do not give pytest the whole `tests/` directory: part of it sends requests to a running API.
+- **Schema.** There is no migration directory. `ensure_schema()` in `src/api/db/session.py` creates missing tables, columns and indexes when the API starts; each step has a number, runs once and leaves a row in `aria_engine.schema_steps`. A step adds; it does not drop, rename or rewrite. A new store says what removes its rows.
+- **Reference pages.** After a change to a route, a skill manifest, a job, the model catalog or an ORM model, run `python scripts/generate_reference_docs.py`. Its `--check` mode and `tests/unit/test_reference_docs.py` fail when a page is out of date.
+- **Deploys.** A change reaches a running host service by service: [docs/operations/deploy.md](docs/operations/deploy.md). What an upgrade needs is in [UPGRADING.md](UPGRADING.md). What the change means for Aria is written for her in `aria_mind/CHANGES.md`.
 
-`make help` lists the [Makefile](Makefile) shortcuts: `make test` runs the host suite, and the compose shortcuts (`make up`, `make ps`, `make logs`, `make down`) name the compose file of the stack, `stacks/brain/docker-compose.yml`.
+## Licence and status
 
----
+**Licence.** Source Available License. Use for learning, teaching, academic research, personal non-commercial projects and portfolio demonstration is free. Commercial use needs a licence from the owner. [LICENSE](LICENSE) holds the terms and says how to ask.
 
-## License
-
-**Source Available License** — Free for educational and personal use.
-
-| Use Case | Allowed | Cost |
-|----------|---------|------|
-| Learning / Education | ✅ | Free |
-| Personal Projects | ✅ | Free |
-| Academic Research | ✅ | Free |
-| Portfolio | ✅ | Free |
-| Commercial / Business | ⚠️ | [Contact](https://datascience-adventure.xyz/contact) |
-
-See [LICENSE](LICENSE) for full terms.
-
----
-
-**Built with:** Python · FastAPI · Flask · SQLAlchemy · Strawberry GraphQL · Chart.js · Aria Engine · LiteLLM · MLX · PostgreSQL · Docker · Traefik · Prometheus · Grafana
+**Status, 19 December 2026.** Version 3.0.0 (`aria_engine/version.py`). Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust, and publish none of its ports.
