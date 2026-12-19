@@ -15,7 +15,8 @@ import re
 import pytest
 from playwright.sync_api import Page, expect
 
-BASE_URL = os.environ.get("ARIA_WEB_URL", "http://localhost:5050")
+# The named instance (U-10); without one tests/e2e/conftest.py skips the session.
+BASE_URL = os.environ.get("ARIA_TEST_WEB_URL") or os.environ.get("ARIA_WEB_URL") or ""
 
 
 # ── Page load tests ──────────────────────────────────────────────────────────

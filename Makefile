@@ -19,7 +19,7 @@ test: ## Run the host suite (explicit paths, no container)
 test-quick: ## Run unit + arch tests only (no network)
 	pytest tests/test_architecture.py tests/test_imports.py -v --tb=short
 
-test-integration: ## Run live integration tests (requires running stack)
+test-integration: ## Run live integration tests against the instance named in ARIA_TEST_API_URL
 	python -m pytest tests/integration -v --tb=short -m integration
 
 test-arch: ## Run architecture compliance tests

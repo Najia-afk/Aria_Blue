@@ -2,15 +2,15 @@
 Integration test conftest — requires a running Aria API stack.
 
 Environment variables:
-    ARIA_TEST_BASE_URL   Base URL of the API under test (default: http://localhost:8000)
+    ARIA_TEST_API_URL    Base URL of the API under test. No default (U-10): without it the
+                         session is skipped before any request (ARIA_TEST_BASE_URL, the older
+                         name, is read too).
     ARIA_TEST_TIMEOUT    Request timeout in seconds (default: 10)
 
-Tests are automatically skipped with a descriptive message when the server
-is unreachable, so `pytest tests/integration/` is safe to run locally even
-without Docker.
+Tests are also skipped with a descriptive message when the named server is unreachable.
 
 Usage (with running stack):
-    export ARIA_TEST_BASE_URL=http://localhost:8000
+    export ARIA_TEST_API_URL=http://<host>:<port>
     pytest tests/integration/ -v
 """
 from __future__ import annotations
@@ -20,7 +20,7 @@ import os
 import httpx
 import pytest
 
-BASE_URL = os.getenv("ARIA_TEST_BASE_URL", "http://localhost:8000")
+BASE_URL = (os.getenv("ARIA_TEST_API_URL") or os.getenv("ARIA_TEST_BASE_URL") or "").rstrip("/")
 TIMEOUT = float(os.getenv("ARIA_TEST_TIMEOUT", "10"))
 
 
@@ -41,12 +41,12 @@ def base_url() -> str:
 
 @pytest.fixture(scope="session", autouse=True)
 def require_server():
-    """Skip the entire integration session if the server is not reachable."""
+    """Skip the entire integration session if no server is named or the named one is not reachable."""
+    if not BASE_URL:
+        pytest.skip("refused: ARIA_TEST_API_URL is not set. An integration test names the instance "
+                    "it reaches; the host suite (tests/unit tests/skills) needs none.")
     if not _is_server_up():
-        pytest.skip(
-            f"Aria API not reachable at {BASE_URL} — "
-            "start the stack with `make up` or set ARIA_TEST_BASE_URL."
-        )
+        pytest.skip(f"Aria API not reachable at {BASE_URL} (ARIA_TEST_API_URL).")
 
 
 @pytest.fixture(scope="session")
