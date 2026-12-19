@@ -24,6 +24,7 @@ from db.models import (
     Thought,
 )
 from db.session import AsyncSessionLocal
+import ticket_mirror
 from .types import (
     ActivityConnection,
     ActivityEdge,
@@ -596,6 +597,7 @@ async def resolve_update_goal(goal_id: str, input: GoalUpdateInput) -> GoalType:
                     await db.execute(update(Goal).where(Goal.id == uid).values(**values))
                 except ValueError:
                     await db.execute(update(Goal).where(Goal.goal_id == goal_id).values(**values))
+                await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal_id, values)
                 await db.commit()
             # Fetch updated
             try:
@@ -637,6 +639,7 @@ async def resolve_create_goal(input: GoalInput) -> GoalType:
                 assigned_to=input.assigned_to,
             )
             db.add(g)
+            await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, g)
             await db.commit()
             await db.refresh(g)
             return GoalType(
@@ -669,6 +672,7 @@ async def resolve_delete_goal(goal_id: str) -> DeleteResult:
                 raise ValueError(f"Goal '{goal_id}' not found")
             gid = str(g.id)
             await db.delete(g)
+            await ticket_mirror.withdraw(db, ticket_mirror.LEGACY_GOAL, gid)
             await db.commit()
             return DeleteResult(deleted=True, id=gid)
     except Exception as e:

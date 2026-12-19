@@ -20,6 +20,7 @@ from db.models import Goal, HourlyGoal
 from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateGoal, UpdateGoal, MoveGoal, CreateHourlyGoal, UpdateHourlyGoal
+import ticket_mirror
 
 router = APIRouter(tags=["Goals"])
 logger = logging.getLogger("aria.api.goals")
@@ -125,6 +126,14 @@ def _status_filter_note(status: str | None, total: int) -> dict | None:
     }
 
 
+def _goals():
+    """What the goal reads select from: the goals, or their tickets seen as goals when the setting is on (S-13S).
+
+    A read binds it to the name Goal, so each query is written once for both.
+    """
+    return ticket_mirror.source(ticket_mirror.LEGACY_GOAL, Goal)
+
+
 @router.get("/goals")
 async def list_goals(
     page: int = 1,
@@ -132,6 +141,7 @@ async def list_goals(
     status: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
+    Goal = _goals()
     base = select(Goal).order_by(Goal.priority.asc(), Goal.created_at.desc())  # 1 is the most urgent: first (S-216)
     if status:
         normalized = status.strip().lower()
@@ -176,6 +186,7 @@ async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Dep
         tags=body.tags,
     )
     db.add(goal)
+    await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal)
     await db.commit()
     return {"id": str(goal.id), "goal_id": goal.goal_id, "created": True}
 
@@ -204,6 +215,7 @@ def _settled_column(cutoff: datetime):
     that has a column: a finished goal completed before ``cutoff`` is archived; otherwise the
     column of its status, or the stored column.
     """
+    Goal = _goals()
     by_status = [(Goal.status == status, column) for status, column in _STATUS_COLUMN.items()]
     old = and_(Goal.status.in_(_FINISHED), Goal.completed_at.isnot(None), Goal.completed_at < cutoff)
     return case((old, "archived"), *by_status, else_=Goal.board_column)
@@ -246,6 +258,8 @@ async def settle_goal_board() -> int:
                 .where(Goal.status.in_(_FINISHED), old, Goal.board_column != "archived")
                 .values(board_column="archived")
             )).rowcount or 0
+            if changed:
+                await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, None, ("board_column", "completed_at"))
             await db.commit()
     except Exception as exc:
         logger.warning("Goal board not settled: %s", type(exc).__name__)
@@ -270,6 +284,7 @@ async def goal_board_settle_loop(interval_seconds: int = GOAL_BOARD_SETTLE_INTER
 
 async def _sprint_named(db: AsyncSession, sprint: str) -> str:
     """The sprint a request names: "current" is the sprint of the newest goal that has one, or "sprint-1"."""
+    Goal = _goals()
     if sprint != "current":
         return sprint
     latest = await db.execute(
@@ -281,6 +296,7 @@ async def _sprint_named(db: AsyncSession, sprint: str) -> str:
 
 def _on_the_board_of(sprint: str):
     """The goals a sprint's board holds: those of the sprint, of the backlog, and those without a sprint."""
+    Goal = _goals()
     return or_(
         Goal.sprint.in_([sprint, "backlog"]),
         Goal.sprint.is_(None),
@@ -297,6 +313,7 @@ async def goal_board(
     A read: it writes nothing (S-181a). Each goal is shown in the column that its status and its
     age give it, with the completed_at that settle_goal_board() stores at its next run.
     """
+    Goal = _goals()
     sprint = await _sprint_named(db, sprint)
 
     now = datetime.now(timezone.utc)
@@ -370,6 +387,7 @@ async def goal_sprint_summary(
     Counts the goals that the board of the sprint holds (GET /goals/board): those of the sprint,
     of the backlog and without a sprint. ``sprint_goals`` is how many carry the sprint's own name.
     """
+    Goal = _goals()
     sprint = await _sprint_named(db, sprint)
     on_board = _on_the_board_of(sprint)
     stmt = select(
@@ -465,6 +483,7 @@ async def goal_history(
 @router.get("/goals/{goal_id}")
 async def get_goal(goal_id: str, db: AsyncSession = Depends(get_db)):
     """Fetch a single goal by UUID, goal_id string, or short hex prefix."""
+    Goal = _goals()
     goal = None
     try:
         uid = uuid.UUID(goal_id)
@@ -504,6 +523,7 @@ async def delete_goal(goal_id: str, db: AsyncSession = Depends(get_db)):
         result = await db.execute(delete(Goal).where(Goal.goal_id == goal_id))
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
+    await ticket_mirror.withdraw(db, ticket_mirror.LEGACY_GOAL, goal_id)
     await db.commit()
     return {"deleted": True}
 
@@ -586,6 +606,7 @@ async def update_goal(
             result = await db.execute(update(Goal).where(Goal.goal_id == goal_id).values(**values))
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
+        await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal_id, values)
         await db.commit()
     else:
         # S-284: a request with nothing to store is not "updated", whether or not the goal exists.
@@ -649,6 +670,7 @@ async def move_goal(
     if result.rowcount == 0:
         raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
 
+    await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal_id, values)
     await db.commit()
     return {"moved": True, "board_column": new_column, "position": new_position}
 

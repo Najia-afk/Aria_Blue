@@ -12,6 +12,7 @@ DEFAULTS: dict[str, str | None] = {
     "ARIA_ENV": "development",
     "ARIA_SESSION_ID": "",
     "BROWSERLESS_URL": "",
+    "GOALS_READ_FROM_TICKETS": "",  # S-13S: off unless set to 1, true, yes or on
     "LITELLM_MASTER_KEY": "",
     "LITELLM_URL": "http://litellm:4000",
     "MOLTBOOK_API_URL": "https://www.moltbook.com/api/v1",

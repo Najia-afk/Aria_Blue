@@ -137,6 +137,13 @@ origins:
   legacy_goal:     {label: Copied from a goal of before the module, kind: goal, copied_from: aria_data.goals}
   legacy_proposal: {label: Copied from a proposal of before the module, kind: proposal, copied_from: aria_data.improvement_proposals}
 
+# S-13S: a goal or proposal route writes the ticket of its row in its own transaction
+# (src/api/ticket_mirror.py), with the mapping of the copy. A row deleted through its route keeps
+# its ticket: the ticket moves to `state`, keeps its status word, and its details gain `mark`
+# (when, and the state it left); the goal and proposal reads and the counts of the copy leave it out.
+write_through:
+  withdrawn: {state: archived, mark: withdrawn}
+
 # Two marks, on a ticket and on each criterion; neither overwrites the other.
 marks:
   met_by_agent: {label: Met according to the agent, written_by: [agent, operator]}
