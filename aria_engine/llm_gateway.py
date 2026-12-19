@@ -30,6 +30,7 @@ from litellm import acompletion, token_counter
 from aria_engine import guard_events
 from aria_engine.allowance import REFUSED_KIND, Allowance, guard_line, turn_class
 from aria_engine.config import EngineConfig
+from aria_engine.env import env
 from aria_engine.circuit_breaker import CircuitBreaker
 from aria_engine.exceptions import AllowanceRefusal, LLMError, safe_fire_and_forget
 from aria_engine.operator_notice import guard_label
@@ -207,9 +208,10 @@ class LLMGateway:
         """Resolve model alias to (litellm_model_string, extra_kwargs).
 
         Returns the litellm model identifier and any per-model overrides
-        (``api_key``, ``api_base``, ``temperature``, etc.) from models.yaml
-        so that calls go directly to the provider rather than requiring a
-        litellm proxy.
+        (``api_key``, ``api_base``, ``temperature``, etc.) from models.yaml:
+        what the provider itself is called with. A request is sent there only when the
+        catalog does not route the model through the LiteLLM service (``_through_service``);
+        the allowance reads the provider's key from here to ask the provider its limit.
         """
         import os
 
@@ -245,6 +247,42 @@ class LLMGateway:
                 extra[k] = v
 
         return litellm_model, extra
+
+    def _through_service(self, alias: str, kwargs: dict[str, Any]) -> bool:
+        """Send this request to the LiteLLM service when the catalog routes the model through it.
+
+        The owner's design (19 December 2026): her gateway holds the guards, the LiteLLM service
+        routes to a provider, and the catalog says so (``routeSkill: litellm`` on a model's entry,
+        which this code ignored until now: it called the provider itself). The service knows each
+        model by the catalog's alias and holds the provider's address and key, so the request
+        names the alias and carries the service's key, not the provider's. An entry with another
+        ``routeSkill``, or no address for the service, is sent to its provider as before.
+        Returns True when ``kwargs`` now points at the service.
+        """
+        model_id = normalize_model_id(alias)
+        entry = (self._load_models().get("models", {}) or {}).get(model_id, {}) or {}
+        base = (env("LITELLM_URL") or "").rstrip("/")
+        if str(entry.get("routeSkill") or "").lower() != "litellm" or not base:
+            return False
+        kwargs["model"] = f"openai/{model_id}"  # the service speaks the OpenAI protocol
+        kwargs["api_base"] = base if base.endswith("/v1") else f"{base}/v1"
+        kwargs["api_key"] = env("LITELLM_MASTER_KEY") or "not-set"
+        return True
+
+    @staticmethod
+    def _answered_by(response: Any, alias: str, via_service: bool) -> str | None:
+        """The model that answered, for the usage row; None when only the name asked for came back.
+
+        The LiteLLM service stamps every answer with the name the request asked for, so through
+        it the model a provider's router chose is not known: no name is stored in its place.
+        """
+        answered = getattr(response, "model", None)
+        if not answered:
+            return None
+        asked = normalize_model_id(alias)
+        if via_service and normalize_model_id(str(answered).split("/", 1)[-1]) == asked:
+            return None
+        return answered
 
     def _get_fallback_chain(self) -> list[str]:
         """Get fallback model chain from models.yaml (alias IDs)."""
@@ -715,6 +753,7 @@ class LLMGateway:
                 thinking_params = build_thinking_params(resolved_model, enable=True)
                 kwargs.update(thinking_params)
 
+            via_service = self._through_service(candidate, kwargs)
             start = time.monotonic()
             try:
                 response = await asyncio.wait_for(
@@ -786,7 +825,7 @@ class LLMGateway:
                 )
                 self._record_attempt(
                     candidate, call_kind or ("tool_iteration" if tool_calls else "final"),
-                    started=start, answer=answer, response_model=getattr(response, "model", None),
+                    started=start, answer=answer, response_model=self._answered_by(response, candidate, via_service),
                 )
                 return answer
 
@@ -889,6 +928,7 @@ class LLMGateway:
                 thinking_params = build_thinking_params(resolved_model, enable=True)
                 kwargs.update(thinking_params)
 
+            self._through_service(candidate, kwargs)
             streamed_any_chunk = False
             start = time.monotonic()
             try:

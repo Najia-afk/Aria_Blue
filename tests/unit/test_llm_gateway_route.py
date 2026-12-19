@@ -1,0 +1,72 @@
+"""Every model call goes to the LiteLLM service when the catalog routes the model through it."""
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import pytest
+
+from aria_engine.config import EngineConfig
+from aria_engine.llm_gateway import LLMGateway
+
+CATALOG = {"models": {
+    "through": {"routeSkill": "litellm", "litellm": {"model": "hosted/some-router", "api_key": "provider-key"}},
+    "straight": {"routeSkill": "direct", "litellm": {"model": "hosted/other", "api_key": "provider-key",
+                                                    "api_base": "https://provider.example/v1"}},
+}}
+
+
+def _answer(model):
+    message = SimpleNamespace(content="ok", tool_calls=None, reasoning_content=None)
+    return SimpleNamespace(choices=[SimpleNamespace(message=message, finish_reason="stop")],
+                           usage=SimpleNamespace(prompt_tokens=3, completion_tokens=1), model=model, _hidden_params={})
+
+
+@pytest.fixture
+def gateway(monkeypatch):
+    monkeypatch.setenv("LITELLM_URL", "http://service:4000")
+    monkeypatch.setenv("LITELLM_MASTER_KEY", "service-key")
+    gateway = LLMGateway(EngineConfig())
+    monkeypatch.setattr(gateway, "_load_models", lambda: CATALOG)
+    return gateway
+
+
+def test_a_model_the_catalog_routes_through_litellm_is_asked_of_the_service_by_its_alias(gateway):
+    kwargs = {"model": "hosted/some-router", "api_key": "provider-key", "messages": []}
+    assert gateway._through_service("through", kwargs) is True
+    # The service holds the provider's address and key: the request carries neither.
+    assert kwargs == {"model": "openai/through", "api_base": "http://service:4000/v1", "api_key": "service-key",
+                      "messages": []}
+
+
+def test_another_route_or_no_service_address_leaves_the_request_for_the_provider(gateway, monkeypatch):
+    kwargs = {"model": "hosted/other", "api_key": "provider-key", "api_base": "https://provider.example/v1"}
+    assert gateway._through_service("straight", kwargs) is False and kwargs["model"] == "hosted/other"
+    monkeypatch.setenv("LITELLM_URL", "")
+    kwargs = {"model": "hosted/some-router", "api_key": "provider-key"}
+    assert gateway._through_service("through", kwargs) is False and kwargs["api_key"] == "provider-key"
+    # What the provider itself is called with is still answered: the allowance asks the provider its limit.
+    assert gateway._resolve_model("through") == ("hosted/some-router", {"api_key": "provider-key"})
+
+
+@pytest.mark.asyncio
+async def test_complete_sends_the_turn_to_the_service_and_stores_no_name_the_service_only_echoed(gateway, monkeypatch):
+    sent, stored = [], []
+
+    async def acompletion(**kwargs):
+        sent.append(kwargs)
+        return _answer("through")   # the service stamps the name that was asked for
+
+    async def record(*args, **kwargs):
+        stored.append(kwargs.get("response_model", "absent"))
+
+    monkeypatch.setattr(gateway, "_build_model_candidates", lambda model: ["through"])
+    monkeypatch.setattr(gateway, "_log_usage", record, raising=False)
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=acompletion):
+        await gateway.complete(messages=[{"role": "user", "content": "hi"}], model="through")
+
+    assert (sent[0]["model"], sent[0]["api_base"], sent[0]["api_key"]) == (
+        "openai/through", "http://service:4000/v1", "service-key")
+    assert LLMGateway._answered_by(_answer("through"), "through", True) is None
+    assert LLMGateway._answered_by(_answer("openai/through"), "through", True) is None
+    # A provider asked directly names the model its router chose: that name is kept.
+    assert LLMGateway._answered_by(_answer("maker/real-model:free"), "through", False) == "maker/real-model:free"
+    assert LLMGateway._answered_by(_answer("maker/real-model:free"), "through", True) == "maker/real-model:free"
