@@ -1,0 +1,149 @@
+{% extends "base.html" %}
+{% block title %}Allowance and Failed Jobs{% endblock %}
+
+{% block extra_css %}
+{% include "_operator_status.html" %}
+<style>
+    .status-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 12px;
+        flex-wrap: wrap;
+        margin-bottom: 16px;
+    }
+    .status-header h1 {
+        font-size: 24px;
+        margin: 0;
+    }
+    .status-header-tools {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        font-size: 12px;
+        color: var(--text-secondary);
+    }
+    .status-card {
+        margin-bottom: 16px;
+    }
+    #allowance-text {
+        margin: 0;
+        font-size: 13px;
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="status-header">
+    <h1>Allowance and Failed Jobs</h1>
+    <div class="status-header-tools">
+        <span>Read at <span id="status-read-at">-</span>, your local time</span>
+        <button class="btn btn-secondary" type="button" id="status-refresh">Refresh</button>
+    </div>
+</div>
+
+<section class="status-card" aria-labelledby="allowance-heading">
+    <h2 id="allowance-heading">Today's allowance of model requests</h2>
+    <p class="status-source">From <code>GET /engine/allowance</code>. The day is the provider's day, in UTC.</p>
+    <dl class="status-figures">
+        <dt>Daily limit the provider reports (requests)</dt>
+        <dd id="allowance-limit">-</dd>
+        <dt>Used today (requests)</dt>
+        <dd id="allowance-used">-</dd>
+        <dt>Where the count of today comes from (provider: its own counter; rows: the gateway's usage rows)</dt>
+        <dd id="allowance-basis">-</dd>
+        <dt>Hers now (requests Aria may send now)</dt>
+        <dd id="allowance-hers-now">-</dd>
+        <dt>Hers still today (requests)</dt>
+        <dd id="allowance-hers-today">-</dd>
+        <dt>Requests are blocked until (your local time)</dt>
+        <dd id="allowance-blocked-until">-</dd>
+        <dt>The provider's reset (your local time)</dt>
+        <dd id="allowance-reset-at">-</dd>
+        <dt>Enforcement</dt>
+        <dd id="allowance-enforce">-</dd>
+    </dl>
+
+    <h3>Reserves kept for the operator</h3>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>Reserve</th><th>Used today (requests)</th><th>Size (requests)</th></tr></thead>
+            <tbody id="allowance-reserves"></tbody>
+        </table>
+    </div>
+
+    <h3>As Aria reads it in a cycle prompt</h3>
+    <p id="allowance-text">-</p>
+</section>
+
+<section class="status-card" aria-labelledby="jobs-heading">
+    <h2 id="jobs-heading">Scheduled jobs whose last run failed or was skipped</h2>
+    <p class="status-source">From <code>GET /engine/cron</code>: the last status and the last error of each job.</p>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>Job</th><th>Last status</th><th>Reason</th><th>Last run (your local time)</th><th>Failed runs</th></tr></thead>
+            <tbody id="jobs-not-run"></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="status-card" aria-labelledby="runs-heading">
+    <h2 id="runs-heading">Runs recorded as failed or skipped</h2>
+    <p class="status-source">From <code>GET /heartbeat</code>: the newest <span id="runs-rows"></span> rows with the status <span id="runs-statuses"></span>.</p>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>When (your local time)</th><th>Job</th><th>Status</th><th>Reason</th></tr></thead>
+            <tbody id="runs-not-done"></tbody>
+        </table>
+    </div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script data-page-script>
+    function showAllowance(allowance) {
+        const hers = allowance.agent || {};
+        showApiValue('allowance-limit', allowance.limit);
+        showApiValue('allowance-used', allowance.used);
+        showApiValue('allowance-basis', allowance.basis);
+        showApiValue('allowance-hers-now', hers.left_now);
+        showApiValue('allowance-hers-today', hers.left_today);
+        showApiValue('allowance-blocked-until', blockedUntilText(allowance));
+        showApiValue('allowance-reset-at', allowance.reset_at, formatDateTime);
+        showApiValue('allowance-enforce', allowance.enforce, on => on ? 'on' : 'off: shown only, nothing is skipped or refused');
+        showApiValue('allowance-text', allowance.text);
+        const reserves = allowance.reserves ? Object.entries(allowance.reserves) : null;
+        showRows('allowance-reserves', reserves,
+            ([name, reserve]) => [name.replace(/_/g, ' '), reserve.used, reserve.size], 'The answer names no reserve.');
+    }
+
+    function jobCells(job) {
+        return [
+            job.name, job.last_status, job.last_error,
+            job.last_run_at ? formatDateTime(job.last_run_at) : null,
+            job.fail_count == null || job.run_count == null ? null : `${job.fail_count} of ${job.run_count}`,
+        ];
+    }
+
+    function runCells(run) {
+        const when = run.executed_at || run.created_at;
+        return [when ? formatDateTime(when) : null, run.job_name, run.status, runReason(run)];
+    }
+
+    async function loadAllowancePage() {
+        const [allowance, cron, runs] = await Promise.all([
+            readApi('/engine/allowance'), readApi('/engine/cron'), readApi(failedRunsPath()),
+        ]);
+        showAllowance(allowance || {});
+        showRows('jobs-not-run', jobsWithLastStatus(cron, JOB_FAILED, JOB_SKIPPED), jobCells,
+            "No job's last run failed or was skipped.");
+        showRows('runs-not-done', failedRuns(runs), runCells, 'No run is recorded as failed or skipped.');
+        document.getElementById('status-read-at').textContent = new Date().toLocaleString();
+    }
+
+    document.getElementById('runs-rows').textContent = RUN_ROWS;
+    document.getElementById('runs-statuses').textContent = RUN_STATUSES.join(' or ');
+    document.getElementById('status-refresh').addEventListener('click', loadAllowancePage);
+    loadAllowancePage();
+</script>
+{% endblock %}

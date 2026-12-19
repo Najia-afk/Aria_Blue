@@ -1,0 +1,67 @@
+{# What the operator's status views share (S-183, S-184): their styles, and the script that reads the API. #}
+<style>
+    .status-card {
+        background: var(--bg-secondary);
+        border: 1px solid var(--border-color);
+        border-radius: 12px;
+        padding: 16px;
+        min-width: 0;
+    }
+    .status-card h2 {
+        font-size: 16px;
+        font-weight: 600;
+        margin: 0 0 4px;
+    }
+    .status-card h3 {
+        font-size: 13px;
+        font-weight: 600;
+        margin: 16px 0 6px;
+    }
+    .status-source {
+        font-size: 12px;
+        color: var(--text-secondary);
+        margin: 0 0 12px;
+    }
+    .status-figures {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 6px 16px;
+        margin: 0;
+    }
+    .status-figures dt {
+        font-size: 13px;
+        color: var(--text-secondary);
+    }
+    .status-figures dd {
+        margin: 0;
+        font-size: 13px;
+        font-weight: 600;
+        text-align: right;
+        overflow-wrap: anywhere;
+    }
+    .status-figures dd.unavailable,
+    .status-table td.unavailable {
+        font-weight: 400;
+        color: var(--text-secondary);
+    }
+    .status-figures dd.problem::before {
+        content: '⚠ ';
+    }
+    .status-table-wrap {
+        overflow-x: auto;
+    }
+    .status-table {
+        width: 100%;
+        border-collapse: collapse;
+    }
+    .status-table th,
+    .status-table td {
+        padding: 8px;
+        border-bottom: 1px solid var(--border-color);
+        font-size: 13px;
+        text-align: left;
+        vertical-align: top;
+        overflow-wrap: anywhere;
+    }
+</style>
+<script src="/static/js/operator-status.js?v={{ build_ts }}"></script>

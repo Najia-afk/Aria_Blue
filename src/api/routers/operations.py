@@ -343,10 +343,13 @@ async def log_api_key_rotation(body: CreateKeyRotation, db: AsyncSession = Depen
 # ──────────────────────────────────────────────────────────────────────────────
 
 @router.get("/heartbeat")
-async def get_heartbeats(limit: int = 50, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(
-        select(HeartbeatLog).order_by(HeartbeatLog.created_at.desc()).limit(limit)
-    )
+async def get_heartbeats(limit: int = 50, status: str | None = None, db: AsyncSession = Depends(get_db)):
+    """The newest heartbeat rows. `status`: only rows of these statuses, comma-separated (S-183)."""
+    stmt = select(HeartbeatLog).order_by(HeartbeatLog.created_at.desc())
+    statuses = [word.strip() for word in (status or "").split(",") if word.strip()]
+    if statuses:
+        stmt = stmt.where(HeartbeatLog.status.in_(statuses))
+    result = await db.execute(stmt.limit(limit))
     rows = result.scalars().all()
     return {"heartbeats": [h.to_dict() for h in rows], "count": len(rows)}
 

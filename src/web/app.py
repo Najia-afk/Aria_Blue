@@ -102,6 +102,7 @@ NAVIGATION = (
         _section(
             'Engine',
             _link('🧭 Operations Hub', '/operations'),
+            _link('🎟️ Allowance and Failed Jobs', '/operations/allowance/'),
             _link('⏰ Cron Jobs', '/operations/cron/'),
             _link('🩺 System Health', '/operations/health/'),
             _link('🤖 Agent Management', '/operations/agents/'),
@@ -715,6 +716,12 @@ def create_app():
     @app.route('/operations/health/')
     def operations_health():
         return render_template('engine_health.html')
+
+    @app.route('/operations/allowance')
+    @app.route('/operations/allowance/')
+    def operations_allowance():
+        """Today's allowance, and the jobs that failed or were skipped with their reason (S-183)."""
+        return render_template('engine_allowance.html')
 
     @app.route('/operations/focus/')
     @app.route('/operations/focus')

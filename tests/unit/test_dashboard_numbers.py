@@ -5,6 +5,7 @@ What the page asks of the API goes through the dashboard's proxy and is answered
 number on the page is compared with the answer it came from. The viewer's clock stands still and
 is twelve hours ahead of UTC: 15 June 2026, 22:00 in Auckland.
 """
+import re
 from types import SimpleNamespace
 from urllib.parse import urlsplit
 
@@ -359,6 +360,28 @@ def test_model_usage_page_gives_no_average_and_no_rate_for_a_period_without_call
     assert seen.errors == []
 
 
+# ── /operations/allowance/ ───────────────────────────────────────────────────
+
+ALLOWANCE_FIGURES = ("allowance-limit", "allowance-used", "allowance-basis", "allowance-hers-now", "allowance-hers-today",
+                     "allowance-blocked-until", "allowance-reset-at", "allowance-enforce")
+STATUS_TABLES = ("allowance-reserves", "jobs-not-run", "runs-not-done")
+
+
+def test_allowance_page_labels_every_figure_and_types_no_number_and_no_markup(dashboard):
+    html = dashboard.client.get("/operations/allowance/").get_data(as_text=True)
+    page = html[html.index('<main id="main-content">'):html.index("</main>")]
+
+    # Each figure stands behind the label that says what it is, and starts empty: the page types no number.
+    for name in ALLOWANCE_FIGURES:
+        assert re.search(rf'<dt>[^<]+</dt>\s*<dd id="{name}">-</dd>', page), name
+    assert not re.search(r">\s*\d", page)
+    assert [f'<tbody id="{body}"></tbody>' in page for body in STATUS_TABLES] == [True, True, True]
+    # What the API answers goes on the page as text: neither the page nor the shared script writes markup.
+    assert "/static/js/operator-status.js?v=" in html
+    for written in (STATIC / "js" / "operator-status.js", STATIC.parent / "templates" / "engine_allowance.html"):
+        assert "innerHTML" not in written.read_text(encoding="utf-8")
+
+
 # ── / (home) ─────────────────────────────────────────────────────────────────
 
 def test_home_shows_the_time_of_each_row_and_the_date_of_the_last_activity(viewer, dashboard):
@@ -432,6 +455,7 @@ def test_markup_in_an_answer_is_shown_as_text_on_the_corrected_pages(viewer, das
 
 @pytest.mark.parametrize("path, title, heading", [
     ("/operations", "Aria — Operations", "<h1>Operations Hub</h1>"),
+    ("/operations/allowance/", "Allowance and Failed Jobs", "<h1>Allowance and Failed Jobs</h1>"),
     ("/sessions", "Agent Sessions", "<h1>💬 Agent Sessions</h1>"),
     ("/chat/", "Aria Chat", 'id="chatTitle"'),
     ("/memory-cache", "Memory Cache", "<h1>🧠 Memory Cache</h1>"),
@@ -457,6 +481,7 @@ def test_memories_page_names_the_store_it_counts_and_the_page_its_categories_com
 
 
 @pytest.mark.parametrize("path", ["engine/sessions/stats", "model-usage/stats", "models/available", "schedule",
+                                  "engine/allowance", "engine/cron", "heartbeat",
                                   "engine/agents", "skills/health/dashboard", "sessions/stats", "sessions/hourly",
                                   "memory-cache/analytics", "skills/insights", "thoughts"])
 def test_routes_the_pages_read_get_the_standard_key_and_nothing_stronger(dashboard, path):
