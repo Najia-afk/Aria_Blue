@@ -5,6 +5,7 @@ board is also run on a real (SQLite) table beside the code it replaces, to show 
 """
 import sys
 import uuid
+from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -346,6 +347,28 @@ def test_the_api_keeps_the_cache_counters_at_shutdown_and_on_a_timer_between_two
     assert stop < main.index("await persist_memory_cache_snapshot()") < main.index("await async_engine.dispose()")
     started = main.index("cache_snapshot_task = asyncio.create_task(memory_cache_snapshot_loop())")  # S-15K
     assert started < main.index("    yield\n") < main.index("cache_snapshot_task.cancel()") < stop
+
+
+# ── GET /knowledge-graph/cache-analytics ─────────────────────────────────────
+
+def test_knowledge_query_analytics_answer_the_queries_only_and_write_nothing(api, monkeypatch):
+    """S-15K: the route wrote a 'kg' snapshot when the page was looked at, and answered cache figures that were empty."""
+    from routers import knowledge
+
+    for name in ("KnowledgeQueryLog", "KnowledgeEntity", "KnowledgeRelation"):
+        monkeypatch.setattr(knowledge, name, getattr(api.models, name))
+    counted = SimpleNamespace(query_type="search", count=42, avg_results=2.0, source="api", bucket=NOW, type="skill")
+    request = _Recorder(("GROUP BY", [counted]))
+
+    answer = _http(knowledge.router, request).get("/knowledge-graph/cache-analytics?hours=24").json()
+
+    assert request.writes == [] and api.record.writes == []
+    assert not any("cache_metric_snapshots" in sql for sql, _ in request.sent)
+    assert list(answer) == ["period_hours", "total_queries", "entity_count", "relation_count", "query_volume",
+                            "query_timeline", "query_sources", "entity_types", "recent_queries"]
+    assert answer["total_queries"] == 42 and answer["query_sources"] == [{"source": "api", "count": 42}]
+    source = (Path(knowledge.__file__)).read_text()
+    assert "CacheMetricSnapshot" not in source and "estimated_cache" not in source
 
 
 # ── GET /goals/board ─────────────────────────────────────────────────────────

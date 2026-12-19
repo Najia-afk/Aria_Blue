@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Knowledge Cache{% endblock %}
+{% block title %}Knowledge graph queries{% endblock %}
 
 {% block extra_css %}
 <style>
@@ -250,8 +250,8 @@
 
 {% block content %}
 <div class="page-header">
-    <h1>🕸️ Knowledge Graph Cache</h1>
-    <p>Cache performance, query analytics, and knowledge graph utilization.</p>
+    <h1>🕸️ Knowledge graph queries</h1>
+    <p>The queries of the knowledge graph in the period: their volume, their sources and the most recent ones, and the size of the graph. This page shows no cache figure: none is measured for these queries.</p>
 </div>
 
 <div class="page-controls">
@@ -266,7 +266,6 @@
 
 <div class="tabs">
     <button class="tab-btn active" data-tab="overview">📊 Overview</button>
-    <button class="tab-btn" data-tab="cache">⚡ Cache Performance</button>
     <button class="tab-btn" data-tab="queries">🔍 Query Analytics</button>
     <button class="tab-btn" data-tab="graph">🕸️ Graph Health</button>
 </div>
@@ -281,11 +280,6 @@
             <div class="value" id="stat-total-queries">-</div>
             <div class="sub" id="stat-total-queries-sub"></div>
         </div>
-        <div class="stat-card green glow">
-            <h4>Cache Hit Rate</h4>
-            <div class="value" id="stat-hit-rate">-</div>
-            <div class="sub" id="stat-hit-rate-sub"></div>
-        </div>
         <div class="stat-card purple">
             <h4>Entities</h4>
             <div class="value" id="stat-entities">-</div>
@@ -293,15 +287,6 @@
         <div class="stat-card cyan">
             <h4>Relations</h4>
             <div class="value" id="stat-relations">-</div>
-        </div>
-        <div class="stat-card orange">
-            <h4>Cached Items</h4>
-            <div class="value" id="stat-cached-items">-</div>
-            <div class="sub" id="stat-cached-items-sub"></div>
-        </div>
-        <div class="stat-card rose">
-            <h4>Evictions</h4>
-            <div class="value" id="stat-evictions">-</div>
         </div>
     </div>
 
@@ -325,113 +310,6 @@
             <h4>🧩 Entity Type Distribution</h4>
             <canvas id="chart-entity-types"></canvas>
         </div>
-    </div>
-</div>
-
-<!-- ═══════════════════════════════════════════════════════════════════════════
-     TAB 2: CACHE PERFORMANCE
-     ═══════════════════════════════════════════════════════════════════════ -->
-<div class="tab-panel" id="panel-cache">
-    <div id="cache-live-status" style="margin-bottom: 18px;"></div>
-
-    <div class="gauge-container" id="gauge-row">
-        <div id="gauge-entity" class="gauge">
-            <svg viewBox="0 0 160 160">
-                <circle class="gauge-bg" cx="80" cy="80" r="65"/>
-                <circle class="gauge-fill" id="gauge-entity-fill" cx="80" cy="80" r="65"
-                        stroke="#22c55e" stroke-dasharray="408.4" stroke-dashoffset="408.4"/>
-            </svg>
-            <div class="gauge-label">
-                <div class="pct" id="gauge-entity-pct">-</div>
-                <div class="name">Entity Cache</div>
-            </div>
-        </div>
-        <div id="gauge-traversal" class="gauge">
-            <svg viewBox="0 0 160 160">
-                <circle class="gauge-bg" cx="80" cy="80" r="65"/>
-                <circle class="gauge-fill" id="gauge-traversal-fill" cx="80" cy="80" r="65"
-                        stroke="#3b82f6" stroke-dasharray="408.4" stroke-dashoffset="408.4"/>
-            </svg>
-            <div class="gauge-label">
-                <div class="pct" id="gauge-traversal-pct">-</div>
-                <div class="name">Traversal Cache</div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Entity Cache Bar -->
-    <div class="cache-bar-container">
-        <div class="cache-bar-label">
-            <span>Entity Cache Utilization</span>
-            <span id="entity-bar-label">0 / 1000</span>
-        </div>
-        <div class="cache-bar-track">
-            <div class="cache-bar-fill green" id="entity-bar-fill" style="width: 0%"></div>
-        </div>
-    </div>
-
-    <!-- Traversal Cache Bar -->
-    <div class="cache-bar-container">
-        <div class="cache-bar-label">
-            <span>Traversal Cache Utilization</span>
-            <span id="traversal-bar-label">0 / 500</span>
-        </div>
-        <div class="cache-bar-track">
-            <div class="cache-bar-fill blue" id="traversal-bar-fill" style="width: 0%"></div>
-        </div>
-    </div>
-
-    <div class="stats-grid">
-        <div class="stat-card green">
-            <h4>Entity Hits</h4>
-            <div class="value" id="cache-entity-hits">-</div>
-        </div>
-        <div class="stat-card rose">
-            <h4>Entity Misses</h4>
-            <div class="value" id="cache-entity-misses">-</div>
-        </div>
-        <div class="stat-card blue">
-            <h4>Traversal Hits</h4>
-            <div class="value" id="cache-traversal-hits">-</div>
-        </div>
-        <div class="stat-card rose">
-            <h4>Traversal Misses</h4>
-            <div class="value" id="cache-traversal-misses">-</div>
-        </div>
-        <div class="stat-card orange">
-            <h4>Entity Evictions</h4>
-            <div class="value" id="cache-entity-evictions">-</div>
-        </div>
-        <div class="stat-card orange">
-            <h4>Traversal Evictions</h4>
-            <div class="value" id="cache-traversal-evictions">-</div>
-        </div>
-    </div>
-
-    <div class="charts-row">
-        <div class="chart-card">
-            <h4>⚖️ Hit vs Miss Ratio (Entity)</h4>
-            <canvas id="chart-entity-hitmiss"></canvas>
-        </div>
-        <div class="chart-card">
-            <h4>⚖️ Hit vs Miss Ratio (Traversal)</h4>
-            <canvas id="chart-traversal-hitmiss"></canvas>
-        </div>
-    </div>
-
-    <div class="content-card" style="margin-bottom: 20px;">
-        <h4>📋 Cache Configuration</h4>
-        <table class="data-table">
-            <thead>
-                <tr><th>Parameter</th><th>Entity Cache</th><th>Traversal Cache</th></tr>
-            </thead>
-            <tbody id="cache-config-body">
-                <tr><td>Max Size</td><td id="cfg-entity-max">1,000</td><td id="cfg-traversal-max">500</td></tr>
-                <tr><td>TTL</td><td id="cfg-entity-ttl">600s (10 min)</td><td id="cfg-traversal-ttl">300s (5 min)</td></tr>
-                <tr><td>Eviction Policy</td><td>LRU</td><td>LRU</td></tr>
-                <tr><td>Thread Safety</td><td>RLock</td><td>RLock</td></tr>
-            </tbody>
-        </table>
     </div>
 </div>
 
@@ -541,7 +419,7 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
 });
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */
-function fmt(n) { return (n == null ? 0 : n).toLocaleString(); }
+function fmt(n) { return n == null ? 'not available' : n.toLocaleString(); }
 function pct(rate) { return rate == null ? '-' : (rate * 100).toFixed(1) + '%'; }
 function esc(s) { const d = document.createElement('div'); d.textContent = String(s ?? ''); return d.innerHTML; }
 
@@ -592,12 +470,11 @@ async function loadDashboard() {
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         dashData = await resp.json();
         renderOverview(dashData);
-        renderCachePerformance(dashData);
         renderQueryAnalytics(dashData);
         renderGraphHealth(dashData);
     } catch (err) {
-        console.error('Failed to load KG cache analytics:', err);
-        document.getElementById('stat-total-queries').textContent = 'Error';
+        console.error('Failed to load the knowledge-graph query analytics:', err);
+        document.getElementById('stat-total-queries').textContent = 'not available';
     }
 }
 
@@ -605,32 +482,11 @@ async function loadDashboard() {
    RENDER: Overview Tab
    ═══════════════════════════════════════════════════════════════════════ */
 function renderOverview(d) {
-    const cs = d.cache_stats || d.estimated_cache;
-    const isEstimated = !d.cache_stats && !!d.estimated_cache;
-    const entityHR = cs?.entity_cache?.hit_rate ?? null;
-    const travHR = cs?.traversal_cache?.hit_rate ?? null;
-    const totalItems = cs?.total_items ?? 0;
-    const entityEvict = cs?.entity_cache?.evictions ?? 0;
-    const travEvict = cs?.traversal_cache?.evictions ?? 0;
-
     document.getElementById('stat-total-queries').textContent = fmt(d.total_queries);
     document.getElementById('stat-total-queries-sub').textContent = `in last ${d.period_hours}h`;
 
-    if (entityHR != null || travHR != null) {
-        const combined = entityHR != null && travHR != null
-            ? ((entityHR + travHR) / 2) : (entityHR ?? travHR);
-        document.getElementById('stat-hit-rate').textContent = pct(combined);
-        document.getElementById('stat-hit-rate-sub').textContent = 'combined average';
-    } else {
-        document.getElementById('stat-hit-rate').textContent = 'N/A';
-        document.getElementById('stat-hit-rate-sub').textContent = 'cache not active';
-    }
-
     document.getElementById('stat-entities').textContent = fmt(d.entity_count);
     document.getElementById('stat-relations').textContent = fmt(d.relation_count);
-    document.getElementById('stat-cached-items').textContent = fmt(totalItems);
-    document.getElementById('stat-cached-items-sub').textContent = cs ? 'entity + traversal' : 'cache offline';
-    document.getElementById('stat-evictions').textContent = fmt(entityEvict + travEvict);
 
     // Query timeline chart
     const timeLabels = (d.query_timeline || []).map(t => fmtShortDate(t.time));
@@ -680,94 +536,6 @@ function renderOverview(d) {
         datasets: [{
             data: etCounts,
             backgroundColor: etLabels.map(t => TYPE_COLORS[t] || '#6b7280'),
-            borderWidth: 0,
-        }],
-    });
-}
-
-/* ═══════════════════════════════════════════════════════════════════════════
-   RENDER: Cache Performance Tab
-   ═══════════════════════════════════════════════════════════════════════ */
-function renderCachePerformance(d) {
-    const cs = d.cache_stats || d.estimated_cache;
-    const isEstimated = !d.cache_stats && !!d.estimated_cache;
-    const liveDiv = document.getElementById('cache-live-status');
-
-    if (!cs) {
-        liveDiv.innerHTML = `
-            <div class="content-card" style="text-align:center; padding: 20px;">
-                <div style="font-size: 32px; margin-bottom: 8px;">🔌</div>
-                <div style="color: var(--text-secondary); font-size: 14px;">
-                    Cache is <strong>offline</strong> — no data available yet.<br>
-                    Run some KG queries and refresh to see estimated stats.
-                </div>
-            </div>`;
-        return;
-    }
-
-    if (isEstimated) {
-        liveDiv.innerHTML = `
-            <div class="content-card" style="text-align:center; padding: 12px;">
-                <span class="status-badge warn" style="font-size: 13px; padding: 4px 12px;">📊 Estimated from Query Log</span>
-                <div style="color: var(--text-muted); font-size: 12px; margin-top: 6px;">
-                    Live cache runs in the skill process. These stats are estimated from DB query patterns.
-                </div>
-            </div>`;
-    } else {
-        liveDiv.innerHTML = `
-            <div class="content-card" style="text-align:center; padding: 12px;">
-                <span class="status-badge ok" style="font-size: 13px; padding: 4px 12px;">⚡ Cache Active</span>
-            </div>`;
-    }
-
-    const ec = cs.entity_cache || {};
-    const tc = cs.traversal_cache || {};
-
-    // Gauges
-    setGauge('gauge-entity-fill', 'gauge-entity-pct', ec.hit_rate, '#22c55e');
-    setGauge('gauge-traversal-fill', 'gauge-traversal-pct', tc.hit_rate, '#3b82f6');
-
-    // Utilization bars
-    const entityMax = ec.maxsize || 1000;
-    const travMax = tc.maxsize || 500;
-    const entityPct = Math.min(100, ((ec.size || 0) / entityMax) * 100);
-    const travPct = Math.min(100, ((tc.size || 0) / travMax) * 100);
-
-    document.getElementById('entity-bar-fill').style.width = entityPct + '%';
-    document.getElementById('entity-bar-label').textContent = `${fmt(ec.size || 0)} / ${fmt(entityMax)}`;
-    document.getElementById('traversal-bar-fill').style.width = travPct + '%';
-    document.getElementById('traversal-bar-label').textContent = `${fmt(tc.size || 0)} / ${fmt(travMax)}`;
-
-    // Stat cards
-    document.getElementById('cache-entity-hits').textContent = fmt(ec.hits);
-    document.getElementById('cache-entity-misses').textContent = fmt(ec.misses);
-    document.getElementById('cache-traversal-hits').textContent = fmt(tc.hits);
-    document.getElementById('cache-traversal-misses').textContent = fmt(tc.misses);
-    document.getElementById('cache-entity-evictions').textContent = fmt(ec.evictions);
-    document.getElementById('cache-traversal-evictions').textContent = fmt(tc.evictions);
-
-    // Config from live data
-    if (ec.ttl_seconds) document.getElementById('cfg-entity-ttl').textContent = `${ec.ttl_seconds}s (${Math.round(ec.ttl_seconds/60)} min)`;
-    if (tc.ttl_seconds) document.getElementById('cfg-traversal-ttl').textContent = `${tc.ttl_seconds}s (${Math.round(tc.ttl_seconds/60)} min)`;
-    if (ec.maxsize) document.getElementById('cfg-entity-max').textContent = fmt(ec.maxsize);
-    if (tc.maxsize) document.getElementById('cfg-traversal-max').textContent = fmt(tc.maxsize);
-
-    // Hit/miss doughnut — Entity
-    ARIAChartHelpers.renderChart(charts, 'chart-entity-hitmiss', 'doughnut', {
-        labels: ['Hits', 'Misses'],
-        datasets: [{
-            data: [ec.hits || 0, ec.misses || 0],
-            backgroundColor: ['#22c55e', '#ef4444'],
-            borderWidth: 0,
-        }],
-    });
-
-    // Hit/miss doughnut — Traversal
-    ARIAChartHelpers.renderChart(charts, 'chart-traversal-hitmiss', 'doughnut', {
-        labels: ['Hits', 'Misses'],
-        datasets: [{
-            data: [tc.hits || 0, tc.misses || 0],
-            backgroundColor: ['#3b82f6', '#ef4444'],
             borderWidth: 0,
         }],
     });
@@ -890,12 +658,6 @@ function renderGraphHealth(d) {
     // Summary card
     const summaryDiv = document.getElementById('graph-summary');
     const topType = types.length ? types[0] : null;
-    const cacheInfo = (d.cache_stats || d.estimated_cache)
-        ? d.cache_stats
-            ? `Cache is <strong style="color:var(--success)">active</strong> with ${fmt(d.cache_stats.total_items)} items cached.`
-            : `Cache stats <strong style="color:#f59e0b">estimated</strong> from ${fmt(d.total_queries)} logged queries.`
-        : `Cache is <strong style="color:var(--text-muted)">offline</strong> — stats will populate when the KG skill is processing.`;
-
     summaryDiv.innerHTML = `
         <div style="text-align:left; line-height:1.8; font-size:13px; color:var(--text-secondary);">
             The knowledge graph contains <strong style="color:var(--text-primary)">${fmt(d.entity_count)} entities</strong>
@@ -905,8 +667,6 @@ function renderGraphHealth(d) {
             <br>
             Graph density (relations per entity) is <strong style="color:var(--text-primary)">${density}</strong>.
             ${parseFloat(density) > 2 ? 'This is a well-connected graph.' : parseFloat(density) > 1 ? 'Moderate connectivity — room for more relations.' : 'Sparse graph — consider enriching connections.'}
-            <br>
-            ${cacheInfo}
             <br>
             In the last ${d.period_hours}h, <strong style="color:var(--text-primary)">${fmt(d.total_queries)} queries</strong> were executed against the knowledge graph.
         </div>`;

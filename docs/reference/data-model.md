@@ -511,7 +511,7 @@ Model `CacheMetricSnapshot`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_cache_snap_type_created` (cache_type, created_at), `idx_cache_snap_created` (created_at)
-- Written by: `src/api/routers/knowledge.py` (insert); `src/api/routers/memories.py` (insert)
+- Written by: `aria_engine/cache_snapshots.py` (insert, update)
 - Clean-up: not stated in the model
 
 ### aria_data.data_health_daily

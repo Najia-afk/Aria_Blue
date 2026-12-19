@@ -234,6 +234,27 @@ def test_chat_shows_each_message_at_its_own_time_in_the_viewers_zone(viewer, das
     assert seen.errors == []
 
 
+# ── /knowledge-cache (S-15K) ─────────────────────────────────────────────────
+
+def test_knowledge_page_is_named_for_the_queries_it_shows_and_holds_no_cache_figure(viewer, dashboard):
+    dashboard.api.update({"/knowledge-graph/cache-analytics": {
+        "period_hours": 24, "total_queries": 42, "entity_count": 7, "relation_count": 9, "query_timeline": [],
+        "query_volume": [{"type": "search", "count": 42, "avg_results": 2.0}], "recent_queries": [],
+        "query_sources": [{"source": "api", "count": 42}], "entity_types": [{"type": "skill", "count": 7}]}})
+    seen = open_page(viewer, dashboard, "/knowledge-cache")
+    settle(viewer, "document.getElementById('stat-total-queries').textContent === '42'")
+
+    assert "Knowledge graph queries" in viewer.title()
+    assert viewer.locator(".page-header h1").text_content() == "🕸️ Knowledge graph queries"
+    assert [tab.get_attribute("data-tab") for tab in viewer.locator(".tab-btn").all()] == ["overview", "queries", "graph"]
+    assert viewer.locator("#panel-cache, #stat-hit-rate, #stat-cached-items, #stat-evictions").count() == 0
+    assert texts(viewer, "stat-entities", "stat-relations") == {"stat-entities": "7", "stat-relations": "9"}
+    summary = viewer.locator("#graph-summary").text_content()
+    assert "42 queries" in summary and "Cache" not in summary
+    assert "/api/knowledge-graph/cache-analytics?hours=24" in seen.requests
+    assert seen.errors == []
+
+
 # ── /performance (S-15K) ─────────────────────────────────────────────────────
 
 def test_performance_page_lists_the_runs_of_her_review_jobs_and_has_no_tasks_tab(viewer, dashboard):
