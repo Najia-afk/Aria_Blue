@@ -180,6 +180,26 @@ def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_r
         assert 'class="family-tabs"' not in dashboard.client.get(path).get_data(as_text=True), path
 
 
+def test_every_old_address_and_every_page_is_two_clicks_away_at_most(dashboard):
+    def links(part):
+        return re.findall(r'<a href="([^"]+)"', part)
+
+    entries = links(_header(dashboard.client.get("/").get_data(as_text=True)))[1:]   # one click: an entry of the header
+    assert len(entries) <= MOST_ENTRIES
+    reached = set(entries)
+    for entry in entries:                                                              # two: a tab of the page it opens
+        if entry in PAGES:
+            reached.update(links(_strip(dashboard.client.get(entry).get_data(as_text=True))))
+    lost = []
+    for old in [*BEFORE, *ORPHANS, *TABS, *FOLDED, *MERGED]:
+        if old not in reached:                      # an address that moved leads to a page that is reached
+            answer = dashboard.client.get(old)
+            if answer.status_code != 301 or urlsplit(answer.headers["Location"]).path not in reached:
+                lost.append(old)
+    assert lost == []
+    assert sorted(reached) == sorted(link["href"] for link in LINKS)
+
+
 @pytest.mark.parametrize("width", [1440, 390])
 def test_in_a_browser_the_family_tabs_lie_under_the_header_keep_the_width_and_answer_the_keyboard(browser, dashboard, width):
     [browse] = [family for family in GROUPS["Memory"] if family["label"] == "Browse"]
