@@ -55,6 +55,11 @@ if not ARIA_ADMIN_KEY:
         )
 
 
+def _same_key(presented: str, key: str) -> bool:
+    """Whether a presented key is ``key``, in constant time. A key of any characters is a wrong key, never an error."""
+    return secrets.compare_digest(presented.encode(), key.encode())
+
+
 async def require_api_key(api_key: str = Security(API_KEY_HEADER)) -> str:
     """Require valid API key for standard endpoints.
 
@@ -65,7 +70,7 @@ async def require_api_key(api_key: str = Security(API_KEY_HEADER)) -> str:
         if _IS_PRODUCTION:
             raise HTTPException(status_code=503, detail="API key not configured on server")
         return "no-auth-configured"
-    if not api_key or not secrets.compare_digest(api_key, ARIA_API_KEY):
+    if not api_key or not _same_key(api_key, ARIA_API_KEY):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
     return api_key
 
@@ -80,7 +85,7 @@ async def require_admin_key(api_key: str = Security(API_KEY_HEADER)) -> str:
         if _IS_PRODUCTION:
             raise HTTPException(status_code=503, detail="Admin key not configured on server")
         return "no-auth-configured"
-    if not api_key or not secrets.compare_digest(api_key, ARIA_ADMIN_KEY):
+    if not api_key or not _same_key(api_key, ARIA_ADMIN_KEY):
         raise HTTPException(status_code=403, detail="Admin access required")
     return api_key
 
@@ -99,7 +104,7 @@ def is_operator_request(request: Request) -> bool:
     if not ARIA_ADMIN_KEY:
         return not _IS_PRODUCTION
     presented = request.headers.get("X-Operator-Key", "")
-    return bool(presented) and secrets.compare_digest(presented, ARIA_ADMIN_KEY)
+    return bool(presented) and _same_key(presented, ARIA_ADMIN_KEY)
 
 
 def key_class(request: Request) -> str:
@@ -111,7 +116,7 @@ def key_class(request: Request) -> str:
     """
     def presents(header: str, key: str) -> bool:
         value = request.headers.get(header, "")
-        return bool(key and value) and secrets.compare_digest(value.encode(), key.encode())
+        return bool(key and value) and _same_key(value, key)
 
     if presents("X-Operator-Key", ARIA_ADMIN_KEY):
         return OPERATOR
@@ -133,6 +138,6 @@ async def validate_ws_api_key(api_key: str | None) -> bool:
         if _IS_PRODUCTION:
             return False
         return True
-    if not api_key or not secrets.compare_digest(api_key, ARIA_API_KEY):
+    if not api_key or not _same_key(api_key, ARIA_API_KEY):
         return False
     return True

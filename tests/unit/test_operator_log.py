@@ -3,6 +3,7 @@
 Routers mounted as src/api/main.py mounts them, with the two dependencies of the operator log.
 A stand-in for the session factory: no database.
 """
+import asyncio
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,6 +143,18 @@ def test_the_key_class_of_a_request(log, headers, expected):
     import auth
 
     assert auth.key_class(SimpleNamespace(headers=headers)) == expected
+
+
+def test_a_key_of_other_characters_is_a_wrong_key_not_an_error(http, log):
+    import auth
+
+    odd = "cl\u00e9".encode("latin-1")  # as a header arrives: any byte, read as one character
+    assert auth.is_operator_request(SimpleNamespace(headers={"X-Operator-Key": "cl\u00e9"})) is False
+    assert asyncio.run(auth.validate_ws_api_key("cl\u00e9")) is False
+    assert http.delete("/goals/g-1", headers={"X-API-Key": odd}).status_code == 401
+    assert http.post("/admin/services/aria-api/restart", headers={"X-API-Key": odd}).status_code == 403
+    assert http.delete("/goals/g-1", headers={**API, "X-Operator-Key": odd}).json() == {"deleted": True}
+    assert log.rows == []
 
 
 def test_no_key_configured_is_no_key_class(log, monkeypatch):
