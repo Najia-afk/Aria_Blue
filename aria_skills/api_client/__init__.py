@@ -267,6 +267,15 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.fail(f"Failed to get memories: {e}")
     
     @staticmethod
+    def _withheld(response: Any) -> dict | None:
+        """S-175: a row that is there and withheld from this session is told as such; None is "no such memory"."""
+        try:
+            detail = response.json().get("detail")
+        except Exception:
+            return None
+        return detail if isinstance(detail, dict) and "withheld" in detail else None
+
+    @staticmethod
     def _stored_or_fail(action: str, data: Any) -> SkillResult:
         """S-144: a 2xx body that says the write was not kept is a failure."""
         if isinstance(data, dict) and (data.get("skipped") is True or data.get("stored") is False or data.get("created") is False):
@@ -395,7 +404,7 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.ok(resp.json())
         except Exception as e:
             if hasattr(e, "response") and getattr(e.response, "status_code", None) == 404:
-                return SkillResult.ok(None)
+                return SkillResult.ok(self._withheld(e.response))
             return SkillResult.fail(f"Failed to get memory: {e}")
     
     async def set_memory(

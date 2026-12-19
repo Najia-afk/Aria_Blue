@@ -53,6 +53,8 @@ class SessionResponse(BaseModel):
     metadata: dict[str, Any] | None = None
     # S-176: 'private' is a session that is not kept.
     privacy_mode: str = "normal"
+    # S-175: the class of the session; what is written from it starts with this class.
+    sensitivity: str | None = None
     # True while this process runs a turn of the session: the turn's messages are stored when it ends.
     turn_running: bool = False
 

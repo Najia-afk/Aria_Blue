@@ -17,7 +17,7 @@ from sqlalchemy.ext.asyncio import (
 from sqlalchemy.schema import CreateIndex, CreateTable
 
 from config import DATABASE_URL, SCHEMA_LOCK_TIMEOUT_MS, SCHEMA_STATEMENT_TIMEOUT_MS
-from .models import Base, SchemaStep
+from .models import Base, SchemaStep, _SCOPE_CLASS, _SCOPE_OWNER
 
 logger = logging.getLogger("aria.db")
 
@@ -359,6 +359,17 @@ async def ensure_schema() -> None:
             ("aria_data.skill_invocations", "result_count", "INTEGER", None),
             # chat_sessions — 'private': a session that is not kept (S-176)
             ("aria_engine.chat_sessions", "privacy_mode", "VARCHAR(20) NOT NULL", "'normal'"),
+            # S-175: owner, class and provenance of a session, an archived session and a memory;
+            # the defaults are the catalog's. Existing rows take them: no row is rewritten.
+            *[(table, column, kind, default)
+              for table in ("aria_engine.chat_sessions", "aria_engine.chat_sessions_archive",
+                            "aria_data.memories", "aria_data.semantic_memories")
+              for column, kind, default in (
+                  ("owner_id", "VARCHAR(100) NOT NULL", _SCOPE_OWNER.text),
+                  ("sensitivity", "VARCHAR(20) NOT NULL", _SCOPE_CLASS.text),
+                  ("provenance", "VARCHAR(50) NOT NULL", "'unknown'"))],
+            ("aria_data.memories", "origin_session_id", "UUID", None),
+            ("aria_data.semantic_memories", "origin_session_id", "UUID", None),
             # semantic_memories — the memory that replaced this one (S-155); no key, the row stays
             ("aria_data.semantic_memories", "superseded_by", "UUID", None),
             # model_usage — one row per provider attempt: the answering model and the kind of row

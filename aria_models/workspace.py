@@ -79,7 +79,30 @@ def check_workspace(catalog: dict[str, Any]) -> dict[str, Any]:
         number = _at(catalog, dotted)
         if isinstance(number, bool) or not isinstance(number, (int, float)) or number <= 0:
             raise ValueError(f"workspace.yaml: '{dotted}' must be a number greater than zero")
+    _check_memory_scope(catalog)
     return catalog
+
+
+def _check_memory_scope(catalog: dict[str, Any]) -> None:
+    """S-175: the classes are plain names (they become column defaults) and every class named is one of them."""
+    classes = _at(catalog, "memory_scope.classes")
+    if not isinstance(classes, list) or not classes or not all(
+            isinstance(name, str) and _NAME_RE.fullmatch(name) for name in classes):
+        raise ValueError("workspace.yaml: 'memory_scope.classes' must list lower-case names")
+    owner = _at(catalog, "memory_scope.default_owner")
+    if not isinstance(owner, str) or not _NAME_RE.fullmatch(owner):
+        raise ValueError("workspace.yaml: 'memory_scope.default_owner' must be a lower-case name")
+    readers = _at(catalog, "memory_scope.readers")
+    if not isinstance(readers, dict) or "public_post" not in readers:
+        raise ValueError("workspace.yaml: 'memory_scope.readers' must name public_post")
+    named = [_at(catalog, "memory_scope.default_class"), _at(catalog, "memory_scope.owner_chat_class")]
+    named += _at(catalog, "memory_scope.refused_at_write")
+    named += [name for received in readers.values() for name in received]
+    unknown = sorted({str(name) for name in named} - set(classes))
+    if unknown:
+        raise ValueError(f"workspace.yaml: 'memory_scope' names a class that is not one: {', '.join(unknown)}")
+    if not isinstance(_at(catalog, "memory_scope.owner_chat_session_types"), list):
+        raise ValueError("workspace.yaml: 'memory_scope.owner_chat_session_types' must be a list")
 
 
 @lru_cache(maxsize=1)

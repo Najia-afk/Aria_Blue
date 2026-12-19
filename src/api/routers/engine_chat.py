@@ -62,6 +62,8 @@ class CreateSessionResponse(BaseModel):
     session_type: str
     created_at: str | None
     privacy_mode: str = "normal"
+    # S-175: the class of the session; what is written from it starts with this class.
+    sensitivity: str | None = None
     # What a private session leaves behind; None for a session that is kept.
     remains: list[str] | None = None
 
@@ -256,10 +258,16 @@ async def create_session(
             except Exception as pe:
                 logger.warning("Prompt assembly failed (using None): %s", pe)
 
+        # S-175: owner, class and provenance of the session, from the verified caller.
         private = {}
+        if request is not None:
+            from aria_engine import memory_scope
+            from caller_scope import caller_scope
+
+            private = {"scope": memory_scope.scope_of_new_session(await caller_scope(request), body.session_type)}
         if body.private:
             system_prompt = private_session.with_notice(system_prompt)
-            private = {"privacy_mode": private_session.PRIVATE}
+            private["privacy_mode"] = private_session.PRIVATE
         session = await engine.create_session(
             **private,
             agent_id=body.agent_id,
@@ -280,6 +288,7 @@ async def create_session(
             session_type=session["session_type"],
             created_at=session.get("created_at"),
             privacy_mode=session.get("privacy_mode") or private_session.NORMAL,
+            sensitivity=session.get("sensitivity"),
             remains=list(private_session.REMAINS) if body.private else None,
         )
     except Exception as e:
@@ -523,9 +532,12 @@ async def export_session_endpoint(
     format: str = Query(default="jsonl", pattern="^(jsonl|markdown|md)$"),
     config: EngineConfig = Depends(_get_config),
     engine: ChatEngine = Depends(_get_engine),
+    request: Request = None,
 ):
     """
     Export a session as JSONL or Markdown.
+
+    S-175: a session of a class the caller does not receive is not exported: 403 with the class.
 
     Query params:
       - format: 'jsonl' or 'markdown' (default: 'jsonl')
@@ -533,8 +545,19 @@ async def export_session_endpoint(
     Returns the export content as a downloadable response.
     """
     from fastapi.responses import Response
+    from aria_engine import memory_scope
     from aria_engine.exceptions import SessionError
 
+    if request is not None:
+        from caller_scope import caller_scope
+        from db.models import EngineChatSession
+
+        reader = (await caller_scope(request)).reader
+        if memory_scope.narrows(reader):
+            async with engine._db_factory() as db:
+                held = await memory_scope.withheld(db, EngineChatSession, reader, EngineChatSession.id == session_id)
+            if held:
+                raise HTTPException(status_code=403, detail=memory_scope.WITHHELD.format(name=", ".join(held)))
     try:
         content = await export_session(
             session_id=session_id,

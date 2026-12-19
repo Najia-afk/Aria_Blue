@@ -287,6 +287,22 @@ def test_the_private_flag_of_a_session_is_one_added_column_with_a_default(sessio
     assert "privacy_mode" not in archive and report["failed"] == []  # a private session is never archived
 
 
+def test_owner_class_and_provenance_are_added_columns_with_the_defaults_of_the_catalog(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch)
+    sql = [statement for statement, _ in conn.statements]
+    for table in ("aria_engine.chat_sessions", "aria_engine.chat_sessions_archive",
+                  "aria_data.memories", "aria_data.semantic_memories"):
+        added = f"ALTER TABLE {table} ADD COLUMN IF NOT EXISTS "
+        assert added + "owner_id VARCHAR(100) NOT NULL DEFAULT 'owner'" in sql
+        assert added + "sensitivity VARCHAR(20) NOT NULL DEFAULT 'internal'" in sql
+        assert added + "provenance VARCHAR(50) NOT NULL DEFAULT 'unknown'" in sql
+        made = next(s for s in sql if s.startswith(f"CREATE TABLE IF NOT EXISTS {table} "))
+        assert "sensitivity VARCHAR(20) DEFAULT 'internal' NOT NULL" in made  # an empty database: the table alone
+    assert "ALTER TABLE aria_data.semantic_memories ADD COLUMN IF NOT EXISTS origin_session_id UUID" in sql
+    assert not [s for s in sql if "sensitivity" in s and ("CONSTRAINT" in s or "CHECK" in s)]  # the route checks
+    assert report["failed"] == []
+
+
 def test_the_operator_log_table_is_made_at_start(session, monkeypatch):
     conn, report = _bootstrap(session, monkeypatch)
     table = next(s for s, _ in conn.statements if s.startswith("CREATE TABLE IF NOT EXISTS aria_engine.operator_actions "))

@@ -195,6 +195,7 @@ class ChatEngine:
         context_window: int = 50,
         metadata: dict[str, Any] | None = None,
         privacy_mode: str = "normal",
+        scope: Any = None,
     ) -> dict[str, Any]:
         """
         Create a new chat session.
@@ -209,6 +210,8 @@ class ChatEngine:
             context_window: Number of messages to keep in context.
             metadata: Arbitrary JSON metadata.
             privacy_mode: 'private' for a session that is not kept (S-176); it gets the fixed title.
+            scope: owner, class and provenance of the session (S-175, memory_scope.Scope); the
+                column defaults when None.
 
         Returns:
             Dict with session fields (id, agent_id, model, status, …).
@@ -219,8 +222,11 @@ class ChatEngine:
         session_id = uuid.uuid4()
         now = datetime.now(timezone.utc)
 
+        scoped = {} if scope is None else {
+            "owner_id": scope.owner_id, "sensitivity": scope.sensitivity, "provenance": scope.reader}
         async with self._db_factory() as db:
             session = EngineChatSession(
+                **scoped,
                 id=session_id,
                 agent_id=agent_id,
                 session_type=session_type,
@@ -1610,6 +1616,7 @@ class ChatEngine:
             "agent_id": session.agent_id,
             "session_type": session.session_type,
             "privacy_mode": getattr(session, "privacy_mode", None) or "normal",
+            "sensitivity": getattr(session, "sensitivity", None),
             "title": session.title,
             "model": session.model,
             "system_prompt": session.system_prompt,

@@ -605,6 +605,7 @@ try:
     from .routers.activities import router as activities_router
     from .routers.thoughts import router as thoughts_router
     from .routers.memories import router as memories_router, persist_memory_cache_snapshot
+    from .routers.memory_scope import router as memory_scope_router
     from .routers.memory_validity import router as memory_validity_router
     from .routers.recall_log import router as recall_log_router
     from .routers.goals import router as goals_router, goal_board_settle_loop
@@ -646,6 +647,7 @@ except ImportError:
     from routers.activities import router as activities_router
     from routers.thoughts import router as thoughts_router
     from routers.memories import router as memories_router, persist_memory_cache_snapshot
+    from routers.memory_scope import router as memory_scope_router
     from routers.memory_validity import router as memory_validity_router
     from routers.recall_log import router as recall_log_router
     from routers.goals import router as goals_router, goal_board_settle_loop
@@ -692,6 +694,7 @@ _admin_deps = [Depends(require_admin_key), Depends(log_admin_action)]
 app.include_router(activities_router, dependencies=_api_deps)
 app.include_router(thoughts_router, dependencies=_api_deps)
 app.include_router(memories_router, dependencies=_api_deps)
+app.include_router(memory_scope_router, dependencies=_api_deps)
 app.include_router(memory_validity_router, dependencies=_api_deps)
 app.include_router(recall_log_router, dependencies=_api_deps)
 app.include_router(goals_router, dependencies=_api_deps)

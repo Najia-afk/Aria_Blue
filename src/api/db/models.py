@@ -29,6 +29,7 @@ except ImportError:
     HAS_PGVECTOR = False
     Vector = None  # type: ignore
 
+from aria_models import workspace as _workspace
 from aria_models.loader import get_embedding_dimensions
 
 # Length of every embedding column: the catalog's figure (R11-09).
@@ -68,6 +69,11 @@ class Base(DeclarativeBase):
 
 # ── Core domain ──────────────────────────────────────────────────────────────
 
+# S-175: the defaults of the scope columns are the catalog's (aria_models/workspace.yaml, memory_scope).
+_SCOPE_OWNER = text(f"'{_workspace.value('memory_scope', 'default_owner')}'")
+_SCOPE_CLASS = text(f"'{_workspace.value('memory_scope', 'default_class')}'")
+
+
 class Memory(Base):
     __tablename__ = "memories"
     __table_args__ = {"schema": "aria_data"}
@@ -78,6 +84,12 @@ class Memory(Base):
     category: Mapped[str] = mapped_column(String(100), server_default=text("'general'"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    # S-175: whose the row is, its class and who wrote it (aria_engine/memory_scope.py). Set by the server.
+    owner_id: Mapped[str] = mapped_column(String(100), nullable=False, server_default=_SCOPE_OWNER)
+    sensitivity: Mapped[str] = mapped_column(String(20), nullable=False, server_default=_SCOPE_CLASS)
+    provenance: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'unknown'"))
+    # The session the row was written from; no key: memory and session outlive each other.
+    origin_session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
 
 
 Index("idx_memories_key", Memory.key)
@@ -830,6 +842,12 @@ class SemanticMemory(Base):
     # and no index: an additive column on an existing table; who marked, when, why and every
     # contest are under metadata.validity.
     superseded_by: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    # S-175: whose the row is, its class and who wrote it (aria_engine/memory_scope.py). Set by the server.
+    owner_id: Mapped[str] = mapped_column(String(100), nullable=False, server_default=_SCOPE_OWNER)
+    sensitivity: Mapped[str] = mapped_column(String(20), nullable=False, server_default=_SCOPE_CLASS)
+    provenance: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'unknown'"))
+    # The session the row was written from; no key: memory and session outlive each other.
+    origin_session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
 
 
 Index("idx_semantic_category", SemanticMemory.category)
@@ -1015,6 +1033,10 @@ class EngineChatSession(Base):
     session_type: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'interactive'"))
     # S-176: 'private' is a session that is not kept (aria_engine/private_session.py); set at creation.
     privacy_mode: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'normal'"))
+    # S-175: whose the row is, its class and who wrote it (aria_engine/memory_scope.py). Set by the server.
+    owner_id: Mapped[str] = mapped_column(String(100), nullable=False, server_default=_SCOPE_OWNER)
+    sensitivity: Mapped[str] = mapped_column(String(20), nullable=False, server_default=_SCOPE_CLASS)
+    provenance: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'unknown'"))
     title: Mapped[str | None] = mapped_column(String(500))
     system_prompt: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(String(200))
@@ -1090,6 +1112,10 @@ class EngineChatSessionArchive(Base):
     id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True)
     agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
     session_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    # S-175: whose the row is, its class and who wrote it (aria_engine/memory_scope.py). Set by the server.
+    owner_id: Mapped[str] = mapped_column(String(100), nullable=False, server_default=_SCOPE_OWNER)
+    sensitivity: Mapped[str] = mapped_column(String(20), nullable=False, server_default=_SCOPE_CLASS)
+    provenance: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'unknown'"))
     title: Mapped[str | None] = mapped_column(String(500))
     system_prompt: Mapped[str | None] = mapped_column(Text)
     model: Mapped[str | None] = mapped_column(String(200))

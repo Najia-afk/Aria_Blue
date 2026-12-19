@@ -206,6 +206,7 @@ class NativeSessionManager:
                     ),
                     "source_table": "working",
                     "privacy_mode": s.privacy_mode or private_session.NORMAL,
+                "sensitivity": s.sensitivity,
                 }
 
             archive_result = await session.execute(archive_stmt)
@@ -357,6 +358,7 @@ class NativeSessionManager:
                 "model": s.model,
                 "status": s.status or "active",
                 "privacy_mode": s.privacy_mode or private_session.NORMAL,
+                "sensitivity": s.sensitivity,
                 "metadata": dict(s.metadata_json) if s.metadata_json else None,
                 "message_count": row.message_count,
                 "created_at": s.created_at.isoformat(),
@@ -780,6 +782,9 @@ class NativeSessionManager:
                         EngineChatSession.created_at,
                         EngineChatSession.updated_at,
                         EngineChatSession.ended_at,
+                        EngineChatSession.owner_id,
+                        EngineChatSession.sensitivity,
+                        EngineChatSession.provenance,
                         func.now(),
                     )
                     .where(EngineChatSession.id.in_(stale_ids))
@@ -791,7 +796,7 @@ class NativeSessionManager:
                             "id", "agent_id", "session_type", "title", "system_prompt", "model",
                             "temperature", "max_tokens", "context_window", "status", "message_count",
                             "total_tokens", "total_cost", "metadata", "created_at", "updated_at",
-                            "ended_at", "archived_at",
+                            "ended_at", "owner_id", "sensitivity", "provenance", "archived_at",
                         ],
                         session_archive_select,
                     )
@@ -970,6 +975,9 @@ class NativeSessionManager:
                         EngineChatSession.created_at,
                         EngineChatSession.updated_at,
                         EngineChatSession.ended_at,
+                        EngineChatSession.owner_id,
+                        EngineChatSession.sensitivity,
+                        EngineChatSession.provenance,
                         func.now(),
                     )
                     .where(EngineChatSession.id.in_(stale_ids))
@@ -981,7 +989,7 @@ class NativeSessionManager:
                             "id", "agent_id", "session_type", "title", "system_prompt", "model",
                             "temperature", "max_tokens", "context_window", "status", "message_count",
                             "total_tokens", "total_cost", "metadata", "created_at", "updated_at",
-                            "ended_at", "archived_at",
+                            "ended_at", "owner_id", "sensitivity", "provenance", "archived_at",
                         ],
                         session_archive_select,
                     )
@@ -1083,6 +1091,9 @@ class NativeSessionManager:
                         EngineChatSession.created_at,
                         EngineChatSession.updated_at,
                         EngineChatSession.ended_at,
+                        EngineChatSession.owner_id,
+                        EngineChatSession.sensitivity,
+                        EngineChatSession.provenance,
                         func.now(),
                     )
                     .where(EngineChatSession.id == session_id)
@@ -1094,7 +1105,7 @@ class NativeSessionManager:
                             "id", "agent_id", "session_type", "title", "system_prompt", "model",
                             "temperature", "max_tokens", "context_window", "status", "message_count",
                             "total_tokens", "total_cost", "metadata", "created_at", "updated_at",
-                            "ended_at", "archived_at",
+                            "ended_at", "owner_id", "sensitivity", "provenance", "archived_at",
                         ],
                         session_archive_select,
                     )

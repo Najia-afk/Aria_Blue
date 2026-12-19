@@ -90,6 +90,8 @@ class CreateMemory(BaseModel):
     key: str
     value: str = ""
     category: str = "general"
+    # S-175: a class to hold the row at; a turn can raise the class of its session, never lower it.
+    sensitivity: str | None = None
 
 
 class CreateSemanticMemory(BaseModel):
@@ -100,6 +102,8 @@ class CreateSemanticMemory(BaseModel):
     source: str = "api"
     summary: str | None = None
     metadata: dict = Field(default_factory=dict)
+    # S-175: a class to hold the row at; a turn can raise the class of its session, never lower it.
+    sensitivity: str | None = None
 
 
 class SearchByVector(BaseModel):
