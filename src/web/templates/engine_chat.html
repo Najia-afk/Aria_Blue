@@ -751,6 +751,16 @@
     background: #5a4bd6;
 }
 
+/* On its own line under the search row: its words are never cut by the edge of the column */
+.sidebar-private-next {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    margin-top: 6px;
+    font-size: .75rem;
+    cursor: pointer;
+}
+
 .sidebar-filters {
     display: flex;
     align-items: center;
@@ -1096,11 +1106,11 @@
                     </svg>
                     New
                 </button>
-                <label id="privateNextLabel" style="display:flex;align-items:center;gap:4px;font-size:.75rem;white-space:nowrap;cursor:pointer;"
-                       title="The next chat is not kept: its messages are deleted when it ends">
-                    <input type="checkbox" id="privateNext" onchange="createNewSession()"> 🔒 Private
-                </label>
             </div>
+            <label id="privateNextLabel" class="sidebar-private-next"
+                   title="The next chat is not kept: its messages are deleted when it ends">
+                <input type="checkbox" id="privateNext" onchange="createNewSession()"> 🔒 Private session (not kept)
+            </label>
             <div class="sidebar-filters">
                 <select id="agentSelector" aria-label="Filter sessions by agent" class="sidebar-select" onchange="filterSessions()">
                     <option value="">All Agents</option>

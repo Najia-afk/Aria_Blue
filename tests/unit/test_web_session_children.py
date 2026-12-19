@@ -97,3 +97,13 @@ def test_in_a_session_another_started_the_task_is_not_shown_as_written_by_the_op
     opened = CHAT[CHAT.index("    async function loadSession(sid) {"):]
     assert "showSessionStarter(sid, sessMeta);" in opened[:opened.index("/messages?limit=")]
     assert dashboard.client.get("/chat/").status_code == 200
+
+
+def test_the_private_box_has_a_line_of_its_own_and_its_words_are_whole():
+    row = _between(CHAT, '<div class="sidebar-search-row">', '<label id="privateNextLabel"')
+    label = _between(CHAT, '<label id="privateNextLabel"', '<div class="sidebar-filters">')
+    # Under the row of the search field and the New button, not inside it.
+    assert row.count("<div") == row.count("</div>") and 'onclick="createNewSession()"' in row
+    assert 'title="The next chat is not kept: its messages are deleted when it ends"' in label
+    assert '<input type="checkbox" id="privateNext" onchange="createNewSession()"> 🔒 Private session (not kept)' in label
+    assert "nowrap" not in label and "nowrap" not in _between(CHAT, ".sidebar-private-next {", ".sidebar-filters {")
