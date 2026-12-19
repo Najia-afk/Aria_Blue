@@ -21,10 +21,10 @@ PLACEHOLDER = re.compile(r"@([A-Z_]+)@")
 CARRIED = re.compile(r"[^\s\"'%$\\<>&]+")
 INSTALL = {
     "launchd": ["mkdir -p {log_dir} ~/Library/LaunchAgents",
-                "cp {files} ~/Library/LaunchAgents/",
+                "cp -n {files} ~/Library/LaunchAgents/   # -n: a unit that is installed is kept",
                 "for unit in {names}; do launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/$unit; done"],
     "systemd": ["mkdir -p ~/.config/systemd/user",
-                "cp {files} ~/.config/systemd/user/",
+                "cp -n {files} ~/.config/systemd/user/   # -n: a unit that is installed is kept",
                 "systemctl --user daemon-reload",
                 "systemctl --user enable --now {timers}",
                 'loginctl enable-linger "$USER"   # the timer then runs without a login session'],

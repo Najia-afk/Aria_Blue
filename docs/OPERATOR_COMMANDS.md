@@ -65,7 +65,7 @@ refuses to run: that installation rotates through its NAS job.
 `bash scripts/aria_export.sh --yes [--out <file>]` runs the local snapshot and packs it into one
 `.tar` file (default `~/aria-export-<time>.tar`, mode 0600): the dumps of every database of the
 `aria-db` container and `aria_memories.tar.gz`. `stacks/brain/.env` is not in it: copy it yourself
-and keep it apart from the data. To restore on a new instance, unpack the archive, feed
+and keep it apart from the data. Nothing removes an archive: it is yours to keep or delete. To restore on a new instance, unpack the archive, feed
 `aria_warehouse.sql.gz` to `psql` in the new `aria-db` container and unpack `aria_memories.tar.gz`
 in the checkout.
 
