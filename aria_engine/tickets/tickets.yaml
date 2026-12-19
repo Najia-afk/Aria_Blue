@@ -4,13 +4,14 @@
 schema_version: 1
 
 # What removes rows: nothing. Tickets and their events are kept (the events are the audit trail);
-# criteria, links and runs are kept with them. No job, route or command deletes a row.
+# criteria, links, runs and sprints are kept with them. No job, route or command deletes a row.
 retention:
   tickets: kept
   ticket_events: kept
   ticket_criteria: kept
   ticket_links: kept
   ticket_runs: kept
+  sprints: kept
 
 # Who makes a move: an agent (any caller that is not the operator) or the operator (the operator key).
 roles: [agent, operator]

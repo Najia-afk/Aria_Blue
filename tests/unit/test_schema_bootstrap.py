@@ -286,13 +286,16 @@ def test_the_operator_log_table_is_made_at_start(session, monkeypatch):
 def test_the_ticket_tables_are_made_at_start_beside_the_old_tables_which_no_step_touches(session, monkeypatch):
     conn, report = _bootstrap(session, monkeypatch)
     sql = [statement for statement, _ in conn.statements]
-    for name in ("tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events"):
+    for name in ("sprints", "tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events"):
         table = next(s for s in sql if s.startswith(f"CREATE TABLE IF NOT EXISTS aria_data.{name} "))
         own = table.count("REFERENCES aria_data.tickets (id)") + table.count("REFERENCES aria_data.ticket_runs (id)")
         assert table.count("REFERENCES") == own  # no key to a table that was there
     tickets = next(s for s in sql if s.startswith("CREATE TABLE IF NOT EXISTS aria_data.tickets "))
     assert "parent_id UUID" in tickets and "parent_id UUID NOT NULL" not in tickets  # B-39
     assert "rank INTEGER" in tickets and "priority INTEGER" in tickets  # B-32
+    sprints = next(s for s in sql if s.startswith("CREATE TABLE IF NOT EXISTS aria_data.sprints "))
+    assert all(column in sprints for column in ("name VARCHAR(100) NOT NULL", "starts_on DATE", "ends_on DATE", "capacity INTEGER"))
+    assert "UNIQUE (name)" in sprints  # B-39
     assert "met_by_agent BOOLEAN" in tickets and "verified VARCHAR(30)" in tickets  # B-31, B-41
     from sqlalchemy.dialects import postgresql  # the default dialect leaves out the WHERE of a partial index
 

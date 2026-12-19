@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -251,6 +251,15 @@ class UpdateTicket(_TicketBody):
     due_date: datetime | None = None
     met_by_agent: bool | None = None
     attention_after_runs: int | None = Field(default=None, ge=1)
+
+
+class CreateSprint(_TicketBody):
+    """Request body for POST /tickets/sprints (B-39)."""
+    name: str = Field(min_length=1, max_length=100)
+    starts_on: date | None = None
+    ends_on: date | None = None
+    capacity: int | None = Field(default=None, ge=0)
+    note: str | None = None
 
 
 class MoveTicket(_TicketBody):

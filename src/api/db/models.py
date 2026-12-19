@@ -16,7 +16,7 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
-    Boolean, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Index, UniqueConstraint, text,
+    Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Index, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -902,11 +902,29 @@ Index("idx_proposal_risk", ImprovementProposal.risk_level)
 Index("idx_proposal_category", ImprovementProposal.category)
 
 
-# ── Tickets (S-221) ──────────────────────────────────────────────────────────
+# ── Tickets (S-221) and their additive structures (B-39) ────────────────────
 # One store of work, beside the goals and the proposals until her routes read it. A command
 # copies both into it (src/api/tickets_migrate.py); the old tables stay as they are. States,
 # kinds, origins, marks and limits: aria_engine/tickets/tickets.yaml.
-# Clean-up: none. No row of these five tables is ever removed: tickets and their events are kept.
+# Clean-up: none. No row of these six tables is ever removed: tickets and their events are kept.
+
+class Sprint(Base):
+    """A sprint: a name with its dates and its capacity (B-39).
+
+    A ticket names its sprint by ``sprint``, as a goal does; a row here gives that name dates.
+    """
+
+    __tablename__ = "sprints"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    name: Mapped[str] = mapped_column(String(100), unique=True, nullable=False)
+    starts_on: Mapped[Any | None] = mapped_column(Date)
+    ends_on: Mapped[Any | None] = mapped_column(Date)
+    capacity: Mapped[int | None] = mapped_column(Integer)
+    note: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
 
 class Ticket(Base):
     """One unit of work. A copied goal keeps its id, its goal_id (``ticket_id``) and every column of a goal.

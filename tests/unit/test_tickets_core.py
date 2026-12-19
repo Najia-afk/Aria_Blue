@@ -23,7 +23,7 @@ ADMIN_KEY = "admin-key-of-the-test"
 OPERATOR = {"X-Operator-Key": ADMIN_KEY}
 SESSION = uuid.UUID("11111111-0000-4000-8000-000000000001")
 EARLIER = datetime(2026, 12, 1, 8, 0, tzinfo=timezone.utc)
-MODULE_TABLES = {"tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events"}
+MODULE_TABLES = {"sprints", "tickets", "ticket_criteria", "ticket_links", "ticket_runs", "ticket_events"}
 
 
 @pytest.fixture
@@ -124,7 +124,7 @@ def test_the_catalog_names_only_what_it_declares_and_says_that_every_row_is_kept
     known = api.catalog.load_catalog()
 
     assert api.catalog.problems() == []
-    made = {model.__tablename__ for model in (api.models.Ticket, api.models.TicketCriterion,
+    made = {model.__tablename__ for model in (api.models.Sprint, api.models.Ticket, api.models.TicketCriterion,
                                               api.models.TicketLink, api.models.TicketRun, api.models.TicketEvent)}
     assert made == MODULE_TABLES and known["retention"] == dict.fromkeys(MODULE_TABLES, "kept")
     assert list(known["states"]) == ["triage", "ready", "running", "review", "blocked", "done", "rejected", "archived"]
@@ -389,6 +389,31 @@ def test_a_specialists_second_claim_is_refused_and_names_the_ticket_it_holds(api
     answer = _client(api, taken).post("/tickets/goal-1/runs", json={})
     assert answer.status_code == 409 and f"has an open run ({run.id}, agent creator" in answer.json()["detail"]
     assert _client(api, taken).post("/tickets/goal-1/runs", json={"agent_id": "devops"}).status_code == 422
+
+
+def test_a_sprint_with_its_dates_and_a_sub_ticket_with_its_parent_are_stored(api):
+    db = _Db()
+    http = _client(api, db)
+    body = {"name": "sprint-8", "starts_on": "2026-12-21", "ends_on": "2026-12-27", "capacity": 20}
+
+    assert http.post("/tickets/sprints", json=body).json()["name"] == "sprint-8"
+    sprint = db.added[0]
+    assert (sprint.name, sprint.starts_on.isoformat(), sprint.ends_on.isoformat(), sprint.capacity) == (
+        "sprint-8", "2026-12-21", "2026-12-27", 20)
+    assert http.post("/tickets/sprints", json={**body, "ends_on": "2026-12-01"}).status_code == 422
+    again = _client(api, _Db(sprints=[sprint])).post("/tickets/sprints", json=body)
+    assert again.status_code == 409 and "A sprint named 'sprint-8' is there (2026-12-21 to 2026-12-27, capacity 20)" in again.json()["detail"]
+
+    parent = _ticket(api)
+    one_column = lambda sql: [(parent.id,)] if "," not in sql.split("FROM")[0] else [parent]
+    db = _Db(tickets=one_column)
+    made = _client(api, db).post("/tickets", json={"title": "A step of the note", "parent_id": "goal-1", "sprint": "sprint-8"})
+    child = db.added[0]
+    assert made.status_code == 200 and (child.parent_id, child.sprint, child.state, child.status, child.origin) == (
+        parent.id, "sprint-8", "triage", "pending", "agent")
+    assert _client(api, db).patch("/tickets/goal-1", json={"parent_id": "goal-1"}).status_code == 422  # not its own parent
+    assert _client(api, _Db()).post("/tickets", json={"title": "t", "parent_id": "no-such-ticket"}).status_code == 422
+    assert _client(api, _Db()).post("/tickets", json={"title": "t"}).json()["parent_id"] is None  # the link is optional
 
 
 def test_unfinished_runs_are_information_and_her_threshold_changes_no_state(api):

@@ -20,10 +20,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine.tickets import catalog
 from auth import OPERATOR, key_class
-from db.models import EngineAgentState, Ticket, TicketCriterion, TicketEvent, TicketLink, TicketRun
+from db.models import EngineAgentState, Sprint, Ticket, TicketCriterion, TicketEvent, TicketLink, TicketRun
 from deps import get_db, names_a_turn, refuse_test_write, verified_caller
 from schemas.requests import (
-    ClaimTicket, CloseTicketRun, CreateCriterion, CreateTicket, CreateTicketLink, MoveTicket,
+    ClaimTicket, CloseTicketRun, CreateCriterion, CreateSprint, CreateTicket, CreateTicketLink, MoveTicket,
     UpdateCriterion, UpdateTicket,
 )
 
@@ -168,6 +168,33 @@ async def _saved(db: AsyncSession, *rows) -> None:
 async def ticket_metadata():
     """The catalog of the module: states, transitions, kinds, origins, marks, limits, what is kept."""
     return catalog.load_catalog()
+
+
+# B-39: a sprint is a name with dates and a capacity; a ticket carries the name in `sprint`, and a
+# sub-ticket names its parent in `parent_id` (POST /tickets, GET /tickets?parent_id=).
+
+@router.get("/tickets/sprints")
+async def list_sprints(db: AsyncSession = Depends(get_db)):
+    rows = (await db.execute(select(Sprint).order_by(Sprint.starts_on.asc().nulls_last(), Sprint.name))).scalars().all()
+    return {"sprints": [row.to_dict() for row in rows]}
+
+
+@router.post("/tickets/sprints")
+async def create_sprint(body: CreateSprint, request: Request, db: AsyncSession = Depends(get_db)):
+    """Store a sprint. A name that is there is refused, and the answer says what it holds."""
+    refuse_test_write(request)
+    if body.starts_on and body.ends_on and body.ends_on < body.starts_on:
+        raise HTTPException(422, f"The sprint ends ({body.ends_on}) before it starts ({body.starts_on}). {NOTHING_STORED}")
+    _within(body.note, "note_chars", "note")
+    there = (await db.execute(select(Sprint).where(Sprint.name == body.name))).scalar_one_or_none()
+    if there is not None:
+        raise HTTPException(409, (
+            f"A sprint named '{there.name}' is there ({there.starts_on} to {there.ends_on}, capacity {there.capacity}). "
+            f"{NOTHING_STORED}"))
+    sprint = Sprint(id=uuid.uuid4(), **body.model_dump())
+    db.add(sprint)
+    await _saved(db, sprint)
+    return sprint.to_dict()
 
 
 @router.get("/tickets")
