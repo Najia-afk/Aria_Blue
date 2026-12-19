@@ -410,6 +410,7 @@ class HeartbeatLog(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
 
+Index("idx_heartbeat_job_name", HeartbeatLog.job_name)
 Index("idx_heartbeat_created", HeartbeatLog.created_at.desc())
 
 
@@ -529,8 +530,9 @@ Index("idx_agent_sessions_status", AgentSession.status)
 Index("idx_agent_sessions_type", AgentSession.session_type)
 Index("idx_agent_sessions_agent_started", AgentSession.agent_id, AgentSession.started_at.desc())
 Index("idx_agent_sessions_metadata_gin", AgentSession.metadata_json, postgresql_using="gin")
-Index("idx_agent_sessions_aria_sid", text("(metadata ->> 'aria_session_id')"))
-Index("idx_agent_sessions_external_sid", text("(metadata ->> 'external_session_id')"))
+# On the column, so the index belongs to the table: an Index over text() alone was never created (DA-10).
+Index("idx_agent_sessions_aria_sid", AgentSession.metadata_json["aria_session_id"].astext)
+Index("idx_agent_sessions_external_sid", AgentSession.metadata_json["external_session_id"].astext)
 
 
 class SessionMessage(Base):
@@ -661,6 +663,25 @@ class ApiKeyRotation(Base):
 
 Index("idx_akr_service", ApiKeyRotation.service)
 Index("idx_akr_rotated", ApiKeyRotation.rotated_at.desc())
+
+
+class SchemaStep(Base):
+    """One step of ensure_schema() (db/session.py) that is done on this database (S-207).
+
+    ensure_schema() writes the line when the step's statement runs, or when the object the step
+    makes was already there; a step with a line is not run again. Nothing else writes it.
+    Clean-up: none. A row is never removed: removing one makes its step run again.
+    """
+
+    __tablename__ = "schema_steps"
+    __table_args__ = {"schema": "aria_engine"}
+
+    RAN, PRESENT = "ran", "present"  # outcome: the statement ran here / its object was already there
+
+    number: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    step: Mapped[str] = mapped_column(String(200), nullable=False, unique=True)
+    outcome: Mapped[str] = mapped_column(String(20), nullable=False)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
 
 
 class EngineSigningKey(Base):
@@ -1010,6 +1031,12 @@ class EngineChatMessage(Base):
     session: Mapped["EngineChatSession"] = relationship("EngineChatSession", back_populates="messages")
 
 
+Index("idx_ecm_agent", EngineChatMessage.agent_id)
+# The unique index behind message de-duplication: one user message per session and client_message_id (DA-10).
+Index(
+    "uq_ecm_session_client_message_id_user", EngineChatMessage.session_id, EngineChatMessage.client_message_id,
+    unique=True, postgresql_where=text("role = 'user' AND client_message_id IS NOT NULL AND client_message_id <> ''"),
+)
 Index("idx_ecm_session", EngineChatMessage.session_id)
 Index("idx_ecm_role", EngineChatMessage.role)
 Index("idx_ecm_created", EngineChatMessage.created_at)

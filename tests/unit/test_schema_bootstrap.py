@@ -1,12 +1,17 @@
 """S-282: schema steps at API start: one bootstrap at a time, time limits, visible failures. Fake connection, no database."""
 import asyncio
 import logging
+import re
 import sys
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+from sqlalchemy import TextClause
+from sqlalchemy.schema import CreateIndex
 
+INIT_SQL = Path(__file__).resolve().parents[2] / "stacks" / "brain" / "init-scripts"
 SET = "SELECT set_config(:name, :value, true)"
 _engine = lambda conn: SimpleNamespace(begin=lambda: conn, connect=lambda: conn)
 
@@ -30,15 +35,20 @@ def _db_error(name, sqlstate, text):  # shaped like a SQLAlchemy error: the driv
 
 
 class _Conn:
-    def __init__(self, fail_on=None, rows=()):
+    def __init__(self, fail_on=None, rows=(), answers=None):
         self.statements, self.fail_on, self.rows = [], fail_on or {}, list(rows)
+        self.raw, self.answers = [], answers or {}  # the statements as sent; the rows of a read, by marker
 
     async def execute(self, statement, params=None):
         sql = " ".join(str(statement).split())
         self.statements.append((sql, params))
+        self.raw.append(statement)
         for marker, error in self.fail_on.items():
             if marker in sql:
                 raise error
+        for marker, rows in self.answers.items():
+            if marker in sql:
+                return SimpleNamespace(all=lambda: rows)
         return SimpleNamespace(all=lambda rows=(self.rows.pop(0) if self.rows else []): rows)
 
     async def __aenter__(self):
@@ -48,8 +58,8 @@ class _Conn:
         return False
 
 
-def _bootstrap(session, monkeypatch, fail_on=None):
-    conn = _Conn(fail_on)
+def _bootstrap(session, monkeypatch, fail_on=None, answers=None):
+    conn = _Conn(fail_on, answers=answers)
     monkeypatch.setattr(session, "async_engine", _engine(conn))
     asyncio.run(session.ensure_schema())  # a failed step never raises
     return conn, session.schema_report()
@@ -76,6 +86,134 @@ def test_no_step_runs_when_the_wait_for_another_bootstrap_runs_out(session, monk
         asyncio.run(session.ensure_schema())  # the API's lifespan logs it and the start goes on
     assert session.schema_report() == {"ran": False, "steps": 0, "failed": []}
     assert len(conn.statements) == 2  # the statement limit and the lock: no step ran without them
+
+
+# ── S-207: every step has a number and a line in aria_engine.schema_steps, and runs once ──
+
+RECORD, CATALOG = "INSERT INTO aria_engine.schema_steps", "pg_catalog.pg_namespace"
+NEW_HERE = {  # what the packages after the last deploy make: this host does not hold it yet
+    ("relation", "aria_engine", "schema_steps", ""), ("relation", "aria_engine", "signing_keys", ""),
+    ("relation", "aria_engine", "runs", ""), ("relation", "aria_engine", "operator_actions", ""),
+    ("relation", "aria_data", "data_health_daily", ""), ("column", "aria_data", "model_usage", "run_id"),
+    ("relation", "aria_engine", "idx_operator_actions_created", ""), ("relation", "aria_engine", "idx_runs_session", ""),
+    ("relation", "aria_engine", "idx_runs_started", ""), ("relation", "aria_engine", "idx_runs_job_started", ""),
+    ("relation", "aria_data", "idx_model_usage_run", ""),
+}
+_lines = lambda conn: [params for sql, params in conn.statements if sql.startswith(RECORD)]
+_work = lambda conn: [sql for sql, _ in conn.statements
+                      if sql.startswith(("CREATE", "ALTER", "INSERT")) and not sql.startswith(RECORD)]
+_recorded = lambda lines: {"to_regclass": [(True,)],
+                           "FROM aria_engine.schema_steps": [(line["number"], line["step"]) for line in lines]}
+
+
+def test_every_step_runs_once_and_leaves_its_number_and_name_in_the_record(session, monkeypatch, caplog):
+    # An empty database: every step runs and gets a line; the first step makes the record itself.
+    caplog.set_level(logging.INFO)
+    conn, report = _bootstrap(session, monkeypatch)
+    sql, lines = [s for s, _ in conn.statements], _lines(conn)
+    first = sql.index("SAVEPOINT sp_table_schema_steps")
+    assert sql[first + 1] == "CREATE SCHEMA IF NOT EXISTS aria_engine"
+    assert sql[first + 2].startswith("CREATE TABLE IF NOT EXISTS aria_engine.schema_steps (")
+    assert sql[first + 3].startswith(RECORD) and sql[first + 4] == "RELEASE SAVEPOINT sp_table_schema_steps"
+    assert lines[0] == {"number": 1, "step": "table_schema_steps", "outcome": "ran"}
+    assert [line["number"] for line in lines] == list(range(1, len(lines) + 1))  # an order without gaps
+    assert len({line["step"] for line in lines}) == len(lines) == report["steps"] == report["recorded"]
+    assert sum(s.startswith("CREATE TABLE IF NOT EXISTS aria_engine.schema_steps") for s in sql) == 1
+    assert "Schema step 1 [table_schema_steps]: ran" in caplog.messages
+
+    # The next start: every name is in the record, so no step runs and no line is written.
+    again, report = _bootstrap(session, monkeypatch, answers=_recorded(lines))
+    assert _work(again) == [] and _lines(again) == []
+    assert [s for s, _ in again.statements if s.startswith("SAVEPOINT")] == ["SAVEPOINT sp_schema_catalog"]
+    assert report["steps"] == 0 and report["failed"] == [] and report["recorded"] == len(lines)
+    assert any("Schema bootstrap: 0 steps ran, 0 failed" in m for m in caplog.messages)
+
+
+def test_on_a_database_that_holds_the_objects_only_what_is_missing_runs(session, monkeypatch):
+    # This host at its first start with the record: what is there counts as run and takes no lock;
+    # what the last packages added runs once, in order.
+    empty, _ = _bootstrap(session, monkeypatch)
+    made = [session._made_by(str(raw) if isinstance(raw, TextClause) else raw) for raw in empty.raw]
+    there = sorted({m for m in made if m and m not in NEW_HERE})
+    conn, report = _bootstrap(session, monkeypatch, answers={CATALOG: there})
+    missing = [sql for (sql, _), m in zip(empty.statements, made) if m in NEW_HERE or m is None]
+    assert _work(conn) == ["CREATE SCHEMA IF NOT EXISTS aria_engine"] + [s for s in missing if s in _work(empty)]
+    assert [s for s in _work(conn) if s.startswith("ALTER")] == [
+        "ALTER TABLE aria_data.model_usage ADD COLUMN IF NOT EXISTS run_id UUID"]
+    assert any(s.startswith("INSERT INTO aria_engine.signing_keys") for s in _work(conn))
+    lines = _lines(conn)
+    assert len(lines) == len(_lines(empty)) and report["failed"] == []  # every step has its line
+    assert report["steps"] == sum(line["outcome"] == "ran" for line in lines) < 20
+    assert {line["outcome"] for line in lines} == {"ran", "present"}
+
+
+def test_a_record_that_cannot_be_read_stops_the_bootstrap_before_any_step(session, monkeypatch):
+    conn = _Conn({"FROM aria_engine.schema_steps": _db_error("InsufficientPrivilege", "42501", "permission denied")},
+                 answers={"to_regclass": [(True,)]})
+    monkeypatch.setattr(session, "async_engine", _engine(conn))
+    with pytest.raises(RuntimeError):
+        asyncio.run(session.ensure_schema())
+    assert _work(conn) == [] and session.schema_report()["ran"] is False
+
+
+def test_without_the_catalog_the_steps_run_as_before_and_the_failed_read_is_reported(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch, {CATALOG: _db_error("UndefinedTable", "42P01", "no catalog")})
+    assert conn.statements[5][0] == "ROLLBACK TO SAVEPOINT sp_schema_catalog"
+    assert report["failed"] == [{"step": "schema_catalog", "error": "UndefinedTable 42P01"}] and report["steps"] > 200
+
+
+def test_a_step_whose_line_cannot_be_written_is_rolled_back_and_reported(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch, {RECORD: _db_error("UndefinedTable", "42P01", "no record")})
+    assert report["failed"][0] == {"step": "table_schema_steps", "error": "UndefinedTable 42P01"}
+    assert len(report["failed"]) == report["steps"] > 200 and report["recorded"] == 0
+    assert [s for s, _ in conn.statements if s.startswith("RELEASE")] == ["RELEASE SAVEPOINT sp_schema_catalog"]
+
+
+def test_a_destructive_step_and_a_name_used_twice_are_refused_and_reported(session, monkeypatch):
+    # B-84: a drop or an index built CONCURRENTLY is an operator command, never a step of the start.
+    conn, _ = _bootstrap(session, monkeypatch)
+    run = lambda label, sql: asyncio.run(session._run_isolated(conn, label, sql))
+    sent = len(conn.statements)
+    assert run("drop_it", "DROP TABLE aria_data.goals") is False
+    assert run("slow_index", "CREATE INDEX CONCURRENTLY IF NOT EXISTS i ON aria_data.goals (id)") is False
+    assert run("turn_signing_key", "INSERT INTO aria_data.goals (id) VALUES (1)") is False
+    assert len(conn.statements) == sent
+    assert [failed["error"] for failed in session.schema_report()["failed"]] == [
+        "not a start-up step (B-84)", "not a start-up step (B-84)", "name used by another step"]
+
+
+def test_only_one_if_not_exists_statement_counts_as_run_when_its_object_is_there(session):
+    made = session._made_by
+    assert made("ALTER TABLE aria_data.goals ADD COLUMN IF NOT EXISTS a TEXT DEFAULT 'x'") == ("column", "aria_data", "goals", "a")
+    assert made("ALTER TABLE aria_data.goals ADD COLUMN IF NOT EXISTS a TEXT, ADD COLUMN IF NOT EXISTS b TEXT") is None
+    assert made("CREATE INDEX IF NOT EXISTS i ON aria_data.goals (id); DROP TABLE aria_data.goals") is None
+    assert made("CREATE INDEX i ON aria_data.goals (id)") is None
+    assert made('CREATE EXTENSION IF NOT EXISTS "uuid-ossp"') == ("extension", "", "uuid-ossp", "")
+
+
+def test_every_index_of_the_init_sql_is_made_by_ensure_schema_alone(session, monkeypatch):
+    # DA-10: five indexes lived only in the init SQL, one of them the unique index behind message
+    # de-duplication. An empty database gets them from the ORM; where they are, nothing is created.
+    from sqlalchemy.dialects import postgresql
+
+    plain = lambda sql: re.sub(r"\s*([(),])\s*", r"\1", " ".join(sql.split())).rstrip(";")
+    name = lambda sql: sql.split(" ON ")[0].split()[-1]
+    conn, _ = _bootstrap(session, monkeypatch)
+    made = {plain(str(raw.compile(dialect=postgresql.dialect()))) for raw in conn.raw if isinstance(raw, CreateIndex)}
+    made |= {plain(sql) for sql, _ in conn.statements if sql.startswith("CREATE INDEX")}  # the hand-written ones
+    init = [plain(found.group(0)) for path in sorted(INIT_SQL.glob("*.sql"))
+            for found in re.finditer(r"CREATE (?:UNIQUE )?INDEX [^;]+;", path.read_text())]
+    assert len(init) > 100 and [sql for sql in init if name(sql) not in {name(sql) for sql in made}] == []
+    only_there = [sql for sql in init if name(sql) in (
+        "idx_heartbeat_job_name", "idx_agent_sessions_aria_sid", "idx_agent_sessions_external_sid",
+        "idx_ecm_agent", "uq_ecm_session_client_message_id_user")]
+    assert len(only_there) == 5 and [sql for sql in only_there if sql not in made] == []  # the same definition
+
+    there = [("relation", sql.split(" ON ")[1].split(".")[0], name(sql), "") for sql in only_there]
+    here, _ = _bootstrap(session, monkeypatch, answers={CATALOG: there})
+    names = {name(sql) for sql in only_there}
+    assert not names & {name(sql) for sql, _ in here.statements if sql.startswith("CREATE") and " ON " in sql}
+    assert [line["outcome"] for line in _lines(here) if line["step"][4:] in names] == ["present"] * 5
 
 
 def test_failed_step_is_an_error_with_its_statement_and_the_start_goes_on(session, monkeypatch, caplog):
