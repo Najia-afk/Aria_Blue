@@ -426,11 +426,15 @@ async def lifespan(app: FastAPI):
     # S-181a: GET /goals/board no longer stores the board columns when it is read; this task does,
     # on its period (GOAL_BOARD_SETTLE_INTERVAL_SECONDS), and only the rows whose value changes.
     board_settle_task = asyncio.create_task(goal_board_settle_loop())
+
+    # S-245: the process watches the memory of its container (API_MEMORY_GUARD: off | report | exit).
+    memory_guard_task = asyncio.create_task(memory_guard.guard_loop())
     print("🧹 Goals-board settling launched (first run one period after start)")
 
     yield
 
     data_health_task.cancel()  # DA-9: it holds nothing to finish
+    memory_guard_task.cancel()  # S-245: it holds nothing to finish
 
     # Graceful shutdown
     for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, wm_cleanup_task, board_settle_task):
@@ -565,7 +569,8 @@ async def global_exception_handler(request: Request, exc: Exception):
 @app.middleware("http")
 async def request_timing_middleware(request, call_next):
     start = _time.perf_counter()
-    response = await call_next(request)
+    with memory_guard.serving():
+        response = await call_next(request)
     elapsed_ms = (_time.perf_counter() - start) * 1000
     response.headers["X-Response-Time-Ms"] = f"{elapsed_ms:.1f}"
     if elapsed_ms > 100:
@@ -622,6 +627,8 @@ from routers.models_config import router as models_config_router
 from routers.models_crud import router as models_crud_router
 from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
 from routers.data_health import router as data_health_router, data_health_loop
+import memory_guard
+from routers.memory_guard import router as memory_guard_router
 from routers.skills import router as skills_router
 from routers.lessons import router as lessons_router
 from routers.proposals import router as proposals_router
@@ -678,6 +685,7 @@ app.include_router(models_config_router, dependencies=_api_deps)
 app.include_router(models_crud_router, dependencies=_api_deps)
 app.include_router(working_memory_router, dependencies=_api_deps)
 app.include_router(data_health_router, dependencies=_api_deps)
+app.include_router(memory_guard_router, dependencies=_api_deps)  # S-245: container memory as this process sees it
 app.include_router(setup_status_router, dependencies=_api_deps)  # U-6: what is off; U-11: what is left to set up
 app.include_router(skills_router, dependencies=_api_deps)
 app.include_router(lessons_router, dependencies=_api_deps)

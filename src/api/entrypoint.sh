@@ -17,11 +17,14 @@ else
     echo "Plain text logging enabled (level=$LOG_LEVEL)"
 fi
 
+# S-245: fewer malloc arenas, so memory the threads freed goes back instead of staying per arena
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"
+
 echo "Starting Aria API..."
 exec uvicorn main:app \
     --host 0.0.0.0 \
     --port "${API_INTERNAL_PORT:-8000}" \
-    --workers "${API_WORKERS:-2}" \
+    --workers "${API_WORKERS:-1}" \
     --timeout-keep-alive 300 \
     --log-level "$LOG_LEVEL" \
     $UVICORN_ACCESS_LOG \

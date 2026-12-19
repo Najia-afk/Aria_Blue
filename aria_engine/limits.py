@@ -38,6 +38,18 @@ class EngineLimits:
     semantic_memory_limit: int = 5
     semantic_memory_min_similarity: float = 0.3
 
+    # Caches of the API process (S-245): vectors kept, tool results kept for a replay of their id
+    # and the characters those results may hold together
+    embedding_cache_entries: int = 2000
+    executed_cache_entries: int = 200
+    executed_cache_chars: int = 8_000_000
+
+    # Memory guard of the API process (S-245): share of the container's limit, how long above it
+    # before a planned exit, and how often it looks (seconds)
+    memory_guard_share: float = 0.85
+    memory_guard_sustain_seconds: int = 600
+    memory_guard_interval_seconds: int = 30
+
     # Agent scores: decay per day, score before any record, records kept per agent
     decay_factor: float = 0.95
     cold_start_score: float = 0.5

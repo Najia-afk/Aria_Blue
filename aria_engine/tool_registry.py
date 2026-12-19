@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from aria_engine.exceptions import ToolError
+from aria_engine.limits import LIMITS
 
 logger = logging.getLogger("aria.engine.tools")
 
@@ -190,7 +191,9 @@ class ToolRegistry:
         self._consent_mode = os.getenv("ARIA_CONSENT_MODE", "enforced").strip().lower()
         # ARIA-REV-115: Idempotency cache for tool calls (prevents double-execution on retry)
         self._executed_cache: dict[str, ToolResult] = {}
-        self._executed_cache_max = 200
+        self._executed_cache_max = LIMITS.executed_cache_entries
+        self._executed_cache_max_chars = LIMITS.executed_cache_chars
+        self._executed_cache_chars = 0
 
     @staticmethod
     def _is_high_impact(function_name: str) -> tuple[bool, str]:
@@ -851,6 +854,23 @@ class ToolRegistry:
         )
         return self._core_infra_skills()
 
+    def _remember_executed(self, tool_call_id: str, tool_result: ToolResult) -> None:
+        """Keep a result for a replay of its id; the oldest leave when the count or the size is over (S-245).
+
+        The newest always stays, whatever its size.
+        """
+        previous = self._executed_cache.pop(tool_call_id, None)
+        if previous is not None:
+            self._executed_cache_chars -= len(previous.content or "")
+        self._executed_cache[tool_call_id] = tool_result
+        self._executed_cache_chars += len(tool_result.content or "")
+        while len(self._executed_cache) > 1 and (
+            len(self._executed_cache) > self._executed_cache_max
+            or self._executed_cache_chars > self._executed_cache_max_chars
+        ):
+            oldest = self._executed_cache.pop(next(iter(self._executed_cache)))
+            self._executed_cache_chars -= len(oldest.content or "")
+
     async def execute(
         self,
         tool_call_id: str,
@@ -1018,10 +1038,7 @@ class ToolRegistry:
 
             # ARIA-REV-115: Cache successful results for idempotency
             if tool_call_id and tool_result.success:
-                if len(self._executed_cache) >= self._executed_cache_max:
-                    # Evict oldest entry
-                    self._executed_cache.pop(next(iter(self._executed_cache)))
-                self._executed_cache[tool_call_id] = tool_result
+                self._remember_executed(tool_call_id, tool_result)
 
             return tool_result
 

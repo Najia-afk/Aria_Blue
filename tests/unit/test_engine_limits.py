@@ -76,6 +76,9 @@ def test_the_group_holds_the_values_of_before_and_nothing_else():
     by_field = {field: before for _, _, _, field, before in BEFORE}
     by_field.update(delegate_max_iterations=10, delegate_max_seconds=150)
     by_field.update(min_conversation_turns=10, tail_size=20)  # were local to two functions each
+    by_field.update(embedding_cache_entries=2000, executed_cache_entries=200)  # S-245: were typed in place
+    by_field.update(executed_cache_chars=8_000_000)  # S-245: new
+    by_field.update(memory_guard_share=0.85, memory_guard_sustain_seconds=600, memory_guard_interval_seconds=30)
 
     assert LIMITS.dump() == by_field
 
