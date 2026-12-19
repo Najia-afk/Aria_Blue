@@ -69,8 +69,8 @@ Spawn the following subagents in parallel. Each returns a structured report. You
 ### Agent 5 — Test Coverage & Quality Auditor
 **Mission:** Assess test suite quality and CI health.
 - Read: `docs/TEST_COVERAGE_AUDIT.md` (note: STALE — 2025-02-26, re-measure from scratch)
-- Run: `pytest tests/ --co -q 2>/dev/null | tail -5` — count tests
-- Run: `pytest tests/ -x --timeout=60 -q 2>/dev/null` if Docker stack is up
+- Run: `make test` — the host suite (explicit paths, no container); its summary line counts the tests
+- Never give pytest the whole `tests/` directory, also when the Docker stack is up: the live API tests in it write into the running instance
 - Check: `.github/workflows/` — what does CI actually test?
 - Check: `tests/` directory structure — unit, integration, e2e, load coverage
 - Identify: any test that uses `time.sleep` or "watch for 1 hour" style assertions
@@ -286,7 +286,7 @@ After all 7 agents return, synthesize into this structure:
 | API base URL | `http://localhost:8000` |
 | Web dashboard | `http://localhost:5000` |
 | Grafana | `http://localhost:3000` |
-| Production target | `najia@192.168.1.53` |
+| Production target | `[account]@[address]` |
 | Aria's writable memory | `aria_memories/` |
 | Soul (immutable) | `aria_mind/soul/` |
 | Models config | `aria_models/models.yaml` |

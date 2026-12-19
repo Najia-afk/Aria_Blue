@@ -522,7 +522,7 @@ Use this as strict operating instructions for autonomous agents.
 - `python3 tests/integration/guardrail_web_api_path.py`
 - `docker compose ps`
 - `docker compose logs --no-color --tail=120 <service>`
-- `pytest -q` (or targeted subset)
+- `make test` (the host suite), or a targeted subset named by its paths
 - `make test` / `make guardrail` if available
 
 ### Validation logging format

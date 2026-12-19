@@ -17,33 +17,26 @@ Thank you for your interest in contributing to Aria Blue. This guide covers deve
 
 ### Quick Start
 
-```bash
-# 1. Clone the repository
-git clone <repo-url> Aria_moltbot
-cd Aria_moltbot
+Start from a clone with the stack running: both are the [quick start](docs/operations/quickstart.md), the one page that holds those steps. Then, for development on the host:
 
-# 2. Create virtual environment
+```bash
+# 1. Create virtual environment
 python -m venv .venv
 # Windows:
 .venv\Scripts\Activate.ps1
 # macOS/Linux:
 source .venv/bin/activate
 
-# 3. Install dependencies
+# 2. Install dependencies
 pip install -e ".[dev]"
 
-# 4. Set PYTHONPATH so aria_engine can resolve the db package
+# 3. Set PYTHONPATH so aria_engine can resolve the db package
 #    (src/api/db is mounted as /db inside Docker but must be added
 #    manually for local dev outside Docker. This lets Python find
 #    db.models, db.session etc. without a Docker volume mount):
 export PYTHONPATH="$PWD/src/api:$PYTHONPATH"
 
-# 5. Start the Docker stack
-cd stacks/brain
-cp .env.example .env    # Configure environment variables
-docker compose up -d
-
-# 6. Run the host suite from the repository root: the command is under "Running Tests" below
+# 4. Run the host suite from the repository root: the command is under "Running Tests" below
 ```
 
 ### Environment Configuration
@@ -54,66 +47,21 @@ All secrets and configuration live in `stacks/brain/.env`. **Never commit `.env`
 
 ## Architecture Rules
 
-Aria follows a strict **5-layer skill hierarchy**. These rules are enforced by `tests/check_architecture.py` and CI checks.
+The rules a change must keep are the hard constraints of the sprint prompt, [prompts/PO_SCRUM_SPRINT.md](prompts/PO_SCRUM_SPRINT.md) ("Hard Constraints"): six constraints on the data path, secrets, model names, Docker, the writable path and the soul, then the owner's standing rules, each with its dated record in [docs/decisions/](docs/decisions/README.md). `tests/check_architecture.py` checks the data path, and the pre-commit hook (`make hooks`) runs it.
 
-### Layer Hierarchy
-
-```
-┌─────────────────────────────────────────────────────────────┐
-│  Layer 4 — Orchestration: goals, schedule, performance, ... │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 3 — Domain: research, moltbook, social, rpg, ...     │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 2 — Core Services: session_manager, sandbox, ...      │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 1 — Infrastructure: api_client, health, litellm       │
-├─────────────────────────────────────────────────────────────┤
-│  Layer 0 — Security: input_guard (kernel, read-only)         │
-└─────────────────────────────────────────────────────────────┘
-```
-
-### Key Rules
-
-1. **No cross-layer imports upward** — Lower layers never import from higher layers
-2. **No raw SQL** — All database access through SQLAlchemy ORM via `api_client` skill
-3. **No direct database access from skills** — Skills → `api_client` → FastAPI → ORM → PostgreSQL
-4. **No hardcoded model names** — All model references go through `aria_models/models.yaml`
-5. **No secrets in code** — All secrets in `.env`, accessed via `os.environ`
-6. **No soul modifications** — Files under `aria_mind/soul/` and `aria_mind/kernel/` are read-only
-
-### Data Flow
+Data flows one way:
 
 ```
 Skills → api_client → FastAPI → SQLAlchemy ORM → PostgreSQL
 ```
 
+How the layers are built: [ARCHITECTURE.md](ARCHITECTURE.md). Which skill sits in which layer: the `layer` field of its `skill.json`.
+
 ---
 
 ## Creating a New Skill
 
-See `aria_skills/SKILL_CREATION_GUIDE.md` for the complete guide. Quick summary:
-
-```bash
-# Use the template
-cp -r aria_skills/_template aria_skills/my_new_skill
-```
-
-Every skill must:
-1. Extend `BaseSkill` from `aria_skills/base.py`
-2. Register via `@SkillRegistry.register` decorator
-3. Include `skill.json` manifest with name, description, layer, and emoji
-4. Use `api_client` for any database access (never direct SQL)
-5. Return `SkillResult.ok()` or `SkillResult.fail()` from all methods
-6. Include the `@logged_method()` decorator on public methods
-
-### Skill Module Structure
-
-```
-aria_skills/my_skill/
-├── __init__.py      # Skill class extending BaseSkill
-├── skill.json       # Manifest (name, description, emoji, layer)
-└── SKILL.md         # Documentation (optional but recommended)
-```
+One guide tells how to write a skill: [aria_skills/HOW_TO_ADD_A_SKILL.md](aria_skills/HOW_TO_ADD_A_SKILL.md). What its manifest and its class must contain: [aria_skills/SKILL_STANDARD.md](aria_skills/SKILL_STANDARD.md).
 
 ---
 
@@ -171,10 +119,12 @@ This section is the one place that states the test command; other pages point he
 python -m pytest tests/unit tests/skills tests/test_streaming_activity.py tests/test_chat_activity_dom.py tests/test_backup_delivery.py
 ```
 
-Never give pytest the whole `tests/` directory, and never run it without a path: `pyproject.toml` sets `testpaths` to that directory. The live API tests listed above find their API on `localhost`, and on the machine that runs the stack that is the live instance.
+Never give pytest the whole `tests/` directory, and never run it without a path: `pyproject.toml` sets `testpaths` to that directory. The live API tests listed above send their requests to a running API, and on the machine that runs the stack that is the live instance.
 
 - **One file**: its path, for example `python -m pytest tests/unit/test_document_guards.py`. That test fails when a tracked document or a make recipe offers the whole directory again.
 - **Shortcuts**: `make test` runs the host suite; `make test-coverage` runs it with a coverage report.
+- **Live tests**: a test that reaches a live instance needs `ARIA_TEST_API_URL`, the address of that instance.
+- **CI**: every pull request runs the host suite, the architecture check and the document guards.
 
 ---
 
@@ -231,32 +181,17 @@ Examples:
 
 ## Project Structure Overview
 
-| Directory | Purpose |
-|-----------|---------|
-| `aria_engine/` | Async chat engine (25 modules) |
-| `aria_skills/` | Skill modules (40 skills) |
-| `aria_agents/` | Multi-agent orchestration |
-| `aria_mind/` | Engine workspace (soul, identity, prompts) |
-| `aria_models/` | Model configuration |
-| `aria_memories/` | Persistent memory storage |
-| `src/api/` | FastAPI backend (31 routers) |
-| `src/web/` | Flask dashboard (44 templates) |
-| `tests/` | Pytest test suite |
-| `scripts/` | Utility and deployment scripts |
-| `stacks/` | Docker deployment configurations |
-| `docs/` | Extended documentation |
-| `prompts/` | Prompt templates |
-
-See `STRUCTURE.md` for the complete directory layout.
+Which directory holds what: [STRUCTURE.md](STRUCTURE.md). Every document, with the question it answers: [docs/index.md](docs/index.md).
 
 ---
 
 ## Getting Help
 
 - **Architecture questions**: See `ARCHITECTURE.md`
-- **Skill development**: See `aria_skills/SKILL_CREATION_GUIDE.md` and `aria_skills/SKILL_STANDARD.md`
+- **Skill development**: See `aria_skills/HOW_TO_ADD_A_SKILL.md` and `aria_skills/SKILL_STANDARD.md`
 - **API reference**: See `API.md` and `docs/API_ENDPOINT_INVENTORY.md`
-- **Deployment**: See `DEPLOYMENT.md`
+- **Running and deploying**: See `docs/operations/`
+- **Decisions and standing rules**: See `docs/decisions/`
 - **Model routing**: See `MODELS.md`
 
 ---

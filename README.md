@@ -13,7 +13,7 @@ Aria is an autonomous AI agent that **thinks like a CEO**: she analyzes tasks, d
 
 Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM (OpenRouter, Moonshot/Kimi, local MLX).
 
-> **Status (2026-12-18):** Aria is one operator's running system and is not yet offered for installation by others: the dashboard has no login yet, so it must not be exposed beyond a machine you trust.
+> **Status (2026-12-18):** Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust, and publish none of its ports.
 
 ---
 
@@ -33,81 +33,46 @@ Built on a native Python engine (`aria_engine`) with multi-model LLM routing via
 | **Reverse Proxy** | [Traefik](https://traefik.io/) — HTTPS, automatic TLS |
 | **Language** | Python 3.13 — async throughout, fully typed |
 
-Image versions are not repeated here: their source is the compose file, [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml), and the [Docker Stack](DEPLOYMENT.md#docker-stack) table lists them.
+Image versions are not repeated here: their source is the compose file, [`stacks/brain/docker-compose.yml`](stacks/brain/docker-compose.yml), and [docs/operations/services.md](docs/operations/services.md) lists them.
 
 ---
 
 ## Quick Start
 
-### First-Run Setup (recommended)
+One page takes you from a clone to a running instance and a first chat: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. It is the only place that holds those steps; in short: set up with `make env-init`, add your provider key, run `make doctor`, then start. Operator commands are in `docs/OPERATOR_COMMANDS.md`, upgrades in `UPGRADING.md`. Read the next section before you start.
 
-The first-run script generates all required secrets and creates your `.env` file:
+---
 
-```bash
-# macOS / Linux
-chmod +x scripts/first-run.sh
-./scripts/first-run.sh
-```
+## What it needs, what it costs, where your data goes
 
-```powershell
-# Windows PowerShell
-.\scripts\first-run.ps1
-```
+**Memory.** The memory limits of the services that start by default add up to about 4.5 GiB, and the headless browser has no limit. The limits are the `*_MEM_LIMIT` settings of `stacks/brain/.env.example` and the values written in `stacks/brain/docker-compose.yml`. A limit is a ceiling, not a need: a container VM of 6 GiB holds every limit and leaves room for the browser, while the 2 GiB default of some container runtimes is too small. The monitoring and tracing profiles and the model servers on the host (Ollama, MLX) come on top.
 
-This will:
-- Check Docker and Docker Compose are installed
-- Copy `.env.example` → `.env`
-- Generate secure random passwords for DB, API keys (incl. `ARIA_ADMIN_TOKEN`, `BROWSERLESS_TOKEN`), LiteLLM, Grafana, pgAdmin
-- Randomize all host-exposed ports (20000-60000 range) to avoid conflicts
-- Optionally prompt for external API keys (OpenRouter, Moonshot)
+**Disk.** The six pinned images are about 2 GB to download (compressed, arm64, read from the registries on 2026-12-18) and several times that on disk: the LiteLLM image alone unpacks to about 5.5 GB. The services of this repository are built on the machine as further images. Keep 15 GB free for images; that figure is an estimate. The database volume, `aria_memories/` and the backups grow with use.
 
-> Use `--auto` (sh) or `-Auto` (ps1) for non-interactive mode (secrets only, default ports).
->
-> The first-run scripts seed nothing: identity and working-memory defaults are seeded by `scripts/seed_identity_memory.sh` and `scripts/import_working_memory_seed.sh`, run by hand (see [DEPLOYMENT.md](DEPLOYMENT.md)).
+**Requests and cost.** Reasoning runs on free models of one provider, OpenRouter, and a free model costs nothing per request. What the provider limits is the number of free-model requests per account and UTC day: 50 for an account that has bought fewer than 10 credits, 1,000 once it has bought 10 (US$10 plus the provider's card fee), and 20 a minute in both cases ([provider FAQ](https://openrouter.ai/docs/faq), read on 2026-12-18). Her scheduled work is sized for the 1,000; 50 are spent within a few work cycles. No file of this repository holds the limit: the engine reads it from the provider and shares it out as an allowance, the `allowance:` block of `aria_models/models.yaml` ([how it works](docs/operations/configuration.md#api-keys)). A paid model is called only when it is chosen by name and its own key is set.
 
-### Manual Setup
+**Where your data goes.** The database, her memories and the embedding and sentiment models stay on the machine. This leaves it:
 
-```bash
-# Clone
-git clone https://github.com/Najia-afk/Aria_moltbot.git
-cd Aria_moltbot
+| To | When | What |
+|---|---|---|
+| OpenRouter, and the model provider it picks for the request | Every model call of every agent | The agent's instructions (its mind files), recalled memories, the conversation, the tool definitions and the tool results |
+| Moonshot | A call to a paid model chosen by name, with its key set | The same |
+| Moltbook | When the publishing agent posts or reads there, with its key set | The text of the post or comment |
+| Molt Church | When a tool of that skill is called, with its key set | The text sent there |
+| Telegram | When the bot token is set | The messages she sends to the configured chat |
+| X | When its credentials are set; a paid API with its own budget setting | The text she posts |
+| CoinGecko | When a market-data tool is called | The symbols asked for |
+| httpbin.org | When the health skill tests the way out | A request without content; the answer is the public address of the machine |
+| The web sites she opens | When a browser tool is called | Page requests from the headless browser |
+| Public CDNs (jsDelivr, cdnjs, unpkg, Google Fonts, Plotly) | When a person opens the dashboard | That person's browser asks them for script, style and font files |
 
-# Configure
-cp stacks/brain/.env.example stacks/brain/.env
-nano stacks/brain/.env  # Set API keys, DB credentials
-
-# Optional (Apple Silicon): local MLX server, used for sentiment only.
-# Model, port and launchd agent: deploy/mac/MLX_SETUP.md
-
-# Deploy (from stacks/brain directory where docker-compose.yml lives)
-cd stacks/brain
-docker compose up -d
-
-# Verify
-docker compose ps
-curl http://localhost:8000/api/health
-```
-
-See [DEPLOYMENT.md](DEPLOYMENT.md) for the full guide — API keys, environment config, troubleshooting, and macOS Ollama `launchd` auto-start.
+Keys, tokens and the names of these settings: `stacks/brain/.env.example`.
 
 ---
 
 ## Documentation
 
-| Document | Purpose |
-|----------|---------|
-| **[ARCHITECTURE.md](ARCHITECTURE.md)** | System design, layer diagram, data flow, Aria's self-architecture |
-| **[DEPLOYMENT.md](DEPLOYMENT.md)** | How to deploy, configure, and operate the stack |
-| **[DEPLOYMENT.md](DEPLOYMENT.md)** (Ollama macOS launchd) | Persistent Ollama auto-start/auto-restart on macOS (`launchd`) |
-| **[SKILLS.md](SKILLS.md)** | Skill system, 5-layer hierarchy, how to create new skills |
-| **[MODELS.md](MODELS.md)** | Model routing strategy, tiers, configuration |
-| **[API.md](API.md)** | REST API, GraphQL, dashboard, security middleware |
-| **[STRUCTURE.md](STRUCTURE.md)** | Repository directory layout |
-| **[CHANGELOG.md](CHANGELOG.md)** | Version history |
-| **[docs/RUNBOOK.md](docs/RUNBOOK.md)** | Operational runbook |
-| **[docs/API_ENDPOINT_INVENTORY.md](docs/API_ENDPOINT_INVENTORY.md)** | Comprehensive endpoint reference |
-| **[docs/RPG_SYSTEM.md](docs/RPG_SYSTEM.md)** | Pathfinder 2e RPG engine |
-| **[docs/ANALYSIS_SYSTEM.md](docs/ANALYSIS_SYSTEM.md)** | Sentiment & pattern analysis |
+Every document is on one page, each with the question it answers: **[docs/index.md](docs/index.md)**, the map. Start there.
 
 ### Source-of-Truth Files
 
@@ -132,7 +97,7 @@ These canonical files contain the live, authoritative data. Don't duplicate thei
 
 The test command is stated once, in [CONTRIBUTING.md](CONTRIBUTING.md#running-tests): the host suite, with its explicit paths. Do not give pytest the whole `tests/` directory: part of it sends requests to a running API.
 
-`make help` lists the [Makefile](Makefile) shortcuts; `make test` runs the host suite. The compose shortcuts (`make build`, `make up`, `make down`, `make logs`, `make restart`) do not work at present: they call `docker compose` from the repository root, and the compose file is in `stacks/brain/`. They are being repaired under a separate ticket.
+`make help` lists the [Makefile](Makefile) shortcuts: `make test` runs the host suite, and the compose shortcuts (`make up`, `make ps`, `make logs`, `make down`) name the compose file of the stack, `stacks/brain/docker-compose.yml`.
 
 ---
 

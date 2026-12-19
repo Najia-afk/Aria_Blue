@@ -25,9 +25,9 @@ Lessons of the Sprint 12 programme (2026-12-18), as facts. Each applies to every
 3. **Integrate** the finished tickets on one branch.
 4. **Run the suite twice** on that branch: under the host interpreter, and under the package versions of the containers (listed in `stacks/brain/locks/`).
 5. **Review** the integrated change, then **tag** it.
-6. **Deploy the tagged commit**, and nothing else. The rules for a restart on this host are in `DEPLOYMENT.md` ("Deploying code changes"): read them before any restart or compose command.
-7. **A fresh dump before a deploy that carries a schema change** (`scripts/aria_backup.sh`; `DEPLOYMENT.md`, "Backups (macOS host)").
-8. **A first-person notice to Aria after each deploy** (`DEPLOYMENT.md`, "Operator notice").
+6. **Deploy the tagged commit**, and nothing else. The rules for a restart on this host are in `docs/operations/deploy.md` ("Deploying code changes"): read them before any restart or compose command.
+7. **A fresh dump before a deploy that carries a schema change** (`scripts/aria_backup.sh`; `docs/operations/backups-and-restore.md`, "Backups (macOS host)").
+8. **A first-person notice to Aria after each deploy** (`docs/operations/deploy.md`, "Operator notice").
 
 ## The Test Command
 

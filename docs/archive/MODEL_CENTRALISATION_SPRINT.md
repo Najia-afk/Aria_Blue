@@ -1,3 +1,5 @@
+> **Retired on 2026-12-19** (it was in `prompts/`; the work it asks for is done). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # Model Centralisation Sprint — Zero Hardcoded Model Names
 
 > **Status:** PLANNED (update to IN\_PROGRESS or COMPLETED when work begins)  
@@ -1183,7 +1185,7 @@ docker compose up -d
 # EXPECTED: all services start without import errors
 
 # Run existing tests:
-python -m pytest tests/ -x -q
+make test    # the host suite: explicit paths, no container
 # EXPECTED: all pass
 ```
 

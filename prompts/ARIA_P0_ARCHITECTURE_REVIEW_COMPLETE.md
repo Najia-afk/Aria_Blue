@@ -361,7 +361,7 @@ SKILLS.md                            # Skill system
 DEPLOYMENT.md                        # Deploy/ops guide
 CONTRIBUTING.md                      # Dev setup + rules
 CHANGELOG.md                         # Version history
-RELEASE_NOTES.md                     # Latest release
+docs/index.md                        # The map: every document, one row
 tests/conftest.py                    # Test fixtures
 ```
 

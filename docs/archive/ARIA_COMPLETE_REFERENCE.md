@@ -1,3 +1,5 @@
+> **Retired on 2026-12-19** (it was in `prompts/`; a reference of February 2026, not a prompt). A record: nothing here is maintained, and its commands, paths and figures are those of its date. Current documents: [the map](../index.md).
+
 # Aria Complete Development Reference
 
 > **Version 3.0** | Last Updated: February 3, 2026 | **Last verified against codebase: 2026-03-07**  
@@ -575,7 +577,7 @@ volumes:
 
 ### Model Priority: Local → Free Cloud → Paid
 
-**Source of truth**: [aria_models/models.yaml](aria_models/models.yaml). The tables below are examples only and may drift.
+**Source of truth**: [aria_models/models.yaml](../../aria_models/models.yaml). The tables below are examples only and may drift.
 
 | Model | Provider | Context | Cost | Best For |
 |-------|----------|---------|------|----------|
@@ -712,7 +714,7 @@ docker compose up -d
 
 ```bash
 # SSH to server
-ssh -i najia_mac_key najia@$MAC_HOST
+ssh -i [key] [account]@$MAC_HOST
 
 # Deploy
 cd ~/aria-blue/stacks/brain

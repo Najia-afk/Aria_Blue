@@ -298,7 +298,7 @@ For each tool, record one of:
 | Sandbox | `--profile sandbox` | Must start manually |
 | Model: `qwen3-mlx` | Available (primary local) | Unavailable — use free models |
 | Telegram | Webhook registered | Likely not configured |
-| Service Host | `192.168.1.53` | `localhost` |
+| Service Host | `[address]` | `localhost` |
 
 When a tool fails because of environment (e.g., no MLX), mark it `ENV_MISSING` — not a code bug.
 
@@ -468,7 +468,7 @@ After each batch of fixes:
 ```
 1. git commit -m "fix(skills): batch N — [summary]"
 2. git push origin main
-3. SSH to Mac Mini: ssh najia@$MAC_HOST
+3. SSH to Mac Mini: ssh [account]@$MAC_HOST
 4. cd ~/Aria_moltbot && git pull
 5. docker compose build aria-engine aria-brain
 6. docker compose up -d aria-engine aria-brain
@@ -524,8 +524,8 @@ What's different between dev and prod that affects test results.
 
 ## Environment
 
-- **Development:** macOS, Docker Desktop, `/Users/najia/aria`
-- **Production:** Mac Mini, SSH user `najia`, `$MAC_HOST`
+- **Development:** macOS, Docker Desktop, `/Users/[account]/aria`
+- **Production:** Mac Mini, SSH user `[account]`, `$MAC_HOST`
 - **Docker Stack:** 10 default services + sandbox/monitoring/tracing profiles
 - **Database:** PostgreSQL 17 + pgvector, schemas: `aria_data` (26 tables), `aria_engine` (14 tables), `litellm`
 - **API:** FastAPI on port 8000, 268 routes
