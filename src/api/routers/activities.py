@@ -13,6 +13,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import Float, case, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import creative_tickets
 from db.models import ActivityLog, SocialPost
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
@@ -658,9 +659,15 @@ def _dedupe_creative_activities(items: list[ActivityLog]) -> list[dict]:
 def _public_creative_activity_items(items: list[dict], limit: int | None = None) -> list[dict]:
     sliced = items[:limit] if limit is not None else items
     return [
-        {key: value for key, value in item.items() if not key.startswith("_")}
+        {**{key: value for key, value in item.items() if not key.startswith("_")}, "ticket_id": _named_ticket(item)}
         for item in sliced
     ]
+
+
+def _named_ticket(item: dict) -> str | None:
+    """S-15C: the ticket a feed row speaks of, from the rows merged into it; None when it names none."""
+    named = (creative_tickets.named_ticket(action, item.get("details")) for action in item.get("raw_actions") or [None])
+    return next((ticket for ticket in named if ticket), None)
 
 
 def _aggregate_creative_hourly(items: list[dict]) -> list[dict]:
@@ -901,6 +908,7 @@ async def create_activity(body: CreateActivity, db: AsyncSession = Depends(get_d
         error_message=body.error_message,
     )
     db.add(activity)
+    await creative_tickets.follow(db, activity)  # S-15C: the ticket of the experiment or claim this row carries
 
     # Mirror commit/comment-style events into social feed for dashboard visibility.
     action = body.action or ""

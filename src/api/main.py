@@ -608,6 +608,7 @@ async def metrics():
 
 from routers.health import router as health_router
 from routers.activities import router as activities_router
+from routers.creative import router as creative_router
 from routers.thoughts import router as thoughts_router
 from routers.memories import router as memories_router, persist_memory_cache_snapshot, memory_cache_snapshot_loop
 from routers.memory_validity import router as memory_validity_router
@@ -671,6 +672,7 @@ app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 _api_deps = [Depends(require_api_key), Depends(log_operator_action)]
 _admin_deps = [Depends(require_admin_key), Depends(log_admin_action)]
 app.include_router(activities_router, dependencies=_api_deps)
+app.include_router(creative_router, dependencies=_api_deps)
 app.include_router(thoughts_router, dependencies=_api_deps)
 app.include_router(memories_router, dependencies=_api_deps)
 app.include_router(memory_scope_router, dependencies=_api_deps)
