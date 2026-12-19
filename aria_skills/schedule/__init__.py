@@ -7,10 +7,10 @@ Persists via REST API (TICKET-12: eliminate in-memory stubs).
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from typing import Any, Callable
 
-from aria_skills.api_client import get_api_client
+from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
 
@@ -25,8 +25,8 @@ class ScheduleSkill(BaseSkill):
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        self._jobs: dict[str, dict] = {}  # fallback cache
-        self._job_counter = 0
+        # Read by the job fallbacks. Never written: no method of this skill changes the schedule (S-250).
+        self._jobs: dict[str, dict] = {}
         self._api = None
     
     @property
@@ -58,60 +58,14 @@ class ScheduleSkill(BaseSkill):
         enabled: bool = True,
         **kwargs,
     ) -> SkillResult:
-        """
-        Create a scheduled job.
-        
-        Args:
-            name: Job name
-            schedule: Schedule expression
-            action: Action to perform (also accepts ``type`` alias from model payloads)
-            params: Action parameters
-            enabled: Whether job is active
-            **kwargs: Extra fields are absorbed for caller compatibility
-            
-        Returns:
-            SkillResult with job details
-        """
-        # Compatibility: some callers send `type` instead of `action`
-        normalized_action = action or kwargs.get("type")
-        if not normalized_action:
-            return SkillResult.fail("action (or type) is required")
-        self._job_counter += 1
-        job_id = f"job_{self._job_counter}"
-        
-        job = {
-            "id": job_id,
-            "name": name,
-            "schedule": schedule,
-            "action": normalized_action,
-            "params": params or {},
-            "enabled": enabled,
-            "created_at": datetime.now(timezone.utc).isoformat(),
-            "last_run": None,
-            "next_run": self._calculate_next_run(schedule),
-            "run_count": 0,
-        }
-        
-        try:
-            result = await self._api.post("/schedule", data=job)
-            if not result:
-                raise Exception(result.error)
-            api_data = result.data
-            return SkillResult.ok(api_data if api_data else job)
-        except Exception as e:
-            # No in-memory fallback: a job the scheduler API did not store never runs,
-            # and reporting it as created produced phantom registrations.
-            self.logger.warning(f"API create_job failed: {e}")
-            return SkillResult.fail(
-                f"Job '{name}' was NOT created: the scheduler API rejected it ({e}). "
-                "Cron jobs are registered by the operator; write a proposal instead."
-            )
+        """Create a scheduled job. Not available: cron jobs are registered by the operator."""
+        return SkillResult.fail(AriaAPIClient._schedule_not_changed("create_job"))
     
     @logged_method()
     async def get_job(self, job_id: str) -> SkillResult:
         """Get a specific job."""
         try:
-            result = await self._api.get(f"/schedule/{job_id}")
+            result = await self._api.get(f"/jobs/{job_id}")
             if not result:
                 raise Exception(result.error)
             return SkillResult.ok(result.data)
@@ -153,50 +107,18 @@ class ScheduleSkill(BaseSkill):
     
     @logged_method()
     async def enable_job(self, job_id: str) -> SkillResult:
-        """Enable a job."""
-        try:
-            result = await self._api.put(f"/schedule/{job_id}", data={"enabled": True})
-            if not result:
-                raise Exception(result.error)
-            return SkillResult.ok(result.data)
-        except Exception as e:
-            self.logger.warning(f"API enable_job failed, using fallback: {e}")
-            if job_id not in self._jobs:
-                return SkillResult.fail(f"Job not found: {job_id}")
-            self._jobs[job_id]["enabled"] = True
-            self._jobs[job_id]["next_run"] = self._calculate_next_run(self._jobs[job_id]["schedule"])
-            return SkillResult.ok(self._jobs[job_id])
+        """Enable a job. Not available: cron jobs are registered by the operator."""
+        return SkillResult.fail(AriaAPIClient._schedule_not_changed("enable_job"))
     
     @logged_method()
     async def disable_job(self, job_id: str) -> SkillResult:
-        """Disable a job."""
-        try:
-            result = await self._api.put(f"/schedule/{job_id}", data={"enabled": False})
-            if not result:
-                raise Exception(result.error)
-            return SkillResult.ok(result.data)
-        except Exception as e:
-            self.logger.warning(f"API disable_job failed, using fallback: {e}")
-            if job_id not in self._jobs:
-                return SkillResult.fail(f"Job not found: {job_id}")
-            self._jobs[job_id]["enabled"] = False
-            self._jobs[job_id]["next_run"] = None
-            return SkillResult.ok(self._jobs[job_id])
+        """Disable a job. Not available: cron jobs are registered by the operator."""
+        return SkillResult.fail(AriaAPIClient._schedule_not_changed("disable_job"))
     
     @logged_method()
     async def delete_job(self, job_id: str) -> SkillResult:
-        """Delete a job."""
-        try:
-            result = await self._api.delete(f"/schedule/{job_id}")
-            if not result:
-                raise Exception(result.error)
-            return SkillResult.ok({"deleted": job_id})
-        except Exception as e:
-            self.logger.warning(f"API delete_job failed, using fallback: {e}")
-            if job_id not in self._jobs:
-                return SkillResult.fail(f"Job not found: {job_id}")
-            job = self._jobs.pop(job_id)
-            return SkillResult.ok({"deleted": job_id, "name": job["name"]})
+        """Delete a job. Not available: cron jobs are registered by the operator."""
+        return SkillResult.fail(AriaAPIClient._schedule_not_changed("delete_job"))
     
     @logged_method()
     async def get_due_jobs(self) -> SkillResult:
@@ -231,47 +153,8 @@ class ScheduleSkill(BaseSkill):
     
     @logged_method()
     async def mark_job_run(self, job_id: str, success: bool = True) -> SkillResult:
-        """Mark a job as having run."""
-        run_data = {
-            "last_run": datetime.now(timezone.utc).isoformat(),
-            "last_success": success,
-        }
-        try:
-            result = await self._api.put(f"/schedule/{job_id}", data=run_data)
-            if not result:
-                raise Exception(result.error)
-            return SkillResult.ok(result.data)
-        except Exception as e:
-            self.logger.warning(f"API mark_job_run failed, using fallback: {e}")
-            if job_id not in self._jobs:
-                return SkillResult.fail(f"Job not found: {job_id}")
-            job = self._jobs[job_id]
-            job["last_run"] = run_data["last_run"]
-            job["run_count"] += 1
-            job["next_run"] = self._calculate_next_run(job["schedule"])
-            job["last_success"] = success
-            return SkillResult.ok(job)
-    
-    def _calculate_next_run(self, schedule: str) -> str | None:
-        """Calculate next run time from schedule expression."""
-        now = datetime.now(timezone.utc)
-
-        # Simple parsingfor "every X minutes/hours/days"
-        if schedule.startswith("every "):
-            parts = schedule[6:].split()
-            if len(parts) >= 2:
-                try:
-                    amount = int(parts[0])
-                    unit = parts[1].lower()
-                    
-                    if "minute" in unit:
-                        return (now + timedelta(minutes=amount)).isoformat()
-                    elif "hour" in unit:
-                        return (now + timedelta(hours=amount)).isoformat()
-                    elif "day" in unit:
-                        return (now + timedelta(days=amount)).isoformat()
-                except ValueError:
-                    pass
-        
-        # Default to 1 hour
-        return (now + timedelta(hours=1)).isoformat()
+        """Mark a job as having run. Not available: the scheduler records each run itself."""
+        return SkillResult.fail(AriaAPIClient._not_run(
+            "mark_job_run", "the scheduler records each run itself; no route lets a skill mark a job as run.",
+            f"read a job's last run and its status with {AriaAPIClient._use_instead('api_client__get_jobs')}.",
+        ))

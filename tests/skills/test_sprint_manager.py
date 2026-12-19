@@ -270,52 +270,21 @@ async def test_sprint_prioritize_not_stored_is_a_failure(mock_api):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_sprint_create_success(mock_api):
+@pytest.mark.parametrize("arguments", [
+    {"sprint_name": "Sprint 8"},
+    {"sprint_name": "Sprint 8", "start_date": "2026-03-01", "end_date": "2026-03-14", "capacity": 20},
+])
+async def test_sprint_create_answers_before_any_request_and_names_sprint_plan(mock_api, arguments):
+    """S-250: there is no sprint table and no route; the call that used to fail with 405 is not sent."""
     skill = _make_skill()
     skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(return_value=SkillResult.ok({"id": "s1", "name": "Sprint 8"}))
 
-    result = await skill.sprint_create(sprint_name="Sprint 8")
-    assert result.success
-    assert result.data["name"] == "Sprint 8"
-    mock_api.post.assert_called_once()
+    result = await skill.sprint_create(**arguments)
 
-
-@pytest.mark.asyncio
-async def test_sprint_create_with_dates_and_capacity(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(return_value=SkillResult.ok({
-        "id": "s2", "name": "Sprint 9", "start_date": "2026-03-01",
-        "end_date": "2026-03-14", "capacity": 20,
-    }))
-
-    result = await skill.sprint_create(
-        sprint_name="Sprint 9",
-        start_date="2026-03-01",
-        end_date="2026-03-14",
-        capacity=20,
-    )
-    assert result.success
-    call_kwargs = mock_api.post.call_args
-    payload = call_kwargs.kwargs.get("data", call_kwargs.args[1] if len(call_kwargs.args) > 1 else {})
-    assert payload.get("start_date") == "2026-03-01"
-    assert payload.get("end_date") == "2026-03-14"
-    assert payload.get("capacity") == 20
-
-
-@pytest.mark.asyncio
-async def test_sprint_create_failure(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(side_effect=Exception("Duplicate sprint name"))
-
-    result = await skill.sprint_create(sprint_name="Sprint 8")
-    assert not result.success
-    assert "Failed to create sprint" in result.error
+    assert result.success is False and result.data is None
+    assert result.error.startswith("sprint_create was not run and nothing was written: there is no sprint table")
+    assert 'sprint_manager__sprint_plan({"sprint_name": "Sprint 8", "goal_ids": ["<goal id>"]})' in result.error
+    assert mock_api.mock_calls == []
 
 
 # ---------------------------------------------------------------------------

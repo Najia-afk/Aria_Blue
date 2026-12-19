@@ -571,7 +571,7 @@ async def create_hourly_goal(body: CreateHourlyGoal, request: Request, db: Async
     )
     db.add(goal)
     await db.commit()
-    return {"created": True}
+    return {"created": True, "id": goal.id}
 
 
 @router.patch("/hourly-goals/{goal_id}")

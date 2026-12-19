@@ -3,11 +3,8 @@ Tests for the schedule skill (Layer 4 — orchestration).
 
 Covers:
 - Initialization and health check
-- Job CRUD (create, get, list, delete)
-- Due job detection
-- Enable / disable jobs
-- Mark job run
-- API fallback paths
+- Reading jobs (get, list, due) and the read fallbacks
+- The methods that would change the schedule: they answer before any request (S-250)
 """
 from __future__ import annotations
 
@@ -53,73 +50,31 @@ async def test_initialize(mock_api):
 
 
 # ---------------------------------------------------------------------------
-# Create Job
+# The schedule is the operator's: no method of the skill changes it
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_create_job_success(mock_api):
+@pytest.mark.parametrize("method, arguments", [
+    ("create_job", {"name": "hourly_check", "schedule": "every 1 hours", "action": "health_check"}),
+    ("create_job", {"name": "demo", "schedule": "*/15 * * * *", "type": "heartbeat"}),
+    ("enable_job", {"job_id": "job_1"}),
+    ("disable_job", {"job_id": "job_1"}),
+    ("delete_job", {"job_id": "job_1"}),
+    ("mark_job_run", {"job_id": "job_1", "success": True}),
+])
+async def test_a_method_that_would_change_the_schedule_answers_before_any_request(mock_api, method, arguments):
+    """S-250: these called /schedule routes that never existed, then answered from a store nothing fills."""
     skill = _make_skill()
     skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
+    job = {"id": "job_1", "name": "kept", "enabled": True, "schedule": "every 1 hours", "run_count": 0, "next_run": None}
+    skill._jobs["job_1"] = dict(job)
 
-    result = await skill.create_job(
-        name="hourly_check",
-        schedule="every 1 hours",
-        action="health_check",
-    )
-    assert result.success
-    mock_api.post.assert_called_once()
+    result = await getattr(skill, method)(**arguments)
 
-
-@pytest.mark.asyncio
-async def test_create_job_accepts_type_alias(mock_api):
-    """S-41: create_job must accept 'type' kwarg as an alias for 'action'."""
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(return_value=SkillResult.ok({
-        "id": "job_1", "name": "demo", "action": "heartbeat"
-    }))
-
-    result = await skill.create_job(
-        name="demo",
-        schedule="*/15 * * * *",
-        type="heartbeat",
-    )
-    assert result.success
-    assert result.data.get("action") == "heartbeat"
-
-
-@pytest.mark.asyncio
-async def test_create_job_missing_action_and_type(mock_api):
-    """S-41: create_job without action or type must fail gracefully."""
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-
-    result = await skill.create_job(
-        name="demo",
-        schedule="*/15 * * * *",
-    )
-    assert not result.success
-    assert "required" in result.error.lower()
-
-
-@pytest.mark.asyncio
-async def test_create_job_rejected_by_api_is_a_failure_not_a_phantom_job(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(return_value=SkillResult.fail("POST /schedule failed: 404"))
-
-    result = await skill.create_job(
-        name="phantom_job",
-        schedule="every 1 hours",
-        action="health_check",
-    )
-
-    assert not result.success and "NOT created" in result.error
-    assert skill._jobs == {}
+    assert result.success is False and result.data is None
+    assert result.error.startswith(f"{method} was not run and nothing was written: ")
+    assert "api_client__get_jobs({})" in result.error
+    assert mock_api.mock_calls == [] and skill._jobs == {"job_1": job}
 
 
 @pytest.mark.asyncio
@@ -132,6 +87,7 @@ async def test_get_job_success(mock_api):
     result = await skill.get_job(job_id="job_1")
     assert result.success
     assert result.data["id"] == "job_1"
+    mock_api.get.assert_awaited_once_with("/jobs/job_1")  # the route that serves one job (S-250)
 
 
 @pytest.mark.asyncio
@@ -183,38 +139,6 @@ async def test_list_jobs_enabled_only_fallback(mock_api):
 
 
 # ---------------------------------------------------------------------------
-# Enable / Disable
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_enable_job_fallback(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.put = AsyncMock(side_effect=Exception("API down"))
-    skill._jobs["job_1"] = {"id": "job_1", "enabled": False, "schedule": "every 1 hours", "next_run": None}
-
-    result = await skill.enable_job(job_id="job_1")
-    assert result.success
-    assert skill._jobs["job_1"]["enabled"] is True
-    assert skill._jobs["job_1"]["next_run"] is not None
-
-
-@pytest.mark.asyncio
-async def test_disable_job_fallback(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.put = AsyncMock(side_effect=Exception("API down"))
-    skill._jobs["job_1"] = {"id": "job_1", "enabled": True, "schedule": "every 1 hours", "next_run": "2026-01-01T00:00:00"}
-
-    result = await skill.disable_job(job_id="job_1")
-    assert result.success
-    assert skill._jobs["job_1"]["enabled"] is False
-    assert skill._jobs["job_1"]["next_run"] is None
-
-
-# ---------------------------------------------------------------------------
 # Due Jobs
 # ---------------------------------------------------------------------------
 
@@ -245,41 +169,3 @@ async def test_get_due_jobs_fallback(mock_api):
     result = await skill.get_due_jobs()
     assert result.success
     assert result.data["count"] == 1
-
-
-# ---------------------------------------------------------------------------
-# Delete Job
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_delete_job_fallback(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.delete = AsyncMock(side_effect=Exception("API down"))
-    skill._jobs["job_1"] = {"id": "job_1", "name": "deleteme"}
-
-    result = await skill.delete_job(job_id="job_1")
-    assert result.success
-    assert "job_1" not in skill._jobs
-
-
-# ---------------------------------------------------------------------------
-# Mark Job Run
-# ---------------------------------------------------------------------------
-
-@pytest.mark.asyncio
-async def test_mark_job_run_fallback(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.put = AsyncMock(side_effect=Exception("API down"))
-    skill._jobs["job_1"] = {
-        "id": "job_1", "schedule": "every 1 hours",
-        "run_count": 0, "last_run": None, "next_run": None,
-    }
-
-    result = await skill.mark_job_run(job_id="job_1", success=True)
-    assert result.success
-    assert result.data["run_count"] == 1
-    assert result.data["last_success"] is True

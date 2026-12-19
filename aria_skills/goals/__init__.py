@@ -23,11 +23,8 @@ class GoalSchedulerSkill(BaseSkill):
         default_priority: Default priority level (1-5)
     """
 
-    # S-284: the next step when a subtask write is not stored (no goal route stores subtasks).
-    _NO_SUBTASKS = (
-        "What you can do: the API has no place for subtasks of a goal. Create the step as its own goal "
-        "with api_client__create_goal and name the parent goal in its description."
-    )
+    # S-250: why the two subtask tools answer before any request.
+    _NO_SUBTASKS = "the API has no route and no table for subtasks of a goal."
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
@@ -380,36 +377,25 @@ class GoalSchedulerSkill(BaseSkill):
         title: str,
         description: str = "",
     ) -> SkillResult:
-        """Add a subtask to a goal."""
-        subtask = {
-            "title": title,
-            "description": description,
-            "status": "pending",
-            "created_at": datetime.now(timezone.utc).isoformat(),
-        }
-        what = f"Subtask '{title}' of goal {parent_id}"
-        try:
-            result = await self._api.post(f"/goals/{parent_id}/subtasks", data=subtask)
-            if refused := AriaAPIClient._not_stored(what, result, self._NO_SUBTASKS):
-                return SkillResult.fail(refused)
-            return SkillResult.ok(result.data)
-        except Exception as e:
-            return SkillResult.fail(AriaAPIClient._not_stored(what, e, self._NO_SUBTASKS))
+        """Add a subtask to a goal. Not available: answers with the call that creates the step as its own goal."""
+        step = AriaAPIClient._use_instead(
+            "api_client__create_goal", title="<title of the step>",
+            description=f"Step of goal {str(parent_id)[:80]}: <what to do>",
+        )
+        return SkillResult.fail(AriaAPIClient._not_run(
+            "add_subtask", self._NO_SUBTASKS,
+            f"create the step as its own goal and name its parent in the description: {step}.",
+        ))
     
     @logged_method()
     async def complete_subtask(self, parent_id: str, subtask_id: str) -> SkillResult:
-        """Mark a subtask as complete."""
-        what = f"The completion of subtask {subtask_id} of goal {parent_id}"
-        try:
-            result = await self._api.patch(
-                f"/goals/{parent_id}/subtasks/{subtask_id}",
-                data={"status": "completed", "completed_at": datetime.now(timezone.utc).isoformat()},
-            )
-            if refused := AriaAPIClient._not_stored(what, result, self._NO_SUBTASKS):
-                return SkillResult.fail(refused)
-            return SkillResult.ok(result.data)
-        except Exception as e:
-            return SkillResult.fail(AriaAPIClient._not_stored(what, e, self._NO_SUBTASKS))
+        """Mark a subtask as complete. Not available: answers with the call that closes a step kept as a goal."""
+        close = AriaAPIClient._use_instead(
+            "api_client__update_goal", goal_id="<id of the step's own goal>", status="completed", progress=100,
+        )
+        return SkillResult.fail(AriaAPIClient._not_run(
+            "complete_subtask", self._NO_SUBTASKS, f"if the step is its own goal, close that goal: {close}.",
+        ))
     
     @logged_method()
     async def get_summary(self) -> SkillResult:

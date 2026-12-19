@@ -64,7 +64,20 @@ async def test_set_goal_success(mock_api):
 
     result = await skill.set_goal(hour=10, goal="Write tests", priority="high")
     assert result.success
-    mock_api.post.assert_called_once()
+    # S-250: the keys POST /hourly-goals reads; the priority is stored as the goal's type
+    mock_api.post.assert_awaited_once_with("/hourly-goals", data={
+        "hour_slot": 10, "goal_type": "high", "description": "Write tests", "status": "pending",
+    })
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("priority", [{}, {"priority": None}, {"priority": ""}])
+async def test_set_goal_without_a_priority_stores_the_default(mock_api, priority):
+    skill = _make_skill()
+    skill._api = mock_api
+
+    assert (await skill.set_goal(hour=0, goal="Plan the day", **priority)).success
+    assert mock_api.post.await_args.kwargs["data"]["goal_type"] == "normal"
 
 
 @pytest.mark.asyncio
@@ -116,11 +129,11 @@ async def test_set_goal_not_stored_is_a_failure(mock_api, post):
 async def test_set_goal_success_answer_is_the_api_answer(mock_api):
     skill = _make_skill()
     skill._api = mock_api
-    mock_api.post = AsyncMock(return_value=SkillResult.ok({"created": True}))
+    mock_api.post = AsyncMock(return_value=SkillResult.ok({"created": True, "id": 41}))
 
     result = await skill.set_goal(hour=10, goal="Write tests", priority="high")
 
-    assert result.success and result.data == {"created": True}
+    assert result.success and result.data == {"created": True, "id": 41}  # the id complete_goal takes
 
 
 # ---------------------------------------------------------------------------
@@ -233,3 +246,8 @@ async def test_clear_past_goals_says_that_nothing_was_cleared():
     assert result.success is False and result.error.startswith("No hourly goal was cleared: ")
     assert "hourly_goals__complete_goal" in result.error
     assert skill._api.mock_calls == []
+    # S-250: the two calls that close a goal, with their arguments
+    assert result.error.endswith(
+        'What you can do: mark a goal done with hourly_goals__complete_goal({"goal_id": "<id>"}), or close it with '
+        'another status with api_client__update_hourly_goal({"goal_id": "<id>", "status": "failed"}).'
+    )

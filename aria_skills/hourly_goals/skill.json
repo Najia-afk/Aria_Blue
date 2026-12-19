@@ -14,7 +14,7 @@
   "tools": [
     {
       "name": "set_goal",
-      "description": "Create an hourly goal for focused short-term work.",
+      "description": "Create an hourly goal for focused short-term work. The answer holds the id of the stored goal.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -33,7 +33,7 @@
               "normal",
               "high"
             ],
-            "description": "Priority level (default: normal)"
+            "description": "Priority level (default: normal). Stored as the goal's type: an hourly goal has no separate priority field."
           }
         },
         "required": [

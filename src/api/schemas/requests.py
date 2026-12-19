@@ -71,9 +71,9 @@ class MoveGoal(BaseModel):
 
 
 class CreateHourlyGoal(BaseModel):
-    """Request body for POST /goals/hourly."""
-    hour_slot: str | None = None
-    goal_type: str | None = None
+    """Request body for POST /hourly-goals. hour_slot and goal_type are what the table requires (S-250)."""
+    hour_slot: int
+    goal_type: str = Field(min_length=1, max_length=50)
     description: str = ""
     status: str = "pending"
 
@@ -150,11 +150,11 @@ class CreateHeartbeat(BaseModel):
 
 
 class CreatePerformanceReview(BaseModel):
-    """Request body for POST /operations/performance-reviews."""
-    review_period: str | None = None
-    successes: list | None = None
-    failures: list | None = None
-    improvements: list | None = None
+    """Request body for POST /performance. The three texts may be sent as text or as a list of items (S-250)."""
+    review_period: str = Field(min_length=1, max_length=20)
+    successes: str | list | None = None
+    failures: str | list | None = None
+    improvements: str | list | None = None
 
 
 class CreateTask(BaseModel):

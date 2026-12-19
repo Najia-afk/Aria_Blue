@@ -65,7 +65,11 @@ async def test_log_review_success(mock_api):
         improvements=["Add caching"],
     )
     assert result.success
-    mock_api.post.assert_called_once()
+    # S-250: the keys POST /performance reads
+    mock_api.post.assert_awaited_once_with("/performance", data={
+        "review_period": "2026-02-24", "successes": ["Deployed v3"], "failures": ["Slow query"],
+        "improvements": ["Add caching"],
+    })
 
 
 @pytest.mark.asyncio
@@ -163,6 +167,23 @@ async def test_get_improvement_summary(mock_api):
     top_items = [item[0] for item in top]
     assert "Add caching" in top_items
     assert "Better docs" in top_items
+
+
+@pytest.mark.asyncio
+async def test_get_improvement_summary_reads_what_the_route_answers(mock_api):
+    """S-250: GET /performance answers {"logs": [...]} and each field is text, one item per line."""
+    skill = _make_skill()
+    skill._api = mock_api
+    mock_api.get = AsyncMock(return_value=SkillResult.ok({"count": 3, "logs": [
+        {"review_period": "daily", "improvements": "Add caching\nBetter docs"},
+        {"review_period": "daily", "improvements": " Add caching \n\n"},
+        {"review_period": "weekly", "improvements": None},
+    ]}))
+
+    result = await skill.get_improvement_summary()
+
+    assert result.success
+    assert result.data == {"top_improvements": [("Add caching", 2), ("Better docs", 1)], "total_reviews": 3}
 
 
 @pytest.mark.asyncio

@@ -172,7 +172,8 @@ async def test_a_tool_call_that_stored_nothing_answers_with_the_routes_reason(th
         "The update of goal goal-1 was NOT stored: the API answered HTTP 422: Goal not updated: "
         f"the request holds no field this route stores ({STORED_FIELDS}). No copy of it was kept."
     )
-    assert no_such_route.error.startswith("Subtask 'Step' of goal goal-1 was NOT stored: the API answered HTTP 404: Not Found.")
+    # S-250: the subtask routes do not exist, so the tool answers before any request reaches the API
+    assert no_such_route.error.startswith("add_subtask was not run and nothing was written: the API has no route")
     assert no_such_row.error.startswith(
         "The completion of hourly goal 7 was NOT stored: the API answered HTTP 404: Hourly goal 7 not found; nothing was updated."
     )

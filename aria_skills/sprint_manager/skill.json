@@ -57,7 +57,7 @@
     },
     {
       "name": "sprint_create",
-      "description": "Create a new sprint with optional start/end dates and capacity",
+      "description": "Create a new sprint with optional start/end dates and capacity. Not available at present: there is no sprint table, so the answer is a failure that says so and nothing is written. A sprint exists as the name its goals carry: put goals into it with sprint_manager__sprint_plan.",
       "parameters": {
         "type": "object",
         "properties": {

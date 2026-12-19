@@ -402,13 +402,20 @@ async def get_performance_logs(limit: int = 50, db: AsyncSession = Depends(get_d
     return {"logs": [p.to_dict() for p in rows], "count": len(rows)}
 
 
+def _review_text(value: str | list | None) -> str | None:
+    """A review field as its Text column holds it: a list becomes one item per line (S-250)."""
+    if isinstance(value, list):
+        return "\n".join(str(item) for item in value) or None
+    return value
+
+
 @router.post("/performance")
 async def create_performance_log(body: CreatePerformanceReview, db: AsyncSession = Depends(get_db)):
     log = PerformanceLog(
         review_period=body.review_period,
-        successes=body.successes,
-        failures=body.failures,
-        improvements=body.improvements,
+        successes=_review_text(body.successes),
+        failures=_review_text(body.failures),
+        improvements=_review_text(body.improvements),
     )
     db.add(log)
     await db.commit()

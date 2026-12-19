@@ -136,21 +136,17 @@ class SprintManagerSkill(BaseSkill):
         end_date: str = "",
         capacity: int = 0,
     ) -> SkillResult:
-        """Create a new sprint with optional dates and capacity."""
-        try:
-            payload: dict = {"name": sprint_name}
-            if start_date:
-                payload["start_date"] = start_date
-            if end_date:
-                payload["end_date"] = end_date
-            if capacity > 0:
-                payload["capacity"] = capacity
-            result = await self._api.post("/goals/sprints", data=payload)
-            if not result:
-                raise Exception(result.error)
-            return SkillResult.ok(result.data)
-        except Exception as e:
-            return SkillResult.fail(f"Failed to create sprint: {e}")
+        """Create a sprint. Not available: there is no sprint table; answers with the call that fills a sprint."""
+        from aria_skills.api_client import AriaAPIClient
+        plan = AriaAPIClient._use_instead(
+            "sprint_manager__sprint_plan", sprint_name=str(sprint_name)[:80], goal_ids=["<goal id>"],
+        )
+        return SkillResult.fail(AriaAPIClient._not_run(
+            "sprint_create",
+            "there is no sprint table, so a sprint cannot be created by itself and start_date, end_date and "
+            "capacity have no place. A sprint exists as the name its goals carry.",
+            f"put goals into the sprint, which starts it: {plan}.",
+        ))
 
     async def sprint_review(self, sprint: str = "current") -> SkillResult:
         """Generate a full retrospective review for a sprint."""

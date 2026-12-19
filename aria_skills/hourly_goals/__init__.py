@@ -21,10 +21,10 @@ class HourlyGoalsSkill(BaseSkill):
     Creates and tracks small goals for each hour slot.
     """
 
-    # S-284: the next step when an hourly goal is not stored.
+    # S-284: the next step when an hourly goal is not stored. S-250: a call can now succeed once it is corrected.
     _KEEP_AS_GOAL = (
-        "What you can do: call again later; if it fails the same way, keep the item as a goal "
-        "with api_client__create_goal."
+        "What you can do: if the reason names a field, correct it and call again; otherwise call again later, "
+        "and if it fails the same way keep the item as a goal with api_client__create_goal."
     )
     
     def __init__(self, config: SkillConfig):
@@ -65,20 +65,20 @@ class HourlyGoalsSkill(BaseSkill):
         Args:
             hour: Hour slot (0-23)
             goal: Goal description
-            priority: low, normal, high
+            priority: low, normal, high. Stored as the goal's type: an hourly goal has no priority field.
             
         Returns:
-            SkillResult with goal data
+            SkillResult with the API's answer, which holds the id of the stored goal
         """
         if hour < 0 or hour > 23:
             return SkillResult.fail("Hour must be 0-23")
         
+        # The keys POST /hourly-goals reads (S-250).
         goal_data = {
-            "hour": hour,
-            "goal": goal,
-            "priority": priority,
+            "hour_slot": hour,
+            "goal_type": priority or "normal",
+            "description": goal,
             "status": "pending",
-            "created_at": datetime.now(timezone.utc).isoformat(),
         }
         
         what = f"The hourly goal for hour {hour}"
@@ -187,7 +187,10 @@ class HourlyGoalsSkill(BaseSkill):
     @logged_method()
     async def clear_past_goals(self) -> SkillResult:
         """Clear goals from past hours. No API route deletes hourly goals, so nothing can be cleared."""
+        done = AriaAPIClient._use_instead("hourly_goals__complete_goal", goal_id="<id>")
+        closed = AriaAPIClient._use_instead("api_client__update_hourly_goal", goal_id="<id>", status="failed")
         return SkillResult.fail(
             "No hourly goal was cleared: the API has no route that deletes hourly goals, so the stored "
-            "goals are unchanged. What you can do: mark a goal done with hourly_goals__complete_goal."
+            f"goals are unchanged. What you can do: mark a goal done with {done}, or close it with another "
+            f"status with {closed}."
         )

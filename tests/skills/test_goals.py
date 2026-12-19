@@ -256,48 +256,24 @@ async def test_get_goal_success(mock_api):
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
-async def test_add_subtask(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    skill._status = SkillStatus.AVAILABLE
-    mock_api.post = AsyncMock(return_value=SkillResult.ok({"id": "sub_1", "title": "Sub"}))
-
-    result = await skill.add_subtask(parent_id="goal_1", title="Sub task")
-    assert result.success and result.data == {"id": "sub_1", "title": "Sub"}
-
-
-@pytest.mark.asyncio
-async def test_complete_subtask(mock_api):
-    skill = _make_skill()
-    skill._api = mock_api
-    mock_api.patch = AsyncMock(return_value=SkillResult.ok({"id": "sub_1", "status": "completed"}))
-
-    result = await skill.complete_subtask(parent_id="goal_1", subtask_id="sub_1")
-
-    assert result.success and result.data == {"id": "sub_1", "status": "completed"}
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("call, what", [
-    (lambda s: s.add_subtask(parent_id="goal_1", title="Do thing"), "Subtask 'Do thing' of goal goal_1 was NOT stored: "),
-    (lambda s: s.complete_subtask(parent_id="goal_1", subtask_id="goal_1_sub_1"),
-     "The completion of subtask goal_1_sub_1 of goal goal_1 was NOT stored: "),
+@pytest.mark.parametrize("call, tool, instead", [
+    (lambda s: s.add_subtask(parent_id="goal_1", title="Do thing"), "add_subtask", "api_client__create_goal("),
+    (lambda s: s.complete_subtask(parent_id="goal_1", subtask_id="goal_1_sub_1"), "complete_subtask", "api_client__update_goal("),
 ])
-async def test_subtask_not_stored_is_a_failure_that_names_the_tool_to_use(mock_api, call, what):
-    """S-284: no goal route stores subtasks; the copy in the process is not edited and reported as saved."""
+async def test_a_subtask_tool_answers_before_any_request_and_names_the_call_to_make(mock_api, call, tool, instead):
+    """S-250: no goal route stores subtasks, so nothing is sent; the copy in the process is not edited either."""
     skill = _make_skill()
     skill._api = mock_api
-    not_found = SkillResult.fail("POST /goals/goal_1/subtasks failed: the API answered HTTP 404: Not Found")
-    mock_api.post = AsyncMock(return_value=not_found)
-    mock_api.patch = AsyncMock(return_value=not_found)
     skill._goals["goal_1"] = {
         "id": "goal_1", "subtasks": [{"id": "goal_1_sub_1", "title": "Do thing", "status": "pending"}], "progress": 0,
     }
 
     result = await call(skill)
 
-    assert result.success is False and result.error.startswith(what + "the API answered HTTP 404: Not Found.")
-    assert "api_client__create_goal" in result.error
+    assert result.success is False and result.data is None
+    assert result.error.startswith(f"{tool} was not run and nothing was written: the API has no route and no table for subtasks")
+    assert instead in result.error
+    assert mock_api.mock_calls == []
     assert skill._goals["goal_1"]["subtasks"] == [{"id": "goal_1_sub_1", "title": "Do thing", "status": "pending"}]
 
 

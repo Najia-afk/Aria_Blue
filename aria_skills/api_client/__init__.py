@@ -8,6 +8,7 @@ Skills should use this instead of direct database access.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import re
@@ -344,6 +345,33 @@ class AriaAPIClient(BaseSkill):
         return (
             f"{what} was NOT stored: {why}. No copy of it was kept. "
             f"{next_step or AriaAPIClient._RETRY_OR_CORRECT}"
+        )
+
+    @staticmethod
+    def _use_instead(tool: str, **arguments: Any) -> str:
+        """S-250: a registered tool written as the call to make: name({"argument": value})."""
+        return f"{tool}({json.dumps(arguments, ensure_ascii=False)})"
+
+    @staticmethod
+    def _not_run(name: str, why: str, instead: str) -> str:
+        """S-250: what a tool answers when the API has no route or no store for it.
+
+        Nothing is sent: the caller returns this before any request. ``why`` says what is missing;
+        ``instead`` names the registered tool that does the closest thing, written with ``_use_instead``.
+        """
+        return f"{name} was not run and nothing was written: {why} What you can do: {instead}"
+
+    @staticmethod
+    def _schedule_not_changed(name: str) -> str:
+        """S-250: what a method that would change the job schedule answers: the schedule is the operator's."""
+        read = AriaAPIClient._use_instead("api_client__get_jobs")
+        ask = AriaAPIClient._use_instead(
+            "api_client__propose_improvement", title="<the job>", description="<what it runs, when, and why>",
+        )
+        return AriaAPIClient._not_run(
+            name,
+            "cron jobs are registered by the operator; no tool creates, changes, enables, disables or deletes a job.",
+            f"read the jobs with {read} and ask for a new or changed job with {ask}.",
         )
 
     async def get_memory(self, key: str) -> SkillResult:
@@ -2136,17 +2164,19 @@ class AriaAPIClient(BaseSkill):
     # -- Agents --------------------------------------------------------------
 
     async def list_agents(self, limit: int = 50, page: int = 1) -> SkillResult:
-        """List registered agents."""
+        """List registered agents. The route answers the whole list: limit and page are applied here."""
         try:
-            resp = await self._request_with_retry("GET", f"/agents?limit={limit}&page={page}")
-            return SkillResult.ok(resp.json())
+            resp = await self._request_with_retry("GET", "/agents/db")
+            agents = resp.json()
+            first = (max(page, 1) - 1) * limit
+            return SkillResult.ok(agents[first:first + limit] if isinstance(agents, list) else agents)
         except Exception as e:
             return SkillResult.fail(f"Failed to list agents: {e}")
 
     async def get_agent(self, agent_id: str) -> SkillResult:
         """Get agent details by ID."""
         try:
-            resp = await self._request_with_retry("GET", f"/agents/{agent_id}")
+            resp = await self._request_with_retry("GET", f"/agents/db/{agent_id}")
             if resp.status_code == 404:
                 return SkillResult.fail(f"Agent not found: {agent_id}")
             return SkillResult.ok(resp.json())
@@ -2159,25 +2189,20 @@ class AriaAPIClient(BaseSkill):
         config: dict | None = None,
         name: str | None = None,
     ) -> SkillResult:
-        """Spawn (create) a new agent."""
-        try:
-            data: dict[str, Any] = {"agent_type": agent_type}
-            if config:
-                data["config"] = config
-            if name:
-                data["name"] = name
-            resp = await self._request_with_retry("POST", "/agents", json=data)
-            return SkillResult.ok(resp.json())
-        except Exception as e:
-            return SkillResult.fail(f"Failed to spawn agent: {e}")
+        """Not available: no route spawns an agent for the client. Answers with the tool that starts a session."""
+        start = self._use_instead("agent_manager__spawn_agent", agent_type=str(agent_type)[:80])
+        return SkillResult.fail(self._not_run(
+            "spawn_agent", "the API has no route that spawns an agent for the client.",
+            f"start an agent session with {start}.",
+        ))
 
     async def terminate_agent(self, agent_id: str) -> SkillResult:
-        """Terminate (delete) an agent."""
-        try:
-            resp = await self._request_with_retry("DELETE", f"/agents/{agent_id}")
-            return SkillResult.ok(resp.json())
-        except Exception as e:
-            return SkillResult.fail(f"Failed to terminate agent: {e}")
+        """Not available: no route terminates an agent. Answers with the tool that ends an agent's session."""
+        end = self._use_instead("agent_manager__terminate_agent", session_id="<session id>")
+        return SkillResult.fail(self._not_run(
+            "terminate_agent", "the API has no route that terminates an agent.",
+            f"end an agent's session with {end}.",
+        ))
 
     # -- Knowledge Graph convenience -----------------------------------------
 
@@ -2249,17 +2274,13 @@ class AriaAPIClient(BaseSkill):
     # -- Schedule CRUD -------------------------------------------------------
 
     async def create_job(self, job: dict) -> SkillResult:
-        """Create a scheduled job."""
-        try:
-            resp = await self._request_with_retry("POST", "/schedule", json=job)
-            return SkillResult.ok(resp.json())
-        except Exception as e:
-            return SkillResult.fail(f"Failed to create job: {e}")
+        """Not available: the schedule is the operator's. Answers with the tools that read it and ask for a job."""
+        return SkillResult.fail(self._schedule_not_changed("create_job"))
 
     async def get_job(self, job_id: str) -> SkillResult:
         """Get a scheduled job by ID."""
         try:
-            resp = await self._request_with_retry("GET", f"/schedule/{job_id}")
+            resp = await self._request_with_retry("GET", f"/jobs/{job_id}")
             if resp.status_code == 404:
                 return SkillResult.fail(f"Job not found: {job_id}")
             return SkillResult.ok(resp.json())
@@ -2282,20 +2303,12 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.fail(f"Failed to list jobs: {e}")
 
     async def update_job(self, job_id: str, data: dict) -> SkillResult:
-        """Update a scheduled job."""
-        try:
-            resp = await self._request_with_retry("PUT", f"/schedule/{job_id}", json=data)
-            return SkillResult.ok(resp.json())
-        except Exception as e:
-            return SkillResult.fail(f"Failed to update job: {e}")
+        """Not available: the schedule is the operator's. Answers with the tools that read it and ask for a change."""
+        return SkillResult.fail(self._schedule_not_changed("update_job"))
 
     async def delete_job(self, job_id: str) -> SkillResult:
-        """Delete a scheduled job."""
-        try:
-            resp = await self._request_with_retry("DELETE", f"/schedule/{job_id}")
-            return SkillResult.ok(resp.json())
-        except Exception as e:
-            return SkillResult.fail(f"Failed to delete job: {e}")
+        """Not available: the schedule is the operator's. Answers with the tools that read it and ask for a change."""
+        return SkillResult.fail(self._schedule_not_changed("delete_job"))
 
     # -- Working Memory convenience ------------------------------------------
 
@@ -2319,7 +2332,7 @@ class AriaAPIClient(BaseSkill):
         """Log a performance review."""
         try:
             resp = await self._request_with_retry("POST", "/performance", json={
-                "period": period,
+                "review_period": period,
                 "successes": successes,
                 "failures": failures,
                 "improvements": improvements,
@@ -2377,9 +2390,9 @@ class AriaAPIClient(BaseSkill):
         """Set an hourly goal."""
         try:
             resp = await self._request_with_retry("POST", "/hourly-goals", json={
-                "hour": hour,
-                "goal": goal,
-                "priority": priority,
+                "hour_slot": hour,
+                "goal_type": priority,
+                "description": goal,
                 "status": "pending",
             })
             return SkillResult.ok(resp.json())
@@ -2403,7 +2416,7 @@ class AriaAPIClient(BaseSkill):
     ) -> SkillResult:
         """Update a social post."""
         try:
-            resp = await self._request_with_retry("PUT", f"/social/{post_id}", json=data)
+            resp = await self._request_with_retry("PATCH", f"/social/{post_id}", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to update social post: {e}")

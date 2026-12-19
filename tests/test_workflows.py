@@ -92,15 +92,15 @@ async def test_goal_subtask_lifecycle():
     assert not create_result.success
     assert create_result.error.startswith("Goal 'Write Tests' was NOT stored: API down.")
 
-    # 2. Add a subtask
+    # 2. Add a subtask (S-250: no route stores subtasks; the tool answers before any request)
     sub1 = await skill.add_subtask(parent_id="goal_1", title="Unit tests")
     assert not sub1.success
-    assert sub1.error.startswith("Subtask 'Unit tests' of goal goal_1 was NOT stored: API down.")
+    assert sub1.error.startswith("add_subtask was not run and nothing was written: ")
 
     # 3. Complete a subtask
     result = await skill.complete_subtask(parent_id="goal_1", subtask_id="goal_1_sub_1")
     assert not result.success
-    assert "was NOT stored" in result.error and skill._goals == {}
+    assert "was not run and nothing was written" in result.error and skill._goals == {}
 
 
 # ===========================================================================
@@ -282,37 +282,32 @@ async def test_sprint_workflow():
 
 @pytest.mark.asyncio
 async def test_schedule_job_execution_flow():
-    """Create job → check due → mark run → verify."""
+    """The job schedule is the operator's: the skill reads it and changes nothing (S-250)."""
     from aria_skills.schedule import ScheduleSkill
 
     api = AsyncMock()
     skill = ScheduleSkill(SkillConfig(name="schedule"))
     skill._api = api
     skill._status = SkillStatus.AVAILABLE
-
-    # Use fallback path for stateful testing
-    api.post = AsyncMock(side_effect=Exception("API down"))
     api.get = AsyncMock(side_effect=Exception("API down"))
-    api.put = AsyncMock(side_effect=Exception("API down"))
 
-    # 1. Create job
+    # 1. Creating a job is not available: nothing is sent and nothing is kept in the process
     job_result = await skill.create_job(
         name="hourly_health",
         schedule="every 1 hours",
         action="health_check",
     )
-    assert job_result.success
-    job_id = job_result.data["id"]
+    assert not job_result.success
+    assert "api_client__propose_improvement" in job_result.error and skill._jobs == {}
 
-    # 2. Force next_run to past
-    skill._jobs[job_id]["next_run"] = "2020-01-01T00:00:00+00:00"
-
-    # 3. Check due jobs
+    # 2. Due jobs are read; with the API down the answer is the empty read fallback
     due = await skill.get_due_jobs()
     assert due.success
-    assert due.data["count"] == 1
+    assert due.data["count"] == 0
 
-    # 4. Mark as run
-    mark = await skill.mark_job_run(job_id=job_id, success=True)
-    assert mark.success
-    assert mark.data["run_count"] == 1
+    # 3. Marking a run is not available either: the scheduler records its own runs
+    mark = await skill.mark_job_run(job_id="job_1", success=True)
+    assert not mark.success
+    assert "was not run and nothing was written" in mark.error
+    api.post.assert_not_called()
+    api.put.assert_not_called()

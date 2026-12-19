@@ -5,7 +5,6 @@ Performance logging skill.
 Tracks and logs Aria's performance metrics.
 Persists via REST API (TICKET-12: eliminate in-memory stubs).
 """
-from datetime import datetime, timezone
 from typing import Any
 
 from aria_skills.api_client import AriaAPIClient, get_api_client
@@ -21,10 +20,10 @@ class PerformanceSkill(BaseSkill):
     Records successes, failures, and improvement areas.
     """
 
-    # S-284: the next step when a review is not stored.
+    # S-284: the next step when a review is not stored. S-250: a call can now succeed once it is corrected.
     _KEEP_AS_FILE = (
-        "What you can do: call again later; if it fails the same way, keep the review in a file "
-        "with api_client__write_artifact."
+        "What you can do: if the reason names a field, correct it and call again; otherwise call again later, "
+        "and if it fails the same way keep the review in a file with api_client__write_artifact."
     )
     
     def __init__(self, config: SkillConfig):
@@ -64,7 +63,7 @@ class PerformanceSkill(BaseSkill):
         Log a performance review.
         
         Args:
-            period: Review period (e.g., "2024-01-15")
+            period: Review period, at most 20 characters (e.g., "daily", "2026-12-18")
             successes: Things that went well
             failures: Things that didn't work
             improvements: Areas to improve
@@ -72,12 +71,12 @@ class PerformanceSkill(BaseSkill):
         Returns:
             SkillResult with log ID
         """
+        # The keys POST /performance reads (S-250); it stores each list as text, one item per line.
         log = {
-            "period": period,
+            "review_period": period,
             "successes": successes,
             "failures": failures,
             "improvements": improvements,
-            "logged_at": datetime.now(timezone.utc).isoformat(),
         }
         
         what = f"The performance review for {period}"
@@ -116,14 +115,14 @@ class PerformanceSkill(BaseSkill):
             if not result:
                 raise Exception(result.error)
             api_data = result.data
-            logs = api_data if isinstance(api_data, list) else api_data.get("reviews", [])
+            logs = api_data if isinstance(api_data, list) else api_data.get("logs", [])
         except Exception as e:
             self.logger.warning(f"API get_improvement_summary failed, using fallback: {e}")
             logs = self._logs
         
         all_improvements = []
         for log in logs:
-            all_improvements.extend(log.get("improvements", []))
+            all_improvements.extend(self._items(log.get("improvements")))
         
         # Count frequency
         counts = {}
@@ -136,6 +135,13 @@ class PerformanceSkill(BaseSkill):
             "top_improvements": sorted_improvements[:10],
             "total_reviews": len(logs),
         })
+    
+    @staticmethod
+    def _items(value: Any) -> list[str]:
+        """The items of a review field: the API answers it as text, one item per line."""
+        if isinstance(value, str):
+            return [line.strip() for line in value.splitlines() if line.strip()]
+        return list(value or [])
     
     @logged_method()
     async def get_metrics(self, **kwargs) -> SkillResult:

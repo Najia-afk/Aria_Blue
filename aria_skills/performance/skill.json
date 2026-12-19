@@ -20,7 +20,7 @@
         "properties": {
           "period": {
             "type": "string",
-            "description": "Review period (daily, weekly, monthly)"
+            "description": "Review period (daily, weekly, monthly, or a date), at most 20 characters"
           },
           "successes": {
             "type": "array",
