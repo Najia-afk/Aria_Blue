@@ -3,11 +3,11 @@
 Served: the method-and-path pairs of the application as src/api/main.py builds it, read from its
 OpenAPI description in a child interpreter (the unit suite replaces ``db`` with a mock and importing
 the application reconfigures logging, so it is not imported into this process). No server, no database.
-Called: the paths passed to the client's request verbs in aria_skills/, read with ``ast``.
+Called: the paths passed to the client's request verbs in aria_skills/, read with ``ast`` by
+src/api/declared_map.py (PKG 16-T: the API reads the same calls for its declared map).
 """
 from __future__ import annotations
 
-import ast
 import json
 import os
 import re
@@ -20,8 +20,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CLIENT = "aria_skills/api_client/__init__.py"
-VERBS = {"get": "GET", "post": "POST", "patch": "PATCH", "put": "PUT", "delete": "DELETE"}
+API = ROOT / "src" / "api"
+if str(API) not in sys.path:
+    sys.path.insert(0, str(API))
+
+# The reading of the calls lives where the API reads it too (PKG 16-T): src/api/declared_map.py.
+import declared_map  # noqa: E402
+from declared_map import CLIENT, call_sites, same_path as _same_path  # noqa: E402
 
 # Call sites that may still name a pair no router serves: (file, method, path) -> the ticket that
 # removes the call. A site that is not listed here fails the build.
@@ -44,111 +49,6 @@ PATH_IS_AN_ARGUMENT = {
 }
 
 
-# ── Called: what the code asks for ───────────────────────────────────────────
-
-def _own_nodes(function: ast.AST):
-    """The nodes of a function body, without the bodies of the functions defined inside it."""
-    stack = list(ast.iter_child_nodes(function))
-    while stack:
-        node = stack.pop()
-        yield node
-        if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
-            stack.extend(ast.iter_child_nodes(node))
-
-
-def _templates(node: ast.AST, scopes: list) -> list[str] | None:
-    """The path templates an argument can hold, or None when it cannot be read.
-
-    Read: a literal, an f-string (each expression becomes ``{}``), both branches of a conditional,
-    a name assigned one of those in the same function, and the parameter of a local helper (what
-    the enclosing function passes to it). ``scopes`` are the enclosing functions, outermost first.
-    """
-    if isinstance(node, ast.Constant) and isinstance(node.value, str):
-        return [node.value]
-    if isinstance(node, ast.JoinedStr):
-        return ["".join(part.value if isinstance(part, ast.Constant) else "{}" for part in node.values)]
-    if isinstance(node, ast.IfExp):
-        branches = [_templates(node.body, scopes), _templates(node.orelse, scopes)]
-        return None if None in branches else branches[0] + branches[1]
-    if not (isinstance(node, ast.Name) and scopes):
-        return None
-    function = scopes[-1]
-    found = [
-        _templates(statement.value, [])
-        for statement in _own_nodes(function)
-        if isinstance(statement, ast.Assign)
-        and any(isinstance(target, ast.Name) and target.id == node.id for target in statement.targets)
-    ]
-    parameters = [argument.arg for argument in function.args.args]
-    if not found and len(scopes) > 1 and node.id in parameters:
-        for call in _own_nodes(scopes[-2]):
-            if isinstance(call, ast.Call) and isinstance(call.func, ast.Name) and call.func.id == function.name:
-                passed = dict(zip(parameters, call.args)) | {keyword.arg: keyword.value for keyword in call.keywords}
-                found.append(_templates(passed[node.id], scopes[:-1]) if node.id in passed else None)
-    if not found or None in found:
-        return None
-    return [template for templates in found for template in templates]
-
-
-def _client_names(tree: ast.AST) -> set[str]:
-    """The names a module binds to the API client: the targets of ``... = await get_api_client()``."""
-    names = set()
-    for node in ast.walk(tree):
-        if isinstance(node, ast.Assign) and any(
-            isinstance(call, ast.Call) and getattr(call.func, "id", getattr(call.func, "attr", "")) == "get_api_client"
-            for call in ast.walk(node.value)
-        ):
-            names |= {ast.unparse(target).rsplit(".", 1)[-1] for target in node.targets}
-    return names
-
-
-def _is_the_client(receiver: str, bound: set[str]) -> bool:
-    """``self._api``, ``api``, ``api_client`` and what the module binds to get_api_client().
-
-    Never another service's client: a skill keeps that one in ``self._client``.
-    """
-    name = receiver.rsplit(".", 1)[-1]
-    return "get_api_client(" in receiver or name in bound or name in ("_api", "api", "_api_client", "api_client")
-
-
-def _argument(call: ast.Call, position: int, name: str) -> ast.AST | None:
-    """An argument of a call, whether it was passed by position or by name."""
-    if len(call.args) > position:
-        return call.args[position]
-    return next((keyword.value for keyword in call.keywords if keyword.arg == name), None)
-
-
-def call_sites(root: Path) -> tuple[list[tuple], list[tuple]]:
-    """(sites, unread). A site is (file, line, function, method, path); unread holds the argument's source instead."""
-    sites, unread = [], []
-
-    def visit(node, scopes, rel, bound):
-        for child in _own_nodes(node):
-            if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
-                visit(child, scopes + [child], rel, bound)
-            if not (isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute)):
-                continue
-            verb, receiver = child.func.attr, ast.unparse(child.func.value)
-            if verb == "_request_with_retry":
-                named, argument = _argument(child, 0, "method"), _argument(child, 1, "path")
-                method = str(named.value).upper() if isinstance(named, ast.Constant) else "?"
-            elif verb in VERBS and (receiver == "self" if rel == CLIENT else _is_the_client(receiver, bound)):
-                method, argument = VERBS[verb], _argument(child, 0, "path")
-            else:
-                continue
-            where = (rel, child.lineno, scopes[-1].name if scopes else "<module>", method)
-            templates = _templates(argument, scopes)
-            if method == "?" or templates is None or not all(template.startswith("/") for template in templates):
-                unread.append((*where, ast.unparse(argument) if argument is not None else ""))
-                continue
-            sites.extend((*where, template.split("?", 1)[0]) for template in templates)
-
-    for path in sorted((root / "aria_skills").rglob("*.py")):
-        tree = ast.parse(path.read_text(encoding="utf-8"))
-        visit(tree, [], path.relative_to(root).as_posix(), _client_names(tree))
-    return sorted(set(sites)), sorted(set(unread))
-
-
 # ── Served: what the application registers ───────────────────────────────────
 
 _ROUTE_TABLE = """
@@ -161,11 +61,6 @@ except ModuleNotFoundError as missing:
 paths = main.app.openapi()["paths"]
 print("@@" + json.dumps({"routes": [[method.upper(), path] for path, operations in paths.items() for method in operations]}))
 """
-
-
-def _same_path(path: str) -> str:
-    """A route path with its parameters unnamed: /goals/{goal_id} and /files/{path:path} compare as {}."""
-    return re.sub(r"\{[^}]*\}", "{}", path)
 
 
 @pytest.fixture(scope="module")
@@ -333,3 +228,83 @@ class Client:
 ''', CLIENT)
 
     assert found == [] and [(function, method) for _, _, function, method, _ in unread] == [("send", "?")]
+
+
+# ── The declared map (PKG 16-T) rests on the same reading ────────────────────
+
+def _keys(value):
+    """Every key of a nested answer."""
+    if isinstance(value, dict):
+        return set(value) | {key for inner in value.values() for key in _keys(inner)}
+    return {key for inner in value for key in _keys(inner)} if isinstance(value, list) else set()
+
+
+def test_the_declared_map_holds_the_calls_this_test_reads_and_the_routes_the_application_serves(served, capsys):
+    built = declared_map.build(ROOT, API, consent=lambda name: name.endswith("__held"))
+    sites, _ = call_sites(ROOT)
+    called = {declared_map.route_key(site[3], site[4]) for site in sites if (site[0], site[3], site[4]) not in TOLERATED}
+    manifests = {path.parent.name for path in (ROOT / "aria_skills").glob("*/skill.json")}
+
+    with capsys.disabled():
+        print(f"\n16-T declared map: {built['sizes']}")
+
+    assert built["unavailable"] == [] and set(built["skills"]) == manifests
+    # Every route of the map is one the application serves, and every call the reader finds lands on one.
+    # A router main.py includes under a condition is served only where the condition holds.
+    sure = {tuple(key.split(" ", 1)) for key, route in built["routes"].items() if not route["included_if"]}
+    assert sure <= served, sorted(sure - served)[:10]
+    assert called <= set(built["routes"]), sorted(called - set(built["routes"]))[:10]
+    # A tool's routes are routes of the map; a route's tools and a table's routes are the same links, read backwards.
+    links = {(tool["id"], link["route"]) for tool in built["tools"].values() for link in tool["routes"]}
+    assert links and {route for _, route in links} <= set(built["routes"])
+    assert links == {(tool, route) for route, tools in built["route_tools"].items() for tool in tools}
+    assert any(route == "POST /goals" and tool.startswith("tool:goals:") for tool, route in links)
+    # One level through the client: a tool of another skill that calls a client method has that method's route.
+    assert any(link["via"].startswith("api_client.") for tool in built["tools"].values() for link in tool["routes"])
+    assert {link["access"] for route in built["routes"].values() for link in route["tables"]} == {"read", "write"}
+    assert all(link["table"] in built["tables"] for route in built["routes"].values() for link in route["tables"])
+    # Nothing in the map is a count.
+    assert not {"count", "calls", "requests"} & _keys(built)
+
+
+def test_a_folder_the_map_cannot_read_is_named_and_the_rest_is_built(tmp_path):
+    built = declared_map.build(tmp_path, API)
+
+    assert built["unavailable"] == ["the skills folder", "the skill manifests", "the consent gate"]
+    assert built["tools"] == {} and len(built["routes"]) > 100
+
+
+def test_a_tool_reaches_its_routes_directly_through_the_client_and_through_its_own_method(tmp_path):
+    for file, source in {
+        "aria_skills/demo/__init__.py": """
+class Demo:
+    async def listing(self):
+        return await self._api.get("/goals")
+
+    async def make(self, data):
+        await self._note()
+        return await self._api.create_goal(data)
+
+    async def _note(self):
+        return await self._api.post("/thoughts", data={})
+
+    async def blind(self, path):
+        return await self._api.get(path)
+""",
+        "aria_skills/api_client/__init__.py": """
+class Client:
+    async def create_goal(self, data):
+        return await self._request_with_retry("POST", "/goals", json=data)
+""",
+        "aria_skills/demo/skill.json": '{"name": "demo", "tools": [{"name": "listing"}, {"name": "make"}, {"name": "blind"}]}',
+    }.items():
+        target = tmp_path / file
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(source, encoding="utf-8")
+    tools = declared_map.build(tmp_path, API, consent=lambda name: name == "demo__make")["tools"]
+
+    assert tools["tool:demo:listing"]["routes"] == [{"route": "GET /goals", "via": "direct"}]
+    assert tools["tool:demo:make"]["routes"] == [{"route": "POST /goals", "via": "api_client.create_goal"},
+                                                 {"route": "POST /thoughts", "via": "self._note"}]
+    assert tools["tool:demo:make"]["guards"] == ["consent_gate"] and tools["tool:demo:listing"]["guards"] == []
+    assert tools["tool:demo:blind"]["routes"] == [] and tools["tool:demo:blind"]["unread"] is True
