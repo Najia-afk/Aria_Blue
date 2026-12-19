@@ -352,6 +352,8 @@ limits:
   register_scan: 500
   triage_rows: 200
   board_rows: 20
+  activity_days: 14
+  activity_days_max: 90
   packet_description_chars: 4000
   packet_criteria: 20
   packet_links: 20

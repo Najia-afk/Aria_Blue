@@ -70,8 +70,8 @@ NAVIGATION = (
         'Work',
         _section(
             'Goals and insight',
-            _link('📋 Sprint Board', '/sprint-board', '/goals'),
             _link('🎫 Tickets', '/tickets'),
+            _link('📋 Sprint Board', '/sprint-board', '/goals'),
             _link('💡 Proposals', '/proposals'),
             _link('📚 Lessons Learned', '/lessons'),
             _link('💭 Sentiment', '/sentiment'),
@@ -106,7 +106,6 @@ NAVIGATION = (
         'Operations',
         _section(
             'Engine',
-            _link('🧭 Operations Hub', '/operations'),
             _link('🎟️ Allowance and Failed Jobs', '/operations/allowance/'),
             _link('⏰ Cron Jobs', '/operations/cron/'),
             _link('🩺 System Health', '/operations/health/'),
@@ -118,7 +117,6 @@ NAVIGATION = (
             _link('🗺️ Architecture', '/architecture'),
             _link('📈 Performance', '/performance'),
             _link('📋 Queue Manager', '/task-queue', '/queue-manager'),
-            _link('⚙️ Services', '/services'),
             _link('📖 API Docs', '/api/docs', target='_blank'),
         ),
     ),
@@ -523,7 +521,13 @@ def create_app():
         # Removed — redirect to memories
         return redirect('/memories', code=301)
     
+    # 14-W: the page of services repeated the architecture page and Home: /services leads to the live
+    # flow. Its admin block (Service Controls) is served as it was, at /services/controls.
     @app.route('/services')
+    def services_folded():
+        return redirect('/architecture', code=301)
+
+    @app.route('/services/controls')
     def services():
         dynamic_host = request.host.split(':')[0]
         service_layers = [
@@ -825,10 +829,12 @@ def create_app():
     # ============================================
     # Operations Hub Routes (Sprint 7)
     # ============================================
+    # 14-W: the hub is folded into Home (its figures, its links, the live flow). operations.html
+    # stays in the tree, unrouted, until the owner has seen Home; the sub-pages below are as they were.
     @app.route('/operations')
     @app.route('/operations/')
     def operations():
-        return render_template('operations.html')
+        return redirect('/', code=301)
 
     @app.route('/operations/cron/')
     def operations_cron():

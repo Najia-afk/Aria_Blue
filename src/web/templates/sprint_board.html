@@ -25,6 +25,8 @@
     .goal-card { background:var(--bg-primary); border:1px solid var(--border-color); border-radius:8px; padding:0.65rem; cursor:grab; transition:all 0.2s; width:250px; min-width:250px; max-width:250px; }
     .goal-card:hover { border-color:var(--accent-primary); transform:translateY(-1px); box-shadow:0 4px 12px rgba(0,0,0,0.3); }
     .goal-card.dragging { opacity:0.5; transform:rotate(2deg); }
+    .goal-card.goal-card-named { border-color:var(--accent-primary); box-shadow:0 0 0 2px var(--accent-primary); }
+    .goal-ticket-link { display:block; margin-top:0.35rem; font-size:0.7rem; color:var(--text-secondary); text-decoration:underline; }
     .goal-card-header { display:flex; justify-content:space-between; align-items:center; margin-bottom:0.35rem; }
     .goal-card-title { font-size:0.8rem; font-weight:600; color:var(--text-primary); line-height:1.3; margin-bottom:0.25rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .goal-card-meta { display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap; }
@@ -107,6 +109,9 @@
         Quick Add
     </button>
 </div>
+
+<p style="margin:0 0 1rem; font-size:0.85rem; color:var(--text-secondary);">Tickets is the main view of the work: every goal
+    here is a ticket there, and each card opens its ticket. <a href="/tickets" style="color:inherit; text-decoration:underline;">Open Tickets →</a></p>
 
 <!-- ── Trends ──────────────────────────────────────────────────────── -->
 <div class="section-header" style="margin-bottom:0.75rem;">
@@ -272,12 +277,44 @@ async function loadBoard() {
             document.getElementById(`count-${col}`).textContent = goals.length;
             document.getElementById(`stat-${col}`).textContent = goals.length;
         });
+        linkCardsToTickets();
     } catch (err) {
         // Show error visually on the board
         const el = document.getElementById('cards-backlog');
         if (el) el.innerHTML = `<div style="color:#ef5350;padding:1rem;font-size:0.8rem;">Board load error: ${escapeHtml(err.message)}</div>`;
         console.error('loadBoard error:', err);
     }
+}
+
+// 14-W: goal and ticket are one thing. Each card opens its ticket (a ticket is named by its goal_id),
+// and a link from a ticket (/sprint-board#goal-<goal_id>) finds its card. Built as nodes.
+let namedGoalShown = false;
+
+function namedGoalId() {
+    try {
+        return location.hash.startsWith('#goal-') ? decodeURIComponent(location.hash.slice(1)) : '';
+    } catch (_) {
+        return '';
+    }
+}
+
+function linkCardsToTickets() {
+    const named = namedGoalId();
+    document.querySelectorAll('#kanbanBoard .goal-card[data-goal-id]').forEach(card => {
+        const goalId = card.dataset.goalId;
+        if (!goalId) return;
+        card.id = `goal-${goalId}`;
+        const link = document.createElement('a');
+        link.className = 'goal-ticket-link';
+        link.href = `/tickets/${encodeURIComponent(goalId)}`;
+        link.textContent = 'Open its ticket →';
+        link.draggable = false;
+        card.append(link);
+        if (card.id !== named) return;
+        card.classList.add('goal-card-named');
+        if (!namedGoalShown) card.scrollIntoView({ block: 'center', inline: 'center' });
+        namedGoalShown = true;
+    });
 }
 
 // ── Drag & Drop ──────────────────────────────────────────────────────

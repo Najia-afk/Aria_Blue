@@ -96,11 +96,8 @@ def settle(page, expression):
     page.wait_for_function(expression)
 
 
-# ── /operations ──────────────────────────────────────────────────────────────
+# ── What the Operations Hub read: the hub is folded into Home (14-W), its figures are tested there ──
 
-HUB_STATS = ("statSessions", "statCron", "statAgents", "statUptime", "statModels", "statSkills",
-             "qsTotalMessages", "qsCronRuns", "qsErrors", "qsTokens", "qsAvgLatency", "qsDbSize")
-HUB_LOADED = "!['statSessions', 'statCron', 'statUptime', 'qsDbSize'].some(id => document.getElementById(id).textContent === '—')"
 HUB_API = {
     "/health": {"status": "healthy", "uptime_seconds": 277500, "database": "connected", "version": "test"},
     # The three counters the hub showed under six other names.
@@ -113,45 +110,6 @@ HUB_API = {
     "/model-usage/stats": {"period_hours": 24, "total_requests": 1000, "total_tokens": 2500000, "avg_latency_ms": 4200},
     "/models/available": {"models": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}], "source": "db"},
 }
-
-
-def test_operations_hub_shows_each_number_from_the_route_that_holds_it(viewer, dashboard):
-    dashboard.api.update(HUB_API)
-    seen = open_page(viewer, dashboard, "/operations")
-    settle(viewer, HUB_LOADED)
-
-    assert viewer.locator(".ops-card-stat").all_text_contents() == [
-        "Sessions: 70", "Jobs: 20", "Agents: 9", "API uptime: 3d 5h", "Models: 4", "Skills used (24 h): 30"]
-    assert texts(viewer, *HUB_STATS[6:]) == {
-        "qsTotalMessages": "3500", "qsCronRuns": "not available", "qsErrors": "6",
-        "qsTokens": "2.5M", "qsAvgLatency": "4200 ms", "qsDbSize": "not available"}
-    assert viewer.locator(".quick-stat-label").all_text_contents() == [
-        "Messages (all sessions)", "Cron Runs Today", "Skill Errors (24 h)", "Tokens (24 h)",
-        "Avg Model Latency (24 h)", "DB Size"]
-    assert viewer.locator("#archAgentsSub").text_content() == "9 focus-specific agents"
-
-    # Reading only: every request left the proxy with the standard key and nothing stronger.
-    assert {call["method"] for call in dashboard.sent} == {"GET"}
-    for call in dashboard.sent:
-        assert call["headers"].get("X-API-Key") == STANDARD and ADMIN not in call["headers"].values()
-        assert "x-operator-key" not in {name.lower() for name in call["headers"]}
-    assert seen.errors == []
-
-
-@pytest.mark.parametrize("theme", ["dark", "light"])
-def test_operations_hub_says_not_available_when_the_api_does_not_answer_a_number(viewer, dashboard, theme):
-    # Every route answers {}: no figure may appear, and no literal one is left in the template.
-    seen = open_page(viewer, dashboard, "/operations", theme)
-    settle(viewer, HUB_LOADED)
-
-    assert set(texts(viewer, *HUB_STATS).values()) == {"not available"}
-    assert viewer.locator("#archAgentsSub").text_content() == "Focus-specific agents"
-    assert viewer.locator(".quick-stat-label").all_text_contents() == [
-        "Messages (all sessions)", "Cron Runs Today", "Skill Errors", "Tokens", "Avg Model Latency", "DB Size"]
-    assert viewer.evaluate("document.documentElement.getAttribute('data-theme')") == theme
-    for words in ("#qsDbSize", "#statSessions"):
-        assert viewer.evaluate(CONTRAST, words) >= 4.5
-    assert seen.errors == []
 
 
 # ── /sessions ────────────────────────────────────────────────────────────────
@@ -554,6 +512,88 @@ def test_home_says_not_available_when_the_newest_rows_are_all_heartbeats(viewer,
         "home-latest-activity": "not available", "home-latest-activity-at": "not available"}
 
 
+# ── / (home): the first row and the figures of the Operations Hub (14-W) ─────
+
+HEADLINE = ("home-head-health", "home-head-hers-now", "home-head-proposals", "home-head-consent", "home-head-messages",
+            "home-head-cron-runs", "home-head-skill-errors", "home-head-tokens", "home-head-latency", "home-head-db-size")
+HEADLINE_LOADED = """!['home-head-db-size', 'home-ticket-activity-note', 'home-latest-activity']
+    .some(id => document.getElementById(id).textContent === '-') && document.getElementById('home-tickets-by-state').children.length > 0"""
+ALL_TEXTS = "selector => [...document.querySelectorAll(selector)].map(element => element.textContent.trim())"
+BOX = "selector => { const box = document.querySelector(selector).getBoundingClientRect(); return [box.left, box.top, box.right, box.bottom]; }"
+TICKET_CATALOG = {"states": {"later": {"label": "Kept for later", "colour": "#3fb950", "order": 2},
+                             "now": {"label": "Worked on now", "colour": "#d29922", "order": 1}}}
+TICKET_ACTIVITY = {"days": 2, "states": ["now", "later"], "total": 6, "note": "UTC days, as the API counts them.",
+                   "by_day": {"2026-06-14": {"later": 1}, "2026-06-15": {"now": 3, "later": 2}}}
+ACTIVITY_DRAWN = {"labels": ["2026-06-14", "2026-06-15"], "datasets": [
+    {"label": "Worked on now", "data": [0, 3], "backgroundColor": "#d29922", "borderWidth": 0, "borderRadius": 2},
+    {"label": "Kept for later", "data": [1, 2], "backgroundColor": "#3fb950", "borderWidth": 0, "borderRadius": 2}]}
+HEADLINE_API = {**HUB_API, "/tickets/metadata": TICKET_CATALOG, "/tickets/activity": TICKET_ACTIVITY,
+                "/tickets/board": {"by_state": {"now": 3, "later": 4}, "total": 7}}
+
+
+def test_home_opens_with_the_headline_figures_beside_the_ticket_activity_and_the_flow_under_them(viewer, dashboard):
+    dashboard.api.update({**ALLOWANCE_API, **HOME_API, **HEADLINE_API})
+    viewer.set_viewport_size({"width": 1440, "height": 900})
+    seen = open_page(viewer, dashboard, "/")
+    settle(viewer, HEADLINE_LOADED)
+
+    # Her health, what is hers, what waits; then the Quick Stats of the hub, each from its route.
+    assert texts(viewer, *HEADLINE) == {
+        "home-head-health": "healthy", "home-head-hers-now": "37", "home-head-proposals": "25", "home-head-consent": "2",
+        "home-head-messages": "3500", "home-head-cron-runs": "not available", "home-head-skill-errors": "6",
+        "home-head-tokens": "2500000", "home-head-latency": "4200 ms", "home-head-db-size": "not available"}
+    assert viewer.evaluate(ALL_TEXTS, ".home-headline dt") == [
+        "Her health (API status)", "Model requests that are hers now", "Proposals that wait for the operator",
+        "Actions that wait for consent", "Worked on now", "Kept for later", "Messages (all sessions)", "Cron runs today",
+        "Skill errors, last 24 h", "Tokens, last 24 h", "Average model latency, last 24 h", "Database size"]
+    assert viewer.evaluate(ALL_TEXTS, "#home-tickets-by-state dd") == ["3", "4"]
+    # The chart is the answer of GET /tickets/activity under the names and colours of the catalog.
+    assert viewer.evaluate("window.__charts['home-ticket-activity']") == ACTIVITY_DRAWN
+    assert texts(viewer, "home-ticket-activity-note") == {"home-ticket-activity-note": TICKET_ACTIVITY["note"]}
+    # The panel on the left, the chart beside it, the flow at full width beneath, then the three blocks.
+    panel, chart, flow, blocks = (viewer.evaluate(BOX, selector) for selector in (
+        ".home-headline", ".home-activity", "#flow", ".home-questions"))
+    assert panel[2] <= chart[0] and abs(panel[1] - chart[1]) < 1
+    assert flow[1] >= max(panel[3], chart[3]) and blocks[1] >= flow[3]
+    assert flow[0] <= panel[0] + 1 and flow[2] >= chart[2] - 1
+    # The link cards of the hub joined Quick Access; Agents leads to the agent manager.
+    assert viewer.evaluate("[...document.querySelectorAll('.quick-links a.link-card')].map(a => a.getAttribute('href'))") == [
+        "/activities", "/creative-pulse", "/thoughts", "/search", "/chat/", "/operations/cron/", "/agent-manager",
+        "/operations/health/", "/models", "/skills"]
+    assert {call["method"] for call in dashboard.sent} == {"GET"}
+    for call in dashboard.sent:
+        assert call["headers"].get("X-API-Key") == STANDARD and "x-operator-key" not in {name.lower() for name in call["headers"]}
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_home_stacks_on_a_phone_and_says_not_available_for_each_headline_figure_the_api_does_not_give(viewer, dashboard, theme):
+    dashboard.api.update({"/thoughts": {"items": []}, "/memories": {"items": []}, "/activities": {"items": []}})
+    viewer.set_viewport_size({"width": 390, "height": 900})
+    seen = open_page(viewer, dashboard, "/", theme)
+    settle(viewer, HEADLINE_LOADED)
+
+    assert set(texts(viewer, *HEADLINE).values()) == {"not available"}
+    assert viewer.evaluate(ALL_TEXTS, "#home-tickets-by-state > *") == ["not available"]
+    assert texts(viewer, "home-ticket-activity-note") == {"home-ticket-activity-note": "The activity of the tickets is not available."}
+    assert viewer.evaluate("[document.getElementById('home-ticket-activity').hidden, Object.keys(window.__charts)]") == [True, []]
+    panel, chart, flow = (viewer.evaluate(BOX, selector) for selector in (".home-headline", ".home-activity", "#flow"))
+    assert chart[1] >= panel[3] and flow[1] >= chart[3]
+    assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    for words in ("#home-head-health", ".home-headline dt", ".home-headline dt a"):
+        assert viewer.evaluate(CONTRAST, words) >= 4.5, words
+    assert seen.errors == []
+
+
+def test_home_never_shows_a_record_written_out_as_the_latest_activity(viewer, dashboard):
+    work = {"id": "a2", "action": "cron_execution", "details": {"job_name": "six_hour_review"},
+            "description": "{'job': 'six_hour_review', 'result': {'ok': True}}", "created_at": "2026-06-15T09:30:00+00:00"}
+    dashboard.api.update({**HOME_API, "/activities": {"items": [HOME_API["/activities"]["items"][0], work]}})
+    open_page(viewer, dashboard, "/")
+    settle(viewer, "document.getElementById('home-latest-activity').textContent !== '-'")
+    assert texts(viewer, "home-latest-activity") == {"home-latest-activity": "cron_execution (job six_hour_review)"}
+
+
 def test_home_shows_the_time_of_each_row_and_the_date_of_the_last_activity(viewer, dashboard):
     dashboard.api.update({
         "/stats": {"activities_count": 9001, "thoughts_count": 9002, "memories_count": 9003,
@@ -584,12 +624,6 @@ def test_home_shows_the_time_of_each_row_and_the_date_of_the_last_activity(viewe
 
 MARKUP = "<img src=x onerror=window.__xss=1>"
 MARKED = {
-    "/operations": ({
-        "/engine/sessions/stats": {"total_sessions": MARKUP, "total_messages": MARKUP},
-        "/schedule": {"jobs_total": MARKUP}, "/engine/agents": {"total_agents": MARKUP},
-        "/skills/health/dashboard": {"hours": MARKUP, "overall": {"skills_monitored": MARKUP, "total_failures": MARKUP}},
-        "/model-usage/stats": {"period_hours": MARKUP, "total_requests": 1, "total_tokens": MARKUP, "avg_latency_ms": MARKUP},
-    }, HUB_LOADED, ["#statSessions", "#statCron", "#qsTokens", "#qsErrorsPeriod"]),
     "/operations/allowance/": ({
         "/engine/allowance": {"limit": MARKUP, "used": MARKUP, "basis": MARKUP, "text": MARKUP, "agent": {"left_now": MARKUP},
                               "reserves": {"operator_chat": {"used": MARKUP, "size": MARKUP}}},
@@ -630,7 +664,6 @@ def test_markup_in_an_answer_is_shown_as_text_on_the_corrected_pages(viewer, das
 # ── Every corrected page, without a browser ──────────────────────────────────
 
 @pytest.mark.parametrize("path, title, heading", [
-    ("/operations", "Aria — Operations", "<h1>Operations Hub</h1>"),
     ("/operations/allowance/", "Allowance and Failed Jobs", "<h1>Allowance and Failed Jobs</h1>"),
     ("/sessions", "Agent Sessions", "<h1>💬 Agent Sessions</h1>"),
     ("/chat/", "Aria Chat", 'id="chatTitle"'),

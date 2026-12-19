@@ -30,6 +30,8 @@ BEFORE = [
 ORPHANS = ["/operations", "/operations/cron/", "/operations/health/", "/operations/agents/", "/agents"]
 # Pages that became a tab of the Models page (PKG 14-Y): the old address leads to the tab.
 TABS = {"/model-manager": "/models#manage", "/models/manager": "/models#manage", "/model-usage": "/models#usage"}
+# 14-W: pages folded into another one. Each leads to the page that took it in and has no link of its own.
+FOLDED = {"/operations": "/", "/operations/": "/", "/services": "/architecture"}
 
 
 def _web_module():
@@ -59,6 +61,32 @@ def test_the_old_address_of_a_models_page_leads_to_its_tab(dashboard, old):
     answer = dashboard.client.get(old)
     assert answer.status_code == 301 and answer.headers["Location"].endswith(TABS[old])
 
+    assert [href for href in BEFORE + ORPHANS if href not in hrefs and href not in FOLDED] == []
+    assert not set(FOLDED) & set(hrefs)
+    # Tickets is the main view of the work: the first link of its section.
+    assert hrefs.index("/tickets") < hrefs.index("/sprint-board") < hrefs.index("/proposals")
+
+
+@pytest.mark.parametrize("path, target", FOLDED.items())
+def test_a_folded_page_leads_to_the_page_that_took_it_in(dashboard, path, target):
+    answer = dashboard.client.get(path)
+    assert (answer.status_code, answer.headers["Location"]) == (301, target)
+    assert dashboard.client.get(target).status_code == 200
+
+
+def test_the_folded_pages_have_no_link_and_the_service_controls_are_served_as_they_were(dashboard):
+    labels = " ".join(link["label"] for link in LINKS)
+    assert not re.search(r"Operations Hub|Services|Moltbook", labels)
+    # Both templates stay in the tree; the admin block of the services page is one link under the diagram.
+    assert (WEB / "templates/operations.html").is_file()
+    controls = dashboard.client.get("/services/controls")
+    assert controls.status_code == 200 and "Service Controls" in controls.get_data(as_text=True)
+    page = dashboard.client.get("/architecture").get_data(as_text=True)
+    assert page.index('id="flow"') < page.index('<a href="/services/controls">Service controls (admin)</a>')
+    # The sub-pages of the hub are as they were.
+    for path in ("/operations/cron/", "/operations/health/", "/operations/allowance/"):
+        assert dashboard.client.get(path).status_code == 200, path
+
 
 @pytest.mark.parametrize("href", PAGES)
 def test_every_link_of_the_registry_opens_a_page(dashboard, href):
@@ -83,7 +111,6 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/goals", "/sprint-board", "Work"),
     ("/tickets", "/tickets", "Work"),
     ("/tickets/T-abc", "/tickets", "Work"),
-    ("/operations", "/operations", "Operations"),
     ("/operations/cron/", "/operations/cron/", "Operations"),
     ("/operations/agents/aria/prompt", "/operations/agents/", "Operations"),
     ("/models", "/models", "Settings"),

@@ -7,6 +7,7 @@ them has read them from GET /tickets/metadata and typed none.
 """
 import re
 from types import SimpleNamespace
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -16,7 +17,7 @@ requests = pytest.importorskip("requests")
 
 from tests.unit.test_soul_and_swarm_pages import ADMIN, STANDARD, STATIC, browser, dashboard  # noqa: E402, F401
 from tests.unit.test_dashboard_numbers import (  # noqa: E402, F401
-    CONTRAST, MARKUP, TABLE_ROWS, open_page, settle, texts, viewer,
+    CONTRAST, MARKUP, STUBS, TABLE_ROWS, open_page, settle, texts, viewer,
 )
 
 TEMPLATES = STATIC.parent / "templates"
@@ -231,6 +232,125 @@ RUN_FIGURES = ("runs-open", "runs-ended", "runs-unfinished", "runs-threshold", "
 MARK_LABELS = ("ticket-met-label", "ticket-verified-label", "criteria-met-label", "criteria-verified-label")
 TICKET_TABLES = ("ticket-criteria", "ticket-links", "ticket-events")
 TICKET_LOADED = "document.getElementById('ticket-read-at').textContent !== '-'"
+
+
+# ── /tickets: the one work page (14-W) ───────────────────────────────────────
+
+WORK_CATALOG = {**CATALOG, "origins": {"desk": {"label": "Written at the desk"},
+                                       "board": {"label": "Copied from the board", "kind": "goal", "copied_from": "the goals"}}}
+ACTIVITY = {"days": 2, "states": ["now", "later"], "total": 6, "note": "UTC days, as the API counts them.",
+            "by_day": {"2026-06-14": {"later": 1}, "2026-06-15": {"now": 3, "later": 2}}}
+ACTIVITY_DRAWN = {"labels": ["2026-06-14", "2026-06-15"], "datasets": [
+    {"label": "Worked on now", "data": [0, 3], "backgroundColor": "#d29922", "borderWidth": 0, "borderRadius": 2},
+    {"label": "Kept for later", "data": [1, 2], "backgroundColor": "#3fb950", "borderWidth": 0, "borderRadius": 2}]}
+# The goal board loads Chart.js under this name; /tickets loads it the same way.
+CHART = {"chart.js@4": STUBS["chart.js"]}
+WAITING = {"id": FIRST, "title": MARKUP, "description": "What and why.", "category": "cron", "risk_level": "low",
+           "status": "proposed", "created_at": "2026-06-14T00:00:00Z"}
+DECIDED = {"id": SECOND, "title": "Rename a job", "status": "rejected", "reviewed_by": "operator",
+           "reviewed_at": "2026-06-15T00:00:00Z", "decision_note": "Not this week.", "created_at": "2026-06-13T00:00:00Z"}
+
+
+def test_tickets_opens_with_the_chart_then_the_counts_then_list_and_board_and_decides_only_through_the_proposal_routes(dashboard):
+    html, page = _main(dashboard, "/tickets")
+    places = [page.index(words) for words in (
+        'id="tickets-activity"', 'id="tickets-kind-views"', 'id="tickets-count-heading"', 'id="tickets-proposals"',
+        'id="tickets-list"', 'id="tickets-board-view"')]
+    assert places == sorted(places)
+    # Only "All" is typed: the views by kind are filled by the script.
+    assert re.findall(r'data-kind="([^"]*)"', page) == [""]
+    chart = '<script src="https://cdn.jsdelivr.net/npm/chart.js@4" async></script>'
+    assert chart in html and chart in (TEMPLATES / "sprint_board.html").read_text(encoding="utf-8")
+
+    # The one script that writes sends what the Proposals page sends, to its two paths, and names no key.
+    decisions = (STATIC / "js" / "ticket-proposals.js").read_text(encoding="utf-8")
+    assert "const PROPOSALS_PATH = '/api/proposals';" in decisions
+    assert re.findall(r"fetch\(`([^`]*)`", decisions) == ["${PROPOSALS_PATH}?${params}", "${PROPOSALS_PATH}/${encodeURIComponent(id)}"]
+    assert "new URLSearchParams({page: 1, per_page: 50})" in decisions and "{status: decision.status, note: note.value}" in decisions
+    assert re.findall(r"method: '(\w+)'", decisions) == ["PATCH"]
+    assert not re.search(r"https?://|operator-key|api-key|api_key|admin", decisions, re.IGNORECASE)
+    for script in (decisions, (STATIC / "js" / "ticket-activity.js").read_text(encoding="utf-8")):
+        assert not re.search(r"innerHTML|insertAdjacentHTML|outerHTML|document\.write", script)
+    # The proxy adds the operator's key where it did, and nowhere else.
+    proxy = (STATIC.parent / "app.py").read_text(encoding="utf-8")
+    assert proxy.count("X-Operator-Key'] = _admin_key") == 1 and "first_segment in ('goals', 'proposals')" in proxy
+
+
+def test_tickets_draws_the_activity_of_the_api_and_a_copied_goal_links_to_its_card_on_the_goal_board(viewer, dashboard):
+    copied = {**TICKETS["tickets"][1], "origin": "board"}
+    dashboard.api.update({"/tickets/metadata": WORK_CATALOG, "/tickets/activity": ACTIVITY,
+                          "/tickets": {**TICKETS, "tickets": [{**TICKETS["tickets"][0], "origin": "desk"}, copied]}})
+    seen = open_page(viewer, dashboard, "/tickets", stubs=CHART)
+    settle(viewer, LIST_LOADED + " && window.__charts && 'tickets-activity' in window.__charts")
+
+    assert viewer.evaluate("window.__charts['tickets-activity']") == ACTIVITY_DRAWN
+    assert viewer.locator("#tickets-activity-note").text_content() == ACTIVITY["note"]
+    assert viewer.evaluate("[...document.querySelectorAll('#tickets-rows a')].map(a => [a.textContent, a.getAttribute('href')])") == [
+        ["Buy <b>bread</b>", f"/tickets/{FIRST}"], [MARKUP, f"/tickets/{SECOND}"], ["from a goal", "/sprint-board#goal-goal-7"]]
+    assert "/api/tickets/activity" in seen.requests
+    _only_reads_with_the_standard_key(dashboard)
+    assert seen.errors == []
+
+
+def test_tickets_says_that_the_activity_is_not_available_when_the_api_does_not_answer_it(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": TICKETS})
+    seen = open_page(viewer, dashboard, "/tickets", stubs=CHART)
+    settle(viewer, LIST_LOADED + " && document.getElementById('tickets-activity-note').textContent !== '-'")
+
+    assert viewer.locator("#tickets-activity-note").text_content() == "The activity of the tickets is not available."
+    assert viewer.evaluate("[document.getElementById('tickets-activity').hidden, Object.keys(window.__charts)]") == [True, []]
+    assert seen.errors == []
+
+
+def test_the_proposals_view_shows_what_waits_first_and_a_decision_is_the_request_of_the_proposals_page(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": NO_TICKETS, "/proposals": {"items": [DECIDED, WAITING]}})
+    seen = open_page(viewer, dashboard, "/tickets")
+    settle(viewer, LIST_LOADED)
+    assert viewer.evaluate(TEXTS, "#tickets-kind-views button") == ["All", "Goals", "Proposals"]
+    assert not viewer.locator("#tickets-proposals").is_visible() and not [r for r in seen.requests if "proposals" in r]
+
+    viewer.click("#tickets-kind-views button[data-kind='proposal']")
+    settle(viewer, "document.querySelectorAll('#tickets-proposal-cards .ticket-proposal').length === 2")
+    assert viewer.evaluate("location.search") == "?kind=proposal"
+    assert viewer.evaluate(TEXTS, "#tickets-kind-views button[aria-pressed='true']") == ["Proposals"]
+    # What waits comes first, with the two decisions; what was decided shows who, when and the note.
+    assert viewer.evaluate(TEXTS, "#tickets-proposal-cards .ticket-proposal-title") == [MARKUP, "Rename a job"]
+    assert viewer.evaluate(TEXTS, "#tickets-proposal-cards button") == ["✅ Approve", "❌ Reject"]
+    decided = viewer.locator("#tickets-proposal-cards .ticket-proposal").nth(1).text_content()
+    assert "Decision by operator · 15/06/2026" in decided and "Not this week." in decided and "Created: 13/06/2026" in decided
+    assert viewer.evaluate("[window.__xss, document.querySelectorAll('#main-content img').length]") == [None, 0]
+    # The reads are the two the Proposals page sends (its "Proposed" filter, and all of them).
+    assert [r for r in seen.requests if r.startswith("/api/proposals")] == [
+        "/api/proposals?page=1&per_page=50&status=proposed", "/api/proposals?page=1&per_page=50"]
+    assert "/api/tickets?kind=proposal" in seen.requests
+
+    viewer.fill("#tickets-proposal-cards textarea", "Too wide.")
+    with viewer.expect_request(lambda request: request.method == "PATCH") as sent:
+        viewer.click("#tickets-proposal-cards .ticket-reject")
+    assert urlsplit(sent.value.url).path == f"/api/proposals/{FIRST}"
+    assert sent.value.post_data_json == {"status": "rejected", "note": "Too wide."}
+    settle(viewer, "!document.querySelector('#tickets-proposal-cards textarea').value")   # read again after the decision
+    writes = [call for call in dashboard.sent if call["method"] != "GET"]
+    assert [(call["method"], urlsplit(call["url"]).path) for call in writes] == [("PATCH", f"/proposals/{FIRST}")]
+    headers = requests.structures.CaseInsensitiveDict(writes[0]["headers"])
+    assert headers.get("X-Operator-Key") == ADMIN and headers.get("X-API-Key") == STANDARD
+    assert seen.errors == []
+
+
+def test_every_card_of_the_goal_board_opens_its_ticket_and_both_older_pages_name_the_main_view(viewer, dashboard):
+    for path in ("/sprint-board", "/proposals"):
+        _, page = _main(dashboard, path)
+        assert "Tickets is the main view of the work" in page and '<a href="/tickets' in page, path
+
+    dashboard.api["/goals/board"] = {"columns": {"todo": [{"goal_id": "goal-7", "title": MARKUP, "priority": 2, "progress": 40}]}}
+    open_page(viewer, dashboard, "/sprint-board")
+    settle(viewer, "document.querySelectorAll('#kanbanBoard .goal-ticket-link').length === 1")
+    assert viewer.evaluate("""[...document.querySelectorAll('#kanbanBoard .goal-card')]
+        .map(card => [card.id, card.querySelector('.goal-ticket-link').getAttribute('href')])""") == [["goal-goal-7", "/tickets/goal-7"]]
+    # A ticket that came from this goal links here: its card is marked.
+    viewer.evaluate("location.hash = '#goal-goal-7'; loadBoard()")
+    settle(viewer, "document.querySelectorAll('.goal-card.goal-card-named').length === 1")
+    assert viewer.evaluate("[window.__xss, document.querySelectorAll('#kanbanBoard img').length]") == [None, 0]
 
 
 def test_ticket_page_labels_every_field_and_types_no_mark_no_number_and_no_markup(dashboard):

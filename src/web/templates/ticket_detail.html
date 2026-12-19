@@ -157,7 +157,7 @@
         'ticket-id': held('ticket_id'),
         'ticket-state': ticket => stateBadge(catalog, ticket.state, ticket.block_kind),
         'ticket-kind': held('kind', kind => catalogLabel(catalog, 'kinds', kind)),
-        'ticket-origin': held('origin', origin => catalogLabel(catalog, 'origins', origin)),
+        'ticket-origin': ticket => withCopiedFrom(catalog, ticket, held('origin', origin => catalogLabel(catalog, 'origins', origin))(ticket)),
         'ticket-status': held('status'),
         'ticket-owner': held('assigned_to'),
         'ticket-rank': held('rank'),
