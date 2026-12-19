@@ -517,3 +517,19 @@ catalog's `routeSkill`. Suite at `s13-18`: engine 2954, api 2957, web 338.
 **To watch:** the first scheduled work cycle on the new path (quota errors and fallbacks now
 arrive through the service; their wording is matched by markers that were written for direct
 calls), and the request log's first tool rows.
+
+## 2026-12-19 20:45 to 21:00 UTC — through LiteLLM, and the model that answered is known again
+
+The lead had written "as agreed, the price" about losing the name of the model that answered.
+The owner: "euh no". She had not agreed, and both are possible.
+- The loss is a known LiteLLM behaviour: since v1.81.7 the proxy overwrites the answer's `model`
+  with the name the client asked for (issue 22709; v1.81.3 returned the resolved model; still
+  reported at v1.86.0; closed as completed on 24 June 2026, the fixed version not read). The
+  service here runs 1.81.12. An upgrade of the image is a maintenance-window item to check.
+- Without waiting for it: an answer that passed the service keeps the provider's id, and
+  OpenRouter says which model gave that id a few seconds later. `s13-20` = `d99035b`, live
+  20:51 UTC: the catalog names who can be asked and how (`answered_by` in `models.yaml`, by
+  provider label, with the provider's own key; not a model call); the usage row is written at
+  once as before and named afterwards (`LLMGateway._name_the_answer`). Checked with a real turn:
+  the row of 20:52:48 holds `nvidia/nemotron-3.5-lightning-20260807:free`, and the service's log
+  holds the call. Suite: engine 2955, api 2958, web 338.
