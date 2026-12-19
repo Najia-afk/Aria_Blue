@@ -321,7 +321,13 @@
     }
 
     function figure(value) {
-        return value == null || Number.isNaN(value) ? 'not available' : String(value);
+        if (value == null || Number.isNaN(value)) return 'not available';
+        return typeof value === 'number' ? formatFigure(value) : String(value);
+    }
+
+    // A count in the panel and the table: the muted colour at zero, the live one above it.
+    function countTone(value) {
+        return typeof value !== 'number' ? null : value > 0 ? 'live' : 'zero';
     }
 
     // A class name is made of a key of the answer only when the key is a plain word.
@@ -496,7 +502,7 @@
     function showCount(drawing) {
         const { edge, line, label } = drawing;
         const shown = edge.count > 0;
-        label.textContent = shown ? String(edge.count) : '';
+        label.textContent = shown ? figure(edge.count) : '';
         if (!shown) return;
         const point = line.getPointAtLength(line.getTotalLength() / 2);
         label.setAttribute('x', point.x.toFixed(1));
@@ -638,10 +644,11 @@
 
     function figureList(pairs) {
         const list = html('dl', 'status-figures');
-        pairs.forEach(([term, value, missing]) => {
+        pairs.forEach(([term, value, missing, tone]) => {
             const name = term instanceof Node ? term : html('dt', '', term);
             const held = html('dd', '', value);
             held.classList.toggle('unavailable', Boolean(missing));
+            toneFigure(held, missing ? null : tone);
             list.append(name, held);
         });
         return list;
@@ -668,7 +675,7 @@
         if (group.what) block.append(html('p', 'status-source', group.what));
         if (group.rows == null) block.append(html('p', 'status-source', 'not available'));
         else if (!group.rows.length) block.append(html('p', 'status-source', 'none'));
-        else block.append(figureList(group.rows.map(row => [rowTerm(row), 'count' in row ? figure(row.count) : '', 'count' in row && row.count == null])));
+        else block.append(figureList(group.rows.map(row => [rowTerm(row), 'count' in row ? figure(row.count) : '', 'count' in row && row.count == null, countTone(row.count)])));
         if (group.more > 0) block.append(html('p', 'status-source', `and ${group.more} more`));
         return block;
     }
@@ -710,7 +717,7 @@
         title.id = 'flow-panel-title';
         head.append(title, close);
         const parts = [head, html('p', 'status-source', inside ? inside.sub || '' : subLine(node))];
-        if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null])));
+        if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null, one.time ? null : countTone(one.value)])));
         else if (canRead(id)) parts.push(html('p', 'status-source', 'The inside of this node is not available: the API did not answer it.'));
         const lines = linesOf(id);
         [...(lines ? [lines] : []), ...(inside ? inside.groups : [])].forEach(group => parts.push(groupBlock(group)));
@@ -772,6 +779,7 @@
             const row = html('tr');
             const count = html('td', 'flow-figure', figure(edge.count));
             count.classList.toggle('unavailable', edge.count == null);
+            toneFigure(count, countTone(edge.count));
             row.append(html('td', '', nameOf(edge.source)), html('td', '', nameOf(edge.target)), count);
             if (edge.count === 0) {
                 row.hidden = !shown;

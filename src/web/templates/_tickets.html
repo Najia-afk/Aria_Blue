@@ -96,6 +96,10 @@
     /* The colour of a state is a dot: the words keep the colour of the text around them. */
     .ticket-state {
         white-space: nowrap;
+        padding: 0 8px;
+        border-radius: 6px;
+        /* A ring, not a border: the chip stands on the line of the text around it. */
+        box-shadow: 0 0 0 1px var(--ticket-state-colour, var(--border-color));
     }
     .ticket-state::before {
         content: '';
@@ -173,8 +177,11 @@
         gap: 8px;
         margin-right: 8px;
     }
-    .tickets-kinds button[aria-pressed="true"] {
-        border-color: var(--text-primary);
+    .tickets-kinds button[aria-pressed="true"],
+    .tickets-views button[aria-pressed="true"] {
+        border-color: var(--accent-solid);
+        background: var(--accent-solid);
+        color: #fff;
         font-weight: 600;
     }
     .ticket-copied-from {

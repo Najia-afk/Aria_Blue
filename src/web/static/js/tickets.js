@@ -68,7 +68,8 @@ function ticketField(row, name, format = String) {
 function ticketElement(tag, className, ...children) {
     const element = document.createElement(tag);
     if (className) element.className = className;
-    element.append(...children.map(child => child instanceof Node ? child : apiValueText(child)));
+    element.append(...children.map(child => child instanceof Node ? child
+        : typeof child === 'number' ? formatFigure(child) : apiValueText(child)));
     return element;
 }
 

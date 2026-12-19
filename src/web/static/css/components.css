@@ -558,6 +558,24 @@ tr:hover td {
     color: var(--text-secondary);
 }
 
+/* 15-H: a figure in the colour of what it says. Each token reads at 4.5:1 on a card in both
+   themes; the muted one is --text-secondary (--text-muted is below 4.5:1 on a dark card). */
+.figure-good { color: var(--success); }
+.figure-warn { color: var(--warning); }
+.figure-bad { color: var(--danger); }
+.figure-live { color: var(--accent-cyan); }
+.figure-zero { color: var(--text-secondary); font-weight: 400; }
+/* A state as a light before its word. */
+.figure-light::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: currentColor;
+}
+
 /* ================================
    GAP-FILL: classes referenced by templates but never defined.
    Found via a full class-usage audit against base.css/components.css/

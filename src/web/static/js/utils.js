@@ -104,6 +104,62 @@ function showApiValue(id, value, format) {
     el.classList.toggle('unavailable', value == null || Number.isNaN(value));
 }
 
+// ── 15-H: figures that read well, in the colour of what they say ─────────────
+// One helper for every page. `kind`: 'count' (thousands separators), 'compact' (from a million on,
+// the full number is the title), 'ms' (seconds from 1,000 ms on) or 'bytes' (MB, or GB from one on).
+const FIGURE_LOCALE = 'en-US';
+const FIGURE_UNITS = [[1e12, 'T'], [1e9, 'B'], [1e6, 'M']];
+const BYTES_MB = 1024 * 1024;
+const BYTES_GB = 1024 * BYTES_MB;
+
+// { text, full, missing }: `full` is the whole number where `text` is a shorter form of it.
+function figureParts(value, kind = 'count') {
+    const number = typeof value === 'number' ? value : Number(value);
+    if (value == null || value === '' || !Number.isFinite(number)) return { text: 'not available', full: '', missing: true };
+    const whole = number.toLocaleString(FIGURE_LOCALE, { maximumFractionDigits: 1 });
+    const short = (amount, unit) =>
+        `${amount.toLocaleString(FIGURE_LOCALE, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} ${unit}`;
+    if (kind === 'compact') {
+        const unit = FIGURE_UNITS.find(([size]) => Math.abs(number) >= size);
+        return unit ? { text: short(number / unit[0], unit[1]), full: whole } : { text: whole, full: '' };
+    }
+    if (kind === 'ms') {
+        return Math.abs(number) >= 1000 ? { text: short(number / 1000, 's'), full: `${whole} ms` } : { text: `${whole} ms`, full: '' };
+    }
+    if (kind === 'bytes') {
+        const [size, unit] = number >= BYTES_GB ? [BYTES_GB, 'GB'] : [BYTES_MB, 'MB'];
+        return { text: short(number / size, unit), full: `${whole} bytes` };
+    }
+    return { text: whole, full: '' };
+}
+
+function formatFigure(value, kind) {
+    return figureParts(value, kind).text;
+}
+
+// The colour of a figure, by the classes of components.css: good, warn, bad, live, zero, or none.
+const FIGURE_TONES = ['good', 'warn', 'bad', 'live', 'zero'];
+function toneFigure(element, tone) {
+    FIGURE_TONES.forEach(name => element.classList.toggle(`figure-${name}`, name === tone));
+}
+
+// A count that waits for the operator: the warning colour above zero, the muted one at zero.
+function waitingTone(count) {
+    return count > 0 ? 'warn' : 'zero';
+}
+
+// A figure of an API answer in the element `id`; `tone` is a name, or a function of the number.
+function showFigure(id, value, kind, tone) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    const shown = figureParts(value, kind);
+    el.textContent = shown.text;
+    if (shown.full) el.title = shown.full;
+    else el.removeAttribute('title');
+    el.classList.toggle('unavailable', Boolean(shown.missing));
+    toneFigure(el, shown.missing ? null : typeof tone === 'function' ? tone(Number(value)) : tone);
+}
+
 // ── Polling ─────────────────────────────────────────────────────────────────
 
 // The one poller of the pages (S-192). `task` runs every `intervalMs` while the tab is shown.
