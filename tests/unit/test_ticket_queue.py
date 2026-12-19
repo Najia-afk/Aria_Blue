@@ -236,6 +236,25 @@ def test_a_claim_opens_a_run_under_a_lease_and_answers_the_packet_labelled_as_da
     assert claimed["timeout_seconds"] < (entry.lease_expires_at - entry.claimed_at).total_seconds()
 
 
+def test_requests_she_held_back_for_a_ticket_start_its_entry_and_no_other(queue, monkeypatch):
+    import routers.engine_allowance as allowance
+
+    ticket, other = _ticket(queue), _ticket(queue, ticket_id="goal-2")
+    numbers = {"enforce": True, "start": False, "skip_text": "Allowance: cycle not started.",
+               "moved": {"start_held": True, "held_for": [str(ticket.id)]}}
+
+    async def held():
+        return numbers
+
+    monkeypatch.setattr(allowance, "get_allowance", held)
+    waits = queue.queue._allowance_waits
+
+    assert asyncio.run(waits(_entry(queue, ticket))) == ""  # S-276: what she held back for it is there for it
+    assert asyncio.run(waits(_entry(queue, other))) == "Allowance: cycle not started."
+    numbers["moved"]["start_held"] = False  # less is hers now than one turn needs, held or not
+    assert asyncio.run(waits(_entry(queue, ticket))) == "Allowance: cycle not started."
+
+
 def test_work_of_her_class_waits_for_the_allowance_and_a_ticket_that_moved_is_not_started(queue, monkeypatch):
     import routers.engine_allowance as allowance
 

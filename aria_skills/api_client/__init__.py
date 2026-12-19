@@ -1226,6 +1226,30 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Failed to get the allowance: {self._failure_reason(e)}")
 
+    async def move_allowance(
+        self, action: str, requests: int | None = None, ticket_id: str | None = None, until: str | None = None,
+        note: str | None = None, move_id: str | None = None, day: str | None = None,
+    ) -> SkillResult:
+        """Move requests inside your own share of the allowance: hold back, advance, release a move, or list a day's moves (S-276)."""
+        what = f"The move of your allowance ({action})"
+        try:
+            if action == "list":
+                resp = await self._request_with_retry("GET", "/engine/allowance/moves", params={"day": day} if day else None)
+            elif action == "release":
+                if not move_id:
+                    return SkillResult.fail(self._not_run(
+                        "move_allowance", "'release' names no move.", "give move_id: the id of the move, from the answer "
+                        "that made it or from action 'list'."))
+                resp = await self._request_with_retry("POST", f"/engine/allowance/moves/{move_id}/release", json={})
+            else:
+                body = {"kind": action, "requests": requests, "ticket_id": ticket_id, "until": until, "note": note}
+                resp = await self._request_with_retry(
+                    "POST", "/engine/allowance/moves", json={name: value for name, value in body.items() if value is not None})
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(self._not_stored(what, e) if action != "list" else
+                                    f"The moves of your allowance were not read: {self._failure_reason(e)}")
+
     async def get_job_failures(self, hours: int | None = None, job: str | None = None, **ignored: Any) -> SkillResult:
         """Why a scheduled job failed or was skipped: the runs of the period that did not finish, with the reason (read-only)."""
         try:

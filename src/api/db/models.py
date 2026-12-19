@@ -1951,6 +1951,35 @@ class EngineProviderQuotaState(Base):
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
 
+class EngineAllowanceMove(Base):
+    """What the agent moved inside its own share of the allowance (S-276): requests held back, or brought forward.
+
+    Read by aria_engine/allowance.py for the UTC day the row was made on; it never counts after
+    ``until_at`` (at the latest the provider's reset) or once ``ended_at`` is set. ``ticket_id`` is the
+    ticket a hold is for and carries no key. Never a balance, a reserve or a counter.
+    Clean-up: nothing removes a row. Rows of earlier days are the archive; allowance.moves.per_day
+    (aria_models/models.yaml) bounds the rows of a day.
+    """
+
+    __tablename__ = "allowance_moves"
+    __table_args__ = {"schema": "aria_engine"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # a key of allowance.moves.kinds
+    requests: Mapped[int] = mapped_column(Integer, nullable=False)
+    ticket_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    note: Mapped[str | None] = mapped_column(Text)
+    until_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    created_by: Mapped[str] = mapped_column(String(100), nullable=False)  # the agent its signature proved
+    created_by_session: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_reason: Mapped[str | None] = mapped_column(Text)
+
+
+Index("idx_allowance_moves_day", EngineAllowanceMove.created_at)
+
+
 class EngineRateLimitWindow(Base):
     """Persisted sliding-window event log for rate limiting (R-02).
 

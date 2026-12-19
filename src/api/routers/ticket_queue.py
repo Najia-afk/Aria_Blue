@@ -361,7 +361,25 @@ async def _allowance_waits(entry: TicketQueueEntry) -> str:
     if entry.request_class not in (None, AGENT):
         return ""
     answer = await get_allowance()
-    return str(answer.get("skip_text") or SKIP_MARK) if answer.get("enforce") and answer.get("start") is False else ""
+    if not answer.get("enforce") or answer.get("start") is not False:
+        return ""
+    moved = answer.get("moved") or {}
+    if moved.get("start_held") and str(entry.ticket_id) in (moved.get("held_for") or []):
+        return ""  # S-276: the requests she held back for this ticket are there for it
+    return str(answer.get("skip_text") or SKIP_MARK)
+
+
+async def _hold_spent(db: AsyncSession, ticket: Ticket, now: datetime) -> None:
+    """S-276: what the agent held back for this ticket is the ticket's from here: the hold ends as the run opens."""
+    from aria_engine.allowance import HOLD
+    from db.models import EngineAllowanceMove as Move
+
+    try:
+        async with db.begin_nested():
+            await db.execute(update(Move).where(Move.ticket_id == ticket.id, Move.kind == HOLD, Move.ended_at.is_(None))
+                             .values(ended_at=now, ended_reason=f"The run of ticket {ticket.ticket_id} opened."))
+    except Exception as exc:
+        logger.warning("Hold for ticket %s not ended: %s", ticket.ticket_id, exc)
 
 
 async def _cannot_start(db: AsyncSession, ticket: Ticket, entry: TicketQueueEntry, actor: _Actor) -> str:
@@ -480,6 +498,7 @@ async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
                   details={"entry": str(entry.id), "by": EXECUTOR, "agent": entry.agent_id, "session_id": str(session_id),
                            "attempt": entry.attempts, "lease_expires_at": entry.lease_expires_at.isoformat()}))
     prompt = _prompt(await _packet(db, ticket, entry))
+    await _hold_spent(db, ticket, now)
     await db.commit()
     budget = int(_delegation().DELEGATE_BUDGET["max_seconds"])
     answer["claimed"] = {

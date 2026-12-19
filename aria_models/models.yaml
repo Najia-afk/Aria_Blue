@@ -39,6 +39,14 @@ allowance:
   release_hour_utc: 22           # from this hour, what the two reserves have not used is the agent's
   cycle_window_hours: 24         # "room" = average requests of one of the agent's cycles in this window
   cycle_min_count: 4             # with fewer cycles in the window, room is one request
+  # S-276: what the agent moves inside its own share (aria_engine.allowance_moves). Nothing here, and
+  # no move, changes the two reserves above or the provider's counter. A move counts on its UTC day
+  # only; rows are kept (earlier days are the archive), at most per_day are made a day.
+  moves:
+    per_day: 20
+    kinds:
+      hold: "requests held back: they start no cycle and no wake-up, until released, until their time, or until the run of the ticket they are held for opens"
+      advance: "requests of the day's even refill that are there now"
 
 # ═══════════════════════════════════════════════════════════════════════
 # Sentiment scoring (S-241). Read through aria_models.loader.get_sentiment_settings().

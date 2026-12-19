@@ -72,6 +72,7 @@ api_client__<function>({"param": "value"})
 - `get_jobs` - Get scheduled jobs (live: bool)
 - `sync_jobs` - Sync jobs from aria
 - `get_allowance` - Read the daily allowance of model requests: yours now and today, last cycle, next refill, the reserves (no arguments)
+- `move_allowance` - Move requests inside your own share: `{"action": "hold", "requests": 40, "ticket_id": "..."}` keeps them from your cycles and wake-ups for a larger task; `{"action": "advance", "requests": 30}` brings part of the day's refill forward; `{"action": "release", "move_id": "..."}`; `{"action": "list"}`. The operator's reserves and the provider's counter are not moved by it.
 
 ## Configuration
 

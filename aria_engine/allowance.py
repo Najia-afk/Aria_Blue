@@ -35,6 +35,7 @@ LINE_KEY = "allowance_line"   # chat_sessions.metadata: the line the server wrot
 REFUSED_KIND = "allowance_refused"   # call_kind of the usage row of a request that was not sent
 REFUSAL_MARK = "Allowance: not sent."
 SKIP_MARK = "Allowance: cycle not started."
+HOLD, ADVANCE = "hold", "advance"   # allowance_moves.kind: the keys of the catalog's allowance.moves.kinds (S-276)
 UNREAD = "Your allowance could not be read just now; nothing is skipped or refused because of that."
 DAY = 86400
 
@@ -202,12 +203,20 @@ def reserve_sizes(settings: dict, limit: int) -> dict[str, int]:
     return sizes
 
 
+def _whole(value: Any) -> int:
+    try:
+        return max(0, int(value))
+    except (TypeError, ValueError):
+        return 0
+
+
 def _clock(epoch: float) -> str:
     return time.strftime("%H:%M UTC", time.gmtime(epoch))
 
 
 def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
-            current: bool, cycle: dict | None = None, blocked_until: float = 0.0, blocked_rule: str = "") -> dict[str, Any]:
+            current: bool, cycle: dict | None = None, blocked_until: float = 0.0, blocked_rule: str = "",
+            moves: dict | None = None) -> dict[str, Any]:
     """Every number of the allowance at ``now`` (epoch seconds), with its texts. No clock, database or network.
 
     report: what the provider last reported, or None. counts: provider requests of the UTC day by
@@ -215,6 +224,8 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
     on this UTC day; otherwise the last known limit stands and the day is counted from the rows.
     cycle: {count, average, last} of the agent's own cycles in the catalog window. blocked_until and
     blocked_rule: the gateway's quota block (S-146), when one stands.
+    moves: {held, advanced, held_for, rows} of the agent's own moves that count now (S-276). They are
+    counted inside the agent's share only: no reserve, limit or counter is computed from them.
     """
     cycle = dict(cycle or {})
     limit = int(report["limit"]) if report and report.get("limit") else None
@@ -250,9 +261,14 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
     average = cycle.get("average")
     room = max(1, math.ceil(average)) if average else 1  # too few cycles known: one request is room
     burst = min(own, max(int(own * _share(settings.get("burst_share"))), room))
+    moved = moves if isinstance(moves, dict) else {}
+    advanced = min(own - burst, _whole(moved.get("advanced")))  # brought forward: out of the refill of its own share
+    burst += advanced
     rate = (own - burst) / DAY  # requests per second: the rest of the agent's share, spread over the day
     paced = left_today if released else burst + rate * seconds - agent_spent
     left_now = max(0, math.floor(min(paced, left_today)))
+    held_back = min(_whole(moved.get("held")), max(0, left_today))  # held back: they start no cycle and no wake-up
+    free_now = max(0, left_now - held_back)
 
     def when(need: int) -> float:
         """Epoch second at which ``need`` requests are the agent's if nothing is spent meanwhile."""
@@ -272,8 +288,13 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
         agent={"share": own, "spent": agent_spent, "left_now": left_now, "left_today": max(0, left_today),
                "burst": burst},
         cycle={**cycle, "room": room}, released=released, release_at=release, reset_at=reset,
-        next_refill_at=when(left_now + 1), room_at=when(room),
-        start=not out["enforce"] or (left_now >= room and not blocked),
+        next_refill_at=when(left_now + 1), room_at=when(room + held_back),
+        start=not out["enforce"] or (free_now >= room and not blocked),
+        moved={"held": held_back, "advanced": advanced, "free_now": free_now,
+               "held_for": sorted(str(ticket) for ticket in moved.get("held_for") or []),
+               # whether an entry of a ticket named in held_for starts: the held requests are there for it
+               "start_held": not out["enforce"] or (left_now >= room and not blocked),
+               "rows": list(moved.get("rows") or [])},
     )
     read = report["read_at"]
     seen = (f"the provider counts {used} of {limit} used, read {_clock(read)}" if current else
@@ -292,12 +313,16 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
         f"Yours now: {left_now} requests; {max(0, left_today)} are still yours today ({seen}).{held} {did}{known}"
         f"Next refill: {_clock(out['next_refill_at'])}{pace}. {gift}"
         f"Unused requests stay yours until the provider's reset at {_clock(reset)}."
+        + (f" Moved by you today: {advanced} brought forward from the day's refill, {held_back} held back; "
+           f"free for a cycle or a wake-up now: {free_now}." if held_back or advanced else "")
         + ("" if settings.get("enforce") else " Shown only: enforcement is off, nothing is skipped or refused.")
     )
     out["skip_text"] = "" if out["start"] else (
         f"{SKIP_MARK}{held} No session was created and nothing failed." if blocked else
-        f"{SKIP_MARK} Yours now: {left_now} requests; a cycle of yours uses {room} on average. "
-        f"Room for a cycle at about {_clock(out['room_at'])}. No session was created and nothing failed.")
+        f"{SKIP_MARK} Yours now: {left_now} requests"
+        + (f", {held_back} of them held back by you" if held_back else "") + f"; a cycle of yours uses {room} on average. "
+        f"Room for a cycle at about {_clock(out['room_at'])}" + (", or when you release the hold" if held_back else "")
+        + ". No session was created and nothing failed.")
     # Not sent only when the balance is empty AND the provider's own counter says what is left is reserved.
     out["refusal"] = (
         f"{REFUSAL_MARK} Provider counter: used {used} of limit {limit}, read "
@@ -501,6 +526,28 @@ class Allowance:
             cycle["last"] = {"started_at": newest.timestamp(), "requests": used}
         return cycle
 
+    async def _moves(self, now: float) -> dict[str, Any]:
+        """What the agent moved inside its own share and that counts now (S-276); {} when it cannot be read."""
+        try:
+            from sqlalchemy import select
+            from db.models import EngineAllowanceMove as Move
+
+            async with self._engine.connect() as conn:
+                rows = (await conn.execute(select(
+                    Move.id, Move.kind, Move.requests, Move.ticket_id, Move.until_at, Move.note,
+                ).where(Move.created_at >= _utc(now - now % DAY), Move.ended_at.is_(None)).order_by(Move.created_at))).all()
+            live = [row for row in rows if row[4].timestamp() > now]
+            return {
+                "held": sum(row[2] for row in live if row[1] == HOLD),
+                "advanced": sum(row[2] for row in live if row[1] == ADVANCE),
+                "held_for": {str(row[3]) for row in live if row[1] == HOLD and row[3]},
+                "rows": [{"id": str(row[0]), "kind": row[1], "requests": row[2], "ticket_id": str(row[3]) if row[3] else None,
+                          "until_at": row[4].isoformat(), "note": row[5]} for row in live],
+            }
+        except Exception as exc:
+            logger.warning("Moves of the agent's own share not read, none is counted: %s", exc)
+            return {}
+
     async def snapshot(self, *, refresh: bool = False, now: float | None = None) -> dict[str, Any]:
         """balance() on today's rows and the provider's report. Reads only: nothing is written.
 
@@ -519,7 +566,7 @@ class Allowance:
             cycle = await self._cycle(conn, settings, aliases, now)
         blocked_until, blocked_rule = self._gateway.quota_block(key)
         return balance(settings, self._report, counts, now, current=self._current(settings, now), cycle=cycle,
-                       blocked_until=blocked_until, blocked_rule=blocked_rule)
+                       blocked_until=blocked_until, blocked_rule=blocked_rule, moves=await self._moves(now))
 
     async def cycle_line(self) -> str:
         """The labelled line for the prompt of a cycle that is about to start; "" without an allowance block."""
