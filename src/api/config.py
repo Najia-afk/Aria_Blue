@@ -119,7 +119,7 @@ STARTUP_TIME = datetime.now(timezone.utc)
 
 
 def _product_version() -> str:
-    """The one version (U-8): aria_engine/version.py, which every container of the stack mounts."""
+    """The one version (U-8): aria_engine/version.py, mounted beside this package in the API container."""
     try:
         from aria_engine.version import __version__
     except ImportError:  # this package alone, without the engine beside it
