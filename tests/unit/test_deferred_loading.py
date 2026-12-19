@@ -222,6 +222,24 @@ async def test_off_or_isolated_the_prompt_is_byte_for_byte_what_it_was(orchestra
         assert "reference_index" not in now.sections and len(now.prompt) > 50_000
 
 
+def test_switched_off_again_a_prompt_that_lists_moved_parts_keeps_the_call_that_returns_them(
+    orchestrator, tools, she_called, monkeypatch,
+):
+    monkeypatch.delenv("ARIA_DEFERRED_LOADING", raising=False)
+    config, registry = EngineConfig(soul_path=MIND), _Registry()
+    she_called({"notes__read"}, {"mind_files": orchestrator.mind_files, "pinned_tools": ["maps__draw"]})
+    lean = f"I am the agent.\n\n---\n\n{deferred.REFERENCE_HEADING}\n- {READ}(...) · a section"
+
+    assert asyncio.run(tools_for_turn(config, registry, _no_lookup, "agent", tools, SKILLS, "I am the agent.")).carried is tools
+    turn = asyncio.run(tools_for_turn(config, registry, _Db, "agent", tools, SKILLS, lean))
+
+    assert _names(turn.carried) == [*_names(tools), READ] and turn.allowed_skills == [*SKILLS, "deferred"]
+    parts = json.loads(asyncio.run(turn.execute("c1", READ, {"part": "GOALS.md"})).content)["parts"]
+    assert parts and parts[0]["part"] == "GOALS.md#1"
+    asyncio.run(turn.execute("c2", FIND, {"query": "map"}))
+    assert registry.ran == [FIND]  # no search tool while the setting is off: the registry is asked, as before
+
+
 # ── On: the tools ─────────────────────────────────────────────────────────────
 
 def test_on_a_turn_carries_what_she_called_with_success_and_what_she_pinned(tools, she_called):
@@ -241,7 +259,9 @@ def test_on_a_turn_carries_what_she_called_with_success_and_what_she_pinned(tool
 
 def test_with_nothing_to_project_from_or_a_failed_lookup_every_tool_is_carried(tools, she_called, monkeypatch):
     she_called(set())
-    assert asyncio.run(tools_for_turn(ON, _Registry(), _Db, "agent", tools, SKILLS)).carried is tools
+    turn = asyncio.run(tools_for_turn(ON, _Registry(), _Db, "agent", tools, SKILLS))
+    assert _names(turn.carried) == [*_names(tools), *OWN]  # the call that returns a moved section is there
+    assert "0 of your tools are deferred, by skill: none." in turn.carried[4]["function"]["description"]
 
     async def _fails(_db, _agent_id):
         raise RuntimeError("no database")

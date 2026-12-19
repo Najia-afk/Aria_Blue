@@ -17,6 +17,9 @@ On, for an agent that is not isolated:
 
 Pins are kept in agent_state.metadata["pinned_tools"]: deferred__unpin_tool removes a name, and a
 name the agent no longer holds leaves the list the next time it is written.
+
+A prompt that lists moved sections always has the call that returns them: a session created while
+the setting was on keeps deferred__read_reference, and only that, after it is switched off.
 """
 import difflib
 import json
@@ -36,6 +39,8 @@ FIND = f"{ENGINE_SKILL}__find_tool"
 PIN = f"{ENGINE_SKILL}__pin_tool"
 UNPIN = f"{ENGINE_SKILL}__unpin_tool"
 READ = f"{ENGINE_SKILL}__read_reference"
+OWN = (FIND, PIN, UNPIN, READ)
+REFERENCE_HEADING = "## Reference parts (moved out of this prompt by the server)"
 PINS_KEY = "pinned_tools"
 WHOLE_FILES = frozenset({"IDENTITY.md", "SOUL.md"})
 FOUND_PER_CALL = 8  # the schemas one search adds to a turn
@@ -130,7 +135,7 @@ def split_mind_file(filename: str, text: str, config: Any) -> tuple[str, list[Pa
 def reference_index(moved: list[Part]) -> str:
     """The server's list of the reference sections that moved, each with the call that returns it."""
     lines = [
-        "## Reference parts (moved out of this prompt by the server)",
+        REFERENCE_HEADING,
         "These reference sections of your mind files are not loaded with this prompt. Nothing was "
         "removed: each one is returned whole by the call on its line. The rules above stay loaded "
         "on every call.",
@@ -174,30 +179,32 @@ async def tools_for_turn(
     agent_id: str | None,
     tools: list[dict[str, Any]] | None,
     allowed_skills: list[str] | None,
+    system_prompt: str | None = None,
 ) -> TurnTools:
-    """The tools of one turn of ``agent_id``: ``tools`` as they are, or the carried set.
+    """The tools of one turn of ``agent_id``: ``tools`` as they are, or the carried set and the engine's tools.
 
-    As they are when the setting is off, for an isolated agent or no agent, when the agent has no
-    successful call in the window and no pin to project from, and when a lookup fails. The lookups
-    use a database session of their own, so a failure costs the turn nothing.
+    As they are when the setting is off, for an isolated agent or no agent, and when a lookup fails;
+    the lookups use a database session of their own, so a failure costs the turn nothing. An agent
+    with no successful call in the window and no pin has nothing to project from: every tool is
+    carried. A session whose prompt lists moved reference sections keeps the call that returns them
+    when the setting is off, and nothing else of this module.
     """
     whole = TurnTools(registry, tools, allowed_skills)
-    if not tools or not is_on(config):
+    on = is_on(config)
+    if not tools or not (on or REFERENCE_HEADING in (system_prompt or "")):
         return whole
     try:
         async with db_factory() as db:
             metadata = await _agent_metadata(db, agent_id)
             if metadata is None:
                 return whole
-            called = await _called_with_success(db, agent_id, _window_days(config))
+            called = await _called_with_success(db, agent_id, _window_days(config)) if on else set()
         held = {tool["function"]["name"]: tool for tool in tools}
-        keep = (called | set(metadata.get(PINS_KEY) or [])) & held.keys()
+        keep = (called | set(metadata.get(PINS_KEY) or [])) & held.keys() if on else set()
     except Exception as exc:
         logger.warning("Deferred loading skipped for agent %s, every tool is carried: %s", agent_id, exc)
         return whole
-    if not keep:
-        return whole
-    turn = _DeferredTurn(config, db_factory, agent_id, metadata, held, keep)
+    turn = _DeferredTurn(config, db_factory, agent_id, metadata, held, keep or set(held), OWN if on else (READ,))
     return TurnTools(
         registry, turn.carried, [*allowed_skills, ENGINE_SKILL] if allowed_skills else allowed_skills, turn,
     )
@@ -278,6 +285,7 @@ class _DeferredTurn:
         metadata: dict[str, Any],
         held: dict[str, dict[str, Any]],
         keep: set[str],
+        own: tuple[str, ...],
     ):
         self._config = config
         self._db_factory = db_factory
@@ -285,14 +293,17 @@ class _DeferredTurn:
         self._mind_files = metadata.get("mind_files")
         self._held = held
         self._deferred = {name: tool for name, tool in held.items() if name not in keep}
-        self._own = {FIND: self._find, PIN: self._pin, UNPIN: self._unpin, READ: self._read}
+        answers = {FIND: self._find, PIN: self._pin, UNPIN: self._unpin, READ: self._read}
+        self._own = {name: answers[name] for name in own}
         self._carried_while = (
             f"listed while you called it with success in the last {_window_days(config)} days, "
             f"found with {FIND} otherwise"
         )
         # Registry order, then the engine's tools, then what the turn finds: the head of the list
         # is the same from one request of the turn to the next.
-        self.carried = [tool for name, tool in held.items() if name in keep] + self._own_schemas()
+        self.carried = [tool for name, tool in held.items() if name in keep] + [
+            schema for schema in self._own_schemas() if schema["function"]["name"] in self._own
+        ]
 
     def _own_schemas(self) -> list[dict[str, Any]]:
         by_skill: dict[str, int] = {}

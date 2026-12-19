@@ -442,6 +442,7 @@ class ChatEngine:
             # S-271: what this turn carries. The registry's own list, skills and execute while the setting is off.
             turn_tools = await tools_for_turn(
                 self.config, self.tools, self._db_factory, session.agent_id, tools_for_llm, allowed_skills,
+                getattr(session, "system_prompt", None),
             )
             tools_for_llm, allowed_skills = turn_tools.carried, turn_tools.allowed_skills
             if context_messages is not None:
