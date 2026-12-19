@@ -14,9 +14,9 @@ const JOB_SKIPPED = 'skipped';
 const RUN_STATUSES = ['error', 'skipped'];
 // How many heartbeat rows a view asks for.
 const RUN_ROWS = 20;
-// The memory key under which the engine queues an action it holds for consent, and the status of
-// an entry that still waits (aria_engine/tool_registry.py).
-const CONSENT_QUEUE_KEY = 'pending_consent_actions';
+// The route that answers the actions the engine holds for consent (GET /digests/consent-queue),
+// and the status of an entry that still waits (aria_engine/tool_registry.py).
+const CONSENT_QUEUE_PATH = '/digests/consent-queue';
 const CONSENT_WAITING = 'pending_human_consent';
 
 // The JSON a read route answers, or null when it does not answer (no connection, or not 2xx).
@@ -65,18 +65,12 @@ function blockedUntilText(allowance) {
     return allowance.blocked_until ? formatDateTime(allowance.blocked_until) : 'not blocked';
 }
 
-// The entries that wait in the consent queue. None when the engine has never queued one (the
-// key does not exist: 404); null when the queue could not be read.
+// The entries that wait in the consent queue: none when the engine has never queued one (the
+// route answers an empty list); null when the route does not answer or its answer holds no list.
 async function readConsentQueue() {
-    try {
-        const response = await fetch(`${window.ARIA_API_BASE_URL}/memories/${CONSENT_QUEUE_KEY}`);
-        if (response.status === 404) return [];
-        if (!response.ok) return null;
-        const value = (await response.json()).value;
-        return Array.isArray(value) ? value.filter(entry => entry && entry.status === CONSENT_WAITING) : null;
-    } catch (_) {
-        return null;
-    }
+    const answer = await readApi(CONSENT_QUEUE_PATH);
+    if (!answer || !Array.isArray(answer.waiting)) return null;
+    return answer.waiting.filter(entry => entry && entry.status === CONSENT_WAITING);
 }
 
 // Fill a table body with rows of text cells. `cells` gives the texts of one row; a text that is

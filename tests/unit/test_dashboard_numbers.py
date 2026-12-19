@@ -451,10 +451,13 @@ HOME_API = {
     "/model-usage/stats": {"period_hours": 24, "total_requests": 1000},
     "/proposals": {"items": [], "total": 25, "page": 1, "limit": 1, "pages": 25},
     # Two entries still wait; the queue keeps what was decided as well.
-    "/memories/pending_consent_actions": {"key": "pending_consent_actions", "value": [
+    "/digests/consent-queue": {"total": 3, "waiting": [
         {"status": "pending_human_consent", "tool": "a"}, {"status": "pending_human_consent", "tool": "b"}, {"status": "done"}]},
     "/activities/timeline": [{"day": "2026-06-14", "count": 12}, {"day": "2026-06-15", "count": 34}],
-    "/activities": {"items": [{"id": "a1", "action": "goal_work", "description": "worked on a goal",
+    # The newest row is a heartbeat: the pulse of the scheduler is not what she did.
+    "/activities": {"items": [{"id": "a0", "action": "heartbeat", "created_at": "2026-06-15T09:59:00+00:00",
+                               "description": "{'timestamp': '2026-06-15T09:59:00', 'subsystems': {'soul': True}}"},
+                              {"id": "a1", "action": "goal_work", "description": "worked on a goal",
                                "created_at": "2026-06-15T09:15:00+00:00"}]},
     "/thoughts": {"items": []}, "/memories": {"items": []},
 }
@@ -515,6 +518,40 @@ def test_home_says_not_available_for_every_answer_the_api_does_not_give(viewer, 
     for words in ("#home-api-status", ".home-questions dt", ".home-questions dt a"):
         assert viewer.evaluate(CONTRAST, words) >= 4.5
     assert seen.errors == []
+
+
+def test_home_reads_the_consent_queue_from_its_route_and_cuts_the_latest_work_to_one_line():
+    script = (STATIC / "js" / "operator-status.js").read_text(encoding="utf-8")
+    assert "'/digests/consent-queue'" in script and "/memories/" not in script
+    home = (STATIC.parent / "templates" / "index.html").read_text(encoding="utf-8")
+    assert "latestWork(rows)" in home and "ACTIVITY_LINE_CHARS = 90" in home and "rows[0]" not in home
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+def test_home_labels_keep_their_width_beside_a_long_value_and_the_latest_work_is_one_short_line(viewer, dashboard, width):
+    work = {"id": "a1", "action": "goal_work", "skill": "goals", "description": "closed a stale ticket\n" * 30,
+            "created_at": "2026-06-15T09:15:00+00:00"}
+    dashboard.api.update({**ALLOWANCE_API, **HOME_API, "/activities": {"items": [HOME_API["/activities"]["items"][0], work]},
+                          "/engine/allowance": {"agent": {"left_now": 37}, "blocked_until": "2026-06-15T18:00:00+00:00"}})
+    viewer.set_viewport_size({"width": width, "height": 900})
+    seen = open_page(viewer, dashboard, "/")
+    settle(viewer, "!['home-jobs-failed', 'home-latest-activity'].some(id => document.getElementById(id).textContent === '-')")
+
+    line = texts(viewer, "home-latest-activity")["home-latest-activity"]
+    assert line.startswith("goal_work (skill goals): closed a stale ticket closed") and line.endswith("…") and len(line) == 90
+    # No label is squeezed to a word a line by the value beside it: each keeps half of its list.
+    assert viewer.evaluate("""Math.min(...[...document.querySelectorAll('.home-questions dt')]
+        .map(label => label.getBoundingClientRect().width / label.parentElement.clientWidth))""") >= 0.49
+    assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert seen.errors == []
+
+
+def test_home_says_not_available_when_the_newest_rows_are_all_heartbeats(viewer, dashboard):
+    dashboard.api.update({**HOME_API, "/activities": {"items": [HOME_API["/activities"]["items"][0]] * 3}})
+    open_page(viewer, dashboard, "/")
+    settle(viewer, "document.getElementById('home-latest-activity').textContent !== '-'")
+    assert texts(viewer, "home-latest-activity", "home-latest-activity-at") == {
+        "home-latest-activity": "not available", "home-latest-activity-at": "not available"}
 
 
 def test_home_shows_the_time_of_each_row_and_the_date_of_the_last_activity(viewer, dashboard):

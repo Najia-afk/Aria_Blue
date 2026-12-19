@@ -76,6 +76,23 @@
         color: inherit;
         text-decoration: underline;
     }
+    /* The list: a short column keeps its words whole and on one line, the title takes the width
+       that is left and wraps, and a narrow screen scrolls the table sideways. */
+    .tickets-table {
+        min-width: 760px;
+    }
+    .tickets-table th,
+    .tickets-table td {
+        white-space: nowrap;
+        overflow-wrap: normal;
+    }
+    .tickets-table th:nth-child(3),
+    .tickets-table td:nth-child(3) {
+        width: 100%;
+        min-width: 220px;
+        white-space: normal;
+        overflow-wrap: anywhere;
+    }
     /* The colour of a state is a dot: the words keep the colour of the text around them. */
     .ticket-state {
         white-space: nowrap;

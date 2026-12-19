@@ -115,6 +115,7 @@ NAVIGATION = (
         ),
         _section(
             'System',
+            _link('🗺️ Architecture', '/architecture'),
             _link('📈 Performance', '/performance'),
             _link('📋 Queue Manager', '/task-queue', '/queue-manager'),
             _link('⚙️ Services', '/services'),
@@ -444,6 +445,11 @@ def create_app():
         from flask import redirect
         return redirect('/', code=301)
     
+    @app.route('/architecture')
+    def architecture():
+        """The architecture flow (14-V): drawn from GET /flow; the page sends nothing else."""
+        return render_template('architecture.html')
+
     @app.route('/activities')
     def activities():
         return render_template('activities.html')

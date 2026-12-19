@@ -85,6 +85,33 @@ def test_tickets_page_types_no_state_no_kind_no_number_and_writes_no_markup(dash
         assert "innerHTML" not in source and not re.search(r"\b(POST|PUT|PATCH|DELETE)\b|method\s*:", source), written.name
 
 
+def test_tickets_list_keeps_short_columns_on_one_line_and_scrolls_sideways_on_a_phone(viewer, dashboard):
+    html, page = _main(dashboard, "/tickets")
+    assert '<table class="status-table tickets-table">' in page
+    assert re.search(r"\.tickets-table th,\s*\.tickets-table td \{[^}]*white-space: nowrap;[^}]*overflow-wrap: normal;", html)
+
+    long = [{**ticket, "title": "A title that goes on and on " * 12} for ticket in TICKETS["tickets"]]
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": {**TICKETS, "tickets": long}})
+    # The lines the text of a cell stands on (a cell is as high as its row, so its height says nothing).
+    lines = """selector => [...document.querySelectorAll(selector)].map(cell => {
+        const range = document.createRange();
+        range.selectNodeContents(cell);
+        return new Set([...range.getClientRects()].map(box => Math.round(box.top))).size;
+    })"""
+    for width, scrolls in ((1280, False), (390, True)):
+        viewer.set_viewport_size({"width": width, "height": 900})
+        open_page(viewer, dashboard, "/tickets")
+        settle(viewer, LIST_LOADED)
+        # Headers and the short cells stand on one line; only the title wraps.
+        assert viewer.evaluate(lines, ".tickets-table th") == [1] * 7
+        short = viewer.evaluate(lines, ".tickets-table td:not(:nth-child(3))")
+        assert len(short) == 12 and max(short) == 1
+        assert max(viewer.evaluate(lines, ".tickets-table td:nth-child(3)")) > 1
+        wrap = "(() => { const wrap = document.querySelector('#tickets-list .status-table-wrap'); return wrap.scrollWidth > wrap.clientWidth; })()"
+        assert viewer.evaluate(wrap) is scrolls
+        assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+
+
 def test_tickets_list_shows_the_tickets_of_the_api_under_the_labels_of_the_catalog(viewer, dashboard):
     dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": TICKETS})
     seen = open_page(viewer, dashboard, "/tickets")
