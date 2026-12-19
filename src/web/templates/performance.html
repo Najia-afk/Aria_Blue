@@ -24,11 +24,6 @@
     .stat-card.purple .value { color: #a855f7; }
     .stat-card.orange .value { color: #f59e0b; }
 
-    /* Charts */
-    .charts-row { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 25px; }
-    .chart-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 20px; }
-    .chart-card h4 { font-size: 13px; font-weight: 600; color: var(--text-secondary); margin-bottom: 12px; }
-    .chart-card canvas { max-height: 250px; }
 
     /* Performance Cards */
     .section-title { font-size: 15px; font-weight: 600; margin: 20px 0 12px; display: flex; align-items: center; gap: 8px; }
@@ -45,16 +40,8 @@
     .performance-section-content.success { border-left: 3px solid #22c55e; }
     .performance-section-content.failure { border-left: 3px solid #ef4444; }
     .performance-section-content.improvement { border-left: 3px solid #f59e0b; }
+    .performance-section-content.closing { max-height: 320px; overflow-y: auto; }
 
-    /* Task Cards */
-    .task-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 14px 16px; margin-bottom: 10px; }
-    .task-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 6px; }
-    .task-title { font-weight: 600; font-size: 14px; }
-    .task-status { font-size: 11px; padding: 2px 8px; border-radius: 10px; font-weight: 600; }
-    .task-status.pending { background: rgba(245,158,11,0.2); color: #f59e0b; }
-    .task-status.in_progress { background: rgba(59,130,246,0.2); color: #3b82f6; }
-    .task-status.completed, .task-status.done { background: rgba(34,197,94,0.2); color: #22c55e; }
-    .task-meta { font-size: 12px; color: var(--text-muted); display: flex; gap: 12px; flex-wrap: wrap; }
 
     .empty-state { text-align: center; padding: 50px 20px; color: var(--text-secondary); background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; }
 
@@ -71,73 +58,54 @@
 
     .btn-add { padding: 8px 16px; background: var(--accent-primary); color: white; border: none; border-radius: 8px; cursor: pointer; display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; }
 
-    @media (max-width: 768px) { .charts-row { grid-template-columns: 1fr; } .tabs { overflow-x: auto; } .tab-btn { padding: 10px 16px; font-size: 13px; white-space: nowrap; } }
+    @media (max-width: 768px) { .tabs { overflow-x: auto; } .tab-btn { padding: 10px 16px; font-size: 13px; white-space: nowrap; } }
 </style>
 {% endblock %}
 
 {% block content %}
 <div class="page-header" style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:12px">
     <div>
-        <h1>📊 Performance & Tasks</h1>
-        <p>Track reviews, tasks & performance analytics</p>
+        <h1>📊 Performance reviews</h1>
+        <p>Each run of her review jobs, with the tickets closed or blocked in its period, and the reviews she wrote. Work is on the Tickets page.</p>
     </div>
     <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center;">
-        <a class="btn btn-secondary btn-sm" href="/task-queue">📋 Open Queue Manager</a>
         <button class="btn-add" onclick="showAddReviewModal()">➕ Add Review</button>
     </div>
 </div>
 
 <div class="stats-grid">
     <div class="stat-card blue">
-        <h4>Reviews</h4>
-        <div class="value" id="review-count">-</div>
-    </div>
-    <div class="stat-card orange">
-        <h4>Pending Tasks</h4>
-        <div class="value" id="pending-tasks">-</div>
+        <h4>Review runs listed</h4>
+        <div class="value" id="run-count">-</div>
     </div>
     <div class="stat-card purple">
-        <h4>In Progress</h4>
-        <div class="value" id="inprogress-tasks">-</div>
-    </div>
-    <div class="stat-card green">
-        <h4>Completed Tasks</h4>
-        <div class="value" id="completed-tasks">-</div>
+        <h4>Written reviews</h4>
+        <div class="value" id="review-count">-</div>
     </div>
 </div>
 
 <!-- Tabs -->
 <div class="tabs">
-    <button class="tab-btn active" data-tab="reviews">
-        📊 Reviews <span class="badge" id="tab-badge-reviews">-</span>
+    <button class="tab-btn active" data-tab="runs">
+        🔁 Review runs <span class="badge" id="tab-badge-runs">-</span>
     </button>
-    <button class="tab-btn" data-tab="tasks">
-        📋 Tasks <span class="badge" id="tab-badge-tasks">-</span>
+    <button class="tab-btn" data-tab="reviews">
+        📝 Written reviews <span class="badge" id="tab-badge-reviews">-</span>
     </button>
 </div>
 
-<!-- ═══ REVIEWS TAB ═══ -->
-<div class="tab-panel active" id="panel-reviews">
-    <div class="charts-row">
-        <div class="chart-card">
-            <h4>📊 Reviews by Period</h4>
-            <canvas id="chart-review-periods"></canvas>
-        </div>
-        <div class="chart-card">
-            <h4>📈 Task Status Distribution</h4>
-            <canvas id="chart-task-status"></canvas>
-        </div>
+<!-- ═══ REVIEW RUNS TAB ═══ -->
+<div class="tab-panel active" id="panel-runs">
+    <p id="review-jobs" style="font-size:12px;color:var(--text-muted);margin-bottom:12px;"></p>
+    <div class="performance-list" id="runs-list">
+        <div class="empty-state">Loading review runs...</div>
     </div>
-    <h3 class="section-title">📝 Performance Reviews</h3>
+</div>
+
+<!-- ═══ WRITTEN REVIEWS TAB ═══ -->
+<div class="tab-panel" id="panel-reviews">
     <div class="performance-list" id="reviews-list">
         <div class="empty-state">Loading performance reviews...</div>
-    </div>
-</div>
-
-<!-- ═══ TASKS TAB ═══ -->
-<div class="tab-panel" id="panel-tasks">
-    <div class="performance-list" id="tasks-list">
-        <div class="empty-state">Loading tasks...</div>
     </div>
 </div>
 
@@ -177,13 +145,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-<script src="/static/js/chart-helpers.js"></script>
 <script data-page-script>
-// ── Globals ─────────────────────────────────────────────────────────────────
-let _reviews = [];
-let _tasks = [];
-let _charts = {};
+const NOT_AVAILABLE = 'not available';
 
 // ── Tabs ────────────────────────────────────────────────────────────────────
 document.querySelectorAll('.tab-btn').forEach(btn => {
@@ -195,117 +158,106 @@ document.querySelectorAll('.tab-btn').forEach(btn => {
     });
 });
 
+// ── Building blocks: text only, no markup from the server ───────────────────
+function el(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
+}
+function emptyState(title, text) {
+    const box = el('div', 'empty-state');
+    box.append(el('h3', '', title), el('p', '', text));
+    return box;
+}
+function section(title, kind, text) {
+    const box = el('div', 'performance-section');
+    box.append(el('h4', '', title), el('div', `performance-section-content ${kind}`, text));
+    return box;
+}
+function card(title, date, sections) {
+    const box = el('div', 'performance-card');
+    const header = el('div', 'performance-card-header');
+    header.append(el('span', 'performance-period', title), el('span', 'performance-date', date));
+    const body = el('div', 'performance-card-body');
+    body.append(...sections);
+    box.append(header, body);
+    return box;
+}
+function when(iso) { return iso ? formatDate(iso) : NOT_AVAILABLE; }
+function ticketLines(tickets) {
+    return tickets.length ? tickets.map(t => `${t.ticket_id} — ${t.title} (${t.state}, ${when(t.at)})`).join('\n') : 'None';
+}
+function setCount(ids, value) {
+    ids.forEach(id => { document.getElementById(id).textContent = value == null ? NOT_AVAILABLE : value; });
+}
+
+// ── Review runs: what the API answers, nothing derived ──────────────────────
+function closingText(run) {
+    if (run.closing_text) return run.closing_text;
+    return run.session_id ? 'Its session is no longer stored, or it ended without an answer.' : 'This run has no session.';
+}
+function runCard(run) {
+    const closed = run.tickets_closed || [], blocked = run.tickets_blocked || [];
+    const sections = [section('🗓️ Period', '', `${when(run.period_start)} → ${when(run.period_end)}`)];
+    if (run.error) sections.push(section('❌ Error', 'failure', run.error));
+    sections.push(
+        section('💬 Closing text of its session', 'success closing', closingText(run)),
+        section(`✅ Tickets closed in its period (${closed.length})`, 'success', ticketLines(closed)),
+        section(`⛔ Tickets blocked in its period (${blocked.length})`, 'improvement', ticketLines(blocked)));
+    return card(`${run.job_id} — ${run.state}`, `${when(run.started_at)} → ${run.ended_at ? formatDate(run.ended_at) : 'open'}`, sections);
+}
+function renderRuns(answer) {
+    const list = document.getElementById('runs-list');
+    if (!answer) {
+        setCount(['run-count', 'tab-badge-runs'], null);
+        document.getElementById('review-jobs').textContent = '';
+        list.replaceChildren(emptyState('Review runs: not available', 'The API did not answer.'));
+        return;
+    }
+    const jobs = answer.jobs || [], runs = answer.runs || [];
+    setCount(['run-count', 'tab-badge-runs'], answer.count);
+    document.getElementById('review-jobs').textContent = jobs.length
+        ? `Review jobs stored: ${jobs.join(', ')}. A period runs from the start of the job's previous run to the end of this one.`
+        : 'No review job is stored.';
+    list.replaceChildren(...(runs.length ? runs.map(runCard) : [emptyState('No review run yet', 'A run appears here when a review job starts.')]));
+}
+
+// ── Written reviews (performance_log) ───────────────────────────────────────
+function reviewCard(review) {
+    const sections = [];
+    if (review.successes) sections.push(section('✅ Successes', 'success', review.successes));
+    if (review.failures) sections.push(section('❌ Failures / Challenges', 'failure', review.failures));
+    if (review.improvements) sections.push(section('💡 Improvements', 'improvement', review.improvements));
+    return card(`📅 ${review.review_period} Review`, when(review.created_at), sections);
+}
+function renderReviews(answer) {
+    const list = document.getElementById('reviews-list');
+    if (!answer) {
+        setCount(['review-count', 'tab-badge-reviews'], null);
+        list.replaceChildren(emptyState('Written reviews: not available', 'The API did not answer.'));
+        return;
+    }
+    const reviews = answer.logs || [];
+    setCount(['review-count', 'tab-badge-reviews'], answer.count);
+    list.replaceChildren(...(reviews.length ? reviews.map(reviewCard)
+        : [emptyState('No written review', 'A review she writes with create_performance_log is listed here.')]));
+}
+
 // ── Load Data ───────────────────────────────────────────────────────────────
-async function loadPerformance() {
+async function answerOf(path) {
     try {
-        const [reviewsRes, tasksRes] = await Promise.all([
-            fetch(`${API_BASE_URL}/performance`),
-            fetch(`${API_BASE_URL}/tasks`)
-        ]);
-        const reviewsData = await reviewsRes.json();
-        const tasksData = await tasksRes.json();
-
-        _reviews = reviewsData.logs || [];
-        _tasks = tasksData.tasks || [];
-
-        // Stats
-        const pending = _tasks.filter(t => t.status === 'pending').length;
-        const inProgress = _tasks.filter(t => t.status === 'in_progress').length;
-        const completed = _tasks.filter(t => ['completed', 'done'].includes(String(t.status || '').toLowerCase())).length;
-
-        document.getElementById('review-count').textContent = _reviews.length;
-        document.getElementById('pending-tasks').textContent = pending;
-        document.getElementById('inprogress-tasks').textContent = inProgress;
-        document.getElementById('completed-tasks').textContent = completed;
-        document.getElementById('tab-badge-reviews').textContent = _reviews.length;
-        document.getElementById('tab-badge-tasks').textContent = _tasks.length;
-
-        renderReviews();
-        renderTasks();
-        renderCharts(pending, inProgress, completed);
+        const response = await fetch(`${API_BASE_URL}${path}`);
+        return response.ok ? await response.json() : null;
     } catch (e) {
-        console.error('Failed to load performance data:', e);
+        console.error(`Failed to load ${path}:`, e);
+        return null;
     }
 }
-
-// ── Charts ──────────────────────────────────────────────────────────────────
-function renderCharts(pending, inProgress, completed) {
-    // Review by period type
-    const periodCounts = {};
-    _reviews.forEach(r => {
-        const p = r.review_period || 'unknown';
-        periodCounts[p] = (periodCounts[p] || 0) + 1;
-    });
-    const periodLabels = Object.keys(periodCounts);
-    if (periodLabels.length > 0) {
-        ARIAChartHelpers.renderChart(_charts, 'chart-review-periods', 'bar', {
-            labels: periodLabels,
-            datasets: [{
-                label: 'Reviews',
-                data: Object.values(periodCounts),
-                backgroundColor: ['#3b82f6', '#a855f7', '#f59e0b', '#22c55e'],
-                borderRadius: 6,
-            }]
-        });
-    }
-
-    // Task status doughnut
-    const taskData = [pending, inProgress, completed].some(v => v > 0)
-        ? [pending, inProgress, completed] : [0, 0, 0];
-    ARIAChartHelpers.renderChart(_charts, 'chart-task-status', 'doughnut', {
-        labels: ['Pending', 'In Progress', 'Completed'],
-        datasets: [{
-            data: taskData,
-            backgroundColor: ['#f59e0b', '#3b82f6', '#22c55e'],
-            borderWidth: 0,
-        }]
-    });
-}
-
-// ── Render Reviews ──────────────────────────────────────────────────────────
-function renderReviews() {
-    const container = document.getElementById('reviews-list');
-    if (_reviews.length === 0) {
-        container.innerHTML = '<div class="empty-state"><h3>No performance reviews yet</h3><p>Start tracking by adding the first review!</p></div>';
-        return;
-    }
-    container.innerHTML = _reviews.map(review => `
-        <div class="performance-card">
-            <div class="performance-card-header">
-                <span class="performance-period">📅 ${review.review_period} Review</span>
-                <span class="performance-date">${formatDate(review.created_at)}</span>
-            </div>
-            <div class="performance-card-body">
-                ${review.successes ? `<div class="performance-section"><h4>✅ Successes</h4><div class="performance-section-content success">${escapeHtml(review.successes)}</div></div>` : ''}
-                ${review.failures ? `<div class="performance-section"><h4>❌ Failures / Challenges</h4><div class="performance-section-content failure">${escapeHtml(review.failures)}</div></div>` : ''}
-                ${review.improvements ? `<div class="performance-section"><h4>💡 Improvements</h4><div class="performance-section-content improvement">${escapeHtml(review.improvements)}</div></div>` : ''}
-            </div>
-        </div>
-    `).join('');
-}
-
-// ── Render Tasks ────────────────────────────────────────────────────────────
-function renderTasks() {
-    const container = document.getElementById('tasks-list');
-    if (_tasks.length === 0) {
-        container.innerHTML = '<div class="empty-state"><h3>No complex tasks</h3><p>Complex tasks assigned to Aria will appear here.</p></div>';
-        return;
-    }
-    container.innerHTML = _tasks.map(task => `
-        <div class="task-card">
-            <div class="task-header">
-                <span class="task-title">${escapeHtml(task.description)}</span>
-                <span class="task-status ${task.status}">${task.status}</span>
-            </div>
-            <div class="task-meta">
-                <span>🏷️ ${task.task_type}</span>
-                <span>🤖 ${task.agent_type}</span>
-                <span>⚡ ${task.priority}</span>
-                <span>📅 ${formatDate(task.created_at)}</span>
-            </div>
-            ${task.result ? `<div style="margin-top:6px;padding:8px 12px;background:var(--bg-primary);border-radius:8px;font-size:13px">📝 ${escapeHtml(task.result)}</div>` : ''}
-        </div>
-    `).join('');
+async function loadPerformance() {
+    const [runs, reviews] = await Promise.all([answerOf('/performance/review-runs'), answerOf('/performance')]);
+    renderRuns(runs);
+    renderReviews(reviews);
 }
 
 // ── Modal ────────────────────────────────────────────────────────────────────
@@ -334,10 +286,6 @@ async function addReview(event) {
 }
 
 // ── Init ────────────────────────────────────────────────────────────────────
-async function initPerformancePage() {
-    await AriaModels.init();
-    loadPerformance();
-}
-initPerformancePage();
+loadPerformance();
 </script>
 {% endblock %}

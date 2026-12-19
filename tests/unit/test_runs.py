@@ -323,7 +323,7 @@ def test_only_the_runs_module_writes_run_rows_and_nothing_deletes_them():
     )
     # they select run rows and write none
     readers = ["src/api/routers/digests.py", "src/api/routers/flow.py", "src/api/routers/lessons.py",
-               "src/api/routers/ticket_queue.py"]
+               "src/api/routers/reviews.py", "src/api/routers/ticket_queue.py"]
     assert users == sorted(["aria_engine/runs.py", "src/api/db/models.py", *readers])
     for reader in readers:
         text = (ROOT / reader).read_text()

@@ -234,6 +234,35 @@ def test_chat_shows_each_message_at_its_own_time_in_the_viewers_zone(viewer, das
     assert seen.errors == []
 
 
+# ── /performance (S-15K) ─────────────────────────────────────────────────────
+
+def test_performance_page_lists_the_runs_of_her_review_jobs_and_has_no_tasks_tab(viewer, dashboard):
+    dashboard.api.update({
+        "/performance/review-runs": {"jobs": ["six_hour_review"], "count": 1, "runs": [{
+            "run_id": "r-1", "job_id": "six_hour_review", "state": "success", "error": None, "session_id": "s-1",
+            "started_at": "2026-06-14T06:13:20+00:00", "ended_at": "2026-06-14T06:15:20+00:00",
+            "closing_text": "<b>Review done</b>: one goal moved.",
+            "period_start": "2026-06-14T00:13:20+00:00", "period_end": "2026-06-14T06:15:20+00:00",
+            "tickets_closed": [{"ticket_id": "T-1", "title": "Ship it", "state": "done", "at": "2026-06-14T03:00:00+00:00"}],
+            "tickets_blocked": []}]},
+        "/performance": {"logs": [], "count": 0},
+    })
+    seen = open_page(viewer, dashboard, "/performance")
+    settle(viewer, "document.getElementById('run-count').textContent === '1'")
+
+    card = viewer.locator("#runs-list .performance-card")
+    assert card.locator(".performance-period").text_content() == "six_hour_review — success"
+    assert "<b>Review done</b>: one goal moved." in card.text_content() and card.locator("b").count() == 0
+    assert "Tickets closed in its period (1)" in card.text_content() and "T-1 — Ship it (done, " in card.text_content()
+    assert "Tickets blocked in its period (0)" in card.text_content()
+    assert viewer.locator("#review-jobs").text_content().startswith("Review jobs stored: six_hour_review.")
+    assert texts(viewer, "review-count", "tab-badge-reviews", "tab-badge-runs") == {
+        "review-count": "0", "tab-badge-reviews": "0", "tab-badge-runs": "1"}
+    assert viewer.locator(".tab-btn").count() == 2 and "Tasks" not in viewer.locator(".tabs").text_content()
+    assert not [request for request in seen.requests if request.startswith("/api/tasks")]
+    assert seen.errors == []
+
+
 # ── /memory-cache ────────────────────────────────────────────────────────────
 
 def _cache_answer(hours):
