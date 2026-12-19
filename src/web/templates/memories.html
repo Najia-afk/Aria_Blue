@@ -211,16 +211,16 @@ function renderMemories(memories) {
     }
     
     container.innerHTML = memories.map(m => `
-        <div class="memory-card" data-category="${m.category || 'general'}" data-key="${m.key}">
+        <div class="memory-card" data-category="${escapeHtml(m.category || 'general')}" data-key="${escapeHtml(m.key)}">
             <div class="memory-header">
-                <span class="memory-key">${m.key}</span>
-                <span class="memory-category">${m.category || 'general'}</span>
+                <span class="memory-key">${escapeHtml(m.key)}</span>
+                <span class="memory-category">${escapeHtml(m.category || 'general')}</span>
             </div>
-            <div class="memory-value">${formatValue(m.value)}</div>
-            <div class="memory-time">Updated: ${formatTime(m.updated_at || m.created_at)}</div>
+            <div class="memory-value">${escapeHtml(formatValue(m.value))}</div>
+            <div class="memory-time">Updated: ${escapeHtml(formatTime(m.updated_at || m.created_at))}</div>
             <div class="memory-actions">
-                <button class="btn-copy" onclick="copyValue('${m.key}')">📋 Copy</button>
-                <button class="btn-delete" onclick="deleteMemory('${m.key}')">🗑️ Delete</button>
+                <button class="btn-copy" onclick="copyValue(${escapeHtml(JSON.stringify(m.key))})">📋 Copy</button>
+                <button class="btn-delete" onclick="deleteMemory(${escapeHtml(JSON.stringify(m.key))})">🗑️ Delete</button>
             </div>
         </div>
     `).join('');

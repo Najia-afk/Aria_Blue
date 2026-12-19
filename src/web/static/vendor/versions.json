@@ -1,0 +1,25 @@
+{
+  "_": "S-193. The front-end libraries of the dashboard, written once. `vendored`: a file of this repository, pinned by the sha256 of the file; its licence notice is the header of the file. `remote`: still loaded from another host by the pages that name it; the content policy of src/web/app.py allows exactly the hosts written here, so an entry that moves to `vendored` narrows the policy. The licence of a remote entry is the one its project publishes: it is confirmed against the file on the day the file is copied.",
+  "vendored": [
+    {"name": "vis-network", "version": "10.0.2", "file": "js/vis-network.min.js",
+     "sha256": "92a2603c7125a249f1b61f3c3a316b4041ef47b32f4433484e3471f140f91485",
+     "licence": "Apache-2.0 OR MIT", "source": "https://visjs.github.io/vis-network/"},
+    {"name": "cytoscape", "version": "3.34.3", "file": "js/cytoscape.min.js",
+     "sha256": "5f3b5b529546d5af1fc5628590af033b74511a5b6f789f5f4682845863228b91",
+     "licence": "MIT", "source": "https://js.cytoscape.org/"}
+  ],
+  "remote": [
+    {"name": "Chart.js", "requested": "unpinned, 4 and 4.4.1", "licence": "MIT",
+     "script": ["https://cdn.jsdelivr.net"]},
+    {"name": "marked", "requested": "unpinned", "licence": "MIT",
+     "script": ["https://cdn.jsdelivr.net"]},
+    {"name": "highlight.js", "requested": "11.9.0", "licence": "BSD-3-Clause",
+     "script": ["https://cdnjs.cloudflare.com"], "style": ["https://cdnjs.cloudflare.com"]},
+    {"name": "CodeMirror", "requested": "5.65.16", "licence": "MIT",
+     "script": ["https://cdnjs.cloudflare.com"], "style": ["https://cdnjs.cloudflare.com"]},
+    {"name": "plotly.js", "requested": "2.27.0", "licence": "MIT",
+     "script": ["https://cdn.plot.ly"]},
+    {"name": "Inter and JetBrains Mono", "requested": "unpinned (Google Fonts css2)", "licence": "OFL-1.1",
+     "style": ["https://fonts.googleapis.com"], "font": ["https://fonts.gstatic.com"]}
+  ]
+}

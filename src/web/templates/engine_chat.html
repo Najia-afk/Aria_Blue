@@ -2805,7 +2805,7 @@
         if (!streamingMessageEl) return;
         const contentEl = streamingMessageEl.querySelector('.message-content');
         const indicator = document.getElementById('streamIndicator');
-        const html = marked.parse(streamContent);
+        const html = sanitizeHtml(marked.parse(streamContent));
         contentEl.innerHTML = html;
         if (indicator) contentEl.appendChild(indicator);
         contentEl.querySelectorAll('pre code').forEach(block => {
@@ -3011,7 +3011,7 @@
             }).join('')
             : (opts.thinking ? thinkingPanelHTML(opts.thinking) : '') + toolCardsHTML.join('');
 
-        const renderedContent = content ? marked.parse(content) : '';
+        const renderedContent = content ? sanitizeHtml(marked.parse(content)) : '';
         // S-185: a stored message shows the time of its own row (created_at). A message made in
         // this page, just sent or streaming, has no row yet: it shows the moment it appears.
         const time = formatTimeOfDay(opts.created_at || new Date());

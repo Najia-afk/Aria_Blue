@@ -218,7 +218,7 @@ async function loadFile(kind, path, btn) {
         const data = await res.json();
         const ext = path.split('.').pop().toLowerCase();
         if (ext === 'md') {
-            content.innerHTML = marked.parse(data.content);
+            content.innerHTML = sanitizeHtml(marked.parse(data.content));
         } else if (['yaml','yml','json','py','sh','toml','cfg','ini','log','csv','html','css','js','txt'].includes(ext)) {
             content.innerHTML = `<h2 style="font-size:14px;color:var(--text-muted);margin-bottom:12px;">📂 ${escapeHtml(kind)}/${escapeHtml(data.path)}</h2><pre><code>${escapeHtml(data.content)}</code></pre>`;
         } else {
