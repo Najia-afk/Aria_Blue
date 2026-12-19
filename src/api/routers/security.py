@@ -5,11 +5,13 @@ Security events endpoints — CRUD + stats.
 import json as json_lib
 import logging
 import uuid
+from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import func, select, text
+from sqlalchemy import Integer, and_, case, cast, func, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine import guard_events
 from db.models import SecurityEvent
 from deps import TEST_WRITE_SOURCES, get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
@@ -39,15 +41,65 @@ def _parse_jsonb(val, default):
     return val
 
 
+def _guard_rows(guard: str):
+    """The rows of one guard (aria_engine/guard_events.py): by its name, or the blocked rows of its source."""
+    source = guard_events.BY_SOURCE.get(guard)
+    if source:
+        return and_(SecurityEvent.source == source, SecurityEvent.blocked == True)  # noqa: E712
+    return SecurityEvent.threat_type == guard
+
+
+def _latest(created, counted_again: str | None) -> str | None:
+    """When a guard last refused: its newest row, or the last time a row's count was raised."""
+    stamps = [stamp for stamp in (created.isoformat() if created else None, counted_again) if stamp]
+    try:
+        return max(stamps, key=datetime.fromisoformat) if stamps else None
+    except ValueError:
+        return created.isoformat() if created else None
+
+
+@router.get("/security-events/guards")
+async def api_security_guards(db: AsyncSession = Depends(get_db)):
+    """S-15S.4: one line for each guard: its last refusal and its refusals in 24 hours and in 7 days.
+
+    A row the helper wrote carries the count of the same refusal (details.count) and counts in the
+    window its row began in; any other row is one refusal. A guard without a row answers null.
+    """
+    now = datetime.now(timezone.utc)
+    refusals = case(
+        (SecurityEvent.details["guard"].astext == SecurityEvent.threat_type,
+         cast(SecurityEvent.details["count"].astext, Integer)),
+        else_=1,
+    )
+
+    def within(**age):
+        return func.coalesce(func.sum(refusals).filter(SecurityEvent.created_at > now - timedelta(**age)), 0)
+
+    guards = []
+    for guard, label in guard_events.GUARDS.items():
+        created, counted_again, day, week = (await db.execute(
+            select(func.max(SecurityEvent.created_at), func.max(SecurityEvent.details["last_at"].astext),
+                   within(hours=24), within(days=7)).where(_guard_rows(guard))
+        )).one()
+        guards.append({"guard": guard, "label": label, "last_refusal": _latest(created, counted_again),
+                       "last_24h": int(day or 0), "last_7d": int(week or 0)})
+    return {"guards": guards, "same_refusal_seconds": guard_events.SAME_REFUSAL_SECONDS}
+
+
 @router.get("/security-events")
 async def api_security_events(
     page: int = 1,
     limit: int = 25,
     threat_level: str | None = None,
     blocked_only: bool = False,
+    guard: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     base = select(SecurityEvent).order_by(SecurityEvent.created_at.desc())
+    if guard:
+        if guard not in guard_events.GUARDS:
+            raise HTTPException(422, f"Unknown guard '{guard}'. The guards: {', '.join(guard_events.GUARDS)}.")
+        base = base.where(_guard_rows(guard))
     if threat_level:
         base = base.where(SecurityEvent.threat_level == threat_level.upper())
     if blocked_only:

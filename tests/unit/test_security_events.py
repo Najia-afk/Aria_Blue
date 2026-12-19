@@ -120,3 +120,61 @@ def test_apply_exports_the_rows_whole_and_then_deletes_exactly_those(real_db, mo
     assert {"source", "threat_type", "details", "created_at", "exported_at"} <= set(json.loads(written[0]))
     assert sessions.exported_before_delete == 1 and sessions.commits == 1 and report["deleted"] == 2
     assert "lower(btrim(" in sessions.sql[0] and "FOR UPDATE" in sessions.sql[0]
+
+
+# ── S-15S.4: the Guards block of the page ────────────────────────────────────
+
+class _Answers:
+    """A database that answers every statement with one answer and keeps what it was asked."""
+
+    def __init__(self, one=(None, None, 0, 0)):
+        self.one, self.sql = one, []
+
+    async def execute(self, statement):
+        self.sql.append(str(statement.compile(dialect=postgresql.dialect())))
+        answer = MagicMock()
+        answer.one.return_value = self.one
+        answer.scalar.return_value = 0
+        answer.scalars.return_value.all.return_value = []
+        return answer
+
+
+def test_every_guard_has_a_line_and_one_that_never_refused_says_so(real_db, monkeypatch):
+    from datetime import datetime, timezone
+
+    from aria_engine import guard_events
+
+    monkeypatch.setattr(security, "SecurityEvent", real_db.SecurityEvent)
+    never = asyncio.run(security.api_security_guards(_Answers()))
+    assert [line["guard"] for line in never["guards"]] == list(guard_events.GUARDS)
+    assert all(line["last_refusal"] is None and line["last_24h"] == 0 and line["last_7d"] == 0 for line in never["guards"])
+
+    began = datetime(2026, 12, 19, 8, 0, tzinfo=timezone.utc)
+    again = "2026-12-19T08:07:00+00:00"
+    db = _Answers((began, again, 3, 7))
+    line = asyncio.run(security.api_security_guards(db))["guards"][1]
+    assert (line["last_refusal"], line["last_24h"], line["last_7d"]) == (again, 3, 7)
+    assert "blocked" in db.sql[list(guard_events.GUARDS).index("chat_screening")]
+    assert "threat_type =" in db.sql[list(guard_events.GUARDS).index("consent_gate")]
+
+
+def test_the_list_filters_by_guard_and_refuses_a_guard_it_does_not_know(real_db, monkeypatch):
+    monkeypatch.setattr(security, "SecurityEvent", real_db.SecurityEvent)
+    db = _Answers()
+    answer = asyncio.run(security.api_security_events(1, 25, None, False, "consent_gate", db))
+    assert answer["items"] == [] and all("threat_type =" in sql for sql in db.sql)
+    unfiltered = _Answers()
+    asyncio.run(security.api_security_events(1, 25, None, False, None, unfiltered))
+    assert not any("threat_type =" in sql for sql in unfiltered.sql)
+    with pytest.raises(HTTPException) as refused:
+        asyncio.run(security.api_security_events(1, 25, None, False, "no_such_guard", db))
+    assert refused.value.status_code == 422
+
+
+def test_the_page_shows_the_guards_first_from_the_api_and_without_innerhtml():
+    page = (ROOT / "src" / "web" / "templates" / "security.html").read_text(encoding="utf-8")
+    assert page.index('id="guards-body"') < page.index('id="advisories-table"') < page.index('id="events-table"')
+    block = page[page.index("async function loadGuards"):page.index("document.getElementById('guard-filter').addEventListener")]
+    assert "/security-events/guards" in block and "'never'" in block and "not available" in block
+    assert "innerHTML" not in block and "textContent" in page[page.index("function guardCell"):page.index("async function loadGuards")]
+    assert "&guard=${encodeURIComponent(guard)}" in page

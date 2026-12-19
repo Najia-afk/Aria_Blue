@@ -158,6 +158,23 @@
     <p>Monitor security threats, prompt injection attempts, and blocked requests</p>
 </div>
 
+<!-- Guards (S-15S): one line for each guard, every figure the API's -->
+<div class="page-header">
+    <h2>Guards</h2>
+    <p id="guards-state">Loading...</p>
+</div>
+<table class="data-table" id="guards-table">
+    <thead>
+        <tr>
+            <th>Guard</th>
+            <th>Last refusal</th>
+            <th>24 hours</th>
+            <th>7 days</th>
+        </tr>
+    </thead>
+    <tbody id="guards-body"></tbody>
+</table>
+
 <!-- Advisories held against what is installed (S-214) -->
 <div class="page-header">
     <h2>Advisories on what is installed</h2>
@@ -210,6 +227,9 @@
 
 <div class="page-controls">
     <input type="text" class="search-box" id="search-input" placeholder="Search patterns, types, sources...">
+    <select class="filter-select" id="guard-filter">
+        <option value="">All Guards</option>
+    </select>
     <select class="filter-select" id="level-filter">
         <option value="">All Threat Levels</option>
         <option value="CRITICAL">Critical</option>
@@ -269,7 +289,9 @@
         document.getElementById('events-body').innerHTML = '<tr><td colspan="7" class="empty-state">Loading...</td></tr>';
 
         try {
-            const data = await fetchAriaData(`${window.ARIA_API_BASE_URL}/security-events?limit=${limit}&page=${page}`);
+            const guard = document.getElementById('guard-filter').value;
+            const ofGuard = guard ? `&guard=${encodeURIComponent(guard)}` : '';
+            const data = await fetchAriaData(`${window.ARIA_API_BASE_URL}/security-events?limit=${limit}&page=${page}${ofGuard}`);
             allEvents = data.items || data;
             renderEvents(allEvents);
             loadSecurityStats();
@@ -381,6 +403,39 @@
         }
     }
 
+    // S-15S. One line for each guard. Every figure is the API's; without an answer it is "not available".
+    function guardCell(row, text) {
+        const cell = document.createElement('td');
+        cell.textContent = text;
+        row.appendChild(cell);
+    }
+
+    async function loadGuards() {
+        const state = document.getElementById('guards-state');
+        const body = document.getElementById('guards-body');
+        const filter = document.getElementById('guard-filter');
+        try {
+            const data = await fetchAriaData(`${window.ARIA_API_BASE_URL}/security-events/guards`);
+            body.replaceChildren();
+            data.guards.forEach(guard => {
+                const row = document.createElement('tr');
+                guardCell(row, guard.label);
+                guardCell(row, guard.last_refusal ? new Date(guard.last_refusal).toLocaleString() : 'never');
+                guardCell(row, String(guard.last_24h));
+                guardCell(row, String(guard.last_7d));
+                body.appendChild(row);
+                if (![...filter.options].some(option => option.value === guard.guard)) {
+                    filter.add(new Option(guard.label, guard.guard));
+                }
+            });
+            state.textContent = 'A refusal of a guard is one event. The same refusal again within a few minutes is counted on its row.';
+        } catch (e) {
+            body.replaceChildren();
+            state.textContent = 'Guards: not available.';
+        }
+    }
+
+    document.getElementById('guard-filter').addEventListener('change', () => loadSecurityEvents());
     document.getElementById('search-input').addEventListener('input', filterEvents);
     document.getElementById('level-filter').addEventListener('change', filterEvents);
     document.getElementById('blocked-filter').addEventListener('change', filterEvents);
@@ -390,6 +445,7 @@
         limit: 25
     });
     loadSecurityEvents();
+    loadGuards();
     loadAdvisories();
 </script>
 {% endblock %}
