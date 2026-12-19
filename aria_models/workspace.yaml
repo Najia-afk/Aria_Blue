@@ -196,6 +196,25 @@ flow:
     - key: social
       label: Social
       tables: [aria_data.social_posts, aria_data.website_sources]
+    - key: agents_skills
+      label: Agents and skills
+      also: [aria_engine.agent_state, aria_engine.agent_tools, aria_engine.focus_profiles, "aria_data.skill_*",
+             aria_data.agent_performance]
+    - key: schedule
+      label: Schedule and allowance
+      also: [aria_engine.cron_jobs, aria_engine.scheduled_jobs, aria_engine.schedule_tick, aria_engine.allowance_moves,
+             aria_engine.provider_quota_state, "aria_engine.rate_limit*", aria_engine.circuit_breaker_state,
+             aria_engine.llm_models]
+    - key: guards
+      label: Guards and security
+      also: ["aria_data.security_*", aria_data.advisory_scan_runs, aria_data.stack_components,
+             aria_engine.signing_keys, aria_engine.api_key_rotations, aria_engine.operator_actions,
+             aria_engine.schema_steps]
+    - key: insight
+      label: Insight and health
+      also: [aria_data.pattern_findings, aria_data.sentiment_events, aria_data.performance_log,
+             aria_data.data_health_daily, aria_data.cache_metric_snapshots, aria_data.artifact_index,
+             aria_data.pending_complex_tasks]
     - key: other
       label: Other
       also: ["*"]

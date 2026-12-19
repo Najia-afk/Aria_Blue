@@ -415,3 +415,15 @@ the repository, in the vault. The folder is still held out of Aria's memory
 tool, a route, a table or one conversation, both ways; measured steps solid with counts,
 declared steps dashed; a filter; one rule for idle items; the diagram's lists moved to the
 catalog and read from the registries).
+
+## 2026-12-19 17:10 to 17:45 UTC — the trace through the layers
+
+**16-T merged (about 53 steps).** `src/api/declared_map.py` reads the code once at the start of
+the API: 196 of 355 tools resolve to at least one route, 260 of 364 routes name at least one
+table, 7 call sites could not be read. `GET /flow/trace?from=<id>` answers the path of a job, an
+agent, a skill, a tool, a router, a route, a table, a store group or one conversation, each step
+`measured` (with a count) or `declared` (none). The lead ran all nine kinds on the restored copy
+with the real application: for `job:work_cycle` 28 measured and 47 declared steps in 0.14 s, no
+declared step with a count, an unknown session 404. The catalog (`flow` in
+`aria_models/workspace.yaml`) now holds the layers, boxes, kinds of line and store groups; the
+lead added four groups there, so one table of 68 is left in "Other" instead of 32.
