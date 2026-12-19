@@ -239,6 +239,11 @@ triage:
   fields: [ticket_id, kind, title, state, block_kind, status, priority, assigned_to, created_at, updated_at]
   details_fields: [category, risk_level, file_path, register]
 
+# S-225: the board (GET /tickets/board), for one sprint or for all tickets: the count of every
+# state and, for a state that is open or finished, its first tickets (limits.board_rows) with these fields.
+board:
+  fields: [ticket_id, kind, title, block_kind, priority, rank, progress, assigned_to, sprint, due_date, met_by_agent, verified]
+
 # parent is not a relation: it is the column tickets.parent_id.
 relation_kinds:
   blocks:          {label: Blocks}
@@ -270,6 +275,7 @@ limits:
   similar_hints: 3
   register_scan: 500
   triage_rows: 200
+  board_rows: 20
   packet_description_chars: 4000
   packet_criteria: 20
   packet_links: 20

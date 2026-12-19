@@ -166,6 +166,14 @@ def _max_skills_per_agent(default: int = 30) -> int:
     return default
 
 
+# The queue of the high-impact calls that the consent gate blocked: the key of the memory that holds
+# it, how many entries it keeps and the status an entry is queued with. GET /digests/consent-queue
+# reads it by the same names (A-5).
+CONSENT_QUEUE_KEY = "pending_consent_actions"
+CONSENT_QUEUE_KEPT = 50
+CONSENT_QUEUED_STATUS = "pending_human_consent"
+
+
 class ToolRegistry:
     """
     Discovers and manages tools from aria_skills.
@@ -280,7 +288,7 @@ class ToolRegistry:
             "tool": function_name,
             "reason": reason,
             "arguments": args,
-            "status": "pending_human_consent",
+            "status": CONSENT_QUEUED_STATUS,
         }
 
         # Primary path: persistent key-value memory for UI consumption
@@ -307,7 +315,7 @@ class ToolRegistry:
                     existing_items: list[Any] = []
                     get_result = await self._invoke_handler(
                         get_tool._handler,
-                        {"key": "pending_consent_actions"},
+                        {"key": CONSENT_QUEUE_KEY},
                     )
 
                     get_data = getattr(get_result, "data", None)
@@ -327,12 +335,12 @@ class ToolRegistry:
                         existing_items = [current_value]
 
                     existing_items.append(entry)
-                    existing_items = existing_items[-50:]
+                    existing_items = existing_items[-CONSENT_QUEUE_KEPT:]
 
                     await self._invoke_handler(
                         set_tool._handler,
                         {
-                            "key": "pending_consent_actions",
+                            "key": CONSENT_QUEUE_KEY,
                             "value": existing_items,
                             "category": "governance",
                         },
@@ -345,11 +353,23 @@ class ToolRegistry:
         try:
             consent_dir = Path("aria_memories/memory")
             consent_dir.mkdir(parents=True, exist_ok=True)
-            consent_file = consent_dir / "pending_consent_actions.jsonl"
+            consent_file = consent_dir / f"{CONSENT_QUEUE_KEY}.jsonl"
             with consent_file.open("a", encoding="utf-8") as f:
                 f.write(json.dumps(entry, ensure_ascii=False) + "\n")
         except Exception:
             pass
+
+    def _replaced_by(self, function_name: str) -> dict[str, Any]:
+        """Z-39: a name that is no tool any more answers with the tools a manifest names for it (``replaces``)."""
+        for skill_name, manifest in self._manifests.items():
+            named = (manifest.get("replaces") or {}).get(function_name)
+            if named:
+                tools = [self._qualified_name(skill_name, tool) for tool in named]
+                return {"replaced_by": tools, "instruction": (
+                    f"{function_name} was retired. Call {' or '.join(tools)} instead, with the arguments "
+                    "of the supplied tool definitions."
+                )}
+        return {}
 
     @staticmethod
     def _qualified_name(skill_name: str, function_name: str) -> str:
@@ -893,6 +913,7 @@ class ToolRegistry:
                     "error": f"Unknown tool: {function_name}",
                     "available_matches": difflib.get_close_matches(function_name, self._tools, n=3),
                     "instruction": "Use only the exact tool names and arguments in the supplied tool definitions.",
+                    **self._replaced_by(function_name),
                 }),
                 success=False,
                 error_type="UnknownToolError",

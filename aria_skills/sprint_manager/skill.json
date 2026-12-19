@@ -22,7 +22,7 @@
     },
     {
       "name": "sprint_status",
-      "description": "Get compact sprint status (token-efficient)",
+      "description": "Get compact sprint status (token-efficient): the status counts and top active goals of the sprint named, of the backlog and of goals without a sprint (the goals of its board); sprint_goals is how many carry the sprint's own name. Without sprint: the sprint of the newest goal that has one.",
       "parameters": {"type": "object", "properties": {"sprint": {"type": "string"}}}
     },
     {

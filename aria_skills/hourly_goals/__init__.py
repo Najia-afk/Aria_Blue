@@ -29,7 +29,7 @@ class HourlyGoalsSkill(BaseSkill):
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        # Read by the goal fallbacks. Never written: a goal the API did not confirm is not kept (S-284).
+        # Read by the fallback of get_day_summary. Never written: a goal the API did not confirm is not kept (S-284).
         self._hourly_goals: dict[int, list[dict]] = {}
         self._api = None
     
@@ -102,12 +102,15 @@ class HourlyGoalsSkill(BaseSkill):
         Args:
             status: Filter by status (pending, in_progress, completed, failed, all).
                     If "all" or None, no status filter is applied.
-            date: Filter by date string (YYYY-MM-DD). Currently unused by API.
+            date: Only the goals created on this day (YYYY-MM-DD, UTC). Without it, the goals of
+                  this hour slot of every day.
         """
         current_hour = datetime.now(timezone.utc).hour
         params: dict = {"hour": current_hour}
         if status and status != "all":
             params["status"] = status
+        if date:
+            params["date"] = date
         try:
             result = await self._api.get("/hourly-goals", params=params)
             if not result:
@@ -116,21 +119,18 @@ class HourlyGoalsSkill(BaseSkill):
             goals = api_data if isinstance(api_data, list) else api_data.get("goals", [])
             return SkillResult.ok({
                 "hour": current_hour,
+                "date": date or "every day",
                 "goals": goals,
                 "pending": sum(1 for g in goals if g.get("status") == "pending"),
                 "completed": sum(1 for g in goals if g.get("status") == "completed"),
             })
         except Exception as e:
-            self.logger.warning(f"API get_current_goals failed, using fallback: {e}")
-            goals = self._hourly_goals.get(current_hour, [])
-            if status and status != "all":
-                goals = [g for g in goals if g.get("status") == status]
-            return SkillResult.ok({
-                "hour": current_hour,
-                "goals": goals,
-                "pending": sum(1 for g in goals if g["status"] == "pending"),
-                "completed": sum(1 for g in goals if g["status"] == "completed"),
-            })
+            # A read that failed says so: it is never answered as an hour without goals.
+            other = AriaAPIClient._use_instead("api_client__get_hourly_goals", hour=current_hour)
+            return SkillResult.fail(
+                f"The hourly goals of hour {current_hour} were not read: {str(e).rstrip('. ')}. "
+                f"What you can do: correct the call if the reason names an argument; otherwise call again later, or read them with {other}."
+            )
     
     @logged_method()
     async def complete_goal(self, goal_id: str) -> SkillResult:
