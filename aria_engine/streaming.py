@@ -553,6 +553,9 @@ class StreamManager:
             from aria_engine.allowance import begin_turn as begin_allowance_turn
             begin_allowance_turn(session)
 
+            from aria_engine import private_session
+            if private_session.is_over(session):
+                raise SessionError(private_session.OVER)
             if session.status == "ended":
                 # Auto-reactivate ended sessions (matches _validate_session behaviour)
                 session.status = "active"
@@ -1659,7 +1662,7 @@ class StreamManager:
         async with self._db_factory() as db:
             # Select id+status so a NULL status doesn't look like "row not found"
             result = await db.execute(
-                select(EngineChatSession.id, EngineChatSession.status).where(
+                select(EngineChatSession.id, EngineChatSession.status, EngineChatSession.privacy_mode).where(
                     EngineChatSession.id == uuid.UUID(session_id)
                 )
             )
@@ -1667,6 +1670,9 @@ class StreamManager:
             if row is None:
                 raise SessionError(f"Session {session_id} not found")
             status = row[1]  # may be None
+            from aria_engine import private_session
+            if status == "ended" and row[2] == private_session.PRIVATE:
+                raise SessionError(private_session.OVER)  # S-176: its messages are gone
             if status == "ended":
                 # Auto-reactivate ended sessions so users can reconnect
                 await db.execute(

@@ -197,37 +197,42 @@ class MemoryCacheManager:
 
     # ── Tier 2: Semantic search results ──────────────────────────
 
+    # S-175: the reader is part of the key of every cached read of memories: what one reader was
+    # given is never served to another. A caller that names none shares with no reader.
+    UNSCOPED = "unscoped"
+
     @staticmethod
-    def _semantic_key(embedding: list[float], limit: int = 5, min_sim: float = 0.3) -> str:
+    def _semantic_key(embedding: list[float], limit: int = 5, min_sim: float = 0.3, scope: str = UNSCOPED) -> str:
         payload = struct.pack(f"!{len(embedding)}d", *embedding)
         payload += struct.pack("!qd", limit, min_sim)
-        return f"sem:v2:{hashlib.sha256(payload).hexdigest()}"
+        return f"sem:v3:{scope}:{hashlib.sha256(payload).hexdigest()}"
 
     def get_semantic_results(
-        self, embedding: list[float], limit: int = 5, min_sim: float = 0.3
+        self, embedding: list[float], limit: int = 5, min_sim: float = 0.3, scope: str = UNSCOPED
     ) -> Optional[list[dict]]:
-        result = self._semantic_results.get(self._semantic_key(embedding, limit, min_sim))
+        result = self._semantic_results.get(self._semantic_key(embedding, limit, min_sim, scope))
         self._log_access("semantic_search", "hit" if result is not None else "miss")
         return result
 
     def put_semantic_results(
-        self, embedding: list[float], results: list[dict], limit: int = 5, min_sim: float = 0.3
+        self, embedding: list[float], results: list[dict], limit: int = 5, min_sim: float = 0.3,
+        scope: str = UNSCOPED,
     ) -> None:
-        self._semantic_results.put(self._semantic_key(embedding, limit, min_sim), results)
+        self._semantic_results.put(self._semantic_key(embedding, limit, min_sim, scope), results)
 
     # ── Tier 3: Memory graph cache ───────────────────────────────
 
     @staticmethod
-    def _graph_key(limit: int, include_types: str) -> str:
-        return f"graph:{limit}:{include_types}"
+    def _graph_key(limit: int, include_types: str, scope: str = UNSCOPED) -> str:
+        return f"graph:{scope}:{limit}:{include_types}"
 
-    def get_graph(self, limit: int, include_types: str) -> Optional[dict]:
-        result = self._graph_payloads.get(self._graph_key(limit, include_types))
+    def get_graph(self, limit: int, include_types: str, scope: str = UNSCOPED) -> Optional[dict]:
+        result = self._graph_payloads.get(self._graph_key(limit, include_types, scope))
         self._log_access("memory_graph", "hit" if result is not None else "miss")
         return result
 
-    def put_graph(self, limit: int, include_types: str, payload: dict) -> None:
-        self._graph_payloads.put(self._graph_key(limit, include_types), payload)
+    def put_graph(self, limit: int, include_types: str, payload: dict, scope: str = UNSCOPED) -> None:
+        self._graph_payloads.put(self._graph_key(limit, include_types, scope), payload)
 
     # ── Invalidation ─────────────────────────────────────────────
 
@@ -440,8 +445,11 @@ def no_memory_for_isolated_agents(recall):
         if session is None:
             return await recall(db, user_message)
         try:
+            from aria_engine import memory_scope
             from aria_engine.recall_policy import recall_by_policy
-            return await recall_by_policy(db, session, user_message, recall)
+            # S-175: the recall reads as the session of the turn: the owner's own chat, or agent work.
+            with memory_scope.reading_as(memory_scope.scope_of_session(session).reader):
+                return await recall_by_policy(db, session, user_message, recall)
         except Exception as exc:
             logger.warning("Recall by policy failed (%s), this turn gets no block of it: %s", recall.__name__, type(exc).__name__)
             return None
@@ -482,8 +490,10 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
 
         # Tier 2 — semantic-result cache
         _sem_t0 = _time.monotonic()
+        from aria_engine import memory_scope
+        reader = memory_scope.current_reader()
         cached = _mcache.get_semantic_results(
-            query_embedding, SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY,
+            query_embedding, SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY, scope=reader,
         )
         if cached is not None:
             _mcache.record_semantic_latency(
@@ -502,6 +512,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
                    SemanticMemory.importance, distance_col,
                    SemanticMemory.id, SemanticMemory.superseded_by,
                    SemanticMemory.metadata_json[VALIDITY_KEY])
+            .where(memory_scope.readable(SemanticMemory, reader))
             .where(SemanticMemory.category != "sentiment_reference")
             .where(SemanticMemory.metadata_json["is_reference"].astext.is_distinct_from("true"))
             .where(SemanticMemory.metadata_json["is_fallback_embedding"].astext.is_distinct_from("true"))
@@ -517,7 +528,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
 
         if not rows:
             _mcache.put_semantic_results(
-                query_embedding, [], SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY,
+                query_embedding, [], SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY, scope=reader,
             )
             return None
 
@@ -536,7 +547,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
 
         if not relevant:
             _mcache.put_semantic_results(
-                query_embedding, [], SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY,
+                query_embedding, [], SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY, scope=reader,
             )
             _mcache.record_semantic_latency(
                 (_time.monotonic() - _sem_t0) * 1000, result_count=0, cached=False,
@@ -545,7 +556,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
 
         cache_entries = relevant
         _mcache.put_semantic_results(
-            query_embedding, cache_entries, SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY,
+            query_embedding, cache_entries, SEMANTIC_MEMORY_LIMIT, SEMANTIC_MEMORY_MIN_SIMILARITY, scope=reader,
         )
         _mcache.record_semantic_latency(
             (_time.monotonic() - _sem_t0) * 1000, result_count=len(relevant), cached=False,
@@ -624,7 +635,8 @@ async def _rows_in_force(db, pointers: set[str]) -> dict[str, dict]:
         result = await in_savepoint(db, "recall_corrections", select(
             SemanticMemory.content, SemanticMemory.category, SemanticMemory.importance,
             SemanticMemory.id, SemanticMemory.superseded_by, SemanticMemory.metadata_json[VALIDITY_KEY],
-        ).where(SemanticMemory.id.in_([uuid.UUID(row_id) for row_id in pending])))
+        ).where(SemanticMemory.id.in_([uuid.UUID(row_id) for row_id in pending]),
+                _readable_now(SemanticMemory)))
         following: dict[str, list[str]] = {}
         for content, category, importance, memory_id, superseded_by, validity in (result.all() if result is not None else []):
             answers = pending.get(str(memory_id), [])
@@ -635,6 +647,13 @@ async def _rows_in_force(db, pointers: set[str]) -> dict[str, dict]:
                 found[pointer] = _recall_entry(content, category, importance, 0.0, memory_id, superseded_by, validity)
         pending = following
     return found
+
+
+def _readable_now(model):
+    """S-175: the one filter, for the reader of the recall that runs now."""
+    from aria_engine import memory_scope
+
+    return memory_scope.readable(model, memory_scope.current_reader())
 
 
 async def in_savepoint(db, name: str, statement):
@@ -691,6 +710,7 @@ async def retrieve_archived_conversations(db, user_message: str, sent: list | No
             .where(
                 EngineChatMessageArchive.content.ilike(f"%{search_text[:80]}%"),
                 EngineChatMessageArchive.role.in_(["user", "assistant"]),
+                _readable_now(EngineChatSessionArchive),
             )
             .order_by(EngineChatMessageArchive.created_at.desc())
             .limit(5)

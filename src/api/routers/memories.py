@@ -23,8 +23,10 @@ from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from word_search import search_words, word_match
 from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector, SummarizeSession, UpdateMemory
+from aria_engine import memory_scope
 from aria_engine.embeddings import EmbeddingError, embed_text
 from aria_engine.env import env
+from caller_scope import caller_scope
 
 try:
     from aria_models.loader import (
@@ -166,16 +168,39 @@ def _dt_iso_utc(value: datetime | None) -> str | None:
     return dt.isoformat()
 
 
+def _without_secrets(text: Any) -> tuple[Any, bool]:
+    """S-175: a credential is not stored: its shape becomes [redacted] before the row and its embedding are made."""
+    from aria_skills.outbound_guard import redact_secrets
+
+    clean = redact_secrets(text) if isinstance(text, str) else text
+    return clean, clean != text
+
+
+def _class_of_write(scope: Any, asked: str | None, held: Any = None) -> str:
+    """The class of a row being written (memory_scope.class_of_write); 422 when the write is refused."""
+    try:
+        return memory_scope.class_of_write(memory_scope.as_scope(scope), asked, held if isinstance(held, str) else None)
+    except ValueError as refused:
+        raise HTTPException(status_code=422, detail=str(refused))
+
+
+def _narrowed(category: str | None = None, source: str | None = None) -> list:
+    return ([SemanticMemory.category == category] if category else []) + (
+        [SemanticMemory.source == source] if source else [])
+
+
 @router.get("/memories")
 async def get_memories(
     page: int = 1,
     limit: int = 25,
     category: str = None,
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    base = select(Memory).order_by(Memory.updated_at.desc())
-    if category:
-        base = base.where(Memory.category == category)
+    # S-175: the answer holds the rows this caller receives and says how many it does not, by class.
+    reader = memory_scope.as_scope(scope).reader
+    narrowed = [Memory.category == category] if category else []
+    base = select(Memory).where(memory_scope.readable(Memory, reader), *narrowed).order_by(Memory.updated_at.desc())
 
     count_stmt = select(func.count()).select_from(base.subquery())
     total = (await db.execute(count_stmt)).scalar() or 0
@@ -183,33 +208,41 @@ async def get_memories(
     stmt, _ = paginate_query(base, page, limit)
     rows = (await db.execute(stmt)).scalars().all()
     items = [m.to_dict() for m in rows]
-    return build_paginated_response(items, total, page, limit)
+    answer = build_paginated_response(items, total, page, limit)
+    answer["withheld"] = await memory_scope.withheld(db, Memory, reader, *narrowed)
+    return answer
 
 
 @router.post("/memories")
 async def create_or_update_memory(
-    body: CreateMemory, request: Request, db: AsyncSession = Depends(get_db)
+    body: CreateMemory, request: Request, scope: Any = Depends(caller_scope), db: AsyncSession = Depends(get_db)
 ):
     key = body.key
     value = body.value
     category = body.category
     refuse_test_write(request)
+    value, redacted = _without_secrets(value)
 
     # Try update first
     result = await db.execute(select(Memory).where(Memory.key == key))
     existing = result.scalar_one_or_none()
+    # S-175: the class comes from the caller the server verified; a row never gets a lower class by a rewrite.
+    sensitivity = _class_of_write(scope, body.sensitivity, getattr(existing, "sensitivity", None))
+    said = {"sensitivity": sensitivity, **({"redacted": "credential"} if redacted else {})}
 
     if existing:
         existing.value = value
         existing.category = category
+        existing.sensitivity = sensitivity
         await db.commit()
-        return {"id": str(existing.id), "key": key, "upserted": True}
+        return {"id": str(existing.id), "key": key, "upserted": True, **said}
 
-    memory = Memory(key=key, value=value, category=category)
+    memory = Memory(key=key, value=value, category=category,
+                    **memory_scope.provenance(memory_scope.as_scope(scope), sensitivity))
     db.add(memory)
     await db.commit()
     await db.refresh(memory)
-    return {"id": str(memory.id), "key": key, "upserted": True}
+    return {"id": str(memory.id), "key": key, "upserted": True, **said}
 
 
 # ===========================================================================
@@ -290,10 +323,13 @@ async def list_semantic_memories(
     limit: int = 50,
     page: int = 1,
     min_importance: float = 0.0,
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """List semantic memories with optional category/source/origin filter. No embedding query needed."""
-    base = select(SemanticMemory).order_by(SemanticMemory.created_at.desc())
+    reader = memory_scope.as_scope(scope).reader
+    base = select(SemanticMemory).where(memory_scope.readable(SemanticMemory, reader)).order_by(
+        SemanticMemory.created_at.desc())
     if category:
         base = base.where(SemanticMemory.category == category)
     if source:
@@ -312,23 +348,28 @@ async def list_semantic_memories(
     stmt, _ = paginate_query(base, page, limit)
     rows = (await db.execute(stmt)).scalars().all()
     items = [m.to_dict() for m in rows]
-    return build_paginated_response(items, total, page, limit)
+    answer = build_paginated_response(items, total, page, limit)
+    answer["withheld"] = await memory_scope.withheld(db, SemanticMemory, reader, *_narrowed(category, source))
+    return answer
 
 
 @router.post("/memories/semantic")
 async def store_semantic_memory(
     body: CreateSemanticMemory, request: Request,
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """Store a memory with its vector embedding for semantic search."""
-    content = body.content
+    content, redacted = _without_secrets(body.content)
 
     category = body.category
     importance = body.importance
     source = body.source
-    summary = body.summary or content[:100]
+    summary = _without_secrets(body.summary)[0] or content[:100]
     metadata = body.metadata
     refuse_test_write(request, source=source)
+    # S-175: the class and the provenance come from the caller the server verified, not from the body.
+    sensitivity = _class_of_write(scope, body.sensitivity)
 
     # S-153: one row per (source, text). A repeat is answered with the row that holds it and is not embedded again.
     # The caller's metadata is part of what it stores (the text of a sentiment row is its scores, the
@@ -352,6 +393,7 @@ async def store_semantic_memory(
         embedding=embedding,
         importance=importance,
         source=source,
+        **memory_scope.provenance(memory_scope.as_scope(scope), sensitivity),
         metadata_json={**(metadata or {}), "original_length": len(content),
                    "is_fallback_embedding": False, "embedding_model": _get_embedding_model(),
                    "embedding_dimensions": len(embedding)},
@@ -365,7 +407,8 @@ async def store_semantic_memory(
         get_memory_cache().invalidate_semantic()
     except Exception:
         pass
-    return {"id": str(memory.id), "stored": True}
+    return {"id": str(memory.id), "stored": True, "sensitivity": sensitivity,
+            **({"redacted": "credential"} if redacted else {})}
 
 
 @router.post("/memories/ingest-souvenirs")
@@ -446,6 +489,7 @@ async def search_memories(
     min_importance: float = 0.0,
     touch_access: bool = False,
     background_tasks: BackgroundTasks = None,
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """Search memories by semantic similarity using pgvector cosine distance.
@@ -460,8 +504,10 @@ async def search_memories(
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Embedding generation failed: {e}")
 
+    reader = memory_scope.as_scope(scope).reader
     distance_col = SemanticMemory.embedding.cosine_distance(query_embedding).label("distance")
-    stmt = select(SemanticMemory, distance_col).order_by("distance").limit(limit)
+    stmt = select(SemanticMemory, distance_col).where(
+        memory_scope.readable(SemanticMemory, reader)).order_by("distance").limit(limit)
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -475,7 +521,7 @@ async def search_memories(
             SemanticMemory.metadata_json["origin"].astext == origin
         )
 
-    filtered = bool(category or source or origin or min_importance > 0)
+    filtered = bool(category or source or origin or min_importance > 0) or memory_scope.narrows(reader)
     rows = await _vector_rows(db, stmt, limit, filtered, "GET /memories/search")
     memories = []
     now = datetime.now(timezone.utc)
@@ -494,12 +540,14 @@ async def search_memories(
         memories.append(d)
     if record:
         background_tasks.add_task(_record_semantic_access, [mem.id for mem, _ in rows], now)
-    return {"memories": memories, "query": query}
+    return {"memories": memories, "query": query,
+            "withheld": await memory_scope.withheld(db, SemanticMemory, reader, *_narrowed(category, source))}
 
 
 @router.post("/memories/search-by-vector")
 async def search_memories_by_vector(
     body: SearchByVector,
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """Search memories by a pre-computed embedding vector (pgvector cosine distance).
@@ -514,8 +562,10 @@ async def search_memories_by_vector(
     limit = body.limit
     min_importance = body.min_importance
 
+    reader = memory_scope.as_scope(scope).reader
     distance_col = SemanticMemory.embedding.cosine_distance(embedding).label("distance")
-    stmt = select(SemanticMemory, distance_col).order_by("distance").limit(limit)
+    stmt = select(SemanticMemory, distance_col).where(
+        memory_scope.readable(SemanticMemory, reader)).order_by("distance").limit(limit)
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -524,14 +574,15 @@ async def search_memories_by_vector(
     if min_importance > 0:
         stmt = stmt.where(SemanticMemory.importance >= min_importance)
 
-    filtered = bool(category or source or min_importance > 0)
+    filtered = bool(category or source or min_importance > 0) or memory_scope.narrows(reader)
     memories = []
     for mem, dist in await _vector_rows(db, stmt, limit, filtered, "POST /memories/search-by-vector"):
         d = mem.to_dict()
         d["similarity"] = 0.0 if (dist is None or math.isnan(dist)) else round(1 - dist, 4)
         memories.append(d)
 
-    return {"memories": memories, "count": len(memories)}
+    return {"memories": memories, "count": len(memories),
+            "withheld": await memory_scope.withheld(db, SemanticMemory, reader, *_narrowed(category, source))}
 
 
 @router.post("/memories/summarize-session")
@@ -848,11 +899,13 @@ async def get_embedding_projection(
 
 
 @router.get("/memories/{key}")
-async def get_memory_by_key(key: str, db: AsyncSession = Depends(get_db)):
+async def get_memory_by_key(key: str, scope: Any = Depends(caller_scope), db: AsyncSession = Depends(get_db)):
     result = await db.execute(select(Memory).where(Memory.key == key))
     memory = result.scalar_one_or_none()
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
+    if memory_scope.is_withheld(memory, memory_scope.as_scope(scope).reader):
+        raise HTTPException(status_code=404, detail=memory_scope.withheld_row(memory))
     return memory.to_dict()
 
 
@@ -886,6 +939,7 @@ async def get_memory_graph(
         "all",
         description="Comma-separated types to include: semantic,working,kv,thought,lesson",
     ),
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -900,7 +954,7 @@ async def get_memory_graph(
     try:
         from aria_engine.memory_cache import get_memory_cache
         _mcache = get_memory_cache()
-        cached = _mcache.get_graph(limit, include_types)
+        cached = _mcache.get_graph(limit, include_types, scope=memory_scope.as_scope(scope).reader)
         if cached is not None:
             return cached
     except Exception:
@@ -1070,7 +1124,7 @@ async def get_memory_graph(
 
     # Store in Tier 3 cache
     if _mcache:
-        _mcache.put_graph(limit, include_types, response)
+        _mcache.put_graph(limit, include_types, response, scope=memory_scope.as_scope(scope).reader)
 
     return response
 
@@ -1086,6 +1140,7 @@ async def unified_memory_search(
     limit: int = Query(10, ge=1, le=50),
     types: str = Query("all", description="Comma-separated: semantic,kv,working,thought,lesson,archive"),
     category: str | None = None,
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """Unified search across all memory types including conversation archives.
@@ -1100,6 +1155,7 @@ async def unified_memory_search(
     )
     results: list[dict] = []
     not_searched: dict[str, str] = {}
+    reader = memory_scope.as_scope(scope).reader  # S-175: the parts that hold a class are filtered by it
 
     # 1. Semantic search (vector)
     if "semantic" in search_types:
@@ -1112,7 +1168,7 @@ async def unified_memory_search(
                         SemanticMemory,
                         SemanticMemory.embedding.cosine_distance(embedding).label("distance"),
                     )
-                    .where(SemanticMemory.embedding.isnot(None))
+                    .where(SemanticMemory.embedding.isnot(None), memory_scope.readable(SemanticMemory, reader))
                     .order_by("distance")
                     .limit(limit)
                 )
@@ -1129,6 +1185,7 @@ async def unified_memory_search(
                         "relevance": round(similarity, 4),
                         "importance": mem.importance,
                         "source": mem.source,
+                        "sensitivity": mem.sensitivity,
                         "created_at": _dt_iso_utc(mem.created_at),
                         # S-155: a superseded memory shows its mark
                         **({"superseded_by": str(mem.superseded_by)} if getattr(mem, "superseded_by", None) else {}),
@@ -1141,7 +1198,7 @@ async def unified_memory_search(
     # 2. KV Memory text search, by words
     if "kv" in search_types:
         matches, score = word_match(Memory.key, cast(Memory.value, String), search_words(query))
-        stmt = select(Memory, score).where(matches)
+        stmt = select(Memory, score).where(matches, memory_scope.readable(Memory, reader))
         if category:
             stmt = stmt.where(Memory.category == category)
         stmt = stmt.order_by(score.desc(), Memory.updated_at.desc()).limit(limit)
@@ -1242,6 +1299,7 @@ async def unified_memory_search(
             .where(
                 EngineChatMessageArchive.content.ilike(pattern),
                 EngineChatMessageArchive.role.in_(["user", "assistant"]),
+                memory_scope.readable(EngineChatSessionArchive, reader),
             )
             .order_by(EngineChatMessageArchive.created_at.desc())
             .limit(limit)
@@ -1273,6 +1331,10 @@ async def unified_memory_search(
         "results": results[:limit * 2],
         "total": len(results),
         "by_type": type_counts,
+        "withheld": memory_scope.add_counts(*[
+            await memory_scope.withheld(db, model, reader)
+            for part, model in (("semantic", SemanticMemory), ("kv", Memory), ("archive", EngineChatSessionArchive))
+            if part in search_types]),
         **({"not_searched": not_searched} if not_searched else {}),
     }
 
@@ -1327,6 +1389,7 @@ _ITEM_DATES = ("created_at", "updated_at", "accessed_at")
 async def read_memory_item(
     item_type: str = Query(..., alias="type", max_length=50, description="type of a /memory-search result"),
     item_id: uuid.UUID = Query(..., alias="id"),
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """One item of a /memory-search answer, whole: text, source, category, importance, dates, metadata.
@@ -1342,6 +1405,8 @@ async def read_memory_item(
     rows = (await db.execute(select(model).where(model.id == item_id).limit(1))).scalars().all()
     if not rows:
         raise HTTPException(status_code=404, detail="Item not found")
+    if memory_scope.is_withheld(rows[0], memory_scope.as_scope(scope).reader):
+        raise HTTPException(status_code=404, detail=memory_scope.withheld_row(rows[0]))
     fields = shown(rows[0])
     item = {key: fields.get(key) for key in _ITEM_FIELDS}
     item.update({key: _dt_iso_utc(item[key]) for key in _ITEM_DATES})
@@ -1359,6 +1424,7 @@ async def search_archived_conversations(
     limit: int = Query(20, ge=1, le=100),
     role: str | None = Query(None, description="Filter by role: user, assistant"),
     session_type: str | None = Query(None, description="Filter by session type"),
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """Search archived conversation messages by text content."""
@@ -1377,6 +1443,7 @@ async def search_archived_conversations(
         .where(
             EngineChatMessageArchive.content.ilike(pattern),
             EngineChatMessageArchive.role.in_(["user", "assistant"]),
+            memory_scope.readable(EngineChatSessionArchive, memory_scope.as_scope(scope).reader),
         )
     )
     if role:
@@ -1405,6 +1472,7 @@ async def search_archived_conversations(
         "query": query,
         "results": messages,
         "total": len(messages),
+        "withheld": await memory_scope.withheld(db, EngineChatSessionArchive, memory_scope.as_scope(scope).reader),
     }
 
 

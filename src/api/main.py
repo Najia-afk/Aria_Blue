@@ -373,8 +373,12 @@ async def lifespan(app: FastAPI):
     # Cron session purge: delete cron/swarm sessions older than 1 day (every 1 hour)
     # RT-02/05: 1-day TTL keeps only today's cron sessions; runs hourly to bound accumulation
     async def _cron_session_cleanup_loop():
-        """Prune cron/swarm/subagent sessions older than 1 day every hour."""
+        """Prune cron/swarm/subagent sessions older than 1 day every hour.
+
+        The same hour ends the private sessions nobody ended (S-176): their messages are deleted.
+        """
         from aria_engine.session_manager import NativeSessionManager
+        from config import PRIVATE_SESSION_IDLE_HOURS
         mgr = NativeSessionManager(async_engine)
         # Run once immediately on startup to clear any existing backlog
         try:
@@ -385,6 +389,7 @@ async def lifespan(app: FastAPI):
                         "Cron startup cleanup: pruned %d '%s' sessions",
                         result["pruned_count"], stype,
                     )
+            await mgr.end_idle_private_sessions(PRIVATE_SESSION_IDLE_HOURS)
         except Exception as exc:
             _logger.warning("Cron startup cleanup error: %s", exc)
         while True:
@@ -397,6 +402,7 @@ async def lifespan(app: FastAPI):
                             "Cron cleanup: pruned %d '%s' sessions",
                             result["pruned_count"], stype,
                         )
+                await mgr.end_idle_private_sessions(PRIVATE_SESSION_IDLE_HOURS)
             except asyncio.CancelledError:
                 break
             except Exception as exc:
@@ -640,6 +646,7 @@ from routers.history import router as history_router
 from routers.rpg import router as rpg_router
 from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 from routers.setup_status import router as setup_status_router
+from routers.memory_scope import router as memory_scope_router
 
 app.include_router(health_router)  # S-103: Health exempt from auth (monitoring)
 # S-103: All data routers require API key
@@ -649,6 +656,7 @@ _admin_deps = [Depends(require_admin_key), Depends(log_admin_action)]
 app.include_router(activities_router, dependencies=_api_deps)
 app.include_router(thoughts_router, dependencies=_api_deps)
 app.include_router(memories_router, dependencies=_api_deps)
+app.include_router(memory_scope_router, dependencies=_api_deps)
 app.include_router(memory_validity_router, dependencies=_api_deps)
 app.include_router(recall_log_router, dependencies=_api_deps)
 app.include_router(goals_router, dependencies=_api_deps)

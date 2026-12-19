@@ -22,6 +22,7 @@ from sqlalchemy import select, func
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine import private_session
 from aria_engine.telemetry import usage_row
 from config import ARIA_AGENTS_ROOT
 from db.session import AsyncSessionLocal
@@ -276,6 +277,8 @@ async def _sync_engine_messages(db: AsyncSession) -> int:
     stmt = (
         select(EngineChatMessage)
         .where(EngineChatMessage.role.in_(["user", "assistant"]))
+        # S-176: a private session is not scored and gets no copy of its messages.
+        .where(EngineChatMessage.session_id.notin_(private_session.private_session_ids()))
         .order_by(EngineChatMessage.created_at.desc())
         .limit(200)
     )

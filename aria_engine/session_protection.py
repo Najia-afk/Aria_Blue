@@ -510,6 +510,8 @@ class SessionProtection:
         }
         level = LEVEL_MAP.get(threat_type, "low")
         preview = content_preview[:300] if content_preview else ""
+        if preview and await self._is_private_session(session_id):
+            preview = ""
 
         try:
             import uuid as _uuid
@@ -533,6 +535,18 @@ class SessionProtection:
                 await conn.execute(stmt)
         except Exception as exc:
             logger.debug("security_event persist failed (non-fatal): %s", exc)
+
+    async def _is_private_session(self, session_id: str) -> bool:
+        """S-176: a private session stores no preview of its text. Unknown counts as private."""
+        try:
+            from aria_engine.private_session import private_session_ids
+            from db.models import EngineChatSession
+
+            async with self._db.begin() as conn:
+                found = await conn.execute(private_session_ids().where(EngineChatSession.id == session_id))
+                return found.first() is not None
+        except Exception:
+            return True
 
     async def _get_session_message_count(
         self,

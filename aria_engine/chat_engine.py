@@ -194,6 +194,8 @@ class ChatEngine:
         max_tokens: int | None = None,
         context_window: int = 50,
         metadata: dict[str, Any] | None = None,
+        privacy_mode: str = "normal",
+        scope: Any = None,
     ) -> dict[str, Any]:
         """
         Create a new chat session.
@@ -207,21 +209,29 @@ class ChatEngine:
             max_tokens: Override max tokens.
             context_window: Number of messages to keep in context.
             metadata: Arbitrary JSON metadata.
+            privacy_mode: 'private' for a session that is not kept (S-176); it gets the fixed title.
+            scope: owner, class and provenance of the session (S-175, memory_scope.Scope); the
+                column defaults when None.
 
         Returns:
             Dict with session fields (id, agent_id, model, status, …).
         """
+        from aria_engine import private_session
         from db.models import EngineChatSession
 
         session_id = uuid.uuid4()
         now = datetime.now(timezone.utc)
 
+        scoped = {} if scope is None else {
+            "owner_id": scope.owner_id, "sensitivity": scope.sensitivity, "provenance": scope.reader}
         async with self._db_factory() as db:
             session = EngineChatSession(
+                **scoped,
                 id=session_id,
                 agent_id=agent_id,
                 session_type=session_type,
-                title=title,
+                privacy_mode=privacy_mode,
+                title=private_session.TITLE if privacy_mode == private_session.PRIVATE else title,
                 model=model or self.config.default_model,
                 temperature=temperature or self.config.default_temperature,
                 max_tokens=max_tokens or self.config.default_max_tokens,
@@ -285,8 +295,11 @@ class ChatEngine:
         """
         End (close) a session. Marks status='ended' and sets ended_at.
 
+        A private session loses its messages here (S-176): the dict then says how many.
+
         Returns the final session dict.
         """
+        from aria_engine import private_session
         from db.models import EngineChatSession
 
         sid = uuid.UUID(str(session_id)) if not isinstance(session_id, uuid.UUID) else session_id
@@ -304,11 +317,17 @@ class ChatEngine:
             session.status = "ended"
             session.ended_at = now
             session.updated_at = now
+            deleted = None
+            if private_session.is_private(session):
+                _, deleted = await private_session.forget_messages(db, EngineChatSession.id == sid)
             await db.commit()
             await db.refresh(session)
 
             logger.info("Ended session %s", sid)
-            return self._session_to_dict(session)
+            ended = self._session_to_dict(session)
+            if deleted is not None:
+                ended["messages_deleted"] = deleted
+            return ended
 
     @ends_its_run
     async def send_message(
@@ -1596,6 +1615,8 @@ class ChatEngine:
             "id": str(session.id),
             "agent_id": session.agent_id,
             "session_type": session.session_type,
+            "privacy_mode": getattr(session, "privacy_mode", None) or "normal",
+            "sensitivity": getattr(session, "sensitivity", None),
             "title": session.title,
             "model": session.model,
             "system_prompt": session.system_prompt,

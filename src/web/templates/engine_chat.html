@@ -1070,6 +1070,10 @@
                     </svg>
                     New
                 </button>
+                <label id="privateNextLabel" style="display:flex;align-items:center;gap:4px;font-size:.75rem;white-space:nowrap;cursor:pointer;"
+                       title="The next chat is not kept: its messages are deleted when it ends">
+                    <input type="checkbox" id="privateNext" onchange="createNewSession()"> 🔒 Private
+                </label>
             </div>
             <div class="sidebar-filters">
                 <select id="agentSelector" aria-label="Filter sessions by agent" class="sidebar-select" onchange="filterSessions()">
@@ -1112,6 +1116,16 @@
                     <option value="">Loading models…</option>
                 </select>
             </div>
+        </div>
+
+        <!-- S-176: a private session says that it is not kept and what remains -->
+        <div id="privateBanner" role="status"
+             style="display:none;padding:8px 14px;font-size:.82rem;line-height:1.45;background:rgba(124,58,237,.12);border-bottom:1px solid rgba(124,58,237,.35);">
+            <strong id="privateBannerTitle"></strong>
+            <span id="privateBannerText"></span>
+            <ul id="privateBannerRemains" style="margin:4px 0 0 18px;padding:0;"></ul>
+            <button id="privateEndBtn" class="page-btn" style="display:none;margin-top:6px;"
+                    onclick="endPrivateSession()">End now and delete the messages</button>
         </div>
 
         <!-- Messages -->
@@ -2301,6 +2315,8 @@
         const typeLabel = TYPE_LABELS[stype] !== undefined ? TYPE_LABELS[stype] : stype;
         const typeBadge = typeLabel ? `<span class="session-type-badge ${escapeAttr(stype)}">${escapeHtml(typeLabel)}</span>` : '';
         const archivedBadge = isArchived ? '<span class="session-type-badge archived">archived</span>' : '';
+        const isPrivate = s.privacy_mode === 'private';
+        const privateBadge = isPrivate ? '<span class="session-type-badge private" title="Not kept">🔒 private</span>' : '';
         const runningBadge = isRunning ? '<span class="session-type-badge running">running</span>' : '';
 
         return `
@@ -2312,12 +2328,13 @@
                     <span class="agent-badge">${escapeHtml(agent)}</span>
                     ${typeBadge}
                     ${archivedBadge}
+                    ${privateBadge}
                     ${runningBadge}
                     <span class="msg-count">${msgCount ? msgCount + ' msg' : ''}</span>
                     <span class="time-label" title="${escapeAttr(dateFull)}">${dateStr}</span>
                 </div>
                 <div class="session-item-actions">
-                    ${!isArchived ? `<button class="session-action-btn archive" onclick="event.stopPropagation(); archiveSession('${s.id}')" title="Archive">📦</button>` : ''}
+                    ${!isArchived && !isPrivate ? `<button class="session-action-btn archive" onclick="event.stopPropagation(); archiveSession('${s.id}')" title="Archive">📦</button>` : ''}
                     <button class="session-action-btn delete" onclick="event.stopPropagation(); deleteSession('${s.id}')" title="Delete">🗑</button>
                 </div>
             </div>
@@ -2487,6 +2504,7 @@
         ensureScrollBtn();
         document.getElementById('chatTitle').textContent = 'New Chat';
         history.replaceState(null, '', '/chat/');
+        showPrivateBanner(document.getElementById('privateNext')?.checked ? 'next' : '');
 
         document.querySelectorAll('.session-item').forEach(el => el.classList.remove('active'));
 
@@ -2512,6 +2530,58 @@
             }
         } catch(e) {
             alert('Failed to archive session: ' + e.message);
+        }
+    }
+
+    // ── Private session (S-176) ─────────────────────────────────
+    // What it is and what it leaves behind is said by the API, once: GET /engine/chat/private-session.
+    var privateTerms = null;
+    var sessionPrivate = false;
+
+    async function loadPrivateTerms() {
+        if (privateTerms) return privateTerms;
+        try {
+            const resp = await fetch('/api/engine/chat/private-session');
+            if (resp.ok) privateTerms = await resp.json();
+        } catch(e) { /* the banner then says less */ }
+        return privateTerms;
+    }
+
+    // state: 'next' (the next chat will be private), 'live', 'ended', '' (a chat that is kept)
+    async function showPrivateBanner(state) {
+        const banner = document.getElementById('privateBanner');
+        if (!banner) return;
+        sessionPrivate = state === 'live' || state === 'ended';
+        banner.style.display = state ? 'block' : 'none';
+        document.getElementById('privateEndBtn').style.display = state === 'live' ? 'inline-block' : 'none';
+        if (!state) return;
+        const terms = await loadPrivateTerms();
+        const hours = terms?.idle_hours;
+        const idle = hours ? ` or after ${hours} hours without a message` : '';
+        const title = { next: '🔒 The next chat is private. ', live: '🔒 Private session. ', ended: '🔒 This private session has ended. ' }[state];
+        const text = state === 'ended'
+            ? 'Its messages are deleted. This remains:'
+            : `It is not kept: no archive, no sentiment, no memory of it. Its messages are deleted when it ends${idle}. This remains:`;
+        document.getElementById('privateBannerTitle').textContent = title;
+        document.getElementById('privateBannerText').textContent = text;
+        document.getElementById('privateBannerRemains').innerHTML =
+            (terms?.remains || ['Logs, that night\'s backup, what the provider received.']).map(line => `<li>${escapeHtml(line)}</li>`).join('');
+    }
+
+    async function endPrivateSession() {
+        if (!sessionId || !sessionPrivate) return;
+        if (!confirm('End this private session? Its messages are deleted now.')) return;
+        try {
+            const resp = await fetch(`/api/engine/chat/sessions/${sessionId}`, { method: 'DELETE' });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            closeWsIntentional();
+            document.getElementById('chatMessages').querySelectorAll('.message').forEach(el => el.remove());
+            document.getElementById('chatInput').disabled = true;
+            document.getElementById('chatInput').placeholder = 'This private session has ended.';
+            showPrivateBanner('ended');
+            loadSessions();
+        } catch(e) {
+            showError('Failed to end the private session: ' + e.message);
         }
     }
 
@@ -3135,10 +3205,15 @@
                 body: JSON.stringify({
                     agent_id: selectedAgent,
                     model: currentModel || undefined,
+                    private: document.getElementById('privateNext')?.checked || undefined,
                 }),
             });
             const data = await resp.json();
+            if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
             sessionId = data.id || data.session_id;
+            // One private session per tick of the box: the next chat is kept again.
+            if (document.getElementById('privateNext')) document.getElementById('privateNext').checked = false;
+            showPrivateBanner(data.privacy_mode === 'private' ? 'live' : '');
             wsAttempts = 0;  // reset retry counter for fresh session
             document.getElementById('chatTitle').textContent = data.title || 'New Chat';
             history.replaceState(null, '', `/chat/${sessionId}`);
@@ -3158,6 +3233,7 @@
         const isAgentSession = AGENT_SESSION_TYPES.has(stype);
         const isArchivedSession = (sessMeta?.status === 'archived' || sessMeta?.source_table === 'archive');
         const isReadOnlySession = isAgentSession || isArchivedSession;
+        showPrivateBanner(sessMeta?.privacy_mode === 'private' ? (sessMeta.status === 'ended' ? 'ended' : 'live') : '');
 
         // Show/hide read-only banner for non-interactive or archived sessions
         let readOnlyBanner = document.getElementById('readOnlyBanner');
@@ -3468,7 +3544,7 @@
     let _titleGenerated = false;
 
     async function autoGenerateTitle() {
-        if (!sessionId || _titleGenerated) return;
+        if (!sessionId || _titleGenerated || sessionPrivate) return;  // S-176: no title from a private message
 
         // Only generate after the first assistant response (2 messages: user + assistant)
         const msgs = document.querySelectorAll('#chatMessages .message');

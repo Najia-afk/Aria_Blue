@@ -115,6 +115,28 @@ lessons:
     event_ids: 20
     max_lessons: 50
 
+# S-175: whose a memory or a session is, how sensitive it is, and which reader receives which class.
+# Read by aria_engine/memory_scope.py: the one filter of every read that feeds a prompt, a search,
+# an export or a public post. The column defaults of the schema are these values.
+memory_scope:
+  # The classes, least to most sensitive. A row holds exactly one.
+  classes: [public, internal, personal, secret]
+  # What a row holds until something says more: the column default, and a write with no turn behind it.
+  default_class: internal
+  # A session the owner opens himself, and what is written from it.
+  owner_chat_class: personal
+  owner_chat_session_types: [interactive]
+  # A write of such a class is refused: nothing is stored.
+  refused_at_write: [secret]
+  # Who a row belongs to while there is one principal (guests: S-180).
+  default_owner: owner
+  # Which classes a reader receives. A reader not named here receives what public_post does.
+  readers:
+    owner_chat: [public, internal, personal]   # a turn of the owner's own session
+    operator: [public, internal, personal]     # no turn: the dashboard, the operator key
+    agent_work: [public, internal]             # a turn of a scheduled or a delegated session
+    public_post: [public]                      # an isolated agent: what it reads can be published
+
 # GET /workspace/search, over her artifacts and the source roots above.
 search:
   default_limit: 10

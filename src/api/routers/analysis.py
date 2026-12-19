@@ -14,6 +14,7 @@ import logging
 from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
+from aria_engine import memory_scope
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -666,6 +667,8 @@ async def seed_semantic_memories(
                 embedding=embedding,
                 importance=importance,
                 source="seed_archived_sessions",
+                # S-175: a memory made of a session holds the class of that session.
+                **memory_scope.inherited(s, s.id),
                 metadata_json={
                     "original_session_id": str(s.id),
                     "agent_id": s.agent_id,

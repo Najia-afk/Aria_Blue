@@ -50,6 +50,7 @@ class CreateSessionRequest(BaseModel):
     max_tokens: int | None = Field(default=None, ge=1, le=128000)
     context_window: int = Field(default=50, ge=1, le=500)
     metadata: dict | None = Field(default=None, description="Arbitrary metadata")
+    private: bool = Field(default=False, description="A session that is not kept (S-176)")
 
 
 class CreateSessionResponse(BaseModel):
@@ -60,6 +61,11 @@ class CreateSessionResponse(BaseModel):
     status: str
     session_type: str
     created_at: str | None
+    privacy_mode: str = "normal"
+    # S-175: the class of the session; what is written from it starts with this class.
+    sensitivity: str | None = None
+    # What a private session leaves behind; None for a session that is kept.
+    remains: list[str] | None = None
 
 
 class SendMessageRequest(BaseModel):
@@ -99,6 +105,7 @@ class SessionSummary(BaseModel):
     model: str | None = None
     status: str
     session_type: str
+    privacy_mode: str = "normal"
     message_count: int = 0
     total_tokens: int = 0
     total_cost: float = 0.0
@@ -201,11 +208,22 @@ async def create_session(
 
     A request made on a turn does not open a session of an isolated agent or of no agent
     (deps.refuse_isolated_session_on_a_turn, S-236): 403. Other requests are not looked at.
+
+    ``private`` opens a session that is not kept (S-176, aria_engine/private_session.py): the
+    owner's own chat only, never from a turn. Its prompt ends with the server's notice; the
+    answer says what remains.
     """
+    from aria_engine import private_session
     from aria_engine.allowance import AGENT, CLASS_KEY, LINE_KEY
-    from deps import metadata_with_request_class, metadata_with_starter, refuse_isolated_session_on_a_turn
+    from deps import (
+        metadata_with_request_class, metadata_with_starter, names_a_turn, refuse_isolated_session_on_a_turn,
+    )
 
     await refuse_isolated_session_on_a_turn(request, agent_id=body.agent_id)
+    if body.private and request is not None and names_a_turn(request):
+        raise HTTPException(status_code=403, detail=private_session.NOT_ON_A_TURN)
+    if body.private and body.session_type != private_session.SESSION_TYPE:
+        raise HTTPException(status_code=422, detail=private_session.ONLY_INTERACTIVE)
     try:
         metadata = await metadata_with_request_class(
             metadata_with_starter(body.metadata, request), body.session_type,
@@ -240,7 +258,18 @@ async def create_session(
             except Exception as pe:
                 logger.warning("Prompt assembly failed (using None): %s", pe)
 
+        # S-175: owner, class and provenance of the session, from the verified caller.
+        private = {}
+        if request is not None:
+            from aria_engine import memory_scope
+            from caller_scope import caller_scope
+
+            private = {"scope": memory_scope.scope_of_new_session(await caller_scope(request), body.session_type)}
+        if body.private:
+            system_prompt = private_session.with_notice(system_prompt)
+            private["privacy_mode"] = private_session.PRIVATE
         session = await engine.create_session(
+            **private,
             agent_id=body.agent_id,
             model=body.model,
             session_type=body.session_type,
@@ -258,10 +287,26 @@ async def create_session(
             status=session["status"],
             session_type=session["session_type"],
             created_at=session.get("created_at"),
+            privacy_mode=session.get("privacy_mode") or private_session.NORMAL,
+            sensitivity=session.get("sensitivity"),
+            remains=list(private_session.REMAINS) if body.private else None,
         )
     except Exception as e:
         logger.error("Failed to create session: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/private-session")
+async def private_session_terms():
+    """S-176: what a private session is and what it leaves behind, as the chat page says it."""
+    from aria_engine import private_session
+    from config import PRIVATE_SESSION_IDLE_HOURS
+
+    return {
+        "title": private_session.TITLE,
+        "remains": list(private_session.REMAINS),
+        "idle_hours": PRIVATE_SESSION_IDLE_HOURS,
+    }
 
 
 @router.get("/sessions", response_model=PaginatedSessions)
@@ -307,6 +352,7 @@ async def list_sessions(
                 model=s.model,
                 status=s.status,
                 session_type=s.session_type,
+                privacy_mode=getattr(s, "privacy_mode", None) or "normal",
                 message_count=s.message_count or 0,
                 total_tokens=s.total_tokens or 0,
                 total_cost=float(s.total_cost or 0),
@@ -349,6 +395,7 @@ async def get_session(
             model=session.get("model"),
             status=session["status"],
             session_type=session["session_type"],
+            privacy_mode=session.get("privacy_mode") or "normal",
             message_count=session.get("message_count", 0),
             total_tokens=session.get("total_tokens", 0),
             total_cost=session.get("total_cost", 0),
@@ -463,12 +510,18 @@ async def delete_session(
 ):
     """
     End (close) a session. Marks it as ended but preserves history.
+
+    A private session loses its messages here (S-176): the answer says how many and what remains.
     """
+    from aria_engine import private_session
     from aria_engine.exceptions import SessionError
 
     try:
         session = await engine.end_session(session_id)
-        return {"status": "ended", "session_id": session["id"]}
+        answer = {"status": "ended", "session_id": session["id"]}
+        if "messages_deleted" in session:
+            answer.update(messages_deleted=session["messages_deleted"], remains=list(private_session.REMAINS))
+        return answer
     except SessionError as e:
         raise HTTPException(status_code=404, detail=str(e))
 
@@ -479,9 +532,12 @@ async def export_session_endpoint(
     format: str = Query(default="jsonl", pattern="^(jsonl|markdown|md)$"),
     config: EngineConfig = Depends(_get_config),
     engine: ChatEngine = Depends(_get_engine),
+    request: Request = None,
 ):
     """
     Export a session as JSONL or Markdown.
+
+    S-175: a session of a class the caller does not receive is not exported: 403 with the class.
 
     Query params:
       - format: 'jsonl' or 'markdown' (default: 'jsonl')
@@ -489,8 +545,19 @@ async def export_session_endpoint(
     Returns the export content as a downloadable response.
     """
     from fastapi.responses import Response
+    from aria_engine import memory_scope
     from aria_engine.exceptions import SessionError
 
+    if request is not None:
+        from caller_scope import caller_scope
+        from db.models import EngineChatSession
+
+        reader = (await caller_scope(request)).reader
+        if memory_scope.narrows(reader):
+            async with engine._db_factory() as db:
+                held = await memory_scope.withheld(db, EngineChatSession, reader, EngineChatSession.id == session_id)
+            if held:
+                raise HTTPException(status_code=403, detail=memory_scope.WITHHELD.format(name=", ".join(held)))
     try:
         content = await export_session(
             session_id=session_id,
