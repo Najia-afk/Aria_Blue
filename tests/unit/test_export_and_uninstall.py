@@ -15,8 +15,8 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = [ROOT / "scripts" / name for name in ("aria_export.sh", "aria_uninstall.sh")]
 BASH = shutil.which("bash")
-if not (BASH and all(path.is_file() for path in SCRIPTS)):
-    pytest.skip("bash and the two scripts are not all in this tree", allow_module_level=True)
+if not (BASH and all(path.is_file() for path in SCRIPTS) and (ROOT / "deploy" / "templates").is_dir()):
+    pytest.skip("bash, the two scripts and deploy/templates are not all in this tree", allow_module_level=True)
 
 STAND_INS = ("docker", "launchctl", "systemctl")
 STAND_IN = '''#!/bin/bash

@@ -70,6 +70,16 @@ cutoff() { echo "$(date -v-"$1"d +%Y%m%d 2>/dev/null || date -d "$1 days ago" +%
 # A snapshot directory by its name: no link, no other folder.
 is_run() { [ -d "$1" ] && [ ! -L "$1" ] && [[ "${1##*/}" =~ $RUN_NAME ]]; }
 
+# Cheap re-check of a copy that was verified before, so its marker is not trusted blindly:
+# the same files with the same sizes. A copy that fails it is made and compared again.
+same_sizes() {
+    local f
+    for f in "$1"/*; do
+        [ -f "$f" ] || continue
+        [ "$(wc -c < "$f")" = "$(wc -c < "$2/${f##*/}" 2>/dev/null)" ] || return 1
+    done
+}
+
 # Copy every completed run the destination does not hold yet, and compare SHA-256.
 deliver() {
     local run name
@@ -81,7 +91,7 @@ deliver() {
             say "WARNING: incomplete run ${name}; kept, not copied." >&2
             continue
         fi
-        if [ -f "${run}/.dest-verified" ] && [ -d "${DEST}/${name}" ]; then continue; fi
+        if [ -f "${run}/.dest-verified" ] && same_sizes "${run}" "${DEST}/${name}"; then continue; fi
         if [ "${DRY_RUN}" = "true" ]; then say "would copy ${name} to ${DEST}"; continue; fi
         mkdir -p "${DEST}/${name}"
         if cp -p "${run}"/* "${DEST}/${name}/" &&

@@ -16,8 +16,8 @@ if not (SOURCE.is_file() and PYPROJECT.is_file() and (ROOT / "src" / "api" / "co
 READERS = ["aria_engine/__init__.py", "aria_engine/tracing.py", "aria_engine/entrypoint.py", "aria_engine/metrics.py",
            "aria_mind/__init__.py", "aria_skills/__init__.py", "src/api/config.py"]
 NUMBER = re.compile(r"""["']v?\d+\.\d+(?:\.\d+)?["']""")
-# How hatchling's default version source finds the line (its documented pattern).
-HATCH = re.compile(r"""(?i)^(__version__|VERSION)(?: ?: ?str)? *= *(['"])v?(?P<version>.+?)\2""", re.M)
+# How hatchling's default version source finds the line (DEFAULT_PATTERN of hatchling/version/core.py).
+HATCH = re.compile(r"""(?i)^(__version__|VERSION) *= *(['"])v?(?P<version>.+?)\2""", re.M)
 
 
 def _written():

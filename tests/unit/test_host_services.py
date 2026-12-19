@@ -126,6 +126,11 @@ def test_with_a_destination_a_snapshot_is_removed_only_after_its_copy_is_verifie
     assert (destination / recent.name / "aria_memories.tar.gz").read_text(encoding="utf-8") == f"aria_memories.tar.gz of {recent.name}"
     assert not oldest.exists() and old.is_dir() and (recent / ".dest-verified").is_file()
 
+    damaged = destination / recent.name / "aria_warehouse.sql.gz"
+    damaged.write_text("", encoding="utf-8")  # a copy that changed after it was verified is made again
+    code, said = _rotate(tmp_path / "host")
+    assert code == 0 and damaged.read_text(encoding="utf-8") == f"aria_warehouse.sql.gz of {recent.name}"
+
 
 def test_nothing_is_removed_when_the_destination_is_absent_or_the_nas_job_rotates(tmp_path):
     old, *_ = _tree(tmp_path / "absent", {"KEEP_DAYS": 7, "BACKUP_DEST_DIR": tmp_path / "not-mounted"})
