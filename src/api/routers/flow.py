@@ -3,6 +3,8 @@ Flow API (PKG 14-V) — who talked to whom, and what moved through the layers, i
 
     GET /flow               the nodes of the architecture and the edges between them; each edge carries
                             the count of what moved along it in the period and says what it counts
+    GET /flow/trace         one item followed through every layer, both ways (16-T): measured steps from the
+                            stored rows with their counts, declared steps from the code with none
     GET /flow/node/{id}     the inside of one node (14-Z): what a page draws under it when it is opened
                             and the figures of its panel, from the stored rows and the registries the
                             API already reads (the agent list, the skill manifests, the model catalog,
@@ -14,9 +16,12 @@ named in ``unavailable``; the rest of the answer stands. The period, the periods
 the rows of a breakdown, the children of an open node, the rows of a panel and the page a node
 leads to are those of the workspace catalog (section `flow`).
 """
+import json
 import logging
+import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.routing import APIRoute
@@ -24,12 +29,13 @@ from sqlalchemy import String, cast, column, func, literal, or_, select, table, 
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
+import declared_map as declared_code
 from aria_engine import allowance, recall_policy
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_models import workspace as workspace_catalog
 from db.models import (
-    ActivityLog, AgentSession, EngineChatMessage, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
+    ActivityLog, AgentSession, EngineChatMessage, EngineChatMessageArchive, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
     ImprovementProposal, KnowledgeEntity, KnowledgeRelation, LessonLearned, Memory, ModelUsage, RecallLog,
     SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
     TicketRun, WebsiteSource, WorkingMemory,
@@ -852,3 +858,496 @@ async def flow_node(
         "link": links.get(node_id) or links.get(inside["kind"]),
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
     }
+
+
+# ── The trace (16-T): one item followed through every layer, both ways ───────────────────────────
+
+MEASURED, DECLARED = "measured", "declared"
+# The two bases of a step. A page draws the first solid with its count, the second dashed with none.
+BASES = (
+    (MEASURED, "measured in the period",
+     "Counted from stored rows of the period: runs, sessions, and the tool calls stored with their messages."),
+    (DECLARED, "declared in the code",
+     "Read from the code or a registry, not counted: which route a tool call reached and which table a request "
+     "touched is stored nowhere."),
+)
+# The kinds of a step in the order of the layers: its words, and the kind of line of GET /flow it is drawn as.
+STEP_KINDS = (
+    ("schedule", "Scheduled run", "schedule"), ("delegation", "Delegation", "delegation"), ("tool", "Tool call", "tool"),
+    ("holds", "Holds the skill", "tool"), ("request", "Request to the API", "tool"),
+    ("write", "Write: towards the database", "write"), ("read", "Read: back from the database", "recall"),
+)
+# The groups of a path in the order a page lists them, by the kind of their nodes.
+PATH = (("job", "Jobs"), ("agent", "Agents"), ("tool", "Tools"), ("route", "Routes"), ("table", "Tables"))
+BY_AGENT = "by agent and time"
+_TRACE = _FLOW["trace"]
+TRACE_NOTE = (
+    "A measured step is counted from stored rows of the period and carries its count. A declared step is read from "
+    "the code and carries none: no request of a skill to the API is stored, so it says the code can go that way, "
+    "not that anything went."
+)
+_WHAT = {
+    "run": "Runs of this job the scheduler started for this agent in the period (aria_engine.runs; a skipped cycle is not counted).",
+    "delegation": "Sessions a session of the first agent started for the second in the period (sessions that name their starter).",
+    "tool": "Calls of this tool stored with the messages of the sessions (aria_engine.chat_messages and its archive).",
+    "gone": "Calls of this tool by this agent between the start and the end of the runs (aria_data.skill_invocations). "
+            "The messages of the session are gone and the row names the agent, not the session: this is by agent and time.",
+    "holds": "The agent's row lists the skill of this tool (the agent list). Not a call.",
+    "job": "The job is scheduled for this agent (aria_engine.cron_jobs). Not a run.",
+    "request": "The tool's handler calls this route (read from the code of the skill). Requests are not stored.",
+    "read": "The route's handler reads this table (read from the code of the router).",
+    "write": "The route's handler writes this table (read from the code of the router).",
+}
+# Every turn of an agent asks the model through the gateway, where the allowance stands.
+_TURN_GUARDS = ("allowance",)
+
+
+def _consent_gate():
+    """Whether the consent gate holds a tool, as the engine's registry decides it; None when it cannot be asked here."""
+    try:
+        from aria_engine.tool_registry import ToolRegistry
+
+        return lambda name: ToolRegistry._is_high_impact(name)[0]
+    except Exception as exc:
+        logger.warning("flow: the consent gate could not be read: %s", exc)
+        return None
+
+
+def declared() -> dict:
+    """The declared map of this code (declared_map.py): built at the first call, when the API starts, and kept."""
+    api = Path(__file__).resolve().parents[1]
+    root = next((parent for parent in api.parents if (parent / "aria_skills").is_dir()), api.parent)
+    return declared_code.get(root, api, _consent_gate())
+
+
+def _uuids(values) -> list:
+    found = []
+    for value in values:
+        try:
+            found.append(value if isinstance(value, uuid.UUID) else uuid.UUID(str(value)))
+        except (ValueError, AttributeError, TypeError):
+            continue
+    return found
+
+
+def _called(tool_calls) -> list[str]:
+    """The names of the tools one message called, as the engine stores them (aria_engine/chat_engine.py):
+    a list of {"function": {"name": "<skill>__<tool>"}}."""
+    if isinstance(tool_calls, str):
+        try:
+            tool_calls = json.loads(tool_calls)
+        except ValueError:
+            return []
+    names = []
+    for call in tool_calls if isinstance(tool_calls, list) else []:
+        function = call.get("function") if isinstance(call, dict) else None
+        name = function.get("name") if isinstance(function, dict) else None
+        if isinstance(name, str) and "__" in name:
+            names.append(name)
+    return names
+
+
+def _tool_id(name: str) -> str:
+    skill, _, tool = name.partition("__")
+    return f"tool:{skill}:{tool}"
+
+
+def _store_of(name: str) -> str:
+    """The store group a table is drawn in; the ORM for a table of no group."""
+    return next((_store(key) for key, _, columns in STORE_GROUPS if name in {_table(column_) for column_ in columns}), "orm")
+
+
+def _runs(since, *where):
+    """Runs by job, agent and session, with their first start, their last end and their number."""
+    return (select(EngineRun.job_id, EngineRun.agent_id, EngineRun.session_id, EngineRun.kind, func.min(EngineRun.started_at),
+                   func.max(func.coalesce(EngineRun.ended_at, func.now())), func.count())
+            .where(EngineRun.started_at >= since, EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED), *where)
+            .group_by(EngineRun.job_id, EngineRun.agent_id, EngineRun.session_id, EngineRun.kind).limit(_TRACE["runs"]))
+
+
+def _tool_messages(since, sessions=None, agent=None, text=None):
+    """The messages that carry tool calls, live and archived: of these sessions, of this agent, or
+    whose calls hold this text. ``since`` None: whatever their time."""
+    def one(model):
+        where = [func.jsonb_typeof(model.tool_calls) == "array"]
+        if since is not None:
+            where.append(model.created_at >= since)
+        if sessions is not None:
+            where.append(model.session_id.in_(sessions))
+        if agent is not None:
+            where.append(model.agent_id == agent)
+        if text is not None:
+            where.append(cast(model.tool_calls, String).contains(text, autoescape=True))
+        return select(model.session_id, model.agent_id, model.tool_calls).where(*where)
+
+    return union_all(one(EngineChatMessage), one(EngineChatMessageArchive)).limit(_TRACE["messages"])
+
+
+def _started(since, starters: list[str]):
+    """The sessions, live and archived, that name one of these sessions as their starter."""
+    def one(model):
+        starter = model.metadata_json[SESSION_STARTER_KEY].astext
+        where = [starter.in_(starters)] + ([model.created_at >= since] if since is not None else [])
+        return select(model.id, model.agent_id, starter).where(*where)
+
+    return union_all(one(EngineChatSession), one(EngineChatSessionArchive)).limit(_TRACE["sessions"])
+
+
+def _starters(sessions: list):
+    """The session that started each of these sessions, with its agent."""
+    child, parent = EngineChatSession, aliased(EngineChatSession)
+    starter = child.metadata_json[SESSION_STARTER_KEY].astext
+    return (select(child.id, child.agent_id, parent.id, parent.agent_id).select_from(child)
+            .join(parent, cast(parent.id, String) == starter).where(child.id.in_(sessions)))
+
+
+def _with_messages(sessions: list):
+    """Which of these sessions still have a message, live or archived."""
+    def one(model):
+        return select(model.session_id).where(model.session_id.in_(sessions)).distinct()
+
+    return union_all(one(EngineChatMessage), one(EngineChatMessageArchive))
+
+
+class _Trace:
+    """The steps of one trace and the nodes they join. A measured step holds a count; a declared one never does."""
+
+    def __init__(self, source: _Source, agents: _Agents, mapped: dict, since, jobs: dict | None):
+        self.source, self.agents, self.mapped, self.since = source, agents, mapped, since
+        self.jobs = jobs or {}
+        self.nodes: dict[str, dict] = {}
+        self.steps: dict[tuple, dict] = {}
+        self.cut: list[str] = []
+
+    # The nodes of a path: each names the boxes of the drawing it stands in, nearest first.
+    def node(self, node_id: str, kind: str, label, sub: str = "", at=()) -> str:
+        self.nodes.setdefault(node_id, {"id": node_id, "kind": kind, "label": _name(label), "sub": sub or "", "at": list(at)})
+        return node_id
+
+    def job(self, job_id) -> str:
+        name = (self.jobs.get(job_id) or (None,))[0]
+        return self.node(f"job:{job_id}", "job", name or job_id, at=(f"job:{job_id}", "engine"))
+
+    def agent(self, agent_id) -> str:
+        node = self.agents.node(agent_id)
+        return self.node(node, "agent", "No agent recorded" if node == OTHER_AGENTS else self.agents.name(agent_id), at=(node,))
+
+    def tool(self, tool_id: str) -> str:
+        _, skill, tool = tool_id.split(":", 2)
+        return self.node(tool_id, "tool", tool, sub=skill, at=(f"skill:{skill}", "skills"))
+
+    def route(self, key: str) -> str:
+        route = self.mapped["routes"][key]
+        return self.node(route["id"], "route", key, sub=route["router"], at=(f"router:{route['router']}", "api"))
+
+    def table(self, name: str) -> str:
+        return self.node(f"table:{name}", "table", name, at=(f"table:{name}", _store_of(name)))
+
+    def step(self, source: str, target: str, kind: str, basis: str, what: str, count=None, guards=(), **more) -> None:
+        """One step. Counts of a measured step add up; a declared step beside a measured one of its kind is not kept."""
+        if basis == DECLARED and (kind, source, target, MEASURED) in self.steps:
+            return
+        held = self.steps.setdefault((kind, source, target, basis), {
+            "id": f"{kind}:{source}>{target}", "source": source, "target": target, "kind": kind, "basis": basis,
+            "what": what, "guards": sorted(set(guards)), **more, **({"count": 0} if basis == MEASURED else {})})
+        if basis == MEASURED:
+            held["count"] += int(count)
+
+    def _bounded(self, name: str, rows, limit: int):
+        if rows is not None and len(rows) >= limit:
+            self.cut.append(f"{name}: the first {limit} rows")
+        return rows or []
+
+    def _tool_guards(self, tool_id: str) -> list:
+        return (self.mapped["tools"].get(tool_id) or {}).get("guards", [])
+
+    # ── Measured: from the stored rows ──
+    async def calls(self, sessions: dict | None = None, agent=None, text=None, wanted=None) -> dict:
+        """Steps agent → tool from the tool calls stored with messages; {session: its agent's node} of the sessions that called."""
+        ids = None if sessions is None else _uuids(list(sessions)[:_TRACE["sessions"]])
+        rows = self._bounded("messages with tool calls", await self.source.rows(
+            "messages with tool calls", _tool_messages(self.since, ids, agent, text)), _TRACE["messages"])
+        seen = {}
+        for session_id, agent_id, tool_calls in rows:
+            tools = [tool for tool in map(_tool_id, _called(tool_calls)) if wanted is None or wanted(tool)]
+            if not tools:
+                continue
+            caller = self.agent(agent_id) if agent_id else (sessions or {}).get(str(session_id)) or self.agent(None)
+            seen[str(session_id)] = caller
+            for tool in tools:
+                self.step(caller, self.tool(tool), "tool", MEASURED, _WHAT["tool"], 1, self._tool_guards(tool))
+        return seen
+
+    async def gone(self, sessions: dict, called: dict, runs: list) -> None:
+        """For the sessions of these runs whose messages are gone: the agent's tool calls of the runs' time."""
+        silent = [session for session in sessions if session not in called]
+        kept = await self.source.rows("sessions with messages", _with_messages(_uuids(silent))) if silent else None
+        if kept is None:
+            return
+        lost = set(silent) - {str(row[0]) for row in kept}
+        mine = [run for run in runs if str(run[2]) in lost and run[1]]
+        if not mine:
+            return
+        rows = await self.source.rows("tool calls by agent", _grouped(
+            (SkillInvocation.agent_id, SkillInvocation.skill_name, SkillInvocation.tool_name),
+            SkillInvocation.agent_id.in_(sorted({run[1] for run in mine})),
+            SkillInvocation.created_at >= min(run[4] for run in mine), SkillInvocation.created_at <= max(run[5] for run in mine)))
+        for agent_id, skill, tool, count in rows or []:
+            tool_id = f"tool:{_name(skill)}:{_name(tool)}"
+            self.step(self.agent(agent_id), self.tool(tool_id), "tool", MEASURED, _WHAT["gone"], count,
+                      self._tool_guards(tool_id), by=BY_AGENT)
+
+    async def down(self, sessions: dict, runs: list) -> None:
+        """The tools called in these sessions and in the sessions they started, level by level."""
+        level = dict(sessions)
+        for depth in range(_TRACE["depth"] + 1):
+            if not level:
+                return
+            called = await self.calls(sessions=level)
+            if depth == 0:
+                await self.gone(level, called, runs)
+            if depth == _TRACE["depth"]:
+                return
+            started = self._bounded("sessions started", await self.source.rows(
+                "sessions started", _started(self.since, list(level)[:_TRACE["sessions"]])), _TRACE["sessions"])
+            lower = {}
+            for child_id, child_agent, starter in started:
+                child = self.agent(child_agent)
+                if str(starter) in level:
+                    self.step(level[str(starter)], child, "delegation", MEASURED, _WHAT["delegation"], 1, _TURN_GUARDS)
+                lower[str(child_id)] = child
+            level = lower
+
+    async def up(self, sessions: dict) -> None:
+        """The jobs whose runs name these sessions and, for a session another started, its starter, level by level."""
+        level = dict(sessions)
+        for _ in range(_TRACE["depth"] + 1):
+            ids = _uuids(list(level)[:_TRACE["sessions"]])
+            if not ids:
+                return
+            for job_id, agent_id, _, kind, _, _, count in await self.source.rows("runs", _runs(self.since, EngineRun.session_id.in_(ids))) or []:
+                if kind == engine_runs.CRON and job_id:
+                    self.step(self.job(job_id), self.agent(agent_id), "schedule", MEASURED, _WHAT["run"], count, _TURN_GUARDS)
+            higher = {}
+            for child_id, child_agent, parent_id, parent_agent in await self.source.rows("starters of sessions", _starters(ids)) or []:
+                parent = self.agent(parent_agent)
+                self.step(parent, level.get(str(child_id)) or self.agent(child_agent), "delegation", MEASURED,
+                          _WHAT["delegation"], 1, _TURN_GUARDS)
+                higher[str(parent_id)] = parent
+            level = higher
+
+    async def from_job(self, job_id: str) -> None:
+        start = self.job(job_id)
+        runs = self._bounded("runs", await self.source.rows("runs", _runs(self.since, EngineRun.job_id == job_id)), _TRACE["runs"])
+        sessions = {}
+        for _, agent_id, session_id, _, _, _, count in runs:
+            agent = self.agent(agent_id)
+            self.step(start, agent, "schedule", MEASURED, _WHAT["run"], count, _TURN_GUARDS)
+            if session_id:
+                sessions[str(session_id)] = agent
+        await self.down(sessions, runs)
+
+    async def from_agent(self, agent_id: str) -> None:
+        start = self.agent(agent_id)
+        runs = self._bounded("runs", await self.source.rows("runs", _runs(self.since, EngineRun.agent_id == agent_id)), _TRACE["runs"])
+        for job_id, _, _, kind, _, _, count in runs:
+            if kind == engine_runs.CRON and job_id:
+                self.step(self.job(job_id), start, "schedule", MEASURED, _WHAT["run"], count, _TURN_GUARDS)
+        for starter, started, count in await self.source.rows("delegations", _delegations(self.since)) or []:
+            if started == agent_id and starter and starter != agent_id:
+                self.step(self.agent(starter), start, "delegation", MEASURED, _WHAT["delegation"], count, _TURN_GUARDS)
+            if starter == agent_id and started != agent_id:
+                self.step(start, self.agent(started), "delegation", MEASURED, _WHAT["delegation"], count, _TURN_GUARDS)
+        await self.calls(agent=agent_id)
+
+    async def callers(self, wanted, text=None) -> dict:
+        """Who called these tools in the period: the agents, and the jobs behind their sessions."""
+        sessions = await self.calls(text=text, wanted=wanted)
+        await self.up(sessions)
+        return sessions
+
+    # ── Declared: from the map of the code and the registries ──
+    def tables_of(self, key: str, only=None) -> None:
+        route = self.mapped["routes"][key]
+        for link in route["tables"]:
+            if only is None or link["table"] in only:
+                self.step(route["id"], self.table(link["table"]), link["access"], DECLARED, _WHAT[link["access"]], how=link["how"])
+
+    def request(self, tool_id: str, key: str, via: str = "") -> None:
+        self.step(self.tool(tool_id), self.route(key), "request", DECLARED, _WHAT["request"],
+                  guards=self.mapped["routes"][key]["guards"], via=via)
+
+    def onward(self) -> None:
+        """The routes of every tool of the trace, and the tables of those routes."""
+        for tool_id in [node["id"] for node in list(self.nodes.values()) if node["kind"] == "tool"]:
+            for link in (self.mapped["tools"].get(tool_id) or {}).get("routes", []):
+                self.request(tool_id, link["route"], link["via"])
+                self.tables_of(link["route"])
+
+    def back(self, keys, only=None) -> set:
+        """The tables of these routes and the tools whose handlers call them; the tools."""
+        tools = set()
+        for key in keys:
+            self.route(key)
+            self.tables_of(key, only)
+            for tool_id in self.mapped["route_tools"].get(key, []):
+                via = next((link["via"] for link in self.mapped["tools"][tool_id]["routes"] if link["route"] == key), "")
+                self.request(tool_id, key, via)
+                tools.add(tool_id)
+        return tools
+
+    def holders(self, tools) -> None:
+        """The agents whose row lists the skill of a tool: they can call it."""
+        for tool_id in sorted(tools):
+            skill = tool_id.split(":", 2)[1]
+            for agent in self.agents.listed or []:
+                if skill in (agent.get("skills") or []):
+                    self.step(self.agent(agent["agent_id"]), self.tool(tool_id), "holds", DECLARED, _WHAT["holds"])
+        self.steps = {key: step for key, step in self.steps.items()
+                      if not (key[0] == "holds" and ("tool", key[1], key[2], MEASURED) in self.steps)}
+
+    def scheduled(self) -> None:
+        """The enabled jobs of the agents of the trace: they can start it."""
+        for job_id, (_, agent_id, enabled) in self.jobs.items():
+            node = f"agent:{agent_id}"
+            if enabled and node in self.nodes:
+                self.step(self.job(job_id), node, "schedule", DECLARED, _WHAT["job"])
+
+    # ── The answer ──
+    def answer(self) -> dict:
+        ordered = sorted(self.steps.values(), key=lambda step: (step["basis"] != MEASURED, -step.get("count", 0), step["id"]))
+        steps = ordered[:_TRACE["steps"]]
+        if len(ordered) > len(steps):
+            self.cut.append(f"steps: the first {len(steps)} of {len(ordered)}, the measured first")
+        into, out, guards = Counter(), Counter(), {}
+        for step in steps:
+            guards.setdefault(step["target"], set()).update(step["guards"])
+            if step["basis"] == MEASURED:
+                into[step["target"]] += step["count"]
+                out[step["source"]] += step["count"]
+        touched = {end for step in steps for end in (step["source"], step["target"])}
+        nodes = []
+        for node in self.nodes.values():
+            if node["id"] not in touched and len(self.nodes) > 1:
+                continue
+            measured = node["id"] in into or node["id"] in out
+            nodes.append({**node, "basis": MEASURED if measured else DECLARED, "guards": sorted(guards.get(node["id"], ())),
+                          **({"count": into[node["id"]] if node["id"] in into else out[node["id"]]} if measured else {})})
+        return {"steps": steps, "nodes": nodes, "groups": [_path_group(kind, label, nodes) for kind, label in PATH],
+                "guards": {name: declared_code.GUARDS[name] for name in sorted({name for step in steps for name in step["guards"]})
+                           if name in declared_code.GUARDS}}
+
+
+def _path_group(kind: str, label: str, nodes: list[dict]) -> dict:
+    """One group of a path, the measured rows first, within the catalog's number; it says its basis once."""
+    rows = sorted((node for node in nodes if node["kind"] == kind),
+                  key=lambda node: (node["basis"] != MEASURED, -node.get("count", 0), node["label"]))
+    bases = sorted({row["basis"] for row in rows}, key=[MEASURED, DECLARED].index)
+    return {"key": kind, "label": label, "bases": bases, "rows": rows[:_TRACE["rows"]], "more": max(0, len(rows) - _TRACE["rows"])}
+
+
+async def _follow(start: str, trace: _Trace) -> bool:
+    """Trace ``start``; False when it is nothing the flow knows."""
+    kind, _, rest = start.partition(":")
+    mapped = trace.mapped
+    if kind == "job" and rest:
+        await trace.from_job(rest)
+        trace.onward()
+    elif kind == "agent" and rest:
+        await trace.from_agent(rest)
+        trace.onward()
+    elif kind in ("skill", "tool") and rest:
+        tools = mapped["skills"].get(rest, []) if kind == "skill" else [start] if start in mapped["tools"] else []
+        own = (lambda tool: tool.startswith(f"tool:{rest}:")) if kind == "skill" else (lambda tool: tool == start)
+        text = f'"{rest}__' if kind == "skill" else '"{}__{}"'.format(*rest.partition(":")[::2])
+        if not await trace.callers(own, text) and not tools:
+            return False
+        for tool_id in tools:
+            trace.tool(tool_id)
+        trace.holders(tools)
+        trace.onward()
+    elif kind in ("route", "router"):
+        keys = [rest] if kind == "route" and rest in mapped["routes"] else [
+            key for key, route in mapped["routes"].items() if kind == "router" and route["router"] == rest]
+        if not keys:
+            return False
+        tools = trace.back(keys)
+        if tools:
+            await trace.callers(tools.__contains__)
+        trace.holders(tools)
+    elif kind in ("table", "store"):
+        tables = [rest] if kind == "table" and rest in mapped["tables"] else [
+            _table(column_) for key, _, columns in STORE_GROUPS if kind == "store" and key == rest for column_ in columns]
+        if not tables:
+            return False
+        for name in tables:
+            trace.table(name)
+        tools = trace.back(sorted({link["route"] for name in tables for link in mapped["table_routes"].get(name, [])}), set(tables))
+        if tools:
+            await trace.callers(tools.__contains__)
+        trace.holders(tools)
+    else:
+        return False
+    trace.scheduled()
+    return True
+
+
+def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
+    """Everything a trace can start from, for the filter of a page: its id, its kind and its name."""
+    def item(node_id, kind, label, sub=""):
+        return {"id": node_id, "kind": kind, "label": _name(label), "sub": sub or ""}
+
+    routers = sorted({route["router"] for route in mapped["routes"].values()})
+    return [
+        *(item(f"job:{job_id}", "job", name or job_id, agents.name(agent_id)) for job_id, (name, agent_id, _) in (jobs or {}).items()),
+        *(item(f"agent:{agent['agent_id']}", "agent", agents.name(agent["agent_id"]), agent.get("focus_type")) for agent in agents.listed or []),
+        *(item(f"skill:{skill}", "skill", skill, f"{len(tools)} tools") for skill, tools in mapped["skills"].items()),
+        *(item(tool["id"], "tool", tool["tool"], tool["skill"]) for tool in mapped["tools"].values()),
+        *(item(f"router:{name}", "router", name) for name in routers),
+        *(item(route["id"], "route", key, route["router"]) for key, route in mapped["routes"].items()),
+        *(item(_store(key), "store", label, f"{len(columns)} tables") for key, label, columns in STORE_GROUPS),
+        *(item(f"table:{name}", "table", name) for name in mapped["tables"]),
+    ]
+
+
+@router.get("/flow/trace")
+async def flow_trace(
+    start: str | None = Query(None, alias="from", max_length=300, description=(
+        "What to trace: job:<id>, agent:<id>, skill:<name>, tool:<skill>:<tool>, router:<name>, "
+        "route:<METHOD> <path>, table:<schema.table> or store:<group>. Without it: the list of what can be traced.")),
+    minutes: int | None = Query(None, ge=1, description="Length of the period in minutes, ending now."),
+    db: AsyncSession = Depends(get_db),
+    listed: list | None = Depends(agent_list),
+    mapped: dict = Depends(declared),
+):
+    """One item followed through every layer, in both directions. Every step says its ``basis``:
+    ``measured`` (stored rows of the period, with a ``count``) or ``declared`` (read from the code, no count).
+    Reads only, within the catalog's limits. 404: nothing the flow knows by that id."""
+    minutes, since, until = _period(minutes)
+    source, agents = _Source(db), _Agents(listed)
+    rows = await source.rows("scheduled jobs", select(EngineCronJob.id, EngineCronJob.name, EngineCronJob.agent_id, EngineCronJob.enabled))
+    jobs = None if rows is None else {job_id: (name, agent_id, enabled) for job_id, name, agent_id, enabled in rows}
+    whole = {
+        "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
+        "bases": [{"key": key, "label": label, "what": what} for key, label, what in BASES],
+        "kinds": [{"key": key, "label": label, "drawn_as": drawn} for key, label, drawn in STEP_KINDS],
+        "note": TRACE_NOTE,
+    }
+    missing = [*([] if listed is not None else ["the agent list"]), *mapped["unavailable"]]
+    if not start:
+        return {**whole, "items": _traceable(mapped, agents, jobs), "matches": _TRACE["matches"],
+                "unavailable": [*missing, *source.unavailable]}
+    trace = _Trace(source, agents, mapped, since, jobs)
+    if not await _follow(start, trace):
+        raise HTTPException(status_code=404, detail=f"Nothing to trace by '{start}'.")
+    kind, _, rest = start.partition(":")
+    return {
+        "from": {"id": start, "kind": kind, "label": (trace.nodes.get(start) or {}).get("label") or rest},
+        **whole, **trace.answer(), "cut": trace.cut, "unavailable": [*missing, *source.unavailable],
+    }
+
+
+try:  # built when the API starts; a request finds it in memory
+    declared()
+except Exception as exc:  # the trace then answers its measured part and names what is missing
+    logger.warning("flow: the declared map could not be built: %s", exc)

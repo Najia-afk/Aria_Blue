@@ -346,7 +346,7 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert [edge["source"] for edge in body["edges"]] == ["gateway", "gateway"] and body["link"] == FLOW["links"]["models"]
     # The routers are those of the application that answers.
     body, figures, groups = _node(client, "api")
-    assert groups["routers"] == [{"label": "flow", "count": 2}] and figures == {"Routers": 1, "Routes": 2}
+    assert groups["routers"] == [{"label": "flow", "count": 3}] and figures == {"Routers": 1, "Routes": 3}
     # A store group: the estimate of the database's statistics and the rows written, table by table.
     body, figures, groups = _node(client, "store:memory")
     assert figures == {"Tables": 7, "Rows, estimated": 160, "Rows written in the period": 7}
@@ -387,3 +387,232 @@ def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, mo
     assert session.rollbacks == 4
     # Without the agent list an agent is not a node; the one node of all agents still answers.
     assert client.get("/flow/node/agent:aria").status_code == 404 and _node(client, "agent:other")[0]["label"] == "Agents"
+
+
+# ── PKG 16-T: GET /flow/trace follows one item through every layer, both ways ────────────────────
+
+import uuid  # noqa: E402
+
+S1, S2 = uuid.UUID(int=1), uuid.UUID(int=2)
+T0 = datetime(2026, 12, 19, 9, 0, tzinfo=timezone.utc)
+
+
+def _tool_entry(skill, tool, routes=(), guards=()):
+    return {"id": f"tool:{skill}:{tool}", "skill": skill, "tool": tool, "routes": [{"route": key, "via": via} for key, via in routes],
+            "unserved": [], "unread": False, "guards": list(guards)}
+
+
+def _route_entry(key, router, tables, guards=()):
+    method, path = key.split(" ", 1)
+    return {"id": f"route:{key}", "method": method, "path": path, "router": router, "function": "handler", "included_if": "",
+            "tables": [{"table": table, "model": "M", "access": access, "how": how} for table, access, how in tables], "guards": list(guards)}
+
+
+MAP = {
+    "tools": {"tool:goals:a": _tool_entry("goals", "a", [("POST /goals", "direct")], ["consent_gate"]),
+              "tool:goals:b": _tool_entry("goals", "b", [("GET /goals", "api_client.get_goals")]),
+              "tool:tickets:t": _tool_entry("tickets", "t")},
+    "routes": {"POST /goals": _route_entry("POST /goals", "goals", [("aria_data.goals", "write", "add")], ["signed_identity"]),
+               "GET /goals": _route_entry("GET /goals", "goals", [("aria_data.goals", "read", "select")])},
+    "route_tools": {"POST /goals": ["tool:goals:a"], "GET /goals": ["tool:goals:b"]},
+    "table_routes": {"aria_data.goals": [{"route": "POST /goals", "access": "write", "how": "add"},
+                                         {"route": "GET /goals", "access": "read", "how": "select"}]},
+    "skills": {"goals": ["tool:goals:a", "tool:goals:b"], "tickets": ["tool:tickets:t"]},
+    "tables": ["aria_data.goals"], "sizes": {}, "unavailable": [],
+}
+_CALL = lambda *names: [{"id": "c", "type": "function", "function": {"name": name, "arguments": "{}"}} for name in names]  # noqa: E731
+TRACE_ROWS = {
+    "jobs": [("job-1", "Morning", "aria", True), ("job-2", "Evening", "analyst", True), ("job-3", "Off", "aria", False)],
+    "runs": [("job-1", "aria", S1, "cron", T0, T0 + timedelta(minutes=5), 3)],
+    "messages": [(S1, "aria", _CALL("goals__a", "goals__b")), (S1, "aria", _CALL("goals__a")), (S2, "analyst", _CALL("tickets__t")),
+                 (S2, "analyst", None), (S2, "analyst", [{"function": "not a call"}])],
+    "started": [(S2, "analyst", str(S1))],
+    "starters": [(S2, "analyst", S1, "aria")],
+}
+# The column of a kind of rows that a list of ids in the statement selects by.
+_KEYED = {"runs": 2, "messages": 0, "started": 2, "starters": 0, "kept": 0, "invocations": 0}
+
+
+def _trace_reads(sql: str) -> str:
+    if "FROM aria_engine.runs" in sql:
+        return "runs"
+    if "jsonb_typeof" in sql:
+        return "messages"
+    if "FROM aria_engine.cron_jobs" in sql:
+        return "jobs"
+    if "skill_invocations" in sql:
+        return "invocations"
+    if "DISTINCT" in sql:
+        return "kept"
+    if "started_by_session" in sql or "metadata" in sql:
+        return "delegations" if "GROUP BY" in sql else "starters" if " JOIN " in sql else "started"
+    return "other"
+
+
+class _TraceSession(_Session):
+    async def execute(self, stmt):
+        compiled = stmt.compile(dialect=postgresql.dialect())
+        sql, params = str(compiled), dict(compiled.params)
+        self.sent.append((sql, params))
+        kind = _trace_reads(sql)
+        if kind in self.broken:
+            raise RuntimeError("relation does not exist")
+        rows = self.rows.get(kind, [])
+        ids = next((value for value in params.values() if isinstance(value, list)), None)
+        if ids is not None and kind in _KEYED:
+            rows = [row for row in rows if str(row[_KEYED[kind]]) in {str(value) for value in ids}]
+        result = MagicMock()
+        result.all.return_value = rows
+        return result
+
+
+@pytest.fixture
+def traced(api):
+    client, _, listed, flow = api
+    from deps import get_db
+
+    session = _TraceSession()
+    session.rows = {kind: list(rows) for kind, rows in TRACE_ROWS.items()}
+    mapped = {"map": MAP}
+
+    async def _db():
+        yield session
+
+    client.app.dependency_overrides[get_db] = _db
+    client.app.dependency_overrides[flow.declared] = lambda: mapped["map"]
+    return client, session, mapped, flow
+
+
+def _steps(body):
+    return {(step["kind"], step["source"], step["target"]): step for step in body["steps"]}
+
+
+def test_a_job_is_traced_to_its_agent_its_tools_its_delegations_and_on_to_routes_and_tables(traced):
+    client, session, _, flow = traced
+    body = client.get("/flow/trace", params={"from": "job:job-1"}).json()
+    steps = _steps(body)
+
+    assert body["from"] == {"id": "job:job-1", "kind": "job", "label": "Morning"}
+    measured = {key: step["count"] for key, step in steps.items() if step["basis"] == "measured"}
+    assert measured == {
+        ("schedule", "job:job-1", "agent:aria"): 3, ("tool", "agent:aria", "tool:goals:a"): 2,
+        ("tool", "agent:aria", "tool:goals:b"): 1, ("delegation", "agent:aria", "agent:analyst"): 1,
+        ("tool", "agent:analyst", "tool:tickets:t"): 1}
+    declared = {key for key, step in steps.items() if step["basis"] == "declared"}
+    assert declared == {
+        ("request", "tool:goals:a", "route:POST /goals"), ("request", "tool:goals:b", "route:GET /goals"),
+        ("write", "route:POST /goals", "table:aria_data.goals"), ("read", "route:GET /goals", "table:aria_data.goals"),
+        ("schedule", "job:job-2", "agent:analyst")}
+    # Guards by name on the step they stand on; their words once.
+    assert steps["tool", "agent:aria", "tool:goals:a"]["guards"] == ["consent_gate"]
+    assert steps["request", "tool:goals:a", "route:POST /goals"]["guards"] == ["signed_identity"]
+    assert steps["schedule", "job:job-1", "agent:aria"]["guards"] == ["allowance"] and set(body["guards"]) == {
+        "allowance", "consent_gate", "signed_identity"}
+    assert steps["request", "tool:goals:b", "route:GET /goals"]["via"] == "api_client.get_goals"
+    # The path in the order of the layers; a node names the boxes of the drawing it stands in.
+    assert [group["key"] for group in body["groups"]] == ["job", "agent", "tool", "route", "table"]
+    assert [(row["id"], row.get("count")) for row in body["groups"][2]["rows"]] == [
+        ("tool:goals:a", 2), ("tool:goals:b", 1), ("tool:tickets:t", 1)]
+    assert [group["bases"] for group in body["groups"]] == [["measured", "declared"], ["measured"], ["measured"], ["declared"], ["declared"]]
+    at = {node["id"]: node["at"] for node in body["nodes"]}
+    assert at["tool:goals:a"] == ["skill:goals", "skills"] and at["route:POST /goals"] == ["router:goals", "api"]
+    assert at["table:aria_data.goals"] == ["table:aria_data.goals", "store:tickets_goals"] and at["job:job-1"] == ["job:job-1", "engine"]
+    # Reads only, each bound by the period or by ids the period gave, and by the catalog's limits.
+    assert all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent)
+    limits = {FLOW["trace"][name] for name in ("runs", "sessions", "messages")}
+    for sql, params in session.sent:
+        if _trace_reads(sql) in ("runs", "messages", "started"):
+            assert "LIMIT" in sql and limits & {value for value in params.values() if isinstance(value, int)}, sql
+            assert any(isinstance(value, datetime) for value in params.values()), sql
+
+
+@pytest.mark.parametrize("start", ["job:job-1", "agent:aria", "skill:goals", "tool:goals:a", "router:goals",
+                                   "route:POST /goals", "table:aria_data.goals", "store:tickets_goals"])
+def test_no_declared_step_or_row_of_any_trace_has_a_count_and_every_measured_one_has(traced, start):
+    client, _, _, _ = traced
+    response = client.get("/flow/trace", params={"from": start})
+    body = response.json()
+
+    assert response.status_code == 200 and body["steps"], start
+    assert {step["basis"] for step in body["steps"]} <= {"measured", "declared"}
+    assert [basis["key"] for basis in body["bases"]] == ["measured", "declared"]
+    for one in [*body["steps"], *body["nodes"], *(row for group in body["groups"] for row in group["rows"])]:
+        if one["basis"] == "declared":
+            assert "count" not in one, one
+        else:
+            assert isinstance(one["count"], int) and one["count"] > 0, one
+    assert {step["kind"] for step in body["steps"]} <= {kind["key"] for kind in body["kinds"]}
+
+
+def test_a_table_is_traced_back_to_its_routes_tools_agents_and_jobs_the_measured_first(traced):
+    client, _, _, _ = traced
+    body = client.get("/flow/trace", params={"from": "table:aria_data.goals", "minutes": 1440}).json()
+    steps = _steps(body)
+
+    assert steps["write", "route:POST /goals", "table:aria_data.goals"]["how"] == "add"
+    assert steps["read", "route:GET /goals", "table:aria_data.goals"]["basis"] == "declared"
+    assert steps["request", "tool:goals:a", "route:POST /goals"]["basis"] == "declared"
+    # Who reached it in the period, from the messages of the sessions and the runs that name them.
+    assert steps["tool", "agent:aria", "tool:goals:a"]["count"] == 2 and steps["schedule", "job:job-1", "agent:aria"]["count"] == 3
+    assert ("tool", "agent:analyst", "tool:tickets:t") not in steps and ("holds", "agent:aria", "tool:goals:a") not in steps
+    assert body["period"]["minutes"] == 1440 and body["from"]["kind"] == "table"
+
+
+def test_an_agent_that_only_holds_the_skill_is_a_declared_step_without_a_count(traced):
+    client, session, _, _ = traced
+    session.rows["messages"] = []
+    steps = _steps(client.get("/flow/trace", params={"from": "tool:goals:a"}).json())
+
+    assert steps["holds", "agent:aria", "tool:goals:a"]["basis"] == "declared" and "count" not in steps["holds", "agent:aria", "tool:goals:a"]
+    assert steps["schedule", "job:job-1", "agent:aria"]["basis"] == "declared" and ("schedule", "job:job-3", "agent:aria") not in steps
+
+
+def test_where_the_messages_of_a_session_are_gone_the_tool_calls_are_by_agent_and_time_and_say_so(traced):
+    client, session, _, flow = traced
+    session.rows.update({"messages": [], "started": [], "kept": [], "invocations": [("aria", "goals", "a", 5)]})
+    body = client.get("/flow/trace", params={"from": "job:job-1"}).json()
+    step = _steps(body)["tool", "agent:aria", "tool:goals:a"]
+
+    assert step["count"] == 5 and step["basis"] == "measured" and step["by"] == flow.BY_AGENT == "by agent and time"
+    assert "by agent and time" in step["what"]
+    # A session that still has messages, without a tool call, is not read by agent and time.
+    session.rows["kept"] = [(S1,)]
+    assert ("tool", "agent:aria", "tool:goals:a") not in _steps(client.get("/flow/trace", params={"from": "job:job-1"}).json())
+
+
+def test_a_source_that_is_missing_is_named_and_the_measured_part_still_answers(traced):
+    client, session, mapped, _ = traced
+    mapped["map"] = {**MAP, "tools": {}, "routes": {}, "route_tools": {}, "table_routes": {}, "skills": {}, "tables": [],
+                     "unavailable": ["the routers", "the skills folder"]}
+    session.broken.add("started")
+    body = client.get("/flow/trace", params={"from": "job:job-1"}).json()
+
+    assert body["unavailable"] == ["the routers", "the skills folder", "sessions started"]
+    assert {step["basis"] for step in body["steps"]} == {"measured"} and _steps(body)["tool", "agent:aria", "tool:goals:a"]["count"] == 2
+
+
+def test_without_from_the_trace_lists_what_can_be_traced_and_an_unknown_id_is_404(traced):
+    client, _, _, _ = traced
+    body = client.get("/flow/trace").json()
+    ids = {item["id"] for item in body["items"]}
+
+    assert {"job:job-1", "agent:aria", "skill:goals", "tool:goals:a", "router:goals", "route:POST /goals",
+            "table:aria_data.goals", "store:memory"} <= ids and body["matches"] == FLOW["trace"]["matches"]
+    assert all(set(item) == {"id", "kind", "label", "sub"} for item in body["items"])
+    for unknown in ("table:aria_data.nope", "route:GET /nope", "router:nope", "store:nope", "skill:nope", "what:ever", "job:"):
+        assert client.get("/flow/trace", params={"from": unknown}).status_code == 404, unknown
+
+
+def test_the_declared_map_of_this_code_names_the_models_that_exist_and_the_tables_of_the_store_groups(api):
+    _, _, _, flow = api
+    import declared_map
+    from db.models import Base
+
+    real = {mapper.class_.__name__: mapper.local_table.fullname for mapper in Base.registry.mappers}
+    mapped = flow.declared()
+    assert declared_map.orm_models(declared_map.Path(flow.__file__).resolve().parents[1]) == real
+    assert mapped["unavailable"] == [] and mapped["sizes"]["tools_with_a_route"] > 150 and mapped["sizes"]["routes_with_a_table"] > 200
+    assert {flow._table(column) for _, _, columns in flow.STORE_GROUPS for column in columns} <= set(mapped["tables"])
+    # The gate is the engine's own: a tool it holds carries its name, a safe one does not.
+    assert mapped["tools"]["tool:api_client:create_thought"]["guards"] == []
+    assert any(tool["guards"] == ["consent_gate"] for tool in mapped["tools"].values())

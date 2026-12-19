@@ -116,6 +116,18 @@ flow:
   # GET /flow/node/{id} (14-Z): the children a page draws under an open node, the rows of one list of its panel.
   children: 12
   rows: 60
+  # GET /flow/trace (16-T): what one trace reads and answers at most. runs: grouped run rows; sessions:
+  # sessions followed at one level; messages: messages with tool calls; depth: levels of delegation
+  # followed; steps: steps of one answer (measured first); rows: rows of one group of the path;
+  # matches: the lines the filter of a page lists.
+  trace:
+    runs: 200
+    sessions: 200
+    messages: 2000
+    depth: 3
+    steps: 400
+    rows: 40
+    matches: 12
   # The page of the dashboard a node leads to, by the id of the node, else by its kind.
   links:
     agent: {href: /agent-manager, label: Agents}
