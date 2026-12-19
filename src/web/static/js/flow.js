@@ -142,9 +142,15 @@
             const detail = details.get(id);
             if (!detail || !drawn.has(id)) return;
             (detail.edges || []).forEach(edge => {
-                if (!drawn.has(edge.target) || byId.has(edge.target)) return;
-                inner.push({ ...edge });
-                const outer = whole.find(other => other.kind === edge.kind && other.source === edge.source && other.target === id);
+                // A line of an open box ends on a child of it. Its other end is a box of the answer, or a child of another
+                // box that opens (a provider and its models): `source_box` stands for that child while its box is closed.
+                const inward = drawn.has(edge.target) && !byId.has(edge.target);
+                const outward = !inward && drawn.has(edge.source) && !byId.has(edge.source);
+                if (!inward && !outward) return;
+                // A line out to a box that is open too is left to that box: its own lines reach its children.
+                if (!(outward && open.has(edge.target) && details.has(edge.target))) inner.push({ ...edge });
+                const outer = whole.find(other => other.kind === edge.kind && other.source === (edge.source_box || edge.source)
+                    && other.target === (inward ? id : edge.target));
                 if (!outer || typeof outer.count !== 'number' || typeof edge.count !== 'number') return;
                 outer.count = Math.max(0, outer.count - edge.count);
                 outer.rest = true;
@@ -153,7 +159,8 @@
         });
         const merged = new Map();
         [...whole.filter(edge => !(edge.rest && edge.count === 0)), ...inner].forEach(edge => {
-            const source = stands.get(edge.source) || (drawn.has(edge.source) ? edge.source : null);
+            const source = stands.get(edge.source) || (drawn.has(edge.source) ? edge.source : null)
+                || (edge.source_box && drawn.has(edge.source_box) ? edge.source_box : null);
             const target = stands.get(edge.target) || (drawn.has(edge.target) ? edge.target : null);
             if (!source || !target || source === target) return;
             const id = `${edge.kind}:${source}>${target}`;
@@ -878,7 +885,10 @@
         if (a.slot === b.slot && a.outside === b.outside) return bow(plan.g, a, b, off);
         const forward = b.m >= a.m;
         const from = a.m + (forward ? a.hm : -a.hm), to = b.m + (forward ? -b.hm : b.hm), mid = (from + to) / 2;
-        return [['M', from, a.c + off], ['C', mid, a.c + off, mid, b.c + off, to, b.c + off]];
+        // Two boxes of the row beside the layers with a box between them: the line dips beneath that box, not through it
+        // (her gateway calls a provider itself: its line does not pass the box of the LiteLLM service).
+        const dip = a.outside && b.outside && Math.abs(b.slot - a.slot) > 1 ? 2 * Math.max(a.hc, b.hc) + 20 : 0;
+        return [['M', from, a.c + off], ['C', mid, a.c + off + dip, mid, b.c + off + dip, to, b.c + off]];
     }
 
     // One line of a trace: solid with its figure when measured, dashed without one when declared; its
@@ -952,12 +962,18 @@
 
     function traceTerm(row) {
         const term = html('dt');
-        const button = html('button', 'flow-row-button', row.label);
-        button.type = 'button';
-        button.dataset.trace = row.id;
-        button.addEventListener('click', () => trace(row.id));
-        term.append(button);
-        const words = [row.sub, (row.guards || []).length ? `◆ ${row.guards.join(', ')}` : ''].filter(Boolean);
+        // A row a trace can start from is pressed to trace from there; a model is the end of a path: its name, its tokens.
+        if (traceable(row.id)) {
+            const button = html('button', 'flow-row-button', row.label);
+            button.type = 'button';
+            button.dataset.trace = row.id;
+            button.addEventListener('click', () => trace(row.id));
+            term.append(button);
+        } else {
+            term.append(row.label);
+        }
+        const tokens = row.tokens_in != null ? `${figure(row.tokens_in)} tokens in · ${figure(row.tokens_out)} out` : '';
+        const words = [row.sub, tokens, (row.guards || []).length ? `◆ ${row.guards.join(', ')}` : ''].filter(Boolean);
         if (words.length) term.append(html('small', 'flow-row-words', words.join(' · ')));
         return term;
     }
@@ -997,10 +1013,11 @@
         Object.entries(answer.guards || {}).forEach(([name, words]) => block.append(html('p', 'status-source flow-trace-guards', `◆ ${name}: ${words}`)));
         const label = node => (answer.nodes.find(other => other.id === node) || {}).label || node;
         const failed = answer.steps.filter(step => step.failures > 0);
-        if (failed.length) {
-            block.append(html('p', 'status-source flow-row-words has-failures',
-                `Failed calls, ${failed[0].failures_by}: ${failed.map(step => `${label(step.target)} ${step.failures}`).join(', ')}.`));
-        }
+        // One line for each way failures are known: by agent and time, in the request log, of the model rows.
+        [...new Set(failed.map(step => step.failures_by))].forEach(by => block.append(html('p', 'status-source flow-row-words has-failures',
+            `Failed calls, ${by}: ${failed.filter(step => step.failures_by === by).map(step => `${label(step.target)} ${step.failures}`).join(', ')}.`)));
+        // What has no run cannot be tied to an item: said once, nothing is drawn for it.
+        if (answer.model_rows && answer.model_rows.words) block.append(html('p', 'status-source flow-trace-untied', answer.model_rows.words));
         if ((answer.cut || []).length) block.append(html('p', 'status-source', `Read in part: ${answer.cut.join('; ')}.`));
         if ((answer.unavailable || []).length) block.append(html('p', 'status-source', `Not available now: ${answer.unavailable.join(', ')}.`));
         if (answer.note) block.append(html('p', 'status-source', answer.note));
@@ -1227,7 +1244,9 @@
         else if (canRead(id)) parts.push(html('p', 'status-source', 'The inside of this node is not available: the API did not answer it.'));
         if (isSkill) parts.push(calledTools(inside));
         const lines = linesOf(id);
-        [...(lines ? [lines] : []), ...(inside ? inside.groups : [])].forEach(group => parts.push(groupBlock(group)));
+        // A child without an inside of its own may bring its lists with it (a provider its models, a model its provider).
+        const lists = inside ? inside.groups : node && Array.isArray(node.groups) ? node.groups : [];
+        [...(lines ? [lines] : []), ...lists].forEach(group => parts.push(groupBlock(group)));
         if (inside && !isSkill && inside.more_children > 0) parts.push(html('p', 'status-source', `${inside.more_children} more are in the lists above and not drawn.`));
         const missing = inside && Array.isArray(inside.unavailable) ? inside.unavailable : [];
         if (missing.length) parts.push(html('p', 'status-source', `Not available now: ${missing.join(', ')}.`));

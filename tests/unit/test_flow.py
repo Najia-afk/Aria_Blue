@@ -328,7 +328,7 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     session.rows.update({
         "aria_engine.cron_jobs": [("j2", "Never", "analyst", False, None, None), ("j1", "Morning", "aria", True, ran, "success")],
         "open runs": [("aria", "cron", 1)],
-        "usage": [("m-1", "p1", 100, 20, 5), ("m-2", "p1", 10, 2, 1), ("m-1", "p2", 1, 1, 1)],
+        "usage": [(None, "m-1", "p1", 100, 20, 5), (None, "m-2", "p1", 10, 2, 1), (None, "m-1", "p2", 1, 1, 1)],
         "pg_stat_user_tables": [("aria_data", "memories", 120), ("aria_data", "thoughts", 40), ("aria_data", "elsewhere", 9)],
     })
     body, figures, groups = _node(client, "engine")
@@ -350,10 +350,10 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert figures == {"Models used": 2, "Model calls": 7, "Tokens in": 111, "Tokens out": 23, "Models of the catalog": 1}
     assert [(row["label"], row["key"], row["count"], row["tokens_in"], row["tokens_out"]) for row in groups["models"]] == [
         ("Model One", "m-1", 6, 101, 21), ("m-2", "m-2", 1, 10, 2)]
-    assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("provider", "model:m-1", 6), ("provider", "model:m-2", 1)]
+    assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("provider:p-one", "model:m-1", 6), ("provider:p1", "model:m-2", 1)]
     body, figures, groups = _node(client, "provider")
     assert [(row["label"], row["count"]) for row in groups["providers"]] == [("p-one", 6), ("p1", 1)] and figures["Providers used"] == 2
-    assert [edge["source"] for edge in body["edges"]] == ["gateway", "gateway"] and body["link"] == FLOW["links"]["models"]
+    assert [edge["source"] for edge in body["edges"] if edge["target"].startswith("provider:")] == ["gateway", "gateway"] and body["link"] == FLOW["links"]["models"]
     # The routers are those of the application that answers.
     body, figures, groups = _node(client, "api")
     assert groups["routers"] == [{"label": "flow", "count": 3}] and figures == {"Routers": 1, "Routes": 3}
@@ -470,7 +470,7 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     # The providers: by the provider the catalog gives the model, else the one the row names; one without a request at 0.
     monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One", "e-1": "Embedder"})
     monkeypatch.setattr(flow, "model_serving", lambda: ({"m-1": "runtime-a", "e-1": "runtime-b"}, ["e-1"]))
-    session.rows["usage"] = [("m-1", "library", 100, 20, 5), ("m-9", "elsewhere", 1, 1, 1)]
+    session.rows["usage"] = [(None, "m-1", "library", 100, 20, 5), (None, "m-9", "elsewhere", 1, 1, 1)]
     _, _, groups = _node(client, "provider")
     assert [(row["label"], row["count"]) for row in groups["providers"]] == [("runtime-a", 5), ("elsewhere", 1), ("runtime-b", 0)]
     # The models: each with its provider; the embedding model stands with its runtime, without a figure and why.
@@ -480,7 +480,20 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     assert rows["e-1"]["uncounted"] == flow.NOT_IN_USAGE and rows["e-1"]["sub"] == "runtime-b" and rows["e-1"]["label"] == "Embedder"
     child = next(child for child in node["children"] if child["id"] == "model:e-1")
     assert (child["sub"], child["counted"], child["count"]) == ("—", False, None) and child["title"].startswith("runtime-b")
-    assert [(edge["source"], edge["target"]) for edge in node["edges"]] == [("provider", "model:m-1"), ("provider", "model:m-9")]
+    # A line from each provider to each of its models, with the rows of the two together; the box stands for a closed provider.
+    assert [(edge["source"], edge["target"], edge["count"], edge["source_box"]) for edge in node["edges"]] == [
+        ("provider:runtime-a", "model:m-1", 5, "provider"), ("provider:elsewhere", "model:m-9", 1, "provider")]
+    assert child["groups"][0]["key"] == "providers" and [row["label"] for row in child["groups"][0]["rows"]] == ["runtime-b"]
+    # Open, the providers take what enters on each of them (her gateway; the model service for a kind that goes beside
+    # it) and send on to the models; a provider's panel lists its models, and the figures add up.
+    session.rows["usage"] = [(None, "m-1", "library", 100, 20, 5), (None, "m-2", "runtime-a", 10, 2, 2), (FLOW["gateway"]["beside"][0]["kind"], "m-8", "runtime-a", 9, 0, 4)]
+    node, _, _ = _node(client, "provider")
+    assert [(edge["source"], edge["target"], edge["count"]) for edge in node["edges"]] == [
+        ("gateway", "provider:runtime-a", 7), ("model_service", "provider:runtime-a", 4), ("provider:runtime-a", "models", 11)]
+    held = next(child for child in node["children"] if child["id"] == "provider:runtime-a")
+    assert [(row["label"], row["count"]) for row in held["groups"][0]["rows"]] == [("Model One", 5), ("m-8", 4), ("m-2", 2)]
+    assert sum(row["count"] for row in held["groups"][0]["rows"]) == held["count"] == 11
+    assert (held["sub"], held["title"]) == ("11", "runtime-a: 11 model rows of the period")
 
 
 def test_the_endpoints_outside_are_the_catalogs_with_the_calls_of_their_skills_and_the_posts_of_their_platforms(api):
@@ -711,6 +724,57 @@ def test_every_model_row_of_the_period_is_on_a_model_line_and_an_id_the_agent_li
     assert {"label": "made-at-run-time", "count": 15} in groups["ids"] and node["label"] == "Not in the agent list"
 
 
+def test_a_trace_that_has_runs_ends_with_their_model_calls_and_says_what_has_no_run(traced, monkeypatch):
+    client, session, _, flow = traced
+    gates = FLOW["gateway"]
+    kept, beside = next(gate["kind"] for gate in gates["refusals"] if gate.get("sent") is False), gates["beside"][0]
+    sent = sorted(flow.PROVIDER_REQUEST_KINDS)[:2]
+    # A job with two runs; the model rows of its runs, of two models: (kind, provider, model, rows, failed, tokens in, out).
+    session.rows["runs"] = [("job-1", "aria", S1, "cron", T0, T0 + timedelta(minutes=5), 2)]
+    session.rows["other"] = [(sent[0], "library", "m-1", 6, 1, 600, 60), (sent[1], "library", "m-2", 3, 0, 300, 30),
+                             (kept, None, "m-1", 2, 2, 0, 0), (beside["kind"], "library", "m-9", 4, 0, 40, 4)]
+
+    async def no_run(source, since, until=None):
+        return 5
+
+    monkeypatch.setattr(flow, "untied_model_rows", no_run)
+    monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One"})
+    monkeypatch.setattr(flow, "model_serving", lambda: ({"m-1": "runtime-a"}, []))
+    body = client.get("/flow/trace", params={"from": "job:job-1"}).json()
+    steps = {(step["source"], step["target"]): step for step in body["steps"] if step["kind"] == "model"}
+    assert all(step["basis"] == "measured" for step in steps.values())
+    # The turn, her gateway, the provider, the model; what she kept back stops at her gateway.
+    into = steps["chat_engine", "gateway"]
+    assert (into["count"], into["failures"], into["failures_by"], into["guards"]) == (11, 3, "of the model rows", ["allowance"])
+    assert [(key, step["count"]) for key, step in sorted(steps.items()) if key[0] == "gateway"] == [
+        (("gateway", "provider:library"), 3), (("gateway", "provider:runtime-a"), 6)]
+    assert steps["provider:runtime-a", "model:m-1"]["count"] == 6 and steps["provider:library", "model:m-2"]["count"] == 3
+    # A kind that goes beside her gateway starts where the catalog says and passes the model service.
+    assert steps[beside["from"], "model_service"]["count"] == steps["model_service", "provider:library"]["count"] == 4
+    assert steps["provider:library", "model:m-9"]["count"] == 4 and ("gateway", "model:m-9") not in steps
+    nodes = {node["id"]: node for node in body["nodes"]}
+    assert (nodes["model:m-1"]["label"], nodes["model:m-1"]["sub"], nodes["model:m-1"]["count"], nodes["model:m-1"]["tokens_in"],
+            nodes["model:m-1"]["tokens_out"], nodes["model:m-1"]["at"]) == ("Model One", "runtime-a", 6, 600, 60, ["model:m-1", "models"])
+    assert nodes["provider:runtime-a"]["at"] == ["provider:runtime-a", "provider"] and nodes["gateway"]["count"] == 11
+    # The panel's group, after the tools: the models with their provider, measured.
+    groups = [group for group in body["groups"] if group["rows"]]
+    assert [group["key"] for group in groups][:4] == ["job", "agent", "tool", "model"]
+    models = next(group for group in groups if group["key"] == "model")
+    assert models["bases"] == ["measured"] and [(row["label"], row["sub"], row["count"]) for row in models["rows"]] == [
+        ("Model One", "runtime-a", 6), ("m-9", "library", 4), ("m-2", "library", 3)]
+    # The rows are those of the runs of the job and of the sessions on its way, read by their run id; reads only.
+    read = [sql for sql, _ in session.sent if "JOIN aria_engine.runs ON aria_engine.runs.id = aria_data.model_usage.run_id" in sql]
+    assert len(read) == 1 and "job_id" in read[0] and "session_id IN" in read[0] and "created_at >=" in read[0] and read[0].lstrip().startswith("SELECT")
+    # What has no run is said in one line and drawn nowhere; no declared step has a count.
+    assert body["model_rows"] == {"count": 5, "words": "5 model rows of the period have no run and cannot be tied to an item."}
+    assert all("count" not in step for step in body["steps"] if step["basis"] == "declared")
+    # A tool does not call a model: its trace has no model step, reads no model row and says nothing.
+    body = client.get("/flow/trace", params={"from": "tool:goals:a"}).json()
+    assert not [step for step in body["steps"] if step["kind"] == "model"] and body["model_rows"] is None
+    assert not [group for group in body["groups"] if group["key"] == "model" and group["rows"]]
+    assert len([sql for sql, _ in session.sent if "aria_data.model_usage.run_id" in sql]) == 1
+
+
 def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):
     client, session, listed, flow = api
     for unknown in ("nothing", "agent:ghost", "store:nothing", "table:aria_data.memories"):
@@ -860,10 +924,10 @@ def test_a_job_is_traced_to_its_agent_its_tools_its_delegations_and_on_to_routes
         "allowance", "consent_gate", "signed_identity"}
     assert steps["request", "tool:goals:b", "route:GET /goals"]["via"] == "api_client.get_goals"
     # The path in the order of the layers; a node names the boxes of the drawing it stands in.
-    assert [group["key"] for group in body["groups"]] == ["job", "agent", "tool", "route", "table", "endpoint"]
+    assert [group["key"] for group in body["groups"]] == ["job", "agent", "tool", "model", "route", "table", "endpoint"]
     assert [(row["id"], row.get("count")) for row in body["groups"][2]["rows"]] == [
         ("tool:goals:a", 2), ("tool:goals:b", 1), ("tool:tickets:t", 1)]
-    assert [group["bases"] for group in body["groups"][:5]] == [["measured", "declared"], ["measured"], ["measured"], ["declared"], ["declared"]]
+    assert [group["bases"] for group in body["groups"] if group["key"] in ("job", "agent", "tool", "route", "table")] == [["measured", "declared"], ["measured"], ["measured"], ["declared"], ["declared"]]
     at = {node["id"]: node["at"] for node in body["nodes"]}
     assert at["tool:goals:a"] == ["skill:goals", "skills"] and at["route:POST /goals"] == ["router:goals", "api"]
     assert at["table:aria_data.goals"] == ["table:aria_data.goals", "store:tickets_goals"] and at["job:job-1"] == ["job:job-1", "engine"]

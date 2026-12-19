@@ -165,10 +165,11 @@ flow:
        what: "The routes. A request of a skill enters through security and guards; the route does its work through the ORM, and the answer goes back the same way. The chat engine runs in this process too."}
     - {id: orm, layer: orm, label: ORM, sub: SQLAlchemy models, icon: "\U0001F9E9"}
     # The models row (16-U), in the order of a model call: her gateway, the service, the providers, the models.
-    - {id: gateway, layer: models, label: Her model gateway, sub: "allowance, quota, budget, breaker", icon: "\u26A1", opens: true,
-       what: "Her gateway (aria_engine/llm_gateway.py), built by the API with the chat engine. Before a request leaves, it asks the allowance, respects a quota block, leaves out the candidate models over the day's budget and asks the circuit breaker; then it calls the litellm library in the API's process, which sends the request straight to the address the catalog of models gives the model. A chat request does not pass the LiteLLM service."}
-    - {id: model_service, layer: models, label: LiteLLM, sub: "the service: embeddings pass here", icon: "\U0001F500",
-       what: "The LiteLLM container. An embedding is posted to it (aria_engine/embeddings.py) and it forwards it to the runtime that serves the embedding model: an embedding does not pass the guards of her gateway. A chat request does not pass here: her gateway sends it straight to its provider."}
+    # Her gateway calls with the LiteLLM library, in the API's process; the box LiteLLM service is the container. Not the same thing.
+    - {id: gateway, layer: models, label: Her model gateway, sub: LiteLLM library, icon: "\u26A1", opens: true,
+       what: "Her gateway runs in the API's process: after its guards (allowance, quota block, the day's budget, circuit breaker) it calls each provider itself with the LiteLLM library, at the address the catalog of models gives the model (the hosted provider, or the local runtime on the host); it does not use the LiteLLM service."}
+    - {id: model_service, layer: models, label: LiteLLM service, sub: a container apart, icon: "\U0001F500",
+       what: "The LiteLLM service is a container of its own, not the library her gateway calls with: only embeddings and the sentiment scorer post to it, and it sends them on to the local runtime."}
     - {id: provider, layer: models, label: Providers, sub: "hosted, and local runtimes", icon: "\u2601\uFE0F", opens: true,
        what: "Who answers a request: the hosted providers and each local runtime. A model's provider is the provider_label of its entry in the catalog of models (its field provider names the client library, the same for all); for a model the catalog does not hold, the provider its usage rows name."}
     - {id: models, layer: models, label: Models, sub: behind their provider, icon: "\U0001F9E0", opens: true,
@@ -331,6 +332,8 @@ flow:
       - {key: holds, label: Holds the skill, colour: cyan}
       - {key: request, label: Request to the API, colour: cyan, through: [api_client, guards], both: true}
       - {key: leaves, label: "To an endpoint outside", colour: cyan, both: true}
+      # The model rows of the runs of a trace (16-X): the turn, her gateway, the provider, the model.
+      - {key: model, label: Model call, colour: violet}
       - {key: write, label: "Write: towards the database", colour: blue, through: orm}
       - {key: read, label: "Read: back from the database", colour: green, through: orm, back: true}
     # The groups of a path in the order a page lists them, by the kind of their nodes.
@@ -338,6 +341,7 @@ flow:
       - {key: job, label: Jobs}
       - {key: agent, label: Agents}
       - {key: tool, label: Tools}
+      - {key: model, label: Model calls}
       - {key: route, label: Routes}
       - {key: table, label: Tables}
       - {key: endpoint, label: Endpoints}

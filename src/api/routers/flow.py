@@ -992,10 +992,10 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
 
 
 def _usage(since: datetime):
-    return (select(ModelUsage.model, ModelUsage.provider, func.coalesce(func.sum(ModelUsage.input_tokens), 0),
+    return (select(ModelUsage.call_kind, ModelUsage.model, ModelUsage.provider, func.coalesce(func.sum(ModelUsage.input_tokens), 0),
                    func.coalesce(func.sum(ModelUsage.output_tokens), 0), func.count())
             .where(ModelUsage.created_at >= since, *_A_MODEL, _REACHED)
-            .group_by(ModelUsage.model, ModelUsage.provider))
+            .group_by(ModelUsage.call_kind, ModelUsage.model, ModelUsage.provider))
 
 
 NOT_IN_USAGE = "its requests are not in the usage rows"
@@ -1018,10 +1018,17 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
     def one(key: str) -> dict:
         return used.setdefault(key, {"count": 0, "in": 0, "out": 0, "with": set()})
 
-    for model, provider, tokens_in, tokens_out, count in rows or []:
-        held = one(_name(model) if by_model else behind(model, provider))
+    # The rows of each provider and model together (a line from a provider to one of its models), and of each provider
+    # by the way they came: through her gateway, or beside it through the model service (the catalog's kinds).
+    pairs, through, aside = Counter(), Counter(), Counter()
+    beside = {gate["kind"] for gate in _GATES["beside"]}
+    for kind, model, provider, tokens_in, tokens_out, count in rows or []:
+        served = behind(model, provider)
+        held = one(_name(model) if by_model else served)
         held["count"], held["in"], held["out"] = held["count"] + int(count), held["in"] + int(tokens_in), held["out"] + int(tokens_out)
-        held["with"].add(behind(model, provider) if by_model else _name(model))
+        held["with"].add(served if by_model else _name(model))
+        pairs[served, _name(model)] += int(count)
+        (aside if kind in beside else through)[served] += int(count)
     for model, provider in providers.items():
         one(model if by_model else provider)["with"].add(provider if by_model else model)
     silent = set(embedding) if by_model else set()
@@ -1034,14 +1041,38 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
                     sub=f"{held['in']} tokens in · {held['out']} out · {beside}")
 
     listed = None if rows is None else _busiest([row(key, held) for key, held in used.items()])
-    prefix, feeder = ("model", "provider") if by_model else ("provider", "gateway")
+    prefix = "model" if by_model else "provider"
     what = f"Model rows of the period that reached a provider ({_t(ModelUsage)}: every model row but those her gateway kept back)."
+
+    def beside_it(key: str) -> dict:
+        """What the panel of a child lists: the models of a provider with their rows, or the provider of a model."""
+        if by_model:
+            mine = [_row(provider, count=count) for (provider, model), count in pairs.items() if model == key]
+            mine = mine or [_row(provider) for provider in sorted(used[key]["with"])]
+            return _group("providers", "Its provider", "The provider that answers for this model, with the model rows of the period.", _busiest(mine))
+        return _group("models", "Its models", "The models behind this provider, with the model rows of the period each answered.",
+                      _busiest([_row((names or {}).get(model, model), count=count) for (provider, model), count in pairs.items() if provider == key]))
 
     def child(row: dict) -> dict:
         if "uncounted" in row:
             return _child(f"{prefix}:{row['key']}", row["label"], DASH, None, role=prefix, counted=False,
-                          title=f"{row['sub']}: {NOT_IN_USAGE}")
-        return _child(f"{prefix}:{row['key']}", row["label"], f"{row['count']} requests", row["count"], role=prefix)
+                          title=f"{row['sub']}: {NOT_IN_USAGE}", groups=[beside_it(row["key"])])
+        # Its figure alone beside its name: the name of a provider or a model needs the room; the title says both whole.
+        return _child(f"{prefix}:{row['key']}", row["label"], f"{row['count']:,}", row["count"], role=prefix,
+                      title=f"{row['label']}: {row['count']:,} model rows of the period", groups=[beside_it(row["key"])])
+
+    # The lines of an open box. Models: from each provider to each of its models (the box of the providers stands for a
+    # provider while it is closed). Providers: into each provider from her gateway and from the model service, and from
+    # each provider on to the box of the models (the models' own lines take over when that box is open too).
+    from_provider = lambda provider, target, count: {  # noqa: E731
+        **_edge(f"provider:{provider}", target, "model", None, what, count=count), "source_box": "provider"}
+    if by_model:
+        edges = [from_provider(provider, f"model:{model}", count) for (provider, model), count in pairs.items() if count]
+    else:
+        edges = [*(_edge("gateway", f"provider:{provider}", "model", None, what, count=count) for provider, count in through.items() if count),
+                 *(_edge(MODEL_SERVICE, f"provider:{provider}", "model", None, what, count=count) for provider, count in aside.items() if count),
+                 *(from_provider(provider, MODELS_BOX, through[provider] + aside[provider])
+                   for provider in dict.fromkeys([*through, *aside]) if through[provider] + aside[provider])]
 
     return {
         "kind": "models", "label": box["label"], "sub": box["sub"],
@@ -1056,7 +1087,7 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
                           f"{what} A model is named as the catalog names it, else as its usage rows do; its provider is the one "
                           "the catalog gives it, else the one its rows name.", listed)],
         "children": [child(row) for row in listed or []],
-        "edges": [_edge(feeder, f"{prefix}:{row['key']}", "model", None, what, count=row["count"]) for row in listed or [] if row["count"]],
+        "edges": edges,
     }
 
 
@@ -1327,7 +1358,7 @@ def _drawn(inside: dict) -> dict:
     # "Hide idle" of a page hides. limit: the children a page draws under one node at most.
     return {"children": kept, "more_children": len(inside["children"]) - len(kept), "limit": _FLOW["children"],
             "idle": sum(1 for child in inside["children"] if child.get("count") == 0 or child.get("counted") is False),
-            "edges": [edge for edge in inside["edges"] if edge["target"] in ids and edge["count"]]}
+            "edges": [edge for edge in inside["edges"] if (edge["target"] in ids or edge["source"] in ids) and edge["count"]]}
 
 
 @router.get("/flow/node/{node_id}")
@@ -1362,6 +1393,7 @@ async def flow_node(
 MEASURED, DECLARED = "measured", "declared"
 BY_AGENT = "by agent and time"
 BY_REQUEST = "in the request log"
+BY_MODEL_ROW = "of the model rows"
 _TRACE = _FLOW["trace"]
 # The two bases of a step and the groups of a path, with the words of the catalog. A page draws a
 # measured step solid with its count, a declared one dashed with none.
@@ -1387,6 +1419,8 @@ _WHAT = {
               "tool calls stored with the messages where it is measured. What the endpoint answered is not stored.",
     "read": "The route's handler reads this table (read from the code of the router).",
     "write": "The route's handler writes this table (read from the code of the router).",
+    "model": f"Model rows of the runs of this trace ({_t(ModelUsage)}; a row is tied to a run by its run id, {_t(EngineRun)}). "
+             "A call her gateway kept back stops at her gateway.",
     # Measured (16-R): what the request log stored in the period.
     "request_measured": f"Requests of this tool the API served on this route in the period ({_t(RequestLog)}).",
     "read_measured": f"Requests the API served on this route in the period that read this table through the ORM ({_t(RequestLog)}).",
@@ -1453,6 +1487,25 @@ def _runs(since, *where):
             .where(*([EngineRun.started_at >= since] if since is not None else []),
                    EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED), *where)
             .group_by(EngineRun.job_id, EngineRun.agent_id, EngineRun.session_id, EngineRun.kind).limit(_TRACE["runs"]))
+
+
+def _run_models(since, *where):
+    """The model rows of the runs that match, by kind, provider and model: rows, those that failed, tokens in and out.
+    A model row is tied to a run by its run id; a row without one belongs to no trace."""
+    return (select(ModelUsage.call_kind, ModelUsage.provider, ModelUsage.model, func.count(),
+                   func.count().filter(ModelUsage.success.is_(False)),
+                   func.coalesce(func.sum(ModelUsage.input_tokens), 0), func.coalesce(func.sum(ModelUsage.output_tokens), 0))
+            .select_from(ModelUsage).join(EngineRun, EngineRun.id == ModelUsage.run_id)
+            .where(*_A_MODEL, *([ModelUsage.created_at >= since] if since is not None else []), *where)
+            .group_by(ModelUsage.call_kind, ModelUsage.provider, ModelUsage.model).limit(_TRACE["runs"]))
+
+
+async def untied_model_rows(source: _Source, since: datetime, until: datetime | None = None) -> int | None:
+    """The model rows of that time that have no run (an operator's chat turn, a row older than the runs): they cannot be tied to an item."""
+    rows = await source.rows("model rows without a run", select(func.count()).select_from(ModelUsage).where(
+        ModelUsage.run_id.is_(None), *_A_MODEL, ModelUsage.created_at >= since,
+        *([ModelUsage.created_at <= until] if until is not None else [])))
+    return None if rows is None else int(rows[0][0]) if rows else 0
 
 
 def _session(session_id):
@@ -1523,6 +1576,9 @@ class _Trace:
         self.label: str | None = None
         # The tables a trace that began at a table keeps to.
         self.only: set | None = None
+        # The sessions on the way down (those of the item and those they started), and the time of one conversation.
+        self.sessions: set = set()
+        self.span: tuple | None = None
 
     # The nodes of a path: each names the boxes of the drawing it stands in, nearest first.
     def node(self, node_id: str, kind: str, label, sub: str = "", at=(), **more) -> str:
@@ -1609,6 +1665,7 @@ class _Trace:
         for depth in range(_TRACE["depth"] + 1):
             if not level:
                 return
+            self.sessions.update(level)
             called = await self.calls(sessions=level)
             if depth == 0 and runs:
                 await self.gone(level, called, runs)
@@ -1675,6 +1732,7 @@ class _Trace:
         if not found or found[0][3]:
             return False
         agent_id, began, last, _ = found[0]
+        self.span = (began, last)
         sessions = {str(ids[0]): self.agent(agent_id)}
         self.label = f"Conversation of {self.agents.name(agent_id)}"
         await self.up(sessions)
@@ -1753,6 +1811,36 @@ class _Trace:
             node = f"agent:{agent_id}"
             if enabled and node in self.nodes:
                 self.step(self.job(job_id), node, "schedule", DECLARED, _WHAT["job"])
+
+    # ── The model calls of the runs (16-X) ──
+    def models(self, rows: list[tuple] | None) -> None:
+        """A trace ends with its model calls: the model rows of its runs, from the turn to her gateway, on to the
+        provider and to the model, measured. As in the layers: a call her gateway kept back stops at her gateway, and
+        a kind that goes beside her gateway starts where the catalog says and passes the model service."""
+        names, providers = model_names() or {}, (model_serving() or ({}, []))[0]
+        beside = {gate["kind"]: gate for gate in _GATES["beside"]}
+        box = lambda box_id, kind: self.node(box_id, kind, _box(box_id)["label"], at=(box_id,))  # noqa: E731
+        for kind, provider, model, count, failed, tokens_in, tokens_out in rows or []:
+            gate, key = beside.get(kind), _name(model)
+            start = box(gate["from"], "box") if gate else box(TURN, "turn")
+            door = box(MODEL_SERVICE, "service") if gate else box("gateway", "gateway")
+            self._model_step(start, door, count, failed, () if gate else _TURN_GUARDS)
+            if kind in _UNSENT:
+                continue
+            behind = providers.get(key) or _name(provider)
+            there = self.node(f"provider:{behind}", "provider", behind, at=(f"provider:{behind}", "provider"))
+            answered = self.node(f"model:{key}", "model", names.get(key, key), sub=behind, at=(f"model:{key}", MODELS_BOX),
+                                 tokens_in=0, tokens_out=0)
+            self._model_step(door, there, count, failed)
+            self._model_step(there, answered, count, failed)
+            held = self.nodes[answered]
+            held["tokens_in"], held["tokens_out"] = held["tokens_in"] + int(tokens_in), held["tokens_out"] + int(tokens_out)
+
+    def _model_step(self, source: str, target: str, count, failed, guards=()) -> None:
+        self.step(source, target, "model", MEASURED, _WHAT["model"], count, guards)
+        if failed:
+            held = self.steps[("model", source, target, MEASURED)]
+            held.update(failures=held.get("failures", 0) + int(failed), failures_by=BY_MODEL_ROW)
 
     # ── Measured by the request log (16-R) ──
     def measure(self, groups: list[tuple] | None) -> None:
@@ -1948,6 +2036,19 @@ async def flow_trace(
     trace = _Trace(source, agents, mapped, None if one else since, jobs)
     if not await _follow(start, trace):
         raise HTTPException(status_code=404, detail=f"Nothing to trace by '{start}'.")
+    # A trace that has runs on its way ends with their model calls; what has no run is counted and said, not drawn.
+    untied = None
+    if kind in ("job", "agent", "session"):
+        of_item = {"job": [EngineRun.job_id == rest], "agent": [EngineRun.agent_id == rest]}.get(kind, [])
+        sessions = _uuids(sorted(trace.sessions)[:_TRACE["sessions"]])
+        if of_item or sessions:
+            trace.models(await source.rows("model rows of the runs", _run_models(
+                None if one else since, or_(*of_item, *([EngineRun.session_id.in_(sessions)] if sessions else [])))))
+        began, last = trace.span if one and trace.span else (since, None)
+        count = await untied_model_rows(source, began, last)
+        if count:
+            untied = {"count": count, "words": f"{count} model rows of {'the time of this conversation' if one else 'the period'} "
+                                               "have no run and cannot be tied to an item."}
     # The declared half becomes measured where the request log holds rows: of this conversation, of this agent, else of the period.
     requests = _Requests(source, _EPOCH if one else since, until)
     recording = await requests.recording()
@@ -1960,7 +2061,7 @@ async def flow_trace(
                                                       for key, label, what in BASES]}
     return {
         "from": {"id": start, "kind": kind, "label": trace.label or (trace.nodes.get(start) or {}).get("label") or rest},
-        **whole, **trace.answer(), "cut": trace.cut, "recording_since": recording, "unavailable": [*missing, *source.unavailable],
+        **whole, **trace.answer(), "cut": trace.cut, "recording_since": recording, "model_rows": untied, "unavailable": [*missing, *source.unavailable],
     }
 
 

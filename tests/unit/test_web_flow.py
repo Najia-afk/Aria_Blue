@@ -892,3 +892,67 @@ def test_a_router_says_its_requests_and_failures_and_the_page_says_once_from_whe
     # A line that holds a second figure names it in its hover text.
     page.focus('.flow-hit[aria-label="Engine to Aria, Tool call: 5"]')
     assert "Requests of the scheduler: 4" in page.locator("#flow-tip").inner_text().split("\n") and seen.errors == []
+
+
+def test_a_lit_trace_ends_with_its_model_calls_and_the_panel_lists_the_models_and_says_what_has_no_run(page, dashboard):
+    model = {**_trace_node("model:m-1", "model", "Model One", ["model:m-1", "gateway"], "measured", 6, sub="runtime-a"), "tokens_in": 600, "tokens_out": 60}
+    said = "5 model rows of the period have no run and cannot be tied to an item."
+    dashboard.api["/flow/trace"] = {
+        **TRACE, "model_rows": {"count": 5, "words": said},
+        "kinds": [*TRACE["kinds"], {"key": "model", "label": "Model call", "colour": "violet", "through": None, "back": False}],
+        "steps": [*TRACE["steps"], _step("model", "chat_engine", "gateway", "measured", 9, failures=1, failures_by="of the model rows"),
+                  _step("model", "gateway", "model:m-1", "measured", 6)],
+        "nodes": [*_TRACED, _trace_node("chat_engine", "turn", "Chat engine", ["engine"], "measured", 9),
+                  _trace_node("gateway", "gateway", "Model gateway", ["gateway"], "measured", 9), model],
+        "groups": [*TRACE["groups"], {"key": "model", "label": "Model calls", "bases": ["measured"], "more": 0, "rows": [model]}]}
+    seen = _open(page, dashboard, path="/architecture?trace=job:j1", answer=TREE)
+    page.wait_for_selector(".flow-trace-step")
+    # The models row is part of the lit relation: a solid line with its count to the gateway, which is not dimmed.
+    line = next(line for line in page.evaluate(TRACE_LINES) if line[0] == "Engine to Model gateway, Model call, measured: 9")
+    assert line[1:4] == [False, 1, False] and line[5] == "flow-colour-violet" and "gateway" in page.evaluate(TRACED)
+    page.wait_for_function("Number(getComputedStyle(document.querySelector(\"[data-node='gateway']\")).opacity) === 1", timeout=3000)
+    # The panel: the models with their provider and tokens, measured; a model is the end of a path, not a button.
+    group = page.locator('.flow-panel-trace [data-group="model"]')
+    assert group.locator("h4").inner_text().lower() == "model calls" and group.locator(".flow-trace-basis").inner_text() == "measured in the period"
+    assert group.locator("dt").all_text_contents() == ["Model Oneruntime-a · 600 tokens in · 60 out"] and group.locator("dd").all_text_contents() == ["6"]
+    assert group.locator("button").count() == 0 and page.locator('.flow-panel-trace [data-group="job"] button').count() == 1
+    words = page.locator("#flow-panel").inner_text()
+    assert words.count(said) == 1 and "Failed calls, of the model rows: Model gateway 1." in words and seen.errors == []
+
+
+def test_an_open_provider_is_joined_to_each_of_its_models_and_to_no_model_of_another_provider(page, dashboard):
+    line = lambda source, target, count, **more: {**_edge(source, target, "model", count), **more}  # noqa: E731
+    child = lambda node_id, label, count, **more: {"id": node_id, "label": label, "sub": f"{count} requests", "count": count, **more}  # noqa: E731
+    inside = lambda node_id, children, edges: {"id": node_id, "kind": "models", "label": node_id, "sub": "", "figures": [], "groups": [],  # noqa: E731
+                                               "children": children, "more_children": 0, "idle": 0, "limit": 12, "edges": edges}
+    its_models = {"key": "models", "label": "Its models", "what": "", "more": 0, "rows": [{"label": "a", "count": 20}, {"label": "b", "count": 5}]}
+    answer = {**TREE, "nodes": [*TREE["nodes"], _node("provider", "models", "Providers", opens=True), _node("models", "models", "Models", opens=True)],
+              "edges": [*TREE["edges"], line("gateway", "provider", 30), line("provider", "models", 30)]}
+    _serve(dashboard, provider=inside("provider", [child("provider:hosted", "hosted", 25, groups=[its_models]), child("provider:local", "local", 5)], [
+        line("gateway", "provider:hosted", 25), line("gateway", "provider:local", 5),
+        line("provider:hosted", "models", 25, source_box="provider"), line("provider:local", "models", 5, source_box="provider")]),
+           models=inside("models", [child("model:a", "a", 20), child("model:b", "b", 5), child("model:c", "c", 5)], [
+               line("provider:hosted", "model:a", 20, source_box="provider"), line("provider:hosted", "model:b", 5, source_box="provider"),
+               line("provider:local", "model:c", 5, source_box="provider")]))
+    seen = _open(page, dashboard, answer=answer)
+    lines = lambda: {label.split(", ")[0]: int(label.rsplit(": ", 1)[1]) for label in page.evaluate(  # noqa: E731
+        "[...document.querySelectorAll('.flow-edge .flow-hit')].map(hit => hit.getAttribute('aria-label'))") if "Provider request" in label
+        and ("hosted" in label or "local" in label or "Providers" in label or "Models" in label)}
+    assert lines() == {"Model gateway to Providers": 30, "Providers to Models": 30}
+    # Providers open: what enters ends on each provider, and each provider goes on to the border of the closed box of the models.
+    page.locator('[data-node="provider"]').click()
+    page.wait_for_selector('[data-node="provider:hosted"]')
+    assert lines() == {"Model gateway to hosted": 25, "Model gateway to local": 5, "hosted to Models": 25, "local to Models": 5}
+    # Both open: a line from a provider to each of its models and to no model of another provider; the figures add up.
+    page.locator('[data-node="models"]').click()
+    page.wait_for_selector('[data-node="model:c"]')
+    assert lines() == {"Model gateway to hosted": 25, "Model gateway to local": 5, "hosted to a": 20, "hosted to b": 5, "local to c": 5}
+    # A provider's panel lists its models with their counts.
+    page.locator('[data-node="provider:hosted"]').click()
+    page.wait_for_function("document.querySelector('#flow-panel h3').textContent === 'hosted'")
+    group = page.locator("#flow-panel .flow-panel-group", has_text="Its models")
+    assert group.locator("dt").all_text_contents() == ["a", "b"] and group.locator("dd").all_text_contents() == ["20", "5"]
+    # Only the models open: the box of the providers stands for each provider.
+    page.locator('[data-node="provider"]').click()
+    page.wait_for_function("!document.querySelector('[data-node=\"provider:hosted\"]')")
+    assert lines() == {"Model gateway to Providers": 30, "Providers to a": 20, "Providers to b": 5, "Providers to c": 5} and seen.errors == []
