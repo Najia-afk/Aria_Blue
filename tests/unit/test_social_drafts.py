@@ -475,6 +475,52 @@ def test_new_text_in_a_draft_is_a_new_draft_with_a_new_author(social, agent, aut
     assert gate.json()["publishable"] is False
 
 
+@pytest.mark.parametrize("patches", [
+    [{"metadata": {"title": "Another title"}}],
+    [{"metadata": {"url": "https://example.org/elsewhere"}}],
+    [{"url": "https://example.org/elsewhere"}],
+    [{"metadata": {"submolt": "elsewhere"}}],
+    [{"platform": "note", "content": "Other words."}, {"platform": "moltbook_draft"}],
+], ids=["title", "link in the metadata", "link on the row", "community", "text by way of another label"])
+def test_a_draft_changed_with_the_api_key_alone_is_no_longer_the_writers(social, patches):
+    """Security review of the second round: the dashboard's key could change what a writer's draft
+    sends while the draft kept the writer as its author, so the publisher sent it."""
+    http, store = social
+    draft = _save(http, title="T").json()["id"]
+
+    for change in patches:
+        assert http.patch(f"/social/{draft}", json=change).status_code == 200
+
+    assert store.rows[draft].platform == "moltbook_draft" and AUTHOR_KEY not in store.rows[draft].metadata_json
+    gate = http.get(f"/social/{draft}/publishable", params={"platform": "moltbook_draft"}, headers=_as("publisher"))
+    assert gate.json()["publishable"] is False and "no recorded author" in gate.json()["reason"]
+
+
+def test_a_sent_row_that_becomes_a_draft_again_has_no_author(social):
+    http, store = social
+    draft = _save(http, title="T").json()["id"]
+    http.patch(f"/social/{draft}", json={"platform": "moltbook", "post_id": "post-1"}, headers=_as("publisher"))
+    assert store.rows[draft].platform == "moltbook" and store.rows[draft].metadata_json[AUTHOR_KEY] == "creator"
+
+    http.patch(f"/social/{draft}", json={"content": "Other words.", "post_id": None})
+
+    gate = http.get(f"/social/{draft}/publishable", params={"platform": "moltbook_draft"}, headers=_as("publisher"))
+    assert gate.json()["publishable"] is False
+    assert store.rows[draft].platform != "moltbook_draft" or AUTHOR_KEY not in store.rows[draft].metadata_json
+
+
+def test_a_change_that_is_not_sent_keeps_the_author_and_the_writers_own_change_is_the_writers(social):
+    http, store = social
+    draft = _save(http, title="T").json()["id"]
+
+    http.patch(f"/social/{draft}", json={"metadata": {"evidence": ["a test run"]}})
+    assert store.rows[draft].metadata_json[AUTHOR_KEY] == "creator"   # nothing that goes out has changed
+    http.patch(f"/social/{draft}", json={"metadata": {"title": "A better title"}}, headers=_as("creator"))
+    assert store.rows[draft].metadata_json[AUTHOR_KEY] == "creator"   # the writer's own change
+    gate = http.get(f"/social/{draft}/publishable", params={"platform": "moltbook_draft"}, headers=_as("publisher"))
+    assert gate.json()["publishable"] is True and gate.json()["send"]["title"] == "A better title"
+
+
 class _ApiAs:
     """The shared API client inside one agent's turn, over the routes under test."""
 

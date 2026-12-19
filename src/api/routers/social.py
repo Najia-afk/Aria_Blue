@@ -19,7 +19,7 @@ from schemas.requests import CreateSocialPost, SocialCleanup, SocialDedupe, Impo
 from social_drafts import (
     AUTHOR_KEY, DRAFT_PLATFORMS, DRAFT_SAVE_REFUSED, LINKED_PLATFORM, POSTED_PLATFORMS, RECORD_REFUSED,
     REFUSAL_KEY, SENDER_KEY, SENT_PLATFORMS, next_redo_step, publish_decision, redo_metadata, redo_session,
-    redo_to_link, refusal_decision, what_follows_a_refusal, without_server_keys,
+    redo_to_link, refusal_decision, what_follows_a_refusal, what_goes_out, without_server_keys,
 )
 
 try:
@@ -554,7 +554,7 @@ async def update_social_post(post_id: str, body: UpdateSocialPost, request: Requ
     updates = body.model_dump(exclude_unset=True)
     updates.pop("posted", None)
     was_draft = row.platform in DRAFT_PLATFORMS
-    new_text = was_draft and updates.get("content") not in (None, row.content)
+    before = what_goes_out(row.to_dict())
     becomes = effective_platform(updates.get("platform", row.platform), updates.get("post_id", row.post_id))
     sender = None
     if was_draft and becomes in SENT_PLATFORMS:
@@ -574,8 +574,10 @@ async def update_social_post(post_id: str, body: UpdateSocialPost, request: Requ
             "Draft published: id=%s platform=%s author=%s sender=%s",
             row.id, row.platform, (row.metadata_json or {}).get(AUTHOR_KEY), sender,
         )
-    elif new_text and row.platform in DRAFT_PLATFORMS:
-        # New text in a draft is a new draft: its author is whoever wrote it now, or nobody.
+    elif row.platform in DRAFT_PLATFORMS and what_goes_out(row.to_dict()) != before:
+        # What this draft sends has changed (its text, label, link, target or another field its
+        # platform reads), or the row has become a draft again: it is a new draft. Its author is
+        # whoever changed it now, or nobody. The earlier writer did not write this one.
         author = await registered_caller(request, db)
         kept = {key: value for key, value in (row.metadata_json or {}).items() if key != AUTHOR_KEY}
         row.metadata_json = {**kept, AUTHOR_KEY: author} if author else kept

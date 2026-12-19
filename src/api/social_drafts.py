@@ -139,6 +139,22 @@ def _refusal(row: dict | None) -> dict:
     return refusal if isinstance(refusal, dict) else {}
 
 
+# Metadata that decides what a draft sends: every sent field, and the plan of an X post (link or not).
+_SENT_KEYS = tuple(sorted({key for keys in SENT_FIELDS.values() for key in keys} | {"plan"}))
+
+
+def what_goes_out(row: dict | None) -> tuple:
+    """Everything of a row that a publishing tool sends, or that decides where it goes.
+
+    Rows that differ here are different drafts: the author recorded for one did not write the other.
+    """
+    row, metadata = row or {}, _meta(row)
+    return (
+        str(row.get("platform") or ""), _text(row.get("content")), _text(row.get("url")),
+        tuple(_text(metadata.get(key)) for key in _SENT_KEYS),
+    )
+
+
 def named_check(value: Any) -> EditorCheck | None:
     """The editor's check with this name, or None: a value outside the enumeration names nothing."""
     try:
