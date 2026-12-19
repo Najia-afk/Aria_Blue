@@ -127,6 +127,17 @@ def test_the_signing_key_row_is_made_at_start_and_no_statement_text_or_log_holds
     assert "ab" * 32 not in caplog.text + "".join(sql for sql, _ in conn.statements)
 
 
+def test_runs_table_and_the_run_of_a_usage_row_are_made_at_start_with_no_key_to_a_job_or_a_session(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch)
+    sql = [statement for statement, _ in conn.statements]
+    table = next(s for s in sql if s.startswith("CREATE TABLE IF NOT EXISTS aria_engine.runs "))
+    assert table.count("REFERENCES") == 1 and "REFERENCES aria_engine.runs (id)" in table  # its parent run only
+    assert "ALTER TABLE aria_data.model_usage ADD COLUMN IF NOT EXISTS run_id UUID" in sql
+    assert sql.index("ALTER TABLE aria_data.model_usage ADD COLUMN IF NOT EXISTS run_id UUID") < next(
+        n for n, s in enumerate(sql) if s.startswith("CREATE INDEX IF NOT EXISTS idx_model_usage_run "))
+    assert report["failed"] == []
+
+
 def test_health_reports_missing_columns_and_a_bootstrap_that_did_not_run(session, monkeypatch):
     tables = session.Base.metadata.sorted_tables
     names, every = [(t.name,) for t in tables], [(t.schema, t.name, c.name) for t in tables for c in t.columns]

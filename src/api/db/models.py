@@ -602,6 +602,7 @@ class ModelUsage(Base):
     response_model: Mapped[str | None] = mapped_column(String(200))  # model id in the provider's answer
     call_kind: Mapped[str | None] = mapped_column(String(30))  # kinds: aria_engine/telemetry.py; NULL = before the column
     request_class: Mapped[str | None] = mapped_column(String(20))  # classes: aria_engine/allowance.py; NULL = none known
+    run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))  # aria_engine.runs.id, without a key; NULL = no run
     input_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     output_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     cost_usd: Mapped[float] = mapped_column(Numeric(10, 6), server_default=text("0"))
@@ -617,6 +618,7 @@ class ModelUsage(Base):
 Index("idx_model_usage_model", ModelUsage.model)
 Index("idx_model_usage_created", ModelUsage.created_at.desc())
 Index("idx_model_usage_session", ModelUsage.session_id)
+Index("idx_model_usage_run", ModelUsage.run_id, postgresql_where=ModelUsage.run_id.isnot(None))
 Index("idx_model_usage_provider", ModelUsage.provider)
 Index("idx_model_usage_success", ModelUsage.success)
 Index("idx_model_usage_model_created", ModelUsage.model, ModelUsage.created_at.desc())
@@ -1090,6 +1092,36 @@ class EngineCronJob(Base):
 
 Index("idx_ecj_enabled", EngineCronJob.enabled)
 Index("idx_ecj_next_run", EngineCronJob.next_run_at)
+
+
+class EngineRun(Base):
+    """One run: an attempt of a scheduled job, or a turn of a delegated session (DA-4).
+
+    Written by aria_engine/runs.py only: the scheduler writes the runs of its jobs, the engine
+    the delegated ones. job_id, session_id and agent_id carry no key: a job can be removed, and
+    a session moves to the archive and is purged later (B-60), while its run stays.
+    Clean-up: none. A run row is never removed, also not when its session is purged.
+    """
+
+    __tablename__ = "runs"
+    __table_args__ = {"schema": "aria_engine"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)  # kinds and outcomes: aria_engine/runs.py
+    job_id: Mapped[str | None] = mapped_column(String(100))
+    session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    agent_id: Mapped[str | None] = mapped_column(String(100))
+    parent_run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_engine.runs.id"))
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # NULL: the run is open
+    outcome: Mapped[str | None] = mapped_column(String(20))
+    provider_requests: Mapped[int | None] = mapped_column(Integer)  # counted from its usage rows when it ended
+    error: Mapped[str | None] = mapped_column(Text)
+
+
+Index("idx_runs_session", EngineRun.session_id)
+Index("idx_runs_job_started", EngineRun.job_id, EngineRun.started_at.desc())
+Index("idx_runs_started", EngineRun.started_at.desc())
 
 
 class EngineAgentState(Base):
