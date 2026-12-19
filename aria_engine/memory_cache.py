@@ -398,8 +398,10 @@ def get_memory_cache() -> MemoryCacheManager:
 
 # ── Shared semantic memory retrieval (used by both REST + WS paths) ──────────
 
-SEMANTIC_MEMORY_LIMIT = 5
-SEMANTIC_MEMORY_MIN_SIMILARITY = 0.3
+from aria_engine.limits import LIMITS
+
+SEMANTIC_MEMORY_LIMIT = LIMITS.semantic_memory_limit
+SEMANTIC_MEMORY_MIN_SIMILARITY = LIMITS.semantic_memory_min_similarity
 
 
 def no_memory_for_isolated_agents(recall):

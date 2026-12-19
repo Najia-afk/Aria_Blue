@@ -2,10 +2,11 @@
 
 import logging
 import os
-from typing import Any
+from typing import Any, ClassVar
 from pathlib import Path
 
 from aria_engine.env import env
+from aria_engine.limits import LIMITS, EngineLimits
 
 try:
     from pydantic_settings import BaseSettings
@@ -34,6 +35,9 @@ if HAS_PYDANTIC:
 
         model_config = {"env_prefix": "", "extra": "ignore", "hide_input_in_errors": True}
 
+        # Limits (S-257): one group, the same in every process; see aria_engine/limits.py
+        limits: ClassVar[EngineLimits] = LIMITS
+
         # Database
         database_url: str = Field(
             default="postgresql://admin:admin@localhost:5432/aria_warehouse",
@@ -51,7 +55,7 @@ if HAS_PYDANTIC:
         default_max_tokens: int = 4096
 
         # Agent pool
-        max_concurrent_agents: int = 5
+        max_concurrent_agents: int = LIMITS.max_concurrent_agents
         agent_context_limit: int = 50
 
         # Scheduler
@@ -151,6 +155,8 @@ else:
     class EngineConfig:  # type: ignore[no-redef]
         """Runtime configuration for Aria Engine (unvalidated fallback)."""
 
+        limits: ClassVar[EngineLimits] = LIMITS
+
         # Database
         database_url: str = field(default_factory=lambda: os.environ.get(
             "DATABASE_URL", "postgresql://admin:admin@localhost:5432/aria_warehouse"
@@ -168,7 +174,7 @@ else:
         default_max_tokens: int = 4096
 
         # Agent pool
-        max_concurrent_agents: int = 5
+        max_concurrent_agents: int = LIMITS.max_concurrent_agents
         agent_context_limit: int = 50
 
         # Scheduler

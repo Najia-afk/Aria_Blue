@@ -141,7 +141,7 @@ class StreamManager:
         from aria_engine.context_manager import ContextManager
         self._ctx_manager = ContextManager(config)
 
-    MAX_DELEGATION_FAILURES = 4
+    MAX_DELEGATION_FAILURES = EngineConfig.limits.max_delegation_failures
     DELEGATION_TOOL_PREFIXES = ("agent_manager__",)
     DELEGATION_FAILURE_MARKERS = (
         "circuit open",
@@ -1828,8 +1828,8 @@ class StreamManager:
         return normalize_tool_transcript(messages)
 
     # ── ARIA-REV-001: Semantic Memory Retrieval ─────────────────────────────
-    SEMANTIC_MEMORY_LIMIT = 5
-    SEMANTIC_MEMORY_MIN_SIMILARITY = 0.3
+    SEMANTIC_MEMORY_LIMIT = EngineConfig.limits.semantic_memory_limit
+    SEMANTIC_MEMORY_MIN_SIMILARITY = EngineConfig.limits.semantic_memory_min_similarity
 
     async def _retrieve_semantic_memories(
         self,

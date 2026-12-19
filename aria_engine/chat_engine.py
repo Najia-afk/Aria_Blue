@@ -109,7 +109,7 @@ class ChatEngine:
     """
 
     # Maximum tool call iterations to prevent infinite loops
-    MAX_TOOL_ITERATIONS = 50
+    MAX_TOOL_ITERATIONS = EngineConfig.limits.max_tool_iterations
 
     def _turn_budget(self, session: Any) -> tuple[int, float | None]:
         """Tool-loop bound for this turn: (max iterations, monotonic deadline or None).
@@ -132,8 +132,8 @@ class ChatEngine:
 
     # Per-tool consecutive failure cap — after this many failures of the
     # *same* tool in one turn, we inject a rejection so the LLM stops retrying.
-    MAX_PER_TOOL_FAILURES = 3
-    MAX_DELEGATION_FAILURES = 4
+    MAX_PER_TOOL_FAILURES = EngineConfig.limits.max_per_tool_failures
+    MAX_DELEGATION_FAILURES = EngineConfig.limits.max_delegation_failures
 
     DELEGATION_TOOL_PREFIXES = ("agent_manager__",)
     DELEGATION_FAILURE_MARKERS = (

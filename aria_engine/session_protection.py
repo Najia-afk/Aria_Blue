@@ -45,7 +45,7 @@ AGENT_RATE_LIMITS = {
 
 # ── Validation ────────────────────────────────────────────────
 
-MAX_MESSAGE_LENGTH = 100_000    # 100KB
+MAX_MESSAGE_LENGTH = EngineConfig.limits.max_message_length    # 100KB
 MIN_MESSAGE_LENGTH = 1          # No empty messages
 MAX_ROLE_LENGTH = 50
 ALLOWED_ROLES = {"user", "assistant", "system", "tool", "function"}

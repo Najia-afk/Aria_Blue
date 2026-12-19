@@ -34,8 +34,8 @@ logger = logging.getLogger("aria.engine.swarm")
 # Defaults
 DEFAULT_MAX_ITERATIONS = 5
 DEFAULT_CONSENSUS_THRESHOLD = 0.7  # 70% agreement → converged
-DEFAULT_AGENT_TIMEOUT = 60
-DEFAULT_TOTAL_TIMEOUT = 600
+DEFAULT_AGENT_TIMEOUT = EngineConfig.limits.default_agent_timeout
+DEFAULT_TOTAL_TIMEOUT = EngineConfig.limits.swarm_total_timeout
 MIN_AGENTS = 2
 MAX_AGENTS = 12
 CONSENSUS_MAX_TRAIL_CHARS = 12_000

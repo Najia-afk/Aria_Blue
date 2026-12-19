@@ -36,9 +36,11 @@ from typing import Any
 
 logger = logging.getLogger("aria.scoring")
 
-DECAY_FACTOR = 0.95
+from aria_engine.limits import LIMITS
+
+DECAY_FACTOR = LIMITS.decay_factor
 WEIGHTS = {"success": 0.6, "speed": 0.3, "cost": 0.1}
-COLD_START_SCORE = 0.5
+COLD_START_SCORE = LIMITS.cold_start_score
 
 # Where to persist scores across restarts
 _SCORES_FILE = "pheromone_scores.json"
@@ -109,7 +111,7 @@ class PerformanceTracker:
     """
     
     # Keep last N records per agent to bound memory
-    _MAX_RECORDS_PER_AGENT = 200
+    _MAX_RECORDS_PER_AGENT = LIMITS.max_records_per_agent
     
     def __init__(self):
         self._records: dict[str, list[dict[str, Any]]] = {}

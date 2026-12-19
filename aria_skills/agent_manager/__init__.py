@@ -12,6 +12,7 @@ import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Any
 
+from aria_engine.limits import LIMITS
 from aria_engine.turn_outcome import TURN_CUT
 from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
@@ -426,9 +427,9 @@ class AgentManagerSkill(BaseSkill):
     DELEGATE_AGENTS = ("devops", "analyst", "creator", "memory")
     ROUNDTABLE_TOPIC_MAX = 4000
     # The engine stops the delegate's tool loop at these bounds, below the caller's timeout.
-    DELEGATE_BUDGET = {"max_iterations": 10, "max_seconds": 150}
+    DELEGATE_BUDGET = {"max_iterations": LIMITS.delegate_max_iterations, "max_seconds": LIMITS.delegate_max_seconds}
     DELEGATE_RULES = (
-        "You are doing ONE delegated task for the orchestrator. Budget: at most 10 tool calls "
+        f"You are doing ONE delegated task for the orchestrator. Budget: at most {DELEGATE_BUDGET['max_iterations']} tool calls "
         "and about two minutes. If a tool answers human_consent_required, or the task needs "
         "something your tools cannot do (changing source code, restarting a service, bypassing "
         "a guard), stop at once and answer 'BLOCKED: <reason>'. Do not look for another way, "

@@ -45,7 +45,9 @@ except Exception as _e:
 if TYPE_CHECKING:
     from aria_skills import SkillRegistry
 
-MAX_CONCURRENT_AGENTS = 5
+from aria_engine.limits import LIMITS
+
+MAX_CONCURRENT_AGENTS = LIMITS.max_concurrent_agents
 
 
 class LLMAgent(BaseAgent):
