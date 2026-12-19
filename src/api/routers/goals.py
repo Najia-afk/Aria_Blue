@@ -7,7 +7,7 @@ import logging
 import os
 import re
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date as calendar_date, datetime, time, timedelta, timezone
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -268,6 +268,25 @@ async def goal_board_settle_loop(interval_seconds: int = GOAL_BOARD_SETTLE_INTER
             break
 
 
+async def _sprint_named(db: AsyncSession, sprint: str) -> str:
+    """The sprint a request names: "current" is the sprint of the newest goal that has one, or "sprint-1"."""
+    if sprint != "current":
+        return sprint
+    latest = await db.execute(
+        select(Goal.sprint).where(Goal.sprint != "backlog")
+        .order_by(Goal.created_at.desc()).limit(1)
+    )
+    return latest.scalar() or "sprint-1"
+
+
+def _on_the_board_of(sprint: str):
+    """The goals a sprint's board holds: those of the sprint, of the backlog, and those without a sprint."""
+    return or_(
+        Goal.sprint.in_([sprint, "backlog"]),
+        Goal.sprint.is_(None),
+    )
+
+
 @router.get("/goals/board")
 async def goal_board(
     sprint: str = "current",
@@ -278,23 +297,14 @@ async def goal_board(
     A read: it writes nothing (S-181a). Each goal is shown in the column that its status and its
     age give it, with the completed_at that settle_goal_board() stores at its next run.
     """
-    # If "current" sprint, get the latest sprint name or default to "sprint-1"
-    if sprint == "current":
-        latest = await db.execute(
-            select(Goal.sprint).where(Goal.sprint != "backlog")
-            .order_by(Goal.created_at.desc()).limit(1)
-        )
-        sprint = latest.scalar() or "sprint-1"
+    sprint = await _sprint_named(db, sprint)
 
     now = datetime.now(timezone.utc)
     settled = _settled_column(now - _ARCHIVE_AFTER)
 
     # Fetch all goals for this sprint + backlog + NULL sprint (exclude archived)
     stmt = select(Goal, settled.label("settled_column")).where(
-        or_(
-            Goal.sprint.in_([sprint, "backlog"]),
-            Goal.sprint.is_(None),
-        ),
+        _on_the_board_of(sprint),
         Goal.board_column.isnot(None),
         settled != "archived",
     ).order_by(Goal.position.asc(), Goal.priority.asc())
@@ -355,18 +365,26 @@ async def goal_sprint_summary(
     sprint: str = "current",
     db: AsyncSession = Depends(get_db),
 ):
-    """Lightweight sprint summary — optimized for Aria's token budget (~200 tokens)."""
+    """Lightweight sprint summary — optimized for Aria's token budget (~200 tokens).
+
+    Counts the goals that the board of the sprint holds (GET /goals/board): those of the sprint,
+    of the backlog and without a sprint. ``sprint_goals`` is how many carry the sprint's own name.
+    """
+    sprint = await _sprint_named(db, sprint)
+    on_board = _on_the_board_of(sprint)
     stmt = select(
         Goal.status,
         func.count(Goal.id).label("count"),
-    ).group_by(Goal.status)
+        func.count(Goal.id).filter(Goal.sprint == sprint).label("named"),
+    ).where(on_board).group_by(Goal.status)
 
     result = await db.execute(stmt)
-    status_counts = {row.status: row.count for row in result.all()}
+    counted = result.all()
+    status_counts = {row.status: row.count for row in counted}
 
     active = await db.execute(
         select(Goal.goal_id, Goal.title, Goal.priority, Goal.progress)
-        .where(Goal.status == "active")
+        .where(Goal.status == "active", on_board)
         .order_by(Goal.priority.asc(), Goal.progress.desc())
         .limit(3)
     )
@@ -377,6 +395,8 @@ async def goal_sprint_summary(
 
     return {
         "sprint": sprint,
+        "sprint_goals": sum(row.named for row in counted),
+        "scope": f"goals of sprint '{sprint}', of the backlog and without a sprint",
         "status_counts": status_counts,
         "total": sum(status_counts.values()),
         "top_active": top_goals,
@@ -637,11 +657,18 @@ async def move_goal(
 
 @router.get("/hourly-goals")
 async def get_hourly_goals(
-    status: str | None = None, db: AsyncSession = Depends(get_db)
+    status: str | None = None, hour: int | None = None, date: calendar_date | None = None,
+    db: AsyncSession = Depends(get_db),
 ):
+    """Hourly goals; ``hour`` keeps one hour slot and ``date`` the goals created on that day (UTC)."""
     stmt = select(HourlyGoal).order_by(HourlyGoal.hour_slot, HourlyGoal.created_at.desc())
     if status:
         stmt = stmt.where(HourlyGoal.status == status)
+    if hour is not None:
+        stmt = stmt.where(HourlyGoal.hour_slot == hour)
+    if date is not None:
+        day = datetime.combine(date, time.min, tzinfo=timezone.utc)
+        stmt = stmt.where(HourlyGoal.created_at >= day, HourlyGoal.created_at < day + timedelta(days=1))
     result = await db.execute(stmt)
     rows = result.scalars().all()
     return {"goals": [g.to_dict() for g in rows], "count": len(rows)}

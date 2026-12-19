@@ -27,7 +27,7 @@
     },
     {
       "name": "get_due_jobs",
-      "description": "Get jobs that are currently due for execution.",
+      "description": "Read the next start of every enabled job, soonest first (next_jobs: id, name, next_run_at). due_jobs is always empty: the scheduler starts each job at its time itself, so no job waits for you to start it.",
       "parameters": {
         "type": "object",
         "properties": {}

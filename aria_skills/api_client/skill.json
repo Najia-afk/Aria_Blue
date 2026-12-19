@@ -366,13 +366,17 @@
     },
     {
       "name": "get_hourly_goals",
-      "description": "Get hourly goals for the current day.",
+      "description": "Get the stored hourly goals, of every day, by hour slot and newest first within a slot.",
       "parameters": {
         "type": "object",
         "properties": {
           "status": {
             "type": "string",
             "description": "Filter by status"
+          },
+          "hour": {
+            "type": "integer",
+            "description": "Only the goals of this hour slot (0-23)"
           }
         }
       }

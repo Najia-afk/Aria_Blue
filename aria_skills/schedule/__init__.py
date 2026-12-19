@@ -25,7 +25,7 @@ class ScheduleSkill(BaseSkill):
     
     def __init__(self, config: SkillConfig):
         super().__init__(config)
-        # Read by the job fallbacks. Never written: no method of this skill changes the schedule (S-250).
+        # Read by the fallback of get_job. Never written: no method of this skill changes the schedule (S-250).
         self._jobs: dict[str, dict] = {}
         self._api = None
     
@@ -75,36 +75,37 @@ class ScheduleSkill(BaseSkill):
                 return SkillResult.fail(f"Job not found: {job_id}")
             return SkillResult.ok(self._jobs[job_id])
     
+    async def _stored_jobs(self) -> list[dict]:
+        """The jobs as GET /jobs lists them. GET /schedule answers counts and no job (S-250)."""
+        result = await self._api.get("/jobs")
+        if not result:
+            raise Exception(result.error)
+        data = result.data
+        return data if isinstance(data, list) else data.get("jobs", [])
+
+    @staticmethod
+    def _not_read(what: str, reason: Exception) -> SkillResult:
+        """A read that failed says so: it is never answered as an empty list."""
+        other = AriaAPIClient._use_instead("api_client__get_jobs")
+        return SkillResult.fail(
+            f"{what} were not read: {str(reason).rstrip('. ')}. What you can do: call again later, or read them with {other}."
+        )
+
     @logged_method()
     async def list_jobs(self, enabled_only: bool = False) -> SkillResult:
         """List all scheduled jobs."""
         try:
-            params: dict[str, Any] = {}
-            if enabled_only:
-                params["enabled"] = True
-            resp = await self._api.get("/schedule", params=params)
-            if not resp:
-                raise Exception(resp.error)
-            api_data = resp.data
-            jobs = api_data if isinstance(api_data, list) else api_data.get("jobs", [])
-            if enabled_only:
-                jobs = [j for j in jobs if j.get("enabled")]
-            return SkillResult.ok({
-                "jobs": jobs,
-                "total": len(jobs),
-                "enabled": sum(1 for j in jobs if j.get("enabled")),
-            })
+            jobs = await self._stored_jobs()
         except Exception as e:
-            self.logger.warning(f"API list_jobs failed, using fallback: {e}")
-            jobs = list(self._jobs.values())
-            if enabled_only:
-                jobs = [j for j in jobs if j["enabled"]]
-            return SkillResult.ok({
-                "jobs": jobs,
-                "total": len(jobs),
-                "enabled": sum(1 for j in jobs if j["enabled"]),
-            })
-    
+            return self._not_read("The scheduled jobs", e)
+        if enabled_only:
+            jobs = [j for j in jobs if j.get("enabled")]
+        return SkillResult.ok({
+            "jobs": jobs,
+            "total": len(jobs),
+            "enabled": sum(1 for j in jobs if j.get("enabled")),
+        })
+
     @logged_method()
     async def enable_job(self, job_id: str) -> SkillResult:
         """Enable a job. Not available: cron jobs are registered by the operator."""
@@ -122,35 +123,30 @@ class ScheduleSkill(BaseSkill):
     
     @logged_method()
     async def get_due_jobs(self) -> SkillResult:
-        """Get jobs that are due to run."""
+        """Jobs that wait to be started: none, the scheduler starts each job itself. Answers with the next starts."""
         now = datetime.now(timezone.utc)
         try:
-            result = await self._api.get("/schedule", params={"due": True})
-            if not result:
-                raise Exception(result.error)
-            api_data = result.data
-            jobs = api_data if isinstance(api_data, list) else api_data.get("jobs", [])
-            return SkillResult.ok({
-                "due_jobs": jobs,
-                "count": len(jobs),
-                "checked_at": now.isoformat(),
-            })
+            jobs = await self._stored_jobs()
         except Exception as e:
-            self.logger.warning(f"API get_due_jobs failed, using fallback: {e}")
-            due_jobs = []
-            for job in self._jobs.values():
-                if not job["enabled"]:
-                    continue
-                if job["next_run"]:
-                    next_run = datetime.fromisoformat(job["next_run"])
-                    if next_run <= now:
-                        due_jobs.append(job)
-            return SkillResult.ok({
-                "due_jobs": due_jobs,
-                "count": len(due_jobs),
-                "checked_at": now.isoformat(),
-            })
-    
+            return self._not_read("The scheduled jobs", e)
+        coming = sorted(
+            ({"id": j.get("id"), "name": j.get("name"), "next_run_at": j["next_run_at"]}
+             for j in jobs if j.get("enabled") and j.get("next_run_at")),
+            key=lambda j: j["next_run_at"],
+        )
+        return SkillResult.ok({
+            "due_jobs": [],
+            "count": 0,
+            "checked_at": now.isoformat(),
+            "next_jobs": coming,
+            "note": (
+                "No job waits for you to start it: the scheduler starts every enabled job at its time, and no "
+                "stored field says that a job is overdue. next_jobs holds the next start of each enabled job, "
+                "soonest first. The last run of a job and its status: "
+                f"{AriaAPIClient._use_instead('schedule__list_jobs', enabled_only=True)}."
+            ),
+        })
+
     @logged_method()
     async def mark_job_run(self, job_id: str, success: bool = True) -> SkillResult:
         """Mark a job as having run. Not available: the scheduler records each run itself."""

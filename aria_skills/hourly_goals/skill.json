@@ -44,7 +44,7 @@
     },
     {
       "name": "get_current_goals",
-      "description": "List current hourly goals with optional status filter.",
+      "description": "List the hourly goals of the current hour slot (UTC): {hour, date, goals, pending, completed}. Without date, the goals of this hour slot of every day.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -61,7 +61,7 @@
           },
           "date": {
             "type": "string",
-            "description": "Filter by date (YYYY-MM-DD)"
+            "description": "Only the goals created on this day (YYYY-MM-DD, UTC)"
           }
         }
       }
