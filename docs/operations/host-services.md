@@ -9,6 +9,8 @@ Two model servers run on the host, outside Docker. Both are optional, and the st
 
 The MLX server's port, 8080, is also the default of `TRAEFIK_HTTP_PORT`: on a host that runs both, give one of them another port.
 
+The units of the host services exist in a portable form: `python3 deploy/templates/render.py --out <folder>` renders the launchd and systemd units of `deploy/templates/` into a folder. The plists under `deploy/mac/` belong to the NAS installation.
+
 ## Ollama on macOS (persistent auto-start)
 
 In this stack, Ollama is host-native on macOS (not a Docker Compose service), so Docker `restart:` policies do not manage it.

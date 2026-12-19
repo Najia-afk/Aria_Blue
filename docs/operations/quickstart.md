@@ -24,6 +24,8 @@ curl -s http://localhost:8000/health    # 5. the API answers
 
 6. Open the chat: <http://localhost:5050/chat/>.
 
+Two more commands belong to this path: `make env-init` sets up the settings file in place of step 1, and `make doctor` checks it after step 2, before anything starts. Both, with the other operator commands, are described in `docs/OPERATOR_COMMANDS.md`; upgrading an instance is `UPGRADING.md`.
+
 ## What each step does
 
 1. `make check-env` runs `scripts/first-run.sh --auto`. It checks that Docker and Compose answer, copies `stacks/brain/.env.example` to `stacks/brain/.env` and writes a generated value for each secret of the stack. It asks nothing, keeps the default ports, and does nothing when the file exists.

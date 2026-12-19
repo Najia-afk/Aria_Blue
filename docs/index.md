@@ -25,8 +25,8 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [docs/operations/backups-and-restore.md](operations/backups-and-restore.md) | What is backed up, when, and how is it checked and restored? |
 | [docs/operations/configuration.md](operations/configuration.md) | Which keys and settings does the stack need, how is the daily allowance shared, how are seeds loaded? |
 | [docs/operations/services.md](operations/services.md) | Which services run, from which images, on which ports? |
-| [docs/operations/host-services.md](operations/host-services.md) | Which model servers run on the host, and how do they start at login? |
-| [docs/operations/runbook.md](operations/runbook.md) | Which command checks health, restarts a service or finds an error? |
+| [docs/operations/host-services.md](operations/host-services.md) | Which model servers run on the host, how do they start at login, and how are their launchd or systemd units rendered? |
+| [docs/operations/runbook.md](operations/runbook.md) | Which command checks health, restarts a service, finds an error, exports an instance or uninstalls it? |
 | [DEPLOYMENT.md](../DEPLOYMENT.md) | Where did the deployment guide go? A pointer to the pages above. |
 | [deploy/README.md](../deploy/README.md) | Which host files are in the `deploy/` folder? |
 | [deploy/mac/MLX_SETUP.md](../deploy/mac/MLX_SETUP.md) | How do I run the local MLX model server on an Apple Silicon host? |

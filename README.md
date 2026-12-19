@@ -39,7 +39,7 @@ Image versions are not repeated here: their source is the compose file, [`stacks
 
 ## Quick Start
 
-One page takes you from a clone to a running instance and a first chat: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. It is the only place that holds those steps. Read the next section before you start.
+One page takes you from a clone to a running instance and a first chat: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. It is the only place that holds those steps; in short: set up with `make env-init`, add your provider key, run `make doctor`, then start. Operator commands are in `docs/OPERATOR_COMMANDS.md`, upgrades in `UPGRADING.md`. Read the next section before you start.
 
 ---
 

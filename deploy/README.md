@@ -2,6 +2,8 @@
 
 Files for the machine that runs the stack; nothing here starts it. From a clone to a running instance: [the quick start](../docs/operations/quickstart.md). Everything else about running Aria: [`docs/operations/`](../docs/operations/).
 
+`deploy/templates/` holds the portable launchd and systemd units; `deploy/mac/` belongs to the NAS installation.
+
 | Path | What it is |
 |---|---|
 | `mac/MLX_SETUP.md` | [How to run the local MLX model server](mac/MLX_SETUP.md) on an Apple Silicon host |

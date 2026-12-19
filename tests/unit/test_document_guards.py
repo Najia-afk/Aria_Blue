@@ -338,7 +338,10 @@ def test_operations_are_one_folder_and_how_it_is_built_is_another():
 
 
 def test_one_page_holds_the_quick_start_and_the_others_point_to_it():
-    assert "make up" in (ROOT / QUICK_START).read_text(encoding="utf-8")
+    page = (ROOT / QUICK_START).read_text(encoding="utf-8")
+    assert "make up" in page
+    summed_up = set(re.findall(r"`(make [\w-]+)`", _section("README.md", "## Quick Start")))
+    assert summed_up <= set(re.findall(r"make [\w-]+", page)), "the README sums up no command the quick start does not hold"
     for name in ("README.md", "CONTRIBUTING.md", "DEPLOYMENT.md", "deploy/README.md"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert QUICK_START in {place for _, _, place, _ in _links(name, text)}, f"{name} points to the quick start"

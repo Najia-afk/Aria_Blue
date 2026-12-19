@@ -119,10 +119,12 @@ This section is the one place that states the test command; other pages point he
 python -m pytest tests/unit tests/skills tests/test_streaming_activity.py tests/test_chat_activity_dom.py tests/test_backup_delivery.py
 ```
 
-Never give pytest the whole `tests/` directory, and never run it without a path: `pyproject.toml` sets `testpaths` to that directory. The live API tests listed above find their API on `localhost`, and on the machine that runs the stack that is the live instance.
+Never give pytest the whole `tests/` directory, and never run it without a path: `pyproject.toml` sets `testpaths` to that directory. The live API tests listed above send their requests to a running API, and on the machine that runs the stack that is the live instance.
 
 - **One file**: its path, for example `python -m pytest tests/unit/test_document_guards.py`. That test fails when a tracked document or a make recipe offers the whole directory again.
 - **Shortcuts**: `make test` runs the host suite; `make test-coverage` runs it with a coverage report.
+- **Live tests**: a test that reaches a live instance needs `ARIA_TEST_API_URL`, the address of that instance.
+- **CI**: every pull request runs the host suite, the architecture check and the document guards.
 
 ---
 
