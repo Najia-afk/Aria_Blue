@@ -21,7 +21,6 @@ THE_READER = "aria_engine/env.py"
 KNOWN_SPLIT = {
     "ARIA_AGENT_ID": {"<none>", "'main'"},
     "ARIA_API_URL": {"'http://aria-api:8000/api'", "'http://aria-api:8000'", "<none>"},
-    "ARIA_ENV": {"'development'", "'production'"},
     "ARIA_MEMORIES_PATH": {"'/aria_memories'", "'/app/aria_memories'", "str(Path(__file__).parent.parent / 'aria_memories')"},
     "DATABASE_URL": {"<none>", "'postgresql://admin:admin@localhost:5432/aria_warehouse'"},
     "ENGINE_API_BASE_URL": {"<none>", "'http://aria-api:8000'", "'http://localhost:8000'"},
