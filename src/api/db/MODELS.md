@@ -1,5 +1,7 @@
 # Aria Brain ORM Models Reference
 
+> Superseded on 19 December 2026 by [docs/reference/data-model.md](../../../docs/reference/data-model.md), which is generated from `models.py`. This page was written in February 2026 and is kept as a record.
+
 > Auto-documented from `src/api/db/models.py` — **37 ORM models**  
 > Canonical source of truth for the `aria_warehouse` PostgreSQL database  
 > Driver: psycopg 3 via SQLAlchemy 2.0 async  

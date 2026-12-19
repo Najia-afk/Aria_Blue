@@ -6,6 +6,8 @@ Aria uses a **free-first** strategy: MLX is reserved for sentiment classificatio
 
 All routing goes through [LiteLLM](https://github.com/BerriAI/litellm) with automatic failover and spend tracking.
 
+The provider limits the free-model requests of a day. The engine reads that limit and shares it out as an allowance, the `allowance:` block of `aria_models/models.yaml`: [docs/operations/configuration.md](docs/operations/configuration.md#api-keys). The catalog as a table, generated: [docs/reference/models.md](docs/reference/models.md). On the dashboard the models are one page, `/models`, with three tabs.
+
 ---
 
 ## Tier Priority

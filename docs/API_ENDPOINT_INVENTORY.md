@@ -1,5 +1,7 @@
 # Aria Moltbot — Comprehensive API Endpoint Inventory
 
+> Superseded on 19 December 2026 by [docs/reference/api.md](reference/api.md), which is generated from the route decorators. This page is a snapshot of 2026-02-26 and is kept as a record.
+
 > Auto-generated audit of every API endpoint in the project.
 > Sources: `src/api/routers/*.py`, `src/api/main.py`, `aria_engine/entrypoint.py`
 
