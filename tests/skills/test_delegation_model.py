@@ -16,6 +16,7 @@ from aria_engine.streaming import StreamManager
 from aria_models.loader import get_delegation_models, get_embedding_model, get_primary_model, load_catalog
 from aria_skills.agent_manager import AgentManagerSkill
 from aria_skills.base import SkillConfig, SkillResult
+from tests.skills.test_agent_manager import served
 
 
 def _ids(verdict):
@@ -31,6 +32,7 @@ def _answer(path, **_sent):
 def skill():
     skill = AgentManagerSkill(SkillConfig(name="agent_manager"))
     skill._api = AsyncMock()
+    skill._api.get = AsyncMock(side_effect=served)
     skill._api.post = AsyncMock(side_effect=_answer)
     skill._api.delete = AsyncMock(return_value=SkillResult.ok({}))
     return skill
@@ -85,7 +87,8 @@ async def test_a_model_she_may_name_becomes_the_model_of_the_session(skill, mode
 
     assert delegated.success and raw.success
     assert [body["model"] for body in _session_bodies(skill)] == [model_id, model_id]
-    skill._api.get.assert_not_awaited()  # the old check asked GET /models, which no router serves
+    # the old check asked GET /models, which no router serves: the one read is the list of delegates (S-255)
+    assert [read.args for read in skill._api.get.await_args_list] == [("/engine/agents",)]
 
 
 @pytest.mark.asyncio

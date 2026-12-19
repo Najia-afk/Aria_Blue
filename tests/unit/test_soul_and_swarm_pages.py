@@ -88,8 +88,10 @@ def test_key_headers_sent_by_the_browser_are_dropped_not_forwarded(dashboard):
 def test_pages_hold_no_admin_key_and_the_swarm_script_runs_once_after_the_base_configuration(dashboard):
     soul, swarm = (dashboard.client.get(path).get_data(as_text=True) for path in ("/soul", "/swarm-recap/abc"))
     assert ADMIN not in soul and ADMIN not in swarm
-    assert swarm.count("const API_BASE = window.ARIA_API_BASE_URL;") == 1 and swarm.count("function loadSwarmList") == 1
-    assert swarm.index("</main>") < swarm.index("const API_BASE_URL = ") < swarm.index("const API_BASE = ")
+    assert swarm.count("const API_BASE = API_BASE_URL;") == 1 and swarm.count("function loadSwarmList") == 1
+    # S-260: the base is written once, in the head of base.html, before any script of a page.
+    assert swarm.count("const API_BASE_URL = ") == 1
+    assert swarm.index("const API_BASE_URL = ") < swarm.index("</head>") < swarm.index("</main>") < swarm.index("const API_BASE = ")
     assert 'const SESSION_ID = "abc";' in swarm
     # The title and the heading the agent's browser tool reads are where they were.
     assert "<title>Swarm Recap</title>" in swarm and swarm.count("<h1>🐝 Swarm Recap</h1>") == 1

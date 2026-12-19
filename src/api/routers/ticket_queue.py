@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 import ticket_evidence as evidence
+from agents_sync import declared_agents
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_engine.tickets import catalog
@@ -80,10 +81,19 @@ def _settings() -> dict:
 
 
 def _delegation():
-    """Who can be delegated to, how a focus is routed and the rules of a delegated turn: the agent manager's own."""
+    """The budget and the rules of a delegated turn: the agent manager's own."""
     from aria_skills.agent_manager import AgentManagerSkill
 
     return AgentManagerSkill
+
+
+def _agent_of_focus() -> dict[str, str]:
+    """The agent a focus is routed to, as aria_mind/AGENTS.md declares it and GET /engine/agents
+    serves it (S-255): an isolated agent owns no focus, so it is never a target."""
+    return {
+        focus: agent_id for agent_id, declared in declared_agents().items()
+        if not declared.get("isolated") for focus in declared.get("delegate_focus", [])
+    }
 
 
 def _lease() -> timedelta:
@@ -120,14 +130,14 @@ async def _target(db: AsyncSession, body: QueueTicket, actor: _Actor) -> str:
     """The agent whose session an entry starts: the one that queues, or one it can delegate to. A focus is routed as a delegation routes it."""
     from aria_engine.tool_registry import is_agent_isolated
 
-    delegation = _delegation()
-    allowed = {name.lower(): name for name in (actor.name, *delegation.DELEGATE_AGENTS)}
+    by_focus = _agent_of_focus()
+    allowed = {name.lower(): name for name in (actor.name, *by_focus.values())}
     named = (body.agent or "").strip().lower()
-    agent = allowed.get(named or delegation.FOCUS_TO_AGENT.get((body.focus or "").strip().lower(), ""))
+    agent = allowed.get(named or by_focus.get((body.focus or "").strip().lower(), ""))
     if agent is None:
         raise HTTPException(422, (
             f"Name the agent that gets the ticket: one of {', '.join(allowed.values())}; or a focus of "
-            f"{', '.join(sorted(delegation.FOCUS_TO_AGENT))}. {NOTHING_STORED}"))
+            f"{', '.join(sorted(by_focus))}. {NOTHING_STORED}"))
     if await is_agent_isolated(db, actor.name) or await is_agent_isolated(db, agent):
         raise HTTPException(403, f"The executor starts no session for or of an isolated agent. {NOTHING_STORED}")
     return agent

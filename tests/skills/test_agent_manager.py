@@ -40,11 +40,27 @@ def _make_skill() -> AgentManagerSkill:
     return AgentManagerSkill(SkillConfig(name="agent_manager"))
 
 
+# The agents as GET /engine/agents serves them (S-255): a stand-in for what aria_mind/AGENTS.md declares.
+SERVED_AGENTS = [
+    {"agent_id": "aria", "delegable": False, "delegate_focus": []},
+    {"agent_id": "devops", "delegable": True, "delegate_focus": ["devsecops", "devops"]},
+    {"agent_id": "analyst", "delegable": True, "delegate_focus": ["data", "analysis"]},
+    {"agent_id": "creator", "delegable": True, "delegate_focus": ["creative", "social", "research"]},
+    {"agent_id": "publisher", "isolated": True, "delegable": False, "delegate_focus": []},
+    {"agent_id": "memory", "delegable": True, "delegate_focus": ["memory"]},
+]
+
+
+def served(path, **_sent):
+    """What a read of the API answers: the agents on their route, no sessions anywhere else."""
+    return SkillResult.ok({"agents": SERVED_AGENTS} if path == "/engine/agents" else {"sessions": [], "count": 0})
+
+
 @pytest.fixture
 def mock_api():
     api = AsyncMock()
     api.post = AsyncMock(return_value=SkillResult.ok({"session_id": "sess-1", "agent_id": "analyst"}))
-    api.get = AsyncMock(return_value=SkillResult.ok({"sessions": [], "count": 0}))
+    api.get = AsyncMock(side_effect=served)
     api.patch = AsyncMock(return_value=SkillResult.ok({"status": "terminated"}))
     api.health_check = AsyncMock(return_value=SkillStatus.AVAILABLE)
     return api

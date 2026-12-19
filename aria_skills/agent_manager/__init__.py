@@ -144,7 +144,7 @@ class AgentManagerSkill(BaseSkill):
         if kept and now - kept[0] < self.DELEGATION_KEPT:
             return kept[1], kept[2]
         try:
-            result = await self._api.get(self.DELEGATION_ROUTE)
+            result = await self._api.get("/engine/agents")
             agents = result.data.get("agents", []) if result and result.success else []
         except Exception as exc:
             self.logger.warning("Delegable agents could not be read: %s", exc)
@@ -449,7 +449,6 @@ class AgentManagerSkill(BaseSkill):
     # that agent's prompt files and skills. Isolated agents are never a target.
     # Who these agents are is written once, in aria_mind/AGENTS.md (`delegate_focus`),
     # and read from the API (S-255).
-    DELEGATION_ROUTE = "/engine/agents"
     DELEGATION_KEPT = timedelta(minutes=5)
     DELEGATION_UNREAD = (
         "Nothing was started: the list of agents a task can be delegated to could not be "
