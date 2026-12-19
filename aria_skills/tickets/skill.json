@@ -383,6 +383,98 @@
       }
     },
     {
+      "name": "schedule_ticket",
+      "description": "Your own schedule: wake a ticket every day or every week at a time (UTC), or once. At that time the executor queues the ticket as tickets__queue_ticket does, for you or an agent you can delegate to, and the result returns as an executor_result event of the ticket. Every wake-up is charged to your own share of the allowance, never to the operator's jobs. With no room in your allowance the wake-up is skipped, not delayed: it is an entry of the queue in the state 'skipped' with the reason (tickets__queued_tickets with state 'skipped'), and the schedule goes on. A recurring ticket stays in review after each run; closing the ticket ends its schedule. The answer says how many schedules are active and the bound.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "The ticket to wake: its id or ticket_id. It must be open."
+          },
+          "every": {
+            "type": "string",
+            "description": "'day' or 'week'. Leave it out for a wake-up at one time (`on`)."
+          },
+          "at": {
+            "type": "string",
+            "description": "With `every`: the time of the wake-up, HH:MM in UTC, for example '07:30'."
+          },
+          "weekday": {
+            "type": "string",
+            "description": "With every 'week': mon, tue, wed, thu, fri, sat or sun."
+          },
+          "on": {
+            "type": "string",
+            "description": "One wake-up at this time (ISO, UTC), for example '2026-12-24T15:00:00Z'. Not with `every`."
+          },
+          "agent": {
+            "type": "string",
+            "description": "Whose session the wake-up starts. Leave agent and focus out and it is a session of your own; or name an agent you can delegate to, as in tickets__queue_ticket."
+          },
+          "focus": {
+            "type": "string",
+            "description": "A focus instead of an agent; it is routed as a delegation routes it."
+          },
+          "move_to": {
+            "type": "string",
+            "description": "Only with `on`: where the ticket goes when the work is handed in, as in tickets__queue_ticket."
+          },
+          "note": {
+            "type": "string",
+            "description": "What the agent should know at each wake-up beyond the ticket. It reaches it as data inside the packet."
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The files to read or change at each wake-up."
+          }
+        },
+        "required": [
+          "ticket_id"
+        ]
+      }
+    },
+    {
+      "name": "scheduled_tickets",
+      "description": "Read your schedules, the next wake-up first: each with its cadence, next_due_at, the agent, how many wake-ups started (fired) and were skipped, and the entry of the newest one (last_entry_id). With state 'ended': the archive, with the reason each ended. The answer names the cadences, the bound (max_active) and whether wake-ups are switched on.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "'active' (the default) or 'ended'."
+          },
+          "ticket_id": {
+            "type": "string",
+            "description": "Only the schedules of this ticket."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "How many to read."
+          }
+        }
+      }
+    },
+    {
+      "name": "end_schedule",
+      "description": "End one of your schedules: it wakes nothing any more and stays readable in the archive. An entry it queued already runs to its result.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "schedule_id": {
+            "type": "string",
+            "description": "The id of the schedule, from tickets__schedule_ticket or tickets__scheduled_tickets."
+          }
+        },
+        "required": [
+          "schedule_id"
+        ]
+      }
+    },
+    {
       "name": "ticket_events",
       "description": "Read the history of a ticket: every change with who made it and when, and what the executor recorded. An executor_result event names the specialist's session_id, the artifact paths, the move made and `transcript_tool` for the full transcript. Oldest first; with newest_first the result of queued work is the first row.",
       "parameters": {

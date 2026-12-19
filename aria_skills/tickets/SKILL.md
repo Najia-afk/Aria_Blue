@@ -92,4 +92,22 @@ The executor runs only what you queue; it chooses no work.
 A lease that runs out returns the ticket to ready and the entry to the queue, with a `lease_expired` event,
 as often as the catalog allows (`executor.max_attempts`); then the entry ends as expired. `agent_manager__spawn_focused_agent` stays as it is.
 
+## Your own schedule (S-272)
+
+A schedule is a recurrence, or one time, on a ticket of yours. At that time the executor queues the ticket
+as `tickets__queue_ticket` does. It is charged to your own share of the allowance, never to the operator's jobs,
+and `aria_mind/cron_jobs.yaml` is not involved.
+
+- `tickets__schedule_ticket({"ticket_id": "...", "every": "day", "at": "07:30"})`: a session of your own, every day
+  at 07:30 UTC. `{"every": "week", "weekday": "mon", "at": "06:00", "focus": "data"}`: weekly, for an agent you can
+  delegate to. `{"on": "2026-12-24T15:00:00Z"}`: once.
+- `tickets__scheduled_tickets({})`: your schedules with `next_due_at`; `{"state": "ended"}` is the archive.
+- `tickets__end_schedule({"schedule_id": "..."})`: end one. Closing its ticket ends it too.
+- `tickets__queued_tickets({"state": "skipped"})`: the wake-ups that were not started, each with its `reason`
+  (no room in your allowance, the ticket in the queue already, the executor too late). A skipped wake-up is
+  not made up later; you can queue the ticket yourself.
+
+A recurring ticket stays in review after each run, so the next wake-up can open a run. At most
+`max_active` schedules are active (the answer names the number); at the bound the answer asks which one you end.
+
 Not in this skill: opening and closing a run on a ticket (the executor does that).

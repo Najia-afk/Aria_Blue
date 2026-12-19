@@ -319,6 +319,14 @@ class QueueTicket(_TicketBody):
     paths: list[str] = Field(default_factory=list)
 
 
+class ScheduleTicket(QueueTicket):
+    """Request body for POST /tickets/{ticket_id}/schedule: a cadence with its time, or one time; then as a queue entry."""
+    every: str | None = Field(default=None, max_length=10)
+    at: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    weekday: str | None = Field(default=None, max_length=3)
+    on: datetime | None = None
+
+
 class ExecutorResult(_TicketBody):
     """Request body for POST /tickets/queue/{entry_id}/result: how the specialist's turn ended. The key is the claim's."""
     idempotency_key: str

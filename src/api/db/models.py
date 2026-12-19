@@ -1254,12 +1254,54 @@ class TicketQueueEntry(Base):
     run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.ticket_runs.id"))
     result_event_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))  # the executor_result event of the ticket
     reason: Mapped[str | None] = mapped_column(Text)  # why it ended without a result
+    schedule_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))  # S-272: the schedule whose wake-up this is
+    due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # S-272: the time of that wake-up
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
     ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))  # NULL: the entry is open
 
 
 Index("uq_ticket_queue_open_ticket", TicketQueueEntry.ticket_id, unique=True, postgresql_where=text("ended_at IS NULL"))
 Index("idx_ticket_queue_state", TicketQueueEntry.state, TicketQueueEntry.created_at)
+
+
+class TicketSchedule(Base):
+    """A recurrence, or one time, an agent put on a ticket (S-272): when it is due the ticket is queued for the executor.
+
+    ``every`` is a cadence of the catalog (schedule.cadences) with ``at`` (HH:MM, UTC) and, where the
+    cadence needs one, ``weekday``; NULL for one time. ``next_due_at`` is the next wake-up, NULL once
+    the schedule ended. Each wake-up is a row of ticket_queue that names this row (schedule_id).
+    Clean-up: at most schedule.max_active rows are active; at the bound a new one is not stored and
+    the agent is asked which to end. An ended row is kept: the archive. Nothing removes a row.
+    """
+
+    __tablename__ = "ticket_schedules"
+    __table_args__ = {"schema": "aria_data"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    state: Mapped[str] = mapped_column(String(20), nullable=False)
+    every: Mapped[str | None] = mapped_column(String(10))
+    at: Mapped[str | None] = mapped_column(String(5))
+    weekday: Mapped[str | None] = mapped_column(String(3))
+    next_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)  # whose session a wake-up starts
+    focus: Mapped[str | None] = mapped_column(String(100))
+    move_to: Mapped[str] = mapped_column(String(20), nullable=False)
+    note: Mapped[str | None] = mapped_column(Text)
+    paths: Mapped[list] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    created_by: Mapped[str] = mapped_column(String(100), nullable=False)  # the agent its signature proved
+    created_by_session: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    last_due_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    last_entry_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))  # the queue entry of the newest wake-up
+    fired: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    skipped: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ended_by: Mapped[str | None] = mapped_column(String(100))
+    reason: Mapped[str | None] = mapped_column(Text)  # why it ended
+
+
+Index("idx_ticket_schedules_due", TicketSchedule.state, TicketSchedule.next_due_at)
 
 
 class TicketEvent(Base):
