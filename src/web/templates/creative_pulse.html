@@ -24,11 +24,9 @@
         font-size: 13px;
     }
     .chart-empty.visible { display: flex; }
-    .data-table { width:100%; background:var(--bg-secondary); border:1px solid var(--border-color); border-radius:12px; border-collapse: collapse; overflow:hidden; }
-    .data-table th, .data-table td { padding:10px 12px; font-size:13px; text-align:left; border-bottom:1px solid var(--border-color); }
-    .data-table th { font-size:11px; text-transform:uppercase; color:var(--text-secondary); background: rgba(0,0,0,0.2); }
-    .expand-btn { padding:4px 8px; font-size:11px; border:1px solid var(--border-color); border-radius:8px; background: transparent; color: var(--text-secondary); cursor:pointer; }
-    .expand-btn:hover { color: var(--text-primary); border-color: var(--text-secondary); }
+    .data-table { width:100%; min-width:820px; border-collapse: collapse; }
+    .data-table th, .data-table td { padding:10px 12px; font-size:13px; text-align:left; vertical-align:top; border-bottom:1px solid var(--border-color); }
+    .data-table th { font-size:11px; text-transform:uppercase; color:var(--text-secondary); background: rgba(0,0,0,0.2); white-space:nowrap; }
     .detail-row { display: none; }
     .detail-row.open { display: table-row; }
     .detail-cell { background: rgba(0, 0, 0, 0.15); padding: 12px !important; }
@@ -36,9 +34,6 @@
     .detail-block { border:1px solid var(--border-color); border-radius:8px; padding:10px; background: var(--bg-tertiary); }
     .detail-block h5 { margin:0 0 8px; font-size:11px; text-transform: uppercase; color: var(--text-muted); }
     .detail-pre { margin:0; font-size:11px; color:var(--text-secondary); white-space:pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
-    .status-pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:700; }
-    .status-pill.ok { background: rgba(34,197,94,0.2); color: var(--success); }
-    .status-pill.err { background: rgba(239,68,68,0.2); color: var(--danger); }
     .sync-meta { margin-left:auto; font-size:12px; color:var(--text-muted); }
     .insight-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap:18px; margin-bottom:20px; }
     .insight-card { background: var(--bg-secondary); border:1px solid var(--border-color); border-radius:12px; padding:16px; min-height:140px; }
@@ -49,7 +44,7 @@
     .context-chip { display:inline-block; font-size:11px; margin:2px 4px 0 0; padding:2px 8px; border-radius:10px; border:1px solid var(--border-color); color:var(--text-secondary); }
     /* S-15C: long text stays in its card; the whole text is the card's tooltip. */
     .insight-card, .stat-card { overflow: hidden; }
-    .insight-main, .insight-meta, .data-table td, .context-chip, .stat-card .value { overflow-wrap: anywhere; word-break: break-word; }
+    .insight-main, .insight-meta, .context-chip, .stat-card .value { overflow-wrap: anywhere; word-break: break-word; }
     .insight-main { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
     .insight-meta { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
     .context-chip { max-width: 100%; }
@@ -60,6 +55,30 @@
     .state-pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:700; border:1px solid var(--border-color); white-space:nowrap; }
     .section-note { font-size:12px; color:var(--text-muted); margin:0 0 20px; }
     .section-empty { min-height: 90px; margin-bottom: 12px; }
+    /* 15-U: a handful of values is a row of figures, not a chart; each creative skill is a tile. */
+    .figure-row { display:grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap:12px; }
+    .figure-row.skill-row { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
+    .figure-tile { display:block; min-width:0; background: var(--bg-tertiary); }
+    .figure-label { font-size:12px; color: var(--text-secondary); margin-bottom:4px; overflow-wrap:anywhere; }
+    .figure-note { font-size:12px; color: var(--text-muted); margin-top:4px; }
+    a.figure-tile { text-decoration:none; color:inherit; }
+    a.figure-tile:hover, a.figure-tile.current { border-color: var(--text-secondary); }
+    .figure-tile.muted .value, .figure-tile.muted .figure-label { color: var(--text-muted); }
+    /* 15-U: the feed. A short cell keeps one line, the description takes the width, the table scrolls inside its card. */
+    #creative-feed { scroll-margin-top: 80px; }
+    .feed-scroll { overflow-x:auto; }
+    .feed-short { white-space:nowrap; }
+    .feed-short .btn { white-space:nowrap; }
+    .feed-text { width:100%; overflow-wrap:anywhere; }
+    .feed-description { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.5; color: var(--text-primary); }
+    .feed-context { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:6px; }
+    .feed-context:empty { display:none; }
+    .feed-context .context-chip { margin:0; max-width:320px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    a.feed-ticket { font-size:12px; text-decoration:none; color: var(--text-primary); }
+    a.feed-ticket:hover { text-decoration:underline; }
+    /* A ticket state as the Tickets page draws it (_tickets.html): a dot of the state's colour before its name. */
+    .ticket-state { white-space:nowrap; }
+    .ticket-state::before { content:''; display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background: var(--ticket-state-colour, var(--text-secondary)); }
     @media (max-width: 900px) {
         .chart-grid, .insight-grid { grid-template-columns: 1fr; }
         .detail-grid { grid-template-columns: 1fr; }
@@ -132,31 +151,36 @@
 <div class="chart-grid">
     <div class="chart-card" id="hourly-card">
         <h4>⏱️ Creative Activity by Hour</h4>
-        <canvas id="hourly-chart"></canvas>
+        <canvas id="hourly-chart" style="display:none;"></canvas>
+        <div id="hourly-figures" class="figure-row"></div>
         <div id="hourly-empty" class="chart-empty">No creative hourly activity in selected window.</div>
     </div>
     <div class="chart-card" id="actions-card">
         <h4>🎯 Creative Top Actions</h4>
-        <canvas id="actions-chart"></canvas>
+        <canvas id="actions-chart" style="display:none;"></canvas>
+        <div id="actions-figures" class="figure-row"></div>
         <div id="actions-empty" class="chart-empty">No creative action data in selected window.</div>
     </div>
 </div>
 
 <div class="chart-card" style="margin-bottom:20px;" id="skills-card">
     <h4>🔧 Creative Skill Breakdown</h4>
-    <canvas id="skills-chart"></canvas>
+    <div id="skill-tiles" class="figure-row skill-row"></div>
     <div id="creative-empty" class="chart-empty">No creative-skill activity in selected window.</div>
 </div>
 
-<h3 style="margin:0 0 10px;">Recent Creative Activity Feed</h3>
-<table class="data-table">
+<h3 id="creative-feed" style="margin:0 0 10px;">Recent Creative Activity Feed</h3>
+<p id="feed-filter" class="section-note" style="margin-bottom:10px;" hidden><span id="feed-filter-text"></span> <button type="button" id="feed-filter-clear" class="btn btn-secondary btn-sm">Show all</button></p>
+<div id="feed-card" class="table-container feed-scroll" role="region" aria-labelledby="creative-feed" tabindex="0">
+<table id="feed-table" class="data-table">
     <thead>
-        <tr><th>Time</th><th>Action</th><th>Skill</th><th>Status</th><th>Context</th><th>Description</th></tr>
+        <tr><th scope="col">Time</th><th scope="col">Activity</th><th scope="col">Status</th><th scope="col">Description</th><th scope="col">Details</th></tr>
     </thead>
     <tbody id="recent-body">
-        <tr><td colspan="6">Loading...</td></tr>
+        <tr><td colspan="5">Loading...</td></tr>
     </tbody>
 </table>
+</div>
 {% endblock %}
 
 {% block extra_js %}
@@ -228,57 +252,80 @@ function renderWork(work) {
     empty.classList.toggle('visible', items.length === 0);
 }
 
-// A feed row that names a ticket (its own, or the ticket or goal it speaks of) links to it.
-function linkTickets(rows) {
-    const lines = document.querySelectorAll('#recent-body > tr:not(.detail-row)');
-    rows.forEach((row, idx) => {
-        const cell = lines[idx]?.children[4];
-        if (!cell || typeof row.ticket_id !== 'string' || !row.ticket_id) return;
-        const link = document.createElement('a');
-        link.className = 'context-chip';
-        link.href = `/tickets/${encodeURIComponent(row.ticket_id)}`;
-        link.textContent = `ticket: ${row.ticket_id}`;
-        if (cell.textContent.trim() === '-') cell.textContent = '';
-        cell.appendChild(link);
-    });
+// A chart is drawn from this many values on; under it the card shows the values as figures (15-U).
+const MIN_CHART_POINTS = 4;
+// Counts: the axis starts at zero and steps by whole numbers.
+const COUNT_AXIS = { beginAtZero: true, ticks: { precision: 0 } };
+const FEED_COLUMNS = 5;
+// The parts of a row's creative context shown as chips: key, label, most characters.
+const CONTEXT_CHIPS = [['topic', 'topic', 50], ['idea', 'idea', 50], ['experiment_name', 'experiment', 40],
+    ['hypothesis', 'hypothesis', 46], ['claim', 'claim', 46], ['campaign_name', 'campaign', 40], ['member_name', 'member', 32],
+    ['engagement_action', 'engagement', 24], ['scripture_type', 'scripture', 24], ['verdict', 'verdict', 24], ['status', 'status', 24]];
+// What the feed shows: the API's rows (newest first), its work items, and the skill a tile asked for.
+const _feed = { rows: [], work: null, skill: null };
+
+function pulseEl(tag, className, text) {
+    const node = document.createElement(tag);
+    if (className) node.className = className;
+    if (text != null) node.textContent = text;
+    return node;
 }
 
-function setChartVisibility(canvasId, emptyId, hasData) {
-    const canvas = document.getElementById(canvasId);
-    const empty = document.getElementById(emptyId);
-    if (!canvas || !empty) return;
-    canvas.style.display = hasData ? 'block' : 'none';
-    empty.classList.toggle('visible', !hasData);
+function pulseWhen(iso) {
+    const date = iso ? new Date(iso) : null;
+    return date && !Number.isNaN(date.getTime()) ? date.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : NOT_AVAILABLE;
 }
 
-function esc(v) {
-    return String(v ?? '')
-        .replaceAll('&', '&amp;')
-        .replaceAll('<', '&lt;')
-        .replaceAll('>', '&gt;')
-        .replaceAll('"', '&quot;')
-        .replaceAll("'", '&#39;');
+// When the newest feed row that `matches` was written, or that the feed does not say.
+function lastOf(rows, matches) {
+    return `Last: ${pulseWhen((rows.find(matches) || {}).created_at)}`;
 }
 
-function formatContextChips(details) {
-    if (!details || typeof details !== 'object') return '-';
+function sameHour(one, other) {
+    return Math.floor(Date.parse(one) / 3600000) === Math.floor(Date.parse(other) / 3600000);
+}
+
+// One value as a figure: the API's count under its label, and a line about it (when it last happened).
+function figureTile(label, count, note, href) {
+    const tile = pulseEl(href ? 'a' : 'div', 'stat-card figure-tile');
+    if (href) tile.href = href;
+    tile.append(pulseEl('div', 'figure-label', label), pulseEl('div', 'value', figure(count)), pulseEl('div', 'figure-note', note));
+    return tile;
+}
+
+function showCard(name, mode) {
+    document.getElementById(`${name}-chart`).style.display = mode === 'chart' ? 'block' : 'none';
+    document.getElementById(`${name}-figures`).style.display = mode === 'figures' ? '' : 'none';
+    document.getElementById(`${name}-empty`).classList.toggle('visible', mode === 'empty');
+}
+
+function ticketState(item, states) {
+    const state = states[item.state] || {};
+    const badge = pulseEl('span', 'ticket-state', state.label || item.state || NOT_AVAILABLE);
+    if (/^#[0-9a-f]{3,8}$/i.test(state.colour || '')) badge.style.setProperty('--ticket-state-colour', state.colour);
+    return badge;
+}
+
+// A feed row that names a ticket (its own, or the ticket or goal it speaks of) links to it: a work item of
+// GET /creative/work by the state of its ticket, any other ticket by its id.
+function ticketLink(row, work) {
+    if (typeof row.ticket_id !== 'string' || !row.ticket_id) return null;
+    const item = ((work && work.items) || []).find(one => one.ticket_id === row.ticket_id);
+    const link = pulseEl('a', item ? 'feed-ticket' : 'context-chip', item ? null : `ticket: ${row.ticket_id}`);
+    link.href = `/tickets/${encodeURIComponent(row.ticket_id)}`;
+    if (item) {
+        link.title = `ticket: ${row.ticket_id}`;
+        link.append(ticketState(item, work.states || {}));
+    }
+    return link;
+}
+
+function contextChips(details) {
     const context = details.creative_context && typeof details.creative_context === 'object' ? details.creative_context : {};
-    const chips = [];
-
-    if (context.topic) chips.push(`<span class="context-chip">topic: ${esc(context.topic).slice(0, 50)}</span>`);
-    if (context.idea) chips.push(`<span class="context-chip">idea: ${esc(context.idea).slice(0, 50)}</span>`);
-    if (context.experiment_name) chips.push(`<span class="context-chip">experiment: ${esc(context.experiment_name).slice(0, 40)}</span>`);
-    if (context.hypothesis) chips.push(`<span class="context-chip">hypothesis: ${esc(context.hypothesis).slice(0, 46)}</span>`);
-    if (context.claim) chips.push(`<span class="context-chip">claim: ${esc(context.claim).slice(0, 46)}</span>`);
-    if (context.campaign_name) chips.push(`<span class="context-chip">campaign: ${esc(context.campaign_name).slice(0, 40)}</span>`);
-    if (context.member_name) chips.push(`<span class="context-chip">member: ${esc(context.member_name).slice(0, 32)}</span>`);
-    if (context.engagement_action) chips.push(`<span class="context-chip">engagement: ${esc(context.engagement_action).slice(0, 24)}</span>`);
-    if (context.scripture_type) chips.push(`<span class="context-chip">scripture: ${esc(context.scripture_type).slice(0, 24)}</span>`);
-    if (context.verdict) chips.push(`<span class="context-chip">verdict: ${esc(context.verdict).slice(0, 24)}</span>`);
-    if (context.status) chips.push(`<span class="context-chip">status: ${esc(context.status).slice(0, 24)}</span>`);
-    if (details.duration_ms != null) chips.push(`<span class="context-chip">${esc(details.duration_ms)}ms</span>`);
-
-    return chips.length ? chips.join('') : '-';
+    const chips = CONTEXT_CHIPS.filter(([key]) => context[key])
+        .map(([key, label, most]) => pulseEl('span', 'context-chip', `${label}: ${String(context[key]).slice(0, most)}`));
+    if (details.duration_ms != null) chips.push(pulseEl('span', 'context-chip', `${details.duration_ms}ms`));
+    return chips;
 }
 
 function renderInsights(creative) {
@@ -350,118 +397,121 @@ function renderInsights(creative) {
     document.querySelectorAll('.insight-main, .insight-meta').forEach(el => { el.title = el.textContent; });
 }
 
-function renderRecent(rows) {
-    const body = document.getElementById('recent-body');
-    if (!rows || !rows.length) {
-        body.innerHTML = '<tr><td colspan="6">No activity in selected window.</td></tr>';
+function detailBlock(title, text) {
+    const block = pulseEl('div', 'detail-block');
+    block.append(pulseEl('h5', '', title), pulseEl('pre', 'detail-pre', text));
+    return block;
+}
+
+function feedCell(className, ...children) {
+    const cell = pulseEl('td', className);
+    cell.append(...children.filter(Boolean));
+    return cell;
+}
+
+// A feed row and, under it, the row of its details (the whole description, the previews, the merged actions).
+function feedRows(row, idx, work) {
+    const details = row.details && typeof row.details === 'object' ? row.details : {};
+    const description = pulseEl('div', 'feed-description', row.description || '-');
+    description.title = row.description || '';
+    const context = pulseEl('div', 'feed-context');
+    context.append(...[ticketLink(row, work), ...contextChips(details),
+        row.duplicate_count > 1 ? pulseEl('span', 'merge-note', `Merged ${row.duplicate_count} events`) : null].filter(Boolean));
+    const detail = pulseEl('tr', 'detail-row');
+    detail.id = `detail-row-${idx}`;
+    const grid = pulseEl('div', 'detail-grid');
+    grid.append(detailBlock('Description', row.description || '-'),
+        detailBlock('Args Preview', details.args_preview || '-'),
+        detailBlock('Result Preview', details.result_preview || '-'),
+        detailBlock('Creative Context', JSON.stringify(details.creative_context || {}, null, 2)),
+        detailBlock('Merged Actions', (row.raw_actions || []).join('\n') || '-'));
+    const wide = feedCell('detail-cell', grid);
+    wide.colSpan = FEED_COLUMNS;
+    detail.append(wide);
+    const button = pulseEl('button', 'btn btn-secondary btn-sm', 'Details');
+    button.type = 'button';
+    button.setAttribute('aria-controls', detail.id);
+    button.setAttribute('aria-expanded', 'false');
+    button.addEventListener('click', () => toggleDetailRow(button, detail));
+    const line = pulseEl('tr');
+    line.append(
+        feedCell('feed-short', row.created_at ? pulseWhen(row.created_at) : '-'),
+        feedCell('feed-short', pulseEl('span', 'badge badge-secondary', [row.skill, row.action].filter(Boolean).join(' · ') || '-')),
+        feedCell('feed-short', pulseEl('span', `badge ${row.success ? 'badge-success' : 'badge-danger'}`, row.success ? 'OK' : 'Error')),
+        feedCell('feed-text', description, context),
+        feedCell('feed-short', button));
+    return [line, detail];
+}
+
+function feedMessage(text) {
+    const cell = feedCell('', text);
+    cell.colSpan = FEED_COLUMNS;
+    const line = pulseEl('tr');
+    line.append(cell);
+    document.getElementById('recent-body').replaceChildren(line);
+}
+
+function renderRecent() {
+    const { rows, work, skill } = _feed;
+    const shown = skill ? rows.filter(row => row.skill === skill) : rows;
+    document.getElementById('feed-filter').hidden = !skill;
+    document.getElementById('feed-filter-text').textContent = skill ? `Showing ${skill} only.` : '';
+    document.querySelectorAll('#skill-tiles [data-skill]').forEach(tile => tile.classList.toggle('current', tile.dataset.skill === skill));
+    if (!shown.length) {
+        feedMessage(skill ? `No ${skill} activity in the feed.` : 'No activity in selected window.');
         return;
     }
-    body.innerHTML = rows.map((row, idx) => {
-        const statusClass = row.success ? 'ok' : 'err';
-        const statusText = row.success ? 'OK' : 'Error';
-        const time = row.created_at ? new Date(row.created_at).toLocaleString() : '-';
-        const contextHtml = formatContextChips(row.details || {});
-        const details = row.details && typeof row.details === 'object' ? row.details : {};
-        const detailsId = `detail-row-${idx}`;
-        const argsPreview = esc(details.args_preview || '-');
-        const resultPreview = esc(details.result_preview || '-');
-        const creativeContext = esc(JSON.stringify(details.creative_context || {}, null, 2));
-        const rawActions = esc((row.raw_actions || []).join('\n') || '-');
-        const mergeNote = row.duplicate_count > 1 ? `<span class="merge-note">Merged ${esc(row.duplicate_count)} events</span>` : '';
-        return `<tr>
-            <td>${esc(time)}</td>
-            <td>${esc(row.action || '-')}</td>
-            <td>${esc(row.skill || '-')}</td>
-            <td><span class="status-pill ${statusClass}">${statusText}</span></td>
-            <td>${contextHtml}</td>
-            <td>
-                <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-                    <span>${esc((row.description || '').slice(0, 180))}</span>
-                    <div style="display:flex; align-items:center; gap:8px;">
-                        ${mergeNote}
-                        <button class="expand-btn" data-detail-id="${detailsId}" onclick="toggleDetailRow(this)">Details</button>
-                    </div>
-                </div>
-            </td>
-        </tr>
-        <tr id="${detailsId}" class="detail-row">
-            <td colspan="6" class="detail-cell">
-                <div class="detail-grid">
-                    <div class="detail-block">
-                        <h5>Args Preview</h5>
-                        <pre class="detail-pre">${argsPreview}</pre>
-                    </div>
-                    <div class="detail-block">
-                        <h5>Result Preview</h5>
-                        <pre class="detail-pre">${resultPreview}</pre>
-                    </div>
-                    <div class="detail-block">
-                        <h5>Creative Context</h5>
-                        <pre class="detail-pre">${creativeContext}</pre>
-                    </div>
-                    <div class="detail-block">
-                        <h5>Merged Actions</h5>
-                        <pre class="detail-pre">${rawActions}</pre>
-                    </div>
-                </div>
-            </td>
-        </tr>`;
-    }).join('');
-    linkTickets(rows);
+    document.getElementById('recent-body').replaceChildren(...shown.flatMap((row, idx) => feedRows(row, idx, work)));
 }
 
-function toggleDetailRow(btn) {
-    const detailId = btn?.dataset?.detailId;
-    if (!detailId) return;
-    const row = document.getElementById(detailId);
-    if (!row) return;
-    const isOpen = row.classList.toggle('open');
-    btn.textContent = isOpen ? 'Hide' : 'Details';
+function showSkill(skill) {
+    _feed.skill = skill;
+    renderRecent();
 }
 
-function renderCharts(data) {
-    destroyChart('hourly');
-    destroyChart('actions');
-    destroyChart('skills');
+function toggleDetailRow(button, row) {
+    const open = row.classList.toggle('open');
+    button.textContent = open ? 'Hide' : 'Details';
+    button.setAttribute('aria-expanded', String(open));
+}
 
-    const creative = data.creative || {};
-    const hourlyData = creative.hourly || [];
-    const actionData = creative.actions || [];
-    const skillData = creative.skills || [];
+// A card of counts: a chart from MIN_CHART_POINTS values on, the values as figures under that, a sentence for none.
+function renderSeries(name, type, points, dataset, rows) {
+    destroyChart(name);
+    const few = points.length > 0 && points.length < MIN_CHART_POINTS;
+    document.getElementById(`${name}-figures`).replaceChildren(
+        ...(few ? points.map(point => figureTile(point.label, point.count, lastOf(rows, point.matches))) : []));
+    showCard(name, few ? 'figures' : points.length ? 'chart' : 'empty');
+    if (few || !points.length) return;
+    _charts[name] = new Chart(document.getElementById(`${name}-chart`).getContext('2d'), {
+        type,
+        data: { labels: points.map(point => point.axis), datasets: [{ ...dataset, data: points.map(point => point.count) }] },
+        options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: COUNT_AXIS } }
+    });
+}
 
-    setChartVisibility('hourly-chart', 'hourly-empty', hourlyData.length > 0);
-    setChartVisibility('actions-chart', 'actions-empty', actionData.length > 0);
-    setChartVisibility('skills-chart', 'creative-empty', skillData.some(x => (x.count || 0) > 0));
+function renderCharts(creative, rows) {
+    const hours = (creative.hourly || []).map(x => ({
+        axis: new Date(x.hour).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}),
+        label: `Hour from ${pulseWhen(x.hour)}`, count: x.count, matches: row => sameHour(row.created_at, x.hour)
+    }));
+    const actions = (creative.actions || []).map(x => ({ axis: x.action, label: x.action, count: x.count, matches: row => row.action === x.action }));
+    renderSeries('hourly', 'line', hours, { label: 'Events', borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.2)', fill: true, tension: 0.25 }, rows);
+    renderSeries('actions', 'bar', actions, { label: 'Count', backgroundColor: 'rgba(99,102,241,0.7)' }, rows);
+}
 
-    if (hourlyData.length > 0) {
-        const hourlyLabels = hourlyData.map(x => new Date(x.hour).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}));
-        const hourlyValues = hourlyData.map(x => x.count);
-        _charts.hourly = new Chart(document.getElementById('hourly-chart'), {
-            type: 'line',
-            data: { labels: hourlyLabels, datasets: [{ label: 'Events', data: hourlyValues, borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.2)', fill: true, tension: 0.25 }] },
-            options: { responsive: true, plugins: { legend: { display: false } } }
-        });
-    }
-
-    if (actionData.length > 0) {
-        const actionLabels = actionData.map(x => x.action);
-        const actionValues = actionData.map(x => x.count);
-        _charts.actions = new Chart(document.getElementById('actions-chart'), {
-            type: 'bar',
-            data: { labels: actionLabels, datasets: [{ label: 'Count', data: actionValues, backgroundColor: 'rgba(99,102,241,0.7)' }] },
-            options: { responsive: true, plugins: { legend: { display: false } } }
-        });
-    }
-
-    if (skillData.some(x => (x.count || 0) > 0)) {
-        const skillLabels = skillData.map(x => x.skill);
-        const skillValues = skillData.map(x => x.count);
-        _charts.skills = new Chart(document.getElementById('skills-chart'), {
-            type: 'bar',
-            data: { labels: skillLabels, datasets: [{ label: 'Count', data: skillValues, backgroundColor: 'rgba(16,185,129,0.7)' }] },
-            options: { indexAxis: 'y', responsive: true, plugins: { legend: { display: false } } }
-        });
-    }
+// One tile for each creative skill the API lists: its count of the period and its last use. It opens that skill's rows in the feed.
+function renderSkills(skills, rows) {
+    const tiles = document.getElementById('skill-tiles');
+    tiles.replaceChildren(...skills.map(x => {
+        const tile = figureTile(x.skill, x.count, x.count === 0 ? 'none yet' : lastOf(rows, row => row.skill === x.skill), '#creative-feed');
+        tile.classList.toggle('muted', x.count === 0);
+        tile.dataset.skill = x.skill;
+        tile.addEventListener('click', () => showSkill(x.skill));
+        return tile;
+    }));
+    tiles.style.display = skills.length ? '' : 'none';
+    document.getElementById('creative-empty').classList.toggle('visible', skills.length === 0);
 }
 
 async function loadCreativePulse() {
@@ -483,18 +533,21 @@ async function loadCreativePulse() {
     renderWork(work && typeof work === 'object' ? work : null);
     document.getElementById('sync-meta').textContent = `Data sync: ${new Date().toLocaleTimeString()}`;
 
-    renderCharts(data);
+    Object.assign(_feed, { rows: creativeRecent, work: work && typeof work === 'object' ? work : null });
+    renderCharts(creative, creativeRecent);
+    renderSkills(creative.skills || [], creativeRecent);
     renderInsights(creative);
-    renderRecent(creativeRecent);
+    renderRecent();
 }
 
 document.getElementById('hours-filter').addEventListener('change', loadCreativePulse);
+document.getElementById('feed-filter-clear').addEventListener('click', () => showSkill(null));
 loadCreativePulse().catch(err => {
     console.error(err);
-    document.getElementById('recent-body').innerHTML = `<tr><td colspan="6">Error loading Creative Pulse: ${escapeHtml(err.message)}</td></tr>`;
-    setChartVisibility('hourly-chart', 'hourly-empty', false);
-    setChartVisibility('actions-chart', 'actions-empty', false);
-    setChartVisibility('skills-chart', 'creative-empty', false);
+    feedMessage(`Error loading Creative Pulse: ${err.message}`);
+    showCard('hourly', 'empty');
+    showCard('actions', 'empty');
+    renderSkills([], []);
     document.querySelectorAll('.stats-grid .value').forEach(el => { el.textContent = NOT_AVAILABLE; });
     renderWork(null);
 });
