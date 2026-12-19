@@ -346,6 +346,7 @@ class CreateSkillInvocation(BaseModel):
     error_type: str | None = None
     tokens_used: int | None = None
     model_used: str | None = None
+    result_count: int | None = None
 
 
 # ── model_usage.py ─────────────────────────────────────────────────────────

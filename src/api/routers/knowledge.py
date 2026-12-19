@@ -16,6 +16,7 @@ from sqlalchemy.orm import aliased
 
 from db.models import KnowledgeEntity, KnowledgeRelation, KnowledgeQueryLog, SkillGraphEntity, SkillGraphRelation, CacheMetricSnapshot
 from deps import get_db, refuse_test_write
+from word_search import search_words, word_match
 
 router = APIRouter(tags=["Knowledge Graph"])
 logger = logging.getLogger("aria.api.knowledge")
@@ -481,7 +482,7 @@ async def graph_search(
     limit: int = Query(25, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ):
-    """ILIKE text search for entities in the skill graph."""
+    """Search the skill graph by words (S-160; the rule is word_search.word_match)."""
     # ── Server-side cache check ──
     try:
         from aria_skills.api_client.cache import get_shared_cache
@@ -493,22 +494,18 @@ async def graph_search(
     except Exception:
         _gs_cache = _gs_key = None
 
-    pattern = f"%{q}%"
-    stmt = select(SkillGraphEntity).where(
-        or_(
-            SkillGraphEntity.name.ilike(pattern),
-            SkillGraphEntity.properties["description"].astext.ilike(pattern),
-        )
-    )
+    words = search_words(q)
+    matches, score = word_match(SkillGraphEntity.name, SkillGraphEntity.properties["description"].astext, words)
+    stmt = select(SkillGraphEntity, score).where(matches)
     if entity_type:
         stmt = stmt.where(SkillGraphEntity.type == entity_type)
-    stmt = stmt.order_by(SkillGraphEntity.name).limit(limit)
+    stmt = stmt.order_by(score.desc(), SkillGraphEntity.name).limit(limit)
 
     result = await db.execute(stmt)
-    entities = [e.to_dict() for e in result.scalars().all()]
+    entities = [{**entity.to_dict(), "score": int(points)} for entity, points in result.all()]
 
     await _log_query(db, "search", {"q": q, "entity_type": entity_type}, len(entities), request=request)
-    response = {"results": entities, "query": q, "count": len(entities)}
+    response = {"results": entities, "query": q, "words": words, "count": len(entities)}
     if _gs_cache and _gs_key:
         _gs_cache._entities.put(_gs_key, response)
     return response
@@ -535,27 +532,21 @@ async def find_skill_for_task(
     except Exception:
         pass
 
-    pattern = f"%{task}%"
+    # S-160: by words, the entity that holds more of the task first (word_search.word_match)
+    matches, score = word_match(
+        SkillGraphEntity.name, SkillGraphEntity.properties["description"].astext, search_words(task))
 
     # Search skills by name/description
     skill_stmt = select(SkillGraphEntity).where(
-        SkillGraphEntity.type == "skill",
-        or_(
-            SkillGraphEntity.name.ilike(pattern),
-            SkillGraphEntity.properties["description"].astext.ilike(pattern),
-        ),
-    ).limit(limit)
+        SkillGraphEntity.type == "skill", matches,
+    ).order_by(score.desc()).limit(limit)
     skill_result = await db.execute(skill_stmt)
     skill_matches = skill_result.scalars().all()
 
     # Search tools by name/description, then trace back to skill
     tool_stmt = select(SkillGraphEntity).where(
-        SkillGraphEntity.type == "tool",
-        or_(
-            SkillGraphEntity.name.ilike(pattern),
-            SkillGraphEntity.properties["description"].astext.ilike(pattern),
-        ),
-    ).limit(20)
+        SkillGraphEntity.type == "tool", matches,
+    ).order_by(score.desc()).limit(20)
     tool_result = await db.execute(tool_stmt)
     tool_matches = tool_result.scalars().all()
 
@@ -771,12 +762,12 @@ async def kg_traverse(
 @router.get("/knowledge-graph/kg-search")
 async def kg_search(
     request: Request,
-    q: str = Query(..., min_length=1, description="Search query (name substring)"),
+    q: str = Query(..., min_length=1, description="Search query: one or several words"),
     entity_type: str | None = Query(None, description="Filter by entity type"),
     limit: int = Query(25, ge=1, le=200),
     db: AsyncSession = Depends(get_db),
 ):
-    """ILIKE text search for entities in the organic knowledge graph."""
+    """Search the organic knowledge graph by words (S-160; the rule is word_search.word_match)."""
     # ── Server-side cache check ──
     try:
         from aria_skills.api_client.cache import get_shared_cache
@@ -788,22 +779,18 @@ async def kg_search(
     except Exception:
         _cache = _cache_key = None
 
-    pattern = f"%{q}%"
-    stmt = select(KnowledgeEntity).where(
-        or_(
-            KnowledgeEntity.name.ilike(pattern),
-            KnowledgeEntity.properties["description"].astext.ilike(pattern),
-        )
-    )
+    words = search_words(q)
+    matches, score = word_match(KnowledgeEntity.name, KnowledgeEntity.properties["description"].astext, words)
+    stmt = select(KnowledgeEntity, score).where(matches)
     if entity_type:
         stmt = stmt.where(KnowledgeEntity.type == entity_type)
-    stmt = stmt.order_by(KnowledgeEntity.created_at.desc()).limit(limit)
+    stmt = stmt.order_by(score.desc(), KnowledgeEntity.created_at.desc()).limit(limit)
 
     result = await db.execute(stmt)
-    entities = [e.to_dict() for e in result.scalars().all()]
+    entities = [{**entity.to_dict(), "score": int(points)} for entity, points in result.all()]
 
     await _log_query(db, "kg_search", {"q": q, "entity_type": entity_type}, len(entities), request=request)
-    response = {"results": entities, "query": q, "count": len(entities)}
+    response = {"results": entities, "query": q, "words": words, "count": len(entities)}
     if _cache and _cache_key:
         _cache._entities.put(_cache_key, response)
     return response

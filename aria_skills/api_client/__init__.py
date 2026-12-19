@@ -1774,6 +1774,20 @@ class AriaAPIClient(BaseSkill):
                 return SkillResult.fail(f"Semantic search was not run: {reason}")
             return SkillResult.fail(f"Failed to search semantic memories: {e}")
 
+    async def search_memories_text(
+        self, query: str, limit: int = 10,
+        types: str = "kv", category: str | None = None,
+    ) -> SkillResult:
+        """Text search over the memory stores (GET /memory-search); by default the key-value store, by words."""
+        try:
+            params: dict[str, Any] = {"query": query, "limit": limit, "types": types}
+            if category:
+                params["category"] = category
+            resp = await self._request_with_retry("GET", "/memory-search", params=params)
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to search memories by text: {self._failure_reason(e)}")
+
     async def search_archived_conversations(
         self, query: str, limit: int = 10,
         role: str | None = None,
@@ -1839,6 +1853,9 @@ class AriaAPIClient(BaseSkill):
 
         S-153: an item already stored is never stored again. ``skip_existing`` is still
         accepted and no longer switches that off; with false the answer says so in ``note``.
+
+        S-163: an activity is stored by its outcome; a bare label and a tool call printed as
+        text are not stored; the answer then counts by reason, in ``not_stored``, what it did not store.
         """
         if refused := self._unknown_arguments(self.seed_memories, kwargs):
             return SkillResult.fail(refused)
@@ -1853,6 +1870,18 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to seed memories: {e}")
+
+    async def ingest_souvenirs(
+        self, max_files: int | None = None, timeout_seconds: float | None = None,
+    ) -> SkillResult:
+        """Index new and changed files of aria_souvenirs/ into semantic memory, whole and in chunks (S-159).
+
+        Calls POST /memories/ingest-souvenirs. A file of a held folder is never indexed
+        (aria_souvenirs/ingest_include.yaml). ``max_files`` bounds the files of one call. One pass
+        runs at a time: a call made while one runs answers ``already_running``.
+        """
+        params = {"max_files": max_files} if max_files is not None else None
+        return await self.post("/memories/ingest-souvenirs", params=params, timeout=timeout_seconds)
 
     async def detect_patterns(
         self, category: str = None, limit: int = 50,
@@ -2018,7 +2047,7 @@ class AriaAPIClient(BaseSkill):
         self, skill_name: str, tool_name: str,
         duration_ms: int = 0, success: bool = True,
         error_type: str = None, tokens_used: int = None,
-        model_used: str = None,
+        model_used: str = None, result_count: int | None = None,
     ) -> SkillResult:
         """Record a skill invocation for observability."""
         try:
@@ -2032,6 +2061,8 @@ class AriaAPIClient(BaseSkill):
                 data["tokens_used"] = tokens_used
             if model_used:
                 data["model_used"] = model_used
+            if result_count is not None:
+                data["result_count"] = result_count
             resp = await self._request_with_retry("POST", "/skills/invocations", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:

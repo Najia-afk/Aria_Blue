@@ -132,6 +132,7 @@ async def log_skill_invocation(
     error_type: str | None = None,
     tokens_used: int | None = None,
     model_used: str | None = None,
+    result_count: int | None = None,
 ) -> None:
     """Log a tool/skill call to aria_data.skill_invocations."""
     try:
@@ -148,6 +149,7 @@ async def log_skill_invocation(
                 error_type=error_type,
                 tokens_used=tokens_used,
                 model_used=model_used,
+                result_count=result_count,
             )
             db.add(row)
             await db.commit()

@@ -959,6 +959,7 @@ class SkillInvocation(Base):
     error_type: Mapped[str | None] = mapped_column(String(100))
     tokens_used: Mapped[int | None] = mapped_column(Integer)
     model_used: Mapped[str | None] = mapped_column(String(100))
+    result_count: Mapped[int | None] = mapped_column(Integer)  # rows a search or read tool answered
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
 

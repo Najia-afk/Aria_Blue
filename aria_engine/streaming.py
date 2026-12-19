@@ -1212,6 +1212,7 @@ class StreamManager:
                             success=tool_result.success,
                             error_type=(tool_result.error_type or "UnclassifiedToolError") if not tool_result.success else None,
                             model_used=accumulator.model,
+                            result_count=getattr(tool_result, "result_count", None),
                         ), name=f"telemetry-stream-skill-{fn_name}")
 
                         # Notify client about tool result

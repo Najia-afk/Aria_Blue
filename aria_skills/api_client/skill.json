@@ -834,7 +834,7 @@
     },
     {
       "name": "seed_memories",
-      "description": "Backfill semantic_memories from recent activities and thoughts. Generates pgvector embeddings and stores them for pattern recognition, sentiment analysis, and semantic search. Should be called periodically by memory_bridge cron.",
+      "description": "Backfill semantic_memories from recent activities and thoughts. Generates pgvector embeddings and stores them for pattern recognition, sentiment analysis, and semantic search. Should be called periodically by memory_bridge cron. An activity is stored by its outcome (the text of its details); an activity that is only a label and a thought that is a tool call printed as text are not stored; the answer then counts by reason, in not_stored, what it did not store.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -845,6 +845,23 @@
           "skip_existing": {
             "type": "boolean",
             "description": "Still accepted, no effect: de-duplication is always on and an item already stored is never stored again. With false, the answer's note says so and counts the items already stored."
+          }
+        }
+      }
+    },
+    {
+      "name": "ingest_souvenirs",
+      "description": "Index new and changed files of aria_souvenirs/ (the curated archive) into semantic memory, whole and in chunks, so recall and semantic search find them. Runs on the souvenir_ingest schedule; a file of a held folder is never indexed. Answers counts: scanned, inserted, updated, skipped, held, chunks, removed, remaining, errors.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "max_files": {
+            "type": "integer",
+            "description": "New or changed files to index in this call (default: all); the rest is counted in remaining and taken by the next call"
+          },
+          "timeout_seconds": {
+            "type": "number",
+            "description": "How long to wait for the answer (default: the client's timeout)"
           }
         }
       }

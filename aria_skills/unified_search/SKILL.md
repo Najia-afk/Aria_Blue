@@ -1,30 +1,35 @@
 ```skill
 ---
 name: aria-unified-search
-description: "🔎 RRF-merged search across semantic + graph + memory backends"
+description: "🔎 RRF-merged search across semantic + graph + knowledge + memory + archive backends"
 metadata: {"aria": {"emoji": "🔎"}}
 ---
 
 # aria-unified-search
 
-Unified search engine that queries semantic memories (pgvector cosine),
-knowledge graph (ILIKE), and traditional memories (text match), then
-merges results via Reciprocal Rank Fusion (RRF) with content-hash
-deduplication.
+Unified search engine that queries semantic memories (pgvector cosine), the
+skill graph and the knowledge graph (by words), key-value memories (by words)
+and archived conversations (text match), then merges results via Reciprocal
+Rank Fusion (RRF) with content-hash deduplication. A backend that could not
+search is named in `not_searched` with the reason.
 
 ## Architecture
 
 ```
 Query
-    ↓ (parallel to 3 backends)
+    ↓ (one backend after the other)
     ├── SemanticBackend (pgvector cosine similarity via api_client)
-    ├── GraphBackend (ILIKE text match via api_client.graph_search)
-    └── MemoryBackend (text match via api_client.get_memories)
+    ├── GraphBackend (skill graph by words via api_client.graph_search)
+    ├── KnowledgeBackend (knowledge graph by words via api_client.kg_search)
+    ├── MemoryBackend (key-value memories by words via api_client.search_memories_text)
+    └── ArchiveBackend (archived conversations via api_client.search_archived_conversations)
     ↓
 RRFMerger (k=60)
     ├── semantic weight: 1.0
     ├── graph weight: 0.8
-    └── memory weight: 0.6
+    ├── knowledge weight: 0.8
+    ├── memory weight: 0.6
+    └── archive weight: 0.7
     ↓
 Content-hash deduplication
     ↓
@@ -67,13 +72,14 @@ Search semantic memories only via pgvector cosine similarity.
 Supports category and importance filters.
 
 ### graph_search
-Search knowledge graph only via ILIKE text matching on entity names
-and relation labels.
+Search the knowledge graph Aria writes and the skill graph, by words: an
+entity matches when its name holds a word of the query, or its description
+holds at least half of the words.
 
 ### memory_search
-Search traditional key-value memories only via text matching.
+Search key-value memories only, by words, in keys and values.
 Supports category filter.
 
 ## Dependencies
-- `api_client` (all 3 backend searches)
+- `api_client` (all backend searches)
 ```

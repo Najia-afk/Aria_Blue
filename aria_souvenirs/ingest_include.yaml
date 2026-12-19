@@ -1,0 +1,9 @@
+# Which souvenir files the semantic index may hold. Read by aria_engine/memory_file_ingest.py (S-159).
+#
+# A folder not named here is indexed whole. A folder named here is held back: only the files listed
+# for it are indexed (paths inside the folder), and an empty list holds the whole folder back.
+# When this file cannot be read, nothing is ingested.
+held_folders:
+  aria_v3_181226:
+    - SOUVENIR_181226.md
+    - INDEX.md

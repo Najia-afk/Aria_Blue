@@ -759,6 +759,7 @@ class ChatEngine:
                         success=tool_result.success,
                         error_type=(tool_result.error_type or "UnclassifiedToolError") if not tool_result.success else None,
                         model_used=session.model,
+                        result_count=getattr(tool_result, "result_count", None),
                     ))
 
                     # Append tool result to conversation for next LLM turn
