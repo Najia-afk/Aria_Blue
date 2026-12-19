@@ -10,6 +10,8 @@
  * library, no markup made from an answer, no other host. The label, the icon and the colour token
  * of a box or a kind of line are the answer's: none is typed here.
  *
+ * A press on an item (a job, an agent, a skill, a tool, a router, a table) opens it and lights its trace
+ * at once (16-U); a press on empty space, or Clear, puts the layer view back.
  * A trace (16-T) is the answer of GET /flow/trace?from=<id>: its steps are drawn over the boxes they
  * join, a measured step solid with its count, a declared step dashed with none, and listed in the
  * panel. What had no traffic in the period is out of sight behind one line ("N idle") until the switch
@@ -92,7 +94,8 @@
             stands.set(node.id, node.id);
             const isOpen = open.has(node.id);
             under(node.id).forEach(other => (isOpen ? show(other, depth + 1, node.id) : hide(other, node.id)));
-            const detail = isOpen ? details.get(node.id) : null;
+            // An open box whose inside could not be read still draws what a lit trace passes through under it.
+            const detail = isOpen ? details.get(node.id) || (onPath.has(node.id) ? {} : null) : null;
             if (!detail) return;
             const fresh = child => !drawn.has(child.id) && !byId.has(child.id);
             const listed = (detail.children || []).filter(fresh);
@@ -710,7 +713,9 @@
             else state.open.add(id);
         }
         state.focus = node.id;
-        await select(id);
+        // An item lights its relations with the press that opens it (16-U): there is no second button.
+        const lights = !node.more && isItem(id) && !(state.trace && state.trace.id === id);
+        await Promise.all([select(id), lights ? trace(id) : null]);
     }
 
     async function select(id, named) {
@@ -741,6 +746,11 @@
         return /^(job|agent|skill|tool|router|route|table|store|session):./.test(String(id)) && !/:(more|idle|other)$/.test(String(id));
     }
 
+    // What a press lights: an item of the drawing, not a box of a layer and not a whole store group.
+    function isItem(id) {
+        return traceable(id) && /^(job|agent|skill|tool|router|table):/.test(String(id));
+    }
+
     async function readTrace(id) {
         const answer = await read('/flow/trace', { from: id });
         const whole = answer && answer.from && ['steps', 'nodes', 'groups'].every(key => Array.isArray(answer[key]));
@@ -756,7 +766,11 @@
 
     async function trace(id) {
         hideTip();
-        state.trace = { id, answer: await readTrace(id) };
+        // Of two presses in a row the last one is the trace.
+        state.asked = id;
+        const answer = await readTrace(id);
+        if (state.asked !== id) return;
+        state.trace = { id, answer };
         if (state.answer) draw();
         showTraceState();
         showPanel();
@@ -765,6 +779,7 @@
 
     function clearTrace() {
         state.trace = null;
+        state.asked = null;
         document.getElementById('flow-filter').value = '';
         if (state.answer) draw();
         else drawTrace();
@@ -840,9 +855,12 @@
         const kinds = new Map((answer.kinds || []).map(kind => [kind.key, kind]));
         const lines = new Map();
         const lit = new Set([standIn(nodes.get(answer.from.id)), plan.places.has(answer.from.id) ? answer.from.id : null].filter(Boolean));
+        // The box of a child on the path stays bright with it.
+        const boxes = node => (node ? (node.at || []).filter(id => plan.places.has(id)) : []);
         answer.steps.forEach(step => {
             const a = standIn(nodes.get(step.source)), b = standIn(nodes.get(step.target));
             if (!a || !b) return;
+            [...boxes(nodes.get(step.source)), ...boxes(nodes.get(step.target))].forEach(id => lit.add(id));
             const through = (kinds.get(step.kind) || {}).through;
             const middle = through && plan.places.has(through) && through !== a && through !== b ? through : null;
             [a, b, middle].filter(Boolean).forEach(id => lit.add(id));
@@ -880,7 +898,7 @@
         const { id, answer } = state.trace;
         const block = html('section', 'flow-panel-trace');
         const head = html('div', 'flow-panel-head');
-        const title = html('h3', '', `Trace: ${answer ? answer.from.label : id}`);
+        const title = html(alone ? 'h3' : 'h4', '', `Trace: ${answer ? answer.from.label : id}`);
         if (alone) title.id = 'flow-panel-title';
         const clear = html('button', 'flow-button', 'Clear');
         clear.type = 'button';
@@ -1048,10 +1066,10 @@
 
     function rowTerm(row) {
         const term = html('dt');
-        if (row.node) {
+        if (row.node || row.trace) {
             const button = html('button', 'flow-row-button', row.label);
             button.type = 'button';
-            button.addEventListener('click', () => reveal(row.node));
+            button.addEventListener('click', () => (row.node ? reveal(row.node) : trace(row.trace)));
             term.append(button);
         } else {
             term.append(row.label);
@@ -1082,7 +1100,7 @@
         block.append(html('h4', '', 'Tools called in the period'));
         if (!tools.length) block.append(html('p', 'status-source', 'none'));
         else block.append(figureList(tools.map(tool => [
-            rowTerm({ label: tool.label, failures: tool.failures }), figure(tool.count), tool.count == null, countTone(tool.count)])));
+            rowTerm({ label: tool.label, failures: tool.failures, trace: isItem(tool.id) ? tool.id : null }), figure(tool.count), tool.count == null, countTone(tool.count)])));
         if (inside.more_children > 0) block.append(html('p', 'status-source', `and ${inside.more_children} more`));
         return block;
     }
@@ -1129,11 +1147,7 @@
         const head = html('div', 'flow-panel-head');
         const title = html('h3', '', (inside && inside.label) || (node && node.label) || id);
         title.id = 'flow-panel-title';
-        // A box or a child that a trace can start from has the action in its panel.
-        const go = html('button', 'flow-button flow-trace-go', 'Trace');
-        go.type = 'button';
-        go.addEventListener('click', () => trace(id));
-        head.append(title, ...(traceable(id) ? [go] : []), close);
+        head.append(title, close);
         const isSkill = Boolean(inside && inside.kind === 'skill');
         const words = isSkill ? ['Skill', inside.sub].filter(Boolean).join(' · ') : inside ? inside.sub || '' : subLine(node);
         const parts = [head, html('p', 'status-source', words)];
@@ -1146,7 +1160,8 @@
         const missing = inside && Array.isArray(inside.unavailable) ? inside.unavailable : [];
         if (missing.length) parts.push(html('p', 'status-source', `Not available now: ${missing.join(', ')}.`));
         if (inside) parts.push(linkLine(inside.link));
-        panel.replaceChildren(...(tracing ? [traceBlock(false)] : []), ...parts);
+        // What was pressed first, then the relations that are lit.
+        panel.replaceChildren(...parts, ...(tracing ? [traceBlock(false)] : []));
         if (was) panel.scrollTop = 0;
     }
 
@@ -1429,6 +1444,7 @@
             return Math.hypot(a.x - b.x, a.y - b.y);
         };
         stage.addEventListener('pointerdown', event => {
+            if (fingers.size === 0) moved = false;
             if (event.target.closest('.flow-tip')) return;
             // One finger scrolls the page until the drawing is zoomed or fills the screen.
             if (event.pointerType === 'touch' && fingers.size === 0 && !card.classList.contains('is-zoomed') && !isFull()) return;
@@ -1465,7 +1481,11 @@
             event.preventDefault();
             zoomAt(event.deltaY < 0 ? 1.12 : 1 / 1.12, event.clientX, event.clientY);
         }, { passive: false });
-        stage.addEventListener('click', hideTip);
+        // A press on empty space puts the layer view back; the end of a drag is not a press.
+        stage.addEventListener('click', () => {
+            hideTip();
+            if (!moved && state.trace) clearTrace();
+        });
     }
 
     function setFull(on) {

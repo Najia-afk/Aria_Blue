@@ -342,8 +342,7 @@ def test_a_press_opens_a_box_in_place_and_shows_its_figures_in_the_panel(page, d
     assert panel.locator("h3").inner_text() == "Aria" and panel.locator("a").get_attribute("href") == "/agent-manager"
     figures = panel.locator("dl.status-figures").nth(0)
     assert figures.locator("dt").all_inner_texts() == ["Model", "Sub-agents"] and figures.locator("dd").all_inner_texts() == ["m-1", "2"]
-    assert panel.locator("h4").all_inner_texts() == ["LINES", "SUB-AGENTS", "SESSIONS OF THE PERIOD"] or \
-        [text.lower() for text in panel.locator("h4").all_inner_texts()] == ["lines", "sub-agents", "sessions of the period"]
+    assert [text.lower() for text in panel.locator("h4").all_inner_texts()][:3] == ["lines", "sub-agents", "sessions of the period"]
     assert "not available" in panel.locator(".flow-panel-group").nth(2).inner_text()
     assert "/api/flow/node/agent%3Aaria" in seen.requests
     # A row that names an agent leads to it; a second press closes the box, the panel stays.
@@ -594,15 +593,13 @@ def test_the_filter_traces_what_is_chosen_measured_lines_are_solid_with_a_count_
     assert figures == ["3", "3", "1", "5", "", "", ""]
     assert page.locator(".flow-panel-trace img").count() == 0 and "◆ consent_gate: the consent gate" in page.locator("#flow-panel").inner_text()
     assert "measured in the period" in page.locator("#flow-legend").inner_text() and "declared in the code" in page.locator("#flow-legend").inner_text()
-    # A step is pressed to trace from there; a box in the panel has the action too; Clear ends it.
+    # A step is pressed to trace from there; a press on an item of the drawing lights it without a second button (16-U); Clear ends it.
     page.click('.flow-panel-trace [data-trace="table:aria_data.goals"]')
     page.wait_for_function("document.querySelectorAll('.flow-trace-step').length > 0")
     assert _traces(seen)[-1] == "/api/flow/trace?from=table%3Aaria_data.goals"
     page.locator('[data-node="agent:aria"]').click()
-    page.wait_for_selector(".flow-trace-go")
-    page.click(".flow-trace-go")
-    page.wait_for_timeout(200)
-    assert _traces(seen)[-1] == "/api/flow/trace?from=agent%3Aaria"
+    page.wait_for_timeout(300)
+    assert _traces(seen)[-1] == "/api/flow/trace?from=agent%3Aaria" and page.locator(".flow-trace-go").count() == 0
     page.click("#flow-trace-clear")
     assert page.locator(".flow-trace-step").count() == 0 and "is-tracing" not in (page.get_attribute("#flow-svg", "class") or "")
     assert page.locator("#flow-trace-clear").is_hidden() and page.locator(".flow-panel-trace").count() == 0
@@ -762,3 +759,40 @@ def test_with_the_idle_hidden_an_open_api_draws_the_routers_of_the_lit_trace_and
     nodes = _pure(expression, QUIET, insides, None)["nodes"]
     assert under("api") == [("router:r0", "r0"), ("router:r1", "r1"), ("router:r2", "r2"), ("api:more", "5 more")]
     assert under("store:still") == [("store:still:idle", "2 idle")]
+
+
+def test_a_press_lights_the_relations_of_an_item_and_the_lines_end_on_the_children_on_its_path(page, dashboard):
+    dashboard.api["/flow/trace"] = {**TRACE, "from": {"id": "agent:aria", "kind": "agent", "label": "Aria"}}
+    _serve(dashboard, **{**INSIDES, "store:memory": _store_inside("store:memory", "Memory", [_table("memories", 2)])})
+    seen = _open(page, dashboard, answer=TREE, idle=False)
+    lines = lambda: [line[0] for line in page.evaluate(TRACE_LINES)]  # noqa: E731
+    # One press: the item opens, its panel shows it, and its relations are lit: the answer of the trace from it.
+    page.locator('[data-node="agent:aria"]').click()
+    page.wait_for_selector(".flow-trace-step")
+    asked = ["/api/flow/trace?from=agent%3Aaria"]
+    assert _traces(seen) == asked and page.locator(".flow-trace-go").count() == 0
+    assert page.locator('[data-node="agent:aria"]').get_attribute("aria-expanded") == "true"
+    assert page.locator("#flow-panel h3").inner_text() == "Aria" and page.locator("#flow-trace-state").inner_text() == "Tracing Aria"
+    assert page.locator(".flow-panel-trace h4").first.inner_text().lower() == "trace: aria"
+    assert "Aria to Skills, Tool call, measured: 5" in lines()
+    # A box of a layer is no item: it opens, the relation stays lit, and its line now ends on the child on the path.
+    page.locator('[data-node="skills"]').click()
+    page.wait_for_selector('[data-node="skill:goals"]')
+    assert _traces(seen) == asked
+    assert "Aria to goals, Tool call, measured: 5" in lines() and "goals to API, Request to the API, declared, not counted" in lines()
+    assert not [line for line in lines() if "to Skills" in line or line.startswith("Skills to")]
+    assert {"skills", "skill:goals"} <= set(page.evaluate(TRACED))
+    # A table on the path is drawn under its open group though nothing was written to it, and the lines end on it.
+    page.locator('[data-node="store:memory"]').click()
+    page.wait_for_selector('[data-node="table:aria_data.goals"]')
+    assert "API to aria_data.goals, Write, declared, not counted" in lines() and "aria_data.goals to API, Read, declared, not counted" in lines()
+    # The rule of a trace stands: measured is solid with its count, declared is dashed with none.
+    assert all(dashed == declared and counts == (0 if declared else 1) for _, declared, counts, dashed, _, _ in page.evaluate(TRACE_LINES))
+    # A table is an item too; a press on empty space puts the layer view back.
+    page.locator('[data-node="table:aria_data.goals"]').click()
+    page.wait_for_timeout(300)
+    assert _traces(seen)[-1] == "/api/flow/trace?from=table%3Aaria_data.goals" and "/api/flow/node/table%3Aaria_data.goals" not in seen.requests
+    page.click("#flow-stage", position={"x": 4, "y": 4})
+    assert page.locator(".flow-trace-step").count() == 0 and "is-tracing" not in (page.get_attribute("#flow-svg", "class") or "")
+    assert page.locator("#flow-trace-clear").is_hidden() and page.locator('[data-node="table:aria_data.goals"]').count() == 0
+    assert page.locator('[data-node="table:aria_data.memories"]').count() == 1 and seen.errors == []

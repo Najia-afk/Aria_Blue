@@ -533,6 +533,13 @@
         padding-bottom: 8px;
         border-bottom: 1px solid var(--border-color);
     }
+    /* Beneath the figures of what was pressed. */
+    .flow-panel-trace:not(:first-child) {
+        margin: 14px 0 0;
+        padding: 8px 0 0;
+        border-top: 1px solid var(--border-color);
+        border-bottom: 0;
+    }
     .flow-legend-note {
         flex-wrap: wrap;
     }
@@ -578,7 +585,7 @@
     <div class="flow-header">
         <div>
             <h2 id="flow-heading">How she works, live</h2>
-            <p class="status-source">Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}</p>
+            <p class="status-source">Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure. Press an item (a job, an agent, a skill, a router, a table) to light its relations across the layers; press empty space, or Clear, to return.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}</p>
         </div>
         <div class="flow-tools">
             <div class="flow-periods" role="group" aria-label="Reading">
