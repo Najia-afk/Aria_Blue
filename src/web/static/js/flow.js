@@ -814,7 +814,7 @@
 
     // What a trace can start from: an id of the answers, by its kind.
     function traceable(id) {
-        return /^(job|agent|skill|tool|router|route|table|store|endpoint|session):./.test(String(id)) && !/:(more|idle|other)$/.test(String(id));
+        return /^(job|agent|skill|tool|router|route|table|store|endpoint|session):./.test(String(id)) && !/:(more|idle|other|none)$/.test(String(id));
     }
 
     // What a press lights: an item of the drawing, not a box of a layer and not a whole store group.

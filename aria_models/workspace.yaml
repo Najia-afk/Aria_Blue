@@ -186,8 +186,8 @@ flow:
        what: "Sessions a session of the first agent started for the second."}
     - {key: tool, label: Tool call, heading: Tool calls, colour: cyan, both: true,
        what: "Tool calls as stored. From Skills on they stand for the requests to the API while the request log holds none of the period; then those lines carry the requests. A call is a request and its answer."}
-    - {key: model, label: Provider request, heading: Provider requests, colour: violet,
-       what: "Requests the gateway sent to a provider."}
+    - {key: model, label: Model call, heading: Model calls, colour: violet,
+       what: "Every model row of the period: the calls that entered her gateway, those it sent on to a provider, and the calls that reach the LiteLLM service beside her gateway."}
     - {key: embedding, label: Embedding, heading: Embeddings, colour: teal,
        what: "Queries of semantic recalls: each is posted to the LiteLLM service, which has the embedding model embed it, or is answered from the cache. From the service on: declared, embedding requests are not in the usage rows."}
     - {key: recall, label: Recall, heading: Recalls, colour: green,
@@ -220,11 +220,18 @@ flow:
   # (aria_engine/telemetry.py), counted in the period. unstored: what holds one back and writes no row.
   gateway:
     refusals:
-      - {kind: allowance_refused, label: Allowance, what: "Kept back by the day's allowance, before any provider."}
-      - {kind: not_sent, label: Quota block or breaker, what: "Not sent: a quota block is running or the circuit breaker is open."}
+      - {kind: allowance_refused, label: Allowance, sent: false, what: "Kept back by the day's allowance, before any provider."}
+      - {kind: not_sent, label: Quota block or breaker, sent: false, what: "Not sent: a quota block is running or the circuit breaker is open."}
       - {kind: quota_refused, label: Provider quota, what: "The provider answered with its quota error."}
     unstored:
       - {key: budget, label: Day's budget, what: "A candidate model over its budget of the day is left out of the choice."}
+    # sent: false (a refusal): the call reached no provider. beside: the kinds of usage row whose calls do not pass
+    # her gateway: the box they start from; they go to the LiteLLM service and from there to their provider.
+    beside:
+      - {kind: sentiment, from: api,
+         what: "The sentiment scorer of the API (src/api/sentiment_autoscorer.py) posts its embedding and chat calls to the LiteLLM service itself, which sends them to the local runtime: they do not pass her gateway."}
+    # A row of the usage table whose model is like one of these is no model call (a skill's own record of a tool call).
+    not_models: ["skill:%"]
   # Sentences the legend of a page adds to its own. both (a kind of line): a head at each end.
   legend:
     - "A line with a head at each end is a request and its answer: a tool call goes to the API through its security and guards and comes back the same way."

@@ -87,6 +87,15 @@ def store_groups(tables, rules=_FLOW["stores"], created=_FLOW["created_columns"]
 
 STORE_GROUPS = store_groups(Memory.metadata.tables)
 OTHER_AGENTS = "agent:other"
+# The rows that hold no agent id at all: not the same as an id the agent list does not hold (an agent made at run time).
+NO_AGENT = "agent:none"
+# Her model gateway as the catalog words it: the kinds of usage row that are a refusal, those whose calls go beside it,
+# and what in the usage table is no model call.
+_GATES = _FLOW["gateway"]
+_A_MODEL = tuple(ModelUsage.model.notlike(pattern) for pattern in _GATES["not_models"])
+_UNSENT = sorted(gate["kind"] for gate in _GATES["refusals"] if gate.get("sent") is False)
+_REACHED = or_(ModelUsage.call_kind.is_(None), ModelUsage.call_kind.notin_(_UNSENT))
+KIND_NOT_RECORDED = "kind not recorded"
 # Where a turn of an agent runs (the chat engine the API builds), and the entrance of the API: boxes of the catalog.
 TURN = "chat_engine"
 GUARDS_BOX = "guards"
@@ -146,12 +155,16 @@ class _Agents:
         self.listed = listed
         self.ids = {agent["agent_id"] for agent in listed or []}
         self.other = listed is None
-        # Rows of the period that name no listed agent, by the id they name ("none": no id).
+        # Rows of the period that name an id the list does not hold, by that id; and the rows that hold no id.
         self.unlisted: Counter = Counter()
+        self.nobody: int | None = None
 
     def node(self, agent_id, count: int = 0) -> str:
         if agent_id in self.ids:
             return f"agent:{agent_id}"
+        if agent_id is None and self.listed is not None:
+            self.nobody = (self.nobody or 0) + int(count)
+            return NO_AGENT
         self.other = True
         self.unlisted[_name(agent_id)] += int(count)
         return OTHER_AGENTS
@@ -179,14 +192,28 @@ class _Agents:
         if self.other:
             nodes.append({"id": OTHER_AGENTS, "layer": _FLOW["agents_layer"], "role": "agent", "icon": _FLOW["icons"].get("agent"), **self.other_words(),
                           "isolated": False, "delegable": False, "parent": None, "opens": False})
+        if self.nobody is not None:
+            nodes.append({"id": NO_AGENT, "layer": _FLOW["agents_layer"], "role": "agent", "icon": _FLOW["icons"].get("agent"), **self.nobody_words(),
+                          "count": self.nobody, "isolated": False, "delegable": False, "parent": None, "opens": False})
         return nodes
 
-    def other_words(self) -> dict:
-        """The node of the rows that name no listed agent: drawn only when such a row exists, with its count."""
-        count = sum(self.unlisted.values())
+    def other_words(self, unlisted: Counter | None = None) -> dict:
+        """The node of the rows that name an id the agent list does not hold (an agent made at run time): drawn only
+        when such a row exists, with how many ids and rows. Without a list every row is here."""
+        unlisted = self.unlisted if unlisted is None else unlisted
+        count = sum(unlisted.values())
         if self.listed is None:
             return {"label": "Agents", "sub": "the agent list is not available", "count": count}
-        return {"label": "No agent recorded", "sub": f"{count} rows of the period", "count": count}
+        return {"label": "Not in the agent list", "sub": f"{len(unlisted)} id{'' if len(unlisted) == 1 else 's'} · {count} rows of the period",
+                "count": count}
+
+    def nobody_words(self, count: int | None = None) -> dict:
+        """The node of the rows that hold no agent id."""
+        return {"label": "No agent recorded", "sub": f"{self.nobody if count is None else count} rows of the period"}
+
+    def words(self, node: str, agent_id) -> str:
+        """The name of the node an id stands in."""
+        return self.nobody_words()["label"] if node == NO_AGENT else self.other_words()["label"] if node == OTHER_AGENTS else self.name(agent_id)
 
 
 async def agent_list() -> list[dict] | None:
@@ -296,7 +323,7 @@ def _delegations(since: datetime):
 async def _delegation_edges(source: _Source, since: datetime, agents: _Agents) -> list[dict]:
     rows = await source.rows("delegations", _delegations(since))
     what = (f"Sessions a session of the first agent started for the second ({_t(EngineChatSession)} that name "
-            "their starter). A starter that is archived counts under other agents.")
+            "their starter). A starter that is archived counts under no agent recorded.")
     pairs: dict = {}
     for starter, started, count in rows or []:
         pairs.setdefault((agents.node(starter, count), agents.node(started, count)), Counter())[_name(started)] += int(count)
@@ -323,21 +350,68 @@ async def _tool_edges(source: _Source, since: datetime, agents: _Agents) -> list
     ]
 
 
+def _model_rows(since: datetime):
+    """The model rows of the period by kind, request class and provider: every row of the usage table but those that
+    are no model call (the catalog's patterns). No kind is left out: a row without one is counted as such."""
+    return _grouped((ModelUsage.call_kind, ModelUsage.request_class, ModelUsage.provider), ModelUsage.created_at >= since, *_A_MODEL)
+
+
+def _part(kind, request_class) -> str:
+    """The part a model row counts in: its request class where one is stored, else its kind as stored, else that none was recorded."""
+    return _name(request_class) if request_class is not None else _name(kind) if kind is not None else KIND_NOT_RECORDED
+
+
+def _split(rows: list[tuple] | None, part) -> Counter | None:
+    """The counts of model rows (kind, class, provider, count) by ``part`` of a row."""
+    if rows is None:
+        return None
+    counted: Counter = Counter()
+    for row in rows:
+        counted[part(row)] += int(row[-1])
+    return counted
+
+
+async def kind_recorded_since(source: _Source, since: datetime) -> str | None:
+    """The time of the oldest model row of the period that has a kind: read when the period holds rows without one."""
+    rows = await source.rows("since when the kind of a model row is recorded", select(func.min(ModelUsage.created_at)).where(
+        ModelUsage.created_at >= since, ModelUsage.call_kind.isnot(None), *_A_MODEL))
+    moment = rows[0][0] if rows else None
+    return moment.isoformat() if isinstance(moment, datetime) else None
+
+
 async def _model_edges(source: _Source, since: datetime) -> list[dict]:
-    rows = await source.rows("provider requests", _grouped(
-        (ModelUsage.request_class, ModelUsage.provider), ModelUsage.created_at >= since,
-        ModelUsage.call_kind.in_(sorted(PROVIDER_REQUEST_KINDS))))
-    by_class, by_provider = _by(rows, 0), _by(rows, 1)
-    table = f"{_t(ModelUsage)}, the call kinds of a provider request"
+    """Every model row of the period is on a line: into her gateway (all but the kinds that go beside it), from her
+    gateway to a provider (all but those it kept back), from the model service for the kinds that go beside her
+    gateway, and behind the providers the models that answered both."""
+    rows = await source.rows("model rows", _model_rows(since))
+    beside = {gate["kind"]: gate for gate in _GATES["beside"]}
+    through = None if rows is None else [row for row in rows if row[0] not in beside]
+    sent = None if through is None else [row for row in through if row[0] not in _UNSENT]
+    aside = lambda kind: None if rows is None else [row for row in rows if row[0] == kind]  # noqa: E731
+    by_part, by_provider = (lambda row: _part(row[0], row[1])), (lambda row: _name(row[2]))
+    recorded = await kind_recorded_since(source, since) if any(row[0] is None for row in rows or []) else None
+    table = _t(ModelUsage)
+    kinds = (f"by request class where one is stored, else by the kind of the row as stored, else \"{KIND_NOT_RECORDED}\""
+             + (f": the kind of a row is recorded since {recorded}" if recorded else ""))
+    chat = None if rows is None else sum(int(row[-1]) for row in rows if row[1] == allowance.OPERATOR_CHAT and row[0] in PROVIDER_REQUEST_KINDS)
+    reached = None if rows is None else [*sent, *(row for row in rows if row[0] in beside)]
     return [
         _edge("operator", TURN, "chat", None,
-              f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}). "
-              "A chat turn enters the API at its chat endpoint and runs in the chat engine there.",
-              count=None if by_class is None else by_class.get(allowance.OPERATOR_CHAT, 0)),
-        _edge(TURN, "gateway", "model", by_class, f"Provider requests, by request class ({table})."),
-        _edge("gateway", "provider", "model", by_provider, f"Provider requests, by provider ({table}). Her gateway sends a request "
-              "straight to its provider, with the client library in the API's process: it does not pass the model service."),
-        _edge("provider", MODELS_BOX, "model", by_provider, f"Provider requests, by provider: a model behind it answers each ({table})."),
+              f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}, the kinds counted "
+              "against her allowance). A chat turn enters the API at its chat endpoint and runs in the chat engine there.", count=chat),
+        _edge(TURN, "gateway", "model", _split(through, by_part),
+              f"Every model row of the period whose call entered her gateway ({table}; a skill's own record is no model call), {kinds}. "
+              "The requests counted against her allowance are a part of them: her gateway's box names that figure."),
+        _edge("gateway", "provider", "model", _split(sent, by_provider),
+              f"The model rows of the period her gateway sent on, by provider ({table}); what it kept back is not here. Her gateway "
+              "sends a request straight to its provider, with the client library in the API's process: it does not pass the model service."),
+        *[edge for kind, gate in beside.items() for edge in (
+            _edge(gate["from"], MODEL_SERVICE, "model", _split(aside(kind), by_provider),
+                  f"Model rows of the kind {kind} of the period, by provider ({table}). {gate['what']}"),
+            _edge(MODEL_SERVICE, "provider", "model", _split(aside(kind), by_provider),
+                  f"Model rows of the kind {kind} of the period the model service sent on, by provider ({table}). {gate['what']}"))],
+        _edge("provider", MODELS_BOX, "model", _split(reached, by_provider),
+              f"Every model row of the period that reached a provider, by provider: a model behind it answered each ({table})."),
     ]
 
 
@@ -737,7 +811,7 @@ async def _last_activity(agent_id: str, source: _Source) -> str | None:
 async def _agent_inside(node_id: str, source: _Source, since: datetime, agents: _Agents) -> dict | None:
     agent = next((agent for agent in agents.listed or [] if f"agent:{agent['agent_id']}" == node_id), None)
     if agent is None:
-        return await _unlisted_inside(source, since, agents) if node_id == OTHER_AGENTS else None
+        return await _unlisted_inside(node_id, source, since, agents) if node_id in (OTHER_AGENTS, NO_AGENT) else None
     agent_id = agent["agent_id"]
     calls = _calls(await source.rows("tool calls", _tool_calls(
         SkillInvocation.skill_name, where=(SkillInvocation.agent_id == agent_id, SkillInvocation.created_at >= since))))
@@ -779,21 +853,28 @@ async def _agent_inside(node_id: str, source: _Source, since: datetime, agents: 
     }
 
 
-async def _unlisted_inside(source: _Source, since: datetime, agents: _Agents) -> dict:
-    """The tool calls of the period that name no listed agent, by skill and by the id they name."""
-    ids = sorted(agents.ids)
-    nobody = [or_(SkillInvocation.agent_id.is_(None), SkillInvocation.agent_id.notin_(ids))] if ids else []
+async def _unlisted_inside(node_id: str, source: _Source, since: datetime, agents: _Agents) -> dict:
+    """The tool calls of the period of the ids the agent list does not hold, by id and by skill (an agent made at
+    run time is such an id); or, for the node of no agent, the tool calls whose row holds no agent id, by skill."""
+    ids, nobody = sorted(agents.ids), node_id == NO_AGENT
+    who = [SkillInvocation.agent_id.is_(None)] if nobody else [] if agents.listed is None else [
+        SkillInvocation.agent_id.isnot(None), *([SkillInvocation.agent_id.notin_(ids)] if ids else [])]
     rows = await source.rows("tool calls", _grouped(
-        (SkillInvocation.agent_id, SkillInvocation.skill_name), SkillInvocation.created_at >= since, *nobody))
+        (SkillInvocation.agent_id, SkillInvocation.skill_name), SkillInvocation.created_at >= since, *who))
     by_skill, by_id = _by(rows, 1), _by(rows, 0)
+    total = None if by_skill is None else sum(by_skill.values())
     listed = lambda counted: None if counted is None else _busiest([_row(name, count=count) for name, count in counted.items()])  # noqa: E731
+    words = agents.nobody_words(total or 0) if nobody else {
+        key: value for key, value in agents.other_words(by_id or Counter()).items() if key != "count"}
     return {
-        "kind": "agent", **{key: value for key, value in agents.other_words().items() if key != "count"},
-        "figures": [_figure("Tool calls of the period", None if by_skill is None else sum(by_skill.values()))],
+        "kind": "agent", **words,
+        "figures": [_figure("Tool calls of the period", total), *([] if nobody else [_figure("Ids", None if by_id is None else len(by_id))])],
         "groups": [
-            _group("skills", "By skill", "Tool calls of the period whose row names no agent of the agent list "
-                   f"({_t(SkillInvocation)}).", listed(by_skill)),
-            _group("ids", "By the id the row names", "none: the row holds no agent id.", listed(by_id)),
+            *([] if nobody else [_group("ids", "The ids these rows name", "Each id the agent list does not hold, with its tool calls of the "
+                                        f"period ({_t(SkillInvocation)}): an agent made at run time is not in the list.", listed(by_id))]),
+            _group("skills", "By skill", ("Tool calls of the period whose row holds no agent id" if nobody else
+                                          "Tool calls of the period whose row names an id the agent list does not hold")
+                   + f" ({_t(SkillInvocation)}).", listed(by_skill)),
         ],
         "children": [], "edges": [],
     }
@@ -913,7 +994,7 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
 def _usage(since: datetime):
     return (select(ModelUsage.model, ModelUsage.provider, func.coalesce(func.sum(ModelUsage.input_tokens), 0),
                    func.coalesce(func.sum(ModelUsage.output_tokens), 0), func.count())
-            .where(ModelUsage.created_at >= since, ModelUsage.call_kind.in_(sorted(PROVIDER_REQUEST_KINDS)))
+            .where(ModelUsage.created_at >= since, *_A_MODEL, _REACHED)
             .group_by(ModelUsage.model, ModelUsage.provider))
 
 
@@ -954,7 +1035,7 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
 
     listed = None if rows is None else _busiest([row(key, held) for key, held in used.items()])
     prefix, feeder = ("model", "provider") if by_model else ("provider", "gateway")
-    what = f"Provider requests of the period ({_t(ModelUsage)}, the call kinds of a provider request)."
+    what = f"Model rows of the period that reached a provider ({_t(ModelUsage)}: every model row but those her gateway kept back)."
 
     def child(row: dict) -> dict:
         if "uncounted" in row:
@@ -966,7 +1047,7 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
         "kind": "models", "label": box["label"], "sub": box["sub"],
         "figures": [
             _figure("Models used" if by_model else "Providers used", None if rows is None else sum(1 for held in used.values() if held["count"])),
-            _figure("Provider requests", None if rows is None else sum(one["count"] for one in used.values())),
+            _figure("Model calls", None if rows is None else sum(one["count"] for one in used.values())),
             _figure("Tokens in", None if rows is None else sum(one["in"] for one in used.values())),
             _figure("Tokens out", None if rows is None else sum(one["out"] for one in used.values())),
             *([_figure("Models of the catalog", None if names is None else len(names))] if by_model else []),
@@ -980,16 +1061,21 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
 
 
 async def _gateway_inside(source: _Source, since: datetime) -> dict:
-    """Her model gateway: what kept a model call back in the period, by the kind of the usage row that records it
-    (the catalog names the kinds), what holds one back without a row, and the provider requests by class."""
-    box, gates = _box("gateway"), _FLOW["gateway"]
-    rows = await source.rows("requests and refusals of the gateway", _grouped(
-        (ModelUsage.call_kind, ModelUsage.request_class), ModelUsage.created_at >= since))
-    by_kind = _by(rows, 0)
-    by_class = None if rows is None else _by([row for row in rows if row[0] in PROVIDER_REQUEST_KINDS], 1)
+    """Her model gateway: every model row of the period whose call entered it, by class or kind; of them the requests
+    counted against her allowance and what kept a call back (the catalog names the kinds); what holds one back
+    without a row; and the kinds whose calls go beside her gateway."""
+    box = _box("gateway")
+    rows = await source.rows("model rows", _model_rows(since))
+    beside = {gate["kind"] for gate in _GATES["beside"]}
+    through = None if rows is None else [row for row in rows if row[0] not in beside]
+    by_kind = _split(through, lambda row: row[0])
+    by_part = _split(through, lambda row: _part(row[0], row[1]))
+    recorded = await kind_recorded_since(source, since) if by_kind and by_kind.get(None) else None
     held = _busiest([_row(gate["label"], key=gate["kind"], sub=gate["what"], count=None if by_kind is None else by_kind.get(gate["kind"], 0))
-                     for gate in gates["refusals"]])
-    silent = [_row(gate["label"], key=gate["key"], sub=gate["what"], count=None, uncounted=NOT_RECORDED) for gate in gates["unstored"]]
+                     for gate in _GATES["refusals"]])
+    silent = [_row(gate["label"], key=gate["key"], sub=gate["what"], count=None, uncounted=NOT_RECORDED) for gate in _GATES["unstored"]]
+    aside = [_row(gate["kind"], sub=gate["what"], count=None if rows is None else sum(int(row[-1]) for row in rows if row[0] == gate["kind"]))
+             for gate in _GATES["beside"]]
 
     def child(row: dict) -> dict:
         quiet = "uncounted" in row
@@ -997,15 +1083,24 @@ async def _gateway_inside(source: _Source, since: datetime) -> dict:
         return _child(f"gate:{row['key']}", row["label"], sub, row["count"], role="gate",
                       title=f"{row['sub']} ({NOT_RECORDED})" if quiet else row["sub"], **({"counted": False} if quiet else {}))
 
+    table = _t(ModelUsage)
     return {
         "kind": "gateway", "label": box["label"], "sub": box["sub"],
-        "figures": [_figure("Provider requests", None if by_class is None else sum(by_class.values())),
-                    _figure("Kept back or refused", None if by_kind is None else sum(row["count"] for row in held))],
+        "figures": [
+            _figure("Model rows of the period", None if by_kind is None else sum(by_kind.values())),
+            _figure("Requests counted against her allowance", None if by_kind is None else sum(by_kind.get(kind, 0) for kind in PROVIDER_REQUEST_KINDS)),
+            _figure("Kept back or refused", None if by_kind is None else sum(row["count"] for row in held)),
+            _figure("Kind not recorded", None if by_kind is None else by_kind.get(None, 0)),
+            *([_figure("Kind recorded since", recorded, time=True)] if recorded else []),
+        ],
         "groups": [
             _group("guards", "Guards of a model call", "What kept a call back in the period, by the kind of the usage row that "
-                   f"records it ({_t(ModelUsage)}); then what holds one back and writes no row.", [*held, *silent]),
-            _group("classes", "Provider requests by class", f"Requests the gateway sent to a provider, by request class ({_t(ModelUsage)}).",
-                   None if by_class is None else _busiest([_row(name, count=count) for name, count in by_class.items()])),
+                   f"records it ({table}); then what holds one back and writes no row.", [*held, *silent]),
+            _group("classes", "Model rows by class or kind", f"Every model row of the period whose call entered her gateway ({table}), by "
+                   f"request class where one is stored, else by the kind of the row as stored, else \"{KIND_NOT_RECORDED}\": the class and the "
+                   "kind are stored only since the time above. The requests counted against her allowance are a part of them.",
+                   None if by_part is None else _busiest([_row(name, count=count) for name, count in by_part.items()])),
+            _group("beside", "Beside her gateway", f"Model rows of the period whose calls do not pass her gateway, by kind ({table}).", aside),
         ],
         "children": [child(row) for row in [*held, *silent]], "edges": [],
     }
@@ -1440,7 +1535,7 @@ class _Trace:
 
     def agent(self, agent_id) -> str:
         node = self.agents.node(agent_id)
-        return self.node(node, "agent", "No agent recorded" if node == OTHER_AGENTS else self.agents.name(agent_id), at=(node,))
+        return self.node(node, "agent", self.agents.words(node, agent_id), at=(node,))
 
     def tool(self, tool_id: str) -> str:
         _, skill, tool = tool_id.split(":", 2)
