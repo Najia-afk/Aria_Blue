@@ -374,24 +374,35 @@
     const still = window.matchMedia('(prefers-reduced-motion: reduce)');
     // Her choice of "Hide idle" is kept in this browser; until she makes one, what is idle is hidden.
     const IDLE_CHOICE = 'aria.flow.idle';
-    function chosen() {
+    // The boxes she left open are kept too. Until she opens or closes one, the agents that have agents under
+    // them are open, so that who delegated to whom is in sight without a press.
+    const OPEN_CHOICE = 'aria.flow.open';
+    function chosen(key) {
         try {
-            return window.localStorage.getItem(IDLE_CHOICE);
+            return window.localStorage.getItem(key);
         } catch (_) {
             return null;
         }
     }
-    function keep(choice) {
+    function keep(key, choice) {
         try {
-            window.localStorage.setItem(IDLE_CHOICE, choice);
+            window.localStorage.setItem(key, choice);
         } catch (_) {
             // A browser without a store keeps the default.
         }
     }
+    function keptOpen() {
+        try {
+            const held = JSON.parse(chosen(OPEN_CHOICE));
+            return Array.isArray(held) ? held.filter(id => typeof id === 'string') : null;
+        } catch (_) {
+            return null;
+        }
+    }
     const state = {
         minutes: null, answer: null, drawing: null, drawn: '', view: { k: 1, x: 0, y: 0 }, poll: null,
-        edges: new Map(), nodes: new Map(), details: new Map(), open: new Set(), selected: null, focus: null,
-        quiet: new Set(), trace: null, plan: null, items: null, reading: null, matches: 12, hideIdle: chosen() !== 'shown',
+        edges: new Map(), nodes: new Map(), details: new Map(), open: new Set(keptOpen() || []), fresh: keptOpen() === null, selected: null, focus: null,
+        quiet: new Set(), trace: null, plan: null, items: null, reading: null, matches: 12, hideIdle: chosen(IDLE_CHOICE) !== 'shown',
     };
     // Between the line of a read and the line of a write of the same two boxes.
     const TRACE_PAIR = 6;
@@ -629,9 +640,30 @@
         const shown = edge.count > 0;
         label.textContent = shown ? figure(edge.count) : '';
         if (!shown) return;
-        const point = line.getPointAtLength(line.getTotalLength() / 2);
+        const point = line.getPointAtLength(line.getTotalLength() * (drawing.share || COUNT_AT[0]));
         label.setAttribute('x', point.x.toFixed(1));
-        label.setAttribute('y', point.y.toFixed(1));
+        label.setAttribute('y', (point.y + (drawing.lift || 0)).toFixed(1));
+    }
+
+    // Where the figure of a line stands: on its middle, else the nearest place along it, then a little above or
+    // beneath it, where it covers no other figure and no box. Its colour is its line's.
+    const COUNT_AT = [0.5, 0.38, 0.62, 0.26, 0.74, 0.16, 0.84, 0.08, 0.92];
+    const COUNT_LIFT = [0, -10, 10, -20, 20, -30, 30, -42, 42, -54, 54, -66, 66];
+    function placeCounts(plan) {
+        const taken = [...plan.places.values()].map(place => corner(plan, place));
+        const covers = (a, b) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
+        state.edges.forEach(drawing => {
+            if (!(drawing.edge.count > 0)) return;
+            const free = COUNT_LIFT.flatMap(lift => COUNT_AT.map(share => [share, lift])).find(([share, lift]) => {
+                [drawing.share, drawing.lift] = [share, lift];
+                showCount(drawing);
+                const box = drawing.label.getBBox();
+                return !taken.some(other => covers(box, other));
+            });
+            [drawing.share, drawing.lift] = free || [COUNT_AT[0], 0];
+            showCount(drawing);
+            taken.push(drawing.label.getBBox());
+        });
     }
 
     function showEdge(drawing, edge) {
@@ -673,6 +705,7 @@
         const drawing = graph(answer, state.details, state.open, state.hideIdle, pathChildren(state.trace && state.trace.answer));
         const wanted = shape(answer, drawing, stacked);
         state.drawing = drawing;
+        showLegend(answer);
         if (wanted === state.drawn) {
             drawing.edges.forEach(edge => {
                 const held = state.edges.get(edge.id);
@@ -693,6 +726,7 @@
         svg.classList.remove('is-dimming');
         drawing.edges.forEach(edge => drawEdge(plan, edge, edges));
         plan.places.forEach(place => drawNode(plan, place, nodes));
+        placeCounts(plan);
         const box = view.getBBox();
         const edge = stacked ? 6 : 12;
         svg.setAttribute('viewBox', `${(box.x - edge).toFixed(0)} ${(box.y - 12).toFixed(0)} ${(box.width + 2 * edge).toFixed(0)} ${(box.height + 24).toFixed(0)}`);
@@ -742,13 +776,15 @@
     async function press(node) {
         const id = node.more || node.id;
         hideTip();
+        // An item lights its relations with the press that opens it (16-U): there is no second button. A press
+        // that lights never closes: an open item closes with the press after.
+        const lights = !node.more && isItem(id) && !(state.trace && state.trace.id === id);
         if (node.opens) {
-            if (state.open.has(id)) state.open.delete(id);
+            if (state.open.has(id) && !lights) state.open.delete(id);
             else state.open.add(id);
+            keep(OPEN_CHOICE, JSON.stringify([...state.open]));
         }
         state.focus = node.id;
-        // An item lights its relations with the press that opens it (16-U): there is no second button.
-        const lights = !node.more && isItem(id) && !(state.trace && state.trace.id === id);
         await Promise.all([select(id), lights ? trace(id) : null]);
     }
 
@@ -1073,10 +1109,11 @@
         idle.checked = state.hideIdle;
         idle.addEventListener('change', () => {
             state.hideIdle = idle.checked;
-            keep(idle.checked ? 'hidden' : 'shown');
+            keep(IDLE_CHOICE, idle.checked ? 'hidden' : 'shown');
             // A store group in which nothing was written is drawn closed again; a press opens it.
             if (idle.checked && state.drawing) {
                 state.drawing.nodes.filter(node => node.idle && !node.child).forEach(node => state.open.delete(node.id));
+                keep(OPEN_CHOICE, JSON.stringify([...state.open]));
             }
             redraw();
         });
@@ -1222,7 +1259,9 @@
     }
 
     function showLegend(answer) {
-        const entries = answer.kinds.map(kind => {
+        // The kinds of the lines that are drawn, and no other.
+        const lines = new Set((state.drawing ? state.drawing.edges : answer.edges).map(edge => edge.kind));
+        const entries = answer.kinds.filter(kind => lines.has(kind.key)).map(kind => {
             const entry = html('li', kindClass(kind.key));
             entry.append(html('span', 'flow-swatch'), kind.label);
             return entry;
@@ -1321,6 +1360,10 @@
         const answer = await readFlow();
         if (answer) {
             state.answer = answer;
+            if (state.fresh) {
+                answer.nodes.filter(node => node.role === 'agent' && node.opens).forEach(node => state.open.add(node.id));
+                state.fresh = false;
+            }
             await readInsides();
             if (state.trace) state.trace.answer = await readTrace(state.trace.id);
         }
@@ -1379,7 +1422,8 @@
         if (subLine(node)) lines.push(html('span', '', subLine(node)));
         if (node.title) lines.push(html('span', 'flow-tip-part', node.title));
         if (node.opens) lines.push(html('span', 'flow-tip-part', state.open.has(node.id) ? 'Press to close it.' : 'Press to open it.'));
-        (Array.isArray(node.tables) ? node.tables : []).forEach(table => lines.push(html('span', 'flow-tip-part', table)));
+        // The tables of a group are listed while it is closed: open, they are drawn under it.
+        (Array.isArray(node.tables) && !state.open.has(node.id) ? node.tables : []).forEach(table => lines.push(html('span', 'flow-tip-part', table)));
         return lines;
     }
 

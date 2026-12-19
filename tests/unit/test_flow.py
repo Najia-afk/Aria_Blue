@@ -121,8 +121,8 @@ def test_the_nodes_are_the_layers_in_order_the_listed_agents_and_the_store_group
     client, _, _, flow = api
     body = client.get("/flow").json()
     assert [layer["key"] for layer in body["layers"]] == [
-        "triggers", "turn", "agents", "skills", "api_client", "api", "orm", "database", "models", "endpoints"]
-    assert [layer.get("outside", False) for layer in body["layers"]] == [False] * 8 + [True, True]
+        "triggers", "turn", "agents", "skills", "api_client", "api", "orm", "database", "endpoints", "models"]
+    assert [layer.get("outside", False) for layer in body["layers"]] == [False] * 9 + [True]
     by_layer = {}
     for node in body["nodes"]:
         by_layer.setdefault(node["layer"], []).append(node["id"])
@@ -493,7 +493,8 @@ def test_the_endpoints_outside_are_the_catalogs_with_the_calls_of_their_skills_a
     nodes = [node for node in body["nodes"] if node["role"] == "endpoint"]
     assert [(node["id"], node["label"], node["sub"], node["icon"], node["layer"], node["opens"]) for node in nodes] == [
         (f"endpoint:{end['key']}", end["label"], end["sub"], end["icon"], FLOW["endpoints_layer"], False) for end in ends]
-    assert body["layers"][-1]["key"] == FLOW["endpoints_layer"] and body["layers"][-1]["outside"] is True
+    # They are a layer of their own, the last one, after the database.
+    assert [(layer["key"], layer.get("outside", False)) for layer in body["layers"]][-2] == (FLOW["endpoints_layer"], False)
     edges = _edges(body)
     # The calls leave from Skills, not from the API: the count of the endpoint's skills; an endpoint without one is at 0.
     assert [edges["skills", f"endpoint:{end['key']}", "tool"]["count"] for end in ends] == [4] + [0] * (len(ends) - 1)

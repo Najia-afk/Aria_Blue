@@ -67,13 +67,14 @@ PLACE = "id => { const box = document.querySelector(`.flow-node[aria-label^=\"${
 
 
 def _open(page, dashboard, path="/architecture", answer=FLOW, width=1440, idle=True):
-    """idle: the switch "Hide idle" is put off, so that what had no traffic is drawn too; False: the page as it opens (16-U)."""
+    """idle: the page as the tests before 16-U read it: the browser holds her choices "Hide idle" off and no box open,
+    so that what had no traffic is drawn and every agent is closed; False: the page as it opens for the first time."""
     page.set_viewport_size({"width": width, "height": 900})
     dashboard.api["/flow"] = answer
+    if idle:
+        page.add_init_script("try { localStorage.setItem('aria.flow.idle', 'shown'); localStorage.setItem('aria.flow.open', '[]'); } catch (_) {}")
     seen = open_page(page, dashboard, path, "dark")
     page.wait_for_function("document.getElementById('flow-state').textContent !== 'Reading the flow…'")
-    if idle:
-        page.uncheck("#flow-hide-idle")
     return seen
 
 
@@ -705,6 +706,14 @@ def test_what_did_not_move_is_out_of_sight_as_the_page_opens_and_her_choice_is_k
     words = lambda node: page.locator(f'[data-node="{node}"]').get_attribute("aria-label")  # noqa: E731
     # The switch is on as the page opens: the agent without a run is behind one line.
     assert page.is_checked("#flow-hide-idle") and "agent:sleeper" not in _ids(page) and "1 idle" in words("agents:idle")
+    # An agent that has agents under it is open: who delegated to whom, and how often, is in sight without a press.
+    assert page.locator('[data-node="agent:aria"]').get_attribute("aria-expanded") == "true"
+    assert page.locator('.flow-hit[aria-label="Aria to analyst, Delegation: 3"]').count() == 1
+    # No figure of a line covers another figure or a box.
+    assert page.evaluate("""() => { const boxes = [...document.querySelectorAll('.flow-count')].filter(text => text.textContent).map(text => text.getBoundingClientRect());
+        const nodes = [...document.querySelectorAll('.flow-node rect')].map(rect => rect.getBoundingClientRect());
+        const covers = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+        return boxes.filter((box, at) => boxes.slice(at + 1).some(other => covers(box, other)) || nodes.some(node => covers(box, node))).length; }""") == 0
     # A store group without a write: closed, muted, after the group that moved.
     still = page.locator('[data-node="store:still"]')
     assert _ids(page).index("store:memory") < _ids(page).index("store:still")
@@ -739,6 +748,8 @@ def test_what_did_not_move_is_out_of_sight_as_the_page_opens_and_her_choice_is_k
     # Her choice is kept in the browser: the page opens again as she left it.
     seen = _open(page, dashboard, answer=QUIET, idle=False)
     assert not page.is_checked("#flow-hide-idle") and "agent:sleeper" in _ids(page) and seen.errors == []
+    page.wait_for_selector('[data-node="store:memory"][aria-expanded="true"]')
+    assert page.locator('[data-node="api"]').get_attribute("aria-expanded") == "true"
 
 
 def test_with_the_idle_hidden_an_open_api_draws_the_routers_of_the_lit_trace_and_a_box_the_children_on_its_path():
@@ -826,6 +837,9 @@ def test_a_declared_line_is_dashed_without_a_figure_and_a_tool_call_has_a_head_a
     assert heads["Skills to Security and guards, Tool call: 8"] == heads["Security and guards to API, Tool call: 8"] == 2
     assert heads["Engine to Model gateway, Provider request: 9"] == heads["Engine to API, Dashboard read: declared, not counted"] == 0
     assert page.locator("#flow-legend").inner_text().count(sentence) == 1
+    # The legend names the kinds of the lines that are drawn and no other: the delegation is under a closed agent.
+    entries = page.locator("#flow-legend li:not(.flow-legend-note)").all_inner_texts()
+    assert "Dashboard read" in entries and "Tool call" in entries and "Delegation" not in entries
     cell = page.locator("#flow-table td.flow-figure[title]")
     assert cell.count() == 1 and cell.text_content() == "—" and "unavailable" not in cell.get_attribute("class")
     # A lit relation enters the API through the guards; a request has two heads, a read keeps its one, back.

@@ -783,7 +783,9 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
                    None if runs is None else _busiest([_row(f"{agents.name(agent_id)} · {_name(kind)}", count=int(count))
                                                        for agent_id, kind, count in runs])),
         ],
-        "children": [_child(f"job:{job[0]}", job[1] or job[0], state(job), runs_of(job), role="job")
+        # A job says its runs of the period, as a skill says its calls; its state is its title and in the panel.
+        "children": [_child(f"job:{job[0]}", job[1] or job[0], state(job) if runs_of(job) is None else f"{runs_of(job)} runs",
+                            runs_of(job), role="job", title=state(job))
                      for job in sorted(ordered or [], key=lambda job: -(runs_of(job) or 0))],
         "edges": [],
     }

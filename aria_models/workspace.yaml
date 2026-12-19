@@ -126,8 +126,8 @@ flow:
     - {key: api, label: API}
     - {key: orm, label: ORM}
     - {key: database, label: Database}
+    - {key: endpoints, label: Outside Aria}
     - {key: models, label: Models, outside: true}
-    - {key: endpoints, label: Endpoints outside Aria, outside: true}
   # The layer the agents stand in and the layer the store groups stand in.
   agents_layer: agents
   stores_layer: database
