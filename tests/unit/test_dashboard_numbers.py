@@ -714,6 +714,17 @@ def test_the_tab_that_is_shown_is_white_on_the_accent_and_reads_in_both_themes(v
         assert viewer.evaluate(CONTRAST, selector) >= 4.5, selector
 
 
+def test_agents_fits_a_phone_on_each_tab_and_no_tab_breaks_inside_its_name(viewer, dashboard):
+    viewer.set_viewport_size({"width": 390, "height": 900})
+    open_page(viewer, dashboard, "/agents")
+    for name in ("agents", "loaded", "performance"):
+        viewer.click(f".agents-tab[data-tab='{name}']")
+        viewer.wait_for_selector(f".agents-tab.active[data-tab='{name}']")
+        assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), name
+    # One box for a tab: its name stands on one line.
+    assert viewer.evaluate("[...document.querySelectorAll('.agents-tab')].map(tab => tab.getClientRects().length)") == [1, 1, 1]
+
+
 def test_home_never_shows_a_record_written_out_as_the_latest_activity(viewer, dashboard):
     work = {"id": "a2", "action": "cron_execution", "details": {"job_name": "six_hour_review"},
             "description": "{'job': 'six_hour_review', 'result': {'ok': True}}", "created_at": "2026-06-15T09:30:00+00:00"}

@@ -80,7 +80,7 @@
 /* ── Agent Cards ─────────────────────────────────────────────── */
 #agentsLoaded .agent-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr));
     gap: 16px;
 }
 
@@ -550,7 +550,6 @@
                     </div>
 
                     <div class="agent-actions" style="margin-top:12px;">
-                        <button class="btn-secondary btn-sm" onclick="agentAction('${a.agent_id}', 'restart')">↻ Restart</button>
                         <button class="btn-secondary btn-sm" onclick="openPanel('${a.agent_id}')">⚙ Config</button>
                         ${status === 'disabled'
                             ? `<button class="btn-secondary btn-sm" onclick="agentAction('${a.agent_id}', 'enable')" style="color:#00d26a;">▶ Enable</button>`
@@ -715,9 +714,12 @@
     }
 
     // ── Agent Actions ───────────────────────────────────────────
+    // 15-H: the API has no route /engine/agents/{id}/restart, /enable or /disable. Enable and Disable
+    // send what the Agents tab sends (the agent's row); Restart has no route and is not drawn.
     async function agentAction(agentId, action) {
         try {
-            await fetch(`${API}/agents/${agentId}/${action}`, { method: 'POST' });
+            const resp = await fetch(`${API_BASE_URL}/agents/db/${encodeURIComponent(agentId)}/${action}`, { method: 'POST' });
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             setTimeout(loadAgents, 1000);
         } catch(e) {
             alert(`Failed to ${action} agent: ${e.message}`);
@@ -808,7 +810,7 @@
         if (view === 'list') {
             grid.style.gridTemplateColumns = '1fr';
         } else {
-            grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(340px, 1fr))';
+            grid.style.gridTemplateColumns = 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))';
         }
     }
 
