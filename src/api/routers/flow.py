@@ -351,9 +351,10 @@ async def _tool_edges(source: _Source, since: datetime, agents: _Agents) -> list
 
 
 def _model_rows(since: datetime):
-    """The model rows of the period by kind, request class and provider: every row of the usage table but those that
+    """The model rows of the period by kind, request class, provider and the model asked for: every row of the usage table but those that
     are no model call (the catalog's patterns). No kind is left out: a row without one is counted as such."""
-    return _grouped((ModelUsage.call_kind, ModelUsage.request_class, ModelUsage.provider), ModelUsage.created_at >= since, *_A_MODEL)
+    return _grouped((ModelUsage.call_kind, ModelUsage.request_class, ModelUsage.provider, ModelUsage.model),
+                    ModelUsage.created_at >= since, *_A_MODEL)
 
 
 def _part(kind, request_class) -> str:
@@ -380,37 +381,45 @@ async def kind_recorded_since(source: _Source, since: datetime) -> str | None:
 
 
 async def _model_edges(source: _Source, since: datetime) -> list[dict]:
-    """Every model row of the period is on a line: into her gateway (all but the kinds that go beside it), from her
-    gateway to a provider (all but those it kept back), from the model service for the kinds that go beside her
-    gateway, and behind the providers the models that answered both."""
+    """Every model row of the period is on a line, by the route the catalog of models gives its model: into her gateway
+    (all but the kinds that enter beside it); from her gateway to the model service, or straight to a provider for a
+    model the catalog routes otherwise; from the model service to the providers, with what enters beside her gateway;
+    and behind the providers the models that answered."""
     rows = await source.rows("model rows", _model_rows(since))
+    routes, known = model_routes(), rows is not None
     beside = {gate["kind"]: gate for gate in _GATES["beside"]}
-    through = None if rows is None else [row for row in rows if row[0] not in beside]
-    sent = None if through is None else [row for row in through if row[0] not in _UNSENT]
-    aside = lambda kind: None if rows is None else [row for row in rows if row[0] == kind]  # noqa: E731
+    through = [row for row in rows or [] if row[0] not in beside]
+    sent = [row for row in through if row[0] not in _UNSENT]
+    served = [row for row in sent if _via_service(row[3], routes)]
+    direct = [row for row in sent if not _via_service(row[3], routes)]
+    aside = [row for row in rows or [] if row[0] in beside]
+    of = lambda held, part: _split(held, part) if known else None  # noqa: E731
     by_part, by_provider = (lambda row: _part(row[0], row[1])), (lambda row: _name(row[2]))
     recorded = await kind_recorded_since(source, since) if any(row[0] is None for row in rows or []) else None
     table = _t(ModelUsage)
     kinds = (f"by request class where one is stored, else by the kind of the row as stored, else \"{KIND_NOT_RECORDED}\""
              + (f": the kind of a row is recorded since {recorded}" if recorded else ""))
+    route = "The line follows the route the catalog of models gives each model: through the model service, or straight to its provider."
     chat = None if rows is None else sum(int(row[-1]) for row in rows if row[1] == allowance.OPERATOR_CHAT and row[0] in PROVIDER_REQUEST_KINDS)
-    reached = None if rows is None else [*sent, *(row for row in rows if row[0] in beside)]
     return [
         _edge("operator", TURN, "chat", None,
               f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}, the kinds counted "
               "against her allowance). A chat turn enters the API at its chat endpoint and runs in the chat engine there.", count=chat),
-        _edge(TURN, "gateway", "model", _split(through, by_part),
+        _edge(TURN, "gateway", "model", of(through, by_part),
               f"Every model row of the period whose call entered her gateway ({table}; a skill's own record is no model call), {kinds}. "
               "The requests counted against her allowance are a part of them: her gateway's box names that figure."),
-        _edge("gateway", "provider", "model", _split(sent, by_provider),
-              f"The model rows of the period her gateway sent on, by provider ({table}); what it kept back is not here. Her gateway "
-              "sends a request straight to its provider, with the client library in the API's process: it does not pass the model service."),
-        *[edge for kind, gate in beside.items() for edge in (
-            _edge(gate["from"], MODEL_SERVICE, "model", _split(aside(kind), by_provider),
-                  f"Model rows of the kind {kind} of the period, by provider ({table}). {gate['what']}"),
-            _edge(MODEL_SERVICE, "provider", "model", _split(aside(kind), by_provider),
-                  f"Model rows of the kind {kind} of the period the model service sent on, by provider ({table}). {gate['what']}"))],
-        _edge("provider", MODELS_BOX, "model", _split(reached, by_provider),
+        _edge("gateway", MODEL_SERVICE, "model", of(served, by_part),
+              f"The model rows of the period her gateway handed to the model service after her guards ({table}), {kinds}; what she kept "
+              f"back is not here. {route}"),
+        *([_edge("gateway", "provider", "model", of(direct, by_provider),
+                 f"The model rows of the period of the models the catalog routes straight to their provider, by provider ({table}). {route}")]
+          if direct else []),
+        *[_edge(gate["from"], MODEL_SERVICE, "model", of([row for row in aside if row[0] == kind], by_provider),
+                f"Model rows of the kind {kind} of the period, by provider ({table}). {gate['what']}") for kind, gate in beside.items()],
+        _edge(MODEL_SERVICE, "provider", "model", of([*served, *aside], by_part),
+              f"Every model row of the period the model service sent on to a provider ({table}): the calls her gateway handed to it, "
+              f"{kinds}, and what enters beside her gateway, by its kind. {route}"),
+        _edge("provider", MODELS_BOX, "model", of([*sent, *aside], by_provider),
               f"Every model row of the period that reached a provider, by provider: a model behind it answered each ({table})."),
     ]
 
@@ -704,7 +713,7 @@ def model_names() -> dict | None:
 def model_serving() -> tuple[dict, list] | None:
     """({model id: its provider}, the ids of the embedding models) as the catalog of models gives them through its
     loader. The provider is the entry's provider_label (a hosted provider or a local runtime), not its field
-    `provider`, which names the client library and is the same for every model. None: it cannot be read."""
+    `provider`, which names the LiteLLM service and is the same for every model. None: it cannot be read."""
     try:
         from aria_models.loader import get_provider_label
         from routers.models_config import _load_catalog
@@ -716,6 +725,24 @@ def model_serving() -> tuple[dict, list] | None:
     except Exception as exc:
         logger.warning("flow: the providers of the models could not be read: %s", exc)
         return None
+
+
+def model_routes() -> dict | None:
+    """{model id: whether its calls pass the model service}, from the catalog of models: an entry's routeSkill is one of
+    the values the workspace catalog names for the service (flow.gateway.service_routes). None: it cannot be read."""
+    try:
+        from routers.models_config import _load_catalog
+
+        return {key: entry.get("routeSkill") in _GATES["service_routes"] for key, entry in (_load_catalog().get("models") or {}).items()}
+    except Exception as exc:
+        logger.warning("flow: the routes of the models could not be read: %s", exc)
+        return None
+
+
+def _via_service(entry, routes: dict | None) -> bool:
+    """Whether a model call passes the model service: what the catalog says for its entry. A model the catalog does not
+    hold, and every model while the catalog cannot be read, passes it: the service is the one door to the providers."""
+    return (routes or {}).get(_name(entry), True)
 
 
 def _served_embedding() -> str:
@@ -992,74 +1019,122 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
 
 
 def _usage(since: datetime):
-    return (select(ModelUsage.call_kind, ModelUsage.model, ModelUsage.provider, func.coalesce(func.sum(ModelUsage.input_tokens), 0),
+    return (select(ModelUsage.call_kind, ModelUsage.model, ModelUsage.response_model, ModelUsage.provider,
+                   func.coalesce(func.sum(ModelUsage.input_tokens), 0),
                    func.coalesce(func.sum(ModelUsage.output_tokens), 0), func.count())
             .where(ModelUsage.created_at >= since, *_A_MODEL, _REACHED)
-            .group_by(ModelUsage.call_kind, ModelUsage.model, ModelUsage.provider))
+            .group_by(ModelUsage.call_kind, ModelUsage.model, ModelUsage.response_model, ModelUsage.provider))
 
 
 NOT_IN_USAGE = "its requests are not in the usage rows"
 NOT_RECORDED = "no row records it"
 
 
+ANSWER_NOT_RECORDED = "model that answered not recorded"
+ROUTE = "the models that answered"
+
+
+async def answer_recorded(source: _Source, since: datetime) -> tuple[str | None, str | None]:
+    """The times of the oldest and of the newest model row of the period that say which model answered: read when
+    rows say none. Not before the first: the column is younger. Not after the last: the model service answers with the
+    name that was asked for, so a call that passes it leaves no name of the model that answered."""
+    rows = await source.rows("when the model that answered is recorded", select(
+        func.min(ModelUsage.created_at), func.max(ModelUsage.created_at)).where(
+        ModelUsage.created_at >= since, ModelUsage.response_model.isnot(None), *_A_MODEL))
+    first, last = rows[0][:2] if rows and len(rows[0]) > 1 else (None, None)
+    return tuple(moment.isoformat() if isinstance(moment, datetime) else None for moment in (first, last))
+
+
+def _route_group(entry: str, shown: str, answers: Counter) -> dict:
+    """An entry of the catalog of models is the route a call was asked through, not a model: its display name, then the
+    models that answered through it with their rows."""
+    return _group(f"route:{entry}", f"{shown} → {ROUTE}", "The model rows of the period asked through this entry of the catalog of "
+                  "models, by the model that answered; a row older than the recording names none.",
+                  _busiest([_row(label, count=count) for label, count in answers.items()]))
+
+
 async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict:
-    """The providers, and the models behind them: requests and tokens of the period, as the usage rows name them.
-    A model's provider is the one the catalog of models gives it, else the one its usage rows name; what the
-    catalog names and no row of the period does stands at 0, and the embedding model without a figure."""
-    names, serving, box = model_names(), model_serving(), _box(node_id)
+    """The providers, and the models behind them: the model rows of the period that reached a provider. A model is
+    the model that answered, as the row names it; a row that names none counts under the entry of the catalog it
+    was asked through, by that entry's display name (never its alias), as "not recorded". A provider is the one the
+    catalog gives the entry, else the one the row names. What the catalog names and no row does stands at 0."""
+    names, serving, box, routes = model_names(), model_serving(), _box(node_id), model_routes()
     if names is None:
         source.unavailable.append("the model catalog")
     providers, embedding = serving or ({}, [])
     rows = await source.rows("provider requests", _usage(since))
     by_model = node_id == MODELS_BOX
-    behind = lambda model, provider: providers.get(_name(model)) or _name(provider)  # noqa: E731
+    shown = lambda entry: (names or {}).get(entry, entry)  # noqa: E731
     used: dict = {}
+    labels: dict = {}
 
-    def one(key: str) -> dict:
-        return used.setdefault(key, {"count": 0, "in": 0, "out": 0, "with": set()})
+    def one(key: str, label: str) -> dict:
+        return used.setdefault(key, {"label": label, "count": 0, "in": 0, "out": 0, "with": set(), "unrecorded": False})
 
-    # The rows of each provider and model together (a line from a provider to one of its models), and of each provider
-    # by the way they came: through her gateway, or beside it through the model service (the catalog's kinds).
-    pairs, through, aside = Counter(), Counter(), Counter()
+    # The rows of each provider and model together (a line from a provider to one of its models), of each provider by
+    # the way they reached it (from the model service; or straight from her gateway for a model the catalog routes so),
+    # and of each route by who answered.
+    pairs, through, aside, asked = Counter(), Counter(), Counter(), {}
     beside = {gate["kind"] for gate in _GATES["beside"]}
-    for kind, model, provider, tokens_in, tokens_out, count in rows or []:
-        served = behind(model, provider)
-        held = one(_name(model) if by_model else served)
+    for kind, entry, answered, provider, tokens_in, tokens_out, count in rows or []:
+        entry = _name(entry)
+        served = providers.get(entry) or _name(provider)
+        key, label = (answered, answered) if answered else (entry, shown(entry))
+        labels[key] = label
+        held = one(key, label) if by_model else one(served, served)
         held["count"], held["in"], held["out"] = held["count"] + int(count), held["in"] + int(tokens_in), held["out"] + int(tokens_out)
-        held["with"].add(served if by_model else _name(model))
-        pairs[served, _name(model)] += int(count)
-        (aside if kind in beside else through)[served] += int(count)
-    for model, provider in providers.items():
-        one(model if by_model else provider)["with"].add(provider if by_model else model)
+        held["with"].add(served if by_model else label)
+        held["unrecorded"] = held["unrecorded"] or (by_model and not answered)
+        if by_model and answered:  # on its box a model that answered is named without its vendor: the title and the lists say it whole
+            held["short"] = answered.rsplit("/", 1)[-1]
+        pairs[served, key] += int(count)
+        (aside if kind in beside or _via_service(entry, routes) else through)[served] += int(count)
+        asked.setdefault((served, entry), Counter())[label if answered else ANSWER_NOT_RECORDED] += int(count)
+    for entry, provider in providers.items():
+        labels.setdefault(entry, shown(entry))
+        (one(entry, shown(entry)) if by_model else one(provider, provider))["with"].add(provider if by_model else shown(entry))
     silent = set(embedding) if by_model else set()
+    first, last = await answer_recorded(source, since) if any(held["unrecorded"] for held in used.values()) else (None, None)
+    when = (f"it is recorded from {first} to {last}: not before, and not since the calls pass the model service, which answers with "
+            "the name that was asked for") if first else ""
 
     def row(key: str, held: dict) -> dict:
-        label, beside = (names or {}).get(key, key) if by_model else key, ", ".join(sorted(held["with"]))
+        beside_it = ", ".join(sorted(held["with"]))
         if key in silent and not held["count"]:
-            return _row(label, key=key, count=None, sub=beside, uncounted=NOT_IN_USAGE)
-        return _row(label, count=held["count"], key=key, tokens_in=held["in"], tokens_out=held["out"],
-                    sub=f"{held['in']} tokens in · {held['out']} out · {beside}")
+            return _row(held["label"], key=key, count=None, sub=beside_it, uncounted=NOT_IN_USAGE)
+        words = [ANSWER_NOT_RECORDED] if held["unrecorded"] else []
+        return _row(held["label"], count=held["count"], key=key, tokens_in=held["in"], tokens_out=held["out"],
+                    sub=" · ".join([*words, f"{held['in']} tokens in · {held['out']} out", beside_it]),
+                    **({"unrecorded": True} if held["unrecorded"] else {}), **({"short": held["short"]} if held.get("short") else {}))
 
-    listed = None if rows is None else _busiest([row(key, held) for key, held in used.items()])
+    # Most-used first; the models that answered before the rows that do not say which model answered.
+    listed = None if rows is None else sorted(_busiest([row(key, held) for key, held in used.items()]), key=lambda row: bool(row.get("unrecorded")))
     prefix = "model" if by_model else "provider"
     what = f"Model rows of the period that reached a provider ({_t(ModelUsage)}: every model row but those her gateway kept back)."
 
-    def beside_it(key: str) -> dict:
-        """What the panel of a child lists: the models of a provider with their rows, or the provider of a model."""
+    def lists(key: str) -> list[dict]:
+        """What the panel of a child lists: a model its provider; a provider its models, then each route through it."""
         if by_model:
             mine = [_row(provider, count=count) for (provider, model), count in pairs.items() if model == key]
             mine = mine or [_row(provider) for provider in sorted(used[key]["with"])]
-            return _group("providers", "Its provider", "The provider that answers for this model, with the model rows of the period.", _busiest(mine))
-        return _group("models", "Its models", "The models behind this provider, with the model rows of the period each answered.",
-                      _busiest([_row((names or {}).get(model, model), count=count) for (provider, model), count in pairs.items() if provider == key]))
+            return [_group("providers", "Its provider", "The provider that answers for this model, with the model rows of the period.", _busiest(mine))]
+        return [_group("models", "Its models", "The models that answered behind this provider, with the model rows of the period of each; "
+                       f"\"{ANSWER_NOT_RECORDED}\": the row is older than the recording.",
+                       _busiest([_row(labels[model], count=count) for (provider, model), count in pairs.items() if provider == key])),
+                *(_route_group(entry, shown(entry), answers) for (provider, entry), answers in asked.items() if provider == key)]
 
     def child(row: dict) -> dict:
+        node, label, count = f"{prefix}:{row['key']}", row["label"], row["count"]
         if "uncounted" in row:
-            return _child(f"{prefix}:{row['key']}", row["label"], DASH, None, role=prefix, counted=False,
-                          title=f"{row['sub']}: {NOT_IN_USAGE}", groups=[beside_it(row["key"])])
+            return _child(node, label, DASH, None, role=prefix, counted=False, title=f"{row['sub']}: {NOT_IN_USAGE}", groups=lists(row["key"]))
+        if row.get("unrecorded"):
+            # Its name is the display name of the catalog's entry; which model answered these rows was not recorded: its
+            # title, its tip and the lists say so (a child is one line: its name and its figure).
+            return _child(node, label, f"{count:,}", count, role=prefix, groups=lists(row["key"]), note=ANSWER_NOT_RECORDED,
+                          title=f"{label}: {ANSWER_NOT_RECORDED} for {count:,} model rows of the period" + (f"; {when}" if when else ""))
         # Its figure alone beside its name: the name of a provider or a model needs the room; the title says both whole.
-        return _child(f"{prefix}:{row['key']}", row["label"], f"{row['count']:,}", row["count"], role=prefix,
-                      title=f"{row['label']}: {row['count']:,} model rows of the period", groups=[beside_it(row["key"])])
+        return _child(node, row.get("short", label), f"{count:,}", count, role=prefix, title=f"{label}: {count:,} model rows of the period",
+                      groups=lists(row["key"]))
 
     # The lines of an open box. Models: from each provider to each of its models (the box of the providers stands for a
     # provider while it is closed). Providers: into each provider from her gateway and from the model service, and from
@@ -1073,7 +1148,6 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
                  *(_edge(MODEL_SERVICE, f"provider:{provider}", "model", None, what, count=count) for provider, count in aside.items() if count),
                  *(from_provider(provider, MODELS_BOX, through[provider] + aside[provider])
                    for provider in dict.fromkeys([*through, *aside]) if through[provider] + aside[provider])]
-
     return {
         "kind": "models", "label": box["label"], "sub": box["sub"],
         "figures": [
@@ -1082,10 +1156,15 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
             _figure("Tokens in", None if rows is None else sum(one["in"] for one in used.values())),
             _figure("Tokens out", None if rows is None else sum(one["out"] for one in used.values())),
             *([_figure("Models of the catalog", None if names is None else len(names))] if by_model else []),
+            *([_figure("Model that answered recorded from", first, time=True), _figure("Model that answered recorded to", last, time=True)]
+              if by_model and first else []),
         ],
         "groups": [_group("models" if by_model else "providers", "Models" if by_model else "Providers",
-                          f"{what} A model is named as the catalog names it, else as its usage rows do; its provider is the one "
-                          "the catalog gives it, else the one its rows name.", listed)],
+                          f"{what} A model is the model that answered, as the row names it; where the row names none, the entry of the "
+                          "catalog it was asked through, by its display name. A provider is the one the catalog gives the entry, else the "
+                          "one the row names. Which model answered is recorded from the first to the last row of the period that "
+                          "names one (the figures above): not before, and not since the calls pass the model service, which answers "
+                          "with the name that was asked for.", listed)],
         "children": [child(row) for row in listed or []],
         "edges": edges,
     }
@@ -1114,6 +1193,11 @@ async def _gateway_inside(source: _Source, since: datetime) -> dict:
         return _child(f"gate:{row['key']}", row["label"], sub, row["count"], role="gate",
                       title=f"{row['sub']} ({NOT_RECORDED})" if quiet else row["sub"], **({"counted": False} if quiet else {}))
 
+    # The routes: an entry of the catalog is what a call was asked through; the models that answered are behind it.
+    names, routes = model_names() or {}, {}
+    for kind, entry, answered, _, _, _, count in await source.rows("provider requests", _usage(since)) or []:
+        if kind not in beside:
+            routes.setdefault(_name(entry), Counter())[answered or ANSWER_NOT_RECORDED] += int(count)
     table = _t(ModelUsage)
     return {
         "kind": "gateway", "label": box["label"], "sub": box["sub"],
@@ -1132,6 +1216,7 @@ async def _gateway_inside(source: _Source, since: datetime) -> dict:
                    "kind are stored only since the time above. The requests counted against her allowance are a part of them.",
                    None if by_part is None else _busiest([_row(name, count=count) for name, count in by_part.items()])),
             _group("beside", "Beside her gateway", f"Model rows of the period whose calls do not pass her gateway, by kind ({table}).", aside),
+            *(_route_group(entry, names.get(entry, entry), answers) for entry, answers in routes.items()),
         ],
         "children": [child(row) for row in [*held, *silent]], "edges": [],
     }
@@ -1492,12 +1577,12 @@ def _runs(since, *where):
 def _run_models(since, *where):
     """The model rows of the runs that match, by kind, provider and model: rows, those that failed, tokens in and out.
     A model row is tied to a run by its run id; a row without one belongs to no trace."""
-    return (select(ModelUsage.call_kind, ModelUsage.provider, ModelUsage.model, func.count(),
+    return (select(ModelUsage.call_kind, ModelUsage.provider, ModelUsage.model, ModelUsage.response_model, func.count(),
                    func.count().filter(ModelUsage.success.is_(False)),
                    func.coalesce(func.sum(ModelUsage.input_tokens), 0), func.coalesce(func.sum(ModelUsage.output_tokens), 0))
             .select_from(ModelUsage).join(EngineRun, EngineRun.id == ModelUsage.run_id)
             .where(*_A_MODEL, *([ModelUsage.created_at >= since] if since is not None else []), *where)
-            .group_by(ModelUsage.call_kind, ModelUsage.provider, ModelUsage.model).limit(_TRACE["runs"]))
+            .group_by(ModelUsage.call_kind, ModelUsage.provider, ModelUsage.model, ModelUsage.response_model).limit(_TRACE["runs"]))
 
 
 async def untied_model_rows(source: _Source, since: datetime, until: datetime | None = None) -> int | None:
@@ -1815,25 +1900,31 @@ class _Trace:
     # ── The model calls of the runs (16-X) ──
     def models(self, rows: list[tuple] | None) -> None:
         """A trace ends with its model calls: the model rows of its runs, from the turn to her gateway, on to the
-        provider and to the model, measured. As in the layers: a call her gateway kept back stops at her gateway, and
-        a kind that goes beside her gateway starts where the catalog says and passes the model service."""
-        names, providers = model_names() or {}, (model_serving() or ({}, []))[0]
+        model service, the provider and the model, measured. As in the layers: a call her gateway kept back stops at
+        her gateway, a model the catalog routes otherwise goes from her gateway straight to its provider, and a kind
+        that enters beside her gateway starts where the catalog says, at the model service."""
+        names, providers, routes = model_names() or {}, (model_serving() or ({}, []))[0], model_routes()
         beside = {gate["kind"]: gate for gate in _GATES["beside"]}
         box = lambda box_id, kind: self.node(box_id, kind, _box(box_id)["label"], at=(box_id,))  # noqa: E731
-        for kind, provider, model, count, failed, tokens_in, tokens_out in rows or []:
-            gate, key = beside.get(kind), _name(model)
+        for kind, provider, model, answered, count, failed, tokens_in, tokens_out in rows or []:
+            gate, entry = beside.get(kind), _name(model)
             start = box(gate["from"], "box") if gate else box(TURN, "turn")
             door = box(MODEL_SERVICE, "service") if gate else box("gateway", "gateway")
             self._model_step(start, door, count, failed, () if gate else _TURN_GUARDS)
             if kind in _UNSENT:
                 continue
-            behind = providers.get(key) or _name(provider)
+            if not gate and _via_service(entry, routes):  # her gateway hands the call to the model service, as the catalog routes its model
+                self._model_step(door, box(MODEL_SERVICE, "service"), count, failed)
+                door = MODEL_SERVICE
+            behind = providers.get(entry) or _name(provider)
             there = self.node(f"provider:{behind}", "provider", behind, at=(f"provider:{behind}", "provider"))
-            answered = self.node(f"model:{key}", "model", names.get(key, key), sub=behind, at=(f"model:{key}", MODELS_BOX),
-                                 tokens_in=0, tokens_out=0)
+            # The model is the one that answered; where the row names none, the catalog's entry by its display name.
+            key, label, sub = (answered, answered, behind) if answered else (entry, names.get(entry, entry), f"{behind} · {ANSWER_NOT_RECORDED}")
+            model_node = self.node(f"model:{key}", "model", label, sub=sub, at=(f"model:{key}", MODELS_BOX), tokens_in=0, tokens_out=0,
+                                   short=label.rsplit("/", 1)[-1] if answered else label)
             self._model_step(door, there, count, failed)
-            self._model_step(there, answered, count, failed)
-            held = self.nodes[answered]
+            self._model_step(there, model_node, count, failed)
+            held = self.nodes[model_node]
             held["tokens_in"], held["tokens_out"] = held["tokens_in"] + int(tokens_in), held["tokens_out"] + int(tokens_out)
 
     def _model_step(self, source: str, target: str, count, failed, guards=()) -> None:

@@ -35,7 +35,7 @@ ROWS = {
     "aria_engine.runs": [("aria", "success", 4), ("aria", None, 1), ("ghost", "failed", 2)],
     "delegations": [("aria", "analyst", 2), (None, "analyst", 1)],
     "aria_data.skill_invocations": [("aria", "goals", 7), ("analyst", "tickets", 3), (None, "health", 1)],
-    "aria_data.model_usage": [("final", "operator_chat", "p1", 5), ("final", "agent", "p1", 6), ("final", None, "p2", 1)],
+    "aria_data.model_usage": [("final", "operator_chat", "p1", None, 5), ("final", "agent", "p1", None, 6), ("final", None, "p2", None, 1)],
     "aria_engine.recall_log": [("semantic", "sent", 3), ("semantic", "nothing_found", 1),
                                ("semantic", "off_by_policy", 9), ("archive", "sent", 2)],
     "aria_data.social_posts": [("moltbook", 1)],
@@ -152,7 +152,9 @@ def test_every_edge_carries_the_count_of_its_rows_and_says_what_it_counts(api):
     assert count("skills", "api_client", "tool") == count("api_client", "guards", "tool") == count("guards", "api", "tool") == 11
     # Provider requests by class and by provider; the operator's chat is its class.
     assert count("operator", "chat_engine", "chat") == 5 and count("chat_engine", "gateway", "model") == 12
-    assert edges["gateway", "provider", "model"]["parts"] == [{"label": "p1", "count": 11}, {"label": "p2", "count": 1}]
+    assert edges["provider", "models", "model"]["parts"] == [{"label": "p1", "count": 11}, {"label": "p2", "count": 1}]
+    # 16-Z: every model call passes the model service, as the catalog of models routes it: no line goes round it.
+    assert count("gateway", "model_service", "model") == count("model_service", "provider", "model") == 12 and ("gateway", "provider", "model") not in edges
     # A recall that was off by policy searched nothing and is not counted.
     assert count("chat_engine", "model_service", "embedding") == count("chat_engine", "store:memory", "recall") == 4
     assert count("chat_engine", "store:sessions", "recall") == 2
@@ -328,7 +330,7 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     session.rows.update({
         "aria_engine.cron_jobs": [("j2", "Never", "analyst", False, None, None), ("j1", "Morning", "aria", True, ran, "success")],
         "open runs": [("aria", "cron", 1)],
-        "usage": [(None, "m-1", "p1", 100, 20, 5), (None, "m-2", "p1", 10, 2, 1), (None, "m-1", "p2", 1, 1, 1)],
+        "usage": [(None, "m-1", None, "p1", 100, 20, 5), (None, "m-2", None, "p1", 10, 2, 1), (None, "m-1", None, "p2", 1, 1, 1)],
         "pg_stat_user_tables": [("aria_data", "memories", 120), ("aria_data", "thoughts", 40), ("aria_data", "elsewhere", 9)],
     })
     body, figures, groups = _node(client, "engine")
@@ -353,7 +355,7 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("provider:p-one", "model:m-1", 6), ("provider:p1", "model:m-2", 1)]
     body, figures, groups = _node(client, "provider")
     assert [(row["label"], row["count"]) for row in groups["providers"]] == [("p-one", 6), ("p1", 1)] and figures["Providers used"] == 2
-    assert [edge["source"] for edge in body["edges"] if edge["target"].startswith("provider:")] == ["gateway", "gateway"] and body["link"] == FLOW["links"]["models"]
+    assert [edge["source"] for edge in body["edges"] if edge["target"].startswith("provider:")] == ["model_service", "model_service"] and body["link"] == FLOW["links"]["models"]
     # The routers are those of the application that answers.
     body, figures, groups = _node(client, "api")
     assert groups["routers"] == [{"label": "flow", "count": 3}] and figures == {"Routers": 1, "Routes": 3}
@@ -450,8 +452,9 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     assert [node["id"] for node in body["nodes"] if node["layer"] == "models"] == ["gateway", "model_service", "provider", "models"]
     edges = _edges(body)
     # A chat request: the turn, her gateway, the provider, the model, measured. It does not pass the service.
-    way = (("chat_engine", "gateway", "model"), ("gateway", "provider", "model"), ("provider", "models", "model"))
-    assert [edges[key]["count"] for key in way] == [12, 12, 12] and not [key for key in edges if key[0] == "gateway" and key[1] == "model_service"]
+    way = (("chat_engine", "gateway", "model"), ("gateway", "model_service", "model"), ("model_service", "provider", "model"),
+           ("provider", "models", "model"))
+    assert [edges[key]["count"] for key in way] == [12, 12, 12, 12] and ("gateway", "provider", "model") not in edges
     # An embedding enters at the service, counted as today; from there on it is declared.
     assert edges["chat_engine", "model_service", "embedding"]["count"] == 4
     onward = edges["model_service", "provider", "embedding"]
@@ -460,7 +463,7 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     kinds = [gate["kind"] for gate in FLOW["gateway"]["refusals"]]
     assert set(kinds) <= telemetry.OTHER_USAGE_KINDS and not set(kinds) & telemetry.PROVIDER_REQUEST_KINDS
     kept, sent = kinds[0], sorted(telemetry.PROVIDER_REQUEST_KINDS)[:2]
-    session.rows["aria_data.model_usage"] = [(sent[0], "agent", "p", 6), (sent[1], "operator_chat", "p", 3), (kept, "agent", None, 2), (FLOW["gateway"]["beside"][0]["kind"], None, "p", 9)]
+    session.rows["aria_data.model_usage"] = [(sent[0], "agent", "p", None, 6), (sent[1], "operator_chat", "p", None, 3), (kept, "agent", None, None, 2), (FLOW["gateway"]["beside"][0]["kind"], None, "p", None, 9)]
     node, figures, groups = _node(client, "gateway")
     assert figures == {"Model rows of the period": 11, "Requests counted against her allowance": 9, "Kept back or refused": 2, "Kind not recorded": 0}
     assert {row["key"]: row["count"] for row in groups["guards"] if "uncounted" not in row} == {kind: 2 if kind == kept else 0 for kind in kinds}
@@ -470,7 +473,7 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     # The providers: by the provider the catalog gives the model, else the one the row names; one without a request at 0.
     monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One", "e-1": "Embedder"})
     monkeypatch.setattr(flow, "model_serving", lambda: ({"m-1": "runtime-a", "e-1": "runtime-b"}, ["e-1"]))
-    session.rows["usage"] = [(None, "m-1", "library", 100, 20, 5), (None, "m-9", "elsewhere", 1, 1, 1)]
+    session.rows["usage"] = [(None, "m-1", None, "library", 100, 20, 5), (None, "m-9", None, "elsewhere", 1, 1, 1)]
     _, _, groups = _node(client, "provider")
     assert [(row["label"], row["count"]) for row in groups["providers"]] == [("runtime-a", 5), ("elsewhere", 1), ("runtime-b", 0)]
     # The models: each with its provider; the embedding model stands with its runtime, without a figure and why.
@@ -486,10 +489,10 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     assert child["groups"][0]["key"] == "providers" and [row["label"] for row in child["groups"][0]["rows"]] == ["runtime-b"]
     # Open, the providers take what enters on each of them (her gateway; the model service for a kind that goes beside
     # it) and send on to the models; a provider's panel lists its models, and the figures add up.
-    session.rows["usage"] = [(None, "m-1", "library", 100, 20, 5), (None, "m-2", "runtime-a", 10, 2, 2), (FLOW["gateway"]["beside"][0]["kind"], "m-8", "runtime-a", 9, 0, 4)]
+    session.rows["usage"] = [(None, "m-1", None, "library", 100, 20, 5), (None, "m-2", None, "runtime-a", 10, 2, 2), (FLOW["gateway"]["beside"][0]["kind"], "m-8", None, "runtime-a", 9, 0, 4)]
     node, _, _ = _node(client, "provider")
     assert [(edge["source"], edge["target"], edge["count"]) for edge in node["edges"]] == [
-        ("gateway", "provider:runtime-a", 7), ("model_service", "provider:runtime-a", 4), ("provider:runtime-a", "models", 11)]
+        ("model_service", "provider:runtime-a", 11), ("provider:runtime-a", "models", 11)]
     held = next(child for child in node["children"] if child["id"] == "provider:runtime-a")
     assert [(row["label"], row["count"]) for row in held["groups"][0]["rows"]] == [("Model One", 5), ("m-8", 4), ("m-2", 2)]
     assert sum(row["count"] for row in held["groups"][0]["rows"]) == held["count"] == 11
@@ -685,8 +688,10 @@ def test_every_model_row_of_the_period_is_on_a_model_line_and_an_id_the_agent_li
     counted, recorded = sorted(flow.PROVIDER_REQUEST_KINDS)[:2], "2026-12-19T01:23:00+00:00"
     # (kind, class, provider, rows): with a kind and a class; with neither (older rows); a kind that has no class and goes
     # beside her gateway; a call her gateway kept back.
-    rows = [(counted[0], "agent", "p1", 5), (counted[1], "operator_chat", "p1", 2), (None, None, "p2", 40), (None, None, None, 3),
-            (beside["kind"], None, "runtime", 7), (kept, "agent", None, 4)]
+    rows = [(counted[0], "agent", "p1", "m-direct", 5), (counted[1], "operator_chat", "p1", None, 2), (None, None, "p2", None, 40),
+            (None, None, None, None, 3), (beside["kind"], None, "runtime", None, 7), (kept, "agent", None, None, 4)]
+    # With the catalog of models as it is, every entry is routed through the model service.
+    assert flow.model_routes() and all(flow.model_routes().values()) and FLOW["gateway"]["service_routes"]
     session.rows["aria_data.model_usage"] = rows
 
     async def since_when(source, since):
@@ -694,7 +699,7 @@ def test_every_model_row_of_the_period_is_on_a_model_line_and_an_id_the_agent_li
 
     monkeypatch.setattr(flow, "kind_recorded_since", since_when)
     edges = _edges(client.get("/flow").json())
-    into, sent, behind = edges["chat_engine", "gateway", "model"], edges["gateway", "provider", "model"], edges["provider", "models", "model"]
+    into, sent, behind = edges["chat_engine", "gateway", "model"], edges["gateway", "model_service", "model"], edges["provider", "models", "model"]
     aside, onward = edges[beside["from"], "model_service", "model"], edges["model_service", "provider", "model"]
     # Nothing is dropped: the rows that entered her gateway and those that go beside it are all the rows.
     assert into["count"] + aside["count"] == sum(row[-1] for row in rows) == 61
@@ -702,8 +707,20 @@ def test_every_model_row_of_the_period_is_on_a_model_line_and_an_id_the_agent_li
     assert into["parts"] == [{"label": "kind not recorded", "count": 43}, {"label": "agent", "count": 9}, {"label": "operator_chat", "count": 2}]
     assert recorded in into["what"] and "kind not recorded" in into["what"]
     # What her gateway kept back reached no provider; the scorer's calls travel API, model service, provider, by their kind.
-    assert (sent["count"], aside["count"], onward["count"], behind["count"]) == (50, 7, 7, 57)
-    assert aside["parts"] == onward["parts"] == [{"label": "runtime", "count": 7}] and beside["kind"] in aside["what"]
+    # No model line skips the service: her gateway hands on what she did not keep back, the scorer enters at the service,
+    # and the service sends all of it on, its parts named.
+    assert (sent["count"], aside["count"], onward["count"], behind["count"]) == (50, 7, 57, 57) and ("gateway", "provider", "model") not in edges
+    assert aside["parts"] == [{"label": "runtime", "count": 7}] and beside["kind"] in aside["what"]
+    assert onward["parts"] == [{"label": "kind not recorded", "count": 43}, {"label": beside["kind"], "count": 7},
+                               {"label": "agent", "count": 5}, {"label": "operator_chat", "count": 2}]
+    # An entry the catalog routes otherwise: its calls go from her gateway straight to its provider, and only they.
+    monkeypatch.setattr(flow, "model_routes", lambda: {"m-direct": False})
+    routed = _edges(client.get("/flow").json())
+    assert (routed["gateway", "provider", "model"]["count"], routed["gateway", "model_service", "model"]["count"],
+            routed["model_service", "provider", "model"]["count"], routed["provider", "models", "model"]["count"]) == (5, 45, 52, 57)
+    assert routed["gateway", "provider", "model"]["parts"] == [{"label": "p1", "count": 5}]
+    monkeypatch.undo()
+    monkeypatch.setattr(flow, "kind_recorded_since", since_when)
     assert edges["operator", "chat_engine", "chat"]["count"] == 2
     read = next(sql for sql, _ in session.sent if "GROUP BY aria_data.model_usage.call_kind" in sql)
     assert "NOT LIKE" in read and "call_kind IN" not in read and "created_at >=" in read and read.lstrip().startswith("SELECT")
@@ -731,8 +748,8 @@ def test_a_trace_that_has_runs_ends_with_their_model_calls_and_says_what_has_no_
     sent = sorted(flow.PROVIDER_REQUEST_KINDS)[:2]
     # A job with two runs; the model rows of its runs, of two models: (kind, provider, model, rows, failed, tokens in, out).
     session.rows["runs"] = [("job-1", "aria", S1, "cron", T0, T0 + timedelta(minutes=5), 2)]
-    session.rows["other"] = [(sent[0], "library", "m-1", 6, 1, 600, 60), (sent[1], "library", "m-2", 3, 0, 300, 30),
-                             (kept, None, "m-1", 2, 2, 0, 0), (beside["kind"], "library", "m-9", 4, 0, 40, 4)]
+    session.rows["other"] = [(sent[0], "library", "m-1", "real/one:free", 6, 1, 600, 60), (sent[1], "library", "m-2", None, 3, 0, 300, 30),
+                             (kept, None, "m-1", None, 2, 2, 0, 0), (beside["kind"], "library", "m-9", None, 4, 0, 40, 4)]
 
     async def no_run(source, since, until=None):
         return 5
@@ -746,25 +763,35 @@ def test_a_trace_that_has_runs_ends_with_their_model_calls_and_says_what_has_no_
     # The turn, her gateway, the provider, the model; what she kept back stops at her gateway.
     into = steps["chat_engine", "gateway"]
     assert (into["count"], into["failures"], into["failures_by"], into["guards"]) == (11, 3, "of the model rows", ["allowance"])
-    assert [(key, step["count"]) for key, step in sorted(steps.items()) if key[0] == "gateway"] == [
-        (("gateway", "provider:library"), 3), (("gateway", "provider:runtime-a"), 6)]
-    assert steps["provider:runtime-a", "model:m-1"]["count"] == 6 and steps["provider:library", "model:m-2"]["count"] == 3
+    assert [(key, step["count"]) for key, step in sorted(steps.items()) if key[0] == "gateway"] == [(("gateway", "model_service"), 9)]
+    assert steps["model_service", "provider:runtime-a"]["count"] == 6 and steps["model_service", "provider:library"]["count"] == 3 + 4
+    assert steps["provider:runtime-a", "model:real/one:free"]["count"] == 6 and steps["provider:library", "model:m-2"]["count"] == 3
     # A kind that goes beside her gateway starts where the catalog says and passes the model service.
-    assert steps[beside["from"], "model_service"]["count"] == steps["model_service", "provider:library"]["count"] == 4
+    assert steps[beside["from"], "model_service"]["count"] == 4
     assert steps["provider:library", "model:m-9"]["count"] == 4 and ("gateway", "model:m-9") not in steps
     nodes = {node["id"]: node for node in body["nodes"]}
-    assert (nodes["model:m-1"]["label"], nodes["model:m-1"]["sub"], nodes["model:m-1"]["count"], nodes["model:m-1"]["tokens_in"],
-            nodes["model:m-1"]["tokens_out"], nodes["model:m-1"]["at"]) == ("Model One", "runtime-a", 6, 600, 60, ["model:m-1", "models"])
+    # The model of a step is the model that answered; the alias it was asked through is not a model and is no label.
+    answered = nodes["model:real/one:free"]
+    assert (answered["label"], answered["sub"], answered["count"], answered["tokens_in"], answered["tokens_out"], answered["at"]) == (
+        "real/one:free", "runtime-a", 6, 600, 60, ["model:real/one:free", "models"])
+    assert "model:m-1" not in nodes and not {"m-1", "Model One"} & {node["label"] for node in nodes.values()}
     assert nodes["provider:runtime-a"]["at"] == ["provider:runtime-a", "provider"] and nodes["gateway"]["count"] == 11
     # The panel's group, after the tools: the models with their provider, measured.
     groups = [group for group in body["groups"] if group["rows"]]
     assert [group["key"] for group in groups][:4] == ["job", "agent", "tool", "model"]
     models = next(group for group in groups if group["key"] == "model")
     assert models["bases"] == ["measured"] and [(row["label"], row["sub"], row["count"]) for row in models["rows"]] == [
-        ("Model One", "runtime-a", 6), ("m-9", "library", 4), ("m-2", "library", 3)]
+        ("real/one:free", "runtime-a", 6), ("m-9", "library · model that answered not recorded", 4),
+        ("m-2", "library · model that answered not recorded", 3)]
     # The rows are those of the runs of the job and of the sessions on its way, read by their run id; reads only.
     read = [sql for sql, _ in session.sent if "JOIN aria_engine.runs ON aria_engine.runs.id = aria_data.model_usage.run_id" in sql]
     assert len(read) == 1 and "job_id" in read[0] and "session_id IN" in read[0] and "created_at >=" in read[0] and read[0].lstrip().startswith("SELECT")
+    # An entry the catalog routes otherwise goes from her gateway straight to its provider, in a trace too.
+    monkeypatch.setattr(flow, "model_routes", lambda: {"m-2": False})
+    direct = {(step["source"], step["target"]): step["count"] for step in client.get("/flow/trace", params={"from": "job:job-1"}).json()["steps"]
+              if step["kind"] == "model"}
+    assert (direct["gateway", "provider:library"], direct["gateway", "model_service"], direct["model_service", "provider:library"]) == (3, 6, 4)
+    monkeypatch.setattr(flow, "model_routes", lambda: {})
     # What has no run is said in one line and drawn nowhere; no declared step has a count.
     assert body["model_rows"] == {"count": 5, "words": "5 model rows of the period have no run and cannot be tied to an item."}
     assert all("count" not in step for step in body["steps"] if step["basis"] == "declared")
@@ -772,7 +799,58 @@ def test_a_trace_that_has_runs_ends_with_their_model_calls_and_says_what_has_no_
     body = client.get("/flow/trace", params={"from": "tool:goals:a"}).json()
     assert not [step for step in body["steps"] if step["kind"] == "model"] and body["model_rows"] is None
     assert not [group for group in body["groups"] if group["key"] == "model" and group["rows"]]
-    assert len([sql for sql, _ in session.sent if "aria_data.model_usage.run_id" in sql]) == 1
+    assert len([sql for sql, _ in session.sent if "aria_data.model_usage.run_id" in sql]) == 2
+
+
+def test_a_model_is_the_model_that_answered_and_an_alias_of_the_catalog_is_a_route_not_a_model(api, monkeypatch):
+    client, session, _, flow = api
+    aliases, since, last = {"route-a", "local-b"}, "2026-12-19T01:23:00+00:00", "2026-12-19T20:00:00+00:00"
+    monkeypatch.setattr(flow, "model_names", lambda: {"route-a": "Free Router", "local-b": "Local Small"})
+    monkeypatch.setattr(flow, "model_serving", lambda: ({"route-a": "hosted", "local-b": "runtime"}, []))
+
+    async def since_when(source, period):
+        return since, last
+
+    monkeypatch.setattr(flow, "answer_recorded", since_when)
+    # (kind, the entry asked through, the model that answered, provider, tokens in, tokens out, rows): with and without an answer.
+    session.rows["usage"] = [(None, "route-a", None, "lib", 0, 0, 60), ("final", "route-a", "vendor/one:free", "lib", 100, 10, 14),
+                             ("final", "route-a", "vendor/two:free", "lib", 50, 5, 9), (None, "local-b", None, "lib", 7, 1, 30)]
+    node, figures, groups = _node(client, "models")
+    # The children are the models that answered, most-used first; rows that name none stand under the entry's display name.
+    assert [(child["id"], child["label"], child["sub"], child["count"]) for child in node["children"]] == [
+        ("model:vendor/one:free", "one:free", "14", 14), ("model:vendor/two:free", "two:free", "9", 9),
+        ("model:route-a", "Free Router", "60", 60), ("model:local-b", "Local Small", "30", 30)]
+    assert node["children"][0]["title"] == "vendor/one:free: 14 model rows of the period" and groups["models"][0]["label"] == "vendor/one:free"
+    unrecorded = node["children"][2]
+    assert unrecorded["note"] == flow.ANSWER_NOT_RECORDED and flow.ANSWER_NOT_RECORDED in unrecorded["title"]
+    # Recorded from the first to the last row that names one: not before, and not since the calls pass the model service.
+    assert f"from {since} to {last}" in unrecorded["title"] and "not since the calls pass the model service" in unrecorded["title"]
+    assert (figures["Model that answered recorded from"], figures["Model that answered recorded to"]) == (since, last) and figures["Model calls"] == 113
+    assert groups["models"][2]["sub"].startswith(flow.ANSWER_NOT_RECORDED) and "unrecorded" not in groups["models"][0]
+    # No child, row or line is named by an alias of the catalog.
+    words = lambda text: set(re.split(r"[\s,·:→]+", str(text)))  # noqa: E731
+    said = [child[key] for child in node["children"] for key in ("label", "sub", "title")] + [row[key] for row in groups["models"] for key in ("label", "sub")]
+    assert not [text for text in said if words(text) & aliases]
+    # The lines from a provider end on the models that answered, and the figures add up, recorded and not.
+    assert [(edge["source"], edge["target"], edge["count"]) for edge in node["edges"]] == [
+        ("provider:hosted", "model:route-a", 60), ("provider:hosted", "model:vendor/one:free", 14),
+        ("provider:hosted", "model:vendor/two:free", 9), ("provider:runtime", "model:local-b", 30)]
+    node, _, groups = _node(client, "provider")
+    hosted = next(child for child in node["children"] if child["label"] == "hosted")
+    assert hosted["count"] == 60 + 14 + 9 and [(row["label"], row["count"]) for row in hosted["groups"][0]["rows"]] == [
+        ("Free Router", 60), ("vendor/one:free", 14), ("vendor/two:free", 9)]
+    # The alias is the route: once in the provider's panel, by the entry's display name, with the models that answered.
+    assert [(group["label"], [(row["label"], row["count"]) for row in group["rows"]]) for group in hosted["groups"][1:]] == [
+        ("Free Router → the models that answered", [(flow.ANSWER_NOT_RECORDED, 60), ("vendor/one:free", 14), ("vendor/two:free", 9)])]
+    assert not [row for row in groups["providers"] if (words(row["label"]) | words(row["sub"])) & aliases]
+    # And in her gateway's panel.
+    body = client.get("/flow/node/gateway").json()
+    routes = {group["label"]: {row["label"]: row["count"] for row in group["rows"]} for group in body["groups"] if "→" in group["label"]}
+    assert routes == {"Free Router → the models that answered": {flow.ANSWER_NOT_RECORDED: 60, "vendor/one:free": 14, "vendor/two:free": 9},
+                      "Local Small → the models that answered": {flow.ANSWER_NOT_RECORDED: 30}}
+    assert not [group["label"] for group in body["groups"] if words(group["label"]) & aliases]
+    read = next(sql for sql, _ in session.sent if "response_model" in sql and "sum(" in sql)
+    assert "GROUP BY" in read and "response_model" in read.split("GROUP BY")[1] and read.lstrip().startswith("SELECT")
 
 
 def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):

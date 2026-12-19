@@ -165,13 +165,14 @@ flow:
        what: "The routes. A request of a skill enters through security and guards; the route does its work through the ORM, and the answer goes back the same way. The chat engine runs in this process too."}
     - {id: orm, layer: orm, label: ORM, sub: SQLAlchemy models, icon: "\U0001F9E9"}
     # The models row (16-U), in the order of a model call: her gateway, the service, the providers, the models.
-    # Her gateway calls with the LiteLLM library, in the API's process; the box LiteLLM service is the container. Not the same thing.
-    - {id: gateway, layer: models, label: Her model gateway, sub: LiteLLM library, icon: "\u26A1", opens: true,
-       what: "Her gateway runs in the API's process: after its guards (allowance, quota block, the day's budget, circuit breaker) it calls each provider itself with the LiteLLM library, at the address the catalog of models gives the model (the hosted provider, or the local runtime on the host); it does not use the LiteLLM service."}
-    - {id: model_service, layer: models, label: LiteLLM service, sub: a container apart, icon: "\U0001F500",
-       what: "The LiteLLM service is a container of its own, not the library her gateway calls with: only embeddings and the sentiment scorer post to it, and it sends them on to the local runtime."}
+    # The owner's design: her gateway holds her guards, then every model call passes the LiteLLM service, which routes it to
+    # a provider; which model passes the service is the catalog of models' (routeSkill; see gateway.service_routes below).
+    - {id: gateway, layer: models, label: Her model gateway, sub: her guards first, icon: "\u26A1", opens: true,
+       what: "Her gateway holds her guards (allowance, quota block, the day's budget, circuit breaker, the choice of the model), then hands every request to the LiteLLM service, as the catalog of models says for each model."}
+    - {id: model_service, layer: models, label: LiteLLM service, sub: routes to providers, icon: "\U0001F500",
+       what: "The LiteLLM service is the one door to the providers: it routes each request (a chat call from her gateway, an embedding, a call of the sentiment scorer) to the provider the catalog of models names."}
     - {id: provider, layer: models, label: Providers, sub: "hosted, and local runtimes", icon: "\u2601\uFE0F", opens: true,
-       what: "Who answers a request: the hosted providers and each local runtime. A model's provider is the provider_label of its entry in the catalog of models (its field provider names the client library, the same for all); for a model the catalog does not hold, the provider its usage rows name."}
+       what: "Who answers a request: the hosted providers and each local runtime. A model's provider is the provider_label of its entry in the catalog of models (its field provider names the LiteLLM service, the same for all); for a model the catalog does not hold, the provider its usage rows name."}
     - {id: models, layer: models, label: Models, sub: behind their provider, icon: "\U0001F9E0", opens: true,
        what: "The models behind their provider, with their requests and tokens of the period. The embedding model stands with the runtime that serves it; its requests are not in the usage rows."}
   # The icon of a box that is read, by its role.
@@ -188,7 +189,7 @@ flow:
     - {key: tool, label: Tool call, heading: Tool calls, colour: cyan, both: true,
        what: "Tool calls as stored. From Skills on they stand for the requests to the API while the request log holds none of the period; then those lines carry the requests. A call is a request and its answer."}
     - {key: model, label: Model call, heading: Model calls, colour: violet,
-       what: "Every model row of the period: the calls that entered her gateway, those it sent on to a provider, and the calls that reach the LiteLLM service beside her gateway."}
+       what: "Every model row of the period: the calls that entered her gateway, those it handed to the LiteLLM service, what else enters at the service, and what the service sent on to the providers and their models."}
     - {key: embedding, label: Embedding, heading: Embeddings, colour: teal,
        what: "Queries of semantic recalls: each is posted to the LiteLLM service, which has the embedding model embed it, or is answered from the cache. From the service on: declared, embedding requests are not in the usage rows."}
     - {key: recall, label: Recall, heading: Recalls, colour: green,
@@ -231,6 +232,9 @@ flow:
     beside:
       - {kind: sentiment, from: api,
          what: "The sentiment scorer of the API (src/api/sentiment_autoscorer.py) posts its embedding and chat calls to the LiteLLM service itself, which sends them to the local runtime: they do not pass her gateway."}
+    # The values of routeSkill, in an entry of the catalog of models, that mean: its calls pass the LiteLLM service. An
+    # entry that says otherwise is drawn from her gateway straight to its provider.
+    service_routes: [litellm]
     # A row of the usage table whose model is like one of these is no model call (a skill's own record of a tool call).
     not_models: ["skill:%"]
   # Sentences the legend of a page adds to its own. both (a kind of line): a head at each end.
