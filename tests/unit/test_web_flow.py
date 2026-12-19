@@ -511,10 +511,10 @@ _TRACED = [
 TRACE = {
     "from": {"id": "job:j1", "kind": "job", "label": "Morning"}, "period": {"minutes": 60},
     "bases": [{"key": "measured", "label": "measured in the period", "what": ""}, {"key": "declared", "label": "declared in the code", "what": ""}],
-    "kinds": [{"key": key, "label": label, "drawn_as": drawn, "through": through, "back": back} for key, label, drawn, through, back in (
-        ("schedule", "Scheduled run", "schedule", None, False), ("delegation", "Delegation", "delegation", None, False),
-        ("tool", "Tool call", "tool", None, False), ("request", "Request to the API", "tool", "api_client", False),
-        ("write", "Write", "write", "orm", False), ("read", "Read", "recall", "orm", True))],
+    "kinds": [{"key": key, "label": label, "colour": colour, "through": through, "back": back} for key, label, colour, through, back in (
+        ("schedule", "Scheduled run", "amber", None, False), ("delegation", "Delegation", "pink", None, False),
+        ("tool", "Tool call", "cyan", None, False), ("request", "Request to the API", "cyan", "api_client", False),
+        ("write", "Write", "blue", "orm", False), ("read", "Read", "green", "orm", True))],
     "steps": [
         _step("schedule", "job:j1", "agent:aria", "measured", 3, ["allowance"]),
         _step("tool", "agent:aria", "tool:goals:add_goal", "measured", 5, ["consent_gate"]),
@@ -540,7 +540,7 @@ TRACE = {
 TRACE_LINES = """() => [...document.querySelectorAll('.flow-trace-step')].map(step => [step.getAttribute('aria-label'),
     step.classList.contains('is-declared'), step.querySelectorAll('.flow-trace-count').length,
     getComputedStyle(step.querySelector('.flow-trace-line')).strokeDasharray !== 'none', step.querySelectorAll('.flow-trace-guard').length,
-    [...step.classList].find(name => name.startsWith('flow-kind-'))])"""
+    [...step.classList].find(name => name.startsWith('flow-colour-'))])"""
 TRACED = "() => [...document.querySelectorAll('.flow-node.is-traced')].map(node => node.dataset.node)"
 
 
@@ -568,11 +568,11 @@ def test_the_filter_traces_what_is_chosen_measured_lines_are_solid_with_a_count_
     assert _traces(seen) == ["/api/flow/trace", "/api/flow/trace?from=job%3Aj1"]
     # Each line of the trace: [words, declared, figures on it, dashed, guard marks, the colour it takes].
     assert page.evaluate(TRACE_LINES) == [
-        ["Engine to Aria, Scheduled run, measured: 3", False, 1, False, 1, "flow-kind-schedule"],
-        ["Aria to Skills, Tool call, measured: 5", False, 1, False, 1, "flow-kind-tool"],
-        ["Skills to API, Request to the API, declared, not counted", True, 0, True, 1, "flow-kind-tool"],
-        ["API to Memory, Write, declared, not counted", True, 0, True, 0, "flow-kind-write"],
-        ["Memory to API, Read, declared, not counted", True, 0, True, 0, "flow-kind-recall"],
+        ["Engine to Aria, Scheduled run, measured: 3", False, 1, False, 1, "flow-colour-amber"],
+        ["Aria to Skills, Tool call, measured: 5", False, 1, False, 1, "flow-colour-cyan"],
+        ["Skills to API, Request to the API, declared, not counted", True, 0, True, 1, "flow-colour-cyan"],
+        ["API to Memory, Write, declared, not counted", True, 0, True, 0, "flow-colour-blue"],
+        ["Memory to API, Read, declared, not counted", True, 0, True, 0, "flow-colour-green"],
     ]
     assert page.locator(".flow-trace-step.is-measured .flow-trace-count").all_text_contents() == ["3", "5"]
     # The path is lit across the layers and the rest is dimmed; a hidden agent stands in its parent.
@@ -649,3 +649,20 @@ def test_the_chat_header_has_one_link_to_the_open_conversation_on_the_diagram():
     assert "`/architecture?trace=session:${encodeURIComponent(sessionId)}`" in chat and "link.hidden = !sessionId" in chat
     # The diagram is not embedded in the chat page.
     assert "_flow.html" not in chat and "flow.js" not in chat
+
+
+def test_the_label_the_icon_and_the_colour_of_a_box_or_a_line_are_the_answers_not_the_scripts(page, dashboard):
+    script = (WEB / "static/js/flow.js").read_text(encoding="utf-8")
+    partial = (WEB / "templates/_flow.html").read_text(encoding="utf-8")
+    # No icon and no kind of line is typed in the script; the partial holds colours by token, not by kind.
+    assert not re.search(r"[\U0001F300-\U0001FAFF\u2600-\u26FF]", script) and "flow-kind-" not in partial
+    answer = {**FLOW, "nodes": [{**node, "icon": "#"} if node["id"] == "engine" else node for node in FLOW["nodes"]],
+              "kinds": [{**kind, "colour": "cyan" if kind["key"] == "tool" else "nothing"} for kind in FLOW["kinds"]]}
+    seen = _open(page, dashboard, answer=answer)
+    assert page.locator('[data-node="engine"] .flow-node-icon').text_content() == "#"
+    line = page.locator(".flow-edge.flow-kind-tool").first
+    assert "flow-colour-cyan" in line.get_attribute("class")
+    colour = "element => getComputedStyle(element).getPropertyValue('--flow-colour').trim()"
+    assert line.evaluate(colour) == "#22d3ee" and page.locator("#flow-legend li.flow-colour-cyan").count() == 1
+    # A token the page does not hold falls back to the colour of the text.
+    assert page.locator(".flow-edge.flow-kind-recall").first.evaluate(colour) != "#22d3ee" and seen.errors == []

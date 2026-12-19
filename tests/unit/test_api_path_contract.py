@@ -243,7 +243,7 @@ def test_the_declared_map_holds_the_calls_this_test_reads_and_the_routes_the_app
     built = declared_map.build(ROOT, API, consent=lambda name: name.endswith("__held"))
     sites, _ = call_sites(ROOT)
     called = {declared_map.route_key(site[3], site[4]) for site in sites if (site[0], site[3], site[4]) not in TOLERATED}
-    manifests = {path.parent.name for path in (ROOT / "aria_skills").glob("*/skill.json")}
+    manifests = {path.parent.name for path in (ROOT / "aria_skills").glob("[!_]*/skill.json")}
 
     with capsys.disabled():
         print(f"\n16-T declared map: {built['sizes']}")

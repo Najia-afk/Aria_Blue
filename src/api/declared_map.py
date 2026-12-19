@@ -342,6 +342,8 @@ def _manifest_tools(root: Path) -> dict[str, list[str]]:
     """{skill: the names of the tools its manifest declares}."""
     found = {}
     for manifest in sorted((root / "aria_skills").glob("*/skill.json")):
+        if manifest.parent.name.startswith("_"):  # a template or a support folder, not a skill an agent holds
+            continue
         try:
             declared = json.loads(manifest.read_text(encoding="utf-8")).get("tools") or []
         except (OSError, ValueError):

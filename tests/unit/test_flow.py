@@ -355,7 +355,9 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert groups["routers"] == [{"label": "flow", "count": 3}] and figures == {"Routers": 1, "Routes": 3}
     # A store group: the estimate of the database's statistics and the rows written, table by table.
     body, figures, groups = _node(client, "store:memory")
-    assert figures == {"Tables": 7, "Rows, estimated": 160, "Rows written in the period": 7}
+    # 16-T: the tables of a group are those the catalog's rule puts in it, of all the ORM maps.
+    held = next(len(tables) for key, _, tables in flow.STORE_GROUPS if key == "memory")
+    assert figures == {"Tables": held, "Rows, estimated": 160, "Rows written in the period": 7}
     assert groups["tables"][0] == {"label": "aria_data.memories", "count": 2, "sub": "about 120 rows", "estimate": 120}
     assert [child["id"] for child in body["children"][:2]] == ["table:aria_data.thoughts", "table:aria_data.memories"]
     assert {edge["target"]: edge["count"] for edge in body["edges"]} == {"table:aria_data.thoughts": 5, "table:aria_data.memories": 2}
@@ -620,7 +622,7 @@ def test_the_declared_map_of_this_code_names_the_models_that_exist_and_the_table
     mapped = flow.declared()
     assert declared_map.orm_models(declared_map.Path(flow.__file__).resolve().parents[1]) == real
     assert mapped["unavailable"] == [] and mapped["sizes"]["tools_with_a_route"] > 150 and mapped["sizes"]["routes_with_a_table"] > 200
-    assert {flow._table(column) for _, _, columns in flow.STORE_GROUPS for column in columns} <= set(mapped["tables"])
+    assert {name for _, _, tables in flow.STORE_GROUPS for name, _ in tables} == set(mapped["tables"]) == set(real.values())
     # The gate is the engine's own: a tool it holds carries its name, a safe one does not.
     assert mapped["tools"]["tool:api_client:create_thought"]["guards"] == []
     assert any(tool["guards"] == ["consent_gate"] for tool in mapped["tools"].values())
@@ -657,3 +659,128 @@ def test_a_private_or_unknown_session_is_404_and_none_of_its_messages_is_read(tr
     assert client.get("/flow/trace", params={"from": "session:not-an-id"}).status_code == 404
     assert not any(_trace_reads(sql) in ("messages", "started", "invocations", "runs") for sql, _ in session.sent)
     assert f"session:{S1}" not in {item["id"] for item in client.get("/flow/trace").json()["items"]}
+
+
+# ── PKG 16-T: what the diagram shows is the catalog's choice or a fact that is read, never a typed list ──
+
+import ast  # noqa: E402
+from pathlib import Path  # noqa: E402
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_every_table_of_the_orm_is_in_exactly_one_store_group_and_a_new_one_falls_in_the_last(api):
+    client, _, _, flow = api
+    from db.models import Base
+    from sqlalchemy import Column, DateTime, MetaData, Table
+
+    names = [name for _, _, tables in flow.STORE_GROUPS for name, _ in tables]
+    assert sorted(names) == sorted(Base.metadata.tables) and len(names) == len(set(names))
+    assert [key for key, _, _ in flow.STORE_GROUPS] == [rule["key"] for rule in FLOW["stores"]]
+    # A table nobody listed: no rule names it, the last group catches it and the diagram shows it, not counted.
+    new = Table("something_new", MetaData(), Column("created_at", DateTime), schema="aria_data")
+    groups = flow.store_groups({**Base.metadata.tables, new.fullname: new})
+    last = FLOW["stores"][-1]["key"]
+    assert [(key, column) for key, _, tables in groups for name, column in tables if name == new.fullname] == [(last, None)]
+    nodes = {node["id"]: node for node in client.get("/flow").json()["nodes"]}
+    other = nodes[f"store:{last}"]
+    assert other["tables"] and other["sub"] == f"{len(other['tables'])} tables" and other["opens"] is True
+    body, figures, groups = _node(client, f"store:{last}")
+    assert figures["Tables"] == len(other["tables"]) and figures["Rows written in the period"] is None
+    assert len(body["children"]) + body["more_children"] == len(other["tables"]) and body["idle"] == 0
+    assert {child["sub"] for child in body["children"]} == {"not counted"} and {child["count"] for child in body["children"]} == {None}
+    # Only a table the catalog counts is read for its rows of the period.
+    counted = {name for rule in FLOW["stores"] for name in rule.get("tables", [])}
+    assert {name for _, _, tables in flow.STORE_GROUPS for name, column in tables if column is not None} == counted
+
+
+def test_every_skill_manifest_and_every_included_router_is_in_the_answer_of_its_box(api):
+    client, _, _, flow = api
+    import declared_map
+
+    manifests = {path.parent.name for path in (REPO / "aria_skills").glob("[!_]*/skill.json")}
+    body, figures, groups = _node(client, "skills")
+    assert manifests and manifests <= {skill["name"] for skill in flow.skill_registry()} and manifests == set(flow.declared()["skills"])
+    assert figures["Skills"] >= len(manifests) and len(groups["skills"]) + body["groups"][0]["more"] == figures["Skills"]
+    assert len(body["children"]) + body["more_children"] == figures["Skills"]
+    # The API box is read from the application: every router it includes, with the number of its routes.
+    extra = flow.APIRouter()
+    extra.add_api_route("/extra", lambda: {}, methods=["GET"])
+    app = FastAPI()
+    app.include_router(flow.router)
+    app.include_router(extra, prefix="/more")
+    inside = flow._api_inside(app)
+    assert {child["id"] for child in inside["children"]} == {"router:flow", f"router:{__name__.rsplit('.', 1)[-1]}"}
+    # And what a trace can start from holds every router main.py includes, read from the code.
+    included, registering = declared_map._included(REPO / "src" / "api")
+    listed = {item["id"] for item in flow._traceable(flow.declared(), flow._Agents([]), {})}
+    assert {f"router:{module}" for module, _ in included if not included[(module, _)]} - {"router:engine_roundtable", "router:engine_chat"} <= listed | {
+        f"router:{module}" for module, variable in included if not any(route["router"] == module for route in flow.declared()["routes"].values())}
+    assert {f"router:{module}" for module, _ in registering} <= listed
+    # A router included under a condition is listed only where the application serves it.
+    assert "router:telegram" in listed and "router:telegram" not in {
+        item["id"] for item in flow._traceable(flow._as_served(flow.declared(), app), flow._Agents([]), {})}
+
+
+def test_every_kind_of_line_and_of_step_the_route_can_answer_has_a_label_and_a_colour_the_page_holds(api):
+    client, _, _, flow = api
+    tree = ast.parse(Path(flow.__file__).read_text(encoding="utf-8"))
+    partial = (REPO / "src/web/templates/_flow.html").read_text(encoding="utf-8")
+    tokens = set(re.findall(r"^    \.flow-colour-([a-z]+) \{", partial, re.M))
+    kinds = {kind["key"]: kind for kind in FLOW["kinds"]}
+    steps = {kind["key"]: kind for kind in FLOW["trace"]["kinds"]}
+    for kind in [*kinds.values(), *steps.values()]:
+        assert kind["label"] and kind["colour"] in tokens, kind
+    assert all(kind["heading"] and kind["what"] for kind in kinds.values())
+    # In the code: the kind of every line it makes and of every step it takes, read from its calls.
+    strings = lambda node: {inner.value for inner in ast.walk(node) if isinstance(inner, ast.Constant) and isinstance(inner.value, str)}  # noqa: E731
+    calls = [node for node in ast.walk(tree) if isinstance(node, ast.Call) and len(node.args) > 2]
+    literal = lambda call: {call.args[2].value} if isinstance(call.args[2], ast.Constant) else set()  # noqa: E731
+    lines = {kind for call in calls if getattr(call.func, "id", "") == "_edge" for kind in literal(call)}
+    taken = {kind for call in calls if getattr(call.func, "attr", "") == "step" for kind in literal(call)}
+    assert lines and lines <= set(kinds) and taken and taken | {"read", "write"} == set(steps)
+    families = {name for node in ast.walk(tree) if isinstance(node, ast.FunctionDef) and node.name == "_ticket_edges"
+                for name in strings(node) if name in ("ticket", "result")}
+    assert families <= set(kinds)
+    # In the answers: every line has a kind of the catalog, and the page is told the colour of each.
+    body = client.get("/flow").json()
+    assert {edge["kind"] for edge in body["edges"]} <= set(kinds) == {kind["key"] for kind in body["kinds"]}
+    assert all(kind["colour"] == kinds[kind["key"]]["colour"] for kind in body["kinds"])
+    # The boxes, the layers and their order are the catalog's, and every fixed box has its icon.
+    assert [layer["key"] for layer in body["layers"]] == [layer["key"] for layer in FLOW["layers"]]
+    fixed = {node["id"]: node for node in body["nodes"] if node["role"] == node["id"]}
+    assert list(fixed) == [box["id"] for box in sorted(FLOW["boxes"], key=lambda box: [layer["key"] for layer in FLOW["layers"]].index(box["layer"]))]
+    assert all((fixed[box["id"]]["label"], fixed[box["id"]]["sub"], fixed[box["id"]]["icon"]) == (box["label"], box["sub"], box["icon"])
+               for box in FLOW["boxes"]) and all(node["icon"] for node in body["nodes"])
+
+
+def test_no_agent_skill_table_model_or_provider_name_is_typed_in_the_route_or_the_script(api):
+    _, _, _, flow = api
+    import yaml
+    from db.models import Base
+
+    models = yaml.safe_load((REPO / "aria_models/models.yaml").read_text(encoding="utf-8"))
+    named = lambda held: set(held) if isinstance(held, dict) else {entry.get("id") or entry.get("name") for entry in held or [] if isinstance(entry, dict)}  # noqa: E731
+    registries = {
+        "skill": {path.parent.name for path in (REPO / "aria_skills").glob("*/skill.json")},
+        "agent": set(re.findall(r"^## ([a-z][a-z_]+)(?: \(|$)", (REPO / "aria_mind/AGENTS.md").read_text(encoding="utf-8"), re.M)),
+        "model": named(models.get("models")),
+        "provider": named(models.get("providers")) | {entry.get("provider") for entry in (
+            models["models"].values() if isinstance(models.get("models"), dict) else models.get("models") or []) if isinstance(entry, dict)},
+    }
+    assert all(names - {None} for names in registries.values()) and len(registries["skill"]) > 40 and len(registries["agent"]) > 5
+    # The catalog's own words (a layer, a box, a kind, a store group) are not names of a registry.
+    own = {entry[key] for section, key in (("layers", "key"), ("boxes", "id"), ("kinds", "key"), ("stores", "key")) for entry in FLOW[section]}
+    own |= {entry["key"] for section in ("kinds", "path") for entry in FLOW["trace"][section]}
+    typed = {name for names in registries.values() for name in names if name} - own
+    tables = set(Base.metadata.tables)
+    route = ast.parse(Path(flow.__file__).read_text(encoding="utf-8"))
+    constants = {node.value for node in ast.walk(route) if isinstance(node, ast.Constant) and isinstance(node.value, str)}
+    assert not constants & typed, sorted(constants & typed)
+    assert not [(table, text[:60]) for text in constants for table in tables if table in text]
+    script = (REPO / "src/web/static/js/flow.js").read_text(encoding="utf-8")
+    quoted = set(re.findall(r"['\"`]([A-Za-z0-9_.:-]+)['\"`]", script))
+    # Two skills are named as words of the browser are: the event a script listens to and an attribute of SVG.
+    browser = {"focus", "x"}
+    assert not (quoted & typed) - browser, sorted((quoted & typed) - browser)
+    assert not [table for table in tables if table in script]

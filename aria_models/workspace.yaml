@@ -113,6 +113,92 @@ flow:
   periods: [60, 1440, 10080]
   refresh_seconds: 30
   parts: 6
+  # What the diagram shows (16-T). A choice lives here and is read by the route; a fact is read by the
+  # route from where it is held (agents, jobs, skill manifests, the application's routes, the ORM's tables).
+  # The layers in the order a page draws them; outside: beside the layers, not one of them.
+  layers:
+    - {key: operator, label: Operator}
+    - {key: engine, label: Engine}
+    - {key: agents, label: Agents}
+    - {key: skills, label: Skills}
+    - {key: api_client, label: API client}
+    - {key: api, label: API}
+    - {key: orm, label: ORM}
+    - {key: database, label: Database}
+    - {key: models, label: Models, outside: true}
+  # The layer the agents stand in and the layer the store groups stand in.
+  agents_layer: agents
+  stores_layer: database
+  # The fixed boxes, in the order of their layer: label, sub-line, icon; opens: it has an inside to draw.
+  boxes:
+    - {id: operator, layer: operator, label: Operator, sub: "dashboard, chat", icon: "\U0001F464"}
+    - {id: engine, layer: engine, label: Engine, sub: "scheduler, sessions", icon: "\u2699\uFE0F", opens: true}
+    - {id: skills, layer: skills, label: Skills, sub: tools of the agents, icon: "\U0001F9F0", opens: true}
+    - {id: api_client, layer: api_client, label: API client, sub: how every skill reaches the API, icon: "\U0001F50C"}
+    - {id: api, layer: api, label: API, sub: FastAPI routes, icon: "\U0001F680", opens: true}
+    - {id: orm, layer: orm, label: ORM, sub: SQLAlchemy models, icon: "\U0001F9E9"}
+    - {id: embedding, layer: models, label: Embeddings, sub: local model, icon: "\U0001F9EC"}
+    - {id: gateway, layer: models, label: Model gateway, sub: every model call, icon: "\u26A1", opens: true}
+    - {id: provider, layer: models, label: Provider, sub: answers requests, icon: "\u2601\uFE0F", opens: true}
+  # The icon of a box that is read, by its role.
+  icons: {agent: "\U0001F916", store: "\U0001F5C4\uFE0F"}
+  # The kinds of line: the name on a line, the heading of its lines in the table, once what they count,
+  # and the colour token of the page (templates/_flow.html holds the colours, by token).
+  kinds:
+    - {key: chat, label: "Operator's chat", heading: "Operator's chat", colour: purple,
+       what: "Provider requests made for the operator's chat."}
+    - {key: schedule, label: Scheduled run, heading: Scheduled runs, colour: amber,
+       what: "Runs of scheduled jobs the scheduler started for an agent. A skipped cycle was not started and is not counted."}
+    - {key: delegation, label: Delegation, heading: Delegations, colour: pink,
+       what: "Sessions a session of the first agent started for the second."}
+    - {key: tool, label: Tool call, heading: Tool calls, colour: cyan,
+       what: "Tool calls as stored. From Skills on they stand for the requests to the API, which are not stored."}
+    - {key: model, label: Provider request, heading: Provider requests, colour: violet,
+       what: "Requests the gateway sent to a provider."}
+    - {key: embedding, label: Embedding, heading: Embeddings, colour: teal,
+       what: "Queries of semantic recalls, embedded by the local model or answered from its cache."}
+    - {key: recall, label: Recall, heading: Recalls, colour: green,
+       what: "Recalls that searched. One that was off by policy is not counted."}
+    - {key: write, label: Rows written, heading: Rows written, colour: blue,
+       what: "Rows created in the period, by the creation time of each table."}
+    - {key: post, label: Post sent, heading: Posts, colour: orange,
+       what: "Posts sent on the platforms of the brief digest."}
+    - {key: ticket, label: Ticket queued, heading: Tickets queued, colour: yellow,
+       what: "Tickets an agent queued for the executor."}
+    - {key: result, label: Executor result, heading: Executor results, colour: lime,
+       what: "Results of the executor an agent handed in."}
+  # The store groups of the database, in order. A table of the ORM is in the first group one of whose
+  # patterns matches its full name (schema.table; * and ? as in a file name). tables: its rows created
+  # in the period are counted, by the first of created_columns it has. also: shown with the database's
+  # estimate, not counted (a count reads the table). The last group catches every table no rule names,
+  # so a new table is never missing from the picture.
+  created_columns: [created_at, started_at, posted_at]
+  stores:
+    - key: memory
+      label: Memory
+      tables: [aria_data.memories, aria_data.semantic_memories, aria_data.working_memory, aria_data.thoughts,
+               aria_data.knowledge_entities, aria_data.knowledge_relations, aria_data.lessons_learned]
+      also: ["aria_data.working_memory_*", "aria_data.knowledge_*"]
+    - key: tickets_goals
+      label: Tickets and goals
+      tables: [aria_data.tickets, aria_data.ticket_events, aria_data.ticket_runs, aria_data.ticket_queue,
+               aria_data.goals, aria_data.improvement_proposals]
+      also: ["aria_data.ticket_*", aria_data.hourly_goals, aria_data.sprints]
+    - key: sessions
+      label: Sessions
+      tables: [aria_engine.chat_sessions, aria_engine.chat_messages, aria_engine.runs, aria_data.agent_sessions,
+               aria_data.session_messages]
+      also: ["aria_engine.chat_*"]
+    - key: usage
+      label: Usage
+      tables: [aria_data.model_usage, aria_data.skill_invocations, aria_data.activity_log, aria_engine.recall_log,
+               aria_data.heartbeat_log]
+    - key: social
+      label: Social
+      tables: [aria_data.social_posts, aria_data.website_sources]
+    - key: other
+      label: Other
+      also: ["*"]
   # GET /flow/node/{id} (14-Z): the children a page draws under an open node, the rows of one list of its panel.
   children: 12
   rows: 60
@@ -128,6 +214,32 @@ flow:
     steps: 400
     rows: 40
     matches: 12
+    # The words of the two bases of a step, and of a conversation's own rows.
+    bases:
+      measured:
+        label: measured in the period
+        what: "Counted from stored rows of the period: runs, sessions, and the tool calls stored with their messages."
+      declared:
+        label: declared in the code
+        what: "Read from the code or a registry, not counted: which route a tool call reached and which table a request touched is stored nowhere."
+      session_measured: measured from the rows of this conversation
+    # The kinds of a step: its words, the colour token of its line, the box its line passes through,
+    # and back: drawn back from its target (a read comes back from the database).
+    kinds:
+      - {key: schedule, label: Scheduled run, colour: amber}
+      - {key: delegation, label: Delegation, colour: pink}
+      - {key: tool, label: Tool call, colour: cyan}
+      - {key: holds, label: Holds the skill, colour: cyan}
+      - {key: request, label: Request to the API, colour: cyan, through: api_client}
+      - {key: write, label: "Write: towards the database", colour: blue, through: orm}
+      - {key: read, label: "Read: back from the database", colour: green, through: orm, back: true}
+    # The groups of a path in the order a page lists them, by the kind of their nodes.
+    path:
+      - {key: job, label: Jobs}
+      - {key: agent, label: Agents}
+      - {key: tool, label: Tools}
+      - {key: route, label: Routes}
+      - {key: table, label: Tables}
   # The page of the dashboard a node leads to, by the id of the node, else by its kind.
   links:
     agent: {href: /agent-manager, label: Agents}

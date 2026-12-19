@@ -21,6 +21,7 @@ import logging
 import uuid
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from fnmatch import fnmatchcase
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
@@ -35,7 +36,7 @@ from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_models import workspace as workspace_catalog
 from db.models import (
-    ActivityLog, AgentSession, EngineChatMessage, EngineChatMessageArchive, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
+    ActivityLog, AgentSession, EngineAgentState, EngineChatMessage, EngineChatMessageArchive, EngineChatSession, EngineChatSessionArchive, EngineCronJob, EngineRun, Goal, HeartbeatLog,
     ImprovementProposal, KnowledgeEntity, KnowledgeRelation, LessonLearned, Memory, ModelUsage, RecallLog,
     SemanticMemory, SessionMessage, SkillInvocation, SocialPost, Thought, Ticket, TicketEvent, TicketQueueEntry,
     TicketRun, WebsiteSource, WorkingMemory,
@@ -49,51 +50,36 @@ _FLOW = workspace_catalog.value("flow")
 # What went out, as the brief digest names it: a post on one of these platforms is a post sent.
 _PUBLISHED = workspace_catalog.value("digests", "brief")["published_platforms"]
 
-# The layers in the order a page draws them: who starts work, then the architecture's own from
-# the agents down to the database. The models are beside them, not one of them.
-LAYERS = (
-    ("operator", "Operator"), ("engine", "Engine"), ("agents", "Agents"), ("skills", "Skills"),
-    ("api_client", "API client"), ("api", "API"), ("orm", "ORM"), ("database", "Database"),
-)
-OUTSIDE_LAYER = ("models", "Models")
-
-# The stores of the database by group, each table by the column that holds when a row was
-# created. Written here and nowhere else: the nodes, the write counts and the page come from it.
-STORE_GROUPS = (
-    ("memory", "Memory", (
-        Memory.created_at, SemanticMemory.created_at, WorkingMemory.created_at, Thought.created_at,
-        KnowledgeEntity.created_at, KnowledgeRelation.created_at, LessonLearned.created_at)),
-    ("tickets_goals", "Tickets and goals", (
-        Ticket.created_at, TicketEvent.created_at, TicketRun.started_at, TicketQueueEntry.created_at,
-        Goal.created_at, ImprovementProposal.created_at)),
-    ("sessions", "Sessions", (
-        EngineChatSession.created_at, EngineChatMessage.created_at, EngineRun.started_at,
-        AgentSession.started_at, SessionMessage.created_at)),
-    ("usage", "Usage", (
-        ModelUsage.created_at, SkillInvocation.created_at, ActivityLog.created_at, RecallLog.created_at,
-        HeartbeatLog.created_at)),
-    ("social", "Social", (SocialPost.posted_at, WebsiteSource.created_at)),
-)
-
-# The kinds of an edge: its name on a line, the heading of its lines in a table and, once, what
-# they count. A page gives each its colour.
-KINDS = (
-    ("chat", "Operator's chat", "Operator's chat", "Provider requests made for the operator's chat."),
-    ("schedule", "Scheduled run", "Scheduled runs",
-     "Runs of scheduled jobs the scheduler started for an agent. A skipped cycle was not started and is not counted."),
-    ("delegation", "Delegation", "Delegations", "Sessions a session of the first agent started for the second."),
-    ("tool", "Tool call", "Tool calls",
-     "Tool calls as stored. From Skills on they stand for the requests to the API, which are not stored."),
-    ("model", "Provider request", "Provider requests", "Requests the gateway sent to a provider."),
-    ("embedding", "Embedding", "Embeddings", "Queries of semantic recalls, embedded by the local model or answered from its cache."),
-    ("recall", "Recall", "Recalls", "Recalls that searched. One that was off by policy is not counted."),
-    ("write", "Rows written", "Rows written", "Rows created in the period, by the creation time of each table."),
-    ("post", "Post sent", "Posts", "Posts sent on the platforms of the brief digest."),
-    ("ticket", "Ticket queued", "Tickets queued", "Tickets an agent queued for the executor."),
-    ("result", "Executor result", "Executor results", "Results of the executor an agent handed in."),
-)
+# What is a choice comes from the catalog (section `flow`): the layers and their order, the fixed
+# boxes, the kinds of line with their label and colour, the store groups with the rule that puts a
+# table in one. What is a fact is read: the tables from the ORM's metadata here; the agents, the
+# jobs, the skills, the routers and the routes where their boxes are answered. Nothing is listed twice.
+LAYERS = tuple((layer["key"], layer["label"]) for layer in _FLOW["layers"] if not layer.get("outside"))
+OUTSIDE_LAYER = next((layer["key"], layer["label"]) for layer in _FLOW["layers"] if layer.get("outside"))
+KINDS = tuple((kind["key"], kind["label"], kind["heading"], kind["what"]) for kind in _FLOW["kinds"])
+_COLOUR = {kind["key"]: kind["colour"] for kind in _FLOW["kinds"]}
 # The nodes with an inside a page can draw under them; an agent has one when it has sub-agents.
-OPENS = frozenset({"engine", "skills", "api", "gateway", "provider"})
+OPENS = frozenset(box["id"] for box in _FLOW["boxes"] if box.get("opens"))
+
+
+def store_groups(tables, rules=_FLOW["stores"], created=_FLOW["created_columns"]) -> tuple:
+    """The store groups of the database: (key, label, tables), a table being (its full name, the column that
+    holds when a row was created, or None: its rows of the period are not counted). ``tables`` are those of
+    the ORM's metadata. A table is in the first group one of whose patterns matches its full name; the last
+    rule of the catalog catches all, so every table is in exactly one group."""
+    left, groups = dict(tables), []
+    for rule in rules:
+        held = []
+        for pattern in [*rule.get("tables", []), *rule.get("also", [])]:
+            counted = pattern in rule.get("tables", [])
+            for name in sorted(name for name in left if fnmatchcase(name, pattern)):
+                columns = left.pop(name).c
+                held.append((name, next((columns[key] for key in created if counted and key in columns), None)))
+        groups.append((rule["key"], rule["label"], tuple(held)))
+    return tuple(groups)
+
+
+STORE_GROUPS = store_groups(Memory.metadata.tables)
 OTHER_AGENTS = "agent:other"
 _SEARCHED = (recall_policy.SENT, recall_policy.NOTHING)
 NOTE = (
@@ -103,8 +89,9 @@ NOTE = (
 )
 
 
-def _table(column) -> str:
-    return column.class_.__table__.fullname
+def _t(model) -> str:
+    """The full name of a model's table as the ORM maps it: no table name is typed in this module."""
+    return model.__table__.fullname
 
 
 def _store(key: str) -> str:
@@ -167,13 +154,13 @@ class _Agents:
     def nodes(self) -> list[dict]:
         parents = {self.parent(agent) for agent in self.listed or []}
         nodes = [{
-            "id": f"agent:{agent['agent_id']}", "layer": "agents", "role": "agent",
+            "id": f"agent:{agent['agent_id']}", "layer": _FLOW["agents_layer"], "role": "agent", "icon": _FLOW["icons"].get("agent"),
             "label": agent.get("display_name") or agent["agent_id"], "sub": agent.get("focus_type") or "",
             "isolated": bool(agent.get("isolated")), "delegable": bool(agent.get("delegable")),
             "parent": self.parent(agent), "opens": f"agent:{agent['agent_id']}" in parents,
         } for agent in self.listed or []]
         if self.other:
-            nodes.append({"id": OTHER_AGENTS, "layer": "agents", "role": "agent", **self.other_words(),
+            nodes.append({"id": OTHER_AGENTS, "layer": _FLOW["agents_layer"], "role": "agent", "icon": _FLOW["icons"].get("agent"), **self.other_words(),
                           "isolated": False, "delegable": False, "parent": None, "opens": False})
         return nodes
 
@@ -187,7 +174,7 @@ class _Agents:
 
 async def agent_list() -> list[dict] | None:
     """The agents as GET /engine/agents serves them, each with the parent its row of
-    aria_engine.agent_state holds; None when the list cannot be read."""
+    the agent table holds; None when the list cannot be read."""
     try:
         from routers.engine_agents import _served, get_loaded_pool, get_pool
 
@@ -247,7 +234,7 @@ async def _schedule_edges(source: _Source, since: datetime, agents: _Agents) -> 
     rows = await source.rows("scheduled runs", _grouped(
         (EngineRun.agent_id, EngineRun.outcome), EngineRun.kind == engine_runs.CRON, EngineRun.started_at >= since,
         EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED)))
-    what = ("Runs of scheduled jobs the scheduler started for this agent, by outcome (aria_engine.runs, kind "
+    what = (f"Runs of scheduled jobs the scheduler started for this agent, by outcome ({_t(EngineRun)}, kind "
             f"{engine_runs.CRON}; none: still open). A skipped cycle was not started and is not counted.")
     return [_edge("engine", node, "schedule", parts, what) for node, parts in _by_agent(agents, rows).items()]
 
@@ -263,7 +250,7 @@ def _delegations(since: datetime):
 
 async def _delegation_edges(source: _Source, since: datetime, agents: _Agents) -> list[dict]:
     rows = await source.rows("delegations", _delegations(since))
-    what = ("Sessions a session of the first agent started for the second (aria_engine.chat_sessions that name "
+    what = (f"Sessions a session of the first agent started for the second ({_t(EngineChatSession)} that name "
             "their starter). A starter that is archived counts under other agents.")
     pairs: dict = {}
     for starter, started, count in rows or []:
@@ -275,10 +262,10 @@ async def _tool_edges(source: _Source, since: datetime, agents: _Agents) -> list
     rows = await source.rows("tool calls", _grouped(
         (SkillInvocation.agent_id, SkillInvocation.skill_name), SkillInvocation.created_at >= since))
     by_skill = _by(rows, 1)
-    through = ("Tool calls of all agents, by skill (aria_data.skill_invocations). A call reaches the API through "
+    through = (f"Tool calls of all agents, by skill ({_t(SkillInvocation)}). A call reaches the API through "
                "api_client; the requests themselves are not stored, so this is the calls, not the requests.")
     return [
-        *[_edge(node, "skills", "tool", parts, "Tool calls this agent made, by skill (aria_data.skill_invocations).")
+        *[_edge(node, "skills", "tool", parts, f"Tool calls this agent made, by skill ({_t(SkillInvocation)}).")
           for node, parts in _by_agent(agents, rows).items()],
         _edge("skills", "api_client", "tool", by_skill, through),
         _edge("api_client", "api", "tool", by_skill, through),
@@ -290,7 +277,7 @@ async def _model_edges(source: _Source, since: datetime) -> list[dict]:
         (ModelUsage.request_class, ModelUsage.provider), ModelUsage.created_at >= since,
         ModelUsage.call_kind.in_(sorted(PROVIDER_REQUEST_KINDS))))
     by_class, by_provider = _by(rows, 0), _by(rows, 1)
-    table = "aria_data.model_usage, the call kinds of a provider request"
+    table = f"{_t(ModelUsage)}, the call kinds of a provider request"
     return [
         _edge("operator", "engine", "chat", None,
               f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}).",
@@ -304,28 +291,31 @@ async def _recall_edges(source: _Source, since: datetime) -> list[dict]:
     rows = await source.rows("recalls", _grouped((RecallLog.kind, RecallLog.outcome), RecallLog.created_at >= since))
     searched = None if rows is None else [row for row in rows if row[1] in _SEARCHED]
     of_kind = lambda kind: None if searched is None else _by([row for row in searched if row[0] == kind], 1)  # noqa: E731
-    counted = (f"aria_engine.recall_log, outcome {' or '.join(_SEARCHED)}; a recall that was off by policy or "
+    counted = (f"{_t(RecallLog)}, outcome {' or '.join(_SEARCHED)}; a recall that was off by policy or "
                "kept from an isolated agent did not search and is not counted")
     return [
         _edge("engine", "embedding", "embedding", of_kind(recall_policy.SEMANTIC),
               f"Queries of semantic recalls: each is embedded by the local model or answered from its cache ({counted}). "
               "Embeddings made when a memory is stored are not here."),
-        _edge("engine", _store("memory"), "recall", of_kind(recall_policy.SEMANTIC),
+        _edge("engine", _store_with(SemanticMemory), "recall", of_kind(recall_policy.SEMANTIC),
               f"Semantic recalls that searched her memories, by outcome ({counted})."),
-        _edge("engine", _store("sessions"), "recall", of_kind(recall_policy.ARCHIVE),
+        _edge("engine", _store_with(EngineChatSession), "recall", of_kind(recall_policy.ARCHIVE),
               f"Recalls that searched the archived conversations, by outcome ({counted})."),
     ]
 
 
 def _created(column, since: datetime):
-    table = column.class_.__table__
+    table = column.table
     return select(literal(table.fullname), func.count()).select_from(table).where(column >= since)
 
 
 async def _write_edges(source: _Source, since: datetime) -> list[dict]:
     edges, total = [], Counter()
-    for key, label, columns in STORE_GROUPS:
-        rows = await source.rows(f"rows written: {label}", union_all(*(_created(column, since) for column in columns)))
+    for key, label, tables in STORE_GROUPS:
+        counted = [column_ for _, column_ in tables if column_ is not None]
+        if not counted:  # a group none of whose tables is counted has no line
+            continue
+        rows = await source.rows(f"rows written: {label}", union_all(*(_created(column_, since) for column_ in counted)))
         parts = _by(rows, 0)
         total = None if parts is None or total is None else total + Counter({label: sum(parts.values())})
         edges.append(_edge("orm", _store(key), "write", parts, f"Rows created in the period in the tables of {label}, by table."))
@@ -336,9 +326,9 @@ async def _write_edges(source: _Source, since: datetime) -> list[dict]:
 async def _post_edges(source: _Source, since: datetime) -> list[dict]:
     rows = await source.rows("posts sent", _grouped(
         (SocialPost.platform,), SocialPost.posted_at >= since, SocialPost.platform.in_(_PUBLISHED)))
-    what = (f"Posts sent, by platform (aria_data.social_posts on {', '.join(_PUBLISHED)}). "
+    what = (f"Posts sent, by platform ({_t(SocialPost)} on {', '.join(_PUBLISHED)}). "
             "What readers answered is not counted.")
-    return [_edge("api", _store("social"), "post", _by(rows, 0), what)]
+    return [_edge("api", _store_with(SocialPost), "post", _by(rows, 0), what)]
 
 
 async def _ticket_edges(source: _Source, since: datetime, agents: _Agents) -> list[dict]:
@@ -346,38 +336,41 @@ async def _ticket_edges(source: _Source, since: datetime, agents: _Agents) -> li
     results = await source.rows("executor results", _grouped(
         (TicketQueueEntry.agent_id,), TicketQueueEntry.ended_at >= since, TicketQueueEntry.result_event_id.isnot(None)))
     families = (
-        ("ticket", queued, "Tickets this agent queued for the executor (aria_data.ticket_queue, rows created)."),
-        ("result", results, "Executor results this agent handed in (aria_data.ticket_queue, rows that ended with a result)."),
+        ("ticket", queued, f"Tickets this agent queued for the executor ({_t(TicketQueueEntry)}, rows created)."),
+        ("result", results, f"Executor results this agent handed in ({_t(TicketQueueEntry)}, rows that ended with a result)."),
     )
     edges = []
     for kind, rows, what in families:
         by_node: Counter = Counter()
         for agent_id, count in rows or []:
             by_node[agents.node(agent_id, count)] += int(count)
-        edges.extend(_edge(node, _store("tickets_goals"), kind, None, what, count=count) for node, count in by_node.items())
+        edges.extend(_edge(node, _store_with(TicketQueueEntry), kind, None, what, count=count) for node, count in by_node.items())
     return edges
 
 
-def _nodes(agents: _Agents) -> list[dict]:
-    def one(node_id, layer, label, sub, **more):
-        return {"id": node_id, "layer": layer, "role": node_id, "label": label, "sub": sub, "opens": node_id in OPENS, **more}
+def _store_of(name: str) -> str | None:
+    """The store group a table is drawn in."""
+    return next((_store(key) for key, _, tables in STORE_GROUPS if any(name == held for held, _ in tables)), None)
 
-    stores = [{"id": _store(key), "layer": "database", "role": "store", "label": label,
-               "sub": f"{len(columns)} tables", "tables": [_table(column) for column in columns], "opens": True}
-              for key, label, columns in STORE_GROUPS]
-    return [
-        one("operator", "operator", "Operator", "dashboard, chat"),
-        one("engine", "engine", "Engine", "scheduler, sessions"),
-        *agents.nodes(),
-        one("skills", "skills", "Skills", "tools of the agents"),
-        one("api_client", "api_client", "API client", "how every skill reaches the API"),
-        one("api", "api", "API", "FastAPI routes"),
-        one("orm", "orm", "ORM", "SQLAlchemy models"),
-        *stores,
-        one("embedding", OUTSIDE_LAYER[0], "Embeddings", "local model"),
-        one("gateway", OUTSIDE_LAYER[0], "Model gateway", "every model call"),
-        one("provider", OUTSIDE_LAYER[0], "Provider", "answers requests"),
-    ]
+
+def _store_with(model) -> str | None:
+    """The store group that holds the table of a model: a line to a store names the model it counts."""
+    return _store_of(_t(model))
+
+
+def _nodes(agents: _Agents) -> list[dict]:
+    """The boxes of the catalog in the order of the layers, the agents and the store groups in their layers."""
+    boxes = [{"id": box["id"], "layer": box["layer"], "role": box["id"], "label": box["label"], "sub": box.get("sub") or "",
+              "opens": box["id"] in OPENS, "icon": box.get("icon")} for box in _FLOW["boxes"]]
+    stores = [{"id": _store(key), "layer": _FLOW["stores_layer"], "role": "store", "label": label,
+               "sub": f"{len(tables)} tables", "tables": [name for name, _ in tables], "opens": True,
+               "icon": _FLOW["icons"].get("store")} for key, label, tables in STORE_GROUPS]
+    nodes: list[dict] = []
+    for layer in _FLOW["layers"]:
+        nodes.extend(box for box in boxes if box["layer"] == layer["key"])
+        nodes.extend(agents.nodes() if layer["key"] == _FLOW["agents_layer"] else [])
+        nodes.extend(stores if layer["key"] == _FLOW["stores_layer"] else [])
+    return nodes
 
 
 def _period(minutes: int | None) -> tuple[int, datetime, datetime]:
@@ -413,7 +406,8 @@ async def flow(
         "refresh_seconds": _FLOW["refresh_seconds"],
         "layers": [*({"key": key, "label": label} for key, label in LAYERS),
                    {"key": OUTSIDE_LAYER[0], "label": OUTSIDE_LAYER[1], "outside": True}],
-        "kinds": [{"key": key, "label": label, "heading": heading, "what": what} for key, label, heading, what in KINDS],
+        "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key]}
+                  for key, label, heading, what in KINDS],
         "nodes": _nodes(agents),
         "edges": edges,
         "unavailable": [*([] if listed is not None else ["the agent list"]), *source.unavailable],
@@ -564,13 +558,13 @@ async def _agent_inside(node_id: str, source: _Source, since: datetime, agents: 
             _figure("Tool calls of the period", _total(calls)), _figure("Failed tool calls", _total(calls, 1)),
         ],
         "groups": [
-            _group("sub_agents", "Sub-agents", "Agents whose parent is this agent (aria_engine.agent_state).",
+            _group("sub_agents", "Sub-agents", f"Agents whose parent is this agent ({_t(EngineAgentState)}).",
                    [_row(agents.name(other["agent_id"]), node=f"agent:{other['agent_id']}", sub=other.get("focus_type") or "") for other in subs]),
             _group("delegated_to", "Delegated to", "Sessions its sessions started for another agent in the period.", to and _busiest(to)),
             _group("delegated_by", "Delegated by", "Sessions another agent's session started for it in the period.", by and _busiest(by)),
             _group("skills", "Skills", "The skills its row lists, with its tool calls and failures of the period "
-                   "(aria_data.skill_invocations).", skills),
-            _group("sessions", "Sessions of the period", "Its sessions created in the period, by kind (aria_engine.chat_sessions).",
+                   f"({_t(SkillInvocation)}).", skills),
+            _group("sessions", "Sessions of the period", f"Its sessions created in the period, by kind ({_t(EngineChatSession)}).",
                    None if sessions is None else _busiest([_row(kind, count=count) for kind, count in sessions.items()])),
         ],
         "children": [], "edges": [],
@@ -590,7 +584,7 @@ async def _unlisted_inside(source: _Source, since: datetime, agents: _Agents) ->
         "figures": [_figure("Tool calls of the period", None if by_skill is None else sum(by_skill.values()))],
         "groups": [
             _group("skills", "By skill", "Tool calls of the period whose row names no agent of the agent list "
-                   "(aria_data.skill_invocations).", listed(by_skill)),
+                   f"({_t(SkillInvocation)}).", listed(by_skill)),
             _group("ids", "By the id the row names", "none: the row holds no agent id.", listed(by_id)),
         ],
         "children": [], "edges": [],
@@ -617,7 +611,7 @@ async def _skills_inside(source: _Source, since: datetime, agents: _Agents) -> d
     by_pair: Counter = Counter()
     for agent_id, skill, _, count in rows or []:
         by_pair[agents.node(agent_id), _name(skill)] += int(count)
-    what = "Tool calls this agent made with this skill (aria_data.skill_invocations)."
+    what = f"Tool calls this agent made with this skill ({_t(SkillInvocation)})."
     return {
         "kind": "skills", "label": "Skills", "sub": "tools of the agents",
         "figures": [
@@ -625,7 +619,7 @@ async def _skills_inside(source: _Source, since: datetime, agents: _Agents) -> d
             _figure("Tool calls of the period", _total(calls)), _figure("Failed tool calls", _total(calls, 1)),
         ],
         "groups": [_group("skills", "Skills", "Each skill of the manifests (aria_skills/*/skill.json): layer, tools, agents whose row "
-                          "lists it, with its tool calls and failures of the period (aria_data.skill_invocations).",
+                          f"lists it, with its tool calls and failures of the period ({_t(SkillInvocation)}).",
                           None if registry is None and calls is None else skills)],
         # Every skill, what moved first (16-T): a skill no row of the period names is drawn too, as idle.
         "children": [_child(row["node"], row["label"], "not available" if row["count"] is None else f"{row['count']} calls",
@@ -656,8 +650,8 @@ async def _skill_inside(name: str, source: _Source, since: datetime, agents: _Ag
         ],
         "groups": [
             _group("tools", "Tools", "The tools of its manifest, with their calls and failures of the period "
-                   "(aria_data.skill_invocations).", _busiest(tools)),
-            _group("agents", "Agents that hold it", "Agents whose row lists the skill (aria_engine.agent_state).",
+                   f"({_t(SkillInvocation)}).", _busiest(tools)),
+            _group("agents", "Agents that hold it", f"Agents whose row lists the skill ({_t(EngineAgentState)}).",
                    [_row(agent) for agent in held]),
         ],
         # The tools that were called, busiest first: what the panel of a pressed skill lists first.
@@ -691,12 +685,12 @@ async def _engine_inside(source: _Source, agents: _Agents, since: datetime) -> d
         ],
         "groups": [
             _group("jobs", "Scheduled jobs", "Each job with its agent, whether it is enabled, its last state and its last run "
-                   "(aria_engine.cron_jobs).", None if ordered is None else [
+                   f"({_t(EngineCronJob)}).", None if ordered is None else [
                        _row(job[1] or job[0], sub=f"{agents.name(job[2])} · {state(job)}", time=_iso(job[4])) for job in ordered]),
             _group("running", "Sessions running now", "Agents the engine holds with a session of their own at this moment (the agent list).",
                    None if busy is None else [_row(agents.name(agent["agent_id"]), node=f"agent:{agent['agent_id']}",
                                                    sub=agent.get("status") or "") for agent in busy]),
-            _group("runs", "Runs open now", "Runs without an end, by agent and kind (aria_engine.runs).",
+            _group("runs", "Runs open now", f"Runs without an end, by agent and kind ({_t(EngineRun)}).",
                    None if runs is None else _busiest([_row(f"{agents.name(agent_id)} · {_name(kind)}", count=int(count))
                                                        for agent_id, kind, count in runs])),
         ],
@@ -729,7 +723,7 @@ async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict
         _row((names or {}).get(key, key) if by_model else key, count=one["count"], key=key, tokens_in=one["in"], tokens_out=one["out"],
              sub=f"{one['in']} tokens in · {one['out']} out · {', '.join(sorted(one['with']))}") for key, one in used.items()])
     prefix, feeder = ("model", "engine") if by_model else ("provider", "gateway")
-    what = "Provider requests of the period (aria_data.model_usage, the call kinds of a provider request)."
+    what = f"Provider requests of the period ({_t(ModelUsage)}, the call kinds of a provider request)."
     return {
         "kind": "models", "label": "Model gateway" if by_model else "Provider",
         "sub": "every model call" if by_model else "answers requests",
@@ -781,26 +775,31 @@ async def _store_inside(node_id: str, source: _Source, since: datetime) -> dict 
     group = next((group for group in STORE_GROUPS if _store(group[0]) == node_id), None)
     if group is None:
         return None
-    _, label, columns = group
-    written = _by(await source.rows(f"rows written: {label}", union_all(*(_created(column_, since) for column_ in columns))), 0)
-    stats = await source.rows("row estimates", _estimates(sorted({column_.class_.__table__.schema for column_ in columns})))
+    _, label, held = group
+    counted = [column_ for _, column_ in held if column_ is not None]
+    written = _by(await source.rows(f"rows written: {label}", union_all(*(_created(column_, since) for column_ in counted))), 0) if counted else None
+    stats = await source.rows("row estimates", _estimates(sorted({name.split(".")[0] for name, _ in held})))
     estimate = None if stats is None else {f"{schema}.{name}": int(rows) for schema, name, rows in stats}
-    names = [_table(column_) for column_ in columns]
     about = lambda name: "estimate not available" if estimate is None or name not in estimate else f"about {estimate[name]} rows"  # noqa: E731
-    tables = [_row(name, count=None if written is None else written.get(name, 0), sub=about(name),
-                   estimate=None if estimate is None else estimate.get(name)) for name in names]
+    # A table whose rows are not counted (the catalog's rule) says so; it is neither idle nor busy.
+    tables = [_row(name, count=None if column_ is None or written is None else written.get(name, 0),
+                   sub=about(name) if column_ is not None else f"{about(name)} · not counted",
+                   estimate=None if estimate is None else estimate.get(name)) for name, column_ in held]
+    uncounted = {name for name, column_ in held if column_ is None}
     what = "Rows created in this table in the period."
     return {
-        "kind": "store", "label": label, "sub": f"{len(columns)} tables",
+        "kind": "store", "label": label, "sub": f"{len(held)} tables",
         "figures": [
-            _figure("Tables", len(names)),
-            _figure("Rows, estimated", None if estimate is None else sum(estimate.get(name, 0) for name in names)),
+            _figure("Tables", len(held)),
+            _figure("Rows, estimated", None if estimate is None else sum(estimate.get(name, 0) for name, _ in held)),
             _figure("Rows written in the period", None if written is None else sum(written.values())),
         ],
-        "groups": [_group("tables", "Tables", "Each table with the rows the database's own statistics estimate "
-                          "(pg_stat_user_tables, not a count) and the rows created in the period.", tables)],
-        "children": [_child(f"table:{row['label']}", row["label"].split(".")[-1], f"{row['count']} written", row["count"], role="table")
-                     for row in _busiest(tables) if row["count"] is not None],
+        "groups": [_group("tables", "Tables", "Each table the ORM maps into this group (the catalog's rule) with the rows the "
+                          "database's own statistics estimate (pg_stat_user_tables, not a count) and, where the catalog "
+                          "counts them, the rows created in the period.", tables)],
+        "children": [_child(f"table:{row['label']}", row["label"].split(".")[-1],
+                            "not counted" if row["label"] in uncounted else f"{row['count']} written", row["count"], role="table")
+                     for row in _busiest(tables) if row["count"] is not None or row["label"] in uncounted],
         "edges": [_edge("orm", f"table:{row['label']}", "write", None, what, count=row["count"]) for row in tables if row["count"]],
     }
 
@@ -870,40 +869,26 @@ async def flow_node(
 # ── The trace (16-T): one item followed through every layer, both ways ───────────────────────────
 
 MEASURED, DECLARED = "measured", "declared"
-# The two bases of a step. A page draws the first solid with its count, the second dashed with none.
-BASES = (
-    (MEASURED, "measured in the period",
-     "Counted from stored rows of the period: runs, sessions, and the tool calls stored with their messages."),
-    (DECLARED, "declared in the code",
-     "Read from the code or a registry, not counted: which route a tool call reached and which table a request "
-     "touched is stored nowhere."),
-)
-# The kinds of a step in the order of the layers: its words, the kind of line of GET /flow it is drawn as, the
-# box its line passes through, and whether it is drawn back from its target (a read comes back from the database).
-STEP_KINDS = (
-    ("schedule", "Scheduled run", "schedule", None, False), ("delegation", "Delegation", "delegation", None, False),
-    ("tool", "Tool call", "tool", None, False), ("holds", "Holds the skill", "tool", None, False),
-    ("request", "Request to the API", "tool", "api_client", False),
-    ("write", "Write: towards the database", "write", "orm", False), ("read", "Read: back from the database", "recall", "orm", True),
-)
-# The groups of a path in the order a page lists them, by the kind of their nodes.
-PATH = (("job", "Jobs"), ("agent", "Agents"), ("tool", "Tools"), ("route", "Routes"), ("table", "Tables"))
 BY_AGENT = "by agent and time"
-SESSION_BASES = {MEASURED: "measured from the rows of this conversation"}
 _TRACE = _FLOW["trace"]
+# The two bases of a step and the groups of a path, with the words of the catalog. A page draws a
+# measured step solid with its count, a declared one dashed with none.
+BASES = tuple((key, _TRACE["bases"][key]["label"], _TRACE["bases"][key]["what"]) for key in (MEASURED, DECLARED))
+SESSION_BASES = {MEASURED: _TRACE["bases"]["session_measured"]}
+PATH = tuple((group["key"], group["label"]) for group in _TRACE["path"])
 TRACE_NOTE = (
     "A measured step is counted from stored rows of the period and carries its count. A declared step is read from "
     "the code and carries none: no request of a skill to the API is stored, so it says the code can go that way, "
     "not that anything went."
 )
 _WHAT = {
-    "run": "Runs of this job the scheduler started for this agent (aria_engine.runs; a skipped cycle is not counted).",
+    "run": f"Runs of this job the scheduler started for this agent ({_t(EngineRun)}; a skipped cycle is not counted).",
     "delegation": "Sessions a session of the first agent started for the second (sessions that name their starter).",
-    "tool": "Calls of this tool stored with the messages of the sessions (aria_engine.chat_messages and its archive).",
-    "gone": "Calls of this tool by this agent between the start and the end of the runs (aria_data.skill_invocations). "
+    "tool": f"Calls of this tool stored with the messages of the sessions ({_t(EngineChatMessage)} and its archive).",
+    "gone": f"Calls of this tool by this agent between the start and the end of the runs ({_t(SkillInvocation)}). "
             "The messages of the session are gone and the row names the agent, not the session: this is by agent and time.",
     "holds": "The agent's row lists the skill of this tool (the agent list). Not a call.",
-    "job": "The job is scheduled for this agent (aria_engine.cron_jobs). Not a run.",
+    "job": f"The job is scheduled for this agent ({_t(EngineCronJob)}). Not a run.",
     "request": "The tool's handler calls this route (read from the code of the skill). Requests are not stored.",
     "read": "The route's handler reads this table (read from the code of the router).",
     "write": "The route's handler writes this table (read from the code of the router).",
@@ -960,11 +945,6 @@ def _called(tool_calls) -> list[str]:
 def _tool_id(name: str) -> str:
     skill, _, tool = name.partition("__")
     return f"tool:{skill}:{tool}"
-
-
-def _store_of(name: str) -> str:
-    """The store group a table is drawn in; the ORM for a table of no group."""
-    return next((_store(key) for key, _, columns in STORE_GROUPS if name in {_table(column_) for column_ in columns}), "orm")
 
 
 def _runs(since, *where):
@@ -1065,7 +1045,7 @@ class _Trace:
         return self.node(route["id"], "route", key, sub=route["router"], at=(f"router:{route['router']}", "api"))
 
     def table(self, name: str) -> str:
-        return self.node(f"table:{name}", "table", name, at=(f"table:{name}", _store_of(name)))
+        return self.node(f"table:{name}", "table", name, at=[box for box in (f"table:{name}", _store_of(name)) if box])
 
     def step(self, source: str, target: str, kind: str, basis: str, what: str, count=None, guards=(), **more) -> None:
         """One step. Counts of a measured step add up; a declared step beside a measured one of its kind is not kept."""
@@ -1197,7 +1177,7 @@ class _Trace:
         self.label = f"Conversation of {self.agents.name(agent_id)}"
         await self.up(sessions)
         await self.down(sessions, [])
-        # Whether a call failed is stored by agent, not by session (aria_data.skill_invocations).
+        # Whether a call failed is stored by agent, not by session (the rows of the tool calls).
         failed = await self.source.rows("failed tool calls by agent", _grouped(
             (SkillInvocation.skill_name, SkillInvocation.tool_name), SkillInvocation.agent_id == agent_id,
             SkillInvocation.success.is_(False), SkillInvocation.created_at >= began, SkillInvocation.created_at <= last))
@@ -1323,8 +1303,8 @@ async def _follow(start: str, trace: _Trace) -> bool:
             await trace.callers(tools.__contains__)
         trace.holders(tools)
     elif kind in ("table", "store"):
-        tables = [rest] if kind == "table" and rest in mapped["tables"] else [
-            _table(column_) for key, _, columns in STORE_GROUPS if kind == "store" and key == rest for column_ in columns]
+        tables = [rest] if kind == "table" and rest in Memory.metadata.tables else [
+            name for key, _, held in STORE_GROUPS if kind == "store" and key == rest for name, _ in held]
         if not tables:
             return False
         for name in tables:
@@ -1344,6 +1324,21 @@ async def _follow(start: str, trace: _Trace) -> bool:
     return True
 
 
+def _as_served(mapped: dict, app) -> dict:
+    """The map without the routes of a router that main.py includes under a condition and that this
+    application does not serve: whether the condition holds, only the application knows."""
+    doubtful = {key for key, route in mapped["routes"].items() if route.get("included_if")}
+    served = {declared_code.route_key(method, route.path) for route in _api_routes(app.routes) for method in route.methods} if doubtful else set()
+    gone = doubtful - served
+    if not gone:
+        return mapped
+    kept = lambda links: [link for link in links if link["route"] not in gone]  # noqa: E731
+    return {**mapped, "routes": {key: route for key, route in mapped["routes"].items() if key not in gone},
+            "route_tools": {key: tools for key, tools in mapped["route_tools"].items() if key not in gone},
+            "table_routes": {name: kept(links) for name, links in mapped["table_routes"].items()},
+            "tools": {tool_id: {**tool, "routes": kept(tool["routes"])} for tool_id, tool in mapped["tools"].items()}}
+
+
 def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
     """Everything a trace can start from, for the filter of a page: its id, its kind and its name."""
     def item(node_id, kind, label, sub=""):
@@ -1357,8 +1352,8 @@ def _traceable(mapped: dict, agents: _Agents, jobs: dict | None) -> list[dict]:
         *(item(tool["id"], "tool", tool["tool"], tool["skill"]) for tool in mapped["tools"].values()),
         *(item(f"router:{name}", "router", name) for name in routers),
         *(item(route["id"], "route", key, route["router"]) for key, route in mapped["routes"].items()),
-        *(item(_store(key), "store", label, f"{len(columns)} tables") for key, label, columns in STORE_GROUPS),
-        *(item(f"table:{name}", "table", name) for name in mapped["tables"]),
+        *(item(_store(key), "store", label, f"{len(held)} tables") for key, label, held in STORE_GROUPS),
+        *(item(f"table:{name}", "table", name) for name in sorted(Memory.metadata.tables)),
     ]
 
 
@@ -1368,6 +1363,7 @@ async def flow_trace(
         "What to trace: job:<id>, agent:<id>, skill:<name>, tool:<skill>:<tool>, router:<name>, "
         "route:<METHOD> <path>, table:<schema.table>, store:<group>, or session:<id> for one conversation "
         "(from its own rows, whatever the period). Without it: the list of what can be traced.")),
+    request: Request = None,
     minutes: int | None = Query(None, ge=1, description="Length of the period in minutes, ending now."),
     db: AsyncSession = Depends(get_db),
     listed: list | None = Depends(agent_list),
@@ -1377,14 +1373,14 @@ async def flow_trace(
     ``measured`` (stored rows of the period, with a ``count``) or ``declared`` (read from the code, no count).
     Reads only, within the catalog's limits. 404: nothing the flow knows by that id, or a private session."""
     minutes, since, until = _period(minutes)
-    source, agents = _Source(db), _Agents(listed)
+    source, agents, mapped = _Source(db), _Agents(listed), _as_served(mapped, request.app)
     rows = await source.rows("scheduled jobs", select(EngineCronJob.id, EngineCronJob.name, EngineCronJob.agent_id, EngineCronJob.enabled))
     jobs = None if rows is None else {job_id: (name, agent_id, enabled) for job_id, name, agent_id, enabled in rows}
     whole = {
         "period": {"minutes": minutes, "since": since.isoformat(), "until": until.isoformat()},
         "bases": [{"key": key, "label": label, "what": what} for key, label, what in BASES],
-        "kinds": [{"key": key, "label": label, "drawn_as": drawn, "through": through, "back": back}
-                  for key, label, drawn, through, back in STEP_KINDS],
+        "kinds": [{"key": kind["key"], "label": kind["label"], "colour": kind["colour"], "through": kind.get("through"),
+                   "back": bool(kind.get("back"))} for kind in _TRACE["kinds"]],
         "note": TRACE_NOTE,
     }
     missing = [*([] if listed is not None else ["the agent list"]), *mapped["unavailable"]]

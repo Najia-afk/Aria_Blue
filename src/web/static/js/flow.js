@@ -7,7 +7,8 @@
  * the answers do not hold reads "not available". An agent with a parent is drawn under its parent
  * when the parent is open; closed, the parent carries the lines of its agents as one line with
  * their sum. Dots move along a line that had traffic in the period. SVG and text nodes only: no
- * library, no markup made from an answer, no other host.
+ * library, no markup made from an answer, no other host. The label, the icon and the colour token
+ * of a box or a kind of line are the answer's: none is typed here.
  *
  * A trace (16-T) is the answer of GET /flow/trace?from=<id>: its steps are drawn over the boxes they
  * join, a measured step solid with its count, a declared step dashed with none, and listed in the
@@ -328,10 +329,6 @@
     const FIRST_REFRESH_MS = 30000;
     const MAX_DOTS = 6;
     const ZOOM = { min: 0.6, max: 5, step: 1.3 };
-    const ICONS = {
-        operator: '👤', engine: '⚙️', agent: '🤖', skills: '🧰', api_client: '🔌', api: '🚀', orm: '🧩',
-        store: '🗄️', embedding: '🧬', gateway: '⚡', provider: '☁️',
-    };
 
     const card = document.getElementById('flow');
     if (!card) return;
@@ -446,6 +443,13 @@
         return kind ? kind.label : String(key);
     }
 
+    // The classes of a kind of line: its key, and the colour token the answer gives it (the colours
+    // themselves are the page's, by token).
+    function kindClass(key) {
+        const kind = state.answer && state.answer.kinds.find(candidate => candidate.key === key);
+        return `flow-kind-${word(key)} flow-colour-${word(kind && kind.colour)}`;
+    }
+
     // ── Drawing ─────────────────────────────────────────────────────────────
 
     function corner(plan, place) {
@@ -476,7 +480,7 @@
     function drawNode(plan, place, into) {
         const { node } = place;
         const box = corner(plan, place);
-        const role = ICONS[node.role] ? node.role : 'unknown';
+        const role = node.icon ? word(node.role) : 'unknown';
         const open = state.open.has(node.id);
         const classes = ['flow-node', `flow-role-${role}`, node.isolated ? 'is-isolated' : '', node.depth > 0 ? 'is-child' : '',
             node.more ? 'is-more' : '', open ? 'is-open' : '', node.idle ? 'is-quiet' : ''].filter(Boolean).join(' ');
@@ -501,7 +505,7 @@
             const badge = { x: box.x + box.width - 13, y: box.y + 1 };
             group.append(frame,
                 make('circle', { class: 'flow-node-badge', cx: badge.x, cy: badge.y, r: 10.5 }),
-                make('text', { class: 'flow-node-icon', x: badge.x, y: badge.y + 0.5 }, ICONS[role] || '◻️'),
+                make('text', { class: 'flow-node-icon', x: badge.x, y: badge.y + 0.5 }, node.icon || '◻️'),
                 label, sub);
             if (mark) group.append(make('text', { class: 'flow-node-mark', x: box.x + box.width - 14, y: box.y + box.height - 9 }, mark));
             fit(label, box.width - 20);
@@ -557,7 +561,7 @@
     function showEdge(drawing, edge) {
         drawing.edge = edge;
         const traffic = edge.count == null ? 'is-unknown' : edge.count > 0 ? 'is-active' : 'is-idle';
-        drawing.group.setAttribute('class', `flow-edge flow-kind-${word(edge.kind)} ${traffic}`);
+        drawing.group.setAttribute('class', `flow-edge ${kindClass(edge.kind)} ${traffic}`);
         drawing.hit.setAttribute('aria-label', `${nameOf(edge.source)} to ${nameOf(edge.target)}, ${kindLabel(edge.kind)}: ${figure(edge.count)}`);
         drawDots(drawing);
         showCount(drawing);
@@ -757,7 +761,7 @@
         const path = make('path', { class: 'flow-trace-line', d: pathData(plan, tracePath(plan, line.s, line.t, off)) });
         const words = `${nameOf(line.s)} to ${nameOf(line.t)}, ${kind.label || line.kind}, ${line.basis}${measured ? `: ${figure(line.count)}` : ', not counted'}`;
         const group = make('g', {
-            class: `flow-trace-step flow-kind-${word(kind.drawn_as)} is-${word(line.basis)} is-kind-${word(line.kind)}`,
+            class: `flow-trace-step flow-kind-${word(line.kind)} flow-colour-${word(kind.colour)} is-${word(line.basis)} is-kind-${word(line.kind)}`,
             role: 'img', 'aria-label': words,
         }, make('title', {}, `${words}. ${line.what || ''}`), path);
         layer.append(group);
@@ -1117,7 +1121,7 @@
 
     function showLegend(answer) {
         const entries = answer.kinds.map(kind => {
-            const entry = html('li', `flow-kind-${word(kind.key)}`);
+            const entry = html('li', kindClass(kind.key));
             entry.append(html('span', 'flow-swatch'), kind.label);
             return entry;
         });
@@ -1129,7 +1133,7 @@
     // The figures as a table (the page of the architecture only): the lines of one kind under one
     // heading that says once what they count; those without traffic wait behind one control.
     function kindRows(kind, edges) {
-        const body = html('tbody', `flow-kind-${word(kind.key)}`);
+        const body = html('tbody', kindClass(kind.key));
         const heading = html('th', '');
         heading.colSpan = 3;
         heading.scope = 'rowgroup';
