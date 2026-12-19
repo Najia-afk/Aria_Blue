@@ -7,6 +7,7 @@ On a host where the stack already runs, this page does not apply: a change goes 
 ## Before you start
 
 - Docker with Compose v2, running; `git`, `make` and `bash`.
+- Memory, disk, cost and where your data goes: the README, ["What it needs, what it costs, where your data goes"](../../README.md#what-it-needs-what-it-costs-where-your-data-goes).
 - A key of the model provider, OpenRouter: [configuration.md, "API Keys"](configuration.md#api-keys).
 
 ## The path

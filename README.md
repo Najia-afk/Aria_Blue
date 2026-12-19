@@ -13,7 +13,7 @@ Aria is an autonomous AI agent that **thinks like a CEO**: she analyzes tasks, d
 
 Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM (OpenRouter, Moonshot/Kimi, local MLX).
 
-> **Status (2026-12-18):** Aria is one operator's running system and is not yet offered for installation by others: the dashboard has no login yet, so it must not be exposed beyond a machine you trust.
+> **Status (2026-12-18):** Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust, and publish none of its ports.
 
 ---
 
@@ -39,7 +39,34 @@ Image versions are not repeated here: their source is the compose file, [`stacks
 
 ## Quick Start
 
-One page takes you from a clone to a running instance and a first chat: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. It is the only place that holds those steps.
+One page takes you from a clone to a running instance and a first chat: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. It is the only place that holds those steps. Read the next section before you start.
+
+---
+
+## What it needs, what it costs, where your data goes
+
+**Memory.** The memory limits of the services that start by default add up to about 4.5 GiB, and the headless browser has no limit. The limits are the `*_MEM_LIMIT` settings of `stacks/brain/.env.example` and the values written in `stacks/brain/docker-compose.yml`. A limit is a ceiling, not a need: a container VM of 6 GiB holds every limit and leaves room for the browser, while the 2 GiB default of some container runtimes is too small. The monitoring and tracing profiles and the model servers on the host (Ollama, MLX) come on top.
+
+**Disk.** The six pinned images are about 2 GB to download (compressed, arm64, read from the registries on 2026-12-18) and several times that on disk: the LiteLLM image alone unpacks to about 5.5 GB. The services of this repository are built on the machine as further images. Keep 15 GB free for images; that figure is an estimate. The database volume, `aria_memories/` and the backups grow with use.
+
+**Requests and cost.** Reasoning runs on free models of one provider, OpenRouter, and a free model costs nothing per request. What the provider limits is the number of free-model requests per account and UTC day: 50 for an account that has bought fewer than 10 credits, 1,000 once it has bought 10 (US$10 plus the provider's card fee), and 20 a minute in both cases ([provider FAQ](https://openrouter.ai/docs/faq), read on 2026-12-18). Her scheduled work is sized for the 1,000; 50 are spent within a few work cycles. No file of this repository holds the limit: the engine reads it from the provider and shares it out as an allowance, the `allowance:` block of `aria_models/models.yaml` ([how it works](docs/operations/configuration.md#api-keys)). A paid model is called only when it is chosen by name and its own key is set.
+
+**Where your data goes.** The database, her memories and the embedding and sentiment models stay on the machine. This leaves it:
+
+| To | When | What |
+|---|---|---|
+| OpenRouter, and the model provider it picks for the request | Every model call of every agent | The agent's instructions (its mind files), recalled memories, the conversation, the tool definitions and the tool results |
+| Moonshot | A call to a paid model chosen by name, with its key set | The same |
+| Moltbook | When the publishing agent posts or reads there, with its key set | The text of the post or comment |
+| Molt Church | When a tool of that skill is called, with its key set | The text sent there |
+| Telegram | When the bot token is set | The messages she sends to the configured chat |
+| X | When its credentials are set; a paid API with its own budget setting | The text she posts |
+| CoinGecko | When a market-data tool is called | The symbols asked for |
+| httpbin.org | When the health skill tests the way out | A request without content; the answer is the public address of the machine |
+| The web sites she opens | When a browser tool is called | Page requests from the headless browser |
+| Public CDNs (jsDelivr, cdnjs, unpkg, Google Fonts, Plotly) | When a person opens the dashboard | That person's browser asks them for script, style and font files |
+
+Keys, tokens and the names of these settings: `stacks/brain/.env.example`.
 
 ---
 

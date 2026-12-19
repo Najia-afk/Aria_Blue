@@ -10,7 +10,7 @@ One row for every document of the repository, with the question it answers.
 
 | Document | The question it answers |
 |---|---|
-| [README.md](../README.md) | What is Aria, and where do I go next? |
+| [README.md](../README.md) | What is Aria, what does she need and cost, where does my data go, and where do I go next? |
 | [docs/operations/quickstart.md](operations/quickstart.md) | How do I get from a clone to a running instance and a first chat? The one procedure. |
 | [CHANGELOG.md](../CHANGELOG.md) | What changed, and when? |
 | [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up for development, run the tests and propose a change? |

@@ -7,7 +7,9 @@ and a dated document is in docs/archive/ and points to the map.
 S-199: running and deploying is one folder that the old guide points to, the pages on how Aria is built
 hold no command, and each standing rule of the owner is a dated record.
 U-1: one page holds the quick start, the four pages that each gave a procedure point to it, and the
-compose recipes of the Makefile name the compose file."""
+compose recipes of the Makefile name the compose file.
+U-14: the README states memory, disk, the daily free requests and what goes to which third party; its
+memory figure follows the limits of the stack, and it names each remote model endpoint of the catalog."""
 import fnmatch
 import posixpath
 import re
@@ -61,6 +63,7 @@ ARCHIVE = "docs/archive/"
 OPERATIONS = "docs/operations/"
 DECISIONS = "docs/decisions/"
 QUICK_START = "docs/operations/quickstart.md"
+RESOURCES = "## What it needs, what it costs, where your data goes"
 # The marks of a first start: the script that writes the settings file, a clone, a copy of the example
 # file, the bare start of every service.
 FIRST_START = re.compile(r"first-run\.(?:sh|ps1)|git clone|cp [\w/.]*\.env\.example|compose up -d[ \t]*(?:$|[`#])", re.M)
@@ -163,6 +166,29 @@ def _links(name, text):
         else:
             place = posixpath.normpath(posixpath.join(posixpath.dirname(name), path))
         yield prose.count("\n", 0, hit.start()) + 1, target, "" if place == "." else place, anchor
+
+
+def _section(name, heading):
+    """The text of one section of a document: from its heading to the next heading of that level."""
+    text = (ROOT / name).read_text(encoding="utf-8")
+    assert heading in text, f"{name} has no section {heading!r}"
+    return text.split(heading, 1)[1].split("\n## ", 1)[0]
+
+
+def _memory_limits():
+    """MiB by service: the mem_limit of each service that starts without a profile. A limit that is a
+    setting takes its value from .env.example, as a new instance does."""
+    compose = (ROOT / "stacks/brain/docker-compose.yml").read_text(encoding="utf-8")
+    settings = dict(re.findall(r"^(\w+)=(\S+)", (ROOT / "stacks/brain/.env.example").read_text(encoding="utf-8"), re.M))
+    services = re.split(r"^services:[ \t]*\n", compose, maxsplit=1, flags=re.M)[1]
+    services = re.split(r"^(?:volumes|networks|secrets|configs):", services, maxsplit=1, flags=re.M)[0]
+    limits = {}
+    for block in re.split(r"^  (?=[a-z][\w-]*:[ \t]*$)", services, flags=re.M):
+        limit = re.search(r"^    mem_limit:[ \t]*(\S+)", block, re.M)
+        if limit and not re.search(r"^    profiles:", block, re.M):
+            value = re.sub(r"\$\{(\w+):-([^}]+)\}", lambda use: settings.get(use.group(1), use.group(2)), limit.group(1))
+            limits[block.split(":", 1)[0]] = float(value[:-1]) * {"m": 1, "g": 1024}[value[-1].lower()]
+    return limits
 
 
 def _broken_links(documents, tracked):
@@ -322,6 +348,25 @@ def test_the_compose_recipes_of_the_makefile_name_a_tracked_compose_file():
     assert named and named.group(1) in _tracked(), "docker compose finds no file at the repository root: name it"
     assert [line for line in text.splitlines() if line.startswith("\t") and re.search(r"docker[ \t-]compose", line)] == [], \
         "a recipe calls $(COMPOSE), which names the file"
+
+
+def test_the_memory_the_readme_states_is_the_sum_of_the_limits_of_the_default_services():
+    limits = _memory_limits()
+    stated = re.search(r"about ([\d.]+) GiB", _section("README.md", RESOURCES))
+    assert len(limits) >= 8 and stated, "the README states the sum of the limits as 'about N GiB'"
+    assert abs(sum(limits.values()) / 1024 - float(stated.group(1))) <= 0.5, \
+        f"the limits now add up to {sum(limits.values()) / 1024:.1f} GiB: {limits}"
+
+
+def test_the_readme_names_each_remote_model_endpoint_of_the_catalog():
+    catalog = (ROOT / "aria_models/models.yaml").read_text(encoding="utf-8")
+    remote = {host.split(".")[-2] for host in re.findall(r"api_base:[ \t]*https?://([\w.-]+)", catalog)
+              if "." in host and not host.startswith(("host.", "localhost", "127."))}
+    remote |= set(re.findall(r"\b(openrouter)/", catalog))
+    section = _section("README.md", RESOURCES).lower()
+    assert remote and [name for name in sorted(remote) if name not in section] == [], \
+        "under 'Where your data goes', name each remote endpoint a model of the catalog is called at"
+    assert "allowance:" in section and "50" in section and "1,000" in section, "the daily free requests and who shares them out"
 
 
 def test_each_standing_rule_is_a_dated_record_under_the_title_the_sprint_prompt_gives_it():
