@@ -1,0 +1,212 @@
+{% extends "base.html" %}
+{% block title %}Tickets{% endblock %}
+
+{% block extra_css %}
+{% include "_tickets.html" %}
+{% endblock %}
+
+{% block content %}
+<div class="tickets-header">
+    <h1>Tickets</h1>
+    <div class="tickets-tools">
+        <span>Read at <span id="tickets-read-at">-</span>, your local time</span>
+        <button class="btn btn-secondary" type="button" id="tickets-refresh">Refresh</button>
+    </div>
+</div>
+<p class="status-source">Read-only: nothing on this page changes a ticket. From <code>GET /tickets</code>, in the holder's order
+    (rank), then by priority, then newest first. The states and the kinds are the ones of the catalog at
+    <code>GET /tickets/metadata</code>.</p>
+
+<p class="tickets-notice" id="tickets-none" hidden>No ticket is stored. Aria's goals and proposals are copied into tickets
+    at the switch to the ticket module; until then they are on the <a href="/sprint-board">Sprint Board</a> and the
+    <a href="/proposals">Proposals</a> page.</p>
+
+<div class="tickets-filter">
+    <label for="tickets-state">State</label>
+    <select id="tickets-state"><option value="">All states</option></select>
+    <label for="tickets-kind">Kind</label>
+    <select id="tickets-kind"><option value="">All kinds</option></select>
+    <div class="tickets-views" role="group" aria-label="View">
+        <button class="btn btn-secondary" type="button" id="tickets-view-list" aria-pressed="true">List</button>
+        <button class="btn btn-secondary" type="button" id="tickets-view-board" aria-pressed="false">Board by state</button>
+    </div>
+</div>
+
+<section class="status-card tickets-card" aria-labelledby="tickets-count-heading">
+    <h2 id="tickets-count-heading">How many</h2>
+    <dl class="status-figures">
+        <dt>Tickets stored</dt>
+        <dd id="tickets-stored">-</dd>
+        <dt>Tickets of the state and the kind chosen</dt>
+        <dd id="tickets-matching">-</dd>
+    </dl>
+</section>
+
+<section class="status-card tickets-card" id="tickets-list" aria-labelledby="tickets-list-heading">
+    <h2 id="tickets-list-heading">List</h2>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>State</th><th>Kind</th><th>Title</th><th>Owner</th><th>Rank</th><th>Priority</th><th>Updated (your local time)</th></tr></thead>
+            <tbody id="tickets-rows"></tbody>
+        </table>
+    </div>
+    <div class="tickets-pager">
+        <button class="btn btn-secondary" type="button" id="tickets-previous" disabled>Previous</button>
+        <button class="btn btn-secondary" type="button" id="tickets-next" disabled>Next</button>
+        <span>Shown: <span id="tickets-shown">-</span></span>
+    </div>
+</section>
+
+<section id="tickets-board-view" aria-labelledby="tickets-board-heading" hidden>
+    <h2 id="tickets-board-heading">Board by state</h2>
+    <p class="status-source">Each column is one <code>GET /tickets?state=</code>; its count is the total the API answers.</p>
+    <div class="ticket-board" id="tickets-board"></div>
+</section>
+{% endblock %}
+
+{% block extra_js %}
+<script data-page-script>
+    const REFRESH_MS = 60000;
+    const VIEWS = ['list', 'board'];
+    const FILTERS = { state: 'states', kind: 'kinds' };
+    const shown = { state: '', kind: '', view: VIEWS[0], offset: 0 };
+    let catalog = null;
+    let pageSize = 0;
+    let loads = 0;
+
+    function readAddress() {
+        const query = new URLSearchParams(location.search);
+        shown.state = query.get('state') || '';
+        shown.kind = query.get('kind') || '';
+        shown.view = VIEWS.includes(query.get('view')) ? query.get('view') : VIEWS[0];
+        shown.offset = Math.max(parseInt(query.get('offset'), 10) || 0, 0);
+    }
+
+    function writeAddress() {
+        const query = new URLSearchParams();
+        Object.keys(FILTERS).forEach(name => { if (shown[name]) query.set(name, shown[name]); });
+        if (shown.view !== VIEWS[0]) query.set('view', shown.view);
+        if (shown.offset) query.set('offset', shown.offset);
+        const text = query.toString();
+        history.replaceState(null, '', text ? `?${text}` : location.pathname);
+    }
+
+    function ticketsPath(fields) {
+        const query = new URLSearchParams();
+        Object.entries(fields).forEach(([name, value]) => { if (value) query.set(name, value); });
+        const text = query.toString();
+        return `/tickets${text ? `?${text}` : ''}`;
+    }
+
+    // The choices of a filter are the keys of the catalog; a value of the address it does not name stays chosen.
+    function fillFilter(name) {
+        const select = document.getElementById(`tickets-${name}`);
+        const keys = catalogKeys(catalog, FILTERS[name]);
+        if (shown[name] && !keys.includes(shown[name])) keys.push(shown[name]);
+        select.replaceChildren(select.options[0], ...keys.map(key => new Option(catalogLabel(catalog, FILTERS[name], key), key)));
+        select.value = shown[name];
+    }
+
+    function showView() {
+        VIEWS.forEach(view => document.getElementById(`tickets-view-${view}`).setAttribute('aria-pressed', String(view === shown.view)));
+        document.getElementById('tickets-list').hidden = shown.view !== 'list';
+        document.getElementById('tickets-board-view').hidden = shown.view !== 'board';
+    }
+
+    function ticketCells(ticket) {
+        return [
+            stateBadge(catalog, ticket.state, ticket.block_kind),
+            ticketField(ticket, 'kind', kind => catalogLabel(catalog, 'kinds', kind)),
+            ticketTitle(ticket),
+            ticketField(ticket, 'assigned_to'), ticketField(ticket, 'rank'), ticketField(ticket, 'priority'),
+            ticketField(ticket, 'updated_at', formatDateTime),
+        ];
+    }
+
+    function showPager(answer, tickets) {
+        const known = Boolean(tickets) && [answer.total, answer.limit, answer.offset].every(Number.isFinite);
+        pageSize = known ? answer.limit : 0;
+        showApiValue('tickets-shown', !known ? null
+            : tickets.length ? `${answer.offset + 1} to ${answer.offset + tickets.length}` : 'none');
+        document.getElementById('tickets-previous').disabled = !known || answer.offset <= 0;
+        document.getElementById('tickets-next').disabled = !known || answer.offset + answer.limit >= answer.total;
+    }
+
+    function boardCard(ticket) {
+        const about = [
+            ticketField(ticket, 'kind', kind => catalogLabel(catalog, 'kinds', kind)),
+            `owner ${apiValueText(ticketField(ticket, 'assigned_to'))}`,
+            `rank ${apiValueText(ticketField(ticket, 'rank'))}`,
+            `priority ${apiValueText(ticketField(ticket, 'priority'))}`,
+        ];
+        return ticketElement('article', 'ticket-card',
+            ticketElement('div', '', ticketTitle(ticket)),
+            ticketElement('p', 'ticket-card-meta', about.map(text => apiValueText(text)).join(' · ')));
+    }
+
+    function boardColumn(state, answer) {
+        const tickets = answer && Array.isArray(answer.tickets) ? answer.tickets : null;
+        const column = ticketElement('section', 'ticket-column',
+            ticketElement('h2', '', stateBadge(catalog, state), ticketElement('span', 'ticket-count', answer && answer.total)));
+        if (!tickets) column.append(ticketElement('p', 'ticket-note', null));
+        else if (!tickets.length) column.append(ticketElement('p', 'ticket-note', 'No ticket.'));
+        else column.append(...tickets.map(boardCard));
+        if (tickets && Number.isFinite(answer.total) && tickets.length < answer.total) {
+            column.append(ticketElement('p', 'ticket-note', `The first ${tickets.length} are shown; the list holds them all.`));
+        }
+        return column;
+    }
+
+    function showBoard(states, answers) {
+        const columns = states.map((state, index) => boardColumn(state, answers[index]));
+        const none = ticketElement('p', 'ticket-note', 'The states of the catalog are not available: the board cannot be drawn.');
+        document.getElementById('tickets-board').replaceChildren(...(columns.length ? columns : [none]));
+    }
+
+    async function loadTickets() {
+        const turn = ++loads;
+        const states = shown.view !== 'board' ? [] : shown.state ? [shown.state] : catalogKeys(catalog, 'states');
+        const [stored, matching, ...columns] = await Promise.all([
+            readApi(ticketsPath({ limit: 1 })),
+            readApi(ticketsPath({ state: shown.state, kind: shown.kind, offset: shown.offset })),
+            ...states.map(state => readApi(ticketsPath({ state, kind: shown.kind }))),
+        ]);
+        if (turn !== loads) return;
+        const tickets = matching && Array.isArray(matching.tickets) ? matching.tickets : null;
+        const none = Boolean(stored) && stored.total === 0;
+        showApiValue('tickets-stored', stored && stored.total);
+        showApiValue('tickets-matching', matching && matching.total);
+        document.getElementById('tickets-none').hidden = !none;
+        showRows('tickets-rows', tickets, ticketCells, none ? 'No ticket is stored.' : 'No ticket has this state and kind.');
+        showPager(matching, tickets);
+        if (shown.view === 'board') showBoard(states, columns);
+        document.getElementById('tickets-read-at').textContent = new Date().toLocaleString();
+    }
+
+    async function loadPage() {
+        if (!catalog) {
+            catalog = await readTicketCatalog();
+            Object.keys(FILTERS).forEach(fillFilter);
+        }
+        await loadTickets();
+    }
+
+    function show(change) {
+        Object.assign(shown, change);
+        writeAddress();
+        showView();
+        loadTickets();
+    }
+
+    Object.keys(FILTERS).forEach(name => document.getElementById(`tickets-${name}`)
+        .addEventListener('change', event => show({ [name]: event.target.value, offset: 0 })));
+    VIEWS.forEach(view => document.getElementById(`tickets-view-${view}`).addEventListener('click', () => show({ view })));
+    document.getElementById('tickets-previous').addEventListener('click', () => show({ offset: Math.max(shown.offset - pageSize, 0) }));
+    document.getElementById('tickets-next').addEventListener('click', () => show({ offset: shown.offset + pageSize }));
+    document.getElementById('tickets-refresh').addEventListener('click', loadPage);
+    readAddress();
+    showView();
+    loadPage();
+    pollWhenVisible(loadPage, REFRESH_MS);
+</script>
+{% endblock %}

@@ -81,6 +81,7 @@ async function readConsentQueue() {
 
 // Fill a table body with rows of text cells. `cells` gives the texts of one row; a text that is
 // missing reads "not available". No row: the sentence `none`. Rows not known (null): "not available".
+// A cell may be an element the page built from text nodes (a link, a labelled state) in place of a text.
 function showRows(bodyId, rows, cells, none) {
     const body = document.getElementById(bodyId);
     if (!body) return;
@@ -90,7 +91,7 @@ function showRows(bodyId, rows, cells, none) {
         const row = document.createElement('tr');
         texts.forEach(text => {
             const cell = document.createElement('td');
-            cell.textContent = apiValueText(text);
+            cell.append(text instanceof Node ? text : apiValueText(text));
             cell.classList.toggle('unavailable', text == null);
             if (texts.length === 1) cell.colSpan = columns;
             row.appendChild(cell);
