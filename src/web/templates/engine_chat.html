@@ -168,6 +168,18 @@
     line-height: 1.4;
 }
 
+/* S-190: the Sources drawer of an answer (static/js/recall-sources.js) */
+.msg-sources { margin-top: 8px; font-size: 0.75rem; line-height: 1.5; color: var(--text-secondary, #aaa); }
+.msg-sources summary { display: inline-block; padding: 4px 10px; border: 1px solid var(--border-color, #333); border-radius: 12px; cursor: pointer; }
+.msg-sources summary:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
+.msg-sources[open] summary { border-color: var(--accent-primary); color: var(--text-primary); }
+.msg-sources-row { margin-top: 8px; }
+.msg-sources-kind { font-weight: 600; color: var(--text-primary); }
+.msg-sources ul { margin: 4px 0 0; padding-left: 1.2rem; }
+.msg-sources li { overflow-wrap: anywhere; }
+.msg-sources a { color: var(--accent-primary); }
+.msg-sources-note { margin: 8px 0 0; color: var(--text-muted, #888); }
+
 /* RT-06: responder model badge */
 .msg-model-badge {
     font-size: 0.7rem;
@@ -1181,6 +1193,7 @@
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="/static/js/recall-sources.js?v={{ build_ts }}"></script>
 
 <!-- S6-02: Thinking Token Display -->
 <script>
@@ -2952,6 +2965,8 @@
             window._execGraph.addFinalResponse(_latencyMs);
             window._execGraph.attachToMessage(_elBeforeClear);
         }
+        // S-190: what recall put into this turn
+        if (_elBeforeClear && sessionId) RecallSources.ofAnswer(sessionId, _elBeforeClear);
 
         streamingMessageEl = null;
         streamingMessageId = '';
@@ -3226,6 +3241,9 @@
         }
     }
 
+    // The most rows of a session the page asks for.
+    const HISTORY_ROWS = 200;
+
     async function loadSession(sid) {
         // Determine session type from allSessions cache (avoid extra fetch)
         const sessMeta = allSessions.find(s => s.id === sid);
@@ -3256,7 +3274,7 @@
 
         try {
             // Use the NativeSessionManager endpoint (direct DB) — never 404s for valid sessions
-            const resp = await fetch(`/api/engine/sessions/${sid}/messages?limit=200`);
+            const resp = await fetch(`/api/engine/sessions/${sid}/messages?limit=${HISTORY_ROWS}`);
             if (resp.ok) {
                 const data = await resp.json();
                 // engine_sessions returns list directly, engine_chat wraps in {messages:[]}
@@ -3358,6 +3376,8 @@
                     }
                 }
 
+                // S-190: the stored answers, for their Sources drawers
+                const answers = [];
                 mergedMessages.forEach(m => {
                     const toolCallsWithResults = m._toolCalls && m._toolCalls.length
                         ? m._toolCalls.map(tc => '_result' in tc ? tc : ({
@@ -3373,6 +3393,9 @@
                         context_notice: m._contextNotice,
                         created_at: m.created_at,
                     });
+                    if (m.role === 'assistant') {
+                        answers.push({ el: document.getElementById('chatMessages').lastElementChild, at: m.created_at });
+                    }
 
                     // Rebuild execution graph from DB exec_trace if available
                     if (m._execTrace && window.vis) {
@@ -3419,6 +3442,7 @@
                         }
                     }
                 });
+                RecallSources.ofHistory(sid, answers, messages.length >= HISTORY_ROWS ? messages[0].created_at : null);
 
                 // Rebuild graphPath from loaded history if no meaningful data stored
                 const _gpRaw = localStorage.getItem(graphPath._storageKey());

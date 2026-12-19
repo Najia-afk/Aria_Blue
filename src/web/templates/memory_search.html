@@ -260,9 +260,10 @@ function showItem(item, note) {
     document.getElementById('itemNote').textContent = note;
 }
 
+// `opener` is the title of a result, or null for an item opened by a link to it (S-190).
 async function openItem(result, opener) {
     document.querySelectorAll('.result-card.open').forEach(card => card.classList.remove('open'));
-    opener.closest('.result-card').classList.add('open');
+    if (opener) opener.closest('.result-card').classList.add('open');
     itemOpener = opener;
     // What the search returned is shown at once; the whole item replaces it when it is read.
     showItem({ ...result, text: result.content }, 'Reading the whole item…');
@@ -276,11 +277,20 @@ async function openItem(result, opener) {
         if (itemOpener === opener) showItem(item, READ_ONLY_NOTE);
     } catch (error) {
         if (itemOpener === opener) {
-            document.getElementById('itemNote').textContent =
-                `The whole item could not be read (${error.message}): this is the part the search returned.`;
+            document.getElementById('itemNote').textContent = opener
+                ? `The whole item could not be read (${error.message}): this is the part the search returned.`
+                : `This item could not be read (${error.message}): it is removed, or withheld from this reader.`;
         }
     }
 }
+
+// S-190: /memory-search?type=…&id=… opens one item, as the Sources drawer of a chat answer links it.
+function openLinkedItem() {
+    const asked = new URLSearchParams(window.location.search);
+    const type = asked.get('type'), id = asked.get('id');
+    if (type && id) openItem({ type, id, title: `Item ${id}` }, null);
+}
+openLinkedItem();
 
 function closeItem() {
     document.getElementById('itemPanel').hidden = true;
