@@ -29,6 +29,8 @@ from sqlalchemy import select, update, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine.config import EngineConfig
+from aria_engine.context_manager import tool_schema_tokens
+from aria_engine.deferred import tools_for_turn
 from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError
 from aria_engine.llm_gateway import LLMGateway, LLMResponse
 from aria_engine.runs import ends_its_run
@@ -426,12 +428,7 @@ class ChatEngine:
                 return slash_result
 
             # ── 3. Build conversation context ─────────────────────────────
-            if context_messages is not None:
-                messages = list(context_messages)
-            else:
-                messages = await self._build_context(db, session, content)
-
-            # ── 4. LLM completion with tool-call loop ─────────────────────
+            # The tools come first: their schemas go with every request and count against the budget (S-172).
             # Filter tools by agent's allowed skills (capability matching)
             allowed_skills = None
             if enable_tools and session.agent_id:
@@ -442,6 +439,23 @@ class ChatEngine:
                 if enable_tools
                 else None
             )
+            # S-271: what this turn carries. The registry's own list, skills and execute while the setting is off.
+            turn_tools = await tools_for_turn(
+                self.config, self.tools, self._db_factory, session.agent_id, tools_for_llm, allowed_skills,
+                getattr(session, "system_prompt", None),
+            )
+            tools_for_llm, allowed_skills = turn_tools.carried, turn_tools.allowed_skills
+            if context_messages is not None:
+                messages = list(context_messages)
+            else:
+                messages = await self._build_context(
+                    db, session, content,
+                    tool_tokens=tool_schema_tokens(
+                        self.gateway, session.model or self.config.default_model, tools_for_llm,
+                    ),
+                )
+
+            # ── 4. LLM completion with tool-call loop ─────────────────────
             accumulated_tool_calls: list[dict[str, Any]] = []
             accumulated_tool_results: list[dict[str, Any]] = []
             # Per-tool failure tracking (P0 — prevent infinite retry loops)
@@ -491,10 +505,14 @@ class ChatEngine:
                         delegation_guidance_added = True
 
                 # ── ST-15: Pre-flight token guard ─────────────────────────────
+                # S-172: the schemas sent with this request count against the limits.
+                _tool_tokens = tool_schema_tokens(
+                    self.gateway, session.model or self.config.default_model, active_tools,
+                )
                 _iter_tokens = self.gateway.estimate_tokens_for_messages(
                     model=session.model or self.config.default_model,
                     messages=messages,
-                )
+                ) + _tool_tokens
                 _soft_lim, _hard_lim = self._get_model_token_limits(
                     session.model or self.config.default_model
                 )
@@ -505,9 +523,10 @@ class ChatEngine:
                         db=db,
                         session=session,
                         messages=messages,
-                        hard_limit=_hard_lim,
-                        token_count=_iter_tokens,
+                        hard_limit=_hard_lim - _tool_tokens,  # what the schemas leave to the messages
+                        token_count=_iter_tokens - _tool_tokens,
                     )
+                    _iter_tokens += _tool_tokens
                     if _iter_tokens > _hard_lim:
                         logger.error(
                             "Pre-flight hard limit: session=%s tokens=%d > hard_limit=%d — aborting turn",
@@ -687,13 +706,13 @@ class ChatEngine:
                                 error_type="CapabilityDenied",
                             )
                         else:
-                            tool_result = await self.tools.execute(
+                            tool_result = await turn_tools.execute(
                                 tool_call_id=tc["id"],
                                 function_name=fn_name,
                                 arguments=tc["function"]["arguments"],
                             )
                     else:
-                        tool_result = await self.tools.execute(
+                        tool_result = await turn_tools.execute(
                             tool_call_id=tc["id"],
                             function_name=fn_name,
                             arguments=tc["function"]["arguments"],
@@ -967,6 +986,7 @@ class ChatEngine:
         db: AsyncSession,
         session,
         current_content: str,
+        tool_tokens: int = 0,
     ) -> list[dict[str, str]]:
         """
         Build conversation context from DB messages.
@@ -1096,7 +1116,7 @@ class ChatEngine:
             all_messages=messages,
             max_tokens=max_prompt_tokens,
             model=model_name,
-            reserve_tokens=reserve,
+            reserve_tokens=reserve + tool_tokens,  # S-172: the tool schemas go with the messages
         )
         logger.info(
             "Context budget applied: session=%s model=%s max_prompt=%d reserve=%d → %d messages",
@@ -1109,7 +1129,7 @@ class ChatEngine:
         estimated_tokens = self.gateway.estimate_tokens_for_messages(
             model=model_name,
             messages=messages,
-        )
+        ) + tool_tokens
         if estimated_tokens > _compression_threshold:
             messages = await self._maybe_compress_context(
                 db=db,

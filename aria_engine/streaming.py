@@ -41,6 +41,8 @@ from typing import Any
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
 from aria_engine.config import EngineConfig
+from aria_engine.context_manager import tool_schema_tokens
+from aria_engine.deferred import tools_for_turn
 from aria_engine.exceptions import SessionError, LLMError, safe_fire_and_forget
 from aria_engine.llm_gateway import LLMGateway, StreamChunk, unwrap_json_message_envelope
 from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
@@ -700,15 +702,27 @@ class StreamManager:
                     _stream_trace_id_ctx.reset(trace_token)
                 return
 
-            # Build conversation context
-            messages = await self._build_context(db, session, content)
-
             # Per-agent skill filtering (mirrors ChatEngine logic)
             allowed_skills = None
             if enable_tools and session.agent_id:
                 allowed_skills = await self.tools.get_allowed_skills(db, session.agent_id)
 
             tools_for_llm = self.tools.get_tools_for_llm(filter_skills=allowed_skills) if enable_tools else None
+            # S-271: what this turn carries. The registry's own list, skills and execute while the setting is off.
+            turn_tools = await tools_for_turn(
+                self.config, self.tools, self._db_factory, session.agent_id, tools_for_llm, allowed_skills,
+                getattr(session, "system_prompt", None),
+            )
+            tools_for_llm, allowed_skills = turn_tools.carried, turn_tools.allowed_skills
+
+            # Build conversation context. The tools come first: their schemas go with every request
+            # and count against the budget (S-172).
+            messages = await self._build_context(
+                db, session, content,
+                tool_tokens=tool_schema_tokens(
+                    self.gateway, session.model or self.config.default_model, tools_for_llm,
+                ),
+            )
             turn_state = TurnStateMachine()
             turn_state.transition("streaming")
             context_compaction_meta: dict[str, Any] | None = None
@@ -826,10 +840,12 @@ class StreamManager:
                     "iteration": iteration + 1,
                     "tool_calls_so_far": len(accumulator.tool_calls),
                 })
+                # S-172: the schemas sent with this request count against the limits and in the turn's estimate.
+                _tool_tokens = tool_schema_tokens(self.gateway, session.model, active_tools)
                 iteration_input_tokens = self.gateway.estimate_tokens_for_messages(
                     model=session.model,
                     messages=messages,
-                )
+                ) + _tool_tokens
 
                 # ── Pre-flight token guard ────────────────────────────────────────
                 _model_soft_limit, _model_hard_limit = self._get_model_token_limits(
@@ -841,9 +857,10 @@ class StreamManager:
                         db=db,
                         session=session,
                         messages=messages,
-                        hard_limit=_model_hard_limit,
-                        token_count=iteration_input_tokens,
+                        hard_limit=_model_hard_limit - _tool_tokens,  # what the schemas leave to the messages
+                        token_count=iteration_input_tokens - _tool_tokens,
                     )
+                    iteration_input_tokens += _tool_tokens
                     if iteration_input_tokens > _model_hard_limit:
                         logger.error(
                             "Pre-flight hard limit: session=%s tokens=%d > hard_limit=%d — aborting turn",
@@ -1138,14 +1155,14 @@ class StreamManager:
                                     error_type="CapabilityDenied",
                                 )
                             else:
-                                tool_result = await self.tools.execute(
+                                tool_result = await turn_tools.execute(
                                     tool_call_id=tc["id"],
                                     function_name=fn_name,
                                     arguments=tc["function"]["arguments"],
                                 )
                         else:
                             # No capability filtering configured — execute directly
-                            tool_result = await self.tools.execute(
+                            tool_result = await turn_tools.execute(
                                 tool_call_id=tc["id"],
                                 function_name=fn_name,
                                 arguments=tc["function"]["arguments"],
@@ -1665,6 +1682,7 @@ class StreamManager:
         db,
         session,
         current_content: str,
+        tool_tokens: int = 0,
     ) -> list[dict[str, Any]]:
         """Build conversation context from DB messages + semantic memory."""
         from db.models import EngineChatMessage
@@ -1782,7 +1800,7 @@ class StreamManager:
             all_messages=messages,
             max_tokens=max_prompt_tokens,
             model=model_name,
-            reserve_tokens=reserve,
+            reserve_tokens=reserve + tool_tokens,  # S-172: the tool schemas go with the messages
         )
         logger.info(
             "Context budget applied: session=%s model=%s max_prompt=%d reserve=%d → %d messages",
@@ -1796,7 +1814,7 @@ class StreamManager:
         estimated_tokens = self.gateway.estimate_tokens_for_messages(
             model=model_name,
             messages=messages,
-        )
+        ) + tool_tokens
         if estimated_tokens > _compression_threshold:
             messages = await self._maybe_compress_context(
                 db=db,

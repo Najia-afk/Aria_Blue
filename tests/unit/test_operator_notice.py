@@ -106,6 +106,27 @@ async def test_absent_or_empty_notice_leaves_a_scheduled_prompt_byte_for_byte_as
 
 
 @pytest.mark.asyncio
+async def test_deferred_loading_moves_a_reference_part_and_leaves_the_notice_where_it_is(
+    notice, assembler, tmp_path, monkeypatch,
+):
+    """S-271: the reference part of a mind file moves out; the notice still closes the scheduled prompt."""
+    _write(notice, "Keep the cycles short this week.")
+    (tmp_path / "TOOLS.md").write_text(
+        "# Tools\nCarry on.\n<details>\n<summary>Reference</summary>\n\n## Shelf\nA long list.\n</details>\n"
+    )
+    files = {"mind_files": ["IDENTITY.md", "TOOLS.md"]}
+    off = await _prompt(assembler, files, scheduled=True)
+    monkeypatch.setenv("ARIA_DEFERRED_LOADING", "true")
+    on = await _prompt(PromptAssembler(EngineConfig(soul_path=str(tmp_path))), files, scheduled=True)
+
+    assert "A long list." in off.prompt and "A long list." not in on.prompt
+    assert 'deferred__read_reference({"part": "TOOLS.md#1"}) · Shelf' in on.prompt
+    closing = off.prompt[off.prompt.index("## Operator notice"):]
+    assert "Keep the cycles short this week." in closing and on.prompt.endswith(closing)
+    assert on.sections[-1] == off.sections[-1] and "reference_index" not in off.sections
+
+
+@pytest.mark.asyncio
 async def test_a_scheduled_prompt_ends_with_the_dated_head_under_the_operators_label(notice, assembler):
     _write(notice, "First line of a test notice.\n" + "x" * 150 + "\nThis line is past the head.\n")
 

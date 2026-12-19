@@ -104,6 +104,55 @@ def test_the_isolated_agent_holds_what_it_held_and_exactly_one_more_tool():
     assert "moltbook__refuse_draft" not in others
 
 
+def test_deferred_loading_leaves_the_isolated_agent_the_tools_it_holds(monkeypatch):
+    """S-271: with the setting on, a turn of the isolated agent gets the registry's own list, skills and execute."""
+    import asyncio
+    from types import SimpleNamespace
+    from unittest.mock import MagicMock
+
+    from aria_engine import deferred
+
+    async def _called(_db, _agent_id, _days):
+        return {"x__reply"}
+
+    monkeypatch.setattr("sqlalchemy.select", MagicMock())  # db.models is a stub under tests/unit
+    monkeypatch.setattr(deferred, "_called_with_success", _called)
+
+    class _Db:
+        def __init__(self, metadata):
+            self.metadata = metadata
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *exc):
+            return False
+
+        async def execute(self, _statement):
+            return SimpleNamespace(first=lambda: (self.metadata,))
+
+    registry = _registry()
+    skills = ["input_guard", "moltbook", "social", "x"]
+    tools = registry.get_tools_for_llm(filter_skills=skills)
+    config = SimpleNamespace(deferred_loading=True, deferred_window_days=7, always_loaded_words="rule")
+
+    def _turn(metadata):
+        return asyncio.run(deferred.tools_for_turn(config, registry, lambda: _Db(metadata), "publisher", tools, skills))
+
+    isolated = _turn({"isolated": True, "pinned_tools": ["x__get_status"]})
+    assert isolated.carried is tools and isolated.allowed_skills is skills
+    unknown = asyncio.run(isolated.execute("c1", deferred.FIND, {"query": "post"}))  # the engine's tools do not exist
+    assert f"Unknown tool: {deferred.FIND}" in unknown.content
+    assert sorted(t["function"]["name"] for t in isolated.carried) == sorted(
+        [*HELD_BEFORE_THE_REFUSAL_TOOL, "moltbook__refuse_draft"]
+    )
+    # the same lookups without the flag: the carried set and the engine's tools
+    carried = [t["function"]["name"] for t in _turn({"pinned_tools": ["x__get_status"]}).carried]
+    assert carried[:2] == ["x__get_status", "x__reply"] and carried[2:] == [
+        deferred.FIND, deferred.PIN, deferred.UNPIN, deferred.READ,
+    ]
+
+
 def test_moltbook_label_requires_a_real_post_id():
     from routers.social import effective_platform
 

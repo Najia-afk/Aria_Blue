@@ -15,12 +15,15 @@ Tests cover:
 """
 from __future__ import annotations
 
+import json
 from unittest.mock import patch
 
 import pytest
 
 from aria_engine.config import EngineConfig
-from aria_engine.context_manager import ContextManager, MIN_RECENT_MESSAGES, FALLBACK_TOKENS_PER_MESSAGE
+from aria_engine.context_manager import (
+    ContextManager, MIN_RECENT_MESSAGES, FALLBACK_TOKENS_PER_MESSAGE, tool_schema_tokens,
+)
 
 
 # ── Helpers ───────────────────────────────────────────────────────────────────
@@ -57,6 +60,23 @@ def _patch_tokens(cm: ContextManager):
 
 
 # ── Tests ─────────────────────────────────────────────────────────────────────
+
+
+def test_tool_schemas_weigh_what_the_guards_estimate_for_their_json_text():
+    """S-172: the schemas travel outside the messages; the estimate of the guards is asked for their text."""
+    asked = []
+
+    class _Gateway:
+        def estimate_tokens_for_messages(self, *, model, messages):
+            asked.append((model, messages))
+            return len(messages[0]["content"]) // 4
+
+    tools = [{"type": "function", "function": {"name": "notes__read", "parameters": {"type": "object"}}}]
+
+    assert tool_schema_tokens(_Gateway(), "m", None) == tool_schema_tokens(_Gateway(), "m", []) == 0 and not asked
+    assert tool_schema_tokens(_Gateway(), "m", tools) == len(json.dumps(tools)) // 4
+    assert tool_schema_tokens(_Gateway(), "m", tools * 3) > tool_schema_tokens(_Gateway(), "m", tools)
+    assert asked[0] == ("m", [{"role": "system", "content": json.dumps(tools)}])
 
 
 def test_empty_messages_returns_empty():

@@ -9,6 +9,7 @@ Builds an optimal message list within a token budget by:
 
 The goal: maximize context quality within the token budget.
 """
+import json
 import logging
 from dataclasses import dataclass, field
 from typing import Any
@@ -32,6 +33,19 @@ MIN_RECENT_MESSAGES = 4
 
 # Fallback tokens-per-message estimate when counting fails
 FALLBACK_TOKENS_PER_MESSAGE = 150
+
+
+def tool_schema_tokens(gateway: Any, model: str | None, tools: list[dict[str, Any]] | None) -> int:
+    """What the tool schemas sent with a request weigh, by the estimate the token guards use (S-172).
+
+    The schemas travel in the ``tools`` parameter, outside the messages: they are counted as the
+    JSON text they are.
+    """
+    if not tools:
+        return 0
+    return int(gateway.estimate_tokens_for_messages(
+        model=model, messages=[{"role": "system", "content": json.dumps(tools)}],
+    ))
 
 
 @dataclass

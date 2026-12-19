@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from aria_engine.config import EngineConfig
+from aria_engine.deferred import is_on, reference_index, split_mind_file
 
 logger = logging.getLogger("aria.engine.prompts")
 
@@ -81,6 +82,18 @@ class PromptAssembler:
     # Cache TTL in seconds
     CACHE_TTL = 60.0
 
+    # The mind files of an agent that names none, with the section and the priority of each.
+    MIND_FILE_SECTIONS: dict[str, tuple[str, int]] = {
+        "IDENTITY.md": ("identity", 100),
+        "SOUL.md": ("soul", 90),
+        "SKILLS.md": ("skills", 85),
+        "TOOLS.md": ("tools_reference", 84),
+        "MEMORY.md": ("memory", 83),
+        "GOALS.md": ("goals_reference", 82),
+        "AGENTS.md": ("agents_reference", 81),
+        "SECURITY.md": ("security_reference", 80),
+    }
+
     def __init__(self, config: EngineConfig):
         self.config = config
         self._soul_cache: dict[str, str] = {}
@@ -100,6 +113,7 @@ class PromptAssembler:
         include_tools: bool = True,
         include_goals: bool = True,
         mind_files: list[str] | None = None,
+        defer_reference: bool = False,
     ) -> AssembledPrompt:
         """
         Assemble a complete system prompt for an agent.
@@ -113,6 +127,7 @@ class PromptAssembler:
             include_datetime: Whether to include current date/time section.
             include_tools: Whether to include tool descriptions section.
             include_goals: Whether to include goals section.
+            defer_reference: Whether the reference sections of the mind files move out of the prompt (S-271).
 
         Returns:
             AssembledPrompt with the full prompt string and metadata.
@@ -129,34 +144,36 @@ class PromptAssembler:
 
         # Check cache
         cache_key = f"{agent_id}:{include_tools}:{include_goals}"
+        if defer_reference:
+            cache_key += ":deferred"  # never the prompt cached with the setting off
         cached = self._get_cached(cache_key)
         if cached is not None and tools is None and goals is None:
             # Only use cache when no dynamic content is provided
             return cached
 
         # Determine which mind files to load (per-agent selection)
-        _mind_file_sections = {
-            "IDENTITY.md": ("identity", 100),
-            "SOUL.md": ("soul", 90),
-            "SKILLS.md": ("skills", 85),
-            "TOOLS.md": ("tools_reference", 84),
-            "MEMORY.md": ("memory", 83),
-            "GOALS.md": ("goals_reference", 82),
-            "AGENTS.md": ("agents_reference", 81),
-            "SECURITY.md": ("security_reference", 80),
-        }
+        _mind_file_sections = self.MIND_FILE_SECTIONS
         # Default: load all if mind_files not specified
         files_to_load = mind_files if mind_files else list(_mind_file_sections.keys())
         files_to_load = [name for name in files_to_load if _names_a_mind_file(name)]
 
         # Build sections
         sections: list[PromptSection] = []
+        moved: list[Any] = []
+
+        def _carried(filename: str) -> str | None:
+            """The file as this prompt carries it: whole, or without the reference sections that move (S-271)."""
+            content = self._load_soul_file(filename)
+            if content and defer_reference:
+                content, reference = split_mind_file(filename, content, self.config)
+                moved.extend(part for part in reference if part.moved)
+            return content
 
         # ── Soul / Mind file sections (loaded per agent config) ───────────
         for filename in files_to_load:
             if filename not in _mind_file_sections:
                 # Custom file — load with default priority
-                content = self._load_soul_file(filename)
+                content = _carried(filename)
                 if content:
                     sections.append(PromptSection(
                         name=filename.replace(".md", "").lower(),
@@ -165,13 +182,20 @@ class PromptAssembler:
                     ))
                 continue
             section_name, priority = _mind_file_sections[filename]
-            content = self._load_soul_file(filename)
+            content = _carried(filename)
             if content:
                 sections.append(PromptSection(
                     name=section_name,
                     content=content,
                     priority=priority,
                 ))
+
+        if moved:
+            sections.append(PromptSection(
+                name="reference_index",
+                content=reference_index(moved),
+                priority=72,  # after every mind file and the agent's prompt, before the goals
+            ))
 
         # ── Section 3: Agent-specific prompt ──────────────────────────────
         if agent_prompt:
@@ -340,6 +364,8 @@ class PromptAssembler:
             goals=goals if goals else None,
             agent_prompt=agent_prompt,
             mind_files=mind_files,
+            # S-271: an isolated agent keeps its prompt as it is.
+            defer_reference=not isolated and is_on(self.config),
         )
         if scheduled:
             if allowance_line:
