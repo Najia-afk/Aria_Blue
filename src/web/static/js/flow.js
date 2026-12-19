@@ -78,7 +78,7 @@
             // The last line under an open node: what the read counts as not called in the period.
             if (detail.not_called > 0) {
                 add({ id: `${node.id}:idle`, layer: node.layer, role: 'more', label: `${detail.not_called} not called`,
-                      sub: 'in the period', child: true, more: node.id }, depth + 1, node.id);
+                      sub: '', child: true, more: node.id }, depth + 1, node.id);
             }
         };
         answer.nodes.forEach(node => { if (parentOf(node) == null) show(node, 0, null); });

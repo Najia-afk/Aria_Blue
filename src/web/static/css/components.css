@@ -575,6 +575,23 @@ tr:hover td {
     border-radius: 50%;
     background: currentColor;
 }
+/* A ticket state as the catalog colours it: a dot and a ring of its colour; the words keep the
+   colour of the text around them. A ring, not a border: the chip stands on the line of that text. */
+.ticket-state {
+    white-space: nowrap;
+    padding: 0 8px;
+    border-radius: 6px;
+    box-shadow: 0 0 0 1px var(--ticket-state-colour, var(--border-color));
+}
+.ticket-state::before {
+    content: '';
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    margin-right: 6px;
+    border-radius: 50%;
+    background: var(--ticket-state-colour, var(--text-secondary));
+}
 
 /* ================================
    GAP-FILL: classes referenced by templates but never defined.

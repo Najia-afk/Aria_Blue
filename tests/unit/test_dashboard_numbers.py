@@ -699,6 +699,9 @@ def test_home_shows_the_runs_of_today_and_the_size_of_the_database_and_each_figu
     # Each state that holds a ticket has its part of the bar, in the colour the catalog gives it.
     bar = viewer.evaluate("[...document.querySelectorAll('#home-state-bar span')].map(part => [part.title, getComputedStyle(part).backgroundColor])")
     assert [title for title, _ in bar] == ["Worked on now: 3", "Kept for later: 4"] and bar[1][1] == "rgb(63, 185, 80)"
+    # Beside its name each state has the dot and the ring of that colour, as on the ticket board.
+    assert viewer.evaluate("""(chip => [getComputedStyle(chip, '::before').backgroundColor, getComputedStyle(chip).boxShadow.slice(0, 16)])(
+        document.querySelectorAll('#home-tickets-by-state .ticket-state')[1])""") == ["rgb(63, 185, 80)", "rgb(63, 185, 80)"]
     assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth") and seen.errors == []
 
 
