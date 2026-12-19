@@ -21,7 +21,10 @@ Usage:
     report = mind.introspect()  # Self-awareness
 """
 
-__version__ = "1.1.0"
+try:
+    from aria_engine.version import __version__  # the one version (U-8)
+except ImportError:  # aria_mind alone, without the engine beside it
+    __version__ = "0+unknown"
 __author__ = "Aria Blue"
 
 # Use try/except for import compatibility between local dev and container

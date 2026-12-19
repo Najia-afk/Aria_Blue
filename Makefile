@@ -19,7 +19,7 @@ test: ## Run the host suite (explicit paths, no container)
 test-quick: ## Run unit + arch tests only (no network)
 	pytest tests/test_architecture.py tests/test_imports.py -v --tb=short
 
-test-integration: ## Run live integration tests (requires running stack)
+test-integration: ## Run live integration tests against the instance named in ARIA_TEST_API_URL
 	python -m pytest tests/integration -v --tb=short -m integration
 
 test-arch: ## Run architecture compliance tests
@@ -51,6 +51,18 @@ logs: ## Tail logs
 
 restart: ## Restart API container
 	$(COMPOSE) restart $(API_CONTAINER)
+
+# ============================================================================
+# Set-up checks
+# ============================================================================
+
+.PHONY: doctor env-init
+
+doctor: ## Check stacks/brain/.env against .env.example and the compose file (names and verdicts, never a value)
+	@python3 scripts/aria_doctor.py check
+
+env-init: ## Write a new stacks/brain/.env with generated secrets (refuses to overwrite an existing file)
+	@python3 scripts/aria_doctor.py init
 
 # ============================================================================
 # Development

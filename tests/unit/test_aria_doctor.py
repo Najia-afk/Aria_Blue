@@ -1,0 +1,119 @@
+"""U-2: the doctor names what is wrong in an env file and never prints a value; the generator writes a
+fresh file once. Every env file here is a temporary one: stacks/brain/.env is never read."""
+import importlib.util
+import re
+import stat
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+DOCTOR = ROOT / "scripts" / "aria_doctor.py"
+EXAMPLE = ROOT / "stacks" / "brain" / ".env.example"
+COMPOSE = ROOT / "stacks" / "brain" / "docker-compose.yml"
+FIRST_RUN = ROOT / "scripts" / "first-run.sh"
+if not all(path.is_file() for path in (DOCTOR, EXAMPLE, COMPOSE, FIRST_RUN)):
+    pytest.skip("the doctor, .env.example, the compose file and first-run.sh are not all in this tree",
+                allow_module_level=True)
+
+TYPED_KEY = "sk-or-v1-0123456789abcdef-typed-by-the-operator"
+NAS_ADDRESS = "198.51.100.77"
+# A value pasted on a line of its own: its "=" padding makes it look like a name.
+STRAY = "c2VjcmV0dmFsdWU0NTY3ODkwYWJj"
+
+
+def _doctor(*words):
+    done = subprocess.run([sys.executable, str(DOCTOR), *map(str, words)], capture_output=True, encoding="utf-8",
+                          timeout=60)
+    return done.returncode, done.stdout + done.stderr
+
+
+def _module():
+    spec = importlib.util.spec_from_file_location("aria_doctor", DOCTOR)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _values(path):
+    return {name: values[-1] for name, values in _module().read_env(path.read_text(encoding="utf-8")).items()}
+
+
+def _verdicts(output):
+    """name -> [(verdict, reason)] of the lines the doctor printed."""
+    found = {}
+    for verdict, name, reason in re.findall(r"^(FAIL|WARN|NOTE|OK) +(\w+) +(.+)$", output, re.M):
+        found.setdefault(name, []).append((verdict, reason))
+    return found
+
+
+def _set(path, **lines):
+    """Rewrite the NAME= lines of an env file; a name the file does not hold is added."""
+    text = path.read_text(encoding="utf-8")
+    for name, value in lines.items():
+        text, done = re.subn(rf"^{name}=.*$", lambda _: f"{name}={value}", text, flags=re.M)
+        text += "" if done else f"{name}={value}\n"
+    path.write_text(text, encoding="utf-8")
+
+
+def test_init_writes_a_file_that_passes_the_check_and_is_never_written_twice(tmp_path):
+    env, module = tmp_path / "new.env", _module()
+    code, said = _doctor("init", "--env-file", env)
+    values, generated = _values(env), module.generated_names(EXAMPLE.read_text(encoding="utf-8"))
+    assert code == 0 and stat.S_IMODE(env.stat().st_mode) == 0o600
+    assert generated and all(len(values[name]) >= 40 and values[name] not in said for name in generated)
+    assert values["LITELLM_MASTER_KEY"].startswith("sk-") and values["OPEN_ROUTER_KEY"] == ""
+    assert [name for name, value in values.items() if module.is_secret(name) and value and name not in generated] == []
+    assert _doctor("check", "--env-file", env)[0] == 0
+
+    before = env.read_bytes()
+    code, said = _doctor("init", "--env-file", env)
+    assert code == 1 and "refused" in said and env.read_bytes() == before
+    _doctor("init", "--env-file", tmp_path / "second.env")
+    assert _values(tmp_path / "second.env")["DB_PASSWORD"] != values["DB_PASSWORD"]
+
+
+def test_check_names_a_placeholder_an_empty_secret_and_a_name_no_container_gets_and_prints_no_value(tmp_path):
+    env = tmp_path / "instance.env"
+    _doctor("init", "--env-file", env)
+    example = _values(EXAMPLE)
+    _set(env, OPEN_ROUTER_KEY=example["OPEN_ROUTER_KEY"], DB_PASSWORD="", LITELLM_MASTER_KEY="sk-change-me",
+         MOONSHOT_KIMI_KEY="<your key>", ARIA_ADMIN_TOKEN="", OPENROUTER_KEY=TYPED_KEY, NAS_BACKUP_HOST=NAS_ADDRESS)
+    with env.open("a", encoding="utf-8") as more:
+        more.write(f"{STRAY}=\n")
+    code, said = _doctor("check", "--env-file", env)
+    found = _verdicts(said)
+    assert code == 1
+    assert STRAY not in said and re.search(r"^WARN +line \d+ +unknown", said, re.M)
+    assert found["OPEN_ROUTER_KEY"][0] == ("FAIL", "holds the placeholder of .env.example, not a key")
+    assert found["DB_PASSWORD"][0][0] == "FAIL" and "aria-db" in found["DB_PASSWORD"][0][1]
+    assert [found[name][0][0] for name in ("LITELLM_MASTER_KEY", "MOONSHOT_KIMI_KEY", "ARIA_ADMIN_TOKEN")] == \
+        ["FAIL", "FAIL", "WARN"]
+    assert ("WARN", "unknown: not in .env.example, and the compose file passes it to no container") in found["OPENROUTER_KEY"]
+    assert found["NAS_BACKUP_HOST"][0][0] == "NOTE" and "scripts/aria_backup.sh" in found["NAS_BACKUP_HOST"][0][1]
+    assert found["LOG_LEVEL"][0][0] == "NOTE" and "passes it to no container" in found["LOG_LEVEL"][0][1]
+    assert "ARIA_API_KEY" not in found and "DB_USER" not in found
+    secret = [value for name, value in _values(env).items() if value and _module().is_secret(name)]
+    assert len(secret) >= 9 and not [value for value in secret + [NAS_ADDRESS, "sk-change-me"] if value in said]
+
+
+def test_a_missing_env_file_is_an_error_and_not_a_clean_bill(tmp_path):
+    code, said = _doctor("check", "--env-file", tmp_path / "absent.env")
+    assert code == 2 and "missing" in said
+
+
+def test_the_compose_file_is_read_for_the_names_it_substitutes():
+    found = _module().compose_references(COMPOSE.read_text(encoding="utf-8"))
+    assert found["DB_PASSWORD"]["defaults"] == {"admin"}
+    assert {"aria-db", "aria-engine", "litellm", "aria-brain", "aria-api"} <= set(found["DB_PASSWORD"]["services"])
+    assert found["WEB_SECRET_KEY"]["services"] == ["aria-web"] and found["ARIA_API_KEY"]["defaults"] == set()
+    assert "OPENROUTER_API_KEY_DEEP" in found, "a name inside another name's default is a reference too"
+    assert "POSTGRES_USER" not in found, "$${NAME} is the container's own variable"
+    assert "NAS_BACKUP_PASSWORD" not in found
+
+
+def test_the_generator_and_first_run_fill_the_same_names():
+    filled = re.findall(r'^fill_env "(\w+)"', FIRST_RUN.read_text(encoding="utf-8"), re.M)
+    assert sorted(_module().generated_names(EXAMPLE.read_text(encoding="utf-8"))) == sorted(filled)

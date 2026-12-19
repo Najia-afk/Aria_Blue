@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template (U-7): render it with deploy/templates/render.py, which fills in the paths.
+  It names no person, no home path and no address.
+  Daily at 03:15: the local snapshot (database dumps and aria_memories), then the rotation
+  (copy to BACKUP_DEST_DIR when it is set, removal after KEEP_DAYS). Settings: stacks/brain/.env.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.aria.daily-backup</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>-c</string>
+        <string>/bin/bash "$0/scripts/aria_backup.sh" &amp;&amp; /bin/bash "$0/scripts/aria_backup_rotate.sh"</string>
+        <string>@ARIA_DIR@</string>
+    </array>
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key><integer>3</integer>
+        <key>Minute</key><integer>15</integer>
+    </dict>
+    <key>StandardOutPath</key><string>@LOG_DIR@/backup.out.log</string>
+    <key>StandardErrorPath</key><string>@LOG_DIR@/backup.err.log</string>
+</dict>
+</plist>

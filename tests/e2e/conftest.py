@@ -1,8 +1,8 @@
 """
 E2E test fixtures — ensure Docker services are up before testing (S-30).
 
-Usage:
-    pytest tests/e2e/ -v --timeout=120
+Usage (U-10: the instance is named, there is no default address):
+    ARIA_TEST_WEB_URL=http://<host>:<port> ARIA_TEST_API_URL=http://<host>:<port> pytest tests/e2e/ -v --timeout=120
 """
 import os
 
@@ -10,13 +10,16 @@ import pytest
 import requests
 
 
-WEB_URL = os.environ.get("ARIA_WEB_URL", "http://localhost:5050")
-API_URL = os.environ.get("ARIA_API_URL", "http://localhost:8000")
+WEB_URL = os.environ.get("ARIA_TEST_WEB_URL") or os.environ.get("ARIA_WEB_URL")
+API_URL = os.environ.get("ARIA_TEST_API_URL") or os.environ.get("ARIA_API_URL")
 
 
 @pytest.fixture(scope="session", autouse=True)
 def ensure_services_running():
-    """Skip the entire E2E suite if Aria services are unreachable."""
+    """Skip the entire E2E suite if no instance is named or its services are unreachable."""
+    if not (WEB_URL and API_URL):
+        pytest.skip("refused: ARIA_TEST_WEB_URL and ARIA_TEST_API_URL are not both set. "
+                    "An end-to-end test names the instance it reaches.")
     max_retries = 15
     for i in range(max_retries):
         try:

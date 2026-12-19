@@ -427,13 +427,28 @@ Three names of this table open no host port: the compose file does not read `DB_
 
 ---
 
-## Testing
+## Backups (host only)
+
+Read on the host by `scripts/aria_backup.sh` and `scripts/aria_backup_rotate.sh`; the compose file passes none of them to a container.
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `ARIA_TEST_API_URL` | *(empty)* | — | API base URL used by integration tests |
-| `ARIA_TEST_BASE_URL` | *(empty)* | — | Base URL for end-to-end tests |
-| `ARIA_TEST_WEB_URL` | *(empty)* | — | Web UI URL for end-to-end tests |
+| `VAULT_DIR` | `~/aria_vault` | — | Where local snapshots are written (`<VAULT_DIR>/backups`) |
+| `KEEP_DAYS` | `7` | — | Days a local snapshot is kept by `scripts/aria_backup_rotate.sh`; the newest always stays |
+| `BACKUP_DEST_DIR` | *(empty)* | — | A directory on any mounted path that receives a verified copy of each snapshot; empty = no copy |
+| `BACKUP_DEST_KEEP_DAYS` | *(empty)* | — | Days a copy stays at `BACKUP_DEST_DIR`; empty = it is never removed |
+
+---
+
+## Testing
+
+The host suite (`tests/unit`, `tests/skills`) needs none of these. A test that reaches a live instance names it: on a host there is no default address.
+
+| Variable | Default | Required | What it does |
+|---|---|:---:|---|
+| `ARIA_TEST_API_URL` | *(empty)* | — | API base URL of the instance the live tests reach; without it they are skipped before any connection |
+| `ARIA_TEST_BASE_URL` | *(empty)* | — | Older name of `ARIA_TEST_API_URL`, still read by `tests/integration` |
+| `ARIA_TEST_WEB_URL` | *(empty)* | — | Dashboard URL of the instance the live tests reach; without it they are skipped |
 | `ARIA_TEST_TIMEOUT` | *(empty)* | — | Request timeout (seconds) for test HTTP calls |
 
 ---
@@ -442,7 +457,7 @@ Three names of this table open no host port: the compose file does not read `DB_
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `ARIA_VERSION` | *(empty)* | — | Override the reported Aria version string |
+| `ARIA_VERSION` | *(the line of `aria_engine/version.py`)* | — | Override the version in the engine's `build_info` metric and trace resource |
 | `ARIA_SESSION_ID` | *(empty)* | — | Override the engine session ID (auto-generated if empty) |
 | `ARIA_MODEL` | *(models.yaml primary)* | — | Override the default LLM model name |
 

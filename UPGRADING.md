@@ -1,0 +1,82 @@
+# Upgrading
+
+What an installation needs when it moves from one change set to the next: the schema steps that
+will run, the images to rebuild and the variables that changed. Newest first.
+
+## The version
+
+The version is written once, in `aria_engine/version.py`. The package metadata (`pyproject.toml`),
+`aria_engine`, `aria_mind`, `aria_skills`, the API (`GET /health`, the OpenAPI page), the engine's
+health answer, its `build_info` metric and its trace resource read that line. `ARIA_VERSION` in
+the environment still overrides the metric and the trace resource.
+
+A change set that is released changes that line, gets the tag `v<version>` and a section below.
+
+## Every upgrade
+
+1. Keep a copy: `bash scripts/aria_export.sh --yes` (see [docs/OPERATOR_COMMANDS.md](docs/OPERATOR_COMMANDS.md)).
+2. Fetch the code: `git pull`, or check out the tag. The source folders are mounted into the
+   containers, so new code runs at the next restart of a container; an image keeps the libraries it
+   was built with until it is rebuilt.
+3. Variables: read "Variables" of every section between your version and the new one, edit
+   `stacks/brain/.env`, then run `python3 scripts/aria_doctor.py check`.
+4. Rebuild what "Rebuild" names: `cd stacks/brain && docker compose build <service>`.
+5. Start: `docker compose up -d`. Compose recreates the containers whose image or settings changed.
+6. Schema steps need no command. The API runs them at every start (`ensure_schema()` in
+   `src/api/db/session.py`): each step creates what is missing (a schema, an extension, a table of
+   the ORM, a column of the column list) and nothing else. No step drops, renames or rewrites.
+   A step that fails is named by `GET /health/db` and is tried again at the next start.
+   The files under `stacks/brain/init-scripts/` run only on an empty database volume.
+7. Check: `GET /health` answers with the new version, `GET /health/db` names no failed step.
+
+Which file rebuilds which service:
+
+| Changed file | Rebuild |
+|--------------|---------|
+| `Dockerfile`, the dependencies in `pyproject.toml` | `aria-engine`, `aria-brain` |
+| `src/api/Dockerfile`, `src/api/requirements.txt` | `aria-api` |
+| `src/web/Dockerfile`, `src/web/requirements.txt` | `aria-web` |
+| `stacks/sandbox/` | `aria-sandbox`, `sandbox-egress` |
+
+## Change sets
+
+The lists below were read from the repository: tables from `src/api/db/models.py`, columns from the
+column list of `ensure_schema()`, variables from `stacks/brain/.env.example`, rebuilds from the
+files of the table above.
+
+### In progress: packages of 2026-12-19 (not released)
+
+- **Schema steps:** none from the adopter tooling. Each other package adds its line here.
+- **Rebuild:** none. The next build of `aria-engine` and `aria-brain` reads the version from
+  `aria_engine/version.py`.
+- **Variables:** added `BACKUP_DEST_DIR` and `BACKUP_DEST_KEEP_DAYS`, both optional and read on the
+  host only, by `scripts/aria_backup_rotate.sh`. `.env.example` gained a `@generated` comment line
+  that `scripts/aria_doctor.py` reads; an existing `.env` needs no change.
+- **Tests:** a test that reaches a live instance now needs `ARIA_TEST_API_URL`
+  (`ARIA_TEST_WEB_URL` for the dashboard). The host suite needs neither.
+
+### Sprint 12, 2026-12-18: tag `pre-s12-programme` to commit `b379dd1`
+
+- **Schema steps:** tables `provider_quota_state`, `working_memory_checkpoints`; columns
+  `aria_data.improvement_proposals.decision_note`, `.outcome_by`, `.outcome_at`, `.outcome_note`
+  and `aria_data.model_usage.response_model`, `.call_kind`, `.request_class`.
+- **Rebuild:** none. Restart `aria-api` (it runs the schema steps) and `aria-engine`.
+- **Variables:** none added, none removed.
+
+### March to December 2026: tag `v3.1` to tag `pre-s12-programme` (includes Sprint 11, 2026-12-13)
+
+- **Schema steps:** table `cache_metric_snapshots`; column `aria_data.skill_invocations.agent_id`.
+- **Rebuild:** `aria-engine` and `aria-brain` (`Dockerfile`, `pyproject.toml`), `aria-api`
+  (`src/api/requirements.txt`), and the sandbox images (`stacks/sandbox/`). The compose file and
+  `stacks/brain/litellm-config.yaml` changed too: `docker compose up -d` recreates the containers.
+- **Variables:** added `KEEP_DAYS`, `NAS_BACKUP_ENABLED`, `NAS_BACKUP_HOST`, `NAS_BACKUP_USER`,
+  `NAS_BACKUP_SHARE`, `NAS_BACKUP_PASSWORD` (host only, for the backup scripts) and `X_CLIENT_ID`,
+  `X_CLIENT_SECRET`, `X_MONTHLY_BUDGET_USD`. Removed `OLLAMA_MODEL` (model names live in
+  `aria_models/models.yaml`) and `X_API_KEY`, `X_API_SECRET`, `X_ACCESS_TOKEN`, `X_ACCESS_SECRET`.
+
+### March 2026: tag `v3` to tag `v3.1`
+
+- **Schema steps:** tables `circuit_breaker_state`, `rate_limit_windows`, `website_sources`.
+- **Rebuild:** `aria-engine` and `aria-brain` (`pyproject.toml`). The compose file and
+  `stacks/brain/litellm-config.yaml` changed: `docker compose up -d` recreates the containers.
+- **Variables:** none added, none removed.

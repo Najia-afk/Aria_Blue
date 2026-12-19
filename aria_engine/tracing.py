@@ -11,6 +11,8 @@ Usage (in entrypoint.py):
 import logging
 import os
 
+from aria_engine.version import __version__
+
 logger = logging.getLogger("aria.engine.tracing")
 
 _CONFIGURED = False
@@ -51,7 +53,7 @@ def configure_tracing() -> bool:
         resource = Resource.create(
             {
                 "service.name": os.environ.get("OTEL_SERVICE_NAME", "aria-engine"),
-                "service.version": os.environ.get("ARIA_VERSION", "3.0.0"),
+                "service.version": os.environ.get("ARIA_VERSION", __version__),
                 "deployment.environment": os.environ.get("ARIA_ENV", "production"),
             }
         )

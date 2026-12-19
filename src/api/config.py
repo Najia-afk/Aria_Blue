@@ -116,7 +116,18 @@ ARIA_JOBS_PATH = os.getenv("ARIA_JOBS_PATH", "/app/jobs.json")
 
 # ── Runtime ──────────────────────────────────────────────────────────────────
 STARTUP_TIME = datetime.now(timezone.utc)
-API_VERSION  = "3.0.0"
+
+
+def _product_version() -> str:
+    """The one version (U-8): aria_engine/version.py, mounted beside this package in the API container."""
+    try:
+        from aria_engine.version import __version__
+    except ImportError:  # this package alone, without the engine beside it
+        return "0+unknown"
+    return __version__
+
+
+API_VERSION  = _product_version()
 
 # ── Delegate transcripts (S-167) ──────────────────────────────────────────────
 # The most characters of message text that one read of a delegated session's transcript returns.

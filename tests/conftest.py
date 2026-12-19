@@ -1,8 +1,8 @@
 """
 Aria Test Suite — Shared Fixtures
 
-Auto-detects Docker vs local environment.
-Integration tests hit the live API via synchronous httpx (no asyncio issues).
+Integration tests hit a live API via synchronous httpx (no asyncio issues): the one named in
+ARIA_TEST_API_URL (ARIA_TEST_WEB_URL for the dashboard). On a host nothing is assumed (U-10).
 Unit / skill tests use the mock_api_client fixture (S-150).
 """
 from __future__ import annotations
@@ -27,24 +27,35 @@ os.environ["DATABASE_URL"] = os.environ.get(
 
 # ── Environment Detection ─────────────────────────────────────────────────────
 
-def _detect_api_base() -> str:
+# U-10: on a host the instance under test is named, never guessed: localhost:8000 and
+# localhost:5050 are where a running instance listens. Inside a container of the stack the
+# two services are the ones this code runs beside, as before.
+def _detect_api_base() -> str | None:
     if url := os.getenv("ARIA_TEST_API_URL"):
         return url.rstrip("/")
     if os.path.exists("/.dockerenv"):
         return "http://aria-api:8000"
-    return "http://localhost:8000"
+    return None
 
 
-def _detect_web_base() -> str:
+def _detect_web_base() -> str | None:
     if url := os.getenv("ARIA_TEST_WEB_URL"):
         return url.rstrip("/")
     if os.path.exists("/.dockerenv"):
         return "http://aria-web:5000"
-    return "http://localhost:5050"
+    return None
 
 
 API_BASE = _detect_api_base()
 WEB_BASE = _detect_web_base()
+
+
+def _named(base: str | None, variable: str) -> str:
+    """The address of the live service under test; without one the test is skipped, nothing is opened."""
+    if base is None:
+        pytest.skip(f"refused: {variable} is not set. A live test names the instance it reaches; "
+                    "the host suite (tests/unit tests/skills) needs none.", allow_module_level=True)
+    return base
 
 
 # ── Pytest Configuration ──────────────────────────────────────────────────────
@@ -83,7 +94,7 @@ class _RetryTransport(httpx.HTTPTransport):
 def api():
     """Session-scoped synchronous HTTP client for the API."""
     with httpx.Client(
-        base_url=API_BASE,
+        base_url=_named(API_BASE, "ARIA_TEST_API_URL"),
         timeout=httpx.Timeout(30.0),
         follow_redirects=True,
         transport=_RetryTransport(), headers={"X-Aria-Test": "1"}, event_hooks={"response": [_skip_when_refused_as_test]},
@@ -95,7 +106,7 @@ def api():
 def web():
     """Session-scoped synchronous HTTP client for the Web UI."""
     with httpx.Client(
-        base_url=WEB_BASE,
+        base_url=_named(WEB_BASE, "ARIA_TEST_WEB_URL"),
         timeout=httpx.Timeout(30.0),
         follow_redirects=True,
         transport=_RetryTransport(),
@@ -108,6 +119,7 @@ def web():
 @pytest.fixture(scope="session")
 def _check_api_health():
     """Skip test if API is not reachable (use as explicit fixture, not autouse)."""
+    _named(API_BASE, "ARIA_TEST_API_URL")
     try:
         with httpx.Client(timeout=5.0) as c:
             r = c.get(f"{API_BASE}/health")
@@ -121,6 +133,8 @@ def _check_api_health():
 @pytest.fixture(scope="session")
 def api_available() -> bool:
     """Check if API is reachable, return bool without skipping."""
+    if API_BASE is None:
+        return False
     try:
         with httpx.Client(timeout=5.0) as c:
             r = c.get(f"{API_BASE}/health")
@@ -132,6 +146,7 @@ def api_available() -> bool:
 @pytest.fixture(scope="session")
 def _check_web_health():
     """Skip test if Web UI is not reachable (use as explicit fixture, not autouse)."""
+    _named(WEB_BASE, "ARIA_TEST_WEB_URL")
     try:
         with httpx.Client(timeout=5.0) as c:
             r = c.get(f"{WEB_BASE}/")

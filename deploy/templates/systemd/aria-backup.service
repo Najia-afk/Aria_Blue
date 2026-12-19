@@ -1,0 +1,12 @@
+# Template (U-7): render it with deploy/templates/render.py, which fills in the paths.
+# The local snapshot (database dumps and aria_memories), then the rotation: copy to
+# BACKUP_DEST_DIR when it is set, removal after KEEP_DAYS. Settings: stacks/brain/.env.
+# Started by aria-backup.timer. aria_backup.sh waits up to five minutes for the database.
+[Unit]
+Description=Aria backup: local snapshot, then rotation
+
+[Service]
+Type=oneshot
+WorkingDirectory=@ARIA_DIR@
+ExecStart=/bin/bash @ARIA_DIR@/scripts/aria_backup.sh
+ExecStart=/bin/bash @ARIA_DIR@/scripts/aria_backup_rotate.sh

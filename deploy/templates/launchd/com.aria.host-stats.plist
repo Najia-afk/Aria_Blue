@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Template (U-7): render it with deploy/templates/render.py, which fills in the paths.
+  It names no person, no home path and no address.
+  The host statistics server the dashboard reads (macOS only: it asks vm_stat and sysctl).
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key><string>com.aria.host-stats</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/usr/bin/python3</string>
+        <string>@ARIA_DIR@/deploy/mac/host-stats-server.py</string>
+    </array>
+    <key>RunAtLoad</key><true/>
+    <key>KeepAlive</key><true/>
+    <key>StandardOutPath</key><string>@LOG_DIR@/host-stats.out.log</string>
+    <key>StandardErrorPath</key><string>@LOG_DIR@/host-stats.err.log</string>
+    <key>WorkingDirectory</key><string>@ARIA_DIR@</string>
+</dict>
+</plist>

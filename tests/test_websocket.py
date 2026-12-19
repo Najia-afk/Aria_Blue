@@ -6,7 +6,11 @@ import httpx
 
 pytestmark = pytest.mark.websocket
 
-_API_BASE = os.getenv("ARIA_TEST_API_URL", "http://localhost:8000").rstrip("/")
+_API_BASE = os.getenv("ARIA_TEST_API_URL", "").rstrip("/")
+if not _API_BASE:
+    # U-10: the instance is named, never guessed; localhost:8000 is where a running one listens.
+    pytest.skip("refused: ARIA_TEST_API_URL is not set. A live test names the instance it reaches.",
+                allow_module_level=True)
 WS_BASE = _API_BASE.replace("http://", "ws://").replace("https://", "wss://")
 
 
