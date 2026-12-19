@@ -7,8 +7,10 @@ Nothing here writes a row. What is listed and how many rows come from the catalo
 said by aria_engine/telemetry.py.
 """
 
+from datetime import datetime, timedelta, timezone
+
 from fastapi import APIRouter, Depends, Request
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, case, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased, defer
 
@@ -60,6 +62,52 @@ async def ticket_board(request: Request, sprint: str | None = None, db: AsyncSes
         "sprints": [row.to_dict() for row in sprints],
         "note": BOARD_NOTE,
     }
+
+
+# ── Tickets by day and state (14-W) ─────────────────────────────────────────
+
+ACTIVITY_NOTE = (
+    "UTC days. An open ticket stands on the day it was made; a closed one on the day it was closed, or on "
+    "the day of its last change where no closing time is stored. Each ticket is counted once, in its state of now."
+)
+
+
+def _activity_days(days: int | None) -> int:
+    """The days asked for, within the catalog's limits; the catalog's own number when none is asked."""
+    return min(max(days or catalog.limit("activity_days"), 1), catalog.limit("activity_days_max"))
+
+
+def _activity_day(states: dict):
+    """The UTC day a ticket stands on: made (open states) or closed (the others)."""
+    closed = [state for state, entry in states.items() if not entry.get("open")]
+    moment = case((Ticket.state.in_(closed), func.coalesce(Ticket.completed_at, Ticket.updated_at)),
+                  else_=Ticket.created_at)
+    return moment, func.date(func.timezone("UTC", moment))
+
+
+def activity_answer(days: int, today, states: dict, counted: list) -> dict:
+    """The answer of GET /tickets/activity: every day of the period, each with the states that hold a ticket."""
+    by_day = {(today - timedelta(days=back)).isoformat(): {} for back in range(days - 1, -1, -1)}
+    for day, state, count in counted:
+        if str(day) in by_day:
+            by_day[str(day)][state] = count
+    return {"days": days, "states": list(states), "by_day": by_day,
+            "total": sum(sum(day.values()) for day in by_day.values()), "note": ACTIVITY_NOTE}
+
+
+@router.get("/tickets/activity")
+async def ticket_activity(request: Request, days: int | None = None, db: AsyncSession = Depends(get_db)):
+    """14-W: how many tickets stand on each of the last days, by state, for the stacked chart of the work page."""
+    states = catalog.load_catalog()["states"]
+    days = _activity_days(days)
+    today = datetime.now(timezone.utc).date()
+    since = datetime.combine(today - timedelta(days=days - 1), datetime.min.time(), tzinfo=timezone.utc)
+    moment, day = _activity_day(states)
+    filters = [moment >= since, *([Ticket.private.is_(False)] if await _private_kept_from(request, db) else [])]
+    counted = (await db.execute(
+        select(day, Ticket.state, func.count()).where(*filters).group_by(day, Ticket.state)
+    )).all()
+    return activity_answer(days, today, states, counted)
 
 
 # ── What a ticket cost (S-227) ───────────────────────────────────────────────

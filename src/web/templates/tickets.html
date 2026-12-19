@@ -13,15 +13,27 @@
         <button class="btn btn-secondary" type="button" id="tickets-refresh">Refresh</button>
     </div>
 </div>
-<p class="status-source">Read-only: nothing on this page changes a ticket. From <code>GET /tickets</code>, in the holder's order
-    (rank), then by priority, then newest first. The states and the kinds are the ones of the catalog at
-    <code>GET /tickets/metadata</code>.</p>
+<p class="status-source">The one view of the work: goals, proposals and every other kind of ticket. From <code>GET /tickets</code>,
+    in the holder's order (rank), then by priority, then newest first. The states and the kinds are the ones of the catalog at
+    <code>GET /tickets/metadata</code>. The page changes no ticket itself: the one thing it sends is a decision on a proposal,
+    in the Proposals view, to the proposal routes, as the Proposals page does.</p>
+
+{# 14-W: the activity chart the goal board drew for goals, fed by tickets: the first block of the page. #}
+<section class="status-card tickets-card" aria-labelledby="tickets-activity-heading">
+    <h2 id="tickets-activity-heading">Activity by day</h2>
+    <div class="ticket-activity"><canvas id="tickets-activity" role="img" aria-label="Tickets by day and state, stacked bars"></canvas></div>
+    <p class="status-source" id="tickets-activity-note">-</p>
+</section>
 
 <p class="tickets-notice" id="tickets-none" hidden>No ticket is stored. Aria's goals and proposals are copied into tickets
     at the switch to the ticket module; until then they are on the <a href="/sprint-board">Sprint Board</a> and the
     <a href="/proposals">Proposals</a> page.</p>
 
 <div class="tickets-filter">
+    {# The views by kind: a view is the Kind filter set. The kinds that have one are named in tickets.js. #}
+    <div class="tickets-kinds" role="group" aria-label="Kind of work" id="tickets-kind-views">
+        <button class="btn btn-secondary" type="button" data-kind="" aria-pressed="true">All</button>
+    </div>
     <label for="tickets-state">State</label>
     <select id="tickets-state"><option value="">All states</option></select>
     <label for="tickets-kind">Kind</label>
@@ -40,6 +52,14 @@
         <dt>Tickets of the state and the kind chosen</dt>
         <dd id="tickets-matching">-</dd>
     </dl>
+</section>
+
+<section class="status-card tickets-card" id="tickets-proposals" aria-labelledby="tickets-proposals-heading" hidden>
+    <h2 id="tickets-proposals-heading">Proposals</h2>
+    <p class="status-source">What waits for the operator comes first. Approve and Reject send what the
+        <a href="/proposals">Proposals page</a> sends, to the same routes; a rejection needs its note. The outcome of an
+        approved proposal and a change of a decision are recorded on that page.</p>
+    <div id="tickets-proposal-cards"></div>
 </section>
 
 <section class="status-card tickets-card" id="tickets-list" aria-labelledby="tickets-list-heading">
@@ -65,6 +85,9 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4" async></script>
+<script src="/static/js/ticket-activity.js?v={{ build_ts }}"></script>
+<script src="/static/js/ticket-proposals.js?v={{ build_ts }}"></script>
 <script data-page-script>
     const VIEWS = ['list', 'board'];
     const FILTERS = { state: 'states', kind: 'kinds' };
@@ -106,7 +129,31 @@
         select.value = shown[name];
     }
 
+    // One button for each kind that has a view; choosing one sets the Kind filter.
+    function fillKindViews() {
+        const holder = document.getElementById('tickets-kind-views');
+        Object.entries(TICKET_KIND_VIEWS).forEach(([kind, view]) => {
+            const button = ticketElement('button', 'btn btn-secondary', view.label);
+            button.type = 'button';
+            button.dataset.kind = kind;
+            holder.append(button);
+        });
+        holder.addEventListener('click', event => {
+            const button = event.target.closest('button[data-kind]');
+            if (button) show({ kind: button.dataset.kind, offset: 0 });
+        });
+    }
+
+    // The Proposals view: the proposals with their decisions, above the tickets of that kind.
+    function showProposals(force) {
+        if (shown.kind !== PROPOSAL_KIND) return;
+        showTicketProposals(document.getElementById('tickets-proposal-cards'), () => loadTickets(true), force);
+    }
+
     function showView() {
+        document.querySelectorAll('#tickets-kind-views button').forEach(button =>
+            button.setAttribute('aria-pressed', String(button.dataset.kind === shown.kind)));
+        document.getElementById('tickets-proposals').hidden = shown.kind !== PROPOSAL_KIND;
         VIEWS.forEach(view => document.getElementById(`tickets-view-${view}`).setAttribute('aria-pressed', String(view === shown.view)));
         document.getElementById('tickets-list').hidden = shown.view !== 'list';
         document.getElementById('tickets-board-view').hidden = shown.view !== 'board';
@@ -116,7 +163,7 @@
         return [
             stateBadge(catalog, ticket.state, ticket.block_kind),
             ticketField(ticket, 'kind', kind => catalogLabel(catalog, 'kinds', kind)),
-            ticketTitle(ticket),
+            withCopiedFrom(catalog, ticket, ticketTitle(ticket)),
             ticketField(ticket, 'assigned_to'), ticketField(ticket, 'rank'), ticketField(ticket, 'priority'),
             ticketField(ticket, 'updated_at', formatDateTime),
         ];
@@ -162,8 +209,9 @@
         document.getElementById('tickets-board').replaceChildren(...(columns.length ? columns : [none]));
     }
 
-    async function loadTickets() {
+    async function loadTickets(afterDecision = false) {
         const turn = ++loads;
+        showProposals(afterDecision === true);
         const states = shown.view !== 'board' ? [] : shown.state ? [shown.state] : catalogKeys(catalog, 'states');
         const [stored, matching, ...columns] = await Promise.all([
             readApi(ticketsPath({ limit: 1 })),
@@ -187,11 +235,13 @@
             catalog = await readTicketCatalog();
             Object.keys(FILTERS).forEach(fillFilter);
         }
+        showTicketActivity('tickets-activity', 'tickets-activity-note', catalog);
         await loadTickets();
     }
 
     function show(change) {
         Object.assign(shown, change);
+        fillFilter('kind');
         writeAddress();
         showView();
         loadTickets();
@@ -203,6 +253,7 @@
     document.getElementById('tickets-previous').addEventListener('click', () => show({ offset: Math.max(shown.offset - pageSize, 0) }));
     document.getElementById('tickets-next').addEventListener('click', () => show({ offset: shown.offset + pageSize }));
     document.getElementById('tickets-refresh').addEventListener('click', loadPage);
+    fillKindViews();
     readAddress();
     showView();
     loadPage();
