@@ -121,6 +121,7 @@
     }
     .home-card, .home-list, .home-list-item { min-width: 0; max-width: 100%; }
     .home-list-item {
+        flex-shrink: 0;
         overflow: hidden;
         overflow-wrap: anywhere;
         border: 1px solid var(--border-color);
@@ -556,84 +557,6 @@
             </div>
             <div class="home-list" id="home-recent-memories"><p>Loading...</p></div>
         </div>
-    </div>
-</section>
-
-<section class="services-section">
-    <h2 class="section-title">External Services</h2>
-    <div class="services-grid">
-        <a href="/chat/" class="service-card">
-            <div class="service-icon" style="background:linear-gradient(135deg, #667eea 0%, #764ba2 100%);">💬</div>
-            <div class="service-info">
-                <h3>Aria Chat</h3>
-                <p>Native Chat Interface</p>
-            </div>
-            <span class="service-status up">Active</span>
-        </a>
-        <a href="/grafana/" target="_blank" class="service-card">
-            <div class="service-icon grafana">📈</div>
-            <div class="service-info">
-                <h3>Grafana</h3>
-                <p>Monitoring</p>
-            </div>
-            <span class="service-status loading" id="status-grafana">...</span>
-        </a>
-        <a href="/prometheus/" target="_blank" class="service-card">
-            <div class="service-icon prometheus">📊</div>
-            <div class="service-info">
-                <h3>Prometheus</h3>
-                <p>Metrics Engine</p>
-            </div>
-            <span class="service-status loading" id="status-prometheus">...</span>
-        </a>
-        <a href="http://{{ request.host.split(':')[0] }}:11434" target="_blank" class="service-card">
-            <div class="service-icon ollama">🦙</div>
-            <div class="service-info">
-                <h3>Ollama</h3>
-                <p>Local LLM (Metal GPU)</p>
-            </div>
-            <span class="service-status loading" id="status-ollama">...</span>
-        </a>
-        <a href="/pgadmin/" target="_blank" class="service-card">
-            <div class="service-icon pgadmin">🐘</div>
-            <div class="service-info">
-                <h3>PgAdmin</h3>
-                <p>Database Admin</p>
-            </div>
-            <span class="service-status loading" id="status-pgadmin">...</span>
-        </a>
-        <a href="http://{{ request.host.split(':')[0] }}:{{ litellm_port }}" target="_blank" class="service-card">
-            <div class="service-icon litellm">🔗</div>
-            <div class="service-info">
-                <h3>LiteLLM</h3>
-                <p>Model Router</p>
-            </div>
-            <span class="service-status loading" id="status-litellm">...</span>
-        </a>
-        <a href="/traefik/dashboard/" target="_blank" class="service-card">
-            <div class="service-icon traefik">🔀</div>
-            <div class="service-info">
-                <h3>Traefik</h3>
-                <p>Reverse Proxy</p>
-            </div>
-            <span class="service-status loading" id="status-traefik">...</span>
-        </a>
-        <a href="http://{{ request.host.split(':')[0] }}:3000" target="_blank" class="service-card">
-            <div class="service-icon tor">🌐</div>
-            <div class="service-info">
-                <h3>Browser</h3>
-                <p>Headless Chrome</p>
-            </div>
-            <span class="service-status loading" id="status-browser">...</span>
-        </a>
-        <a href="http://{{ request.host.split(':')[0] }}:8080" target="_blank" class="service-card">
-            <div class="service-icon mlx">🍎</div>
-            <div class="service-info">
-                <h3>MLX</h3>
-                <p>Apple Silicon LLM</p>
-            </div>
-            <span class="service-status loading" id="status-mlx">...</span>
-        </a>
     </div>
 </section>
 {% endblock %}

@@ -290,6 +290,7 @@
     <div class="subsystem-grid" id="subsystemGrid">
         <!-- Populated by JS -->
     </div>
+    <p class="status-source" id="notInstalled" hidden></p>
 
     <!-- System Metrics (CPU, Memory, Disk) -->
     <div class="metrics-section">
@@ -371,6 +372,16 @@
             let serviceStatus = {};
             if (statusResp.status === 'fulfilled' && statusResp.value.ok) {
                 serviceStatus = await statusResp.value.json();
+                // An optional service that does not answer is not installed (the monitoring profile is
+                // not started): it is named once under the grid, not drawn as DOWN nor listed as an error.
+                const absent = Object.entries(serviceStatus || {})
+                    .filter(([, info]) => info && info.optional && info.status !== 'up').map(([name]) => name);
+                serviceStatus = Object.fromEntries(
+                    Object.entries(serviceStatus || {}).filter(([name]) => !absent.includes(name)));
+                const note = document.getElementById('notInstalled');
+                note.hidden = absent.length === 0;
+                note.textContent = absent.length
+                    ? `Optional and not installed: ${absent.sort().join(', ')}.` : '';
                 renderSubsystems(serviceStatus || {});
             }
 
