@@ -86,6 +86,17 @@ def test_the_page_is_linked_in_the_header_and_reads_with_the_standard_key_only(d
     assert headers["x-api-key"] == STANDARD and "x-operator-key" not in headers
 
 
+def test_the_home_page_opens_with_the_same_block_and_keeps_its_three_blocks(dashboard):
+    html = dashboard.client.get("/").get_data(as_text=True)
+    page = html[html.index('<main id="main-content">'):html.index("</main>")]
+    places = [page.index(words) for words in ('id="flow"', "Is she healthy?", "What did she do?", "What needs you?", 'class="stats-grid"')]
+    assert places == sorted(places) and page.count('id="flow"') == 1 and page.count("/static/js/flow.js?v=") == 1
+    # The home page leads to the page of its own; that page does not link to itself.
+    assert '<a href="/architecture">Architecture →</a>' in page
+    assert "Architecture →" not in dashboard.client.get("/architecture").get_data(as_text=True)
+    assert html.count("/static/js/operator-status.js?v=") == 1
+
+
 def test_boxes_lines_dots_and_figures_are_those_of_the_answer(page, dashboard):
     seen = _open(page, dashboard)
     assert page.locator(".flow-node").count() == len(FLOW["nodes"])

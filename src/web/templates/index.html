@@ -171,6 +171,10 @@
 </section>
 <script src="/static/js/setup-guide.js?v={{ build_ts }}"></script>
 
+{# 14-V: how she works, live. The first block of the page; the three questions follow it. #}
+{% set flow_page_link = true %}
+{% include "_flow.html" %}
+
 {# S-184: the three questions the operator comes with. Every answer is read from the API. #}
 <section class="home-questions" aria-label="Aria at a glance">
     <div class="status-card" aria-labelledby="home-healthy-heading">
