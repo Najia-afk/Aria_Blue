@@ -239,6 +239,55 @@ nav {
     }
 }
 
+/* Family tabs (15-M): the sibling pages of the page shown, in a line under the header.
+   Text links with a rule under the page shown, not buttons: a page's own tabs keep their look.
+   In a narrow window the line scrolls sideways and the page keeps its width. */
+.family-tabs {
+    background: var(--bg-secondary);
+    border-bottom: 1px solid var(--border-subtle);
+}
+
+.family-tabs .container {
+    display: flex;
+    align-items: center;
+    gap: var(--space-xs);
+    overflow-x: auto;
+    white-space: nowrap;
+    scrollbar-width: thin;
+}
+
+.family-tabs-name {
+    flex-shrink: 0;
+    margin-right: var(--space-sm);
+    color: var(--text-secondary);
+    font-size: 0.7rem;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+}
+
+.family-tab {
+    flex-shrink: 0;
+    padding: var(--space-sm) var(--space-md);
+    border-bottom: 2px solid transparent;
+    color: var(--text-secondary);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-decoration: none;
+}
+
+.family-tab:hover {
+    color: var(--text-primary);
+}
+
+.family-tab[aria-current="page"] {
+    border-bottom-color: var(--accent-primary);
+    color: var(--accent-primary);
+}
+
+.family-tab:focus-visible {
+    outline-offset: -2px;
+}
+
 /* Menu Toggle (hamburger) - hidden on desktop */
 .menu-toggle {
     display: none;

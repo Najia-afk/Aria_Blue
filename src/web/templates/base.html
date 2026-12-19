@@ -159,13 +159,6 @@
         background: var(--border-color);
         margin: 0.5rem 0;
     }
-    .nav-dropdown-menu .section-label {
-        padding: 0.4rem 1rem;
-        font-size: 0.7rem;
-        text-transform: uppercase;
-        color: var(--text-secondary);
-        letter-spacing: 0.05em;
-    }
     </style>
     
     {% block extra_css %}{% endblock %}
@@ -183,7 +176,7 @@
                 <div class="nav-links" id="nav-links">
                     {# S-186: drawn from the one registry of links, NAVIGATION in app.py. No link is typed here. #}
                     {% for entry in navigation %}
-                    {% if entry.sections %}
+                    {% if entry.families %}
                     <div class="nav-dropdown">
                         <button class="nav-dropdown-toggle {% if entry.label == nav_group %}active{% endif %}">
                             {{ entry.label }}
@@ -192,15 +185,14 @@
                             </svg>
                         </button>
                         <div class="nav-dropdown-menu">
-                            {% for section in entry.sections %}
-                            <div class="section-label">{{ section.label }}</div>
-                            {% for link in section.links %}
-                            {% if link.disabled %}
-                            <a href="{{ link.href }}" class="disabled" aria-disabled="true" tabindex="-1" style="opacity:0.5; pointer-events:none;">{{ link.label }}</a>
+                            {# 15-M: one entry for each family; it leads to the family's first page. #}
+                            {% for family in entry.families %}
+                            {% set first = family.pages[0] %}
+                            {% if first.disabled %}
+                            <a href="{{ first.href }}" class="disabled" aria-disabled="true" tabindex="-1" style="opacity:0.5; pointer-events:none;">{{ family.label }}</a>
                             {% else %}
-                            <a href="{{ link.href }}"{% if link.target %} target="{{ link.target }}"{% endif %}{% if link.href == nav_active %} class="active" aria-current="page"{% endif %}>{{ link.label }}</a>
+                            <a href="{{ first.href }}"{% if first.target %} target="{{ first.target }}"{% endif %}{% if first.href == nav_active %} class="active" aria-current="page"{% elif family is sameas nav_family %} class="active" aria-current="true"{% endif %}{% if family.pages|length > 1 %} title="{{ family.pages|map(attribute='label')|join(' · ') }}"{% endif %}>{{ family.label }}</a>
                             {% endif %}
-                            {% endfor %}
                             {% endfor %}
                         </div>
                     </div>
@@ -235,6 +227,17 @@
             </nav>
         </div>
     </header>
+    {# 15-M: the pages of the family of the page shown, from the same registry. A page's own tabs are not these. #}
+    {% if nav_family and nav_family.pages|length > 1 %}
+    <div class="family-tabs" role="navigation" aria-label="{{ nav_group }}: {{ nav_family.label }}">
+        <div class="container">
+            <span class="family-tabs-name" aria-hidden="true">{{ nav_group }} ▸ {{ nav_family.label }}</span>
+            {% for page in nav_family.pages %}
+            <a href="{{ page.href }}" class="family-tab"{% if page.href == nav_active %} aria-current="page"{% endif %}>{{ page.label }}</a>
+            {% endfor %}
+        </div>
+    </div>
+    {% endif %}
 
     <main id="main-content">
         <div class="container">
@@ -374,6 +377,15 @@
                 }
             });
         });
+
+        // The family's tabs scroll sideways in a narrow window: the page shown starts in view
+        (function () {
+            const row = document.querySelector('.family-tabs .container');
+            const shown = row && row.querySelector('[aria-current="page"]');
+            if (!shown) return;
+            const ahead = shown.getBoundingClientRect().left - row.getBoundingClientRect().left;
+            row.scrollLeft += ahead - (row.clientWidth - shown.offsetWidth) / 2;
+        })();
 
         function showNotification(message, type = 'info') {
             const container = document.getElementById('notification-container');
