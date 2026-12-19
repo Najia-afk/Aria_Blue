@@ -59,7 +59,7 @@ SQLAlchemy 2.0 async models and session management:
 - Models: `src/api/db/models.py` — 42 ORM models across two schemas (`aria_data`, `aria_engine`)
 - Session: `src/api/db/session.py` — auto-creates both schemas on startup
 - Documentation: `src/api/db/MODELS.md`
-- Schema changes: there is no migration directory; `ensure_schema()` in `src/api/db/session.py` creates missing tables, columns and indexes at API start
+- Schema changes: there is no migration directory; `ensure_schema()` in `src/api/db/session.py` creates missing tables, columns and indexes at API start. Each step runs once: it gets a number and a line in `aria_engine.schema_steps`, and a step with a line is not run again (`GET /health/db` shows `schema_bootstrap.steps`, the steps run by the last start, and `recorded`). A long or destructive change is never a step of the start: it is an operator command with a dry run
 
 ---
 

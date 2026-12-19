@@ -235,6 +235,12 @@ async def _run_isolated(conn, label: str, sql):
         return _step_failed(label, error, statements)
 
 
+async def _rows(conn, statement, params=None) -> list:
+    """The rows a read returns; none where the connection gives no result."""
+    result = await conn.execute(statement, params)
+    return list(result.all()) if result is not None else []
+
+
 async def _open_step_record(conn) -> None:
     """Read what the database holds and which steps ran here; the first step makes the record (S-207).
 
@@ -245,16 +251,16 @@ async def _open_step_record(conn) -> None:
     _steps.update(recorded=set(), last=0, there=frozenset(), seen={})
     try:
         await conn.execute(text("SAVEPOINT sp_schema_catalog"))
-        there = (await conn.execute(text(_WHAT_IS_THERE))).all()
+        there = await _rows(conn, text(_WHAT_IS_THERE))
         await conn.execute(text("RELEASE SAVEPOINT sp_schema_catalog"))
         _steps["there"] = frozenset(tuple(row) for row in there)
     except Exception as e:
         # Without the catalog a new step runs its IF NOT EXISTS statement, as every step did before the record.
         await conn.execute(text("ROLLBACK TO SAVEPOINT sp_schema_catalog"))
         _step_failed("schema_catalog", _driver_error(e)[2], [_WHAT_IS_THERE])
-    known = (await conn.execute(text("SELECT to_regclass(:name) IS NOT NULL"), {"name": record.fullname})).all()
+    known = await _rows(conn, text("SELECT to_regclass(:name) IS NOT NULL"), {"name": record.fullname})
     if known and known[0][0]:
-        lines = (await conn.execute(select(SchemaStep.number, SchemaStep.step))).all()
+        lines = await _rows(conn, select(SchemaStep.number, SchemaStep.step))
         _steps.update(recorded={row[1] for row in lines}, last=max((row[0] for row in lines), default=0))
     await _run_isolated(conn, f"table_{record.name}", [
         f"CREATE SCHEMA IF NOT EXISTS {record.schema}", CreateTable(record, if_not_exists=True)])
