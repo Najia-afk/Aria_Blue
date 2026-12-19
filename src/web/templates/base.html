@@ -14,6 +14,12 @@
     <meta http-equiv="Expires" content="0">
     <meta name="csrf-token" content="{{ csrf_token() }}">
     <script>
+    /* The API base, defined here once and before any page script (S-260): a page reads
+       API_BASE_URL and adds its path; no template writes the base again. */
+    const API_BASE_URL = "{{ api_base_url }}";
+    window.ARIA_API_BASE_URL = API_BASE_URL;
+    </script>
+    <script>
     /* Applied pre-paint (before stylesheets load) to avoid a flash of the
        wrong theme on navigation/reload. */
     (function () {
@@ -262,8 +268,6 @@
 
     <script>
         // ==== Global Config ====
-        const API_BASE_URL = "{{ api_base_url }}";
-        window.ARIA_API_BASE_URL = API_BASE_URL;
         // API key for authenticated fetch calls (injected by Flask context processor)
         const ARIA_API_KEY = "{{ ws_api_key }}";
         window.ARIA_API_KEY = ARIA_API_KEY;

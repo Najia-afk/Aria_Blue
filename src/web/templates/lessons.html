@@ -76,7 +76,7 @@
 <script src="/static/js/vis-network.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1"></script>
 <script>
-const API = window.API_BASE || '/api';
+const API = API_BASE_URL;
 let network = null;
 
 function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }

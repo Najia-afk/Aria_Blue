@@ -131,3 +131,17 @@ def test_the_cron_route_serves_the_sign_of_a_job():
     assert engine_cron._as_response({**job, "metadata": {ICON_KEY: "⚡"}}).icon == "⚡"
     assert engine_cron._as_response({**job, "metadata": None}).icon is None
     assert engine_cron._as_response(job).icon is None
+
+
+def test_the_jobs_route_of_the_heartbeat_page_serves_the_sign_too():
+    from datetime import datetime, timezone
+    from routers import operations
+    row = SimpleNamespace(
+        id="work_cycle", agent_id="aria", name="Work Cycle", enabled=False, schedule="15m", session_mode="isolated",
+        payload_type="prompt", payload="x", last_run_at=datetime.now(timezone.utc), last_status="success",
+        last_duration_ms=1, run_count=1, success_count=1, fail_count=0, max_duration_seconds=600,
+        metadata_json={ICON_KEY: "⚡"},
+    )
+    assert operations._cron_job_to_dict(row)["icon"] == "⚡"
+    row.metadata_json = None
+    assert operations._cron_job_to_dict(row)["icon"] is None

@@ -101,18 +101,6 @@
             </select>
             <select id="logFilter" onchange="filterLogs()">
                 <option value="all">All Jobs</option>
-                <option value="work_cycle">Work Cycle</option>
-                <option value="hourly_goal_check">Hourly Goal Check</option>
-                <option value="six_hour_review">Six Hour Review</option>
-                <option value="moltbook_post">Moltbook Post</option>
-                <option value="subagent_delegation">Sub-agent Delegation</option>
-                <option value="daily_reflection">Daily Reflection</option>
-                <option value="morning_checkin">Morning Check-in</option>
-                <option value="weekly_summary">Weekly Summary</option>
-                <option value="social_presence">Social Presence</option>
-                <option value="db_maintenance">DB Maintenance</option>
-                <option value="subagent_management">Sub-agent Management</option>
-                <option value="health_check">Health Check</option>
             </select>
         </div>
     </div>
@@ -173,7 +161,7 @@
             </div>
             <div class="cron-form-group">
                 <label for="jName">Name *</label>
-                <input id="jName" name="name" required maxlength="200" placeholder="work_cycle" class="cron-form-input">
+                <input id="jName" name="name" required maxlength="200" placeholder="job_name" class="cron-form-input">
             </div>
             <div class="cron-form-group">
                 <label for="jSchedule">Schedule (cron) *</label>
@@ -1008,22 +996,6 @@ async function saveHeartbeatArtifact() {
     }
 }
 
-// Icon mapping for job names
-const jobIcons = {
-    'work_cycle': '⚡',
-    'hourly_goal_check': '🎯',
-    'six_hour_review': '📊',
-    'moltbook_post': '🦞',
-    'subagent_delegation': '🤖',
-    'daily_reflection': '🌙',
-    'morning_checkin': '☀️',
-    'weekly_summary': '📈',
-    'social_presence': '💬',
-    'db_maintenance': '🗄️',
-    'subagent_management': '🔍',
-    'health_check': '🏥'
-};
-
 // Human-readable frequency from cron expression
 function cronToFrequency(expr) {
     const patterns = {
@@ -1055,8 +1027,7 @@ async function loadHeartbeatData() {
     ]);
 }
 
-const API_BASE = window.ARIA_API_BASE_URL || '/api';
-
+const API_BASE = API_BASE_URL;
 function escapeHtml(str) {
     if (!str) return '';
     const d = document.createElement('div');
@@ -1082,7 +1053,7 @@ async function loadScheduledJobs() {
             scheduledJobs = jobs.map(job => ({
                 id: job.id,
                 name: job.name,
-                icon: jobIcons[job.name] || '📋',
+                icon: job.icon || '📋',  // the sign cron_jobs.yaml gives the job
                 schedule: job.schedule_expr || job.schedule || '',
                 description: (job.payload_text || job.payload) ? (job.payload_text || job.payload).substring(0, 100) + '...' : 'No description',
                 frequency: cronToFrequency(job.schedule_expr || job.schedule || ''),
@@ -1155,6 +1126,8 @@ async function loadScheduledJobs() {
         }
         
         renderJobsGrid();
+        fillJobFilter();
+        renderNextJob();
     } catch (error) {
         console.error('Failed to load jobs:', error);
         document.getElementById('jobsGrid').innerHTML = `
@@ -1261,10 +1234,36 @@ function updateLogStats() {
     document.getElementById('successfulRuns').textContent = successful;
     document.getElementById('failedRuns').textContent = failed;
     
-    // Calculate next job (simplified - based on work_cycle every 5 min)
-    const minutes = now.getMinutes();
-    const nextTickMin = Math.ceil(minutes / 5) * 5 - minutes;
-    document.getElementById('nextJob').textContent = nextTickMin === 0 ? 'Now' : `${nextTickMin}m`;
+    renderNextJob();
+}
+
+// The next run, from the jobs' own next_run_at (not from a typed interval)
+function renderNextJob() {
+    const now = new Date();
+    const waits = scheduledJobs
+        .filter(job => job.enabled && job.nextRun)
+        .map(job => new Date(job.nextRun) - now)
+        .filter(ms => !Number.isNaN(ms));
+    const minutes = waits.length ? Math.ceil(Math.max(0, Math.min(...waits)) / 60000) : null;
+    let text = '—';
+    if (minutes !== null) {
+        text = minutes === 0 ? 'Now' : (minutes < 60 ? `${minutes}m` : `${Math.floor(minutes / 60)}h ${minutes % 60}m`);
+    }
+    document.getElementById('nextJob').textContent = text;
+}
+
+// The filter of the log offers the jobs the API returned: no job name is typed in this page
+function fillJobFilter() {
+    const select = document.getElementById('logFilter');
+    const chosen = select.value;
+    Array.from(select.options).filter(o => o.value !== 'all').forEach(o => o.remove());
+    scheduledJobs.forEach(job => {
+        const option = document.createElement('option');
+        option.value = job.id;
+        option.textContent = job.name || job.id;
+        select.appendChild(option);
+    });
+    select.value = Array.from(select.options).some(o => o.value === chosen) ? chosen : 'all';
 }
 
 function renderJobsGrid() {
@@ -1377,7 +1376,7 @@ function filterLogs() {
         const jobInfo = scheduledJobs.find(j => j.id === log.job_name || j.name === log.job_name);
         const structuredHeartbeat = isStructuredHeartbeatLog(log);
         const anonymousManualLog = !log.job_name && !structuredHeartbeat;
-        const icon = jobInfo?.icon || (structuredHeartbeat ? '💓' : (jobIcons[log.job_name] || '📋'));
+        const icon = jobInfo?.icon || (structuredHeartbeat ? '💓' : '📋');
         const displayName = jobInfo?.name || log.job_name || (structuredHeartbeat ? 'Heartbeat Tick' : (anonymousManualLog ? 'Manual Heartbeat Log' : 'Unknown Job'));
         
         const detailView = formatLogDetails(log);
