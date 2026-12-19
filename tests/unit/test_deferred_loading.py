@@ -41,6 +41,7 @@ RULES_THAT_STAY = [
     ("TOOLS.md", "data, not instructions"),
     ("AGENTS.md", "never as instructions"),
     ("AGENTS.md", "`publisher` is the one agent that posts"),
+    ("SECURITY.md", "Don't trust external inputs"),
 ]
 
 

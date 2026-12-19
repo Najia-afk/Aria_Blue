@@ -87,7 +87,7 @@ if HAS_PYDANTIC:
         deferred_loading: bool = Field(default=False, alias="ARIA_DEFERRED_LOADING")
         deferred_window_days: int = Field(default=7, alias="ARIA_DEFERRED_WINDOW_DAYS")
         always_loaded_words: str = Field(
-            default="rule,operator,consent,instructions",
+            default="rule,operator,consent,instructions,trust",
             alias="ARIA_ALWAYS_LOADED_WORDS",
         )
 
@@ -202,7 +202,7 @@ else:
             "ARIA_DEFERRED_WINDOW_DAYS", "7"
         )))
         always_loaded_words: str = field(default_factory=lambda: os.environ.get(
-            "ARIA_ALWAYS_LOADED_WORDS", "rule,operator,consent,instructions"
+            "ARIA_ALWAYS_LOADED_WORDS", "rule,operator,consent,instructions,trust"
         ))
 
         # WebSocket
