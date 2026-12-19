@@ -19,6 +19,8 @@ import logging
 from fastapi import Depends, HTTPException, Request, Security
 from fastapi.security import APIKeyHeader
 
+from aria_engine.env import env
+
 _logger = logging.getLogger("aria.auth")
 
 API_KEY_HEADER = APIKeyHeader(name="X-API-Key", auto_error=False)
@@ -29,7 +31,7 @@ ARIA_ADMIN_KEY = os.environ.get("ARIA_ADMIN_KEY", "")
 
 # S-16: Production mode = fail-closed when keys are not set
 # SEC-03: Enforce non-empty keys in all environments (dev + production)
-_IS_PRODUCTION = os.environ.get("ARIA_ENV", "development").lower() in ("production", "prod")
+_IS_PRODUCTION = env("ARIA_ENV").lower() in ("production", "prod")
 
 if not ARIA_API_KEY:
     if _IS_PRODUCTION:

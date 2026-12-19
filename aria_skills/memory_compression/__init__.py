@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
+from aria_engine.env import env
 from aria_skills.registry import SkillRegistry
 
 # Load default compression model from models.yaml (single source of truth)
@@ -234,8 +235,8 @@ class MemoryCompressor:
     async def _llm_summarize(self, contents: list[str], tier: str) -> dict[str, Any]:
         import httpx
 
-        litellm_url = os.environ.get("LITELLM_URL", "http://litellm:4000")
-        litellm_key = os.environ.get("LITELLM_MASTER_KEY", "")
+        litellm_url = env("LITELLM_URL")
+        litellm_key = env("LITELLM_MASTER_KEY")
 
         instruction = (
             "Summarize these conversation excerpts into a concise paragraph. "

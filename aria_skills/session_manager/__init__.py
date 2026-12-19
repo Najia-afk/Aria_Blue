@@ -20,6 +20,7 @@ from typing import Any
 
 from aria_skills.api_client import get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
+from aria_engine.env import env
 from aria_skills.registry import SkillRegistry
 
 
@@ -153,7 +154,7 @@ class SessionManagerSkill(BaseSkill):
         if not session_id:
             return SkillResult.fail("session_id is required")
 
-        current_sid = os.environ.get("ARIA_SESSION_ID", "")
+        current_sid = env("ARIA_SESSION_ID")
         if current_sid and session_id == current_sid:
             return SkillResult.fail(
                 f"Cannot delete current session {session_id}: "

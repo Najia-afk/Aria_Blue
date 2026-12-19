@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
+from aria_engine.env import env
 from aria_skills.registry import SkillRegistry
 
 try:
@@ -99,7 +100,7 @@ class InputGuardSkill(BaseSkill):
         # API config for logging security events
         self._api_base_url = self.config.config.get(
             "api_base_url",
-            os.environ.get("ARIA_API_URL", "http://aria-api:8000/api").split("/api")[0]
+            env("ARIA_API_URL").split("/api")[0]
         )
         self._enable_logging = self.config.config.get("enable_logging", True)
         

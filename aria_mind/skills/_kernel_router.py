@@ -10,9 +10,10 @@ import re
 from pathlib import Path
 from typing import Callable
 
+from aria_engine.env import env
 from aria_mind.skills._skill_introspection import collect_skill_info
 
-_API_BASE = os.environ.get("ARIA_API_URL", "http://aria-api:8000/api").rstrip("/")
+_API_BASE = env("ARIA_API_URL").rstrip("/")
 
 try:
     import httpx  # type: ignore[import-not-found]

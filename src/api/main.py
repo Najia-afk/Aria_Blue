@@ -79,7 +79,7 @@ def _ensure_runtime_heartbeat_artifact() -> None:
     copy from canonical HEARTBEAT source if missing.
     """
     src_candidates = [
-        Path(os.getenv("HEARTBEAT_SOURCE_PATH", "")).expanduser() if os.getenv("HEARTBEAT_SOURCE_PATH") else None,
+        Path(_source).expanduser() if (_source := os.getenv("HEARTBEAT_SOURCE_PATH")) else None,
         Path("/aria_mind/HEARTBEAT.md"),
         Path("/app/HEARTBEAT.md"),
         Path(__file__).resolve().parent.parent.parent / "aria_mind" / "HEARTBEAT.md",

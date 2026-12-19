@@ -5,6 +5,8 @@ import os
 from typing import Any
 from pathlib import Path
 
+from aria_engine.env import env
+
 try:
     from pydantic_settings import BaseSettings
     from pydantic import field_validator, Field
@@ -109,7 +111,7 @@ if HAS_PYDANTIC:
         @field_validator("database_url")
         @classmethod
         def validate_database_url(cls, v: str) -> str:
-            if "admin:admin" in v and os.environ.get("ARIA_ENV", "dev") == "production":
+            if "admin:admin" in v and env("ARIA_ENV") == "production":
                 raise ValueError("Default database credentials detected in production!")
             if not v.startswith(("postgresql://", "postgresql+asyncpg://", "postgresql+psycopg://", "sqlite://")):
                 raise ValueError("Invalid database URL scheme")

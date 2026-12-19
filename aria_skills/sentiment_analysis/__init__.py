@@ -33,6 +33,7 @@ from enum import Enum
 from typing import Any
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
+from aria_engine.env import env
 from aria_skills.registry import SkillRegistry
 
 
@@ -212,8 +213,8 @@ class EmbeddingSentimentClassifier:
         top_k: int = 7,
         min_similarity: float = 0.40,
     ):
-        self._litellm_url = api_base_url or os.environ.get("LITELLM_URL", "http://litellm:4000")
-        self._litellm_key = api_key or os.environ.get("LITELLM_MASTER_KEY", "")
+        self._litellm_url = api_base_url or env("LITELLM_URL")
+        self._litellm_key = api_key or env("LITELLM_MASTER_KEY")
         self._embedding_model = model or self._resolve_embedding_model()
         self._top_k = top_k
         self._min_similarity = min_similarity
@@ -345,8 +346,8 @@ class LLMSentimentClassifier:
     """LLM-based sentiment classification for higher accuracy."""
 
     def __init__(self, model: str = None):
-        self._litellm_url = os.environ.get("LITELLM_URL", "http://litellm:4000")
-        self._litellm_key = os.environ.get("LITELLM_MASTER_KEY", "")
+        self._litellm_url = env("LITELLM_URL")
+        self._litellm_key = env("LITELLM_MASTER_KEY")
         # Resolve model from models.yaml profiles.sentiment — NO hardcoded model names
         if model:
             self._model = model

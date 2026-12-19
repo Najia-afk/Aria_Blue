@@ -18,6 +18,7 @@ from typing import Any
 from datetime import datetime
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
+from aria_engine.env import env
 from aria_skills.turn_identity import turn_headers
 from aria_skills.latency import log_latency
 from aria_skills.registry import SkillRegistry
@@ -65,7 +66,7 @@ class AriaAPIClient(BaseSkill):
         
         self._api_url = self.config.config.get(
             "api_url", 
-            os.environ.get("ARIA_API_URL", "http://aria-api:8000/api")
+            env("ARIA_API_URL")
         ).rstrip("/")
         
         timeout = self.config.config.get("timeout", 30)
