@@ -84,7 +84,6 @@ NAVIGATION = (
             _link('🔗 Sources', '/sources'),
             _link('🎲 RPG', '/rpg'),
             _link('🔄 Roundtable', '/roundtable'),
-            _link('📓 Moltbook (coming soon)', '#', disabled=True),
         ),
     ),
     _group(
