@@ -11,6 +11,7 @@ pytest.importorskip("flask_wtf")
 requests = pytest.importorskip("requests")
 
 API_KEY, ADMIN_KEY = "controlled-api-key", "controlled-admin-key"
+OWN = "http://localhost"   # where Flask's test client asks: the Host of every request is localhost
 
 
 @pytest.fixture
@@ -40,7 +41,9 @@ def proxy(monkeypatch):
     monkeypatch.setattr(module.http_requests, "request", record)
     application = module.create_app()
     application.config.update(TESTING=True)
-    return application.test_client(), sent
+    client = application.test_client()
+    client.environ_base["HTTP_ORIGIN"] = OWN   # Z-28: a write is sent by a page of the dashboard
+    return client, sent
 
 
 CLIMBING = [
@@ -125,3 +128,39 @@ def test_a_browser_cannot_send_the_operator_key_or_an_identity_header(proxy):
     assert not {"x-aria-agent", "x-aria-caller-session", "x-aria-anything-new"} & set(headers)
     assert headers["x-aria-trace-id"] == "trace-1" and headers["x-aria-session-id"] == "page-1"
     assert headers["x-aria-test"] == "1"
+
+
+WRITES = ["POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+
+
+@pytest.mark.parametrize("method", WRITES)
+@pytest.mark.parametrize("headers", [
+    {},
+    {"Origin": "null"},
+    {"Origin": "http://elsewhere.example"},
+    {"Origin": "http://localhost:8080"},
+    {"Origin": "http://localhost@elsewhere.example"},
+    {"Origin": "http://[localhost"},
+    {"Referer": "http://elsewhere.example/localhost"},
+    {"Origin": "http://elsewhere.example", "Referer": OWN + "/memories"},
+])
+def test_a_write_that_no_page_of_the_dashboard_sent_is_refused_and_nothing_is_forwarded(proxy, method, headers):
+    """Z-28. Without an Origin and a Referer too: a browser sends one with every write."""
+    client, sent = proxy
+    del client.environ_base["HTTP_ORIGIN"]
+    assert client.open("/api/memories", method=method, headers=headers).status_code == 403
+    assert sent == []
+
+
+@pytest.mark.parametrize("host, headers", [
+    ("localhost", {"Origin": OWN}),
+    ("localhost", {"Origin": "https://LOCALHOST"}),          # TLS ends before the dashboard
+    ("localhost", {"Referer": OWN + "/proposals?status=proposed"}),
+    ("aria.local:5050", {"Origin": "http://aria.local:5050"}),
+])
+def test_a_write_from_a_page_of_the_dashboard_is_forwarded_and_a_read_needs_neither(proxy, host, headers):
+    client, sent = proxy
+    del client.environ_base["HTTP_ORIGIN"]
+    assert client.post("/api/memories", headers={"Host": host, **headers}).status_code == 200
+    assert client.get("/api/memories").status_code == 200
+    assert [request.method for request in sent] == ["POST", "GET"]

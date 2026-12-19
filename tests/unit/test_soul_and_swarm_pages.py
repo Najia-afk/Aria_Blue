@@ -55,7 +55,9 @@ def dashboard(monkeypatch):
         return SimpleNamespace(content=json.dumps(answer or {}).encode(), status_code=200, headers=JSON)
 
     monkeypatch.setattr(module.http_requests, "request", upstream)
-    return SimpleNamespace(client=application.test_client(), sent=sent, api=api)
+    client = application.test_client()
+    client.environ_base["HTTP_ORIGIN"] = "http://localhost"   # Z-28: a write is sent by a page of the dashboard
+    return SimpleNamespace(client=client, sent=sent, api=api)
 
 
 @pytest.mark.parametrize("method, path", [
@@ -144,7 +146,8 @@ def open_page(page, dashboard, path, theme):
             route.fulfill(path=str(STATIC / url.path[len("/static/"):]))
         else:
             seen.requests.append(url.path + (f"?{url.query}" if url.query else ""))
-            answer = dashboard.client.open(seen.requests[-1], method=route.request.method, headers=route.request.headers)
+            answer = dashboard.client.open(
+                seen.requests[-1], base_url=ORIGIN, method=route.request.method, headers=route.request.headers)
             route.fulfill(status=answer.status_code, content_type=answer.content_type, body=answer.get_data())
 
     page.route("**/*", serve)

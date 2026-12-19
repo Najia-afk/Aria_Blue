@@ -76,7 +76,9 @@ def dashboard(monkeypatch):
                                headers={"content-type": "application/json"})
 
     monkeypatch.setattr(module.http_requests, "request", upstream)
-    return SimpleNamespace(client=application.test_client(), api=api)
+    client = application.test_client()
+    client.environ_base["HTTP_ORIGIN"] = "http://localhost"   # Z-28: a write is sent by a page of the dashboard
+    return SimpleNamespace(client=client, api=api)
 
 
 def _decisions(dashboard):
@@ -172,7 +174,7 @@ def open_proposals(page, dashboard):
             route.fulfill(path=str(STATIC / url.path[len("/static/"):]))
         else:
             answer = dashboard.client.open(
-                url.path + (f"?{url.query}" if url.query else ""), method=route.request.method,
+                url.path + (f"?{url.query}" if url.query else ""), base_url=ORIGIN, method=route.request.method,
                 headers=route.request.headers, data=route.request.post_data,
             )
             route.fulfill(status=answer.status_code, content_type=answer.content_type, body=answer.get_data())
