@@ -320,16 +320,16 @@ def _nodes(agents: _Agents) -> list[dict]:
               for key, label, columns in STORE_GROUPS]
     return [
         one("operator", "operator", "Operator", "dashboard, chat"),
-        one("engine", "engine", "Engine", "scheduler, sessions, turns"),
+        one("engine", "engine", "Engine", "scheduler, sessions"),
         *agents.nodes(),
-        one("skills", "skills", "Skills", "the tools the agents call"),
-        one("api_client", "api_client", "api_client", "the skills' one way to the API"),
+        one("skills", "skills", "Skills", "tools of the agents"),
+        one("api_client", "api_client", "api_client", "the skills' way in"),
         one("api", "api", "API", "FastAPI routes"),
         one("orm", "orm", "ORM", "SQLAlchemy models"),
         *stores,
-        one("embedding", OUTSIDE_LAYER[0], "Embedding model", "local"),
+        one("embedding", OUTSIDE_LAYER[0], "Embeddings", "local model"),
         one("gateway", OUTSIDE_LAYER[0], "Model gateway", "every model call"),
-        one("provider", OUTSIDE_LAYER[0], "Provider", "answers the requests"),
+        one("provider", OUTSIDE_LAYER[0], "Provider", "answers requests"),
     ]
 
 
