@@ -659,9 +659,15 @@ def _dedupe_creative_activities(items: list[ActivityLog]) -> list[dict]:
 def _public_creative_activity_items(items: list[dict], limit: int | None = None) -> list[dict]:
     sliced = items[:limit] if limit is not None else items
     return [
-        {key: value for key, value in item.items() if not key.startswith("_")}
+        {**{key: value for key, value in item.items() if not key.startswith("_")}, "ticket_id": _named_ticket(item)}
         for item in sliced
     ]
+
+
+def _named_ticket(item: dict) -> str | None:
+    """S-15C: the ticket a feed row speaks of, from the rows merged into it; None when it names none."""
+    named = (creative_tickets.named_ticket(action, item.get("details")) for action in item.get("raw_actions") or [None])
+    return next((ticket for ticket in named if ticket), None)
 
 
 def _aggregate_creative_hourly(items: list[dict]) -> list[dict]:

@@ -57,6 +57,16 @@ async def follow(db, activity) -> None:
             await mirror._safely(db, origin, _follow, activity)
 
 
+def named_ticket(action: str | None, details) -> str | None:
+    """The ticket an activity row speaks of: that of the item it carries, else the ticket or goal its details name."""
+    for origin in origins():
+        item = item_of(origin, action, details)
+        if item:
+            return migration.item_ticket_id(origin, item["id"])
+    named = (details.get("ticket_id") or details.get("goal_id")) if isinstance(details, dict) else None
+    return named if isinstance(named, str) and named else None
+
+
 async def withdraw(db, origin: str, key) -> None:
     """After the clean-up removed the activity rows of an item, before its commit: its ticket is kept and withdrawn."""
     await mirror.withdraw(db, origin, ticket_key(origin, key))

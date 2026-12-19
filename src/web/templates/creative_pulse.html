@@ -47,6 +47,19 @@
     .insight-meta { font-size:12px; color:var(--text-muted); margin-top:6px; }
     .merge-note { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
     .context-chip { display:inline-block; font-size:11px; margin:2px 4px 0 0; padding:2px 8px; border-radius:10px; border:1px solid var(--border-color); color:var(--text-secondary); }
+    /* S-15C: long text stays in its card; the whole text is the card's tooltip. */
+    .insight-card, .stat-card { overflow: hidden; }
+    .insight-main, .insight-meta, .data-table td, .context-chip, .stat-card .value { overflow-wrap: anywhere; word-break: break-word; }
+    .insight-main { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+    .insight-meta { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+    .context-chip { max-width: 100%; }
+    a.context-chip { text-decoration: none; }
+    a.work-card { display: block; text-decoration: none; color: inherit; min-height: 0; }
+    a.work-card:hover { border-color: var(--text-secondary); }
+    .work-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:11px; text-transform:uppercase; color:var(--text-muted); }
+    .state-pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:700; border:1px solid var(--border-color); white-space:nowrap; }
+    .section-note { font-size:12px; color:var(--text-muted); margin:0 0 20px; }
+    .section-empty { min-height: 90px; margin-bottom: 12px; }
     @media (max-width: 900px) {
         .chart-grid, .insight-grid { grid-template-columns: 1fr; }
         .detail-grid { grid-template-columns: 1fr; }
@@ -79,6 +92,8 @@
     <div class="stat-card"><h4>Creative Success</h4><div id="stat-creative-success" class="value">-</div></div>
     <div class="stat-card"><h4>Creative Fail</h4><div id="stat-creative-fail" class="value">-</div></div>
     <div class="stat-card"><h4>Creative Success Rate</h4><div id="stat-creative-rate" class="value">-</div></div>
+    <div class="stat-card"><h4>Experiments (open / all)</h4><div class="value" data-work-kind="experiment">-</div></div>
+    <div class="stat-card"><h4>Fact-Checks (open / all)</h4><div class="value" data-work-kind="fact_check">-</div></div>
 </div>
 
 <div class="insight-grid">
@@ -108,6 +123,11 @@
         <div id="insight-memeothy-meta" class="insight-meta">Run `memeothy.submit_prophecy`, `memeothy.submit_art`, or `memeothy.join` to populate this card.</div>
     </div>
 </div>
+
+<h3 style="margin:0 0 10px;">Work Items</h3>
+<div id="work-grid" class="insight-grid" style="margin-bottom:12px;"></div>
+<div id="work-empty" class="chart-empty section-empty">Loading...</div>
+<p class="section-note">An experiment or a fact-check claim is a ticket from the moment its skill reports it: the card shows the state of that ticket and opens it. A quick check is an answer, not work, and has no ticket. Brainstorm ideas, community members, engagements, campaigns and memeothy posts have no state of their own: they are kept as activity rows only and appear in the feed below, with a link when the row names a ticket or a goal.</p>
 
 <div class="chart-grid">
     <div class="chart-card" id="hourly-card">
@@ -152,6 +172,76 @@ function destroyChart(id) {
 }
 
 function fmtPct(n) { return `${Math.round(n)}%`; }
+
+const NOT_AVAILABLE = 'not available';
+
+// A figure is the API's, or it is not available: nothing is worked out here.
+function figure(value) {
+    return typeof value === 'number' && Number.isFinite(value) ? formatNumber(value) : NOT_AVAILABLE;
+}
+
+function workCard(item, kinds, states) {
+    const card = document.createElement('a');
+    card.className = 'insight-card work-card';
+    card.href = `/tickets/${encodeURIComponent(item.ticket_id)}`;
+    const head = document.createElement('div');
+    head.className = 'work-head';
+    const kind = document.createElement('span');
+    kind.textContent = (kinds.find(k => k.kind === item.kind) || {}).label || item.kind || '';
+    const pill = document.createElement('span');
+    pill.className = 'state-pill';
+    const state = states[item.state] || {};
+    pill.textContent = state.label || item.state || NOT_AVAILABLE;
+    if (state.colour) {
+        pill.style.color = state.colour;
+        pill.style.borderColor = state.colour;
+    }
+    head.append(kind, pill);
+    const main = document.createElement('div');
+    main.className = 'insight-main';
+    main.textContent = item.title || item.ticket_id;
+    const meta = document.createElement('div');
+    meta.className = 'insight-meta';
+    const when = item.updated_at ? new Date(item.updated_at).toLocaleString() : NOT_AVAILABLE;
+    meta.textContent = [item.description, `${item.ticket_id} · ${when}`].filter(Boolean).join(' — ');
+    main.title = main.textContent;
+    meta.title = meta.textContent;
+    card.append(head, main, meta);
+    return card;
+}
+
+// The experiments and fact-check claims as their tickets (GET /creative/work); null when the API did not answer.
+function renderWork(work) {
+    const grid = document.getElementById('work-grid');
+    const empty = document.getElementById('work-empty');
+    const kinds = Array.isArray(work?.kinds) ? work.kinds : [];
+    const items = Array.isArray(work?.items) ? work.items : [];
+    document.querySelectorAll('[data-work-kind]').forEach(el => {
+        const kind = kinds.find(k => k.kind === el.dataset.workKind);
+        el.textContent = kind ? `${figure(kind.open)} / ${figure(kind.total)}` : NOT_AVAILABLE;
+    });
+    grid.replaceChildren(...items.map(item => workCard(item, kinds, work?.states || {})));
+    grid.style.display = items.length ? '' : 'none';
+    empty.textContent = work
+        ? 'No experiment and no fact-check claim is stored as a ticket yet.'
+        : 'Work items are not available: the API did not answer.';
+    empty.classList.toggle('visible', items.length === 0);
+}
+
+// A feed row that names a ticket (its own, or the ticket or goal it speaks of) links to it.
+function linkTickets(rows) {
+    const lines = document.querySelectorAll('#recent-body > tr:not(.detail-row)');
+    rows.forEach((row, idx) => {
+        const cell = lines[idx]?.children[4];
+        if (!cell || typeof row.ticket_id !== 'string' || !row.ticket_id) return;
+        const link = document.createElement('a');
+        link.className = 'context-chip';
+        link.href = `/tickets/${encodeURIComponent(row.ticket_id)}`;
+        link.textContent = `ticket: ${row.ticket_id}`;
+        if (cell.textContent.trim() === '-') cell.textContent = '';
+        cell.appendChild(link);
+    });
+}
 
 function setChartVisibility(canvasId, emptyId, hasData) {
     const canvas = document.getElementById(canvasId);
@@ -257,6 +347,7 @@ function renderInsights(creative) {
         'No memeothy context yet.',
         'Run memeothy.submit_prophecy, memeothy.submit_art, or memeothy.join to populate this card.'
     );
+    document.querySelectorAll('.insight-main, .insight-meta').forEach(el => { el.title = el.textContent; });
 }
 
 function renderRecent(rows) {
@@ -316,6 +407,7 @@ function renderRecent(rows) {
             </td>
         </tr>`;
     }).join('');
+    linkTickets(rows);
 }
 
 function toggleDetailRow(btn) {
@@ -375,19 +467,20 @@ function renderCharts(data) {
 async function loadCreativePulse() {
     const hours = document.getElementById('hours-filter').value;
     const url = `${API_BASE_URL}/activities/visualization?hours=${encodeURIComponent(hours)}&limit=30&include_creative=true`;
-    const data = await fetchAriaData(url);
+    const [data, work] = await Promise.all([
+        fetchAriaData(url),
+        fetchAriaData(`${API_BASE_URL}/creative/work?limit=30`).catch(() => null),
+    ]);
 
     const creative = data.creative || {};
     const creativeRecent = creative.recent || [];
-    const creativeTotal = creative.total || 0;
-    const creativeSuccess = creative.success ?? creativeRecent.filter(x => x && x.success).length;
-    const creativeFail = creative.fail ?? Math.max(0, creativeTotal - creativeSuccess);
-    const creativeRate = creative.success_rate ?? (creativeTotal ? (creativeSuccess * 100 / creativeTotal) : 0);
+    const hasRate = typeof creative.success_rate === 'number' && creative.total > 0;
 
-    document.getElementById('stat-creative').textContent = formatNumber(creativeTotal);
-    document.getElementById('stat-creative-success').textContent = formatNumber(creativeSuccess);
-    document.getElementById('stat-creative-fail').textContent = formatNumber(creativeFail);
-    document.getElementById('stat-creative-rate').textContent = fmtPct(creativeRate);
+    document.getElementById('stat-creative').textContent = figure(creative.total);
+    document.getElementById('stat-creative-success').textContent = figure(creative.success);
+    document.getElementById('stat-creative-fail').textContent = figure(creative.fail);
+    document.getElementById('stat-creative-rate').textContent = hasRate ? fmtPct(creative.success_rate) : NOT_AVAILABLE;
+    renderWork(work && typeof work === 'object' ? work : null);
     document.getElementById('sync-meta').textContent = `Data sync: ${new Date().toLocaleTimeString()}`;
 
     renderCharts(data);
@@ -402,6 +495,8 @@ loadCreativePulse().catch(err => {
     setChartVisibility('hourly-chart', 'hourly-empty', false);
     setChartVisibility('actions-chart', 'actions-empty', false);
     setChartVisibility('skills-chart', 'creative-empty', false);
+    document.querySelectorAll('.stats-grid .value').forEach(el => { el.textContent = NOT_AVAILABLE; });
+    renderWork(null);
 });
 </script>
 {% endblock %}

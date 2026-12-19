@@ -27,7 +27,7 @@ def api(monkeypatch):
     for name in list(sys.modules):
         if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
             monkeypatch.delitem(sys.modules, name)
-    for name in ("routers.activities", "creative_tickets", "ticket_mirror", "tickets_migrate"):
+    for name in ("routers.activities", "routers.creative", "creative_tickets", "ticket_mirror", "tickets_migrate"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
     import creative_tickets as creative
@@ -221,3 +221,43 @@ def test_the_copy_and_the_comparison_cover_experiments_and_claims(api, monkeypat
     db.activities = []
     equal, lines = asyncio.run(api.migration.compare(lambda: db))
     assert not equal and "  fact_check-9f8e7d6c: its activity rows are gone and the ticket is not withdrawn" in lines
+
+
+def test_the_page_reads_its_work_items_as_tickets_and_a_feed_row_names_its_ticket(api):
+    import routers.creative as page
+
+    ticket = api.models.Ticket(**api.creative.ticket_of(EXPERIMENT, [_row("experiment_created", "experiment", _experiment())], NOW))
+    sent = []
+
+    class _Reads:
+        async def execute(self, statement):
+            sent.append(str(statement.compile(dialect=postgresql.dialect())))
+            return SimpleNamespace(all=lambda: [("experiment", "ready", 2), ("experiment", "done", 3)],
+                                   scalars=lambda: SimpleNamespace(all=lambda: [ticket]))
+
+    answer = asyncio.run(page.creative_work(limit=5, db=_Reads()))
+    experiment, claims = answer["kinds"]
+    assert (experiment["kind"], experiment["label"], experiment["open"], experiment["total"]) == ("experiment", "Experiment", 2, 5)
+    assert (claims["kind"], claims["open"], claims["total"], claims["by_state"]) == ("fact_check", 0, 0, {})
+    shown = answer["items"][0]
+    assert (shown["ticket_id"], shown["state"], shown["title"], shown["updated_at"]) == (
+        "experiment-1a2b3c4d", "ready", "Shorter prompts", EARLIER.isoformat())
+    assert answer["states"]["ready"] == {"label": "Ready", "colour": "#58a6ff"} and answer["read_from"] == ["aria_data.activity_log"]
+    assert len(sent) == 2 and all("aria_data.tickets.origin IN" in sql for sql in sent)
+
+    named = api.creative.named_ticket
+    assert named("experiment_completed", {"experiment": _experiment("completed")}) == "experiment-1a2b3c4d"
+    assert named("brainstorm_idea_added", {"idea": "An idea for a goal", "goal_id": "goal-7"}) == "goal-7"
+    assert named("brainstorm_idea_added", {"idea": "An idea that names none"}) is None
+    merged = {"details": {"experiment": _experiment()}, "raw_actions": ["skill.experiment.create_experiment", "experiment_created"],
+              "_richness": 3}
+    assert api.activities._public_creative_activity_items([merged]) == [
+        {"details": merged["details"], "raw_actions": merged["raw_actions"], "ticket_id": "experiment-1a2b3c4d"}]
+
+
+def test_the_page_adds_no_innerhtml_and_works_out_no_figure_in_the_browser():
+    page = (ROOT / "src/web/templates/creative_pulse.html").read_text(encoding="utf-8")
+    assert page.count("innerHTML") == 3  # the feed table and the error line of before: nothing new
+    assert "/creative/work" in page and "NOT_AVAILABLE" in page and 'id="work-empty"' in page
+    assert "creativeRecent.filter" not in page and "creativeTotal - creativeSuccess" not in page
+    assert "overflow-wrap" in page  # long text stays in its card

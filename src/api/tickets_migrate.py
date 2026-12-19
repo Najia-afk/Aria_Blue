@@ -187,6 +187,11 @@ def item_ticket_key(origin: str, key) -> uuid.UUID:
     return uuid.uuid5(uuid.NAMESPACE_URL, f"aria:{origin}:{key}")
 
 
+def item_ticket_id(origin: str, key) -> str:
+    """The ticket_id of the ticket of an item: its kind and the item's id."""
+    return _text(f"{catalog.load_catalog()['origins'][origin]['kind']}-{key}", "ticket_id")
+
+
 def _text(value, column: str) -> str | None:
     length = getattr(Ticket.__table__.c[column].type, "length", None)
     return None if value in (None, "") else str(value)[:length]
@@ -206,7 +211,7 @@ def ticket_of_item(origin: str, rows: list[dict], now: datetime) -> dict:
     reached = catalog.state(state)
     ended = (rows[-1]["created_at"] or now) if reached.get("finished") else None
     return dict(
-        id=item_ticket_key(origin, key), ticket_id=_text(f"{kind}-{key}", "ticket_id"), kind=kind, origin=origin,
+        id=item_ticket_key(origin, key), ticket_id=item_ticket_id(origin, key), kind=kind, origin=origin,
         state=state, block_kind=block_kind,
         title=_text(item.get(read["title"]), "title") or key, description=_text(item.get(read["description"]), "description"),
         status=_text(item.get("status"), "status"),
