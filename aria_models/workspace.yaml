@@ -103,6 +103,16 @@ digests:
     # The memory holding the month's X spending; {month} is YYYY-MM (UTC).
     budget_key: "x_budget_{month}"
 
+# GET /flow (14-V): the figures of the architecture diagram. minutes is the period, ending now;
+# periods are the choices a page offers, in minutes; parts is the rows a breakdown of one edge
+# keeps; refresh_seconds is how often a page asks again.
+flow:
+  default_minutes: 60
+  max_minutes: 1440
+  periods: [60, 360, 1440]
+  refresh_seconds: 30
+  parts: 6
+
 # POST /lessons/derive (S-275): lessons counted from the stored events, without a model.
 lessons:
   derive:
