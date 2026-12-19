@@ -119,7 +119,10 @@
         flex-direction: column;
         gap: 8px;
     }
+    .home-card, .home-list, .home-list-item { min-width: 0; max-width: 100%; }
     .home-list-item {
+        overflow: hidden;
+        overflow-wrap: anywhere;
         border: 1px solid var(--border-color);
         background: var(--bg-primary);
         border-radius: 8px;
