@@ -42,7 +42,7 @@ She starts working on her own. The scheduled jobs of `aria_mind/cron_jobs.yaml` 
 
 | To | See |
 |---|---|
-| Give her semantic memory and model-based sentiment: Ollama and MLX on the host | [host-services.md](host-services.md) |
+| Give her semantic memory and model-based sentiment: Ollama and MLX on the host. Until the embedding model answers, a line at the top of every page says what is off: no recall, no semantic writes | [host-services.md](host-services.md) |
 | Load the identity and working-memory seeds | [configuration.md, "Seeds"](configuration.md#seeds) |
 | Back up the database and her memories | [backups-and-restore.md](backups-and-restore.md) |
 | Look at logs, health and the database | [runbook.md](runbook.md) |

@@ -44,6 +44,7 @@ EMBED_RETRY_BACKOFF_SECONDS = 1.5
 _breaker_until = 0.0  # interactive calls are answered without a request until then
 _last_vector_at = float("-inf")  # when the service last returned a vector
 _cold_start_spent = False  # the cold-start wait of this idle period timed out
+_last_failure = ""  # why the last request failed; empty once a vector came back
 
 
 class EmbeddingError(RuntimeError):
@@ -68,6 +69,18 @@ def is_cold(now: float | None = None) -> bool:
     """True when no vector came back for EMBED_IDLE_SECONDS and the cold-start wait is still to give."""
     now = time.monotonic() if now is None else now
     return not _cold_start_spent and now - _last_vector_at > EMBED_IDLE_SECONDS
+
+
+def state(now: float | None = None) -> dict[str, Any]:
+    """What the last request to the embedding model said, without making one (U-6): "on" after a
+    vector, "off" after a failure (with the reason), "unknown" before the first request of this process."""
+    now = time.monotonic() if now is None else now
+    if _last_failure:
+        return {"state": "off", "reason": _last_failure,
+                "retry_in_seconds": max(0, math.ceil(_breaker_until - now))}
+    if _last_vector_at == float("-inf"):
+        return {"state": "unknown", "reason": "no text was embedded since this process started"}
+    return {"state": "on", "reason": ""}
 
 
 def _memory_cache():
@@ -118,7 +131,7 @@ async def _request_with_retries(text: str, timeout: float, retries: int) -> list
 
 async def embed_text(text: str, *, timeout: float | None = None, retries: int = 0) -> list[float]:
     """Return the vector of ``text`` from the catalog's embedding model, or raise EmbeddingError."""
-    global _breaker_until, _last_vector_at, _cold_start_spent
+    global _breaker_until, _last_vector_at, _cold_start_spent, _last_failure
 
     cache = _memory_cache()
     cached = cache.get_embedding(text) if cache is not None else None
@@ -144,12 +157,12 @@ async def embed_text(text: str, *, timeout: float | None = None, retries: int = 
         elif not bulk:
             _breaker_until = time.monotonic() + EMBED_REMOTE_RETRY_AFTER_SECONDS
             _cold_start_spent = False
-        reason = _reason(exc, timeout)
+        reason = _last_failure = _reason(exc, timeout)
         logger.warning("Embedding failed, nothing is put in its place: %s", reason)
         raise EmbeddingError(f"embedding failed and nothing was put in its place: {reason}") from exc
 
     _last_vector_at = time.monotonic()
-    _breaker_until, _cold_start_spent = 0.0, False
+    _breaker_until, _cold_start_spent, _last_failure = 0.0, False, ""
     if cache is not None:
         cache.put_embedding(text, vector)
         cache.record_embedding_latency((_last_vector_at - started) * 1000, source="remote")

@@ -31,11 +31,13 @@
     <link rel="stylesheet" href="/static/css/variables.css?v={{ build_ts }}">
     <link rel="stylesheet" href="/static/css/base.css?v={{ build_ts }}">
     <link rel="stylesheet" href="/static/css/components.css?v={{ build_ts }}">
+    <link rel="stylesheet" href="/static/css/setup-status.css?v={{ build_ts }}">
     <script src="/static/js/pricing.js?v={{ build_ts }}"></script>
     <script src="/static/js/aria-common.js?v={{ build_ts }}"></script>
     <script src="/static/js/utils.js?v={{ build_ts }}"></script>
     <script src="/static/js/sanitize.js?v={{ build_ts }}"></script>
     <script src="/static/js/pagination.js?v={{ build_ts }}"></script>
+    <script src="/static/js/degraded-banner.js?v={{ build_ts }}"></script>
     <script>/* build:{{ build_ts }} */</script>
     
     <style>
@@ -230,6 +232,8 @@
 
     <main id="main-content">
         <div class="container">
+            {# U-6: what is off for want of a local model; filled by degraded-banner.js #}
+            <div id="degraded-banner" class="degraded-banner" role="status" hidden></div>
             {% block content %}{% endblock %}
         </div>
     </main>

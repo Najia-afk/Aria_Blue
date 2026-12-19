@@ -1,0 +1,19 @@
+/* The line that says what is off (U-6). */
+.degraded-banner {
+    margin: 0 0 16px;
+    padding: 10px 14px;
+    border: 1px solid var(--border-color);
+    border-left: 4px solid var(--warning, #d29922);
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+    font-size: 13px;
+}
+.degraded-banner[hidden] {
+    display: none;
+}
+.degraded-banner a {
+    color: inherit;
+    text-decoration: underline;
+    margin-left: 8px;
+}

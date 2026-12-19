@@ -614,6 +614,7 @@ try:
     from .routers.models_crud import router as models_crud_router
     from .routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
     from .routers.data_health import router as data_health_router, data_health_loop
+    from .routers.setup_status import router as setup_status_router
     from .routers.skills import router as skills_router
     from .routers.lessons import router as lessons_router
     from .routers.proposals import router as proposals_router
@@ -654,6 +655,7 @@ except ImportError:
     from routers.models_crud import router as models_crud_router
     from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
     from routers.data_health import router as data_health_router, data_health_loop
+    from routers.setup_status import router as setup_status_router
     from routers.skills import router as skills_router
     from routers.lessons import router as lessons_router
     from routers.proposals import router as proposals_router
@@ -700,6 +702,7 @@ app.include_router(models_config_router, dependencies=_api_deps)
 app.include_router(models_crud_router, dependencies=_api_deps)
 app.include_router(working_memory_router, dependencies=_api_deps)
 app.include_router(data_health_router, dependencies=_api_deps)
+app.include_router(setup_status_router, dependencies=_api_deps)  # U-6: what is off
 app.include_router(skills_router, dependencies=_api_deps)
 app.include_router(lessons_router, dependencies=_api_deps)
 app.include_router(proposals_router, dependencies=_api_deps)
