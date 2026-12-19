@@ -22,7 +22,7 @@ logger = logging.getLogger("aria.api.security")
 
 # S-15S.3: the sources of test rows, in lower case. A POST that names one is answered 422 and
 # stores nothing; security_events_cleanup.py exports and then deletes the rows that carry one.
-TEST_SOURCES = TEST_WRITE_SOURCES | {"integration-suite", "integration_suite", "audit"}
+TEST_SOURCES = TEST_WRITE_SOURCES | {"integration-suite", "integration_suite"}
 TEST_SOURCE_REFUSED = "Write refused, nothing was stored: source '{source}' is a source of tests."
 
 

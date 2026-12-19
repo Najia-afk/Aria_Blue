@@ -47,7 +47,7 @@ def _post(source: str, headers: dict[str, str] | None = None):
     return answer, db
 
 
-@pytest.mark.parametrize("source", ["pytest", "Integration-Suite", " audit ", "sandbox_test"])
+@pytest.mark.parametrize("source", ["pytest", "Integration-Suite", " integration_suite ", "sandbox_test"])
 def test_the_route_refuses_a_source_of_tests_and_stores_nothing(source):
     refused, db = _post(source)
     assert isinstance(refused, HTTPException) and refused.status_code == 422
@@ -100,14 +100,14 @@ def _cleanup(real_db, monkeypatch, act: bool):
     exported: list[tuple[str, list[str]]] = []
     monkeypatch.setattr(working_memory, "_append_lines", lambda name, lines: exported.append((name, lines)))
     rows = [real_db.SecurityEvent(id=uuid.uuid4(), threat_level="LOW", threat_type="route_audit", source=source)
-            for source in ("pytest", "audit")]
+            for source in ("pytest", "integration-suite")]
     sessions = _Rows(rows, exported)
     return asyncio.run(command.cleanup(sessions, act)), sessions, exported, command
 
 
 def test_the_dry_run_counts_and_changes_nothing(real_db, monkeypatch):
     report, sessions, exported, command = _cleanup(real_db, monkeypatch, act=False)
-    assert report["found"] == 2 and report["by_source"] == {"pytest": 1, "audit": 1} and report["deleted"] == 0
+    assert report["found"] == 2 and report["by_source"] == {"pytest": 1, "integration-suite": 1} and report["deleted"] == 0
     assert exported == [] and sessions.commits == 0 and not any(sql.startswith("DELETE") for sql in sessions.sql)
     assert "Dry run: nothing changed" in command.lines(report)[1]
 
