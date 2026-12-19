@@ -5,6 +5,7 @@ Run inside the aria-api container, from /app:
     python cleanup_commands.py semantic-duplicates            # dry run: counts, nothing changes
     python cleanup_commands.py semantic-duplicates --yes      # export, then delete
     python cleanup_commands.py rate-limit-windows [--yes]
+    python cleanup_commands.py archive-artifacts [--days N] [--yes]   # moves folders, deletes nothing
 
 Every command is a dry run unless --yes is given. A removal follows _export_then_delete of
 routers/working_memory.py: each row is appended whole to a file under aria_memories/exports/ and
@@ -16,9 +17,12 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import sys
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from stat import S_ISREG
 
 from sqlalchemy import Text, cast, delete, func, or_, select
 from sqlalchemy import inspect as sa_inspect
@@ -26,8 +30,10 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB, array
 
 from aria_engine.seed_text import TOOL_CALL_TEXT
 from aria_engine.session_protection import WINDOW_SECONDS
-from config import CLEANUP_BATCH_ROWS
-from db.models import EngineRateLimitWindow, SemanticMemory
+from config import (
+    ARTIFACT_ARCHIVE_IDLE_DAYS, ARTIFACT_ARCHIVE_NOTICE_DAYS, ARTIFACT_SCRATCH_CATEGORIES, CLEANUP_BATCH_ROWS,
+)
+from db.models import ArtifactIndex, EngineRateLimitWindow, SemanticMemory
 
 # ── What every command shares ────────────────────────────────────────────────
 
@@ -307,17 +313,196 @@ def _window_lines(report: dict) -> list[str]:
     ]
 
 
+# ── S-237: folders nobody touched go to archive/, after a notice ─────────────
+
+ARCHIVE_LOCK = "aria.cleanup.artifact_archive"
+ARCHIVE = "archive"
+# Under archive/, so she reads them with her artifact tools: what is about to move, what moved.
+NOTICES = (ARCHIVE, "notices")
+_LISTED = 20
+
+
+def idle_folders(root: Path, known: dict, idle_since: datetime) -> list[dict]:
+    """The folders below a category that may move whole, the largest first found.
+
+    A folder may move when every file in it, at any depth, is scratch (marked so, or unmarked in
+    a scratch category) and was neither written nor read since ``idle_since``. A "keep" file, a
+    .gitkeep, an operator-controlled file or a link holds its folder and every folder above it.
+    ``known`` is path -> (mark, time of the last read) from the index.
+    """
+    from routers import artifacts
+
+    protected = {name.casefold() for name in artifacts.PROTECTED_ARTIFACTS}
+    found = []
+    for category in sorted(entry for entry in root.iterdir() if entry.is_dir() and not entry.is_symlink()):
+        if category.name == ARCHIVE or category.name.startswith("."):
+            continue
+        by_default = category.name in ARTIFACT_SCRATCH_CATEGORIES
+        state: dict = {}  # folder -> (may move, files, bytes, last touch)
+        for here, folders, files in os.walk(category, topdown=False):
+            here = Path(here)
+            may, count, size, touched = True, 0, 0, 0.0
+            for name in files:
+                info = (here / name).lstat()
+                path = (here / name).relative_to(root).as_posix()
+                mark, read = known.get(path, (None, None))
+                last = max(info.st_mtime, read.timestamp() if read else 0.0)
+                scratch = mark == ArtifactIndex.SCRATCH or (mark is None and by_default)
+                may = (may and scratch and S_ISREG(info.st_mode) and name != ".gitkeep"
+                       and path.casefold() not in protected and last <= idle_since.timestamp())
+                count, size, touched = count + 1, size + info.st_size, max(touched, last)
+            for name in folders:
+                below = state.get(here / name)  # a link to a folder is not walked: it holds its parent
+                may = may and below is not None and below[0]
+                if below:
+                    count, size, touched = count + below[1], size + below[2], max(touched, below[3])
+            state[here] = (may, count, size, touched)
+        for folder, (may, count, size, touched) in sorted(state.items()):
+            if may and count and folder != category and (folder.parent == category or not state[folder.parent][0]):
+                found.append({
+                    "path": folder.relative_to(root).as_posix(), "files": count, "bytes": size,
+                    "touched": datetime.fromtimestamp(touched, tz=timezone.utc).isoformat(),
+                })
+    return found
+
+
+def _announced(root: Path) -> dict:
+    """path -> the time of its latest notice, from every notice file."""
+    told: dict = {}
+    for file in sorted(root.joinpath(*NOTICES).glob("notice-*.jsonl")):
+        for line in file.read_text(encoding="utf-8").splitlines():
+            try:
+                item = json.loads(line)
+                when = datetime.fromisoformat(item["announced_at"])
+            except (ValueError, KeyError, TypeError):
+                continue
+            told[item["path"]] = max(told.get(item["path"], when), when)
+    return told
+
+
+def archive_plan(root: Path, known: dict, now: datetime, days: int) -> dict:
+    """What a run does now: the folders it moves, announces, lets wait, or cannot place."""
+    told, due = _announced(root), now - timedelta(days=ARTIFACT_ARCHIVE_NOTICE_DAYS)
+    month = f"{ARCHIVE}/{now:%Y-%m}"
+    plan = {"days": days, "to": month, "notice": _export_file(NOTICES, "notice", now),
+            "move": [], "announce": [], "waiting": [], "in_the_way": []}
+    for folder in idle_folders(root, known, now - timedelta(days=days)):
+        notice = told.get(folder["path"])
+        if notice is None or notice < datetime.fromisoformat(folder["touched"]):
+            plan["announce"].append(folder)  # never announced, or touched since: a new notice first
+        elif notice > due:
+            plan["waiting"].append(folder)
+        elif (root / month / folder["path"]).exists():
+            plan["in_the_way"].append(folder)
+        else:
+            plan["move"].append({**folder, "to": f"{month}/{folder['path']}"})
+    return plan
+
+
+def _announce(folders: list, now: datetime) -> None:
+    from routers.working_memory import _append_lines
+
+    after = (now + timedelta(days=ARTIFACT_ARCHIVE_NOTICE_DAYS)).date().isoformat()
+    lines = [json.dumps({
+        **folder, "announced_at": now.isoformat(), "moves_on_or_after": after, "moves_to": ARCHIVE,
+        "to_keep_it": f"api_client__mark_artifact(path='{folder['path']}', mark='keep')",
+    }) + "\n" for folder in folders]
+    if lines:
+        _append_lines(_export_file(NOTICES, "notice", now), lines)
+
+
+def _move(root: Path, folder: dict, now: datetime) -> None:
+    """Rename one folder into the archive, then write where it went. Nothing is overwritten."""
+    from routers.working_memory import _append_lines
+
+    target = root / folder["to"]
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if target.exists():
+        raise OSError(f"{folder['to']} is already there")
+    os.rename(root / folder["path"], target)
+    record = {"from": folder["path"], "to": folder["to"], "files": folder["files"], "bytes": folder["bytes"],
+              "moved_at": now.isoformat()}
+    _append_lines(_export_file(NOTICES, "moved", now), [json.dumps(record) + "\n"])
+
+
+async def archive_artifacts(sessions, act: bool, days: int = ARTIFACT_ARCHIVE_IDLE_DAYS, now: datetime | None = None) -> dict:
+    """List, and with ``act`` move, the folders nobody touched for ``days`` days; announce the new ones.
+
+    A folder moves only when a notice named it at least ARTIFACT_ARCHIVE_NOTICE_DAYS days ago and
+    nobody touched it since. It keeps its path below archive/<UTC month>/. Nothing is deleted.
+    """
+    import artifact_index
+    from routers import artifacts
+
+    now = now or datetime.now(timezone.utc)
+    root = artifacts._storage_root()
+    async with sessions() as db:
+        if act and not await _lock(db, ARCHIVE_LOCK):
+            return {"lock_was_held": True}
+        plan = archive_plan(root, await artifact_index.marks_and_reads(db), now, days)
+        if not act:
+            return plan
+        if not artifacts._is_inside_root(root / ARCHIVE, root):
+            raise OSError("archive/ resolves outside the storage root")
+        for folder in plan["move"]:
+            _move(root, folder, now)
+        _announce(plan["announce"], now)
+        plan["index"] = await artifact_index.reconcile(db)
+        await db.commit()
+    return {**plan, "acted": True}
+
+
+def _archive_lines(plan: dict) -> list[str]:
+    if "move" not in plan:
+        return []
+
+    def total(folders):
+        return f"{len(folders)} folders, {sum(f['files'] for f in folders)} files, {sum(f['bytes'] for f in folders)} bytes"
+
+    def listed(folders):
+        more = [f"  … and {len(folders) - _LISTED} more"] if len(folders) > _LISTED else []
+        return [f"  {f['path']} ({f['files']} files, last touched {f['touched'][:10]})" for f in folders[:_LISTED]] + more
+
+    acted = plan.get("acted")
+    lines = [
+        f"a folder counts when every file in it is scratch and nobody wrote or read one for {plan['days']} days",
+        f"{'moved' if acted else 'a run with --yes moves'} to aria_memories/{plan['to']}/ "
+        f"(announced at least {ARTIFACT_ARCHIVE_NOTICE_DAYS} days ago): {total(plan['move'])}",
+        *listed(plan["move"]),
+        f"{'announced' if acted else 'a run with --yes announces'} in aria_memories/{plan['notice']}: {total(plan['announce'])}",
+        *listed(plan["announce"]),
+        f"announced less than {ARTIFACT_ARCHIVE_NOTICE_DAYS} days ago, they wait: {total(plan['waiting'])}",
+        f"not moved, that path is already below {plan['to']}/: {total(plan['in_the_way'])}",
+        "nothing is deleted",
+    ]
+    return lines + ([f"index after the run: {plan['index']}"] if acted else [])
+
+
 # ── The command line ─────────────────────────────────────────────────────────
 
-# name: (what it does, the coroutine, the lines of its report)
+def _at_least_one(value: str) -> int:
+    if int(value) < 1:
+        raise argparse.ArgumentTypeError("at least 1")
+    return int(value)
+
+
+_BATCH = ("--batch", {"type": _at_least_one, "default": CLEANUP_BATCH_ROWS,
+                      "help": f"rows per transaction (default: CLEANUP_BATCH_ROWS, {CLEANUP_BATCH_ROWS})"})
+_DAYS = ("--days", {"type": _at_least_one, "default": ARTIFACT_ARCHIVE_IDLE_DAYS,
+                    "help": f"days without a write or a read (default: ARTIFACT_ARCHIVE_IDLE_DAYS, {ARTIFACT_ARCHIVE_IDLE_DAYS})"})
+# name: (what it does, the coroutine, the lines of its report, its options)
 COMMANDS = {
     "semantic-duplicates": (
         "semantic rows without content and copies of an older row of the same source (S-154)",
-        semantic_duplicates, _semantic_lines,
+        semantic_duplicates, _semantic_lines, (_BATCH,),
     ),
     "rate-limit-windows": (
         "rows of aria_engine.rate_limit_windows whose window has passed (C-10)",
-        rate_limit_windows, _window_lines,
+        rate_limit_windows, _window_lines, (_BATCH,),
+    ),
+    "archive-artifacts": (
+        "move the folders of aria_memories/ nobody touched to archive/, after a notice; nothing is deleted (S-237)",
+        archive_artifacts, _archive_lines, (_DAYS,),
     ),
 }
 
@@ -328,13 +513,13 @@ def _parser() -> argparse.ArgumentParser:
         description="Operator clean-up. A dry run unless --yes is given; every removal is exported first.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    for name, (what, _, _) in COMMANDS.items():
+    for name, (what, _, _, options) in COMMANDS.items():
         command = commands.add_parser(name, help=what, description=what)
         mode = command.add_mutually_exclusive_group()
         mode.add_argument("--dry-run", action="store_true", help="print the counts and change nothing (the default)")
-        mode.add_argument("--yes", action="store_true", help="act: export, then remove")
-        command.add_argument("--batch", type=int, default=CLEANUP_BATCH_ROWS,
-                             help=f"rows per transaction (default: CLEANUP_BATCH_ROWS, {CLEANUP_BATCH_ROWS})")
+        mode.add_argument("--yes", action="store_true", help="act")
+        for flag, settings in options:
+            command.add_argument(flag, **settings)
     return parser
 
 
@@ -351,19 +536,17 @@ def main(argv: list[str] | None = None, sessions=None) -> int:
     """Print the report of one command. 0: done; 1: stopped, or another run held the lock."""
     parser = _parser()
     args = parser.parse_args(argv)
-    if args.batch < 1:
-        parser.error("--batch is at least 1")
-    _, command, lines = COMMANDS[args.command]
+    _, command, lines, _ = COMMANDS[args.command]
     options = {key: value for key, value in vars(args).items() if key not in ("command", "dry_run", "yes")}
 
     def run(factory):
         return command(factory, args.yes, **options)
 
-    print(f"{args.command}: " + ("ACTING (--yes)" if args.yes else "DRY RUN, nothing is written or deleted (act with --yes)"))
+    print(f"{args.command}: " + ("ACTING (--yes)" if args.yes else "DRY RUN, nothing is written, moved or deleted (act with --yes)"))
     try:
         report = asyncio.run(run(sessions) if sessions else _on_the_database(run))
     except (OSError, RuntimeError) as exc:
-        print(f"stopped, the last batch is not committed: {exc}")
+        print(f"stopped, nothing more is changed: {exc}")
         return 1
     print("\n".join(f"  {line}" for line in lines(report)))
     if report.get("lock_was_held"):
