@@ -280,7 +280,10 @@ async def test_the_scheduled_job_of_an_isolated_agent_runs_as_before(api, agent_
     assert [(method, path.rsplit("/", 1)[-1] if method == "POST" else "") for method, path, _ in http.requests] == [
         ("POST", "sessions"), ("POST", "messages"), ("DELETE", ""),
     ]
-    assert all(set(headers) == {"X-API-Key"} for _, _, headers in http.requests)  # it names no turn
+    # It names no turn: the key, and since the request log (16-R) what kind of caller it is, which is
+    # a description and names neither an agent nor a session.
+    assert all(set(headers) == {"X-API-Key", "X-Aria-Caller"} for _, _, headers in http.requests)
+    assert {headers["X-Aria-Caller"] for _, _, headers in http.requests} == {"scheduler"}
     assert api.tables.queries == []
 
 
