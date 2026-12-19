@@ -130,7 +130,7 @@ def test_the_nodes_are_the_layers_in_order_the_listed_agents_and_the_store_group
     assert by_layer["agents"] == ["agent:aria", "agent:analyst", "agent:publisher", "agent:other"]
     assert [node["id"] for node in body["nodes"] if node.get("isolated")] == ["agent:publisher"]
     assert by_layer["database"] == [f"store:{key}" for key, _, _ in flow.STORE_GROUPS]
-    assert by_layer["models"] == ["embedding", "gateway", "provider"]
+    assert by_layer["models"] == ["gateway", "model_service", "provider", "models"]
     memory = next(node for node in body["nodes"] if node["id"] == "store:memory")
     assert "aria_data.semantic_memories" in memory["tables"] and memory["sub"] == f"{len(memory['tables'])} tables"
     ids = {node["id"] for node in body["nodes"]}
@@ -154,7 +154,7 @@ def test_every_edge_carries_the_count_of_its_rows_and_says_what_it_counts(api):
     assert count("operator", "chat_engine", "chat") == 5 and count("chat_engine", "gateway", "model") == 12
     assert edges["gateway", "provider", "model"]["parts"] == [{"label": "p1", "count": 11}, {"label": "p2", "count": 1}]
     # A recall that was off by policy searched nothing and is not counted.
-    assert count("chat_engine", "embedding", "embedding") == count("chat_engine", "store:memory", "recall") == 4
+    assert count("chat_engine", "model_service", "embedding") == count("chat_engine", "store:memory", "recall") == 4
     assert count("chat_engine", "store:sessions", "recall") == 2
     assert [count("orm", f"store:{key}", "write") for key in ("memory", "tickets_goals", "sessions", "usage", "social")] == [7, 1, 40, 12, 3]
     assert count("api", "orm", "write") == 63 and count("api", "store:social", "post") == 1
@@ -209,7 +209,7 @@ def test_the_flow_gives_each_agent_its_parent_and_counts_the_rows_that_name_no_a
     nodes = {node["id"]: node for node in body["nodes"]}
     assert [nodes[f"agent:{name}"]["parent"] for name in ("aria", "analyst", "publisher")] == [None, "agent:aria", "agent:aria"]
     assert [node["id"] for node in body["nodes"] if node["opens"]] == [
-        "engine", "agent:aria", "skills", "guards", "api", *(f"store:{key}" for key, _, _ in flow.STORE_GROUPS), "gateway", "provider"]
+        "engine", "agent:aria", "skills", "guards", "api", *(f"store:{key}" for key, _, _ in flow.STORE_GROUPS), "gateway", "provider", "models"]
     # Two runs of an unlisted id, a delegation whose starter is archived, a tool call without an agent.
     other = nodes["agent:other"]
     assert (other["label"], other["count"], other["sub"], other["parent"]) == ("No agent recorded", 4, "4 rows of the period", None)
@@ -342,13 +342,14 @@ def test_engine_models_api_and_a_store_group_open_on_what_is_stored(api, monkeyp
     assert [(child["id"], child["count"]) for child in body["children"]] == [("job:j2", 4), ("job:j1", 0)] and body["idle"] == 1
     # The models are named as the catalog names them, else as their usage rows do; no name is typed in the code.
     monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One"})
-    body, figures, groups = _node(client, "gateway")
+    monkeypatch.setattr(flow, "model_serving", lambda: ({"m-1": "p-one"}, []))
+    body, figures, groups = _node(client, "models")
     assert figures == {"Models used": 2, "Provider requests": 7, "Tokens in": 111, "Tokens out": 23, "Models of the catalog": 1}
     assert [(row["label"], row["key"], row["count"], row["tokens_in"], row["tokens_out"]) for row in groups["models"]] == [
         ("Model One", "m-1", 6, 101, 21), ("m-2", "m-2", 1, 10, 2)]
-    assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("chat_engine", "model:m-1", 6), ("chat_engine", "model:m-2", 1)]
+    assert [(edge["source"], edge["target"], edge["count"]) for edge in body["edges"]] == [("provider", "model:m-1", 6), ("provider", "model:m-2", 1)]
     body, figures, groups = _node(client, "provider")
-    assert [(row["label"], row["count"]) for row in groups["providers"]] == [("p1", 6), ("p2", 1)] and figures["Providers used"] == 2
+    assert [(row["label"], row["count"]) for row in groups["providers"]] == [("p-one", 6), ("p1", 1)] and figures["Providers used"] == 2
     assert [edge["source"] for edge in body["edges"]] == ["gateway", "gateway"] and body["link"] == FLOW["links"]["models"]
     # The routers are those of the application that answers.
     body, figures, groups = _node(client, "api")
@@ -401,7 +402,7 @@ def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_thr
     assert edges["engine", "store:sessions", "write"]["count"] == 7
     # What the code declares and nothing counts says so: no count, no parts.
     stated = {key: edge for key, edge in edges.items() if edge.get("basis") == "declared"}
-    assert set(stated) == {("operator", "api", "dashboard"), ("engine", "skills", "job")}
+    assert set(stated) == {("operator", "api", "dashboard"), ("engine", "skills", "job"), ("model_service", "provider", "embedding")}
     assert all(edge["count"] is None and edge["parts"] == [] and edge["what"] for edge in stated.values())
     # A tool call is a request and its answer, in the layers and in a trace, which enters the API through the guards.
     assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["tool"] and body["legend"] == FLOW["legend"]
@@ -431,6 +432,53 @@ def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_thr
     assert figures["Refusals of the period"] is None and "refusals of the guards" in node["unavailable"]
 
 
+def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embedding_enters_at_the_service(api, monkeypatch):
+    import yaml
+    from aria_engine import telemetry
+
+    client, session, _, flow = api
+    # The provider of a model is its provider_label, read through the loader: `provider` is the same library for all.
+    catalog, real = yaml.safe_load((REPO / "aria_models/models.yaml").read_text(encoding="utf-8"))["models"], flow.model_serving()
+    if real and real[0]:
+        assert all(real[0][key] == catalog[key]["provider_label"] != catalog[key]["provider"] for key in real[0])
+        assert set(real[1]) == {key for key, entry in catalog.items() if entry.get("type") == "embedding"} and real[1]
+    body = client.get("/flow").json()
+    assert [node["id"] for node in body["nodes"] if node["layer"] == "models"] == ["gateway", "model_service", "provider", "models"]
+    edges = _edges(body)
+    # A chat request: the turn, her gateway, the provider, the model, measured. It does not pass the service.
+    way = (("chat_engine", "gateway", "model"), ("gateway", "provider", "model"), ("provider", "models", "model"))
+    assert [edges[key]["count"] for key in way] == [12, 12, 12] and not [key for key in edges if key[0] == "gateway" and key[1] == "model_service"]
+    # An embedding enters at the service, counted as today; from there on it is declared.
+    assert edges["chat_engine", "model_service", "embedding"]["count"] == 4
+    onward = edges["model_service", "provider", "embedding"]
+    assert onward["basis"] == "declared" and onward["count"] is None and "not in the usage rows" in onward["what"]
+    # Her gateway opens on what kept a call back, by the kind of usage row the catalog names, and on the requests by class.
+    kinds = [gate["kind"] for gate in FLOW["gateway"]["refusals"]]
+    assert set(kinds) <= telemetry.OTHER_USAGE_KINDS and not set(kinds) & telemetry.PROVIDER_REQUEST_KINDS
+    kept, sent = kinds[0], sorted(telemetry.PROVIDER_REQUEST_KINDS)[:2]
+    session.rows["aria_data.model_usage"] = [(sent[0], "agent", 6), (sent[1], "operator_chat", 3), (kept, "agent", 2), ("sentiment", None, 9)]
+    node, figures, groups = _node(client, "gateway")
+    assert figures == {"Provider requests": 9, "Kept back or refused": 2}
+    assert {row["key"]: row["count"] for row in groups["guards"] if "uncounted" not in row} == {kind: 2 if kind == kept else 0 for kind in kinds}
+    assert [row["key"] for row in groups["guards"] if row.get("uncounted") == flow.NOT_RECORDED] == [gate["key"] for gate in FLOW["gateway"]["unstored"]]
+    assert {row["label"]: row["count"] for row in groups["classes"]} == {"agent": 6, "operator_chat": 3}
+    assert node["idle"] == len(node["children"]) - 1 and node["what"] == flow._box("gateway")["what"]
+    # The providers: by the provider the catalog gives the model, else the one the row names; one without a request at 0.
+    monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One", "e-1": "Embedder"})
+    monkeypatch.setattr(flow, "model_serving", lambda: ({"m-1": "runtime-a", "e-1": "runtime-b"}, ["e-1"]))
+    session.rows["usage"] = [("m-1", "library", 100, 20, 5), ("m-9", "elsewhere", 1, 1, 1)]
+    _, _, groups = _node(client, "provider")
+    assert [(row["label"], row["count"]) for row in groups["providers"]] == [("runtime-a", 5), ("elsewhere", 1), ("runtime-b", 0)]
+    # The models: each with its provider; the embedding model stands with its runtime, without a figure and why.
+    node, _, groups = _node(client, "models")
+    rows = {row["key"]: row for row in groups["models"]}
+    assert rows["m-1"]["sub"].endswith("runtime-a") and rows["m-9"]["sub"].endswith("elsewhere")
+    assert rows["e-1"]["uncounted"] == flow.NOT_IN_USAGE and rows["e-1"]["sub"] == "runtime-b" and rows["e-1"]["label"] == "Embedder"
+    child = next(child for child in node["children"] if child["id"] == "model:e-1")
+    assert (child["sub"], child["counted"], child["count"]) == ("—", False, None) and child["title"].startswith("runtime-b")
+    assert [(edge["source"], edge["target"]) for edge in node["edges"]] == [("provider", "model:m-1"), ("provider", "model:m-9")]
+
+
 def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, monkeypatch):
     client, session, listed, flow = api
     for unknown in ("nothing", "agent:ghost", "store:nothing", "table:aria_data.memories"):
@@ -447,7 +495,7 @@ def test_an_unknown_node_is_not_found_and_a_source_that_fails_gives_null(api, mo
     body, figures, groups = _node(client, "store:memory")
     assert body["unavailable"] == ["the agent list", "row estimates"] and figures["Rows, estimated"] is None
     assert figures["Rows written in the period"] == 7 and groups["tables"][0]["sub"] == "estimate not available"
-    body, figures, groups = _node(client, "gateway")
+    body, figures, groups = _node(client, "models")
     assert body["unavailable"] == ["the agent list", "the model catalog", "provider requests"]
     assert groups["models"] is None and figures["Provider requests"] is None and body["edges"] == []
     body, figures, groups = _node(client, "engine")

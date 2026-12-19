@@ -146,9 +146,15 @@ flow:
     - {id: api, layer: api, label: API, sub: FastAPI routes, icon: "\U0001F680", opens: true,
        what: "The routes. A request of a skill enters through security and guards; the route does its work through the ORM, and the answer goes back the same way. The chat engine runs in this process too."}
     - {id: orm, layer: orm, label: ORM, sub: SQLAlchemy models, icon: "\U0001F9E9"}
-    - {id: embedding, layer: models, label: Embeddings, sub: local model, icon: "\U0001F9EC"}
-    - {id: gateway, layer: models, label: Model gateway, sub: every model call, icon: "\u26A1", opens: true}
-    - {id: provider, layer: models, label: Provider, sub: answers requests, icon: "\u2601\uFE0F", opens: true}
+    # The models row (16-U), in the order of a model call: her gateway, the service, the providers, the models.
+    - {id: gateway, layer: models, label: Her model gateway, sub: "allowance, quota, budget, breaker", icon: "\u26A1", opens: true,
+       what: "Her gateway (aria_engine/llm_gateway.py), built by the API with the chat engine. Before a request leaves, it asks the allowance, respects a quota block, leaves out the candidate models over the day's budget and asks the circuit breaker; then it calls the litellm library in the API's process, which sends the request straight to the address the catalog of models gives the model. A chat request does not pass the LiteLLM service."}
+    - {id: model_service, layer: models, label: LiteLLM, sub: "the service: embeddings pass here", icon: "\U0001F500",
+       what: "The LiteLLM container. An embedding is posted to it (aria_engine/embeddings.py) and it forwards it to the runtime that serves the embedding model: an embedding does not pass the guards of her gateway. A chat request does not pass here: her gateway sends it straight to its provider."}
+    - {id: provider, layer: models, label: Providers, sub: "hosted, and local runtimes", icon: "\u2601\uFE0F", opens: true,
+       what: "Who answers a request: the hosted providers and each local runtime. A model's provider is the provider_label of its entry in the catalog of models (its field provider names the client library, the same for all); for a model the catalog does not hold, the provider its usage rows name."}
+    - {id: models, layer: models, label: Models, sub: behind their provider, icon: "\U0001F9E0", opens: true,
+       what: "The models behind their provider, with their requests and tokens of the period. The embedding model stands with the runtime that serves it; its requests are not in the usage rows."}
   # The icon of a box that is read, by its role.
   icons: {agent: "\U0001F916", store: "\U0001F5C4\uFE0F"}
   # The kinds of line: the name on a line, the heading of its lines in the table, once what they count,
@@ -165,7 +171,7 @@ flow:
     - {key: model, label: Provider request, heading: Provider requests, colour: violet,
        what: "Requests the gateway sent to a provider."}
     - {key: embedding, label: Embedding, heading: Embeddings, colour: teal,
-       what: "Queries of semantic recalls, embedded by the local model or answered from its cache."}
+       what: "Queries of semantic recalls: each is posted to the LiteLLM service, which has the embedding model embed it, or is answered from the cache. From the service on: declared, embedding requests are not in the usage rows."}
     - {key: recall, label: Recall, heading: Recalls, colour: green,
        what: "Recalls that searched. One that was off by policy is not counted."}
     - {key: write, label: Rows written, heading: Rows written, colour: blue,
@@ -186,6 +192,15 @@ flow:
   entrance:
     - {key: security_middleware, label: Security middleware,
        what: "On every request: blocked addresses, the rate limit, the size of the body and a scan for injection patterns; it adds the security headers to the answer. Its refusals are counted in memory, not stored."}
+  # Her model gateway: what holds a model call back. refusals: by the kind of the usage row that records it
+  # (aria_engine/telemetry.py), counted in the period. unstored: what holds one back and writes no row.
+  gateway:
+    refusals:
+      - {kind: allowance_refused, label: Allowance, what: "Kept back by the day's allowance, before any provider."}
+      - {kind: not_sent, label: Quota block or breaker, what: "Not sent: a quota block is running or the circuit breaker is open."}
+      - {kind: quota_refused, label: Provider quota, what: "The provider answered with its quota error."}
+    unstored:
+      - {key: budget, label: Day's budget, what: "A candidate model over its budget of the day is left out of the choice."}
   # Sentences the legend of a page adds to its own. both (a kind of line): a head at each end.
   legend:
     - "A line with a head at each end is a request and its answer: a tool call goes to the API through its security and guards and comes back the same way."
@@ -289,7 +304,8 @@ flow:
     skill: {href: /skill-health, label: Skill health}
     engine: {href: /operations/cron/, label: Scheduled jobs}
     models: {href: /models, label: Models}
-    embedding: {href: /memory-search, label: Memory search}
+    model_service: {href: /memory-search, label: Memory search}
+    gateway: {href: /model-usage, label: Model usage}
     operator: {href: /sessions, label: Sessions}
     "store:memory": {href: /memories, label: Memories}
     "store:tickets_goals": {href: /tickets, label: Tickets}

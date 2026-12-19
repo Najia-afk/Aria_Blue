@@ -86,6 +86,9 @@ OTHER_AGENTS = "agent:other"
 # Where a turn of an agent runs (the chat engine the API builds), and the entrance of the API: boxes of the catalog.
 TURN = "chat_engine"
 GUARDS_BOX = "guards"
+# The service an embedding is posted to, and the box of the models behind their providers.
+MODEL_SERVICE = "model_service"
+MODELS_BOX = "models"
 _SEARCHED = (recall_policy.SENT, recall_policy.NOTHING)
 NOTE = (
     "Every count is the rows of the period in the table its edge names, counted by the API without a model. "
@@ -317,7 +320,9 @@ async def _model_edges(source: _Source, since: datetime) -> list[dict]:
               "A chat turn enters the API at its chat endpoint and runs in the chat engine there.",
               count=None if by_class is None else by_class.get(allowance.OPERATOR_CHAT, 0)),
         _edge(TURN, "gateway", "model", by_class, f"Provider requests, by request class ({table})."),
-        _edge("gateway", "provider", "model", by_provider, f"Provider requests, by provider ({table})."),
+        _edge("gateway", "provider", "model", by_provider, f"Provider requests, by provider ({table}). Her gateway sends a request "
+              "straight to its provider, with the client library in the API's process: it does not pass the model service."),
+        _edge("provider", MODELS_BOX, "model", by_provider, f"Provider requests, by provider: a model behind it answers each ({table})."),
     ]
 
 
@@ -328,9 +333,10 @@ async def _recall_edges(source: _Source, since: datetime) -> list[dict]:
     counted = (f"{_t(RecallLog)}, outcome {' or '.join(_SEARCHED)}; a recall that was off by policy or "
                "kept from an isolated agent did not search and is not counted")
     return [
-        _edge(TURN, "embedding", "embedding", of_kind(recall_policy.SEMANTIC),
-              f"Queries of semantic recalls: each is embedded by the local model or answered from its cache ({counted}). "
-              "Embeddings made when a memory is stored are not here."),
+        _edge(TURN, MODEL_SERVICE, "embedding", of_kind(recall_policy.SEMANTIC),
+              f"Queries of semantic recalls: each is posted to the model service, which has the embedding model embed it, or is "
+              f"answered from the cache ({counted}). Embeddings made when a memory is stored are not here."),
+        _stated(MODEL_SERVICE, "provider", "embedding", _served_embedding()),
         _edge(TURN, _store_with(SemanticMemory), "recall", of_kind(recall_policy.SEMANTIC),
               f"Semantic recalls that searched her memories, by outcome ({counted})."),
         _edge(TURN, _store_with(EngineChatSession), "recall", of_kind(recall_policy.ARCHIVE),
@@ -483,6 +489,33 @@ def model_names() -> dict | None:
     except Exception as exc:
         logger.warning("flow: the model catalog could not be read: %s", exc)
         return None
+
+
+def model_serving() -> tuple[dict, list] | None:
+    """({model id: its provider}, the ids of the embedding models) as the catalog of models gives them through its
+    loader. The provider is the entry's provider_label (a hosted provider or a local runtime), not its field
+    `provider`, which names the client library and is the same for every model. None: it cannot be read."""
+    try:
+        from aria_models.loader import get_provider_label
+        from routers.models_config import _load_catalog
+
+        catalog = _load_catalog()
+        models = catalog.get("models") or {}
+        return ({key: get_provider_label(key, catalog) for key in models},
+                [key for key, entry in models.items() if "embedding" in (entry.get("type"), *(entry.get("tasks") or []))])
+    except Exception as exc:
+        logger.warning("flow: the providers of the models could not be read: %s", exc)
+        return None
+
+
+def _served_embedding() -> str:
+    """Where an embedding goes from the model service on, as the catalog of models gives it."""
+    providers, embedding = model_serving() or ({}, [])
+    names = model_names() or {}
+    served = ", ".join(f"{names.get(key, key)} at {providers.get(key) or 'a provider the catalog does not name'}" for key in embedding)
+    return ("The model service forwards an embedding to the runtime that serves the embedding model"
+            f"{f' ({served})' if served else ''}, as the catalog of models gives it. Embedding requests are not in the usage "
+            "rows: declared, not counted.")
 
 
 def _figure(label: str, value, **more) -> dict:
@@ -746,38 +779,97 @@ def _usage(since: datetime):
             .group_by(ModelUsage.model, ModelUsage.provider))
 
 
+NOT_IN_USAGE = "its requests are not in the usage rows"
+NOT_RECORDED = "no row records it"
+
+
 async def _models_inside(node_id: str, source: _Source, since: datetime) -> dict:
-    """The gateway by model, the provider by provider: requests and tokens of the period, as the usage rows name them."""
-    names = model_names()
+    """The providers, and the models behind them: requests and tokens of the period, as the usage rows name them.
+    A model's provider is the one the catalog of models gives it, else the one its usage rows name; what the
+    catalog names and no row of the period does stands at 0, and the embedding model without a figure."""
+    names, serving, box = model_names(), model_serving(), _box(node_id)
     if names is None:
         source.unavailable.append("the model catalog")
+    providers, embedding = serving or ({}, [])
     rows = await source.rows("provider requests", _usage(since))
-    by_model = node_id == "gateway"
+    by_model = node_id == MODELS_BOX
+    behind = lambda model, provider: providers.get(_name(model)) or _name(provider)  # noqa: E731
     used: dict = {}
+
+    def one(key: str) -> dict:
+        return used.setdefault(key, {"count": 0, "in": 0, "out": 0, "with": set()})
+
     for model, provider, tokens_in, tokens_out, count in rows or []:
-        one = used.setdefault(_name(model if by_model else provider), {"count": 0, "in": 0, "out": 0, "with": set()})
-        one["count"], one["in"], one["out"] = one["count"] + int(count), one["in"] + int(tokens_in), one["out"] + int(tokens_out)
-        one["with"].add(_name(provider if by_model else model))
-    listed = None if rows is None else _busiest([
-        _row((names or {}).get(key, key) if by_model else key, count=one["count"], key=key, tokens_in=one["in"], tokens_out=one["out"],
-             sub=f"{one['in']} tokens in · {one['out']} out · {', '.join(sorted(one['with']))}") for key, one in used.items()])
-    prefix, feeder = ("model", TURN) if by_model else ("provider", "gateway")
+        held = one(_name(model) if by_model else behind(model, provider))
+        held["count"], held["in"], held["out"] = held["count"] + int(count), held["in"] + int(tokens_in), held["out"] + int(tokens_out)
+        held["with"].add(behind(model, provider) if by_model else _name(model))
+    for model, provider in providers.items():
+        one(model if by_model else provider)["with"].add(provider if by_model else model)
+    silent = set(embedding) if by_model else set()
+
+    def row(key: str, held: dict) -> dict:
+        label, beside = (names or {}).get(key, key) if by_model else key, ", ".join(sorted(held["with"]))
+        if key in silent and not held["count"]:
+            return _row(label, key=key, count=None, sub=beside, uncounted=NOT_IN_USAGE)
+        return _row(label, count=held["count"], key=key, tokens_in=held["in"], tokens_out=held["out"],
+                    sub=f"{held['in']} tokens in · {held['out']} out · {beside}")
+
+    listed = None if rows is None else _busiest([row(key, held) for key, held in used.items()])
+    prefix, feeder = ("model", "provider") if by_model else ("provider", "gateway")
     what = f"Provider requests of the period ({_t(ModelUsage)}, the call kinds of a provider request)."
+
+    def child(row: dict) -> dict:
+        if "uncounted" in row:
+            return _child(f"{prefix}:{row['key']}", row["label"], DASH, None, role=prefix, counted=False,
+                          title=f"{row['sub']}: {NOT_IN_USAGE}")
+        return _child(f"{prefix}:{row['key']}", row["label"], f"{row['count']} requests", row["count"], role=prefix)
+
     return {
-        "kind": "models", "label": "Model gateway" if by_model else "Provider",
-        "sub": "every model call" if by_model else "answers requests",
+        "kind": "models", "label": box["label"], "sub": box["sub"],
         "figures": [
-            _figure("Models used" if by_model else "Providers used", None if rows is None else len(used)),
+            _figure("Models used" if by_model else "Providers used", None if rows is None else sum(1 for held in used.values() if held["count"])),
             _figure("Provider requests", None if rows is None else sum(one["count"] for one in used.values())),
             _figure("Tokens in", None if rows is None else sum(one["in"] for one in used.values())),
             _figure("Tokens out", None if rows is None else sum(one["out"] for one in used.values())),
             *([_figure("Models of the catalog", None if names is None else len(names))] if by_model else []),
         ],
         "groups": [_group("models" if by_model else "providers", "Models" if by_model else "Providers",
-                          f"{what} A model is named as the catalog names it, else as its usage rows do.", listed)],
-        "children": [_child(f"{prefix}:{row['key']}", row["label"], f"{row['count']} requests", row["count"], role=prefix)
-                     for row in listed or []],
-        "edges": [_edge(feeder, f"{prefix}:{row['key']}", "model", None, what, count=row["count"]) for row in listed or []],
+                          f"{what} A model is named as the catalog names it, else as its usage rows do; its provider is the one "
+                          "the catalog gives it, else the one its rows name.", listed)],
+        "children": [child(row) for row in listed or []],
+        "edges": [_edge(feeder, f"{prefix}:{row['key']}", "model", None, what, count=row["count"]) for row in listed or [] if row["count"]],
+    }
+
+
+async def _gateway_inside(source: _Source, since: datetime) -> dict:
+    """Her model gateway: what kept a model call back in the period, by the kind of the usage row that records it
+    (the catalog names the kinds), what holds one back without a row, and the provider requests by class."""
+    box, gates = _box("gateway"), _FLOW["gateway"]
+    rows = await source.rows("requests and refusals of the gateway", _grouped(
+        (ModelUsage.call_kind, ModelUsage.request_class), ModelUsage.created_at >= since))
+    by_kind = _by(rows, 0)
+    by_class = None if rows is None else _by([row for row in rows if row[0] in PROVIDER_REQUEST_KINDS], 1)
+    held = _busiest([_row(gate["label"], key=gate["kind"], sub=gate["what"], count=None if by_kind is None else by_kind.get(gate["kind"], 0))
+                     for gate in gates["refusals"]])
+    silent = [_row(gate["label"], key=gate["key"], sub=gate["what"], count=None, uncounted=NOT_RECORDED) for gate in gates["unstored"]]
+
+    def child(row: dict) -> dict:
+        quiet = "uncounted" in row
+        sub = DASH if quiet else "not available" if row["count"] is None else f"{row['count']} kept back"
+        return _child(f"gate:{row['key']}", row["label"], sub, row["count"], role="gate",
+                      title=f"{row['sub']} ({NOT_RECORDED})" if quiet else row["sub"], **({"counted": False} if quiet else {}))
+
+    return {
+        "kind": "gateway", "label": box["label"], "sub": box["sub"],
+        "figures": [_figure("Provider requests", None if by_class is None else sum(by_class.values())),
+                    _figure("Kept back or refused", None if by_kind is None else sum(row["count"] for row in held))],
+        "groups": [
+            _group("guards", "Guards of a model call", "What kept a call back in the period, by the kind of the usage row that "
+                   f"records it ({_t(ModelUsage)}); then what holds one back and writes no row.", [*held, *silent]),
+            _group("classes", "Provider requests by class", f"Requests the gateway sent to a provider, by request class ({_t(ModelUsage)}).",
+                   None if by_class is None else _busiest([_row(name, count=count) for name, count in by_class.items()])),
+        ],
+        "children": [child(row) for row in [*held, *silent]], "edges": [],
     }
 
 
@@ -915,7 +1007,9 @@ async def _inside(node_id: str, source: _Source, since: datetime, agents: _Agent
         return await _skill_inside(node_id.split(":", 1)[1], source, since, agents)
     if node_id == "engine":
         return await _engine_inside(source, agents, since)
-    if node_id in ("gateway", "provider"):
+    if node_id == "gateway":
+        return await _gateway_inside(source, since)
+    if node_id in ("provider", MODELS_BOX):
         return await _models_inside(node_id, source, since)
     if node_id == "api":
         return _api_inside(app)
