@@ -157,6 +157,38 @@ def test_a_key_of_other_characters_is_a_wrong_key_not_an_error(http, log):
     assert log.rows == []
 
 
+def test_a_caller_taken_for_the_operator_without_a_configured_key_leaves_a_row_with_its_real_key_class(log, monkeypatch):
+    import auth
+    import operator_log
+
+    router = APIRouter()
+
+    @router.patch("/proposals/{proposal_id}")
+    async def review(proposal_id: str, request: Request):
+        if not auth.is_operator_request(request):
+            raise HTTPException(403, "operator only")
+        return {"updated": True}
+
+    @router.delete("/goals/{goal_id}")
+    async def remove(goal_id: str):  # asks nobody who the caller is
+        return {"deleted": True}
+
+    app = FastAPI()
+    app.include_router(router, dependencies=[Depends(auth.require_api_key), Depends(operator_log.log_operator_action)])
+    http = TestClient(app)
+    monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", "")
+
+    assert http.patch("/proposals/p-1", headers=API).status_code == 200
+    assert http.delete("/goals/g-1", headers=API).status_code == 200
+    assert log.rows == [("api", "PATCH /proposals/{proposal_id}", "proposal_id=p-1")]
+    monkeypatch.setattr(auth, "ARIA_API_KEY", "")
+    assert http.patch("/proposals/p-2").status_code == 200
+    assert log.rows[1:] == [("none", "PATCH /proposals/{proposal_id}", "proposal_id=p-2")]
+    monkeypatch.setattr(auth, "_IS_PRODUCTION", True)  # nobody is the operator there without a key
+    assert http.patch("/proposals/p-3").status_code in (403, 503)
+    assert len(log.rows) == 2
+
+
 def test_no_key_configured_is_no_key_class(log, monkeypatch):
     import auth
 

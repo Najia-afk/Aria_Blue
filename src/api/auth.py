@@ -102,9 +102,22 @@ def is_operator_request(request: Request) -> bool:
     admin key is configured.
     """
     if not ARIA_ADMIN_KEY:
-        return not _IS_PRODUCTION
+        return not _IS_PRODUCTION and _taken_for_the_operator(request)
     presented = request.headers.get("X-Operator-Key", "")
-    return bool(presented) and _same_key(presented, ARIA_ADMIN_KEY)
+    return bool(presented) and _same_key(presented, ARIA_ADMIN_KEY) and _taken_for_the_operator(request)
+
+
+def _taken_for_the_operator(request: Request) -> bool:
+    """Note on the request that its caller was taken for the operator, for the operator log. Always True."""
+    state = getattr(request, "state", None)
+    if state is not None:
+        state.taken_for_operator = True
+    return True
+
+
+def was_taken_for_the_operator(request: Request) -> bool:
+    """Whether is_operator_request answered yes for this request, with or without a configured key."""
+    return bool(getattr(getattr(request, "state", None), "taken_for_operator", False))
 
 
 def key_class(request: Request) -> str:
