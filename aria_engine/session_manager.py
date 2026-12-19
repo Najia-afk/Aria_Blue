@@ -1200,13 +1200,22 @@ class NativeSessionManager:
         These are sessions created by agents or page loads that never received
         a message. No archival — pure garbage collection.
 
+        A session whose counter is 0 but that holds messages is not a ghost: a
+        roundtable and a swarm store their turns without counting them. Such a
+        session is archived with its messages, as every other clean-up does.
+
         Args:
             older_than_minutes: Sessions with message_count=0 older than this
                 are deleted. Pass 0 to delete all ghosts regardless of age.
 
         Returns:
-            Number of sessions deleted.
+            Number of sessions deleted (the archived ones are not counted).
         """
+        has_messages = (
+            select(EngineChatMessage.id)
+            .where(EngineChatMessage.session_id == EngineChatSession.id)
+            .exists()
+        )
         async with self._async_session() as session:
             async with session.begin():
                 if older_than_minutes > 0:
@@ -1218,12 +1227,26 @@ class NativeSessionManager:
                 else:
                     where_clause = EngineChatSession.message_count == 0
 
+                kept = await session.execute(
+                    select(EngineChatSession.id).where(where_clause, has_messages)
+                )
+                not_ghosts = [str(row[0]) for row in kept.all()]
+
                 result = await session.execute(
                     delete(EngineChatSession)
-                    .where(where_clause)
+                    .where(where_clause, ~has_messages)
                     .returning(EngineChatSession.id)
                 )
                 deleted = len(result.all())
+
+        archived = 0
+        for session_id in not_ghosts:
+            archived += bool(await self.archive_session(session_id))
+        if archived:
+            logger.info(
+                "Ghost purge: archived %d sessions that hold messages under a zero counter",
+                archived,
+            )
 
         if deleted:
             logger.info(
