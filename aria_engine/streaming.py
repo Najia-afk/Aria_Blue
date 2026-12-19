@@ -45,6 +45,7 @@ from aria_engine.exceptions import SessionError, LLMError, safe_fire_and_forget
 from aria_engine.llm_gateway import LLMGateway, StreamChunk, unwrap_json_message_envelope
 from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult
+from aria_engine.turns_in_progress import runs_a_turn
 
 logger = logging.getLogger("aria.engine.stream")
 STREAM_PROTOCOL_VERSION = "2.0"
@@ -508,6 +509,7 @@ class StreamManager:
             self._active_connections.pop(connection_id, None)
             logger.info("WebSocket cleaned up: %s", connection_id)
 
+    @runs_a_turn
     async def _handle_message(
         self,
         websocket: WebSocket,

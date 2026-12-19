@@ -415,11 +415,12 @@ async def send_message(
     """
     from aria_engine.allowance import turn_started_from
     from aria_engine.exceptions import SessionError, LLMError
+    from aria_engine.turns_in_progress import turn_running
     from deps import calling_session_class, refuse_isolated_session_on_a_turn
 
     await refuse_isolated_session_on_a_turn(request, session_id=session_id)
     try:
-        with turn_started_from(session_id, await calling_session_class(request)):
+        with turn_started_from(session_id, await calling_session_class(request)), turn_running(session_id):
             response: ChatResponse = await engine.send_message(
                 session_id=session_id,
                 content=body.content,

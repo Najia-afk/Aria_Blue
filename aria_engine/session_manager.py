@@ -247,6 +247,7 @@ class NativeSessionManager:
         offset: int = 0,
         sort: str = "updated_at",
         order: str = "desc",
+        exclude_metadata_key: str | None = None,
     ) -> dict[str, Any]:
         """
         List sessions with filtering, search, and pagination.
@@ -255,6 +256,7 @@ class NativeSessionManager:
             agent_id: Filter by agent.
             session_type: Filter by type ('chat', 'roundtable', 'cron').
             exclude_types: Exclude sessions with these session_type values.
+            exclude_metadata_key: Exclude sessions whose metadata holds this key.
             search: Full-text search in title and messages.
             limit: Page size (max 100).
             offset: Offset for pagination.
@@ -281,6 +283,8 @@ class NativeSessionManager:
             filters.append(EngineChatSession.session_type == session_type)
         if exclude_types:
             filters.append(EngineChatSession.session_type.not_in(exclude_types))
+        if exclude_metadata_key:
+            filters.append(EngineChatSession.metadata_json[exclude_metadata_key].astext.is_(None))
         if search:
             pattern = f"%{search}%"
             search_in_messages = (

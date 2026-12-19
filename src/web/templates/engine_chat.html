@@ -899,6 +899,7 @@
 .session-type-badge.swarm       { background: rgba(255,182,72,0.12); color: #ffb648; }
 .session-type-badge.subagent    { background: rgba(255,182,72,0.10); color: #e6a030; }
 .session-type-badge.archived    { background: rgba(136,136,136,0.12); color: #888; }
+.session-type-badge.running     { background: rgba(72,199,142,0.22); color: var(--text-primary); font-weight: 600; }
 
 /* Ghost session */
 .session-item.ghost-session { opacity: 0.5; }
@@ -1074,9 +1075,9 @@
                 <select id="agentSelector" class="sidebar-select" onchange="filterSessions()">
                     <option value="">All Agents</option>
                 </select>
-                <label class="sidebar-toggle-label">
+                <label class="sidebar-toggle-label" title="Scheduled and delegated sessions">
                     <input type="checkbox" id="showAgentSessions" onchange="loadSessions()">
-                    Cron/RT
+                    Cron/RT <span id="hiddenSessionCount"></span>
                 </label>
                 <label class="sidebar-toggle-label">
                     <input type="checkbox" id="showArchivedSessions" onchange="filterSessions()">
@@ -1813,6 +1814,7 @@
     let streamThinkingPanelId = '';  // panel receiving thinking tokens ('' = open a new one)
     let autoScroll = true;
     let allSessions = [];
+    let hiddenByApi = null;  // sessions the API left out of the list; null when it gave no figure
     let sidebarVisible = true;
     let modelsData = [];
     let pendingMessage = null;  // buffer first message until WS opens
@@ -2174,6 +2176,7 @@
             ]);
 
             const liveData = await liveResp.json();
+            hiddenByApi = showAgent ? 0 : (typeof liveData.hidden_count === 'number' ? liveData.hidden_count : null);
             const archivedData = archivedResp.ok ? await archivedResp.json() : { sessions: [] };
 
             const liveSessions = (liveData.sessions || liveData.items || liveData || []).map(s => ({
@@ -2199,10 +2202,39 @@
 
             allSessions = Array.from(deduped.values());
             filterSessions();
+            watchRunningSessions();
         } catch(e) {
             console.error('Failed to load sessions:', e);
             if (loading) loading.textContent = 'Failed to load sessions';
         }
+    }
+
+    // A turn ends without an event on this page: while a listed session is running, the list is read again.
+    const RUNNING_SESSIONS_POLL_MS = 20000;
+    let runningSessionsPoll = null;
+
+    function watchRunningSessions() {
+        const running = allSessions.some(s => s.turn_running === true);
+        if (running && !runningSessionsPoll) {
+            runningSessionsPoll = pollWhenVisible(loadSessions, RUNNING_SESSIONS_POLL_MS);
+        } else if (!running && runningSessionsPoll) {
+            stopPolling(runningSessionsPoll);
+            runningSessionsPoll = null;
+        }
+    }
+
+    // The toggle states how many sessions it hides: those the API left out of the list (scheduled and
+    // delegated) and those this page leaves out by type. Without the API's figure it gives no number.
+    function showHiddenSessionCount(showAgentSessions, showArchivedSessions) {
+        const label = document.getElementById('hiddenSessionCount');
+        if (!label) return;
+        if (showAgentSessions) {
+            label.textContent = '';
+            return;
+        }
+        const hiddenHere = allSessions.filter(s => AGENT_SESSION_TYPES.has(s.session_type)
+            && (showArchivedSessions || s.status !== 'archived')).length;
+        label.textContent = hiddenByApi == null ? '(count not available)' : `(${hiddenByApi + hiddenHere} hidden)`;
     }
 
     // ── Time helpers ──────────────────────────────────────────
@@ -2241,7 +2273,9 @@
     const TYPE_ICONS = { interactive: '💬', cron: '⏱', roundtable: '🗣', swarm: '🐝', subagent: '🔗' };
 
     function renderSessionItem(s) {
-        const isGhost = (s.message_count === 0);
+        // A turn's messages are stored when it ends: a session at work has none yet and is no ghost.
+        const isRunning = s.turn_running === true;
+        const isGhost = (s.message_count === 0) && !isRunning;
         const rawTitle = s.title || s.label || '';
         const stype = s.session_type || 'interactive';
         const icon = TYPE_ICONS[stype] || '💬';
@@ -2267,6 +2301,7 @@
         const typeLabel = TYPE_LABELS[stype] !== undefined ? TYPE_LABELS[stype] : stype;
         const typeBadge = typeLabel ? `<span class="session-type-badge ${escapeAttr(stype)}">${escapeHtml(typeLabel)}</span>` : '';
         const archivedBadge = isArchived ? '<span class="session-type-badge archived">archived</span>' : '';
+        const runningBadge = isRunning ? '<span class="session-type-badge running">running</span>' : '';
 
         return `
             <div class="session-item ${isActive ? 'active' : ''} ${isArchived ? 'archived' : ''} ${isGhost ? 'ghost-session' : ''}"
@@ -2277,6 +2312,7 @@
                     <span class="agent-badge">${escapeHtml(agent)}</span>
                     ${typeBadge}
                     ${archivedBadge}
+                    ${runningBadge}
                     <span class="msg-count">${msgCount ? msgCount + ' msg' : ''}</span>
                     <span class="time-label" title="${escapeAttr(dateFull)}">${dateStr}</span>
                 </div>
@@ -2332,6 +2368,7 @@
         if (!showAgentSessions) {
             filtered = filtered.filter(s => !AGENT_SESSION_TYPES.has(s.session_type));
         }
+        showHiddenSessionCount(showAgentSessions, showArchivedSessions);
 
         // Hide archived sessions unless toggle is on
         if (!showArchivedSessions) {
@@ -2340,7 +2377,7 @@
 
         // Hide ghost sessions (0 messages) unless searching
         if (!searchQuery) {
-            filtered = filtered.filter(s => s.message_count > 0 || s.id === sessionId);
+            filtered = filtered.filter(s => s.message_count > 0 || s.turn_running === true || s.id === sessionId);
         }
 
         if (agentFilter) {
