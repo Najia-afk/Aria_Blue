@@ -98,6 +98,7 @@ class SessionStatsResponse(BaseModel):
     total_sessions: int
     total_messages: int
     active_agents: int
+    ghost_sessions: int | None = None  # sessions without a message; the manager counts them
     oldest_session: str | None = None
     newest_activity: str | None = None
 

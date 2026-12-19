@@ -26,6 +26,9 @@
     /* Stats */
     .stats-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 15px; margin-bottom: 25px; }
     .stat-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 10px; padding: 18px; }
+    /* S-185: label, figure and note under each other. In a row (the shared .stat-card rule) the note
+       of a card was clipped at six cards per row. */
+    .stats-grid .stat-card { flex-direction: column; align-items: flex-start; gap: 0; }
     .stat-card h4 { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em; }
     .stat-card .value { font-size: 22px; font-weight: 700; color: var(--text-primary); }
     .stat-card.blue .value { color: var(--accent-blue); }
@@ -33,6 +36,9 @@
     .stat-card.purple .value { color: #a855f7; }
     .stat-card.orange .value { color: #f59e0b; }
     .stat-card.red .value { color: var(--danger); }
+    /* S-185: "not available" is words, not a figure; readable in both themes. !important because
+       the ghost card colours its value inline. */
+    .stat-card .value.unavailable { font-size: 13px; font-weight: 600; color: var(--text-secondary) !important; }
     .stats-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
 
     /* Charts */
@@ -128,13 +134,14 @@
             <div class="stats-sub" id="stat-total-sub"></div>
         </div>
         <div class="stat-card purple">
-            <h4>Total Tokens</h4>
+            <h4>Session Tokens</h4>
             <div class="value" id="stat-tokens">-</div>
             <div class="stats-sub" id="stat-tokens-sub"></div>
         </div>
         <div class="stat-card orange">
-            <h4>Total Cost</h4>
+            <h4>Session Cost</h4>
             <div class="value" id="stat-cost">-</div>
+            <div class="stats-sub" id="stat-cost-sub"></div>
         </div>
         <div class="stat-card red">
             <h4>Errors</h4>
@@ -233,6 +240,7 @@
 let _stats = null;
 let _sessions = [];
 let _hourly = [];
+let _hourlyHours = 0;      // the period the /sessions/hourly answer covers
 let _charts = {};
 let sessionsPager;
 
@@ -350,6 +358,7 @@ async function loadHourlySeries(hours = 24) {
         if (agent) url += `&agent_id=${encodeURIComponent(agent)}`;
         const data = await fetchAriaData(url);
         _hourly = data.items || [];
+        _hourlyHours = Number(data.hours) || 0;
         renderHourlyChart();
     } catch (e) {
         console.error('Hourly series error:', e);
@@ -376,49 +385,45 @@ function populateAgentFilter() {
 function renderSessionOverview() {
     if (!_stats) return;
     const s = _stats;
-    const lit = s.litellm || {};
     const sources = s.sources || {};
-    const skillSrc = sources.skills || {};
+    const engineSrc = sources.engine || {};
     const litSrc = sources.litellm || {};
 
     // Tab badges
     document.getElementById('tab-badge-total').textContent = formatNumber(s.total_sessions);
     document.getElementById('tab-badge-agents').textContent = (s.by_agent || []).length;
 
-    // Stats cards
+    // Stats cards. S-185: one card, one ledger. The counters stored on the sessions follow the
+    // filters above; the proxy's log is every call it ever recorded: shown beside, never added.
     document.getElementById('stat-active').textContent = s.active_sessions || 0;
     document.getElementById('stat-total').textContent = formatNumber(s.total_sessions);
-    document.getElementById('stat-total-sub').textContent =
-        'DB sessions (auto-synced + runtime events)';
-    document.getElementById('stat-tokens').textContent = formatNumber(s.total_tokens);
+    document.getElementById('stat-total-sub').textContent = 'not archived, any age';
+    showApiValue('stat-tokens', engineSrc.tokens, formatNumber);
     document.getElementById('stat-tokens-sub').textContent =
-        `Skills DB: ${formatNumber(skillSrc.tokens || 0)} | LiteLLM DB: ${formatNumber(litSrc.tokens || lit.tokens || 0)}`;
-    document.getElementById('stat-cost').textContent = formatCost(s.total_cost);
+        `LiteLLM log, all time: ${apiValueText(litSrc.tokens, formatNumber)}`;
+    showApiValue('stat-cost', engineSrc.cost, formatCost);
+    document.getElementById('stat-cost-sub').textContent =
+        `LiteLLM log, all time: ${apiValueText(litSrc.cost, formatCost)}`;
 
-    // Error count from by_status
-    const byStatus = s.by_status || [];
-    const errorCount = byStatus.find(x => x.status === 'error')?.count || 0;
-    const total = s.total_sessions || 1;
-    const errorRate = (errorCount / total * 100).toFixed(1);
-    document.getElementById('stat-errors').textContent = errorCount;
-    document.getElementById('stat-errors-sub').textContent = `${errorRate}% error rate`;
+    // Sessions in error, from by_status. The engine writes "active" and "ended" only: without
+    // such a row the count is not known, and 0 would say that nothing failed (S-185).
+    const errorRow = (s.by_status || []).find(x => x.status === 'error');
+    showApiValue('stat-errors', errorRow && errorRow.count);
+    document.getElementById('stat-errors-sub').textContent = errorRow && s.total_sessions
+        ? `${(errorRow.count / s.total_sessions * 100).toFixed(1)}% of sessions`
+        : 'no session has the status "error"';
 
-    // Ghost sessions count (0-message sessions)
-    const ghostCount = (s.by_status || []).reduce((acc, x) => acc, 0);
-    // Fetch ghost count from engine sessions API
-    fetch('/api/engine/sessions?limit=0&message_count_max=0')
-        .then(r => r.ok ? r.json() : null)
+    // Ghost sessions (0 messages), counted by the engine's session statistics. The list route
+    // refuses limit=0 and has no message filter, so the card never filled (S-185).
+    fetch(`${API_BASE_URL}/engine/sessions/stats`)
+        .then(r => r.ok ? r.json() : {})
+        .catch(() => ({}))
         .then(d => {
-            if (d && typeof d.total === 'number') {
-                const gc = document.getElementById('stat-ghosts');
-                if (gc) gc.textContent = d.total;
-                const card = document.getElementById('ghost-stat-card');
-                if (card) card.style.opacity = d.total > 0 ? '1' : '0.5';
-            }
-        })
-        .catch(() => {});
+            showApiValue('stat-ghosts', d.ghost_sessions);
+            document.getElementById('ghost-stat-card').style.opacity = d.ghost_sessions === 0 ? '0.5' : '1';
+        });
 
-    // ── Chart: 24h Activity by Agent (stacked bar) ──
+    // ── Chart: Activity by Agent (stacked bar) ──
     // Rendered from loadSessions → renderHourlyChart() below
 
     // ── Chart: Session Types (bar) ──
@@ -545,10 +550,11 @@ function renderRecent() {
 }
 
 // ════════════════════════════════════════════════════════════════════════════
-// 24H HOURLY CHART BY AGENT
+// HOURLY CHART BY AGENT
 // ════════════════════════════════════════════════════════════════════════════
 function renderHourlyChart() {
-    if (!_hourly || _hourly.length === 0) return;
+    // No session in the period is drawn as an empty chart: the last one must not stay on screen.
+    if (!_hourlyHours) return;
     const now = new Date();
     const currentUtcHour = new Date(Date.UTC(
         now.getUTCFullYear(),
@@ -562,15 +568,18 @@ function renderHourlyChart() {
     const agents = [...new Set(_hourly.map(row => row.agent_id).filter(Boolean))];
     const agentColors = ['#3b82f6','#22c55e','#a855f7','#f59e0b','#ef4444','#ec4899','#06b6d4','#84cc16'];
 
-    // Build 24 UTC hourly buckets from now backwards
+    // One UTC bucket per hour of the period the route answered for, from now backwards.
+    // S-185: it was always 24, whatever period was selected; past a day a label carries its date.
     const hours = [];
-    for (let i = 23; i >= 0; i--) {
+    for (let i = _hourlyHours - 1; i >= 0; i--) {
         const h = new Date(currentUtcHour.getTime() - i * 3600000);
         hours.push({
             key: h.toISOString().slice(0, 13),
-            label: `${String(h.getUTCHours()).padStart(2, '0')}:00`,
+            label: (_hourlyHours > 24 ? `${h.toISOString().slice(5, 10)} ` : '') + `${String(h.getUTCHours()).padStart(2, '0')}:00`,
         });
     }
+    document.getElementById('hourly-chart-title').textContent =
+        `📊 Activity by Agent — sessions started per hour, last ${_hourlyHours} h (UTC)`;
 
     const counts = new Map();
     _hourly.forEach(row => {
@@ -608,8 +617,6 @@ async function cleanGhosts() {
             document.body.appendChild(msg);
             setTimeout(() => msg.remove(), 3500);
         }
-        const gc = document.getElementById('stat-ghosts');
-        if (gc) gc.textContent = '0';
         loadSessionDashboard();
     } catch(e) {
         alert('Ghost cleanup failed: ' + e.message);

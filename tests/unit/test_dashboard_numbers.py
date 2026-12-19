@@ -1,0 +1,467 @@
+"""S-185: the dashboard shows the numbers the API gives. No live service, no network.
+
+Each page is rendered by Flask's test client and opened in a headless browser of this module's own.
+What the page asks of the API goes through the dashboard's proxy and is answered by the test, so a
+number on the page is compared with the answer it came from. The viewer's clock stands still and
+is twelve hours ahead of UTC: 15 June 2026, 22:00 in Auckland.
+"""
+from types import SimpleNamespace
+from urllib.parse import urlsplit
+
+import pytest
+
+pytest.importorskip("flask")
+pytest.importorskip("flask_wtf")
+pytest.importorskip("requests")
+
+# The dashboard's test client behind a recorded upstream, and a browser that this module opens
+# and closes for itself (the fixture is module-scoped; it skips where Playwright is not installed).
+from tests.unit.test_soul_and_swarm_pages import ADMIN, ORIGIN, STANDARD, STATIC, browser, dashboard  # noqa: E402, F401
+
+NOW = "2026-06-15T10:00:00Z"
+# Chart.js is not loaded (no network): the pages get a stand-in that keeps what they draw.
+STUBS = {"chart.js": """
+    window.__charts = {};
+    window.Chart = class {
+        constructor(ctx, config) { this.options = config.options || {}; window.__charts[ctx.canvas.id] = config.data; }
+        destroy() {}
+        update() {}
+    };
+"""}
+# Contrast of an element's text against the first background behind it that is not transparent.
+CONTRAST = """selector => {
+    const parts = colour => colour.match(/[\\d.]+/g).map(Number);
+    const luminance = ([r, g, b]) => [r, g, b]
+        .map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+        .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    const element = document.querySelector(selector);
+    let box = element, background;
+    for (; box; box = box.parentElement) {
+        background = parts(getComputedStyle(box).backgroundColor);
+        if (background.length < 4 || background[3] > 0) break;
+    }
+    const [light, dark] = [luminance(parts(getComputedStyle(element).color)), luminance(background)].sort((a, b) => b - a);
+    return (light + 0.05) / (dark + 0.05);
+}"""
+
+
+@pytest.fixture
+def viewer(browser):
+    """A page for a viewer in Auckland whose clock stands still at NOW."""
+    context = browser.new_context(timezone_id="Pacific/Auckland", locale="en-GB")
+    try:
+        page = context.new_page()
+        if not hasattr(page, "clock"):
+            pytest.skip("this Playwright cannot hold the page's clock still")
+        page.set_default_timeout(5000)
+        page.clock.set_fixed_time(NOW)
+        yield page
+    finally:
+        context.close()
+
+
+def open_page(page, dashboard, path, theme="dark", stubs=STUBS):
+    """Open a rendered dashboard page. Its /api calls go through the dashboard's proxy; a script of
+    another origin is answered with its stand-in from `stubs` (by file name), or with nothing."""
+    html = dashboard.client.get(path).get_data(as_text=True)
+    seen = SimpleNamespace(errors=[], requests=[])
+    page.on("pageerror", lambda error: seen.errors.append(str(error)))
+
+    def serve(route):
+        url = urlsplit(route.request.url)
+        if f"{url.scheme}://{url.netloc}" != ORIGIN:
+            route.fulfill(status=200, content_type="application/javascript", body=stubs.get(url.path.rsplit("/", 1)[-1], ""))
+        elif url.path == path:
+            route.fulfill(status=200, content_type="text/html", body=html)
+        elif url.path.startswith("/static/") and (STATIC / url.path[len("/static/"):]).is_file():
+            route.fulfill(path=str(STATIC / url.path[len("/static/"):]))
+        else:
+            seen.requests.append(url.path + (f"?{url.query}" if url.query else ""))
+            answer = dashboard.client.open(seen.requests[-1], method=route.request.method, headers=route.request.headers)
+            route.fulfill(status=answer.status_code, content_type=answer.content_type, body=answer.get_data())
+
+    page.route("**/*", serve)
+    page.add_init_script(f"localStorage.setItem('aria-theme', '{theme}')")
+    page.goto(f"{ORIGIN}{path}")
+    return seen
+
+
+def texts(page, *ids):
+    return {name: page.locator(f"#{name}").text_content().strip() for name in ids}
+
+
+def settle(page, expression):
+    page.wait_for_function(expression)
+
+
+# ── /operations ──────────────────────────────────────────────────────────────
+
+HUB_STATS = ("statSessions", "statCron", "statAgents", "statUptime", "statModels", "statSkills",
+             "qsTotalMessages", "qsCronRuns", "qsErrors", "qsTokens", "qsAvgLatency", "qsDbSize")
+HUB_LOADED = "!['statSessions', 'statCron', 'statUptime', 'qsDbSize'].some(id => document.getElementById(id).textContent === '—')"
+HUB_API = {
+    "/health": {"status": "healthy", "uptime_seconds": 277500, "database": "connected", "version": "test"},
+    # The three counters the hub showed under six other names.
+    "/stats": {"activities_count": 9001, "thoughts_count": 9002, "memories_count": 9003, "last_activity": None},
+    "/engine/sessions/stats": {"total_sessions": 70, "total_messages": 3500, "active_agents": 4},
+    "/schedule": {"jobs_total": 20, "jobs_successful": 15, "jobs_failed": 5},
+    "/engine/agents": {"total_agents": 9, "max_concurrent": 5, "status_counts": {"idle": 9}, "agents": []},
+    "/skills/health/dashboard": {"hours": 24, "overall": {"status": "healthy", "health_score": 90.0,
+                                                           "skills_monitored": 30, "total_failures": 6}},
+    "/model-usage/stats": {"period_hours": 24, "total_requests": 1000, "total_tokens": 2500000, "avg_latency_ms": 4200},
+    "/models/available": {"models": [{"id": "a"}, {"id": "b"}, {"id": "c"}, {"id": "d"}], "source": "db"},
+}
+
+
+def test_operations_hub_shows_each_number_from_the_route_that_holds_it(viewer, dashboard):
+    dashboard.api.update(HUB_API)
+    seen = open_page(viewer, dashboard, "/operations")
+    settle(viewer, HUB_LOADED)
+
+    assert viewer.locator(".ops-card-stat").all_text_contents() == [
+        "Sessions: 70", "Jobs: 20", "Agents: 9", "API uptime: 3d 5h", "Models: 4", "Skills used (24 h): 30"]
+    assert texts(viewer, *HUB_STATS[6:]) == {
+        "qsTotalMessages": "3500", "qsCronRuns": "not available", "qsErrors": "6",
+        "qsTokens": "2.5M", "qsAvgLatency": "4200 ms", "qsDbSize": "not available"}
+    assert viewer.locator(".quick-stat-label").all_text_contents() == [
+        "Messages (all sessions)", "Cron Runs Today", "Skill Errors (24 h)", "Tokens (24 h)",
+        "Avg Model Latency (24 h)", "DB Size"]
+    assert viewer.locator("#archAgentsSub").text_content() == "9 focus-specific agents"
+
+    # Reading only: every request left the proxy with the standard key and nothing stronger.
+    assert {call["method"] for call in dashboard.sent} == {"GET"}
+    for call in dashboard.sent:
+        assert call["headers"].get("X-API-Key") == STANDARD and ADMIN not in call["headers"].values()
+        assert "x-operator-key" not in {name.lower() for name in call["headers"]}
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_operations_hub_says_not_available_when_the_api_does_not_answer_a_number(viewer, dashboard, theme):
+    # Every route answers {}: no figure may appear, and no literal one is left in the template.
+    seen = open_page(viewer, dashboard, "/operations", theme)
+    settle(viewer, HUB_LOADED)
+
+    assert set(texts(viewer, *HUB_STATS).values()) == {"not available"}
+    assert viewer.locator("#archAgentsSub").text_content() == "Focus-specific agents"
+    assert viewer.locator(".quick-stat-label").all_text_contents() == [
+        "Messages (all sessions)", "Cron Runs Today", "Skill Errors", "Tokens", "Avg Model Latency", "DB Size"]
+    assert viewer.evaluate("document.documentElement.getAttribute('data-theme')") == theme
+    for words in ("#qsDbSize", "#statSessions"):
+        assert viewer.evaluate(CONTRAST, words) >= 4.5
+    assert seen.errors == []
+
+
+# ── /sessions ────────────────────────────────────────────────────────────────
+
+# The sessions themselves cost nothing here: the whole of `total_cost` is the proxy's log.
+SESSIONS_API = {
+    "/sessions/stats": {
+        "total_sessions": 70, "active_sessions": 3, "total_tokens": 9000000, "total_cost": 1234.5,
+        "by_agent": [{"agent_id": "aria", "sessions": 40, "tokens": 3000000, "cost": 0.0}],
+        "by_status": [{"status": "active", "count": 3}, {"status": "ended", "count": 67}],
+        "by_type": [{"type": "cron", "count": 50}],
+        "litellm": {"rows": 900, "tokens": 4000000, "cost": 1234.5},
+        "sources": {"engine": {"tokens": 5000000, "cost": 0.0}, "litellm": {"tokens": 4000000, "cost": 1234.5}},
+    },
+    "/engine/sessions/stats": {"total_sessions": 70, "total_messages": 3500, "active_agents": 4, "ghost_sessions": 7},
+    "/sessions": {"items": [], "total": 0, "page": 1, "limit": 50, "pages": 0},
+    "/sessions/hourly": {"hours": 6, "timezone": "UTC", "items": [
+        {"hour": "2026-06-15T09:00:00+00:00", "agent_id": "aria", "count": 4},
+        {"hour": "2026-06-15T05:00:00+00:00", "agent_id": "devops", "count": 2}]},
+}
+SESSION_CARDS = ("stat-total", "stat-total-sub", "stat-tokens", "stat-tokens-sub", "stat-cost", "stat-cost-sub",
+                 "stat-errors", "stat-errors-sub", "stat-ghosts")
+SESSIONS_LOADED = "!['stat-cost', 'stat-ghosts'].some(id => document.getElementById(id).textContent === '-')"
+
+
+def test_sessions_page_keeps_the_two_ledgers_apart_and_counts_what_the_api_counts(viewer, dashboard):
+    dashboard.api.update(SESSIONS_API)
+    seen = open_page(viewer, dashboard, "/sessions")
+    settle(viewer, SESSIONS_LOADED)
+
+    assert texts(viewer, *SESSION_CARDS) == {
+        "stat-total": "70", "stat-total-sub": "not archived, any age",
+        "stat-tokens": "5.0M", "stat-tokens-sub": "LiteLLM log, all time: 4.0M",
+        "stat-cost": "$0.00", "stat-cost-sub": "LiteLLM log, all time: $1234.50",
+        "stat-errors": "not available", "stat-errors-sub": 'no session has the status "error"',
+        "stat-ghosts": "7"}
+    assert "/api/engine/sessions/stats" in seen.requests and not [r for r in seen.requests if "limit=0" in r]
+
+    # The chart covers the period the route answered for, here six hours up to 10:00 UTC.
+    viewer.select_option("#hours-filter", "6")
+    settle(viewer, "window.__charts['chart-status'] && window.__charts['chart-status'].labels.length === 6")
+    assert [r for r in seen.requests if r.startswith("/api/sessions/hourly?hours=6&")]
+    chart = viewer.evaluate("window.__charts['chart-status']")
+    assert chart["labels"] == ["05:00", "06:00", "07:00", "08:00", "09:00", "10:00"]
+    assert {series["label"]: series["data"] for series in chart["datasets"]} == {
+        "aria": [0, 0, 0, 0, 4, 0], "devops": [2, 0, 0, 0, 0, 0]}
+    assert viewer.locator("#hourly-chart-title").text_content() == \
+        "📊 Activity by Agent — sessions started per hour, last 6 h (UTC)"
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_sessions_page_counts_errors_the_api_reports_and_no_ghosts_it_does_not_count(viewer, dashboard, theme):
+    stats = {**SESSIONS_API["/sessions/stats"], "by_status": [{"status": "ended", "count": 66}, {"status": "error", "count": 4}],
+             "sources": {"engine": {"tokens": 5000000, "cost": 1.5}}}
+    # An API that has not been restarted answers no ghost_sessions; a week of hours carries dates.
+    dashboard.api.update({**SESSIONS_API, "/sessions/stats": stats, "/engine/sessions/stats": {"total_sessions": 70},
+                          "/sessions/hourly": {"hours": 168, "timezone": "UTC", "items": []}})
+    seen = open_page(viewer, dashboard, "/sessions", theme)
+    settle(viewer, SESSIONS_LOADED)
+    settle(viewer, "!!window.__charts['chart-status']")
+
+    assert texts(viewer, "stat-errors", "stat-errors-sub", "stat-ghosts", "stat-cost", "stat-cost-sub") == {
+        "stat-errors": "4", "stat-errors-sub": "5.7% of sessions", "stat-ghosts": "not available",
+        "stat-cost": "$1.50", "stat-cost-sub": "LiteLLM log, all time: not available"}
+    # The words are readable: not the inline red of the card, and the card is not dimmed as for 0.
+    assert viewer.evaluate(CONTRAST, "#stat-ghosts") >= 4.5
+    assert viewer.evaluate("getComputedStyle(document.getElementById('ghost-stat-card')).opacity") == "1"
+    labels = viewer.evaluate("window.__charts['chart-status'].labels")
+    assert len(labels) == 168 and labels[0] == "06-08 11:00" and labels[-1] == "06-15 10:00"
+    assert viewer.evaluate("window.__charts['chart-status'].datasets") == []
+    assert seen.errors == []
+
+
+# ── /chat/ ───────────────────────────────────────────────────────────────────
+
+CHAT_TIMES = "[...document.querySelectorAll('#chatMessages .message-header .message-time')].map(el => el.textContent)"
+
+
+def _row(number, role, created_at, **fields):
+    return {"id": f"row-{number}", "role": role, "content": f"message {number}", "created_at": created_at, **fields}
+
+
+def test_chat_shows_each_message_at_its_own_time_in_the_viewers_zone(viewer, dashboard):
+    harness = pytest.importorskip("tests.test_chat_activity_dom")  # the page's stand-ins: marked, hljs, WebSocket
+    call = {"id": "call_x", "function": {"name": "x", "arguments": "{}"}}
+    dashboard.api[f"/engine/sessions/{harness.SESSION}/messages"] = [
+        # 14 June, 21:30 for the viewer: another day, so the date is shown.
+        _row(1, "user", "2026-06-14T09:30:00+00:00"),
+        _row(2, "assistant", "2026-06-14T09:31:10.250000+00:00"),
+        # 15 June, 00:30 for the viewer: today, although it is the 14th in UTC.
+        _row(3, "user", "2026-06-14T12:30:00+00:00"),
+        # One answer stored in three rows: it carries the time of the row that closes the turn.
+        _row(4, "assistant", "2026-06-14T12:30:05+00:00", content="", tool_calls=[call]),
+        _row(5, "tool", "2026-06-14T12:30:06+00:00", tool_call_id="call_x", tool_results={"tool_call_id": "call_x", "name": "x"}),
+        _row(6, "assistant", "2026-06-14T12:31:40+00:00", tool_calls=[call],
+             tool_results=[{"tool_call_id": "call_x", "name": "x", "content": "{}", "success": True}]),
+    ]
+    stored = ["14/06/2026 21:30:00", "14/06/2026 21:31:10", "00:30:00", "00:31:40"]
+    viewer.add_init_script(harness.FAKE_WEBSOCKET)
+    seen = open_page(viewer, dashboard, f"/chat/{harness.SESSION}", stubs=harness.CDN_STUBS)
+    settle(viewer, "document.querySelectorAll('#chatMessages .message').length === 4")
+    assert viewer.evaluate(CHAT_TIMES) == stored
+
+    # Five minutes later the same page shows the same times: they are not the time of loading.
+    viewer.clock.set_fixed_time("2026-06-15T10:05:00Z")
+    viewer.reload()
+    settle(viewer, "document.querySelectorAll('#chatMessages .message').length === 4")
+    assert viewer.evaluate(CHAT_TIMES) == stored
+
+    # A message made in the page has no row yet: it shows the moment it is sent, and an answer
+    # the moment it is complete, which is when its row is stored.
+    settle(viewer, "window.__sockets.length > 0 && !!window.__sockets.at(-1).onmessage")
+    viewer.fill("#chatInput", "a new question")
+    viewer.click("#sendBtn")
+    stream = "events => events.forEach(e => window.__sockets.at(-1).onmessage({ data: JSON.stringify(e) }))"
+    viewer.evaluate(stream, [{"type": "stream_start"}, {"type": "content", "content": "an answer"}])
+    assert viewer.evaluate(CHAT_TIMES) == stored + ["22:05:00", "22:05:00"]
+    viewer.clock.set_fixed_time("2026-06-15T10:07:30Z")
+    viewer.evaluate(stream, [{"type": "stream_end", "message_id": "m1", "model": "test/model"}])
+    assert viewer.evaluate(CHAT_TIMES) == stored + ["22:05:00", "22:07:30"]
+    assert seen.errors == []
+
+
+# ── /memory-cache ────────────────────────────────────────────────────────────
+
+def _cache_answer(hours):
+    tier = {"size": 1, "maxsize": 10, "hits": 1, "misses": 1, "evictions": 0, "hit_rate": 0.5, "ttl_seconds": 60}
+    return {"/memory-cache/analytics": {
+        "period_hours": hours,
+        # The cache started 27 hours 46 minutes before NOW: 14 June, 18:13 for the viewer.
+        "cache_stats": {"total_hits": 500, "total_misses": 1500, "total_items": 600, "overall_hit_rate": 0.25,
+                        "uptime_seconds": 100000, "started_at": "2026-06-14T06:13:20+00:00",
+                        "embedding_cache": tier, "semantic_cache": tier, "graph_cache": tier},
+        "memory_totals": {"semantic": 100, "working": 3, "kv": 1, "thought": 46, "lesson": 0, "total": 150},
+        "category_distribution": [{"category": name, "count": 1} for name in "abcdefgh"],
+    }}
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_memory_cache_page_says_created_in_the_period_not_total(viewer, dashboard, theme):
+    dashboard.api.update(_cache_answer(24))
+    seen = open_page(viewer, dashboard, "/memory-cache", theme)
+    settle(viewer, "document.getElementById('stat-total-memories').textContent === '150'")
+
+    card = viewer.locator(".stat-card", has=viewer.locator("#stat-total-memories"))
+    assert card.locator("h4").text_content() == "Memories Created"
+    assert texts(viewer, "stat-total-memories-sub", "store-total", "store-period", "uptime-badge") == {
+        "stat-total-memories-sub": "in the last 24 h", "store-total": "150",
+        "store-period": "Rows created in the last 24 h, by store.",
+        "uptime-badge": "Cache uptime: 27h 46m — since 14/06/2026 18:13:20"}
+    summary = " ".join(viewer.locator("#summary-text").text_content().split())
+    assert summary.startswith("150 memories were created in the last 24 h, all stores together; the semantic ones fall into 8 categories.")
+    assert "store contains" not in summary and "Total Memories" not in viewer.content()
+
+    # Another period: the labels follow the period the answer states.
+    dashboard.api.update(_cache_answer(72))
+    viewer.select_option("#hours-filter", "72")
+    settle(viewer, "document.getElementById('stat-total-memories-sub').textContent === 'in the last 72 h'")
+    assert "/api/memory-cache/analytics?hours=72" in seen.requests
+    viewer.click(".tab-btn[data-tab='store']")
+    assert viewer.locator("#store-period").text_content() == "Rows created in the last 72 h, by store."
+    assert viewer.evaluate(CONTRAST, "#store-period") >= 4.5
+    assert seen.errors == []
+
+
+# ── /model-usage ─────────────────────────────────────────────────────────────
+
+USAGE_API = {
+    "/model-usage/stats": {"period_hours": 24, "total_requests": 1000, "total_tokens": 2500000, "total_cost": 0.0,
+                           "avg_latency_ms": 4200, "success_rate": 99.0, "by_model": [], "sources": {}},
+    "/skills/insights": {"hours": 24, "summary": {"total_invocations": 900, "success_rate": 0.0, "avg_duration_ms": 45.6,
+                                                    "total_tokens": 0, "unique_skills": 2},
+                         "by_skill": [{"skill_name": "api_client", "invocations": 800, "avg_duration_ms": 16.2,
+                                       "successes": 0, "failures": 800}], "recent_invocations": []},
+    "/model-usage": {"items": [], "total": 0, "page": 1, "limit": 50, "pages": 0},
+}
+
+
+def test_model_usage_page_shows_the_skill_average_under_its_name_and_no_derived_figure(viewer, dashboard):
+    dashboard.api.update(USAGE_API)
+    seen = open_page(viewer, dashboard, "/model-usage")
+    settle(viewer, "document.getElementById('stat-latency').textContent !== '-'")
+
+    assert viewer.locator(".stat-card", has=viewer.locator("#stat-latency")).locator("h4").text_content() == "Avg Skill Latency"
+    # 46 ms is the skills' average; 4200 ms, shown under this title before, is the model calls'.
+    assert texts(viewer, "stat-latency", "stat-latency-sub", "skill-stat-success") == {
+        "stat-latency": "46ms", "stat-latency-sub": "LLM calls: 4200ms", "skill-stat-success": "0%"}
+    # Skill, calls, average, minimum, maximum, success. 10 ms and 29 ms stood in the two columns:
+    # half the average (at least 10) and 1.8 times the average.
+    assert [cell.strip() for cell in viewer.locator("#skill-summary-body td").all_text_contents()] == [
+        "⚡ api_client", "800", "16ms", "not available", "not available", "0%"]
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_model_usage_page_gives_no_average_and_no_rate_for_a_period_without_calls(viewer, dashboard, theme):
+    quiet = {"total_invocations": 0, "success_rate": 0.0, "avg_duration_ms": 0.0, "total_tokens": 0, "unique_skills": 0}
+    dashboard.api.update({**USAGE_API, "/skills/insights": {"hours": 24, "summary": quiet, "by_skill": []},
+                          "/model-usage/stats": {**USAGE_API["/model-usage/stats"], "total_requests": 0, "avg_latency_ms": 0}})
+    seen = open_page(viewer, dashboard, "/model-usage", theme)
+    settle(viewer, "document.getElementById('stat-latency').textContent !== '-'")
+
+    assert texts(viewer, "stat-latency", "stat-latency-sub", "skill-stat-success") == {
+        "stat-latency": "not available", "stat-latency-sub": "LLM calls: not available", "skill-stat-success": "not available"}
+    assert viewer.evaluate(CONTRAST, "#stat-latency") >= 4.5
+    assert seen.errors == []
+
+
+# ── / (home) ─────────────────────────────────────────────────────────────────
+
+def test_home_shows_the_time_of_each_row_and_the_date_of_the_last_activity(viewer, dashboard):
+    dashboard.api.update({
+        "/stats": {"activities_count": 9001, "thoughts_count": 9002, "memories_count": 9003,
+                   "last_activity": "2026-06-13T20:05:11+00:00"},
+        # The route names a thought's time `timestamp`; an activity row may have no time at all.
+        "/thoughts": {"items": [{"id": "t1", "category": "reflection", "content": "a thought",
+                                 "timestamp": "2026-06-15T09:15:00+00:00"}]},
+        "/activities": {"items": [{"id": "a1", "action": "goal_work", "description": "worked", "created_at": None}]},
+        "/memories": {"items": [{"key": "k1", "category": "general", "value": {}, "updated_at": "2026-06-14T09:30:00+00:00"}]},
+    })
+    seen = open_page(viewer, dashboard, "/")
+    settle(viewer, "document.querySelectorAll('.home-list-item').length === 3 && document.getElementById('stat-last').textContent !== '-'")
+
+    lists = {name: viewer.locator(f"#home-recent-{name} .meta").text_content() for name in ("thoughts", "activities", "memories")}
+    assert lists == {"thoughts": "reflection • 15/06/2026, 21:15:00", "activities": "worked • -",
+                     "memories": "general • 14/06/2026, 21:30:00"}
+    # 14 June, 08:05 for the viewer: a time alone would read as today.
+    assert viewer.locator("#stat-last").text_content() == "14/06/2026 08:05:11"
+
+    dashboard.api["/stats"]["last_activity"] = "2026-06-15T09:59:30+00:00"
+    viewer.reload()
+    settle(viewer, "document.getElementById('stat-last').textContent !== '-'")
+    assert viewer.locator("#stat-last").text_content() == "21:59:30"
+    assert seen.errors == []
+
+
+# ── What the API answers is text, never markup ───────────────────────────────
+
+MARKUP = "<img src=x onerror=window.__xss=1>"
+MARKED = {
+    "/operations": ({
+        "/engine/sessions/stats": {"total_sessions": MARKUP, "total_messages": MARKUP},
+        "/schedule": {"jobs_total": MARKUP}, "/engine/agents": {"total_agents": MARKUP},
+        "/skills/health/dashboard": {"hours": MARKUP, "overall": {"skills_monitored": MARKUP, "total_failures": MARKUP}},
+        "/model-usage/stats": {"period_hours": MARKUP, "total_requests": 1, "total_tokens": MARKUP, "avg_latency_ms": MARKUP},
+    }, HUB_LOADED, ["#statSessions", "#statCron", "#qsTokens", "#qsErrorsPeriod"]),
+    "/sessions": ({**SESSIONS_API, "/engine/sessions/stats": {"ghost_sessions": MARKUP},
+                   "/sessions/hourly": {"hours": MARKUP, "items": []}}, SESSIONS_LOADED, ["#stat-ghosts"]),
+    "/memory-cache": ({"/memory-cache/analytics": {"period_hours": MARKUP, "memory_totals": {"total": 1}}},
+                      "document.getElementById('stat-total-memories-sub').textContent !== ''",
+                      ["#stat-total-memories-sub", "#summary-text", "#store-period"]),
+    # A time is parsed before it is shown: whatever the answer holds, only a date can come out.
+    "/": ({"/stats": {"last_activity": MARKUP}, "/thoughts": {"items": [{"content": "a thought", "timestamp": MARKUP}]}},
+          "document.querySelectorAll('.home-list-item').length === 1", []),
+    "/chat/": ([{"id": "row-1", "role": "user", "content": "message 1", "created_at": MARKUP}],
+               "document.querySelectorAll('#chatMessages .message').length === 1", []),
+}
+
+
+@pytest.mark.parametrize("path", MARKED)
+def test_markup_in_an_answer_is_shown_as_text_on_the_corrected_pages(viewer, dashboard, path):
+    api, loaded, shown_as_text = MARKED[path]
+    stubs = STUBS
+    if path == "/chat/":
+        harness = pytest.importorskip("tests.test_chat_activity_dom")
+        path, stubs, api = f"/chat/{harness.SESSION}", harness.CDN_STUBS, {f"/engine/sessions/{harness.SESSION}/messages": api}
+        viewer.add_init_script(harness.FAKE_WEBSOCKET)
+    dashboard.api.update(api)
+    open_page(viewer, dashboard, path, stubs=stubs)
+    settle(viewer, loaded)
+    viewer.wait_for_timeout(200)  # time for an injected image to fail and run its handler
+
+    assert viewer.evaluate("[window.__xss, document.querySelectorAll('img[src=\"x\"]').length]") == [None, 0]
+    for selector in shown_as_text:
+        assert MARKUP in viewer.locator(selector).text_content()
+
+
+# ── Every corrected page, without a browser ──────────────────────────────────
+
+@pytest.mark.parametrize("path, title, heading", [
+    ("/operations", "Aria — Operations", "<h1>Operations Hub</h1>"),
+    ("/sessions", "Agent Sessions", "<h1>💬 Agent Sessions</h1>"),
+    ("/chat/", "Aria Chat", 'id="chatTitle"'),
+    ("/memory-cache", "Memory Cache", "<h1>🧠 Memory Cache</h1>"),
+    ("/model-usage", "Model Usage", "<h1>🤖 Model Usage</h1>"),
+    ("/", "Home", "<h1>Aria Blue</h1>"),
+    ("/memories", "Memories - Aria", "<h1>💾 Aria's Memories</h1>"),
+])
+def test_corrected_pages_keep_their_title_and_heading_and_hold_no_stronger_key(dashboard, path, title, heading):
+    answer = dashboard.client.get(path)
+    html = answer.get_data(as_text=True)
+
+    assert answer.status_code == 200
+    assert f"<title>{title}</title>" in html and html.count(heading) == 1
+    assert ADMIN not in html
+
+
+def test_memories_page_names_the_store_it_counts_and_the_page_its_categories_come_from(dashboard):
+    html = dashboard.client.get("/memories").get_data(as_text=True)
+
+    assert '<span class="stat-label">Key-Value Memories</span>' in html
+    assert '<span class="stat-label">Categories on This Page</span>' in html
+    assert "Total Memories" not in html
+
+
+@pytest.mark.parametrize("path", ["engine/sessions/stats", "model-usage/stats", "models/available", "schedule",
+                                  "engine/agents", "skills/health/dashboard", "sessions/stats", "sessions/hourly",
+                                  "memory-cache/analytics", "skills/insights", "thoughts"])
+def test_routes_the_pages_read_get_the_standard_key_and_nothing_stronger(dashboard, path):
+    assert dashboard.client.get(f"/api/{path}", headers={"X-API-Key": "sent-by-the-browser"}).status_code == 200
+    [call] = dashboard.sent
+    assert call["method"] == "GET" and call["url"].endswith(f"/{path}")
+    assert call["headers"].get("X-API-Key") == STANDARD and ADMIN not in call["headers"].values()
+    assert "x-operator-key" not in {name.lower() for name in call["headers"]}

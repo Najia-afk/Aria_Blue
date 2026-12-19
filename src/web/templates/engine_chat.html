@@ -2801,6 +2801,11 @@
             if (indicator) indicator.remove();
             renderStreamContent();
 
+            // The row of this answer is stored now, and stream_end carries no time of its own:
+            // the message takes this moment, so that a reload shows the same time (S-185).
+            const stamp = streamingMessageEl.querySelector('.message-header .message-time');
+            if (stamp) stamp.textContent = formatTimeOfDay(new Date());
+
             const contextNotice = extractContextNotice(msg);
             if (contextNotice) {
                 upsertContextNotice(streamingMessageEl, contextNotice);
@@ -2970,7 +2975,9 @@
             : (opts.thinking ? thinkingPanelHTML(opts.thinking) : '') + toolCardsHTML.join('');
 
         const renderedContent = content ? marked.parse(content) : '';
-        const time = new Date().toLocaleTimeString();
+        // S-185: a stored message shows the time of its own row (created_at). A message made in
+        // this page, just sent or streaming, has no row yet: it shows the moment it appears.
+        const time = formatTimeOfDay(opts.created_at || new Date());
         const contextNotice = role === 'assistant' ? extractContextNotice(opts) : '';
         const contextNoticeHTML = contextNotice
             ? `<div class="msg-context-badge">${escapeHtml(contextNotice)}</div>`
@@ -2989,7 +2996,7 @@
                 <div class="message-header">
                     <span class="message-role">${displayRole}</span>
                     ${modelBadgeHTML}
-                    <span class="message-time">${time}</span>
+                    <span class="message-time">${escapeHtml(time)}</span>
                 </div>
                 ${activityHTML}
                 ${contextNoticeHTML}
@@ -3214,6 +3221,8 @@
                         }
                         // Keep model from whichever has it
                         if (m.model) prev.model = m.model;
+                        // The time of the turn's last row: when the answer was stored
+                        prev.created_at = m.created_at;
                         const contextNotice = extractContextNotice(m);
                         if (contextNotice) {
                             prev._contextNotice = contextNotice;
@@ -3232,7 +3241,7 @@
                         seenToolCallIds.clear();
                         toolResultMap = new Map();
                         const content = contentText(m.content);
-                        mergedMessages.push({ role: m.role, _content: content, model: m.model });
+                        mergedMessages.push({ role: m.role, _content: content, model: m.model, created_at: m.created_at });
                     }
                 }
 
@@ -3249,6 +3258,7 @@
                         tool_calls: toolCallsWithResults,
                         model: m.model,
                         context_notice: m._contextNotice,
+                        created_at: m.created_at,
                     });
 
                     // Rebuild execution graph from DB exec_trace if available

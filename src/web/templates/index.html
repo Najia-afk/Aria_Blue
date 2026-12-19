@@ -501,12 +501,14 @@
             const items = activitiesRes.value.items || activitiesRes.value.activities || activitiesRes.value || [];
             renderMiniList('home-recent-activities', items, 'action', (i) => {
                 const subtitle = i.description || i.type || i.skill || i.action || 'activity';
-                return `${subtitle} • ${toLocalTimeText(i.created_at || Date.now())}`;
+                return `${subtitle} • ${toLocalTimeText(i.created_at)}`;
             });
         }
         if (thoughtsRes.status === 'fulfilled') {
             const items = thoughtsRes.value.items || thoughtsRes.value.thoughts || thoughtsRes.value || [];
-            renderMiniList('home-recent-thoughts', items, 'content', (i) => `${i.category || 'general'} • ${toLocalTimeText(i.created_at || Date.now())}`);
+            // S-185: a thought carries `timestamp`. With `created_at` the fallback, the clock of the
+            // page load, was printed as a 13-digit number; no row gets the clock as its time any more.
+            renderMiniList('home-recent-thoughts', items, 'content', (i) => `${i.category || 'general'} • ${toLocalTimeText(i.timestamp)}`);
 
             const byCategory = {};
             items.forEach(item => {
@@ -525,7 +527,7 @@
         }
         if (memoriesRes.status === 'fulfilled') {
             const items = memoriesRes.value.items || memoriesRes.value.memories || memoriesRes.value || [];
-            renderMiniList('home-recent-memories', items, 'key', (i) => `${i.category || 'general'} • ${toLocalTimeText(i.updated_at || i.created_at || Date.now())}`);
+            renderMiniList('home-recent-memories', items, 'key', (i) => `${i.category || 'general'} • ${toLocalTimeText(i.updated_at || i.created_at)}`);
 
             const byCategory = {};
             items.forEach(item => {
@@ -584,8 +586,8 @@
             document.getElementById('stat-thoughts').textContent = data.thoughts_count || 0;
             document.getElementById('stat-activities').textContent = data.activities_count || 0;
             if (data.last_activity) {
-                const d = new Date(data.last_activity);
-                document.getElementById('stat-last').textContent = d.toLocaleTimeString();
+                // S-185: with its date when it is not today; a time alone reads as today.
+                document.getElementById('stat-last').textContent = formatTimeOfDay(data.last_activity) || '-';
             }
         })
         .catch(() => {});

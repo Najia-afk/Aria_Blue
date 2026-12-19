@@ -147,6 +147,20 @@
     color: var(--accent-primary, #6c5ce7);
 }
 
+/* S-185: "not available" is words, not a figure. Same line height as a figure, so the labels
+   stay aligned; --text-secondary is readable on the card in both themes. */
+.quick-stat-value.unavailable {
+    font-size: 0.85rem;
+    font-weight: 500;
+    line-height: 2.56rem;
+    color: var(--text-secondary);
+}
+
+.ops-card-stat strong.unavailable {
+    font-weight: 500;
+    color: var(--text-secondary);
+}
+
 .quick-stat-label {
     font-size: 0.7rem;
     color: var(--text-muted, #888);
@@ -313,7 +327,7 @@
             <div class="ops-card-icon">⏰</div>
             <div class="ops-card-title">Cron Management</div>
             <div class="ops-card-desc">View, create, update, and manage scheduled tasks. Monitor job history and execution status.</div>
-            <div class="ops-card-stat">Active jobs: <strong id="statCron">—</strong></div>
+            <div class="ops-card-stat">Jobs: <strong id="statCron">—</strong></div>
         </a>
 
         <a href="/operations/agents/" class="ops-card">
@@ -327,7 +341,7 @@
             <div class="ops-card-icon">🏥</div>
             <div class="ops-card-title">System Health</div>
             <div class="ops-card-desc">Engine status, database health, scheduler status, memory usage, and recent errors.</div>
-            <div class="ops-card-stat">Uptime: <strong id="statUptime">—</strong></div>
+            <div class="ops-card-stat">API uptime: <strong id="statUptime">—</strong></div>
         </a>
 
         <a href="/models" class="ops-card">
@@ -341,7 +355,7 @@
             <div class="ops-card-icon">🧩</div>
             <div class="ops-card-title">Skills</div>
             <div class="ops-card-desc">Skill catalog, health checks, and execution history. Enable or disable skills per agent.</div>
-            <div class="ops-card-stat">Skills: <strong id="statSkills">—</strong></div>
+            <div class="ops-card-stat">Skills used<span id="statSkillsPeriod"></span>: <strong id="statSkills">—</strong></div>
         </a>
     </div>
 
@@ -351,7 +365,7 @@
         <div class="quick-stats">
             <div class="quick-stat">
                 <div class="quick-stat-value" id="qsTotalMessages">—</div>
-                <div class="quick-stat-label">Messages Today</div>
+                <div class="quick-stat-label">Messages (all sessions)</div>
             </div>
             <div class="quick-stat">
                 <div class="quick-stat-value" id="qsCronRuns">—</div>
@@ -359,15 +373,15 @@
             </div>
             <div class="quick-stat">
                 <div class="quick-stat-value" id="qsErrors">—</div>
-                <div class="quick-stat-label">Errors (24h)</div>
+                <div class="quick-stat-label">Skill Errors<span id="qsErrorsPeriod"></span></div>
             </div>
             <div class="quick-stat">
                 <div class="quick-stat-value" id="qsTokens">—</div>
-                <div class="quick-stat-label">Tokens Used</div>
+                <div class="quick-stat-label">Tokens<span id="qsTokensPeriod"></span></div>
             </div>
             <div class="quick-stat">
                 <div class="quick-stat-value" id="qsAvgLatency">—</div>
-                <div class="quick-stat-label">Avg Latency</div>
+                <div class="quick-stat-label">Avg Model Latency<span id="qsAvgLatencyPeriod"></span></div>
             </div>
             <div class="quick-stat">
                 <div class="quick-stat-value" id="qsDbSize">—</div>
@@ -391,7 +405,7 @@
             <div class="arch-connector">→</div>
             <div class="arch-col">
                 <div class="arch-col-label">Orchestration</div>
-                <div class="arch-node" data-node="agents"><span class="arch-node-icon">🤖</span><div><div class="arch-node-title">Agent Pool</div><div class="arch-node-sub" id="archAgentsSub">11 focus-specific agents</div></div><span class="arch-status-dot"></span></div>
+                <div class="arch-node" data-node="agents"><span class="arch-node-icon">🤖</span><div><div class="arch-node-title">Agent Pool</div><div class="arch-node-sub" id="archAgentsSub">Focus-specific agents</div></div><span class="arch-status-dot"></span></div>
                 <div class="arch-node" data-node="llm"><span class="arch-node-icon">🧠</span><div><div class="arch-node-title">LLM Gateway</div><div class="arch-node-sub">Model routing + fallback chain</div></div><span class="arch-status-dot"></span></div>
             </div>
             <div class="arch-connector">→</div>
@@ -424,6 +438,10 @@
     'use strict';
 
     const API = '/api';
+    // Period asked of the skill and model statistics; a label shows the period its answer reports.
+    const WINDOW_HOURS = 24;
+    // The JSON of a settled request, or {} when it failed: its fields then read "not available".
+    const answer = (result) => (result.status === 'fulfilled' && result.value) || {};
 
     document.addEventListener('DOMContentLoaded', () => {
         checkEngineHealth();
@@ -437,13 +455,28 @@
         if (el) el.className = 'arch-status-dot ' + status;
     }
 
+    // The period a number covers, as the answer it came from states it.
+    function showPeriod(id, hours) {
+        document.getElementById(id).textContent = hours == null ? '' : ` (${hours} h)`;
+    }
+
     async function loadArchitectureStatus() {
         const [statusRes, scheduleRes, agentsRes, skillsRes] = await Promise.allSettled([
             fetch(`${API}/status`).then(r => r.json()),
             fetch(`${API}/schedule`).then(r => r.json()),
             fetch(`${API}/engine/agents`).then(r => r.json()),
-            fetch(`${API}/skills/health/dashboard?hours=24`).then(r => r.json()),
+            fetch(`${API}/skills/health/dashboard?hours=${WINDOW_HOURS}`).then(r => r.json()),
         ]);
+
+        // S-185: the cards read these answers. /health and /stats, which they read before, hold
+        // none of these numbers.
+        const skills = answer(skillsRes);
+        showApiValue('statCron', answer(scheduleRes).jobs_total);
+        showApiValue('statAgents', answer(agentsRes).total_agents);
+        showApiValue('statSkills', (skills.overall || {}).skills_monitored);
+        showApiValue('qsErrors', (skills.overall || {}).total_failures);
+        showPeriod('statSkillsPeriod', skills.hours);
+        showPeriod('qsErrorsPeriod', skills.hours);
 
         if (statusRes.status === 'fulfilled') {
             const s = statusRes.value;
@@ -542,42 +575,40 @@
             }
 
             detail.textContent = `Uptime: ${data.uptime_seconds || '—'}s · DB: ${data.database || '—'}`;
-
-            // Populate card stats if available
-            if (data.sessions != null) document.getElementById('statSessions').textContent = data.sessions;
-            if (data.cron_jobs != null) document.getElementById('statCron').textContent = data.cron_jobs;
-            if (data.agents != null) document.getElementById('statAgents').textContent = data.agents;
-            if (data.uptime) document.getElementById('statUptime').textContent = data.uptime;
+            showApiValue('statUptime', data.uptime_seconds, formatUptime);
         } catch(e) {
             dot.className = 'status-dot down';
             label.textContent = 'Engine is unreachable';
             detail.textContent = e.message;
+            showApiValue('statUptime', null);
         }
     }
 
+    // S-185: each number from the route that holds it; "not available" where no route does.
     async function loadQuickStats() {
-        try {
-            const resp = await fetch(`${API}/stats`);
-            if (!resp.ok) return;
-            const data = await resp.json();
+        const [sessionsRes, usageRes, modelsRes] = await Promise.allSettled([
+            fetch(`${API}/engine/sessions/stats`).then(r => r.json()),
+            fetch(`${API}/model-usage/stats?hours=${WINDOW_HOURS}`).then(r => r.json()),
+            fetch(`${API}/models/available`).then(r => r.json()),
+        ]);
+        const sessions = answer(sessionsRes), usage = answer(usageRes), models = answer(modelsRes);
 
-            const mapping = {
-                qsTotalMessages: data.activities_count,
-                qsCronRuns: data.thoughts_count,
-                qsErrors: null,
-                qsTokens: null,
-                qsAvgLatency: null,
-                qsDbSize: data.memories_count,
-            };
+        showApiValue('statSessions', sessions.total_sessions);
+        showApiValue('qsTotalMessages', sessions.total_messages);
+        showApiValue('statModels', Array.isArray(models.models) ? models.models.length : null);
+        showApiValue('qsTokens', usage.total_tokens, formatNumber);
+        // Without a call in the period the route answers 0 for the average: that is no latency.
+        showApiValue('qsAvgLatency', usage.total_requests ? usage.avg_latency_ms : null, (ms) => `${ms} ms`);
+        showPeriod('qsTokensPeriod', usage.period_hours);
+        showPeriod('qsAvgLatencyPeriod', usage.period_hours);
+        // No route counts cron runs per day or answers the size of the database.
+        showApiValue('qsCronRuns', null);
+        showApiValue('qsDbSize', null);
+    }
 
-            for (const [id, value] of Object.entries(mapping)) {
-                if (value != null) document.getElementById(id).textContent = value;
-            }
-
-            // Also update card stats
-            if (data.memories_count != null) document.getElementById('statModels').textContent = data.memories_count;
-            if (data.thoughts_count != null) document.getElementById('statSkills').textContent = data.thoughts_count;
-        } catch(e) { /* ignore */ }
+    function formatUptime(seconds) {
+        const days = Math.floor(seconds / 86400), hours = Math.floor(seconds % 86400 / 3600);
+        return days ? `${days}d ${hours}h` : `${hours}h ${Math.floor(seconds % 3600 / 60)}m`;
     }
 
     function formatNumber(n) {

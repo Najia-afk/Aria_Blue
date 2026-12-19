@@ -79,6 +79,31 @@ function formatTime(ts) {
     return date ? date.toLocaleString() : String(ts);
 }
 
+// A moment in the viewer's local time: the time alone when it is today, the date with it
+// otherwise. '' when the value is no date; the raw value is never returned.
+function formatTimeOfDay(value) {
+    const date = parseAriaDate(value);
+    if (!date || Number.isNaN(date.getTime())) return '';
+    const time = date.toLocaleTimeString();
+    return date.toDateString() === new Date().toDateString() ? time : `${date.toLocaleDateString()} ${time}`;
+}
+
+// ── Values of an API answer ─────────────────────────────────────────────────
+
+// The text for a value of an API answer: formatted, or the words "not available" when the
+// answer does not hold it. Never a stand-in figure.
+function apiValueText(value, format = String) {
+    return value == null || Number.isNaN(value) ? 'not available' : format(value);
+}
+
+// The same, put into the element `id`. The class lets a page set the words smaller than a figure.
+function showApiValue(id, value, format) {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = apiValueText(value, format);
+    el.classList.toggle('unavailable', value == null || Number.isNaN(value));
+}
+
 function showToast(message, type = 'info') {
     const existingToast = document.getElementById('toast');
     if (existingToast) {

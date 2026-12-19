@@ -81,6 +81,12 @@
         color: var(--text-muted);
         margin-top: 2px;
     }
+    /* S-185: the period the numbers of a tab cover; --text-secondary is readable in both themes. */
+    .period-note {
+        font-size: 12px;
+        color: var(--text-secondary);
+        margin: 0 0 12px;
+    }
     .stat-card.blue .value   { color: var(--accent-blue, #3b82f6); }
     .stat-card.green .value  { color: var(--success, #22c55e); }
     .stat-card.orange .value { color: #f59e0b; }
@@ -366,8 +372,9 @@
             <div class="value" id="stat-total-misses">-</div>
         </div>
         <div class="stat-card cyan">
-            <h4>Total Memories</h4>
+            <h4>Memories Created</h4>
             <div class="value" id="stat-total-memories">-</div>
+            <div class="sub" id="stat-total-memories-sub"></div>
         </div>
         <div class="stat-card orange">
             <h4>Embed P95 Latency</h4>
@@ -705,6 +712,7 @@
      TAB 6: MEMORY STORE
      ═══════════════════════════════════════════════════════════════════════ -->
 <div class="tab-panel" id="panel-store">
+    <p class="period-note" id="store-period"></p>
     <div class="stats-grid">
         <div class="stat-card purple glow"><h4>Semantic Memories</h4><div class="value" id="store-semantic">-</div></div>
         <div class="stat-card orange glow"><h4>Working Memory</h4><div class="value" id="store-working">-</div></div>
@@ -785,6 +793,11 @@ function timeAgo(iso) {
     if (s < 86400) return Math.floor(s/3600) + 'h ago';
     return d.toLocaleDateString();
 }
+// The period the answer covers, in words. S-185: memory_totals and the distributions count the
+// rows created in that period, not what the stores hold.
+function periodText(d) {
+    return d.period_hours == null ? 'the period asked for' : `the last ${d.period_hours} h`;
+}
 function formatUptime(sec) {
     if (!sec) return '';
     const h = Math.floor(sec / 3600);
@@ -864,7 +877,7 @@ function renderOverview(d) {
         document.getElementById('stat-total-hits').textContent = fmt(cs.total_hits);
         document.getElementById('stat-total-misses').textContent = fmt(cs.total_misses);
         document.getElementById('uptime-badge').textContent =
-            `Cache uptime: ${formatUptime(cs.uptime_seconds)} — since ${new Date(cs.started_at).toLocaleTimeString()}`;
+            `Cache uptime: ${formatUptime(cs.uptime_seconds)} — since ${formatTimeOfDay(cs.started_at)}`;
 
         const emb = cs.embedding_cache || {};
         const sem = cs.semantic_cache || {};
@@ -895,6 +908,7 @@ function renderOverview(d) {
 
     const mt = d.memory_totals || {};
     document.getElementById('stat-total-memories').textContent = fmt(mt.total);
+    document.getElementById('stat-total-memories-sub').textContent = `in ${periodText(d)}`;
 
     ARIAChartHelpers.renderChart(charts, 'chart-memory-dist', 'doughnut', {
         labels: ['Semantic', 'Working', 'KV', 'Thought', 'Lesson'],
@@ -934,8 +948,8 @@ function renderOverview(d) {
         ? `<br>⚠️ Fallback rate is <strong style="color:#f59e0b">${pct(d.vector_health.fallback_ratio)}</strong> — LiteLLM may be experiencing issues.`
         : '';
     summaryDiv.innerHTML = `
-        Aria's memory store contains <strong style="color:var(--text-primary)">${fmt(mt.total)} memories</strong>
-        across ${cats.length} categories.<br>
+        <strong style="color:var(--text-primary)">${fmt(mt.total)} memories</strong> were created in ${esc(periodText(d))}, all stores together;
+        the semantic ones fall into ${cats.length} categories.<br>
         Cache is <strong style="color:${cacheOk ? 'var(--success)' : 'var(--text-muted)'}">${cacheOk ? 'active' : 'warming up'}</strong>
         with ${fmt(cs ? cs.total_items : 0)} cached items and ${pct(cs ? cs.overall_hit_rate : 0)} overall hit rate.<br>
         <strong>Tier 1 — Embedding:</strong> saves ~250ms per repeated LiteLLM call (30 min TTL, 2000 slots).<br>
@@ -1212,6 +1226,7 @@ function renderStore(d) {
     document.getElementById('store-thought').textContent = fmt(mt.thought);
     document.getElementById('store-lesson').textContent = fmt(mt.lesson);
     document.getElementById('store-total').textContent = fmt(mt.total);
+    document.getElementById('store-period').textContent = `Rows created in ${periodText(d)}, by store.`;
 
     // Memory creation timeline
     const tl = d.memory_timeline || [];

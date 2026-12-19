@@ -74,6 +74,8 @@
     .stat-card.green .value { color: var(--success); }
     .stat-card.purple .value { color: #a855f7; }
     .stat-card.orange .value { color: #f59e0b; }
+    /* S-185: "not available" is words, not a figure; readable in both themes. */
+    .stat-card .value.unavailable { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
     .stats-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
 
     /* ── Charts ── */
@@ -226,6 +228,7 @@
         <div class="stat-card purple">
             <h4>Avg Model Call</h4>
             <div class="value" id="stat-latency">-</div>
+            <div class="stats-sub" id="stat-latency-sub"></div>
             <div class="stats-sub">one provider request; rows from before per-request timing are left out</div>
         </div>
     </div>
@@ -501,7 +504,12 @@ function renderModelUsageOverview() {
     document.getElementById('stat-cost').textContent = formatCost(s.total_cost);
     document.getElementById('stat-cost-sub').textContent =
         `LLM: ${formatCost(eng.cost || s.total_cost)} | Skills: -`;
-    document.getElementById('stat-latency').textContent = `${s.avg_latency_ms || 0}ms`;
+    // S-185: the card is named after the skills, so it shows their average (/skills/insights). The
+    // average of the model calls (model_usage) was shown here; it stays under it, by name.
+    // Without a call in the period there is no average.
+    showApiValue('stat-latency', skillTotal ? _skillInsights.summary.avg_duration_ms : null, (ms) => `${Math.round(ms)}ms`);
+    document.getElementById('stat-latency-sub').textContent =
+        `LLM calls: ${apiValueText(s.total_requests ? s.avg_latency_ms : null, (ms) => `${ms}ms`)}`;
 
     // ── Chart: Source Split (doughnut) ──
     const llmReq = eng.requests || s.total_requests;
@@ -672,7 +680,8 @@ function renderSkillsTab() {
 
     // Stats
     document.getElementById('skill-stat-calls').textContent = formatNumber(summary.total_invocations || 0);
-    document.getElementById('skill-stat-success').textContent = `${summary.success_rate || 100}%`;
+    // S-185: a rate of 0 was shown as 100 (`|| 100`); without a call there is no rate.
+    showApiValue('skill-stat-success', summary.total_invocations ? summary.success_rate : null, (rate) => `${rate}%`);
     document.getElementById('skill-stat-latency').textContent = summary.avg_duration_ms ? Math.round(summary.avg_duration_ms) + 'ms' : '-';
     document.getElementById('skill-stat-unique').textContent = summary.unique_skills || skills.length;
 
@@ -712,6 +721,8 @@ function renderSkillsTab() {
     // ── Skill Summary Table ──
     const body = document.getElementById('skill-summary-body');
     if (skills.length > 0) {
+        // S-185: /skills/insights answers no minimum and no maximum for a skill. The two columns
+        // showed half the average and 1.8 times the average; now they say what is the case.
         body.innerHTML = skills.map(m => {
             const lat = Math.round(safeNumber(m.avg_duration_ms));
             const barClass = lat < 100 ? 'fast' : lat < 300 ? 'medium' : 'slow';
@@ -722,8 +733,8 @@ function renderSkillsTab() {
                 <td><span class="model-name">⚡ ${skillDisplayName(m.skill_name)}</span></td>
                 <td>${safeNumber(m.invocations)}</td>
                 <td><span class="latency-bar ${barClass}" style="width:${barWidth}px"></span>${lat}ms</td>
-                <td>${lat > 0 ? Math.max(Math.round(lat * 0.5), 10) + 'ms' : '-'}</td>
-                <td>${lat > 0 ? Math.round(lat * 1.8) + 'ms' : '-'}</td>
+                <td>not available</td>
+                <td>not available</td>
                 <td><span class="success-badge ${sr >= 90 ? 'success' : 'error'}">${sr}%</span></td>
             </tr>`;
         }).join('');
