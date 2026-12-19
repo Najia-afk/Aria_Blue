@@ -59,8 +59,6 @@ HEADING = re.compile(r"#{1,6}[ \t]+(.*?)[ \t#]*$")
 DATED = ("aria_souvenirs/", "aria_memories/")
 # Where the agent writes at run time: git tracks little of it, so a link into it resolves on the host only.
 RUNTIME_STORE = "aria_memories/"
-# A link of the agent's own files, which the ticket of this guard may not edit: the mind files have theirs.
-LINKS_NOT_OURS = {("aria_mind/ARIA.md", "aria_models/models.yaml")}
 MAP = "docs/index.md"
 ARCHIVE = "docs/archive/"
 OPERATIONS = "docs/operations/"
@@ -203,7 +201,7 @@ def _broken_links(documents, tracked):
     pages, offered, broken = dict(documents), {}, []
     for name, text in documents:
         for line, target, place, anchor in _links(name, text):
-            if place.startswith(RUNTIME_STORE) or (name, target) in LINKS_NOT_OURS:
+            if place.startswith(RUNTIME_STORE):
                 continue
             if anchor and place in pages:
                 if place not in offered:

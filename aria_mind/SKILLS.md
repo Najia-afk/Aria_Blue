@@ -24,10 +24,12 @@
 | Layer | Purpose | Skills |
 |-------|---------|--------|
 | L0 Security | Kernel gate | `input_guard` |
-| L1 Infra | Data access + monitoring | `api_client`, `health`, `litellm` |
-| L2 Core | Infrastructure services | `moonshot`, `ollama`, `model_switcher`, `session_manager`, `working_memory`, `sandbox` |
-| L3 Domain | Business logic | `brainstorm`, `ci_cd`, `community`, `conversation_summary`, `data_pipeline`, `experiment`, `fact_check`, `knowledge_graph`, `market_data`, `memeothy`, `memory_compression`, `moltbook`, `pattern_recognition`, `portfolio`, `pytest_runner`, `research`, `rpg_campaign`, `rpg_pathfinder`, `security_scan`, `sentiment_analysis`, `social`, `telegram`, `unified_search` |
-| L4 Orch | High-level coordination | `agent_manager`, `goals`, `hourly_goals`, `performance`, `schedule`, `sprint_manager`, `pipeline_skill` |
+| L1 Infra | Data access | `api_client` |
+| L2 Core | Infrastructure services | `browser`, `health`, `litellm`, `llm`, `model_switcher`, `moonshot`, `ollama`, `session_manager`, `skill_guide` |
+| L3 Domain | Business logic | `agent_manager`, `brainstorm`, `ci_cd`, `community`, `conversation_summary`, `data_pipeline`, `experiment`, `fact_check`, `goals`, `knowledge_graph`, `market_data`, `memeothy`, `memory_compression`, `moltbook`, `pattern_recognition`, `portfolio`, `pytest_runner`, `research`, `rpg_campaign`, `rpg_pathfinder`, `sandbox`, `security_scan`, `sentiment_analysis`, `social`, `sprint_manager`, `telegram`, `unified_search`, `working_memory`, `x` |
+| L4 Orch | High-level coordination | `hourly_goals`, `performance`, `pipeline_skill`, `schedule` |
+
+The layer of a skill is the `layer` of its `skill.json`.
 
 ---
 
