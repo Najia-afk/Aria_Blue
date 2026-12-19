@@ -123,7 +123,23 @@ async def test_list_jobs(mock_api):
 
 
 @pytest.mark.asyncio
-async def test_list_jobs_enabled_only_fallback(mock_api):
+async def test_list_jobs_enabled_only(mock_api):
+    skill = _make_skill()
+    skill._api = mock_api
+    skill._status = SkillStatus.AVAILABLE
+    mock_api.get = AsyncMock(return_value=SkillResult.ok({"count": 2, "jobs": [
+        {"id": "j1", "enabled": True, "name": "a"},
+        {"id": "j2", "enabled": False, "name": "b"},
+    ]}))
+
+    result = await skill.list_jobs(enabled_only=True)
+    assert result.success
+    assert result.data["total"] == 1 and result.data["jobs"][0]["id"] == "j1"
+    mock_api.get.assert_awaited_once_with("/jobs")  # the route that lists the jobs; GET /schedule holds none
+
+
+@pytest.mark.asyncio
+async def test_list_jobs_api_failure_is_a_failure_not_an_empty_list(mock_api):
     skill = _make_skill()
     skill._api = mock_api
     skill._status = SkillStatus.AVAILABLE
@@ -134,8 +150,9 @@ async def test_list_jobs_enabled_only_fallback(mock_api):
     }
 
     result = await skill.list_jobs(enabled_only=True)
-    assert result.success
-    assert result.data["total"] == 1
+    assert not result.success and result.data is None  # the copy in the process is never written: it is no answer
+    assert "The scheduled jobs were not read: API down. What you can do: " in result.error
+    assert "api_client__get_jobs({})" in result.error
 
 
 # ---------------------------------------------------------------------------
@@ -147,15 +164,22 @@ async def test_get_due_jobs_success(mock_api):
     skill = _make_skill()
     skill._api = mock_api
     skill._status = SkillStatus.AVAILABLE
-    mock_api.get = AsyncMock(return_value=SkillResult.ok([{"id": "j1", "name": "due_job"}]))
+    mock_api.get = AsyncMock(return_value=SkillResult.ok([
+        {"id": "j2", "name": "later", "enabled": True, "next_run_at": "2026-12-19T18:00:00+00:00"},
+        {"id": "j1", "name": "sooner", "enabled": True, "next_run_at": "2026-12-19T12:15:00+00:00"},
+        {"id": "j3", "name": "off", "enabled": False, "next_run_at": None},
+    ]))
 
     result = await skill.get_due_jobs()
     assert result.success
-    assert result.data["count"] == 1
+    # No stored field says a job is overdue and the scheduler starts each job itself: none waits for her.
+    assert result.data["count"] == 0 and result.data["due_jobs"] == []
+    assert [job["id"] for job in result.data["next_jobs"]] == ["j1", "j2"]  # the next starts, soonest first
+    assert "the scheduler starts every enabled job at its time" in result.data["note"]
 
 
 @pytest.mark.asyncio
-async def test_get_due_jobs_fallback(mock_api):
+async def test_get_due_jobs_api_failure_is_a_failure_not_an_empty_list(mock_api):
     skill = _make_skill()
     skill._api = mock_api
     skill._status = SkillStatus.AVAILABLE
@@ -167,5 +191,5 @@ async def test_get_due_jobs_fallback(mock_api):
     }
 
     result = await skill.get_due_jobs()
-    assert result.success
-    assert result.data["count"] == 1
+    assert not result.success and result.data is None
+    assert "The scheduled jobs were not read: API down. What you can do: " in result.error

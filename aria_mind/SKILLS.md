@@ -27,7 +27,7 @@
 | L1 Infra | Data access | `api_client` |
 | L2 Core | Infrastructure services | `browser`, `health`, `litellm`, `llm`, `model_switcher`, `moonshot`, `ollama`, `session_manager`, `skill_guide` |
 | L3 Domain | Business logic | `agent_manager`, `brainstorm`, `ci_cd`, `community`, `conversation_summary`, `data_pipeline`, `experiment`, `fact_check`, `goals`, `knowledge_graph`, `market_data`, `memeothy`, `memory_compression`, `moltbook`, `pattern_recognition`, `portfolio`, `pytest_runner`, `research`, `rpg_campaign`, `rpg_pathfinder`, `sandbox`, `security_scan`, `sentiment_analysis`, `social`, `sprint_manager`, `telegram`, `unified_search`, `working_memory`, `x` |
-| L4 Orch | High-level coordination | `hourly_goals`, `performance`, `pipeline_skill`, `schedule` |
+| L4 Orch | High-level coordination | `hourly_goals`, `performance`, `pipeline_skill`, `schedule`, `tickets` |
 
 The layer of a skill is the `layer` of its `skill.json`.
 
@@ -131,6 +131,7 @@ api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 | `api_client` | `get_activities`, `create_thought`, `set_memory`, `get_goals` | Aria API backend |
 | `litellm` | `list_models`, `health_check`, `get_metrics`, `chat_completion` | LiteLLM management |
 | `hourly_goals` | `get_current_goals`, `set_goal`, `complete_goal`, `get_day_summary`, `clear_past_goals` | Short-term goals |
+| `tickets` | `list_tickets`, `get_ticket`, `board`, `waiting_for_operator`, `create_ticket`, `update_ticket`, `move_ticket`, `set_criterion`, `ask_check`, `create_sprint`, `plan_sprint`, `order_tickets` | Tickets: work with states, criteria, checks and sprints, beside the goal and sprint tools, which stay. Its skill guide says what each goal and sprint tool becomes |
 
 ### 🧠 Cognitive Skills (v1.1)
 | Skill | Functions | Use For |
