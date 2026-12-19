@@ -263,6 +263,47 @@ async def test_tool_says_what_a_range_is_when_the_route_refuses_one(api_client, 
 
 
 # ---------------------------------------------------------------------------
+# S-233 — a read by lines, answered like /source/file
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize("query, expected", [
+    ({"start_line": 3, "max_lines": 2}, ("line 3\nline 4", 3, 4, True, 5)),
+    ({"start_line": 9}, ("line 9\nline 10", 9, 10, False, None)),
+    ({"tail": 2}, ("line 9\nline 10", 9, 10, False, None)),
+    ({"max_lines": 1}, ("line 1", 1, 1, True, 2)),
+    ({"start_line": 11}, ("", 0, 0, False, None)),
+    ({"start_line": 0}, 422),
+    ({"start_line": 2, "offset": 3}, 400),
+])
+def test_read_by_lines_returns_the_lines_and_where_to_go_on(client, root, query, expected):
+    (root / "logs").mkdir()
+    (root / "logs" / "ten.md").write_text("".join(f"line {n}\n" for n in range(1, 11)))
+    resp = client.get("/artifacts/logs/ten.md", params=query)
+    if isinstance(expected, int):
+        assert resp.status_code == expected
+        return
+    data = resp.json()
+    assert (data["content"], data["start_line"], data["end_line"], data["truncated"], data["next_start_line"]) == expected
+    assert data["total_lines"] == 10 and data["returned_lines"] == len(data["content"].splitlines())
+    assert "total_chars" not in data and data["size"] == (root / "logs" / "ten.md").stat().st_size
+
+
+@pytest.mark.asyncio
+async def test_tool_reads_by_lines_and_is_told_when_two_kinds_of_range_are_mixed(api_client, root, monkeypatch):
+    (root / "logs").mkdir()
+    (root / "logs" / "ten.md").write_text("".join(f"line {n}\n" for n in range(1, 11)))
+    monkeypatch.setitem(artifacts._READ, "max_lines", 4)
+
+    capped = await api_client.read_artifact(category="logs", filename="ten.md", start_line=2, max_lines=50)
+    assert capped.data["content"].splitlines() == ["line 2", "line 3", "line 4", "line 5"]
+    assert capped.data["next_start_line"] == 6
+    last = await api_client.read_artifact(category="logs", filename="ten.md", tail=1)
+    assert last.data["content"] == "line 10"
+    mixed = await api_client.read_artifact(category="logs", filename="ten.md", tail=1, limit=5)
+    assert not mixed.success and "in characters (offset, limit) or in lines" in mixed.error
+
+
+# ---------------------------------------------------------------------------
 # S-119 — one canonical path per file on write
 # ---------------------------------------------------------------------------
 

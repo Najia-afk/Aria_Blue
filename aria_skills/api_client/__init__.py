@@ -1626,6 +1626,22 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(self._source_error("read_source", path, e))
 
+    async def workspace_search(
+        self, query: str, scope: str = "both", path: str | None = None,
+        where: str = "content", limit: int | None = None, **ignored: Any,
+    ) -> SkillResult:
+        """Find text (or file names) in the artifacts and in the readable source, in one call (read-only)."""
+        try:
+            params: dict = {"q": query or "", "scope": scope, "where": where}
+            if path:
+                params["path"] = path
+            if limit is not None:
+                params["limit"] = int(limit)
+            resp = await self._request_with_retry("GET", "/workspace/search", params=params)
+            return SkillResult.ok(self._note_ignored(self.workspace_search, resp.json(), ignored))
+        except Exception as e:
+            return SkillResult.fail(self._artifact_error("search workspace", e))
+
     # ── Batch Operations (S-167) ────────────────────────────────────
 
     async def batch_get(
@@ -2127,17 +2143,22 @@ class AriaAPIClient(BaseSkill):
 
     async def read_artifact(
         self, category: str, filename: str, subfolder: str | None = None,
-        offset: int | None = None, limit: int | None = None, **ignored: Any,
+        offset: int | None = None, limit: int | None = None,
+        start_line: int | None = None, max_lines: int | None = None, tail: int | None = None,
+        **ignored: Any,
     ) -> SkillResult:
         """Read a file artifact from aria_memories/<category>/[<subfolder>/]<filename>.
 
         offset and limit (characters) read one part of a long file; the answer then carries
-        total_chars and next_offset. Without them the whole file is returned, as before.
+        total_chars and next_offset. start_line, max_lines and tail read by lines; the answer
+        then carries total_lines and next_start_line. Without them the whole file is returned, as before.
         """
         try:
             if subfolder:
                 filename = f"{subfolder.strip('/')}/{filename.lstrip('/')}"
-            params = {k: int(v) for k, v in (("offset", offset), ("limit", limit)) if v is not None}
+            ranges = (("offset", offset), ("limit", limit), ("start_line", start_line),
+                      ("max_lines", max_lines), ("tail", tail))
+            params = {k: int(v) for k, v in ranges if v is not None}
             # No params keyword at all for a plain read: the request is the one sent today.
             resp = await self._request_with_retry(
                 "GET", f"/artifacts/{category}/{filename}", **({"params": params} if params else {})
@@ -2148,7 +2169,8 @@ class AriaAPIClient(BaseSkill):
                 # The read route validates nothing but the range.
                 return SkillResult.fail(
                     "Failed to read artifact (422): offset must be 0 or more and limit 1 or more, "
-                    "both in characters. Omit both to get the whole file."
+                    "both in characters; start_line, max_lines and tail must be 1 or more, in lines. "
+                    "Omit both kinds of range to get the whole file."
                 )
             # Search hint: the file's base name up to its date stamp, so a guessed
             # date or time does not hide the files that do exist.

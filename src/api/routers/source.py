@@ -291,6 +291,74 @@ def _join(*parts: str) -> str:
     return "/".join(part for part in parts if part)
 
 
+# ── Walk and read for the workspace search (S-233) ───────────────────────────
+
+def iter_source_files():
+    """Yield (logical path, real root, components, stat) of every source file /source/file would read.
+
+    The name rules of the two routes: a denied or oddly named directory is not entered; a
+    denied name, a symlink (file or directory) and a file over the size cap are not yielded.
+    Directories are opened as /source/tree opens them, without following a symlink.
+    """
+    for logical, root_real in _source_roots().items():
+        pending: list[list[str]] = [[]]
+        while pending:
+            below = pending.pop()
+            found: list[tuple] = []  # (name, stat without following a symlink)
+            try:
+                fd = _open_beneath(root_real, below, want_dir=True)
+            except OSError:
+                continue
+            try:
+                with os.scandir(fd) as iterator:
+                    for entry in iterator:
+                        if _is_denied_name(entry.name) or not _COMPONENT_RE.fullmatch(entry.name):
+                            continue
+                        try:
+                            found.append((entry.name, entry.stat(follow_symlinks=False)))
+                        except OSError:
+                            continue
+            finally:
+                os.close(fd)
+            for name, info in sorted(found, key=lambda item: item[0]):
+                if stat.S_ISDIR(info.st_mode):
+                    pending.append([*below, name])
+                elif stat.S_ISREG(info.st_mode) and info.st_size <= MAX_FILE_BYTES:
+                    yield _join(logical, *below, name), root_real, [*below, name], info
+
+
+def read_source_text(root_real: str, parts: list[str]) -> str | None:
+    """Text of one source file, opened without following a symlink; None when /source/file would refuse it."""
+    try:
+        fd = _open_beneath(root_real, parts, want_dir=False)
+    except OSError:
+        return None
+    chunks: list[bytes] = []
+    try:
+        info = os.fstat(fd)
+        if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_FILE_BYTES:
+            return None
+        remaining = MAX_FILE_BYTES + 1
+        while remaining > 0:
+            chunk = os.read(fd, min(remaining, 65536))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            remaining -= len(chunk)
+    except OSError:
+        return None
+    finally:
+        os.close(fd)
+    data = b"".join(chunks)
+    if len(data) > MAX_FILE_BYTES or b"\x00" in data:
+        return None
+    try:
+        text = data.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        return None
+    return None if _PRIVATE_KEY_RE.search(text) else text
+
+
 # ── GET /source/tree ─────────────────────────────────────────────────────────
 
 @router.get("/source/tree")

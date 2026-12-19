@@ -44,6 +44,7 @@ ALLOWED_CATEGORIES = frozenset(workspace_catalog.categories())
 PROTECTED_ARTIFACTS = frozenset(workspace_catalog.value("artifacts", "protected"))
 
 _LIST_DEFAULT = workspace_catalog.value("artifacts", "listing", "route")
+_READ = workspace_catalog.value("artifacts", "read")
 
 
 def _storage_root() -> Path:
@@ -315,6 +316,34 @@ def _list_matches(folder: Path, pattern: str) -> list[tuple[Path, os.stat_result
     return matched
 
 
+def _line_range(content: str, start_line: int | None, max_lines: int | None, tail: int | None) -> dict:
+    """Lines of an artifact, answered like /source/file: total_lines, truncated, next_start_line.
+
+    ``tail`` counts from the end. The lines are returned as they are in the file (no number
+    prefix); the line and character caps are those of the workspace catalog.
+    """
+    lines = content.split("\n")
+    if lines and lines[-1] == "":
+        lines.pop()
+    total = len(lines)
+    count = min(tail or max_lines or _READ["default_lines"], _READ["max_lines"])
+    start = max(total - count, 0) + 1 if tail else (start_line or 1)
+    out: list[str] = []
+    used = 0
+    for line in lines[start - 1:start - 1 + count]:
+        if out and used + len(line) + 1 > _READ["max_chars"]:
+            break
+        out.append(line)
+        used += len(line) + 1
+    end = start + len(out) - 1 if out else 0
+    truncated = bool(out) and end < total
+    return {
+        "content": "\n".join(out), "total_lines": total, "start_line": start if out else 0,
+        "end_line": end, "returned_lines": len(out), "truncated": truncated,
+        "next_start_line": end + 1 if truncated else None,
+    }
+
+
 # ── Read Artifact ────────────────────────────────────────────────────────────
 
 @router.get("/artifacts/{category}/{filename:path}")
@@ -323,6 +352,9 @@ async def read_artifact(
     filename: str,
     offset: int | None = Query(None, ge=0, description="First character to return, from 0."),
     limit: int | None = Query(None, ge=1, description="Number of characters to return."),
+    start_line: int | None = Query(None, ge=1, description="First line to return, from 1."),
+    max_lines: int | None = Query(None, ge=1, description="Number of lines to return."),
+    tail: int | None = Query(None, ge=1, description="Return the last N lines instead."),
 ):
     """Read a file artifact from aria_memories/<category>/<filename>.
 
@@ -334,9 +366,19 @@ async def read_artifact(
     With ``offset`` or ``limit`` (characters) ``content`` is that part of the
     file and the response adds ``total_chars``, ``offset``, ``returned_chars``
     and ``next_offset`` (None at the end of the file).
+
+    With ``start_line``, ``max_lines`` or ``tail`` (lines) ``content`` is those lines and the
+    response adds what /source/file answers: ``total_lines``, ``start_line``, ``end_line``,
+    ``returned_lines``, ``truncated`` and ``next_start_line``.
     """
     _validate_path_segment(category)
     _validate_path_segment(filename)
+    by_lines = start_line is not None or max_lines is not None or tail is not None
+    if by_lines and (offset is not None or limit is not None):
+        raise HTTPException(
+            status_code=400,
+            detail="Pass a range in characters (offset, limit) or in lines (start_line, max_lines, tail), not both.",
+        )
 
     requested = f"{category}/{filename}"
     resolved_from = None
@@ -377,6 +419,8 @@ async def read_artifact(
                 content=content[start:end], total_chars=len(content), offset=start,
                 returned_chars=end - start, next_offset=end if end < len(content) else None,
             )
+        if by_lines:
+            result.update(_line_range(content, start_line, max_lines, tail))
         return result
     except UnicodeDecodeError:
         raise HTTPException(status_code=400, detail="File is not valid UTF-8 text")

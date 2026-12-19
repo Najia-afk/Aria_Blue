@@ -733,7 +733,7 @@
     },
     {
       "name": "read_artifact",
-      "description": "Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames. For a long file, pass offset and limit (characters) and follow next_offset.",
+      "description": "Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames. For a long file, pass offset and limit (characters) and follow next_offset; or read by lines with start_line and max_lines (the line numbers workspace_search reports) and follow next_start_line, or pass tail for the last lines. A range is in characters or in lines, not both.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -745,7 +745,8 @@
             "type": "string",
             "description": "Path relative to the category, exactly as returned in `filename` by list_artifacts (may include subfolders, e.g. 'sub/file.md')"
           },
-          "offset": {"type": "integer", "description": "First character to return, counting from 0. With limit, reads a long file in parts: follow next_offset in the answer"}, "limit": {"type": "integer", "description": "Number of characters to return from offset. Omit offset and limit to get the whole file"}, "subfolder": {
+          "offset": {"type": "integer", "description": "First character to return, counting from 0. With limit, reads a long file in parts: follow next_offset in the answer"}, "limit": {"type": "integer", "description": "Number of characters to return from offset. Omit offset and limit to get the whole file"},
+          "start_line": {"type": "integer", "description": "First line to return, counting from 1. The answer carries total_lines, truncated and next_start_line"}, "max_lines": {"type": "integer", "description": "Number of lines to return from start_line (omit it for the default of your workspace catalog)"}, "tail": {"type": "integer", "description": "Return the last N lines of the file instead of a range from start_line"}, "subfolder": {
             "type": "string",
             "description": "Optional subfolder within the category, if filename is only the file's base name"
           }
@@ -795,6 +796,38 @@
           }
         },
         "required": ["category", "filename"]
+      }
+    },
+    {
+      "name": "workspace_search",
+      "description": "Read-only. Find text in your artifacts (aria_memories) and in your own source code in one call, instead of listing and reading files to look for it. Returns {matches: [{scope: 'memories'|'source', path, line, context, size, modified, and for an artifact category and filename}], count, total, totals, files, truncated, timed_out, limit, note}. 'context' is the matching line with the lines around it, each prefixed with its line number and a tab. To read on, pass a match of scope 'memories' to read_artifact (category, filename, start_line=line) and one of scope 'source' to read_source (path, start_line=line). The text is matched as written, ignoring case; no regular expressions. When what you look for is in the other place (a name that is in your workspace and not in the code, or the reverse), the answer returns the matches from there and 'note' says so. 'total' counts every match, 'truncated' says that more exist than were returned.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "The text to find, e.g. a function name, a goal id or a phrase. With where='name': part of a file path, or a glob such as 'work_cycle_*.json'."
+          },
+          "scope": {
+            "type": "string",
+            "enum": ["both", "memories", "source"],
+            "description": "Where to look: 'memories' (your artifacts), 'source' (your code) or 'both' (default)"
+          },
+          "path": {
+            "type": "string",
+            "description": "Optional folder or file to stay below, e.g. 'logs', 'research/notes' or 'aria_skills/focus'"
+          },
+          "where": {
+            "type": "string",
+            "enum": ["content", "name"],
+            "description": "'content' (default) matches lines inside the files; 'name' matches file names and paths and returns no line"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Matches to return (omit it for the default; the maximum is in the answer's limit)"
+          }
+        },
+        "required": ["query"]
       }
     },
     {
