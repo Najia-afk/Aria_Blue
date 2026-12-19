@@ -28,7 +28,7 @@ from db.models import EngineAgentState
 
 logger = logging.getLogger("aria.engine.agent_pool")
 
-MAX_CONCURRENT_AGENTS = 5
+MAX_CONCURRENT_AGENTS = EngineConfig.limits.max_concurrent_agents
 
 # Hard ceiling on active sub-agents by type prefix (last-resort cascade guard).
 # Primary defence is CB-aware spawn logic in the work cycle.

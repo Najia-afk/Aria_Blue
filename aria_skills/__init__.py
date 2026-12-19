@@ -92,60 +92,8 @@ from aria_skills.model_switcher import ModelSwitcherSkill
 from aria_skills.rpg_pathfinder import RPGPathfinderSkill
 from aria_skills.rpg_campaign import RPGCampaignSkill
 
-__all__ = [
-    # Base classes
-    "BaseSkill",
-    "SkillConfig",
-    "SkillResult",
-    "SkillStatus",
-    "SkillRegistry",
-    # Core Skills
-    "MoltbookSkill",
-    "OllamaSkill",  # Default LLM (local)
-    "MoonshotSkill",
-    "KnowledgeGraphSkill",
-    "HealthMonitorSkill",
-    "GoalSchedulerSkill",
-    "PytestSkill",
-    # Communication Skills (v1.1.0)
-    "PerformanceSkill",
-    "SocialSkill",
-    "HourlyGoalsSkill",
-    "LiteLLMSkill",
-    "ScheduleSkill",
-    # Security (v1.3.0)
-    "InputGuardSkill",
-    # Focus-Specific Skills (v1.2.0)
-    "SecurityScanSkill",      # DevSecOps
-    "CICDSkill",              # DevSecOps
-    "DataPipelineSkill",      # Data Architect
-    "MarketDataSkill",        # Crypto Trader
-    "PortfolioSkill",         # Crypto Trader
-    "ResearchSkill",          # Journalist
-    # API Client
-    "AriaAPIClient",
-    "get_api_client",
-    # Pipeline Engine (v1.4.0)
-    "PipelineSkill",
-    # Agent & Runtime Skills (v1.1)
-    "AgentManagerSkill",
-    "SandboxSkill",
-    "TelegramSkill",
-    "XSkill",
-    "WorkingMemorySkill",
-    # Advanced Memory Skills (v2.0)
-    "MemoryCompressionSkill",
-    "SentimentAnalysisSkill",
-    "PatternRecognitionSkill",
-    "UnifiedSearchSkill",
-    # Additional Skills (v3.0 audit)
-    "ConversationSummarySkill",
-    "MemeothySkill",
-    "SessionManagerSkill",
-    "SprintManagerSkill",
-    # RPG Skills (v3.1 — Pathfinder 2e)
-    "RPGPathfinderSkill",
-    "RPGCampaignSkill",
-    # Model management (v3.1)
-    "ModelSwitcherSkill",
-]
+# S-259: the exported names are the imports above, not a second list beside them.
+__all__ = sorted(
+    name for name, value in globals().items()
+    if isinstance(value, type) or name == "get_api_client"
+)

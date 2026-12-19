@@ -21,7 +21,7 @@ router = APIRouter(tags=["LiteLLM"])
 
 
 def _litellm_base() -> str:
-    return SERVICE_URLS.get("litellm", (os.getenv("LITELLM_URL", "http://litellm:4000"),))[0]
+    return SERVICE_URLS["litellm"][0]
 
 
 def _auth_headers() -> dict:

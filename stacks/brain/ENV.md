@@ -3,6 +3,12 @@
 All variables for the Aria Brain stack. Copy `.env.example` → `.env` and fill in the required ones.  
 Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria_mind/`, `aria_skills/`.
 
+**Shared defaults (S-254).** A variable that several modules read has its default written once, in
+`aria_engine/env.py`, and is read through `env(name)`: `ARIA_API_URL`, `ARIA_ENV`, `ARIA_SESSION_ID`,
+`BROWSERLESS_URL`, `LITELLM_MASTER_KEY`, `LITELLM_URL`, `MOLTBOOK_API_URL`, `MOLT_CHURCH_URL`, `MOONSHOT_KIMI_KEY`.
+Eleven names still have readers that fall back to different values; `tests/unit/test_env_readers.py`
+(`KNOWN_SPLIT`) lists each with its values. Set those in `.env` rather than rely on a default.
+
 > **Legend** — Required = must be set before the stack starts. ⚠️ = required in production, fail-open in dev. Optional = sane default provided.
 
 ---

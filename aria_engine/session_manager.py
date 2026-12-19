@@ -39,7 +39,7 @@ logger = logging.getLogger("aria.engine.session_manager")
 DEFAULT_PAGE_SIZE = 20
 MAX_PAGE_SIZE = 200
 MAX_TITLE_LENGTH = 200
-MAX_MESSAGE_LENGTH = 100_000  # 100KB per message
+MAX_MESSAGE_LENGTH = EngineConfig.limits.max_message_length  # 100KB per message
 
 
 def _sessions_at_work() -> list[UUID]:

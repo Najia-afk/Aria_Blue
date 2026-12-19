@@ -109,7 +109,7 @@ class ChatEngine:
     """
 
     # Maximum tool call iterations to prevent infinite loops
-    MAX_TOOL_ITERATIONS = 50
+    MAX_TOOL_ITERATIONS = EngineConfig.limits.max_tool_iterations
 
     def _turn_budget(self, session: Any) -> tuple[int, float | None]:
         """Tool-loop bound for this turn: (max iterations, monotonic deadline or None).
@@ -132,8 +132,8 @@ class ChatEngine:
 
     # Per-tool consecutive failure cap — after this many failures of the
     # *same* tool in one turn, we inject a rejection so the LLM stops retrying.
-    MAX_PER_TOOL_FAILURES = 3
-    MAX_DELEGATION_FAILURES = 4
+    MAX_PER_TOOL_FAILURES = EngineConfig.limits.max_per_tool_failures
+    MAX_DELEGATION_FAILURES = EngineConfig.limits.max_delegation_failures
 
     DELEGATION_TOOL_PREFIXES = ("agent_manager__",)
     DELEGATION_FAILURE_MARKERS = (
@@ -1035,7 +1035,7 @@ class ChatEngine:
         # Fetch MORE than context_window so we can guarantee a minimum number
         # of user/assistant turns survive even when tool messages dominate.
         window = session.context_window or 50
-        MIN_CONVERSATION_TURNS = 10  # always keep at least this many user+assistant msgs
+        MIN_CONVERSATION_TURNS = EngineConfig.limits.min_conversation_turns  # always keep at least this many user+assistant msgs
         fetch_limit = max(window * 3, 200)  # over-fetch so we have room to pick
         result = await db.execute(
             select(EngineChatMessage)
@@ -1415,7 +1415,7 @@ class ChatEngine:
         if token_count <= soft_threshold:
             return messages
 
-        TAIL_SIZE = 20
+        TAIL_SIZE = EngineConfig.limits.tail_size
         head_end = 0
         for i, m in enumerate(messages):
             if m.get("role") == "system" or (i <= 1 and m.get("role") == "user"):

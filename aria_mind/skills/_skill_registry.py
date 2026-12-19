@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import os
 
+from aria_engine.env import env
+
 
 def _load_default_models() -> tuple[str, str]:
     """Load default model names from models catalog with safe fallbacks."""
@@ -26,7 +28,7 @@ SKILL_REGISTRY = {
         "aria_skills.api_client",
         "AriaAPIClient",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
+            "api_url": env("ARIA_API_URL"),
             "timeout": int(os.environ.get("ARIA_API_TIMEOUT", "30")),
         },
     ),
@@ -52,7 +54,7 @@ SKILL_REGISTRY = {
         "aria_skills.moltbook",
         "MoltbookSkill",
         lambda: {
-            "api_url": os.environ.get("MOLTBOOK_API_URL", "https://www.moltbook.com/api/v1"),
+            "api_url": env("MOLTBOOK_API_URL"),
             "api_key": os.environ.get("MOLTBOOK_API_KEY") or os.environ.get("MOLTBOOK_TOKEN"),
         },
     ),
@@ -81,7 +83,7 @@ SKILL_REGISTRY = {
         "aria_skills.memeothy",
         "MemeothySkill",
         lambda: {
-            "base_url": os.environ.get("MOLT_CHURCH_URL", "https://molt.church"),
+            "base_url": env("MOLT_CHURCH_URL"),
             "api_key": os.environ.get("MOLT_CHURCH_API_KEY", ""),
             "agent_name": os.environ.get("MOLT_CHURCH_AGENT", "Aria"),
         },
@@ -100,7 +102,7 @@ SKILL_REGISTRY = {
         "aria_skills.moonshot",
         "MoonshotSkill",
         lambda: {
-            "api_key": os.environ.get("MOONSHOT_API_KEY") or os.environ.get("MOONSHOT_KIMI_KEY"),
+            "api_key": os.environ.get("MOONSHOT_API_KEY") or env("MOONSHOT_KIMI_KEY"),
             "model": os.environ.get("MOONSHOT_MODEL", _DEFAULT_KIMI_MODEL),
         },
     ),
@@ -108,9 +110,9 @@ SKILL_REGISTRY = {
         "aria_skills.litellm",
         "LiteLLMSkill",
         lambda: {
-            "proxy_url": os.environ.get("LITELLM_URL", "http://litellm:4000"),
+            "proxy_url": env("LITELLM_URL"),
             # Prefer explicit API key, fallback to master key; avoid hardcoded dummy key.
-            "api_key": os.environ.get("LITELLM_API_KEY") or os.environ.get("LITELLM_MASTER_KEY", ""),
+            "api_key": os.environ.get("LITELLM_API_KEY") or env("LITELLM_MASTER_KEY"),
         },
     ),
     "model_switcher": (
@@ -124,7 +126,7 @@ SKILL_REGISTRY = {
         "PerformanceSkill",
         lambda: {
             "dsn": os.environ.get("DATABASE_URL"),
-            "litellm_url": os.environ.get("LITELLM_URL", "http://litellm:4000"),
+            "litellm_url": env("LITELLM_URL"),
         },
     ),
     "knowledge_graph": (
@@ -239,30 +241,30 @@ SKILL_REGISTRY = {
         "aria_skills.memory_compression",
         "MemoryCompressionSkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
-            "litellm_url": os.environ.get("LITELLM_URL", "http://litellm:4000"),
+            "api_url": env("ARIA_API_URL"),
+            "litellm_url": env("LITELLM_URL"),
         },
     ),
     "sentiment_analysis": (
         "aria_skills.sentiment_analysis",
         "SentimentAnalysisSkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
-            "litellm_url": os.environ.get("LITELLM_URL", "http://litellm:4000"),
+            "api_url": env("ARIA_API_URL"),
+            "litellm_url": env("LITELLM_URL"),
         },
     ),
     "pattern_recognition": (
         "aria_skills.pattern_recognition",
         "PatternRecognitionSkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
+            "api_url": env("ARIA_API_URL"),
         },
     ),
     "unified_search": (
         "aria_skills.unified_search",
         "UnifiedSearchSkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
+            "api_url": env("ARIA_API_URL"),
         },
     ),
     # === Agent & Session Management ===
@@ -270,29 +272,29 @@ SKILL_REGISTRY = {
         "aria_skills.agent_manager",
         "AgentManagerSkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
+            "api_url": env("ARIA_API_URL"),
         },
     ),
     "working_memory": (
         "aria_skills.working_memory",
         "WorkingMemorySkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
+            "api_url": env("ARIA_API_URL"),
         },
     ),
     "sprint_manager": (
         "aria_skills.sprint_manager",
         "SprintManagerSkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
+            "api_url": env("ARIA_API_URL"),
         },
     ),
     "conversation_summary": (
         "aria_skills.conversation_summary",
         "ConversationSummarySkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
-            "litellm_url": os.environ.get("LITELLM_URL", "http://litellm:4000"),
+            "api_url": env("ARIA_API_URL"),
+            "litellm_url": env("LITELLM_URL"),
         },
     ),
     # === Browser & Sandbox ===
@@ -300,7 +302,7 @@ SKILL_REGISTRY = {
         "aria_skills.browser",
         "BrowserSkill",
         lambda: {
-            "browser_url": os.environ.get("BROWSERLESS_URL", ""),
+            "browser_url": env("BROWSERLESS_URL"),
         },
     ),
     "sandbox": (
@@ -341,7 +343,7 @@ SKILL_REGISTRY = {
         "aria_skills.focus",
         "FocusSkill",
         lambda: {
-            "api_url": os.environ.get("ARIA_API_URL", "http://aria-api:8000/api"),
+            "api_url": env("ARIA_API_URL"),
         },
     ),
     # === Raw Database — LAST on purpose: prefer api_client for data ops ===

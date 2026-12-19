@@ -8,6 +8,8 @@ import logging
 from pathlib import Path
 from datetime import datetime, timezone
 
+from aria_engine.env import env
+
 _logger = logging.getLogger("aria.config")
 
 
@@ -58,7 +60,7 @@ SERVICE_URLS: dict[str, tuple[str, str]] = {
     "grafana":    (os.getenv("GRAFANA_URL",    "http://grafana:3000"),           "/api/health"),
     "prometheus": (os.getenv("PROMETHEUS_URL",  "http://prometheus:9090"),        "/prometheus/-/healthy"),
     "ollama":     (os.getenv("OLLAMA_URL",      f"http://{DOCKER_HOST_IP}:11434"), "/api/tags"),
-    "litellm":    (os.getenv("LITELLM_URL",     "http://litellm:4000"),          "/health/liveliness"),
+    "litellm":    (env("LITELLM_URL"),          "/health/liveliness"),
     "pgadmin":    (os.getenv("PGADMIN_URL",     "http://aria-pgadmin:80"),       "/"),
     "browser":    (os.getenv("BROWSER_URL", "http://aria-browser:3000"),         "/"),
     "traefik":    (os.getenv("TRAEFIK_URL",     "http://traefik:8080"),          "/api/overview"),
@@ -91,8 +93,8 @@ SERVICE_CONTROL_ENABLED = os.getenv(
 ).lower() in {"1", "true", "yes"}
 
 # ── LiteLLM / Providers ─────────────────────────────────────────────────────
-LITELLM_MASTER_KEY = os.getenv("LITELLM_MASTER_KEY", "")
-MOONSHOT_KIMI_KEY  = os.getenv("MOONSHOT_KIMI_KEY", "")
+LITELLM_MASTER_KEY = env("LITELLM_MASTER_KEY")
+MOONSHOT_KIMI_KEY  = env("MOONSHOT_KIMI_KEY") or ""
 # Backward compatibility: support legacy OPENROUTER_API_KEY naming.
 # Use `or` so empty OPEN_ROUTER_KEY still falls back to legacy key.
 OPEN_ROUTER_KEY    = os.getenv("OPEN_ROUTER_KEY") or os.getenv("OPENROUTER_API_KEY", "")

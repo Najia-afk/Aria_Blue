@@ -28,11 +28,12 @@ from typing import Any
 import httpx
 
 from aria_models.loader import get_embedding_dimensions, get_embedding_model
+from aria_engine.env import env
 
 logger = logging.getLogger("aria.embeddings")
 
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm:4000")
-LITELLM_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
+LITELLM_URL = env("LITELLM_URL")
+LITELLM_KEY = env("LITELLM_MASTER_KEY")
 EMBED_REMOTE_TIMEOUT_SECONDS = float(os.environ.get("EMBED_REMOTE_TIMEOUT_SECONDS", "2.5"))
 EMBED_REMOTE_RETRY_AFTER_SECONDS = int(os.environ.get("EMBED_REMOTE_RETRY_AFTER_SECONDS", "120"))
 # Ollama unloads a model it has not used for five minutes (its default keep-alive).

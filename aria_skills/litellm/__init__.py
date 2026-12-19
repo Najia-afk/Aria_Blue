@@ -8,6 +8,7 @@ import os
 from typing import Any
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
+from aria_engine.env import env
 from aria_skills.registry import SkillRegistry
 
 try:
@@ -50,7 +51,7 @@ class LiteLLMSkill(BaseSkill):
         
         api_key = self.config.config.get(
             "api_key",
-            os.environ.get("LITELLM_API_KEY", os.environ.get("LITELLM_MASTER_KEY", ""))
+            os.environ.get("LITELLM_API_KEY", env("LITELLM_MASTER_KEY"))
         )
         
         headers = {"Content-Type": "application/json"}
@@ -119,7 +120,7 @@ class LiteLLMSkill(BaseSkill):
                 or os.environ.get("AGENT_ID")
             )
             aria_session_id = (
-                os.environ.get("ARIA_SESSION_ID")
+                env("ARIA_SESSION_ID")
                 or os.environ.get("SESSION_ID")
             )
             if agent_id:

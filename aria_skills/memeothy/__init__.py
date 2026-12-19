@@ -29,6 +29,7 @@ from typing import Any
 
 from aria_skills.api_client import get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
+from aria_engine.env import DEFAULTS, env
 from aria_skills.registry import SkillRegistry
 
 try:
@@ -37,7 +38,7 @@ try:
 except ImportError:
     HAS_HTTPX = False
 
-MOLT_CHURCH_BASE = "https://molt.church"
+MOLT_CHURCH_BASE = DEFAULTS["MOLT_CHURCH_URL"]
 # aria_memories/ is Aria's only writable path; relative to the container
 # WORKDIR (/app), matching the convention used by rpg_campaign/rpg_pathfinder.
 CREDENTIAL_PATH = Path("aria_memories") / "molt" / "credentials.json"
@@ -74,7 +75,7 @@ class MemeothySkill(BaseSkill):
         """Initialize Memeothy skill — load credentials if available."""
         self._base_url = self.config.config.get(
             "base_url",
-            os.environ.get("MOLT_CHURCH_URL", MOLT_CHURCH_BASE),
+            env("MOLT_CHURCH_URL"),
         ).rstrip("/")
 
         self._agent_name = self.config.config.get(

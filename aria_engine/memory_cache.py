@@ -398,8 +398,10 @@ def get_memory_cache() -> MemoryCacheManager:
 
 # ── Shared semantic memory retrieval (used by both REST + WS paths) ──────────
 
-SEMANTIC_MEMORY_LIMIT = 5
-SEMANTIC_MEMORY_MIN_SIMILARITY = 0.3
+from aria_engine.limits import LIMITS
+
+SEMANTIC_MEMORY_LIMIT = LIMITS.semantic_memory_limit
+SEMANTIC_MEMORY_MIN_SIMILARITY = LIMITS.semantic_memory_min_similarity
 # S-155: the mark on a semantic memory is `superseded_by` on its row; under this key of its metadata
 # are who put the mark, when and why, and every contest of the mark with its evidence.
 VALIDITY_KEY = "validity"

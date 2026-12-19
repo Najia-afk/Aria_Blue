@@ -24,6 +24,7 @@ from pagination import paginate_query, build_paginated_response
 from word_search import search_words, word_match
 from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector, SummarizeSession, UpdateMemory
 from aria_engine.embeddings import EmbeddingError, embed_text
+from aria_engine.env import env
 
 try:
     from aria_models.loader import (
@@ -43,8 +44,8 @@ except ImportError:
         return temperature
 
 # LiteLLM connection of the session summary; embeddings go through aria_engine.embeddings
-LITELLM_URL = os.environ.get("LITELLM_URL", "http://litellm:4000")
-LITELLM_KEY = os.environ.get("LITELLM_MASTER_KEY", "")
+LITELLM_URL = env("LITELLM_URL")
+LITELLM_KEY = env("LITELLM_MASTER_KEY")
 
 logger = logging.getLogger(__name__)
 

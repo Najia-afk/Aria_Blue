@@ -141,7 +141,7 @@ class StreamManager:
         from aria_engine.context_manager import ContextManager
         self._ctx_manager = ContextManager(config)
 
-    MAX_DELEGATION_FAILURES = 4
+    MAX_DELEGATION_FAILURES = EngineConfig.limits.max_delegation_failures
     DELEGATION_TOOL_PREFIXES = ("agent_manager__",)
     DELEGATION_FAILURE_MARKERS = (
         "circuit open",
@@ -255,7 +255,7 @@ class StreamManager:
         if token_count <= soft_threshold:
             return messages
 
-        TAIL_SIZE = 20
+        TAIL_SIZE = EngineConfig.limits.tail_size
         head_end = 0
         for i, m in enumerate(messages):
             if m.get("role") == "system" or (i <= 1 and m.get("role") == "user"):
@@ -1717,7 +1717,7 @@ class StreamManager:
             pass
 
         window = session.context_window or 50
-        MIN_CONVERSATION_TURNS = 10  # always keep at least this many user+assistant msgs
+        MIN_CONVERSATION_TURNS = EngineConfig.limits.min_conversation_turns  # always keep at least this many user+assistant msgs
         fetch_limit = max(window * 3, 200)  # over-fetch so we have room to pick
         result = await db.execute(
             select(EngineChatMessage)
@@ -1828,8 +1828,8 @@ class StreamManager:
         return normalize_tool_transcript(messages)
 
     # ── ARIA-REV-001: Semantic Memory Retrieval ─────────────────────────────
-    SEMANTIC_MEMORY_LIMIT = 5
-    SEMANTIC_MEMORY_MIN_SIMILARITY = 0.3
+    SEMANTIC_MEMORY_LIMIT = EngineConfig.limits.semantic_memory_limit
+    SEMANTIC_MEMORY_MIN_SIMILARITY = EngineConfig.limits.semantic_memory_min_similarity
 
     async def _retrieve_semantic_memories(
         self,

@@ -25,6 +25,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
+from aria_engine.env import env
 from aria_skills.registry import SkillRegistry
 
 def _lan_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
@@ -192,7 +193,7 @@ class BrowserSkill(BaseSkill):
         port = os.environ.get("BROWSERLESS_INTERNAL_PORT", "3000")
         default_url = f"http://aria-browser:{port}"
         self._browser_url = (
-            os.environ.get("BROWSERLESS_URL")
+            env("BROWSERLESS_URL")
             or self.config.config.get("browser_url")
             or default_url
         )

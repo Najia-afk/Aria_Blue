@@ -25,9 +25,9 @@ from aria_agents.scoring import compute_pheromone as _compute_pheromone
 logger = logging.getLogger("aria.engine.routing")
 
 # Scoring parameters (ported from aria_agents/scoring.py)
-DECAY_FACTOR = 0.95          # Per-day decay
-COLD_START_SCORE = 0.500     # Neutral starting score
-MAX_RECORDS_PER_AGENT = 200  # History cap
+DECAY_FACTOR = EngineConfig.limits.decay_factor          # Per-day decay
+COLD_START_SCORE = EngineConfig.limits.cold_start_score     # Neutral starting score
+MAX_RECORDS_PER_AGENT = EngineConfig.limits.max_records_per_agent  # History cap
 
 # Routing weight factors
 WEIGHTS = {

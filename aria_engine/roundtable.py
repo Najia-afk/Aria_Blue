@@ -33,8 +33,8 @@ logger = logging.getLogger("aria.engine.roundtable")
 
 # Defaults
 DEFAULT_ROUNDS = 3
-DEFAULT_AGENT_TIMEOUT = 60  # seconds per agent per round
-DEFAULT_TOTAL_TIMEOUT = 300  # seconds for entire roundtable
+DEFAULT_AGENT_TIMEOUT = EngineConfig.limits.default_agent_timeout  # seconds per agent per round
+DEFAULT_TOTAL_TIMEOUT = EngineConfig.limits.roundtable_total_timeout  # seconds for entire roundtable
 MAX_CONTEXT_TOKENS = 2000   # Default fallback — overridden dynamically per session
 SYNTHESIS_MAX_CONTEXT_CHARS = 12_000
 SYNTHESIS_CHUNK_CHARS = 8_000

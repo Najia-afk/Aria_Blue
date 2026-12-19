@@ -15,6 +15,7 @@ from typing import Any
 from urllib.parse import quote
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
+from aria_engine.env import DEFAULTS, env
 from aria_skills.outbound_guard import (
     LIST_TOOL,
     NOTHING_SENT,
@@ -32,7 +33,7 @@ except ImportError:
     HAS_HTTPX = False
 
 # Default Moltbook API base — MUST use www to preserve auth headers
-MOLTBOOK_DEFAULT_URL = "https://www.moltbook.com/api/v1"
+MOLTBOOK_DEFAULT_URL = DEFAULTS["MOLTBOOK_API_URL"]
 MOLTBOOK_POST_URL = "https://www.moltbook.com/post/{post_id}"
 
 
@@ -92,7 +93,7 @@ class MoltbookSkill(BaseSkill):
         """Initialize Moltbook skill with API client."""
         self._api_url = self.config.config.get(
             "api_url",
-            os.environ.get("MOLTBOOK_API_URL", MOLTBOOK_DEFAULT_URL)
+            env("MOLTBOOK_API_URL")
         ).rstrip("/")
 
         # Use or-chaining so an empty string in DB config doesn't block env var fallback

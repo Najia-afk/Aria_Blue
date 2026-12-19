@@ -30,7 +30,9 @@ except Exception:  # pragma: no cover
 router = APIRouter(tags=["Social"])
 logger = logging.getLogger("aria.api.social")
 
-_DEFAULT_MOLTBOOK_API = "https://www.moltbook.com/api/v1"
+from aria_engine.env import DEFAULTS, env
+
+_DEFAULT_MOLTBOOK_API = DEFAULTS["MOLTBOOK_API_URL"]
 
 
 def effective_platform(platform: str | None, post_id: str | None) -> str:
@@ -439,7 +441,7 @@ async def import_moltbook(body: ImportMoltbook, db: AsyncSession = Depends(get_d
     dry_run = body.dry_run
     max_items = body.max_items
 
-    api_url = str(body.api_url or os.getenv("MOLTBOOK_API_URL", _DEFAULT_MOLTBOOK_API)).rstrip("/")
+    api_url = str(body.api_url or env("MOLTBOOK_API_URL")).rstrip("/")
     api_key = body.api_key or os.getenv("MOLTBOOK_API_KEY") or os.getenv("MOLTBOOK_TOKEN")
     if not api_key:
         raise HTTPException(status_code=400, detail="MOLTBOOK_API_KEY/TOKEN not configured")
