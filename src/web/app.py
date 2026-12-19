@@ -41,6 +41,9 @@ NAVIGATION = (
         _section(
             'Find',
             _link('🔍 Memory Search', '/memory-search'),
+            _link('🗂️ Browse by Class', '/memory-browse'),
+            _link('🧾 Review Queue', '/memory-review'),
+            _link('🩺 Memory Health', '/memory-health'),
             _link('Memory Library', '/memory-library'),
             _link('📊 Memory Timeline', '/memory-timeline'),
             _link('🔮 Embedding Clusters', '/embedding-explorer'),
@@ -470,6 +473,19 @@ def create_app():
     @app.route('/memory-search')
     def memory_search():
         return render_template('memory_search.html')
+
+    # S-189: the views of the Memory area. They read; the proxy sends them no key but the standard one.
+    @app.route('/memory-browse')
+    def memory_browse():
+        return render_template('memory_area.html', view='browse')
+
+    @app.route('/memory-review')
+    def memory_review():
+        return render_template('memory_area.html', view='review')
+
+    @app.route('/memory-health')
+    def memory_health():
+        return render_template('memory_area.html', view='health')
 
     @app.route('/memory-timeline')
     def memory_timeline():

@@ -651,6 +651,7 @@ from routers.rpg import router as rpg_router
 from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 from routers.setup_status import router as setup_status_router
 from routers.memory_scope import router as memory_scope_router
+from routers.memory_review import router as memory_review_router
 from routers.ticket_checks import router as ticket_checks_router
 from routers.ticket_reads import router as ticket_reads_router
 from routers.ticket_queue import router as ticket_queue_router
@@ -664,6 +665,7 @@ app.include_router(activities_router, dependencies=_api_deps)
 app.include_router(thoughts_router, dependencies=_api_deps)
 app.include_router(memories_router, dependencies=_api_deps)
 app.include_router(memory_scope_router, dependencies=_api_deps)
+app.include_router(memory_review_router, dependencies=_api_deps)
 app.include_router(memory_validity_router, dependencies=_api_deps)
 app.include_router(recall_log_router, dependencies=_api_deps)
 app.include_router(goals_router, dependencies=_api_deps)
