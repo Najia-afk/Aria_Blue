@@ -321,6 +321,10 @@ def test_only_the_runs_module_writes_run_rows_and_nothing_deletes_them():
         str(path.relative_to(ROOT)) for folder in ("src", "aria_engine", "aria_skills")
         for path in (ROOT / folder).rglob("*.py") if "EngineRun" in path.read_text(encoding="utf-8", errors="ignore")
     )
-    assert users == ["aria_engine/runs.py", "src/api/db/models.py"]
+    readers = ["src/api/routers/digests.py", "src/api/routers/lessons.py"]  # they select run rows and write none
+    assert users == sorted(["aria_engine/runs.py", "src/api/db/models.py", *readers])
+    for reader in readers:
+        text = (ROOT / reader).read_text()
+        assert not any(mark in text for mark in ("EngineRun(", "update(EngineRun", "delete(EngineRun", "insert(EngineRun"))
     source = (ROOT / "aria_engine/runs.py").read_text()
     assert "delete(" not in source and "DELETE" not in source
