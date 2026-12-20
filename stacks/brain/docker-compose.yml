@@ -450,7 +450,6 @@ services:
     environment:
       SECRET_KEY: ${WEB_SECRET_KEY:-aria-dev-secret-key}
       SERVICE_HOST: ${SERVICE_HOST:-localhost}
-      ARIA_ENV: ${ARIA_ENV:-production}
       API_BASE_URL: ${API_BASE_URL:-/api}
       ARIA_API_KEY: ${ARIA_API_KEY:-}
       ARIA_ADMIN_KEY: ${ARIA_ADMIN_KEY:-}
@@ -462,11 +461,6 @@ services:
       # Host-exposed API port — passed to templates for browser-side WS fallback
       ARIA_API_PORT: ${ARIA_API_PORT:-8000}
       LITELLM_PORT: ${LITELLM_PORT:-18793}
-      GOOGLE_OAUTH_ENABLED: ${GOOGLE_OAUTH_ENABLED:-false}
-      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
-      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
-      GOOGLE_OAUTH_ALLOWED_EMAILS: ${GOOGLE_OAUTH_ALLOWED_EMAILS:-}
-      GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI:-}
       # Internal API URL for server-to-server calls (Docker network)
       API_INTERNAL_URL: http://aria-api:${API_INTERNAL_PORT:-8000}
       USER_DISPLAY_NAME: ${ARIA_CREATOR_NAME:-Najia}

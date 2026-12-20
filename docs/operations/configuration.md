@@ -10,16 +10,6 @@ What the stack is told from outside the code. The first start is the [quick star
 - **A value reaches a container when the compose file passes it:** look for the name in an `environment:` block of `stacks/brain/docker-compose.yml`.
 - **Creator/operator identity:** `ARIA_CREATOR_NAME` defaults to `Najia`; `ARIA_OPERATOR_NAME` defaults to the creator name. Optional profile fields are `ARIA_CREATOR_PRONOUNS`, `ARIA_OPERATOR_PRONOUNS`, `ARIA_OPERATOR_TIMEZONE`, `ARIA_OPERATOR_LANGUAGES`, `ARIA_OPERATOR_STYLE`, `ARIA_OPERATOR_STACK`, `ARIA_OPERATOR_PROJECTS`, `ARIA_OPERATOR_WORKSTATION`, and `ARIA_OPERATOR_CHANNEL`.
 
-## Google OAuth for the dashboard
-
-Set `GOOGLE_OAUTH_ENABLED=true`, create Google OAuth web credentials, and configure:
-
-- `GOOGLE_OAUTH_CLIENT_ID`
-- `GOOGLE_OAUTH_CLIENT_SECRET`
-- `GOOGLE_OAUTH_ALLOWED_EMAILS` — comma-separated emails allowed to enter
-- `GOOGLE_OAUTH_REDIRECT_URI` — for example `https://aria.example.com/auth/google/callback`
-
-The callback is session-based and stores only the authenticated email and display name in the Flask session. The dashboard fails closed in OAuth mode when credentials or the allowed-email list is missing.
 
 ## API Keys
 

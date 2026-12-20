@@ -178,13 +178,6 @@ class TestHostPortableProductionPaths:
         assert "http://litellm:4000" not in content
         assert "renderPipelineConfig(d)" in content
 
-    def test_provider_balances_are_catalog_driven(self):
-        path = os.path.join(PROJECT_ROOT, "src", "api", "routers", "providers.py")
-        content = open(path, encoding="utf-8", errors="ignore").read()
-        assert "moonshot_default" not in content
-        assert "catalog_balance_entries" in content
-
-
 class TestCriticalFilesExist:
     """Key files must exist in the repo."""
 

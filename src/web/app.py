@@ -3,7 +3,7 @@
 # Flask app with GraphQL, Grid, Search for Aria activities and records
 # =============================================================================
 
-from flask import Flask, render_template, make_response, request, Response, send_from_directory, jsonify, redirect, session
+from flask import Flask, render_template, make_response, request, Response, send_from_directory, jsonify, redirect
 from flask_wtf.csrf import CSRFProtect
 import json
 import os
@@ -11,39 +11,11 @@ import re
 import time
 import logging
 import requests as http_requests
-import secrets
-from urllib.parse import quote as url_quote, urlsplit, urlencode
+from urllib.parse import quote as url_quote, urlsplit
 
 _logger = logging.getLogger("aria.web")
 
 
-def google_oauth_enabled() -> bool:
-    return os.environ.get("GOOGLE_OAUTH_ENABLED", "false").lower() in {"1", "true", "yes"}
-
-
-def google_oauth_settings() -> dict:
-    allowed = {
-        value.strip().lower()
-        for value in os.environ.get("GOOGLE_OAUTH_ALLOWED_EMAILS", "").split(",")
-        if value.strip()
-    }
-    return {
-        "client_id": os.environ.get("GOOGLE_OAUTH_CLIENT_ID", "").strip(),
-        "client_secret": os.environ.get("GOOGLE_OAUTH_CLIENT_SECRET", "").strip(),
-        "redirect_uri": os.environ.get("GOOGLE_OAUTH_REDIRECT_URI", "").strip(),
-        "allowed_emails": allowed,
-    }
-
-
-def _url_port(url: str, default: str) -> str:
-    """Return the browser-visible host port, or a config default."""
-    if not url:
-        return default
-    try:
-        port = urlsplit(url).port
-        return str(port) if port else default
-    except ValueError:
-        return default
 
 # =============================================================================
 # Navigation - the one registry of links (S-186). base.html draws the header of every page
@@ -281,124 +253,13 @@ def create_app():
     app.jinja_env.auto_reload = True
 
     # S-17: Secure session cookies in production
-    _is_production = (
-        os.environ.get('ARIA_ENV', os.environ.get('FLASK_ENV', 'development')).lower()
-        in {'production', 'prod'}
-    )
+    _is_production = os.environ.get('FLASK_ENV', 'development').lower() == 'production'
     app.config['SESSION_COOKIE_SECURE'] = _is_production
     app.config['SESSION_COOKIE_HTTPONLY'] = True
     app.config['SESSION_COOKIE_SAMESITE'] = 'Lax'
 
     # S-17: CSRF protection
     csrf = CSRFProtect(app)
-
-    @app.before_request
-    def google_owner_auth_gate():
-        if not google_oauth_enabled():
-            return None
-
-        settings = google_oauth_settings()
-        path = request.path or "/"
-        if path.startswith("/auth/google/") or path.startswith("/auth/logout") or path.startswith("/static/"):
-            return None
-        if path in {"/favicon.ico", "/api/health"}:
-            return None
-
-        if not settings["client_id"] or not settings["client_secret"] or not settings["allowed_emails"]:
-            message = "Google OAuth is enabled but its credentials or allowed emails are not configured"
-            return (jsonify({"error": message}), 503) if path.startswith("/api/") else (
-                message,
-                503,
-            )
-
-        if session.get("google_owner_authenticated") is True:
-            return None
-
-        if path.startswith("/api/"):
-            return jsonify({"error": "Google login required"}), 401
-        return redirect(f"/auth/google/login?next={url_quote(path, safe='/')}")
-
-    @app.route("/auth/google/login")
-    def google_login():
-        if not google_oauth_enabled():
-            return "Google OAuth is disabled", 404
-        settings = google_oauth_settings()
-        if not settings["client_id"] or not settings["client_secret"] or not settings["redirect_uri"]:
-            return "Google OAuth is enabled but is missing client settings", 503
-        state = secrets.token_urlsafe(24)
-        session["google_oauth_state"] = state
-        next_path = request.args.get("next", "/")
-        if not next_path.startswith("/") or next_path.startswith("//"):
-            next_path = "/"
-        session["google_oauth_next"] = next_path
-        query = urlencode({
-            "client_id": settings["client_id"],
-            "redirect_uri": settings["redirect_uri"],
-            "response_type": "code",
-            "scope": "openid email profile",
-            "state": state,
-            "prompt": "select_account",
-        })
-        return redirect(f"https://accounts.google.com/o/oauth2/v2/auth?{query}")
-
-    @app.route("/auth/google/callback")
-    def google_callback():
-        if not google_oauth_enabled():
-            return "Google OAuth is disabled", 404
-        settings = google_oauth_settings()
-        if request.args.get("state") != session.pop("google_oauth_state", ""):
-            return "Invalid Google OAuth state", 400
-        error = request.args.get("error")
-        if error:
-            session.pop("google_oauth_next", None)
-            return f"Google login failed: {error}", 403
-        code = request.args.get("code", "")
-        if not code:
-            return "Google login returned no authorization code", 400
-        try:
-            token_answer = http_requests.post(
-                "https://oauth2.googleapis.com/token",
-                data={
-                    "code": code,
-                    "client_id": settings["client_id"],
-                    "client_secret": settings["client_secret"],
-                    "redirect_uri": settings["redirect_uri"],
-                    "grant_type": "authorization_code",
-                },
-                timeout=10,
-            )
-            token_answer.raise_for_status()
-            access_token = token_answer.json().get("access_token", "")
-            if not access_token:
-                return "Google login returned no access token", 502
-            identity_answer = http_requests.get(
-                "https://openidconnect.googleapis.com/v1/userinfo",
-                headers={"Authorization": f"Bearer {access_token}"},
-                timeout=10,
-            )
-            identity_answer.raise_for_status()
-            identity = identity_answer.json()
-        except Exception as exc:
-            _logger.warning("Google OAuth login failed: %s", type(exc).__name__)
-            return "Google login could not be completed", 502
-
-        email = str(identity.get("email", "")).strip().lower()
-        if not identity.get("email_verified") or email not in settings["allowed_emails"]:
-            return "This Google account is not authorized", 403
-        session["google_owner_authenticated"] = True
-        session["google_owner_email"] = email
-        session["google_owner_name"] = identity.get("name") or email
-        next_path = session.pop("google_oauth_next", "/")
-        if not next_path.startswith("/") or next_path.startswith("//"):
-            next_path = "/"
-        return redirect(next_path)
-
-    @app.route("/auth/logout")
-    def google_logout():
-        session.pop("google_owner_authenticated", None)
-        session.pop("google_owner_email", None)
-        session.pop("google_owner_name", None)
-        return redirect("/")
 
     service_host = os.environ['SERVICE_HOST']
     api_base_url = os.environ['API_BASE_URL']
@@ -771,7 +632,7 @@ def create_app():
                     },
                     {
                         'id': 'openrouter',
-                        'name': 'Cloud models',
+                        'name': 'OpenRouter',
                         'icon': '🌐',
                         'port': 'Configured provider',
                         'clickable': False,
