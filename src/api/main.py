@@ -338,11 +338,15 @@ async def lifespan(app: FastAPI):
     async def _session_cleanup_loop():
         """Prune stale sessions (>30 days) every 6 hours."""
         from aria_engine.session_manager import NativeSessionManager
+        from aria_models.workspace import retention
+        policy = (retention().get("sessions") or {})
+        stale_days = int(policy.get("interactive_days", 30))
+        interval = int(policy.get("stale_interval_seconds", 21600))
         mgr = NativeSessionManager(async_engine)
         while True:
             try:
-                await asyncio.sleep(6 * 3600)  # 6 hours
-                result = await mgr.prune_old_sessions(days=30, dry_run=False)
+                await asyncio.sleep(interval)
+                result = await mgr.prune_old_sessions(days=stale_days, dry_run=False)
                 if result["pruned_count"] > 0:
                     _logger.info(
                         "Session cleanup: pruned %d sessions (%d messages)",
@@ -358,11 +362,15 @@ async def lifespan(app: FastAPI):
     async def _ghost_purge_loop():
         """Delete ghost sessions (message_count=0, >60 min old) every 10 minutes."""
         from aria_engine.session_manager import NativeSessionManager
+        from aria_models.workspace import retention
+        policy = (retention().get("sessions") or {})
+        ghost_minutes = int(policy.get("ghost_minutes", 60))
+        interval = int(policy.get("ghost_interval_seconds", 600))
         mgr = NativeSessionManager(async_engine)
         while True:
             try:
-                await asyncio.sleep(10 * 60)  # 10 minutes
-                deleted = await mgr.delete_ghost_sessions(older_than_minutes=60)
+                await asyncio.sleep(interval)
+                deleted = await mgr.delete_ghost_sessions(older_than_minutes=ghost_minutes)
                 if deleted:
                     _logger.info("Ghost purge: removed %d empty sessions", deleted)
             except asyncio.CancelledError:
@@ -379,29 +387,46 @@ async def lifespan(app: FastAPI):
         """
         from aria_engine.session_manager import NativeSessionManager
         from config import PRIVATE_SESSION_IDLE_HOURS
+        from aria_models.workspace import retention
+        policy = (retention().get("sessions") or {})
+        cron_days = int(policy.get("cron_days", 1))
+        swarm_days = int(policy.get("swarm_days", 1))
+        subagent_hours = int(policy.get("subagent_hours", 1))
+        interval = int(policy.get("cron_interval_seconds", 3600))
         mgr = NativeSessionManager(async_engine)
         # Run once immediately on startup to clear any existing backlog
         try:
-            for stype in ("cron", "swarm", "subagent"):
-                result = await mgr.prune_sessions_by_type(stype, days=1, dry_run=False)
+            for stype, days in (("cron", cron_days), ("swarm", swarm_days), ("subagent", subagent_hours // 24 or 1)):
+                result = await mgr.prune_sessions_by_type(stype, days=days, dry_run=False)
                 if result["pruned_count"] > 0:
                     _logger.info(
                         "Cron startup cleanup: pruned %d '%s' sessions",
                         result["pruned_count"], stype,
                     )
+            from aria_engine.auto_session import AutoSessionManager
+            auto = AutoSessionManager(async_engine, mgr)
+            closed = await auto.close_stale_subagent_sessions(stale_hours=subagent_hours)
+            if closed["closed_count"] > 0:
+                _logger.info("Sub-agent stale cleanup: closed %d sessions", closed["closed_count"])
             await mgr.end_idle_private_sessions(PRIVATE_SESSION_IDLE_HOURS)
         except Exception as exc:
             _logger.warning("Cron startup cleanup error: %s", exc)
         while True:
             try:
-                await asyncio.sleep(3600)  # 1 hour
-                for stype in ("cron", "swarm", "subagent"):
-                    result = await mgr.prune_sessions_by_type(stype, days=1, dry_run=False)
+                await asyncio.sleep(interval)
+                for stype, days in (("cron", cron_days), ("swarm", swarm_days), ("subagent", subagent_hours // 24 or 1)):
+                    result = await mgr.prune_sessions_by_type(stype, days=days, dry_run=False)
                     if result["pruned_count"] > 0:
                         _logger.info(
                             "Cron cleanup: pruned %d '%s' sessions",
                             result["pruned_count"], stype,
                         )
+                from aria_engine.auto_session import AutoSessionManager
+                closed = await AutoSessionManager(async_engine, mgr).close_stale_subagent_sessions(
+                    stale_hours=subagent_hours
+                )
+                if closed["closed_count"] > 0:
+                    _logger.info("Sub-agent stale cleanup: closed %d sessions", closed["closed_count"])
                 await mgr.end_idle_private_sessions(PRIVATE_SESSION_IDLE_HOURS)
             except asyncio.CancelledError:
                 break
@@ -415,7 +440,14 @@ async def lifespan(app: FastAPI):
 
     # S-158: working-memory rows past their TTL are exported, then removed. Never at start-up:
     # the first run is one period after this start (WORKING_MEMORY_CLEANUP_INTERVAL_SECONDS).
-    wm_cleanup_task = asyncio.create_task(working_memory_cleanup_loop())
+    from aria_models.workspace import retention
+    wm_interval = int(
+        (retention().get("memories") or {}).get(
+            "working_memory_prune_interval_seconds",
+            3600,
+        )
+    )
+    wm_cleanup_task = asyncio.create_task(working_memory_cleanup_loop(wm_interval))
     print("🧹 Working-memory clean-up launched (export, then delete; first run one period after start)")
 
     # DA-9: one data-health row a day (rows per store, retrieval canary). Never at start-up: the

@@ -32,6 +32,16 @@ def test_tool_results_are_still_bounded_by_their_count():
     assert "id-4" not in registry._executed_cache and "id-5" in registry._executed_cache
 
 
+def test_tool_result_replay_is_scoped_to_a_session():
+    registry = ToolRegistry()
+    registry._remember_executed("call-1", _result("call-1", 10), "session-a")
+    registry._remember_executed("call-1", _result("call-1", 20), "session-b")
+    assert "session-a:call-1" in registry._executed_cache
+    assert "session-b:call-1" in registry._executed_cache
+    assert registry._executed_cache["session-a:call-1"].content == "x" * 10
+    assert registry._executed_cache["session-b:call-1"].content == "x" * 20
+
+
 def test_a_cached_vector_is_packed_and_comes_back_as_the_same_list():
     cache = MemoryCacheManager()
     vector = [0.1, -0.25, 1 / 3]

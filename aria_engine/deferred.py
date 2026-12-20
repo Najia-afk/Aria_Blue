@@ -155,11 +155,13 @@ class TurnTools:
         carried: list[dict[str, Any]] | None,
         allowed_skills: list[str] | None,
         deferred: "_DeferredTurn | None" = None,
+        scope_id: str | None = None,
     ):
         self._registry = registry
         self._deferred = deferred
         self.carried = carried
         self.allowed_skills = allowed_skills
+        self.scope_id = str(scope_id or "").strip() or None
 
     async def execute(self, tool_call_id: str, function_name: str, arguments: str | dict[str, Any]) -> ToolResult:
         """Run one call of the turn: the engine answers its own tools, the registry every other, as before."""
@@ -167,9 +169,18 @@ class TurnTools:
             answer = await self._deferred.answer(tool_call_id, function_name, arguments)
             if answer is not None:
                 return answer
-        return await self._registry.execute(
-            tool_call_id=tool_call_id, function_name=function_name, arguments=arguments,
-        )
+        kwargs = {
+            "tool_call_id": tool_call_id,
+            "function_name": function_name,
+            "arguments": arguments,
+        }
+        try:
+            import inspect
+            if "scope_id" in inspect.signature(self._registry.execute).parameters:
+                kwargs["scope_id"] = self.scope_id
+        except (TypeError, ValueError):
+            pass
+        return await self._registry.execute(**kwargs)
 
 
 async def tools_for_turn(
@@ -180,6 +191,7 @@ async def tools_for_turn(
     tools: list[dict[str, Any]] | None,
     allowed_skills: list[str] | None,
     system_prompt: str | None = None,
+    scope_id: str | None = None,
 ) -> TurnTools:
     """The tools of one turn of ``agent_id``: ``tools`` as they are, or the carried set and the engine's tools.
 
@@ -189,7 +201,7 @@ async def tools_for_turn(
     carried. A session whose prompt lists moved reference sections keeps the call that returns them
     when the setting is off, and nothing else of this module.
     """
-    whole = TurnTools(registry, tools, allowed_skills)
+    whole = TurnTools(registry, tools, allowed_skills, scope_id=scope_id)
     on = is_on(config)
     if not tools or not (on or REFERENCE_HEADING in (system_prompt or "")):
         return whole
@@ -207,6 +219,7 @@ async def tools_for_turn(
     turn = _DeferredTurn(config, db_factory, agent_id, metadata, held, keep or set(held), OWN if on else (READ,))
     return TurnTools(
         registry, turn.carried, [*allowed_skills, ENGINE_SKILL] if allowed_skills else allowed_skills, turn,
+        scope_id=scope_id,
     )
 
 

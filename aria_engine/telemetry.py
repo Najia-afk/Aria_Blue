@@ -166,7 +166,6 @@ def _infer_provider(model: str, provider: str | None) -> str:
     """Best-effort provider inference from model name."""
     if provider:
         return provider
-    # Try YAML-based lookup first (models.yaml is source of truth)
     try:
         from aria_models.loader import get_provider_label
         label = get_provider_label(model)
@@ -174,15 +173,7 @@ def _infer_provider(model: str, provider: str | None) -> str:
             return label
     except ImportError:
         pass
-    # Generic fallback for models not in YAML (external providers)
-    model_l = (model or "").lower()
-    if "gpt" in model_l or "o1" in model_l or "o3" in model_l:
-        return "openai"
-    if "claude" in model_l:
-        return "anthropic"
-    if "gemini" in model_l:
-        return "google"
-    return "litellm"
+    return "unknown"
 
 
 def _parse_skill_from_tool(function_name: str) -> str:

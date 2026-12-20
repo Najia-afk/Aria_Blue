@@ -1,7 +1,7 @@
 services:
   # PostgreSQL Database (pgvector enabled for semantic memory)
   aria-db:
-    image: pgvector/pgvector:0.8.2-pg17@sha256:494dff7e67e7bc2c826b94c331364978d145ebb86fd338154138b084223b7f67
+    image: pgvector/pgvector:1.0.0-pg17@sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061
     container_name: aria-db
     restart: unless-stopped
     environment:
@@ -181,7 +181,7 @@ services:
   # Token injection via envsubst at startup - NO HARDCODED SECRETS
   traefik:
     # 2026-12-13: v3.1.7 was end-of-life; rollback = traefik:v3.1.7@sha256:74d72c7a1345984f186bddbabcc462b2128d0d8054177dc84afaeac4db1f0f56
-    image: traefik:v3.8.2@sha256:2726607832a1f9475c4b011547ccc27bba3d29bca70841696e46fd3f3cdaf267
+    image: traefik:v3.8.3@sha256:1b619d8d1a5b81c0669c88bb131d09e8fbf578f5105e6d4bc516121ef7db0a09
     container_name: traefik
     restart: unless-stopped
     entrypoint: ["/bin/sh", "/traefik-entrypoint.sh"]
@@ -238,9 +238,8 @@ services:
 
   # LiteLLM Router for model management
   litellm:
-    # Aria v3 freeze: pinned to stable release v1.81.12 (2026-02-21)
-    # SECURITY: DO NOT upgrade past v1.81.12 — PyPI litellm 1.82.7/1.82.8 compromised (2026-03-24)
-    image: ghcr.io/berriai/litellm:main-v1.81.12-stable@sha256:bbe33922e37bb76a065f85b847cb34744e98b408df66c6c4b4425e48b9e8c573
+    # SECURITY: pinned to the reviewed v1.114.2 stable release.
+    image: ghcr.io/berriai/litellm:v1.114.2@sha256:bbd6a42197374609fba9da8ca2e4a48d96cae2c60662d94ecd4627fe3481bec3
     container_name: litellm
     restart: unless-stopped
     environment:
@@ -279,7 +278,7 @@ services:
 
   # Prometheus for metrics (optional: docker compose --profile monitoring up -d)
   prometheus:
-    image: prom/prometheus:v2.51.0
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: prometheus
     restart: unless-stopped
     profiles: ["monitoring"]
@@ -310,7 +309,7 @@ services:
 
   # Grafana for dashboards (optional: docker compose --profile monitoring up -d)
   grafana:
-    image: grafana/grafana:11.4.0
+    image: grafana/grafana:13.1.0@sha256:121a7a9ece6dc10b969f1f96eed64b4f07dfac0d0b8abc070f7cb83bbde86f63
     container_name: grafana
     restart: unless-stopped
     profiles: ["monitoring"]
@@ -417,7 +416,7 @@ services:
 
   # PgAdmin for database management (optional: docker compose --profile monitoring up -d)
   pgadmin:
-    image: dpage/pgadmin4:8.14
+    image: dpage/pgadmin4:9.20.0@sha256:be5b963a2c81bef2aef121e88d0258842b9594f096d83eb95ab6b11f071e1077
     container_name: aria-pgadmin
     restart: unless-stopped
     profiles: ["monitoring"]
@@ -672,7 +671,7 @@ services:
   # Enable: docker compose --profile tracing up -d jaeger
   # UI: http://localhost:16686  |  OTLP gRPC: localhost:4317
   jaeger:
-    image: jaegertracing/all-in-one:1.62
+    image: jaegertracing/all-in-one:1.76.0@sha256:ab6f1a1f0fb49ea08bcd19f6b84f6081d0d44b364bde148e1798eb5816bacac
     container_name: aria-jaeger
     restart: unless-stopped
     profiles: ["tracing"]

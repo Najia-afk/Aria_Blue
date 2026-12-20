@@ -96,6 +96,7 @@ async def api_models_config():
         "agent_aliases": catalog.get("agent_aliases", {}),
         "criteria": catalog.get("criteria", {}),
         "tasks": tasks,
+        "providers": catalog.get("providers", {}),
         "models": models,
     }
 

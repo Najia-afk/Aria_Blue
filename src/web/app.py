@@ -643,7 +643,7 @@ def create_app():
                     },
                     {
                         'id': 'openrouter',
-                        'name': 'OpenRouter',
+                        'name': 'Cloud providers',
                         'icon': '🌐',
                         'port': 'Configured provider',
                         'clickable': False,

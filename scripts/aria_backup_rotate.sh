@@ -36,9 +36,31 @@ fi
 
 VAULT_DIR="${VAULT_DIR:-${HOME}/aria_vault}"
 BACKUP_ROOT="${VAULT_DIR}/backups/postgres_daily"
-KEEP_DAYS="${KEEP_DAYS:-7}"
 DEST="${BACKUP_DEST_DIR:-}"
 DEST_KEEP_DAYS="${BACKUP_DEST_KEEP_DAYS:-}"
+
+WORKSPACE_CONFIG="${ARIA_DIR}/aria_models/workspace.yaml"
+retention_value() {
+    python3 - "$WORKSPACE_CONFIG" "$1" <<'PY'
+import sys
+import yaml
+path, dotted = sys.argv[1:3]
+try:
+    catalog = yaml.safe_load(open(path, encoding="utf-8")) or {}
+    value = catalog
+    for key in dotted.split("."):
+        value = value[key]
+    print(value)
+except Exception:
+    raise SystemExit(1)
+PY
+}
+if [ -z "${KEEP_DAYS:-}" ]; then
+    KEEP_DAYS="$(retention_value "retention.backups.local_keep_days" 2>/dev/null || echo 7)"
+fi
+if [ -z "${DEST_KEEP_DAYS:-}" ]; then
+    DEST_KEEP_DAYS="$(retention_value "retention.backups.destination_keep_days" 2>/dev/null || echo 30)"
+fi
 RUN_NAME='^20[0-9]{6}_[0-9]{6}$'
 FAILED=false
 

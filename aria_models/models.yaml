@@ -10,6 +10,20 @@ providers:
     baseUrl: http://litellm:4000/v1
     apiKey: ${LITELLM_MASTER_KEY}
     api: openai-completions
+  openrouter:
+    name: OpenRouter
+    provider_label: openrouter
+    balance_url: https://openrouter.ai/api/v1/auth/key
+    balance_api_key_env: OPEN_ROUTER_KEY
+  moonshot:
+    name: Moonshot
+    provider_label: moonshot
+    balance_url: https://api.moonshot.ai/v1/users/me/balance
+    balance_api_key_env: MOONSHOT_KIMI_KEY
+  local:
+    name: Local
+    provider_label: local
+    status: free
 
 # Routing — fallbacks derived from per-model fallback_order
 # General requests use free OpenRouter models; MLX is reserved for sentiment.

@@ -35,7 +35,7 @@ Data moves along one path, and each layer talks only to the one next to it:
 - **Every model call goes through one gateway**, the LiteLLM proxy (the service `litellm`), configured from the catalog `aria_models/models.yaml`. Reasoning runs on free models of one provider; two local models on the host serve embeddings and sentiment.
 - **The dashboard**, `src/web/`, is a Flask application that shows what the API answers.
 
-On 19 December 2026 the generated reference counted 366 API routes, 68 tables in two schemas, 355 tools in 46 skills, 24 scheduled jobs of which 17 are enabled, and 6 models in the catalog. The pages of [docs/reference/](docs/reference/) are written from the code, and a test fails when one is out of date: read the current numbers there. The longer explanation is [ARCHITECTURE.md](ARCHITECTURE.md), which also lists [what she is built with](ARCHITECTURE.md#built-with).
+The pages of [docs/reference/](docs/reference/) are generated from the live code and catalogs, and a test fails when they are out of date. Read those pages for the current routes, tables, tools, jobs and models; do not treat a historical count as a limit or a version. The longer explanation is [ARCHITECTURE.md](ARCHITECTURE.md), which also lists [what she is built with](ARCHITECTURE.md#built-with).
 
 ## What she can do
 

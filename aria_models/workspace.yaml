@@ -6,6 +6,34 @@
 # this file cannot loosen them.
 schema_version: 1
 
+# Personal assistant retention policy. The defaults are conservative: a personal assistant
+# keeps meaningful work and memory, but bounded operational/session rows are pruned.
+# Each value is read by the background loops and by cleanup commands; no retention number
+# is duplicated in API or engine code.
+retention:
+  sessions:
+    interactive_days: 30
+    cron_days: 1
+    swarm_days: 1
+    subagent_hours: 1
+    ghost_minutes: 60
+    stale_interval_seconds: 21600
+    ghost_interval_seconds: 600
+    cron_interval_seconds: 3600
+  memories:
+    semantic: forever
+    working_memory_prune_interval_seconds: 3600
+    working_memory_checkpoint_hours: 24
+  request_log:
+    days: 14
+  runs:
+    lifetime: forever
+  tickets:
+    lifetime: forever
+  backups:
+    local_keep_days: 7
+    destination_keep_days: 30
+
 artifacts:
   # Categories a write may name (aria_memories/<category>/). lifetime is how long a file of the
   # category is meant to live: forever, heartbeat (until the next one) or a count of hours or

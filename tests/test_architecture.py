@@ -176,7 +176,7 @@ class TestHostPortableProductionPaths:
         content = open(path, encoding="utf-8", errors="ignore").read()
         assert "text-embedding-3-small" not in content
         assert "http://litellm:4000" not in content
-        assert "renderPipelineConfig(d)" in content
+        assert "loadPipelineConfig()" in content
 
 class TestCriticalFilesExist:
     """Key files must exist in the repo."""

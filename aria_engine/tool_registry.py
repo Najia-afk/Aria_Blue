@@ -875,15 +875,20 @@ class ToolRegistry:
         )
         return self._core_infra_skills()
 
-    def _remember_executed(self, tool_call_id: str, tool_result: ToolResult) -> None:
+    def _executed_key(self, tool_call_id: str, scope_id: str | None) -> str:
+        scope = str(scope_id or "").strip()
+        return f"{scope}:{tool_call_id}" if scope else tool_call_id
+
+    def _remember_executed(self, tool_call_id: str, tool_result: ToolResult, scope_id: str | None = None) -> None:
         """Keep a result for a replay of its id; the oldest leave when the count or the size is over (S-245).
 
         The newest always stays, whatever its size.
         """
-        previous = self._executed_cache.pop(tool_call_id, None)
+        key = self._executed_key(tool_call_id, scope_id)
+        previous = self._executed_cache.pop(key, None)
         if previous is not None:
             self._executed_cache_chars -= len(previous.content or "")
-        self._executed_cache[tool_call_id] = tool_result
+        self._executed_cache[key] = tool_result
         self._executed_cache_chars += len(tool_result.content or "")
         while len(self._executed_cache) > 1 and (
             len(self._executed_cache) > self._executed_cache_max
@@ -897,6 +902,7 @@ class ToolRegistry:
         tool_call_id: str,
         function_name: str,
         arguments: str | dict[str, Any],
+        scope_id: str | None = None,
     ) -> ToolResult:
         """
         Execute a tool call from the LLM.
@@ -910,9 +916,10 @@ class ToolRegistry:
             ToolResult with stringified content
         """
         # ARIA-REV-115: Idempotency — return cached result for duplicate tool_call_id
-        if tool_call_id and tool_call_id in self._executed_cache:
+        key = self._executed_key(tool_call_id, scope_id)
+        if tool_call_id and key in self._executed_cache:
             logger.debug("Idempotent replay for tool_call_id=%s", tool_call_id)
-            return self._executed_cache[tool_call_id]
+            return self._executed_cache[key]
 
         start = time.monotonic()
 
@@ -1067,7 +1074,7 @@ class ToolRegistry:
 
             # ARIA-REV-115: Cache successful results for idempotency
             if tool_call_id and tool_result.success:
-                self._remember_executed(tool_call_id, tool_result)
+                self._remember_executed(tool_call_id, tool_result, scope_id)
 
             return tool_result
 

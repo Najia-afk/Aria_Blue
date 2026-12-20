@@ -41,6 +41,14 @@ _NUMBERS = (
     "request_log.flush_seconds", "request_log.tables_per_row", "request_log.read.default_minutes",
     "request_log.read.max_minutes", "request_log.read.default_limit", "request_log.read.max_limit",
     "request_log.read.max_groups",
+    "retention.sessions.interactive_days", "retention.sessions.cron_days",
+    "retention.sessions.swarm_days", "retention.sessions.subagent_hours",
+    "retention.sessions.ghost_minutes", "retention.sessions.stale_interval_seconds",
+    "retention.sessions.ghost_interval_seconds", "retention.sessions.cron_interval_seconds",
+    "retention.memories.working_memory_prune_interval_seconds",
+    "retention.memories.working_memory_checkpoint_hours",
+    "retention.request_log.days", "retention.backups.local_keep_days",
+    "retention.backups.destination_keep_days",
     "digests.review.default_hours", "digests.review.max_hours", "digests.review.rows",
     "digests.review.text_chars", "digests.brief.feedback_posts", "digests.brief.feedback_chars",
     "digests.brief.published_posts", "digests.brief.activities", "digests.brief.text_chars",
@@ -90,6 +98,14 @@ def check_workspace(catalog: dict[str, Any]) -> dict[str, Any]:
         number = _at(catalog, dotted)
         if isinstance(number, bool) or not isinstance(number, (int, float)) or number <= 0:
             raise ValueError(f"workspace.yaml: '{dotted}' must be a number greater than zero")
+    for dotted in (
+        "retention.memories.semantic",
+        "retention.runs.lifetime",
+        "retention.tickets.lifetime",
+    ):
+        lifetime = _at(catalog, dotted)
+        if lifetime != "forever":
+            raise ValueError(f"workspace.yaml: '{dotted}' must be 'forever'")
     _check_memory_scope(catalog)
     return catalog
 
@@ -130,3 +146,8 @@ def value(*keys: str) -> Any:
 def categories() -> tuple[str, ...]:
     """Names of the categories a write may name, sorted."""
     return tuple(sorted(value("artifacts", "categories")))
+
+
+def retention() -> dict[str, Any]:
+    """The checked retention policy, in one place for session, memory and backup loops."""
+    return dict(load_workspace().get("retention") or {})

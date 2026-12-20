@@ -525,7 +525,7 @@
     }
 
     // Surfaces the actual reason for cron/LLM failures instead of a bare red
-    // dot — recent OpenRouter free-tier exhaustion trips the LLM circuit
+    // dot — recent free-provider quota exhaustion trips the LLM circuit
     // breaker and cascades into every cron job that calls an LLM, which
     // otherwise just looks like generic unexplained "down" everywhere.
     async function applyLlmQuotaStatus() {
@@ -545,7 +545,7 @@
                 const llmSub = document.querySelector('.arch-node[data-node="llm"] .arch-node-sub');
                 if (llmSub) {
                     llmSub.textContent = quotaExhausted
-                        ? '⚠ Free daily quota exhausted (OpenRouter)'
+                        ? '⚠ Free daily quota exhausted'
                         : '⚠ Circuit breaker open (recent LLM failures)';
                 }
                 const cronSub = document.getElementById('archCronSub');

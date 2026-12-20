@@ -2,7 +2,11 @@
 FROM python:3.13-alpine
 
 RUN apk add --no-cache git bash curl jq && \
-    pip install --no-cache-dir httpx pyyaml structlog pytest
+    pip install --no-cache-dir \
+      "httpx==0.29.0" \
+      "PyYAML==6.0.3" \
+      "structlog==25.5.0" \
+      "pytest==9.1.1"
 
 WORKDIR /sandbox
 

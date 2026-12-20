@@ -1,22 +1,22 @@
 # Aria Brain API - Requirements (v3.0)
 # ORM: SQLAlchemy 2 async + psycopg 3 driver
 # GraphQL: Strawberry
-fastapi>=0.109.0
-uvicorn[standard]>=0.27.0
-SQLAlchemy[asyncio]>=2.0.25
+fastapi>=0.168.3
+uvicorn[standard]>=0.58.0
+SQLAlchemy[asyncio]>=2.1.10
 psycopg[binary]>=3.1.0
 greenlet>=3.0.0
-pydantic>=2.5.0
+pydantic>=2.14.4
 python-multipart>=0.0.6
-httpx>=0.26.0
+httpx>=0.29.0
 python-dotenv>=1.0.0
 prometheus-fastapi-instrumentator>=6.1.0
 strawberry-graphql[fastapi]>=0.220.0
 pgvector>=0.3.0
 # aria_engine dependencies (mounted via volume)
-apscheduler>=3.10.0,<4.0.0
-# SECURITY: pinned to 1.82.0 — versions 1.82.7 & 1.82.8 contain supply-chain malware (2026-03-24)
-litellm==1.82.0
+apscheduler>=3.11.3,<4.0.0
+# SECURITY: pinned to the reviewed LiteLLM 1.114.2 line.
+litellm==1.114.2
 pyyaml>=6.0
 psutil>=5.9.0
 numpy>=1.26.0,<3.0.0

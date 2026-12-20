@@ -6,10 +6,10 @@ Every component the stack is made of, with its version and licence. The policy i
 
 | Standing | Components |
 |---|---|
-| allowed | 135 |
+| allowed | 130 |
 | separate service | 0 |
 | exception | 6 |
-| to confirm | 41 |
+| to confirm | 47 |
 | not allowed | 0 |
 
 ## Exceptions
@@ -27,136 +27,138 @@ Every component the stack is made of, with its version and licence. The policy i
 | Component | Version | Where | Licence | Read from | Standing |
 |---|---|---|---|---|---|
 | aiohappyeyeballs | 2.7.1 | aria-api, aria-brain, aria-engine | PSF-2.0 | installed metadata (classifier) | allowed |
-| aiohttp | 3.14.3 | aria-brain | – | to confirm | to confirm |
-| aiohttp | 3.14.4 | aria-engine | Apache-2.0 AND MIT | installed metadata (License-Expression) | allowed |
+| aiohttp | 3.14.4 | aria-brain, aria-engine | Apache-2.0 AND MIT | installed metadata (License-Expression) | allowed |
 | aiohttp | 3.14.5 | aria-api | Apache-2.0 AND MIT | installed metadata (License-Expression) | allowed |
 | aiosignal | 1.4.0 | aria-api, aria-brain, aria-engine | Apache-2.0 | installed metadata (classifier) | allowed |
 | annotated-doc | 0.0.5 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | annotated-types | 0.8.0 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| anyio | 4.12.1 | aria-sandbox | – | to confirm | to confirm |
+| anyio | 4.12.1 | aria-sandbox | MIT | installed metadata (License-Expression) | allowed |
 | anyio | 4.15.1 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| APScheduler | 3.11.3 | aria-api, aria-brain, aria-engine | MIT | installed metadata (classifier) | allowed |
+| apscheduler | 3.11.3 | aria-api, aria-brain, aria-engine | MIT | installed metadata (classifier) | allowed |
 | asyncpg | 0.31.0 | aria-brain, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | attrs | 26.1.0 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | blinker | 1.9.0 | aria-web | MIT | installed metadata (classifier) | allowed |
-| certifi | 2026.10.18 | aria-api | MPL-2.0 | installed metadata (classifier) | exception |
-| certifi | 2026.2.25 | aria-sandbox | – | to confirm | to confirm |
-| certifi | 2026.7.22 | aria-brain, aria-engine, aria-web | MPL-2.0 | installed metadata (classifier) | exception |
+| boto3 | 1.45.5 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| botocore | 1.45.5 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| cachetools | 7.3.6 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| certifi | 2026.11.20 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| certifi | 2026.2.25 | aria-sandbox | MPL-2.0 | installed metadata (classifier) | exception |
+| certifi | 2026.7.22 | aria-web | MPL-2.0 | installed metadata (classifier) | exception |
 | cffi | 2.1.1 | aria-brain, aria-engine, aria-web | MIT-0 | installed metadata (License-Expression) | allowed |
-| charset-normalizer | 3.5.1 | aria-brain, aria-web | MIT | installed metadata (License) | allowed |
-| charset-normalizer | 3.5.2 | aria-api, aria-engine | MIT | installed metadata (License) | allowed |
+| charset-normalizer | 3.5.1 | aria-web | MIT | installed metadata (License) | allowed |
+| charset-normalizer | 3.5.2 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License) | allowed |
 | click | 8.5.0 | aria-api, aria-brain, aria-engine, aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | cloudpickle | 3.1.2 | aria-api | BSD-3-Clause | installed metadata (classifier) | allowed |
 | cross-web | 0.7.0 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| cryptography | 50.0.1 | aria-brain, aria-web | Apache-2.0 OR BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| cryptography | 50.0.2 | aria-engine | Apache-2.0 OR BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| fastapi | 0.141.1 | aria-brain | – | to confirm | to confirm |
-| fastapi | 0.142.2 | aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| fastapi | 0.146.0 | aria-api | MIT | installed metadata (License-Expression) | allowed |
+| cross-web | 0.9.0 | aria-brain, aria-engine | – | to confirm | to confirm |
+| cryptography | 50.0.1 | aria-web | Apache-2.0 OR BSD-3-Clause | installed metadata (License-Expression) | allowed |
+| cryptography | 50.0.2 | aria-brain, aria-engine | Apache-2.0 OR BSD-3-Clause | installed metadata (License-Expression) | allowed |
+| fastapi | 0.168.3 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
 | fastuuid | 0.14.0 | aria-api, aria-brain, aria-engine | BSD-3-Clause | installed metadata (classifier) | allowed |
-| filelock | 4.0.12 | aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| filelock | 4.0.3 | aria-brain | – | to confirm | to confirm |
+| filelock | 4.0.12 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | filelock | 4.2.2 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| Flask | 3.1.3 | aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
+| flask | 3.1.3 | aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | flask-cors | 6.0.5 | aria-web | MIT | installed metadata (License-Expression) | allowed |
-| Flask-WTF | 1.3.0 | aria-web | BSD-3-Clause | installed metadata (classifier) | allowed |
+| flask-wtf | 1.3.0 | aria-web | BSD-3-Clause | installed metadata (classifier) | allowed |
 | frozenlist | 1.8.0 | aria-api, aria-brain, aria-engine | Apache-2.0 | installed metadata (License) | allowed |
 | fsspec | 2026.9.0 | aria-api, aria-brain, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | gevent | 26.9.0 | aria-web | MIT | installed metadata (License) | allowed |
 | graphql-core | 3.3.0 | aria-api | MIT | installed metadata (License-Expression) | allowed |
+| graphql-core | 3.3.2 | aria-brain, aria-engine | – | to confirm | to confirm |
 | greenlet | 3.5.6 | aria-api, aria-brain, aria-engine, aria-web | MIT AND PSF-2.0 | installed metadata (License-Expression) | allowed |
 | gunicorn | 26.2.0 | aria-web | MIT | installed metadata (License-Expression) | allowed |
 | h11 | 0.16.0 | aria-api, aria-brain, aria-engine, aria-sandbox | MIT | installed metadata (classifier) | allowed |
+| h2 | 4.4.1 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
 | hf-xet | 1.6.0 | aria-brain, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | hf-xet | 1.7.0 | aria-api | Apache-2.0 | installed metadata (License-Expression) | allowed |
+| hpack | 4.2.0 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
 | httpcore | 1.0.9 | aria-api, aria-brain, aria-engine, aria-sandbox | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | httpcore2 | 2.13.1 | aria-brain, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | httpcore2 | 2.14.0 | aria-api | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | httptools | 0.8.0 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | httptools | 0.9.0 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| httpx | 0.28.1 | aria-api, aria-brain, aria-engine, aria-sandbox | BSD-3-Clause | installed metadata (classifier) | allowed |
+| httpx | 0.29.0 | aria-api, aria-brain, aria-engine, aria-sandbox | – | to confirm | to confirm |
 | httpx-sse | 0.4.3 | aria-brain, aria-engine | MIT | installed metadata (License) | allowed |
 | httpx2 | 2.13.1 | aria-brain, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | httpx2 | 2.14.0 | aria-api | BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| huggingface_hub | 1.33.0 | aria-brain, aria-engine | Apache-2.0 | installed metadata (classifier) | allowed |
-| huggingface_hub | 2.2.0 | aria-api | Apache-2.0 | installed metadata (classifier) | allowed |
-| idna | 3.11 | aria-sandbox | – | to confirm | to confirm |
+| huggingface-hub | 1.33.0 | aria-brain, aria-engine | Apache-2.0 | installed metadata (classifier) | allowed |
+| huggingface-hub | 2.2.0 | aria-api | Apache-2.0 | installed metadata (classifier) | allowed |
+| hyperframe | 6.1.0 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| idna | 3.11 | aria-sandbox | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | idna | 3.20 | aria-api, aria-brain, aria-engine, aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| importlib_metadata | 9.0.1 | aria-api, aria-brain, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
-| iniconfig | 2.3.0 | aria-engine, aria-sandbox | MIT | installed metadata (License-Expression) | allowed |
+| importlib-metadata | 8.9.0 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| iniconfig | 2.3.0 | aria-brain, aria-engine, aria-sandbox | MIT | installed metadata (License-Expression) | allowed |
 | itsdangerous | 2.2.0 | aria-web | BSD-3-Clause | installed metadata (classifier) | allowed |
-| Jinja2 | 3.1.6 | aria-api, aria-brain, aria-engine, aria-web | BSD-3-Clause | installed metadata (classifier) | allowed |
+| jinja2 | 3.1.6 | aria-api, aria-brain, aria-engine, aria-web | BSD-3-Clause | installed metadata (classifier) | allowed |
 | jiter | 0.17.0 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| jmespath | 1.1.0 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
 | joblib | 1.6.0 | aria-api | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | jsonschema | 4.26.0 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | jsonschema-specifications | 2025.9.1 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| litellm | 1.82.0 | aria-api, aria-brain, aria-engine | MIT | installed metadata (classifier) | allowed |
-| MarkupSafe | 3.0.3 | aria-brain, aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| MarkupSafe | 3.0.4 | aria-api, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
+| litellm | 1.114.2 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| markupsafe | 3.0.3 | aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
+| markupsafe | 3.0.4 | aria-api, aria-brain, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | mcp | 1.30.0 | aria-brain, aria-engine | MIT | installed metadata (classifier) | allowed |
 | multidict | 6.9.1 | aria-brain, aria-engine | Apache-2.0 | installed metadata (License) | allowed |
 | multidict | 7.1.0 | aria-api | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | narwhals | 2.27.1 | aria-api | MIT | installed metadata (License-Expression) | allowed |
 | numpy | 2.5.4 | aria-api | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | installed metadata (License-Expression) | allowed |
-| openai | 3.19.2 | aria-brain | – | to confirm | to confirm |
-| openai | 3.24.0 | aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
+| openai | 3.24.0 | aria-brain, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | openai | 3.35.1 | aria-api | Apache-2.0 | installed metadata (License-Expression) | allowed |
-| opentelemetry-api | 1.45.0 | aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
+| opentelemetry-api | 1.45.0 | aria-brain, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | opentelemetry-api | 1.45.1 | aria-api | Apache-2.0 | installed metadata (License-Expression) | allowed |
-| packaging | 26.0 | aria-sandbox | – | to confirm | to confirm |
+| packaging | 26.0 | aria-sandbox | Apache-2.0 OR BSD-2-Clause | installed metadata (License-Expression) | allowed |
 | packaging | 26.3 | aria-api, aria-brain, aria-engine | Apache-2.0 OR BSD-2-Clause | installed metadata (License-Expression) | allowed |
 | pgvector | 0.5.0 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | pgvector | 0.5.1 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| pip | 25.3 | aria-sandbox | – | to confirm | to confirm |
-| pip | 26.2.1 | aria-api, aria-brain, aria-engine, aria-web | – | to confirm | to confirm |
-| pluggy | 1.6.0 | aria-engine, aria-sandbox | MIT | installed metadata (classifier) | allowed |
-| prometheus_client | 0.26.0 | aria-api, aria-brain, aria-engine | Apache-2.0 AND BSD-2-Clause | installed metadata (License-Expression) | allowed |
+| pluggy | 1.6.0 | aria-brain, aria-engine, aria-sandbox | MIT | installed metadata (classifier) | allowed |
+| prometheus-client | 0.26.0 | aria-api, aria-brain, aria-engine | Apache-2.0 AND BSD-2-Clause | installed metadata (License-Expression) | allowed |
 | prometheus-fastapi-instrumentator | 8.1.0 | aria-api | ISC | installed metadata (License) | allowed |
+| prometheus-fastapi-instrumentator | 8.1.1 | aria-brain, aria-engine | – | to confirm | to confirm |
 | propcache | 0.5.4 | aria-api, aria-brain, aria-engine | Apache-2.0 | installed metadata (License) | allowed |
-| psutil | 7.2.2 | aria-api | BSD-3-Clause | installed metadata (License) | allowed |
+| psutil | 7.2.2 | aria-api, aria-brain, aria-engine | BSD-3-Clause | installed metadata (License) | allowed |
+| psycopg | 3.3.10 | aria-brain, aria-engine | – | to confirm | to confirm |
 | psycopg | 3.3.6 | aria-api | LGPL-3.0-only | installed metadata (License-Expression) | exception |
+| psycopg-binary | 3.3.10 | aria-brain, aria-engine | – | to confirm | to confirm |
 | psycopg-binary | 3.3.6 | aria-api | LGPL-3.0-only | installed metadata (License-Expression) | exception |
 | psycopg2-binary | 2.9.13 | aria-web | LGPL-3.0-or-later | installed metadata (classifier) | exception |
 | pycparser | 3.0 | aria-brain, aria-engine, aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | pydantic | 2.13.5 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| pydantic | 2.14.1 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| pydantic_core | 2.46.5 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| pydantic_core | 2.50.1 | aria-api | MIT | installed metadata (License-Expression) | allowed |
+| pydantic | 2.14.4 | aria-api | – | to confirm | to confirm |
+| pydantic-core | 2.46.5 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| pydantic-core | 2.50.5 | aria-api | – | to confirm | to confirm |
 | pydantic-settings | 2.15.0 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | pydantic-settings | 2.16.0 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| Pygments | 2.19.2 | aria-sandbox | – | to confirm | to confirm |
-| Pygments | 2.21.0 | aria-engine | BSD-2-Clause | installed metadata (License-Expression) | allowed |
-| PyJWT | 2.15.0 | aria-brain | – | to confirm | to confirm |
-| PyJWT | 2.15.1 | aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| pyOpenSSL | 26.4.0 | aria-web | Apache-2.0 | installed metadata (classifier) | allowed |
-| pytest | 9.0.2 | aria-sandbox | – | to confirm | to confirm |
-| pytest | 9.1.1 | aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| pytest-asyncio | 1.4.0 | aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
+| pygments | 2.19.2 | aria-sandbox | BSD-3-Clause | installed metadata (classifier) | allowed |
+| pygments | 2.21.0 | aria-brain, aria-engine | BSD-2-Clause | installed metadata (License-Expression) | allowed |
+| pyjwt | 2.15.1 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| pyopenssl | 26.4.0 | aria-web | Apache-2.0 | installed metadata (classifier) | allowed |
+| pytest | 9.1.1 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| pytest | 9.2.0 | aria-sandbox | – | to confirm | to confirm |
+| pytest-asyncio | 1.4.0 | aria-brain, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | python-dateutil | 2.9.0.post0 | aria-api | Apache-2.0 AND BSD-3-Clause | installed metadata (classifier) | allowed |
-| python-dotenv | 1.2.3 | aria-brain | – | to confirm | to confirm |
-| python-dotenv | 1.2.4 | aria-api, aria-engine | BSD-3-Clause | installed metadata (License) | allowed |
+| python-dateutil | 4.0.0 | aria-brain, aria-engine | – | to confirm | to confirm |
+| python-dotenv | 1.2.4 | aria-api, aria-brain, aria-engine | BSD-3-Clause | installed metadata (License) | allowed |
 | python-multipart | 0.0.32 | aria-api, aria-brain, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
-| PyYAML | 6.0.3 | aria-api, aria-brain, aria-engine, aria-sandbox | MIT | installed metadata (classifier) | allowed |
+| pyyaml | 6.0.3 | aria-api, aria-brain, aria-engine | MIT | installed metadata (classifier) | allowed |
+| pyyaml | 6.0.5 | aria-sandbox | – | to confirm | to confirm |
 | referencing | 0.37.0 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| regex | 2026.9.10 | aria-brain | – | to confirm | to confirm |
-| regex | 2026.9.29 | aria-api, aria-engine | Apache-2.0 AND CNRI-Python | installed metadata (License-Expression) | allowed |
+| regex | 2026.9.29 | aria-api, aria-brain, aria-engine | Apache-2.0 AND CNRI-Python | installed metadata (License-Expression) | allowed |
 | requests | 2.34.2 | aria-api, aria-brain, aria-engine, aria-web | Apache-2.0 | installed metadata (classifier) | allowed |
-| rpds-py | 2026.6.3 | aria-brain | – | to confirm | to confirm |
-| rpds-py | 2026.9.1 | aria-api, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| rpds-py | 2026.9.1 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| s3transfer | 0.19.4 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
 | scikit-learn | 1.9.1 | aria-api | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | scipy | 1.18.1 | aria-api | BSD-3-Clause | installed metadata (classifier) | allowed |
 | six | 1.17.0 | aria-api | MIT | installed metadata (classifier) | allowed |
 | sniffio | 1.3.1 | aria-api, aria-brain, aria-engine | Apache-2.0 AND MIT | installed metadata (classifier) | allowed |
-| SQLAlchemy | 2.1.1 | aria-brain | – | to confirm | to confirm |
-| SQLAlchemy | 2.1.3 | aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| SQLAlchemy | 2.1.5 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| sse-starlette | 3.4.11 | aria-brain | – | to confirm | to confirm |
-| sse-starlette | 3.5.0 | aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
+| sqlalchemy | 2.1.10 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| sse-starlette | 3.5.0 | aria-brain, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | starlette | 1.7.0 | aria-brain, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | starlette | 1.9.0 | aria-api | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | strawberry-graphql | 0.336.0 | aria-api | MIT | installed metadata (License-Expression) | allowed |
+| strawberry-graphql | 0.347.3 | aria-brain, aria-engine | – | to confirm | to confirm |
 | structlog | 24.4.0 | aria-brain, aria-engine | MIT OR Apache-2.0 | installed metadata (License-Expression) | allowed |
-| structlog | 25.5.0 | aria-sandbox | – | to confirm | to confirm |
+| structlog | 25.5.0 | aria-sandbox | MIT OR Apache-2.0 | installed metadata (License-Expression) | allowed |
 | threadpoolctl | 3.7.0 | aria-api | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | tiktoken | 0.14.0 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
 | tokenizers | 0.23.2 | aria-brain, aria-engine | Apache-2.0 | installed metadata (classifier) | allowed |
@@ -164,41 +166,40 @@ Every component the stack is made of, with its version and licence. The policy i
 | tqdm | 4.70.1 | aria-api, aria-brain, aria-engine | MPL-2.0 AND MIT | installed metadata (License) | exception |
 | truststore | 0.10.4 | aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | truststore | 0.10.5 | aria-api | MIT | installed metadata (License-Expression) | allowed |
-| typing_extensions | 4.16.0 | aria-api, aria-brain, aria-engine | PSF-2.0 | installed metadata (License-Expression) | allowed |
+| typing-extensions | 4.16.0 | aria-api, aria-brain, aria-engine | PSF-2.0 | installed metadata (License-Expression) | allowed |
 | typing-inspection | 0.4.4 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| tzdata | 2026.6 | aria-brain, aria-engine | – | to confirm | to confirm |
 | tzlocal | 5.4.4 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | urllib3 | 2.8.0 | aria-api, aria-brain, aria-engine, aria-web | MIT | installed metadata (License-Expression) | allowed |
-| uvicorn | 0.54.0 | aria-api, aria-brain, aria-engine | BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| uvloop | 0.22.1 | aria-brain | – | to confirm | to confirm |
-| uvloop | 0.23.0 | aria-api, aria-engine | Apache-2.0 AND MIT | installed metadata (classifier) | allowed |
+| uvicorn | 0.58.0 | aria-api, aria-brain, aria-engine | – | to confirm | to confirm |
+| uvloop | 0.23.0 | aria-api, aria-brain, aria-engine | Apache-2.0 AND MIT | installed metadata (classifier) | allowed |
 | watchfiles | 1.3.0 | aria-api, aria-brain, aria-engine | MIT | installed metadata (classifier) | allowed |
 | websockets | 14.2 | aria-brain, aria-engine | BSD-3-Clause | installed metadata (classifier) | allowed |
 | websockets | 17.2 | aria-api | BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| Werkzeug | 3.1.8 | aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
-| WTForms | 3.2.2 | aria-web | BSD-3-Clause | installed metadata (classifier) | allowed |
+| werkzeug | 3.1.8 | aria-web | BSD-3-Clause | installed metadata (License-Expression) | allowed |
+| wtforms | 3.2.2 | aria-web | BSD-3-Clause | installed metadata (classifier) | allowed |
 | yarl | 1.25.1 | aria-api, aria-brain, aria-engine | Apache-2.0 | installed metadata (License) | allowed |
-| zipp | 4.1.0 | aria-brain | – | to confirm | to confirm |
-| zipp | 4.1.1 | aria-api, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| zope.event | 6.2 | aria-web | ZPL-2.1 | installed metadata (License-Expression) | allowed |
-| zope.interface | 8.6 | aria-web | ZPL-2.1 | installed metadata (License-Expression) | allowed |
+| zipp | 4.1.1 | aria-api, aria-brain, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| zope-event | 6.2 | aria-web | ZPL-2.1 | installed metadata (License-Expression) | allowed |
+| zope-interface | 8.6 | aria-web | ZPL-2.1 | installed metadata (License-Expression) | allowed |
 
 ## Images
 
 | Component | Version | Where | Licence | Read from | Standing |
 |---|---|---|---|---|---|
 | alpine | 3.20.6 | stacks/brain/docker-compose.yml: certs-init | – | to confirm | to confirm |
-| dpage/pgadmin4 | 8.14 | stacks/brain/docker-compose.yml: pgadmin | – | to confirm | to confirm |
+| dpage/pgadmin4 | 9.20.0 | stacks/brain/docker-compose.yml: pgadmin | – | to confirm | to confirm |
 | dperson/torproxy | latest | stacks/brain/docker-compose.yml: tor-proxy | – | to confirm | to confirm |
-| ghcr.io/berriai/litellm | main-v1.81.12-stable | stacks/brain/docker-compose.yml: litellm | – | to confirm | to confirm |
+| ghcr.io/berriai/litellm | v1.114.2 | stacks/brain/docker-compose.yml: litellm | – | to confirm | to confirm |
 | ghcr.io/browserless/chromium | v2.66.0 | stacks/brain/docker-compose.yml: aria-browser | – | to confirm | to confirm |
-| grafana/grafana | 11.4.0 | stacks/brain/docker-compose.yml: grafana | – | to confirm | to confirm |
-| jaegertracing/all-in-one | 1.62 | stacks/brain/docker-compose.yml: jaeger | – | to confirm | to confirm |
-| pgvector/pgvector | 0.8.2-pg17 | stacks/brain/docker-compose.yml: aria-db | – | to confirm | to confirm |
-| prom/prometheus | v2.51.0 | stacks/brain/docker-compose.yml: prometheus | – | to confirm | to confirm |
+| grafana/grafana | 13.1.0 | stacks/brain/docker-compose.yml: grafana | – | to confirm | to confirm |
+| jaegertracing/all-in-one | 1.76.0 | stacks/brain/docker-compose.yml: jaeger | – | to confirm | to confirm |
+| pgvector/pgvector | 1.0.0-pg17 | stacks/brain/docker-compose.yml: aria-db | – | to confirm | to confirm |
+| prom/prometheus | v3.17.0 | stacks/brain/docker-compose.yml: prometheus | – | to confirm | to confirm |
 | python | 3.13-alpine | stacks/sandbox/Dockerfile | – | to confirm | to confirm |
 | python | 3.13-slim | Dockerfile, src/api/Dockerfile, src/web/Dockerfile | – | to confirm | to confirm |
 | tecnativa/docker-socket-proxy | 0.2.0 | stacks/brain/docker-compose.yml: docker-socket-proxy | – | to confirm | to confirm |
-| traefik | v3.8.2 | stacks/brain/docker-compose.yml: traefik | – | to confirm | to confirm |
+| traefik | v3.8.3 | stacks/brain/docker-compose.yml: traefik | – | to confirm | to confirm |
 
 ## Models
 

@@ -285,9 +285,10 @@ class StreamManager:
         try:
             import time as _time
             compression_result = await self.tools.execute(
-                tool_call_id=f"compress_{session.id}_{int(_time.monotonic())}",
+                tool_call_id=f"compress_{getattr(session, 'id', getattr(session, 'session_id', 'session'))}_{int(_time.monotonic())}",
                 function_name="memory_compression__compress_session",
                 arguments={"hours_back": 6},
+                scope_id=str(getattr(session, "id", getattr(session, "session_id", "")) or ""),
             )
             if compression_result.success:
                 import json as _json
@@ -716,6 +717,9 @@ class StreamManager:
             turn_tools = await tools_for_turn(
                 self.config, self.tools, self._db_factory, session.agent_id, tools_for_llm, allowed_skills,
                 getattr(session, "system_prompt", None),
+                scope_id=str(
+                    getattr(session, "id", getattr(session, "session_id", "")) or ""
+                ),
             )
             tools_for_llm, allowed_skills = turn_tools.carried, turn_tools.allowed_skills
 
