@@ -20,3 +20,4 @@ fi
 
 ollama pull "$embedding_model"
 ollama pull "$sentiment_model"
+touch /tmp/ollama-models-ready

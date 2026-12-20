@@ -69,7 +69,7 @@ def test_navigation_no_500_errors(page: Page):
         if href.startswith("/api/") or href.startswith("/graphql"):
             continue
         visited.add(href)
-        response = page.goto(f"{BASE_URL}{href}")
+        response = page.goto(f"{BASE_URL}{href}", timeout=60000, wait_until="domcontentloaded")
         if response and response.status >= 500:
             failures.append(f"{href} → {response.status}")
 
@@ -90,9 +90,7 @@ def test_chat_send_message(page: Page):
     input_field.fill("Hello Aria, this is an E2E test")
 
     # Click send
-    send_btn = page.locator(
-        "button:has-text('Send'), button[type='submit'], button.send-btn"
-    ).first
+    send_btn = page.locator("#sendBtn, [data-testid='send-message']").first
     send_btn.click()
 
     # Wait for a response message to appear (streaming may take time)

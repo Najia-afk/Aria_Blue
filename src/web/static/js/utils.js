@@ -193,6 +193,11 @@ document.addEventListener('visibilitychange', () => {
     });
 });
 
+window.escapeHtml = window.escapeHtml || escapeHtml;
+window.showApiValue = window.showApiValue || showApiValue;
+window.formatFigure = window.formatFigure || formatFigure;
+window.pollWhenVisible = window.pollWhenVisible || pollWhenVisible;
+
 function showToast(message, type = 'info') {
     const existingToast = document.getElementById('toast');
     if (existingToast) {

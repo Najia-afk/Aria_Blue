@@ -443,7 +443,7 @@ def create_app():
                 params=request.args,
                 headers=upstream_headers,
                 data=request.get_data(),
-                timeout=30,
+                timeout=10,
             )
             # Build Flask response from upstream
             excluded_headers = {'content-encoding', 'transfer-encoding', 'connection', 'content-length'}

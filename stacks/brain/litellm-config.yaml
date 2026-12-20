@@ -6,7 +6,6 @@
 model_list:
   - model_name: qwen3.5_mlx
     litellm_params:
-      # OLD 9B: openai/mlx-community/Qwen3.5-9B-MLX-4bit
       model: openai/mlx-community/Qwen3.5-4B-MLX-4bit
       api_base: os.environ/MLX_API_BASE
       api_key: not-needed

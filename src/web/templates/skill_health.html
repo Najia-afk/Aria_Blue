@@ -193,7 +193,7 @@
 
 <!-- Skill Health Cards -->
 <div class="section-header">🔧 Per-Skill Health</div>
-<div id="health-container" class="health-grid">
+<div id="health-container" class="health-grid" data-health-state="loading">
     <div class="loading-spinner">Loading…</div>
 </div>
 {% endblock %}
@@ -202,6 +202,7 @@
 <script>
     async function loadHealthDashboard() {
         const hours = document.getElementById('hours-filter').value;
+        document.getElementById('health-container').dataset.healthState = 'loading';
 
         try {
             const resp = await fetch(`${API_BASE_URL}/skills/health/dashboard?hours=${hours}`);
@@ -211,7 +212,9 @@
             renderStats(data.overall);
             renderPatterns(data.patterns);
             renderSkillCards(data.skills);
+            document.getElementById('health-container').dataset.healthState = 'loaded';
         } catch (err) {
+            document.getElementById('health-container').dataset.healthState = 'error';
             document.getElementById('health-container').innerHTML =
                 `<div class="empty-state"><div class="icon">⚠️</div><p>Failed to load: ${escapeHtml(err.message)}</p></div>`;
         }
