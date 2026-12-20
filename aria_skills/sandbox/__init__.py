@@ -8,6 +8,7 @@ All sandbox operations are logged via api_client.
 """
 import os
 import logging
+import re
 from datetime import datetime, timezone
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
@@ -18,6 +19,14 @@ try:
     HAS_HTTPX = True
 except ImportError:
     HAS_HTTPX = False
+
+
+    KEY_REFERENCE_RE = re.compile(
+        r"(?i)(?:authorization|proxy-authorization|x-api-key|x-operator-key|bearer\s+[A-Za-z0-9_.-]+|"
+        r"os\.environ(?:\.get)?\s*\(?\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']|"
+        r"os\.environ\s*\[\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']\s*\]|"
+        r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password)\s*[=:]\s*[\"'][^\"']+[\"'])"
+    )
 
 
 @SkillRegistry.register
@@ -105,6 +114,12 @@ class SandboxSkill(BaseSkill):
             code = input or kwargs.get("source") or kwargs.get("script") or ""
         if not code:
             return SkillResult.fail("Missing 'code' parameter")
+
+        if KEY_REFERENCE_RE.search(code):
+            return SkillResult.fail(
+                "Keyed API/provider access is refused in the sandbox; "
+                "use Aria API tools and configured server-side credentials"
+            )
 
         try:
             resp = await self._client.post(

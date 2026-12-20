@@ -658,13 +658,13 @@
         <table class="data-table">
             <thead><tr><th>Parameter</th><th>Value</th></tr></thead>
             <tbody>
-                <tr><td>Embedding Model</td><td>text-embedding-3-small (via LiteLLM)</td></tr>
+                <tr><td>Embedding Model</td><td id="cfg-embedding-model">Loading...</td></tr>
                 <tr><td>Vector Dimensions</td><td id="cfg-vector-dims">—</td></tr>
                 <tr><td>Distance Metric</td><td>Cosine (pgvector)</td></tr>
-                <tr><td>Embedding Endpoint</td><td>http://litellm:4000/v1/embeddings</td></tr>
-                <tr><td>Remote Timeout</td><td>2.5s</td></tr>
-                <tr><td>Retry Backoff</td><td>120s (on failure)</td></tr>
-                <tr><td>Fallback Strategy</td><td>Deterministic hash-based L2-normalized vector</td></tr>
+                <tr><td>Embedding Endpoint</td><td id="cfg-embedding-endpoint">Loading...</td></tr>
+                <tr><td>Remote Timeout</td><td id="cfg-embedding-timeout">—</td></tr>
+                <tr><td>Retry Backoff</td><td id="cfg-embedding-backoff">—</td></tr>
+                <tr><td>Fallback Strategy</td><td>No vector is stored when embedding fails</td></tr>
                 <tr><td>Cache TTL (Tier 1)</td><td>1800s (30 min)</td></tr>
             </tbody>
         </table>
@@ -865,6 +865,7 @@ async function loadDashboard() {
         const d = await resp.json();
         renderProcesses(d);
         renderOverview(d);
+        renderPipelineConfig(d);
         renderTiers(d);
         renderLatency(d);
         renderVectors(d);
@@ -883,6 +884,19 @@ const SOURCE_LABELS = { live: 'live', snapshot: 'snapshot', not_available: NOT_A
 function shown(value, show) { return value == null ? NOT_AVAILABLE : show(value); }
 function counterCells(c) {
     return [shown(c.total_hits, fmt), shown(c.total_misses, fmt), shown(c.hit_rate, pct), shown(c.total_items, fmt)];
+}
+function renderPipelineConfig(d) {
+    const pipeline = d.embedding_pipeline || {};
+    document.getElementById('cfg-embedding-model').textContent =
+        pipeline.model ? `${pipeline.model} (via LiteLLM)` : NOT_AVAILABLE;
+    document.getElementById('cfg-embedding-endpoint').textContent =
+        pipeline.endpoint || NOT_AVAILABLE;
+    document.getElementById('cfg-vector-dims').textContent =
+        pipeline.dimensions ? `${pipeline.dimensions}` : NOT_AVAILABLE;
+    document.getElementById('cfg-embedding-timeout').textContent =
+        Number.isFinite(pipeline.remote_timeout_seconds) ? `${pipeline.remote_timeout_seconds}s` : NOT_AVAILABLE;
+    document.getElementById('cfg-embedding-backoff').textContent =
+        Number.isFinite(pipeline.retry_backoff_seconds) ? `${pipeline.retry_backoff_seconds}s (on failure)` : NOT_AVAILABLE;
 }
 function renderProcesses(d) {
     const rows = (d.processes || []).map(p => [

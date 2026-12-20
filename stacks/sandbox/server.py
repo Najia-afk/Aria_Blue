@@ -11,9 +11,22 @@ import subprocess
 import sys
 import tempfile
 from http.server import HTTPServer, BaseHTTPRequestHandler
+import re
 
 MAX_TIMEOUT = 120
 MAX_CODE_LENGTH = 50_000
+
+
+KEY_REFERENCE_RE = re.compile(
+    r"(?i)(?:authorization|proxy-authorization|x-api-key|x-operator-key|bearer\s+[A-Za-z0-9_.-]+|"
+    r"os\.environ(?:\.get)?\s*\(?\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']|"
+    r"os\.environ\s*\[\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']\s*\]|"
+    r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password)\s*[=:]\s*[\"'][^\"']+[\"'])"
+)
+
+
+def contains_key_reference(code: str) -> bool:
+    return bool(KEY_REFERENCE_RE.search(code or ""))
 
 
 class ExecHandler(BaseHTTPRequestHandler):
@@ -52,6 +65,13 @@ class ExecHandler(BaseHTTPRequestHandler):
 
         if len(code) > MAX_CODE_LENGTH:
             self._respond(400, {"error": f"Code exceeds {MAX_CODE_LENGTH} chars"})
+            return
+
+        if contains_key_reference(code):
+            self._respond(403, {
+                "error": "Keyed API/provider access is refused in the sandbox",
+                "reason": "Use the Aria API tools and configured server-side credentials instead",
+            })
             return
 
         # Write to temp file and execute via subprocess

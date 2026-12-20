@@ -34,6 +34,7 @@ KNOWN_SPLIT = {
     "OLLAMA_URL": {"<none>", "'http://host.docker.internal:11434'", "f'http://{DOCKER_HOST_IP}:11434'"},
     "MLX_URL": {"<none>", "f'http://{DOCKER_HOST_IP}:8080'"},
     "ARIA_OPERATOR_NAME": {"os.environ.get('ARIA_CREATOR_NAME', 'Najia')", "ARIA_CREATOR_NAME", "creator_name"},
+    "ARIA_ENV": {"'development'", "os.environ.get('FLASK_ENV', 'development')"},
     "TELEGRAM_CHAT_ID": {"<none>", "''", "'0'"},
 }
 

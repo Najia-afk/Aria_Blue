@@ -98,10 +98,14 @@ async def test_allowed_http_request_and_tunnel_are_relayed(monkeypatch):
     async with origin, server:
         reply = await _request(port, (
             f"GET http://public.test:{origin_port}/simple/?q=1 HTTP/1.1\r\nHost: public.test\r\n"
-            "Proxy-Authorization: Basic x\r\nUser-Agent: t\r\n\r\n").encode())
+            "Proxy-Authorization: Basic x\r\nAuthorization: Bearer secret\r\n"
+            "X-API-Key: secret\r\nCookie: session=secret\r\nUser-Agent: t\r\n\r\n").encode())
         assert reply.endswith(b"ok")
         assert seen[0].startswith(b"GET /simple/?q=1 HTTP/1.1\r\n")
         assert b"Proxy-Authorization" not in seen[0] and b"User-Agent: t" in seen[0]
+        assert b"Authorization:" not in seen[0]
+        assert b"X-API-Key:" not in seen[0]
+        assert b"Cookie:" not in seen[0]
 
         reader, writer = await asyncio.open_connection("127.0.0.1", port)
         writer.write(f"CONNECT public.test:{origin_port} HTTP/1.1\r\n\r\n".encode())

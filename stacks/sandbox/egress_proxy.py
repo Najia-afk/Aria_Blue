@@ -135,7 +135,14 @@ async def handle(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> 
                 up_reader, up_writer = await open_upstream(host, port)
                 headers = [
                     line for line in header_block.split(b"\r\n")
-                    if line and not line.lower().startswith((b"proxy-", b"connection:"))
+                    if line and not line.lower().startswith((
+                        b"proxy-",
+                        b"connection:",
+                        b"authorization:",
+                        b"x-api-key:",
+                        b"x-operator-key:",
+                        b"cookie:",
+                    ))
                 ]
                 up_writer.write(
                     f"{method} /{path} {version}\r\n".encode("latin-1")

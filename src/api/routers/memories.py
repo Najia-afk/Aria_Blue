@@ -31,6 +31,7 @@ from caller_scope import caller_scope
 try:
     from aria_models.loader import (
         get_embedding_model as _get_embedding_model,
+        get_embedding_dimensions as _get_embedding_dimensions,
         get_primary_model as _get_primary_model,
         get_task_model as _get_task_model,
         normalize_temperature as _normalize_temperature,
@@ -38,6 +39,8 @@ try:
 except ImportError:
     def _get_embedding_model() -> str:
         return ""
+    def _get_embedding_dimensions() -> int:
+        return 0
     def _get_primary_model() -> str:
         return ""
     def _get_task_model(task: str) -> str:
@@ -2005,6 +2008,13 @@ async def memory_cache_analytics(
     return {
         "cache_stats": cache_stats,
         "cache_stats_source": source,
+        "embedding_pipeline": {
+            "model": _get_embedding_model(),
+            "dimensions": _get_embedding_dimensions(),
+            "endpoint": f"{LITELLM_URL}/v1/embeddings",
+            "remote_timeout_seconds": float(os.getenv("EMBED_REMOTE_TIMEOUT_SECONDS", "2.5")),
+            "retry_backoff_seconds": int(os.getenv("EMBED_REMOTE_RETRY_AFTER_SECONDS", "120")),
+        },
         "processes": processes,
         "totals": _sum_of(processes),
         "tier_analytics": tier_analytics,
