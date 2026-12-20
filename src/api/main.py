@@ -108,7 +108,7 @@ def _ensure_runtime_heartbeat_artifact() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    print("🧠 Aria Brain API v3.0 starting up…")
+    print(f"🧠 Aria Brain API v{API_VERSION} starting up…")
     try:
         await ensure_schema()
         print("✅ Database schema ensured (SQLAlchemy 2 + psycopg3)")
