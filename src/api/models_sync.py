@@ -60,6 +60,18 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
     skipped = 0
 
     async with db_factory() as db:
+        # Delete or remap stale app-managed rows whose ID is no longer in YAML.
+        # Historical model_usage rows are intentionally left untouched.
+        catalog_ids = set(models_raw)
+        stale = await db.execute(
+            select(LlmModelEntry).where(
+                LlmModelEntry.app_managed == True,  # noqa: E712
+            )
+        )
+        for row in stale.scalars().all():
+            if row.id not in catalog_ids:
+                await db.delete(row)
+
         for model_id, entry in models_raw.items():
             litellm_block = entry.get("litellm", {})
             cost = entry.get("cost", {})
