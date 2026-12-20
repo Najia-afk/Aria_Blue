@@ -178,13 +178,20 @@ def test_the_compose_patch_fits_the_compose_file_and_reads_every_pinned_setting(
     # Every port the patch touches is published on the loopback address unless the operator says otherwise.
     ports = [line for line in removed if re.search(r"_PORT:-\d+\}:\$\{", line)]
     assert len(ports) >= 10
-    assert len([line for line in added if '"${ARIA_BIND_ADDRESS:-127.0.0.1}:${' in line]) == len(ports)
+    assert len([line for line in added
+                if '"${ARIA_BIND_ADDRESS:-127.0.0.1}:${' in line
+                or '"${ARIA_ADMIN_BIND_ADDRESS:-127.0.0.1}:${' in line]) == len(ports)
     # The pinned ranges are the default the browser skill has today.
     browser = (ROOT / "aria_skills" / "browser" / "__init__.py").read_text(encoding="utf-8")
     assert f'"{pinned["ARIA_BROWSER_LAN_CIDRS"]}"' in browser
     # No port of the compose file is left out of the patch.
     compose = COMPOSE.read_text(encoding="utf-8")
-    published = re.findall(r'^\s+- "(?:\$\{ARIA_BIND_ADDRESS:-127\.0\.0\.1\}:)?\$\{[A-Z_]+_PORT:-\d+\}:\$\{', compose, re.M)
+    published = re.findall(
+        r'^\s+- "(?:\$\{(?:ARIA_BIND_ADDRESS|ARIA_ADMIN_BIND_ADDRESS):-127\.0\.0\.1\}:)?'
+        r'\$\{[A-Z_]+_PORT:-\d+\}:\$\{',
+        compose,
+        re.M,
+    )
     assert len(published) == len(ports)
 
 

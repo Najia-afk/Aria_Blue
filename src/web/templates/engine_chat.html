@@ -2,7 +2,7 @@
 {% block title %}Aria Chat{% endblock %}
 
 {% block extra_css %}
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/styles/github-dark.min.css">
+<link rel="stylesheet" href="/static/vendor/css/highlight-github-dark.min.css">
 <style>
 /* ── Chat Layout ─────────────────────────────────────────────── */
 .chat-container {
@@ -1231,8 +1231,8 @@
 {% endblock %}
 
 {% block extra_js %}
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/highlight.js/11.9.0/highlight.min.js"></script>
+<script src="/static/vendor/js/marked.min.js"></script>
+<script src="/static/vendor/js/highlight.min.js"></script>
 <script src="/static/js/recall-sources.js?v={{ build_ts }}"></script>
 <script src="/static/js/session-children.js?v={{ build_ts }}"></script>
 

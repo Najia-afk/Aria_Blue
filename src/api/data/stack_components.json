@@ -225,25 +225,25 @@
    ]
   },
   {
-   "digest": "",
+   "digest": "d2af8974e95271638772e9e9524db5b9a6f58d6ec2d5d781400447b4a31c681e",
    "kind": "npm",
    "licence": "MIT",
    "licence_source": "src/web/static/vendor/versions.json",
    "name": "Chart.js",
-   "version": "unpinned, 4 and 4.4.1",
+   "version": "4.4.1",
    "where": [
-    "src/web/static/vendor/versions.json (remote)"
+    "src/web/static/vendor/versions.json"
    ]
   },
   {
-   "digest": "",
+   "digest": "f102bb61fb2ac45c3a611847edd9948faad0ab22a83a2dfa9974be5031079b15",
    "kind": "npm",
    "licence": "MIT",
    "licence_source": "src/web/static/vendor/versions.json",
    "name": "CodeMirror",
    "version": "5.65.16",
    "where": [
-    "src/web/static/vendor/versions.json (remote)"
+    "src/web/static/vendor/versions.json"
    ]
   },
   {
@@ -258,47 +258,36 @@
    ]
   },
   {
-   "digest": "",
+   "digest": "837a6fa5b0c736b52bbde2b2b6190f305da3fc9ed41681db5321507057b5c846",
    "kind": "npm",
    "licence": "BSD-3-Clause",
    "licence_source": "src/web/static/vendor/versions.json",
    "name": "highlight.js",
    "version": "11.9.0",
    "where": [
-    "src/web/static/vendor/versions.json (remote)"
+    "src/web/static/vendor/versions.json"
    ]
   },
   {
-   "digest": "",
-   "kind": "npm",
-   "licence": "OFL-1.1",
-   "licence_source": "src/web/static/vendor/versions.json",
-   "name": "Inter and JetBrains Mono",
-   "version": "unpinned (Google Fonts css2)",
-   "where": [
-    "src/web/static/vendor/versions.json (remote)"
-   ]
-  },
-  {
-   "digest": "",
+   "digest": "15fabce5b65898b32b03f5ed25e9f891a729ad4c0d6d877110a7744aa847a894",
    "kind": "npm",
    "licence": "MIT",
    "licence_source": "src/web/static/vendor/versions.json",
    "name": "marked",
-   "version": "unpinned",
+   "version": "12.0.2",
    "where": [
-    "src/web/static/vendor/versions.json (remote)"
+    "src/web/static/vendor/versions.json"
    ]
   },
   {
-   "digest": "",
+   "digest": "7f4930eba8f8541dbec28dca5bd5f787f8eef1cde0369ac9657b70bed230b3e0",
    "kind": "npm",
    "licence": "MIT",
    "licence_source": "src/web/static/vendor/versions.json",
    "name": "plotly.js",
    "version": "2.27.0",
    "where": [
-    "src/web/static/vendor/versions.json (remote)"
+    "src/web/static/vendor/versions.json"
    ]
   },
   {

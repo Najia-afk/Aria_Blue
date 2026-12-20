@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-368 routes. Every path is below the root path `/api` of the app.
+370 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -43,11 +43,13 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/soul/{filename}` | `read_soul_file` | api |
 | POST | `/soul/{filename}` | `write_soul_file` | api |
 | GET | `/admin/files/mind` | `list_mind_files` | api |
+| GET | `/admin/files/soul` | `list_soul_files` | api |
 | GET | `/admin/files/memories` | `list_memories_files` | api |
 | GET | `/files/memories` | `list_memories_files` | api |
 | GET | `/admin/files/agents` | `list_agents_files` | api |
 | GET | `/admin/files/souvenirs` | `list_souvenirs_files` | api |
 | GET | `/admin/files/mind/{path:path}` | `read_mind_file` | api |
+| GET | `/admin/files/soul/{path:path}` | `read_soul_file_from_browser` | api |
 | GET | `/admin/files/memories/{path:path}` | `read_memories_file` | api |
 | GET | `/files/memories/{path:path}` | `read_memories_file` | api |
 | GET | `/admin/files/agents/{path:path}` | `read_agents_file` | api |

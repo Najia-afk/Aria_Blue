@@ -7,6 +7,7 @@ import logging
 import os
 import secrets
 from datetime import datetime, timezone
+from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -225,6 +226,25 @@ async def list_mind_files():
     return _list_tree(_get_root_path("mind"))
 
 
+@files_router.get("/admin/files/soul")
+async def list_soul_files():
+    """List the approved soul and identity files."""
+    allowed = [
+        "SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md",
+        "HEARTBEAT.md", "BOOTSTRAP.md", "GOALS.md", "SECURITY.md",
+        "MEMORY.md", "SKILLS.md", "TOOLS.md", "AWAKENING.md",
+        "ORCHESTRATION.md",
+    ]
+    entries = []
+    root = Path(_get_root_path("mind"))
+    for name in allowed:
+        path = root / name
+        if path.is_file():
+            stat = path.stat()
+            entries.append({"path": name, "type": "file", "size": stat.st_size, "mtime": stat.st_mtime})
+    return entries
+
+
 # A page of the memories tree holds at most this many files (S-192).
 _FILES_PAGE_MAX = 200
 
@@ -279,6 +299,21 @@ async def list_souvenirs_files():
 async def read_mind_file(path: str):
     """Read a text file from /aria_mind."""
     return _read_root_file("mind", path)
+
+
+@files_router.get("/admin/files/soul/{path:path}")
+async def read_soul_file_from_browser(path: str):
+    """Read one approved soul or identity file."""
+    allowed = {
+        "SOUL.md", "IDENTITY.md", "USER.md", "AGENTS.md",
+        "HEARTBEAT.md", "BOOTSTRAP.md", "GOALS.md", "SECURITY.md",
+        "MEMORY.md", "SKILLS.md", "TOOLS.md", "AWAKENING.md",
+        "ORCHESTRATION.md",
+    }
+    name = Path(path).name
+    if name not in allowed or "/" in path or "\\" in path:
+        raise HTTPException(status_code=404, detail="Soul file not found")
+    return _read_root_file("mind", name)
 
 
 @files_router.get("/admin/files/memories/{path:path}")

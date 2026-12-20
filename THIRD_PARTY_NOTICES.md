@@ -6,7 +6,7 @@ Use this page to understand what the inventory means and where to find a compone
 
 | Standing | Components |
 |---|---|
-| allowed | 153 |
+| allowed | 152 |
 | separate service | 0 |
 | exception | 9 |
 | to confirm | 22 |
