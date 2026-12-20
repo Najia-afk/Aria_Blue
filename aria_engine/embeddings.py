@@ -27,7 +27,11 @@ from typing import Any
 
 import httpx
 
-from aria_models.loader import get_embedding_dimensions, get_embedding_model
+from aria_models.loader import (
+    get_embedding_context_window,
+    get_embedding_dimensions,
+    get_embedding_model,
+)
 from aria_engine.env import env
 
 logger = logging.getLogger("aria.embeddings")
@@ -105,10 +109,15 @@ def _reason(exc: Exception, timeout: float) -> str:
 
 async def _request(text: str, timeout: float) -> list[float]:
     """One request through the gateway. Raises on a transport error and on a vector that cannot be used."""
+    context_window = get_embedding_context_window()
+    # Character count is an approximation, not a tokenizer; one character per
+    # worst-case token gives the smallest bounded input for future Unicode text.
+    max_chars = max(1, context_window)
+    bounded_text = text if len(text) <= max_chars else text[:max_chars]
     async with httpx.AsyncClient() as client:
         response = await client.post(
             f"{LITELLM_URL}/v1/embeddings",
-            json={"model": get_embedding_model(), "input": text},
+            json={"model": get_embedding_model(), "input": bounded_text},
             headers={"Authorization": f"Bearer {LITELLM_KEY}"},
             timeout=httpx.Timeout(timeout),
         )

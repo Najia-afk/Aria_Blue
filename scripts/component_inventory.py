@@ -39,6 +39,14 @@ SCRIPT = "scripts/component_inventory.py"
 POLICY = "src/api/data/component_policy.yaml"
 INVENTORY = "src/api/data/stack_components.json"
 NOTICES = "THIRD_PARTY_NOTICES.md"
+NOTICES_DIR = "docs/legal/third-party"
+NOTICE_FILES = {
+    "policy": "policy.md",
+    "pypi": "python-packages.md",
+    "image": "images.md",
+    "model": "models.md",
+    "npm": "front-end.md",
+}
 LOCKS = "stacks/brain/locks"
 COMPOSE = "stacks/brain/docker-compose.yml"
 DOCKERFILES = ("Dockerfile", "src/api/Dockerfile", "src/web/Dockerfile", "stacks/sandbox/Dockerfile")
@@ -236,32 +244,69 @@ def _cell(value) -> str:
     return str(value or "–").replace("|", "\\|")
 
 
-def notices_text(components: list, policy: dict) -> str:
+def notices_index_text(components: list, policy: dict) -> str:
     graded = [(row, standing(row, policy)) for row in components]
     lines = [
         "# Third-party notices", "",
-        f"Generated from `{INVENTORY}` by `{SCRIPT}`; its `--check` mode fails when this page is out of date. "
-        f"Do not edit it. The map of all documents: [docs/index.md](docs/index.md).", "",
-        f"Every component the stack is made of, with its version and licence. The policy is `{POLICY}`: "
-        "open source, free, commercial use allowed; a copyleft licence only for a separate service that runs "
-        "unmodified. A licence is read from the installed package or from what the repository states, never "
-        f"downloaded; what could be read from neither is **{TO_CONFIRM}**. Each package carries its own licence "
-        "text in its installed metadata; a vendored front-end file carries it in its header.", "",
+        f"This is the purpose page for dependency information. Generated details are in the policy and the "
+        f"Python, image, model and front-end pages below. The source inventory is `{INVENTORY}`; "
+        f"`{SCRIPT}` writes all files and `--check` verifies them.", "",
+        "Use this page to understand what the inventory means and where to find a component. It is not a list "
+        "of every dependency. A licence source is an installed package, repository metadata or the image/model "
+        "policy; it is never fetched at generation time.", "",
         "| Standing | Components |", "|---|---|",
         *[f"| {name} | {sum(1 for _, found in graded if found == name)} |" for name in STANDINGS], "",
+        "## Read the details", "",
+        "| Subject | File |",
+        "|---|---|",
+        f"| Policy, decisions and exceptions | [policy.md]({NOTICES_DIR}/policy.md) |",
+        f"| Python packages | [python-packages.md]({NOTICES_DIR}/python-packages.md) |",
+        f"| Container images | [images.md]({NOTICES_DIR}/images.md) |",
+        f"| Models | [models.md]({NOTICES_DIR}/models.md) |",
+        f"| Front-end libraries | [front-end.md]({NOTICES_DIR}/front-end.md) |",
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def notices_section_text(kind: str, title: str, components: list, policy: dict) -> str:
+    graded = [(row, standing(row, policy)) for row in components if row["kind"] == kind]
+    lines = [
+        f"# {title}", "",
+        f"Generated from `{INVENTORY}` by `{SCRIPT}`. Edit the inventory owners, not this file.",
+        "",
+        "| Component | Version | Where | Licence | Read from | Standing |",
+        "|---|---|---|---|---|---|",
+    ]
+    lines += [f"| {_cell(row['name'])} | {_cell(row['version'])} | {_cell(', '.join(row['where']))} | "
+              f"{_cell(row['licence'])} | {_cell(row['licence_source'])} | {found} |"
+              for row, found in graded]
+    return "\n".join(lines) + "\n"
+
+
+def notices_policy_text(policy: dict) -> str:
+    lines = [
+        "# Licence policy and exceptions", "",
+        f"Policy source: `{POLICY}`. The inventory is `{INVENTORY}`.",
+        "",
+        "Components must be open source/free and commercially usable for this project. Copyleft licences "
+        "are accepted only for an image or other separate service that runs unmodified.",
+        "",
+        "## Exceptions", "",
+        "| Component | Licence | Since | Decision | Reason |",
+        "|---|---|---|---|---|",
     ]
     excepted = [entry for entry in policy.get("exceptions") or []]
-    if excepted:
-        lines += ["## Exceptions", "", "| Component | Licence | Since | Decision | Reason |", "|---|---|---|---|---|",
-                  *[f"| {_cell(e['name'])} | {_cell(e['licence'])} | {e['date']} | {_cell(e['decision'])} | {_cell(e['reason'])} |"
-                    for e in excepted], ""]
-    for kind, title in KINDS.items():
-        lines += [f"## {title}", "", "| Component | Version | Where | Licence | Read from | Standing |", "|---|---|---|---|---|---|"]
-        lines += [f"| {_cell(row['name'])} | {_cell(row['version'])} | {_cell(', '.join(row['where']))} | "
-                  f"{_cell(row['licence'])} | {_cell(row['licence_source'])} | {found} |"
-                  for row, found in graded if row["kind"] == kind]
-        lines.append("")
-    return "\n".join(lines)
+    lines += [f"| {_cell(e['name'])} | {_cell(e['licence'])} | {e['date']} | {_cell(e['decision'])} | {_cell(e['reason'])} |"
+              for e in excepted]
+    lines += ["", "## Still to confirm", "",
+              "A component with no licence source is marked `to confirm`. It is not automatically approved."]
+    return "\n".join(lines) + "\n"
+
+
+def notices_text(components: list, policy: dict) -> str:
+    """Compatibility wrapper for callers that render only the short notice index."""
+    return notices_index_text(components, policy)
 
 
 def _identity(row: dict) -> tuple:
@@ -282,15 +327,33 @@ def problems(root: Path = ROOT, paths=None) -> list:
     found += [f"licence outside the policy: {row['name']} {row['version']} ({row['licence']}, {row['kind']})"
               for row in kept if standing(row, policy) == "not allowed"]
     notices = root / NOTICES
-    if not notices.exists() or notices.read_text(encoding="utf-8") != notices_text(kept, policy):
-        found.append(f"{NOTICES} is out of date: run `python {SCRIPT}`")
+    expected = {
+        notices: notices_index_text(kept, policy),
+        root / NOTICES_DIR / NOTICE_FILES["policy"]: notices_policy_text(policy),
+        root / NOTICES_DIR / NOTICE_FILES["pypi"]: notices_section_text("pypi", "Python packages", kept, policy),
+        root / NOTICES_DIR / NOTICE_FILES["image"]: notices_section_text("image", "Container images", kept, policy),
+        root / NOTICES_DIR / NOTICE_FILES["model"]: notices_section_text("model", "Models", kept, policy),
+        root / NOTICES_DIR / NOTICE_FILES["npm"]: notices_section_text("npm", "Front-end libraries", kept, policy),
+    }
+    for path, text in expected.items():
+        if not path.exists() or path.read_text(encoding="utf-8") != text:
+            found.append(f"{path.relative_to(root)} is out of date: run `python {SCRIPT}`")
     return found
 
 
 def write(root: Path = ROOT, paths=None) -> list:
     components = build(root, paths)
+    policy = load_policy(root)
     (root / INVENTORY).write_text(inventory_text(components), encoding="utf-8")
-    (root / NOTICES).write_text(notices_text(components, load_policy(root)), encoding="utf-8")
+    (root / NOTICES).write_text(notices_index_text(components, policy), encoding="utf-8")
+    notices_dir = root / NOTICES_DIR
+    notices_dir.mkdir(parents=True, exist_ok=True)
+    (notices_dir / NOTICE_FILES["policy"]).write_text(notices_policy_text(policy), encoding="utf-8")
+    for kind, title in (("pypi", "Python packages"), ("image", "Container images"),
+                        ("model", "Models"), ("npm", "Front-end libraries")):
+        (notices_dir / NOTICE_FILES[kind]).write_text(
+            notices_section_text(kind, title, components, policy), encoding="utf-8"
+        )
     return components
 
 

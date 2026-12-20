@@ -79,6 +79,18 @@
    ]
   },
   {
+   "digest": "",
+   "kind": "image",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "ollama/ollama",
+   "version": "0.17.7",
+   "where": [
+    "stacks/brain/docker-compose.yml: aria-ollama",
+    "stacks/brain/docker-compose.yml: aria-ollama-models"
+   ]
+  },
+  {
    "digest": "sha256:5b07d56d9dff59b4dcfa6bb385f1870c9c4a2f30389bab4444e8d361e0739061",
    "kind": "image",
    "licence": null,
@@ -451,8 +463,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License)",
    "name": "boto3",
    "version": "1.45.5",
    "where": [
@@ -464,8 +476,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License)",
    "name": "botocore",
    "version": "1.45.5",
    "where": [
@@ -477,8 +489,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "cachetools",
    "version": "7.3.6",
    "where": [
@@ -490,8 +502,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MPL-2.0",
+   "licence_source": "installed metadata (classifier)",
    "name": "certifi",
    "version": "2026.11.20",
    "where": [
@@ -598,8 +610,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "cross-web",
    "version": "0.9.0",
    "where": [
@@ -633,8 +645,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "fastapi",
    "version": "0.168.3",
    "where": [
@@ -763,8 +775,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "graphql-core",
    "version": "3.3.2",
    "where": [
@@ -814,8 +826,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "h2",
    "version": "4.4.1",
    "where": [
@@ -850,8 +862,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "hpack",
    "version": "4.2.0",
    "where": [
@@ -923,8 +935,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "httpx",
    "version": "0.29.0",
    "where": [
@@ -1033,8 +1045,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "importlib-metadata",
    "version": "8.9.0",
    "where": [
@@ -1097,8 +1109,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (classifier)",
    "name": "jmespath",
    "version": "1.1.0",
    "where": [
@@ -1147,8 +1159,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "litellm",
    "version": "1.114.2",
    "where": [
@@ -1371,8 +1383,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "ISC",
+   "licence_source": "installed metadata (License)",
    "name": "prometheus-fastapi-instrumentator",
    "version": "8.1.1",
    "where": [
@@ -1409,8 +1421,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "LGPL-3.0-only",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "psycopg",
    "version": "3.3.10",
    "where": [
@@ -1432,8 +1444,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "LGPL-3.0-only",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "psycopg-binary",
    "version": "3.3.10",
    "where": [
@@ -1491,8 +1503,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "pydantic",
    "version": "2.14.4",
    "where": [
@@ -1514,8 +1526,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "pydantic-core",
    "version": "2.50.5",
    "where": [
@@ -1606,8 +1618,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "pytest",
    "version": "9.2.0",
    "where": [
@@ -1640,8 +1652,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "python-dateutil",
    "version": "4.0.0",
    "where": [
@@ -1691,8 +1703,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (classifier)",
    "name": "pyyaml",
    "version": "6.0.5",
    "where": [
@@ -1755,8 +1767,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (classifier)",
    "name": "s3transfer",
    "version": "0.19.4",
    "where": [
@@ -1814,8 +1826,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "sqlalchemy",
    "version": "2.1.10",
    "where": [
@@ -1873,8 +1885,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "strawberry-graphql",
    "version": "0.347.3",
    "where": [
@@ -2017,8 +2029,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License)",
    "name": "tzdata",
    "version": "2026.6",
    "where": [
@@ -2056,8 +2068,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "uvicorn",
    "version": "0.58.0",
    "where": [

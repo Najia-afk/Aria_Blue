@@ -10,6 +10,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [4.0.0] — 2026-12-20 — Production rebuild and portable model routing
+
+### Added
+- Linux systemd Ollama host-unit rendering.
+- A Docker-native Ollama fallback profile and portable host-model guidance.
+- A verified 768-dimension Nomic embedding route through LiteLLM.
+- Modular third-party notice pages split by Python packages, images, models, front-end libraries and licence policy.
+
+### Changed
+- The model catalog remains the source of truth for Nomic embeddings, Qwen2.5 sentiment fallback and MLX Qwen3.5 sentiment.
+- Retention, provider balances, flow, model routing and operator wording use configuration rather than copy-specific assumptions.
+- The live instance was rebuilt from a fresh `main` clone and its data restored only after a successful scratch rehearsal.
+- The README no longer repeats a product version; `aria_engine/version.py` remains the one version source.
+
+### Verified
+- Fresh-clone scratch stack: health, catalog, provider balances, architecture flow and three chat cycles passed.
+- Live rebuilt stack: API, web, database, LiteLLM, engine, brain and Traefik healthy.
+- Three live chat cycles and memory embedding warmup passed.
+- Architecture compliance: 0 errors.
+- MLX Qwen3.5 sentiment route returned `200`.
+- Nomic embedding route returned 768 dimensions.
+
+### Deferred
+- OAuth and public website exposure remain inactive.
+- Security hardening and public exposure are intentionally not enabled for this local operator setup.
+
+---
+
 ## 2026-12-19 — Tickets, memory scopes, the allowance, one dashboard
 
 **Theme:** Work becomes tickets, memory says whose it is and whether it still holds, the daily requests are shared out, the guards leave a record, and the dashboard is put in order. Installed in several deploys on 18 and 19 December. What each change means for Aria, in her tool vocabulary: [aria_mind/CHANGES.md](aria_mind/CHANGES.md). What an upgrade needs: [UPGRADING.md](UPGRADING.md).
@@ -47,7 +75,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Public posts** are sent from a stored draft only (`draft_id`), by another agent than the one that wrote it.
 - **Delegation** returns the delegate's answer; its transcript is read with a tool of its own, also in later sessions.
 - **Sentiment** is scored only for messages a person writes in an interactive session.
-- **One source for each fact.** The engine's limits are one group; shared variables have one reader (`aria_engine/env.py`); a skill has one manifest; her workspace's categories and limits are in `aria_models/workspace.yaml`; the version is written once (3.0.0).
+- **One source for each fact.** The engine's limits are one group; shared variables have one reader (`aria_engine/env.py`); a skill has one manifest; her workspace's categories and limits are in `aria_models/workspace.yaml`; the version is written once (`aria_engine/version.py`).
 
 ### Fixed
 - Twelve tools answered ok although nothing was stored. A failed write now names what was not stored, why, and what to do next.

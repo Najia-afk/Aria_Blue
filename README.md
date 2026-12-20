@@ -160,4 +160,4 @@ Before these comes decision 0: Aria is autonomous and stays so. A change is addi
 
 **Licence.** Source Available License. Use for learning, teaching, academic research, personal non-commercial projects and portfolio demonstration is free. Commercial use needs a licence from the owner. [LICENSE](LICENSE) holds the terms and says how to ask.
 
-**Status, 19 December 2026.** Version 3.0.0 (`aria_engine/version.py`). Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust, and publish none of its ports.
+**Status, 20 December 2026.** Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust, and publish none of its ports.

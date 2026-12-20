@@ -249,7 +249,7 @@ services:
       OPEN_ROUTER_KEY: ${OPEN_ROUTER_KEY:-${OPENROUTER_API_KEY:-}}
       OPEN_ROUTER_KEY_DEEP: ${OPEN_ROUTER_KEY_DEEP:-${OPENROUTER_API_KEY_DEEP:-${OPEN_ROUTER_KEY:-${OPENROUTER_API_KEY:-}}}}
       STORE_MODEL_IN_DB: "True"
-      OLLAMA_API_BASE: ${OLLAMA_URL:-http://host.docker.internal:11434}
+      OLLAMA_API_BASE: ${OLLAMA_API_BASE:-${OLLAMA_URL:-http://host.docker.internal:11434}}
       MLX_API_BASE: ${MLX_URL:-http://host.docker.internal:8080}/v1
       LITELLM_INTERNAL_PORT: ${LITELLM_INTERNAL_PORT:-4000}
     volumes:
@@ -267,14 +267,47 @@ services:
         condition: service_healthy
     networks:
       - backend
-    mem_limit: ${LITELLM_MEM_LIMIT:-1024m}
+    mem_limit: ${LITELLM_MEM_LIMIT:-1536m}
     cpus: ${LITELLM_CPU_LIMIT:-1.0}
     extra_hosts:
       - "host.docker.internal:host-gateway"
 
-  # NOTE: Ollama runs NATIVELY on macOS for Metal GPU acceleration (~20 tok/s)
-  # Start with: OLLAMA_HOST=0.0.0.0:11434 ollama serve
-  # Docker containers access via host.docker.internal:11434
+  # Optional Docker-native Ollama (llama.cpp-backed), for Linux/Windows clones.
+  # macOS can instead keep Ollama/MLX native and leave this profile off.
+  aria-ollama:
+    image: ollama/ollama:0.17.7
+    container_name: aria-ollama
+    restart: unless-stopped
+    profiles: ["local-models"]
+    environment:
+      OLLAMA_HOST: ${OLLAMA_CONTAINER_HOST:-0.0.0.0:11434}
+    volumes:
+      - aria_ollama_models:/root/.ollama
+    networks:
+      - backend
+    mem_limit: ${OLLAMA_MEM_LIMIT:-5g}
+    cpus: ${OLLAMA_CPU_LIMIT:-3.0}
+    healthcheck:
+      test: ["CMD-SHELL", "ollama list >/dev/null 2>&1"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  aria-ollama-models:
+    image: ollama/ollama:0.17.7
+    container_name: aria-ollama-models
+    profiles: ["local-models"]
+    environment:
+      OLLAMA_HOST: http://aria-ollama:${OLLAMA_CONTAINER_PORT:-11434}
+    networks:
+      - backend
+    depends_on:
+      aria-ollama:
+        condition: service_healthy
+    volumes:
+      - ../../aria_models/models.yaml:/models/models.yaml:ro
+      - ../../scripts/ollama_pull_models.sh:/ollama_pull_models.sh:ro
+    entrypoint: ["/bin/sh", "/ollama_pull_models.sh"]
 
   # Prometheus for metrics (optional: docker compose --profile monitoring up -d)
   prometheus:
@@ -758,6 +791,7 @@ services:
 
 volumes:
   aria_pg_data:
+  aria_ollama_models:
   prometheus_data:
   grafana_data:
   aria_data:

@@ -144,21 +144,8 @@ docker exec "${DB_CONTAINER}" pg_dump \
 LITELLM_SCHEMA_SIZE=$(ls -lh "${LITELLM_SCHEMA_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] litellm schema backup: ${LITELLM_SCHEMA_FILE} (${LITELLM_SCHEMA_SIZE})"
 
-# Full LiteLLM database backup (all LiteLLM-owned data)
-if docker exec "${DB_CONTAINER}" pg_dump \
-    -U "${DB_USER}" \
-    -d litellm \
-    --no-owner \
-    --no-acl \
-    --clean \
-    --if-exists \
-    2>/dev/null | gzip > "${LITELLM_BACKUP_FILE}"; then
-    LITELLM_BACKUP_SIZE=$(ls -lh "${LITELLM_BACKUP_FILE}" | awk '{print $5}')
-    echo "[$(date -Iseconds)] LiteLLM backup: ${LITELLM_BACKUP_FILE} (${LITELLM_BACKUP_SIZE})"
-else
-    rm -f "${LITELLM_BACKUP_FILE}" || true
-    echo "[$(date -Iseconds)] WARNING: litellm database backup failed or database missing (non-fatal)."
-fi
+# LiteLLM stores its tables in the `litellm` schema of aria_warehouse.
+# The separate litellm-schema dump above is the complete LiteLLM-owned object set.
 
 # Archive ignored memory files separately from the database.
 tar -czf "${RUN_DIR}/aria_memories.tar.gz" -C "${ARIA_DIR}" aria_memories

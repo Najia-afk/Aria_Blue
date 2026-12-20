@@ -91,15 +91,17 @@ def test_the_templates_render_to_units_that_parse_and_no_file_is_written_twice(t
 
     assert _render(tmp_path / "linux", "systemd").returncode == 0
     units = {}
-    for name in ("aria-backup.service", "aria-backup.timer"):
+    for name in ("aria-backup.service", "aria-backup.timer", "ollama.service"):
         units[name] = configparser.ConfigParser(strict=False, interpolation=None)
         units[name].optionxform = str
         units[name].read_string((tmp_path / "linux" / name).read_text(encoding="utf-8"))
     assert units["aria-backup.service"]["Service"]["WorkingDirectory"] == "/srv/aria"
     assert units["aria-backup.service"]["Service"]["ExecStart"] == "/bin/bash /srv/aria/scripts/aria_backup_rotate.sh"
     assert units["aria-backup.timer"]["Timer"]["OnCalendar"] == "*-*-* 03:15:00"
+    assert units["ollama.service"]["Service"]["Environment"] == "OLLAMA_HOST=0.0.0.0:11434"
+    assert units["ollama.service"]["Service"]["ExecStart"] == "/usr/bin/env ollama serve"
     rendered = [path for path in tmp_path.rglob("*") if path.is_file()]
-    assert len(rendered) == 7 and not [path.name for path in rendered if "@" in path.read_text(encoding="utf-8")]
+    assert len(rendered) == 8 and not [path.name for path in rendered if "@" in path.read_text(encoding="utf-8")]
 
     unfit = _render(tmp_path / "unfit", "systemd", "--aria-dir", "/srv/my aria")
     assert unfit.returncode == 2 and not (tmp_path / "unfit").exists()

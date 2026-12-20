@@ -10,7 +10,7 @@ API_CONTAINER = aria-api
 # Testing
 # ============================================================================
 
-.PHONY: test test-quick test-integration test-arch
+.PHONY: test test-quick test-integration test-arch inventory-check litellm-config-check
 
 # Explicit paths only: the rest of tests/ sends requests to the API it finds on localhost.
 HOST_SUITE = tests/unit tests/skills tests/test_streaming_activity.py tests/test_chat_activity_dom.py tests/test_backup_delivery.py
@@ -27,6 +27,12 @@ test-integration: ## Run live integration tests against the instance named in AR
 test-arch: ## Run architecture compliance tests
 	pytest tests/test_architecture.py -v --tb=short
 
+inventory-check: ## Verify the third-party inventory and modular notices
+	python3 scripts/component_inventory.py --check
+
+litellm-config-check: ## Verify LiteLLM routes match the model catalog
+	python3 scripts/generate_litellm_config.py --check
+
 test-coverage: ## Run the host suite with coverage report
 	python -m pytest $(HOST_SUITE) --cov=src/api --cov-report=term-missing
 
@@ -34,7 +40,7 @@ test-coverage: ## Run the host suite with coverage report
 # Docker
 # ============================================================================
 
-.PHONY: build up down ps logs restart check-env
+.PHONY: build up up-local down ps logs restart check-env
 
 build: ## Build all containers
 	$(COMPOSE) build
@@ -46,6 +52,12 @@ up: check-env ## First start of all services (auto-bootstraps .env; refused whil
 	@if [ -n "$$($(COMPOSE) ps -q 2>/dev/null)" ]; then \
 		echo "The stack is running. Change it service by service: docs/operations/deploy.md. To start over: make down, then make up."; exit 1; fi
 	$(COMPOSE) up -d
+
+up-local: check-env ## Start the Docker-native Ollama fallback profile
+	@port=$$(sed -n 's/^OLLAMA_CONTAINER_PORT=//p' stacks/brain/.env | tail -n 1); \
+	port=$${port:-11434}; \
+	OLLAMA_URL="http://aria-ollama:$${port}" OLLAMA_API_BASE="http://aria-ollama:$${port}" \
+		$(COMPOSE) --profile local-models up -d aria-ollama aria-ollama-models litellm
 
 down: ## Stop all services
 	$(COMPOSE) down
@@ -92,7 +104,7 @@ audit-deps: ## Run dependency vulnerability scan (pip-audit)
 format: ## Auto-format code
 	ruff format aria_skills/ aria_agents/ aria_models/ src/
 
-check: lint test-quick ## Lint + quick tests
+check: lint test-quick inventory-check litellm-config-check ## Lint + quick/generated-file checks
 
 verify-deploy: ## Run deployment verification script
 	./tests/e2e/verify_deployment.sh --quick

@@ -60,6 +60,11 @@ Written by `scripts/generate_reference_docs.py` from the owners named at the top
 | [docs/reference/jobs.md](reference/jobs.md) | Which jobs are scheduled, when, for which agent, on whose share of the daily requests? |
 | [docs/reference/models.md](reference/models.md) | Which models does the catalog hold, in which tier, for which tasks, called where? |
 | [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md) | Which third-party packages, images, models and front-end libraries is the stack made of, in which version, under which licence, and which licences are still to confirm? Written by `scripts/component_inventory.py`, checked by its `--check` mode. |
+| [docs/legal/third-party/policy.md](legal/third-party/policy.md) | Which licence policy applies, and which exceptions or confirmations remain? |
+| [docs/legal/third-party/python-packages.md](legal/third-party/python-packages.md) | Which Python packages are used, by which image, at which version and licence? |
+| [docs/legal/third-party/images.md](legal/third-party/images.md) | Which container images are used, with which tags or digests and licence state? |
+| [docs/legal/third-party/models.md](legal/third-party/models.md) | Which local and hosted models are declared in the catalog? |
+| [docs/legal/third-party/front-end.md](legal/third-party/front-end.md) | Which vendored or remote front-end libraries are used? |
 | [docs/reference/data-model.md](reference/data-model.md) | Which tables exist, with which columns and keys, which code writes each, and what removes its rows? |
 
 ## Decisions

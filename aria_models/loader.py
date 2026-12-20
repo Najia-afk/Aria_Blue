@@ -335,6 +335,16 @@ def get_embedding_dimensions(catalog: dict[str, Any] | None = None) -> int:
     return dimensions
 
 
+def get_embedding_context_window(catalog: dict[str, Any] | None = None) -> int:
+    """Maximum input context for the catalog's embedding model."""
+    catalog = catalog or load_catalog()
+    entry = (catalog.get("models") or {}).get(get_embedding_model(catalog)) or {}
+    context = entry.get("contextWindow")
+    if not isinstance(context, int) or isinstance(context, bool) or context <= 0:
+        raise ValueError("aria_models/models.yaml: the embedding model states no 'contextWindow'")
+    return context
+
+
 def get_sentiment_settings(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
     """The ``sentiment`` section of models.yaml (S-241).
 

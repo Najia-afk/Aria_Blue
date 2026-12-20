@@ -26,7 +26,7 @@ INSTALL = {
     "systemd": ["mkdir -p ~/.config/systemd/user",
                 "cp -n {files} ~/.config/systemd/user/   # -n: a unit that is installed is kept",
                 "systemctl --user daemon-reload",
-                "systemctl --user enable --now {timers}",
+                "systemctl --user enable --now {units}",
                 'loginctl enable-linger "$USER"   # the timer then runs without a login session'],
 }
 
@@ -85,7 +85,9 @@ def main(argv=None):
             written.append(template.name)
             print(f"written: {args.out / template.name}")
     words = {"log_dir": given["LOG_DIR"], "files": " ".join(str(args.out / name) for name in written),
-             "names": " ".join(written), "timers": " ".join(name for name in written if name.endswith(".timer"))}
+             "names": " ".join(written),
+             "timers": " ".join(name for name in written if name.endswith(".timer")),
+             "units": " ".join(written)}
     print("to install (nothing was installed):")
     for line in INSTALL[args.platform]:
         print("  " + line.format(**words))

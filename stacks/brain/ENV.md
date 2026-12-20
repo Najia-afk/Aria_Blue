@@ -88,7 +88,6 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 |---|---|:---:|---|
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | — | Ollama base URL |
 | `OLLAMA_API_BASE` | `http://host.docker.internal:11434` | — | Ollama API base (used by LiteLLM) |
-| `OLLAMA_MODEL` | `hf.co/unsloth/GLM-4.7-Flash-REAP-23B-A3B-GGUF:Q3_K_S` | — | Default Ollama model tag |
 
 ---
 

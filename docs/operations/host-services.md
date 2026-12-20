@@ -1,6 +1,6 @@
 # Host services: Ollama and MLX
 
-Two model servers can run on the host, outside Docker. Both are optional, and the stack reaches each at the address `aria_models/models.yaml` gives it (`api_base`). macOS launchd and Linux systemd templates are both supported.
+Two model servers can run on the host, outside Docker. Ollama is available on macOS and Linux; MLX is macOS/Apple-Silicon only. Both are optional, and the stack reaches each at the address `aria_models/models.yaml` gives it (`api_base`). macOS launchd and Linux systemd templates are supported.
 
 | Server | What Aria uses it for | Without it |
 |---|---|---|
@@ -69,7 +69,25 @@ curl -sS http://localhost:11434/api/tags
 curl -sS http://localhost:8000/api/status/ollama
 ```
 
-4. Disable/remove later (if needed):
+4. Linux persistent auto-start:
+
+```bash
+python3 deploy/templates/render.py --out /tmp/aria-host-units --platform systemd
+```
+
+The renderer prints the exact copy and `systemctl --user` commands. Ollama must be bound to `0.0.0.0:11434` and start with `OLLAMA_HOST=0.0.0.0:11434 ollama serve`.
+
+For a Docker-only Linux or Windows clone, start the `local-models` profile instead:
+
+```bash
+OLLAMA_URL=http://aria-ollama:11434 \
+OLLAMA_API_BASE=http://aria-ollama:11434 \
+docker compose -f stacks/brain/docker-compose.yml --profile local-models up -d aria-ollama aria-ollama-models litellm
+```
+
+This starts Ollama and pulls `nomic-embed-text` plus `qwen2.5:0.5b` into a named Docker volume.
+
+5. Disable/remove later (if needed):
 
 ```bash
 launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.<user>.ollama.plist

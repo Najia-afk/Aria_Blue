@@ -126,7 +126,12 @@ def generate_model_list(catalog: dict) -> list[dict]:
         # Build litellm_params section
         params = {}
         params["model"] = litellm_params["model"]
-        if "api_base" in litellm_params:
+        model_ref = litellm_params["model"]
+        if model_ref.startswith("ollama/"):
+            params["api_base"] = "os.environ/OLLAMA_API_BASE"
+        elif model_ref.startswith("openai/") and entry.get("provider") == "litellm":
+            params["api_base"] = "os.environ/MLX_API_BASE"
+        elif "api_base" in litellm_params:
             params["api_base"] = litellm_params["api_base"]
         if "api_key" in litellm_params:
             params["api_key"] = litellm_params["api_key"]
@@ -200,7 +205,6 @@ def generate_config(
     models_yaml_path: Path,
 ) -> str:
     """Generate complete litellm-config.yaml content."""
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     sha = _sha256(models_yaml_path)
 
     model_entries = generate_model_list(catalog)
@@ -209,7 +213,6 @@ def generate_config(
 
     # Header comment
     parts.append(f"# AUTO-GENERATED from aria_models/models.yaml")
-    parts.append(f"# Generated: {now}")
     parts.append(f"# Source SHA-256: {sha}")
     parts.append(f"# Do not hand-edit model_list — edit models.yaml and re-run:")
     parts.append(f"#   python scripts/generate_litellm_config.py")
@@ -256,6 +259,10 @@ def main() -> int:
         "--models", type=Path, default=MODELS_YAML_PATH,
         help=f"models.yaml path (default: {MODELS_YAML_PATH})"
     )
+    parser.add_argument(
+        "--check", action="store_true",
+        help="Exit 1 when litellm-config.yaml differs from generated catalog output"
+    )
     args = parser.parse_args()
 
     if not args.models.exists():
@@ -265,6 +272,18 @@ def main() -> int:
     catalog = _load_models_yaml(args.models)
     existing_config = _load_existing_config(args.output)
     output = generate_config(catalog, existing_config, args.models)
+
+    if args.check:
+        if not args.output.exists():
+            print(f"ERROR: {args.output} does not exist", file=sys.stderr)
+            return 1
+        actual = args.output.read_text(encoding="utf-8")
+        if actual != output:
+            print(f"ERROR: {args.output} is out of date; run python scripts/generate_litellm_config.py",
+                  file=sys.stderr)
+            return 1
+        print(f"{args.output}: generated output is up to date")
+        return 0
 
     if args.dry_run:
         print(output)

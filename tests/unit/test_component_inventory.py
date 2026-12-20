@@ -76,10 +76,19 @@ def test_what_cannot_be_read_offline_is_to_confirm_and_a_second_run_writes_the_s
     assert rows["leftpad"]["licence"] is None and rows["leftpad"]["licence_source"] == "to confirm"
     assert rows["some/db"]["version"] == "1.2" and rows["some/db"]["digest"] == "sha256:abc"
     assert rows["chart"]["licence"] == "MIT"
-    first = [(tree / name).read_text(encoding="utf-8") for name in (inventory.INVENTORY, inventory.NOTICES)]
+    paths = (
+        inventory.INVENTORY,
+        inventory.NOTICES,
+        f"{inventory.NOTICES_DIR}/{inventory.NOTICE_FILES['policy']}",
+        f"{inventory.NOTICES_DIR}/{inventory.NOTICE_FILES['pypi']}",
+        f"{inventory.NOTICES_DIR}/{inventory.NOTICE_FILES['image']}",
+        f"{inventory.NOTICES_DIR}/{inventory.NOTICE_FILES['model']}",
+        f"{inventory.NOTICES_DIR}/{inventory.NOTICE_FILES['npm']}",
+    )
+    first = [(tree / name).read_text(encoding="utf-8") for name in paths]
     inventory.write(tree, [tree / "none"])
-    assert first == [(tree / name).read_text(encoding="utf-8") for name in (inventory.INVENTORY, inventory.NOTICES)]
-    assert "| leftpad | 1.0.0 | aria-api | – | to confirm | to confirm |" in first[1]
+    assert first == [(tree / name).read_text(encoding="utf-8") for name in paths]
+    assert "| leftpad | 1.0.0 | aria-api | – | to confirm | to confirm |" in first[3]
     assert inventory.problems(tree, [tree / "none"]) == []
 
 

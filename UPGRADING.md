@@ -83,6 +83,18 @@ The lists below were read from the repository: tables from `src/api/db/models.py
 column list of `ensure_schema()`, variables from `stacks/brain/.env.example`, rebuilds from the
 files of the table above.
 
+### 4.0.0, 2026-12-20: portable rebuild
+
+- **Schema steps:** none.
+- **Rebuild:** rebuild `aria-api`, `aria-engine`, `aria-brain`, `aria-web` and `litellm` after the
+  fresh image and model-routing changes.
+- **Variables:** `OLLAMA_MODEL` is obsolete and no longer read. Model names live in
+  `aria_models/models.yaml`. On macOS the native host URL remains
+  `http://host.docker.internal:11434`; on Linux or Docker Engine, use the Ollama container URL or
+  keep the host URL with Docker `host-gateway`.
+- **Documents:** third-party notices are now modular under `docs/legal/third-party/`.
+- **Deferred:** OAuth and public website exposure remain disabled.
+
 ### In progress: packages of 2026-12-19 (not released)
 
 - **Schema steps:** none from the adopter tooling. Each other package adds its line here.
