@@ -89,7 +89,7 @@ DESCRIBE_BUBBLES = """
                 blocks.push({ kind: 'answer', text: el.textContent.trim() });
             } else if (el.classList.contains('execution-graph-panel')) {
                 blocks.push({ kind: 'graph', label: el.querySelector('.execution-graph-toggle').textContent.trim().replace(/\\s+/g, ' ') });
-            } else if (!el.matches('.message-header, .message-time, .msg-context-badge')) {
+            } else if (!el.matches('.message-header, .message-time, .msg-context-badge, .msg-sources')) {
                 blocks.push({ kind: 'other', html: el.outerHTML.slice(0, 120) });
             }
         }

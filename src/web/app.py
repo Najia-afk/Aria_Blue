@@ -230,6 +230,17 @@ def content_policy(remote, connect=()):
     return '; '.join(' '.join(directive) for directive in directives)
 
 
+def _url_port(url: str, default: str) -> str:
+    """Return the browser-visible host port, or a config default."""
+    if not url:
+        return default
+    try:
+        port = urlsplit(url).port
+        return str(port) if port else default
+    except ValueError:
+        return default
+
+
 def same_origin(origin, referer, host):
     """Z-28: whether a request was sent by a page of the dashboard itself. The Origin decides when
     there is one (a browser sends it with every write), the Referer when there is none; a request

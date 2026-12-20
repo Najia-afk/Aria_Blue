@@ -20,13 +20,12 @@ try:
 except ImportError:
     HAS_HTTPX = False
 
-
-    KEY_REFERENCE_RE = re.compile(
-        r"(?i)(?:authorization|proxy-authorization|x-api-key|x-operator-key|bearer\s+[A-Za-z0-9_.-]+|"
-        r"os\.environ(?:\.get)?\s*\(?\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']|"
-        r"os\.environ\s*\[\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']\s*\]|"
-        r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password)\s*[=:]\s*[\"'][^\"']+[\"'])"
-    )
+KEY_REFERENCE_RE = re.compile(
+    r"(?i)(?:authorization|proxy-authorization|x-api-key|x-operator-key|bearer\s+[A-Za-z0-9_.-]+|"
+    r"os\.environ(?:\.get)?\s*\(?\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']|"
+    r"os\.environ\s*\[\s*[\"'][^\"']*(?:key|token|secret|password)[^\"']*[\"']\s*\]|"
+    r"(?:api[_-]?key|access[_-]?token|auth[_-]?token|secret|password)\s*[=:]\s*[\"'][^\"']+[\"'])"
+)
 
 
 @SkillRegistry.register

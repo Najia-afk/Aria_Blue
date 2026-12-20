@@ -756,7 +756,9 @@ def test_every_mind_file_name_of_agents_md_and_of_the_default_list_loads():
     assembler = PromptAssembler(SimpleNamespace(soul_path=str(MIND / "soul")))
 
     for name in sorted(names):
-        assert assembler._load_soul_file(name) == (MIND / name).read_text(encoding="utf-8")
+        from aria_mind.operator_profile import render_operator_profile
+        raw = (MIND / name).read_text(encoding="utf-8")
+        assert assembler._load_soul_file(name) == render_operator_profile(raw)
     for agent in declared:  # each agent's own list, as the sync stores it
         built = assembler.assemble(agent_id=agent["agent_id"], mind_files=agent["mind_files"], include_datetime=False)
         assert len(built.sections) == len(agent["mind_files"])

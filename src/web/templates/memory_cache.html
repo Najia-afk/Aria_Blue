@@ -865,7 +865,7 @@ async function loadDashboard() {
         const d = await resp.json();
         renderProcesses(d);
         renderOverview(d);
-        renderPipelineConfig(d);
+        loadPipelineConfig();
         renderTiers(d);
         renderLatency(d);
         renderVectors(d);
@@ -885,18 +885,23 @@ function shown(value, show) { return value == null ? NOT_AVAILABLE : show(value)
 function counterCells(c) {
     return [shown(c.total_hits, fmt), shown(c.total_misses, fmt), shown(c.hit_rate, pct), shown(c.total_items, fmt)];
 }
-function renderPipelineConfig(d) {
-    const pipeline = d.embedding_pipeline || {};
-    document.getElementById('cfg-embedding-model').textContent =
-        pipeline.model ? `${pipeline.model} (via LiteLLM)` : NOT_AVAILABLE;
-    document.getElementById('cfg-embedding-endpoint').textContent =
-        pipeline.endpoint || NOT_AVAILABLE;
-    document.getElementById('cfg-vector-dims').textContent =
-        pipeline.dimensions ? `${pipeline.dimensions}` : NOT_AVAILABLE;
-    document.getElementById('cfg-embedding-timeout').textContent =
-        Number.isFinite(pipeline.remote_timeout_seconds) ? `${pipeline.remote_timeout_seconds}s` : NOT_AVAILABLE;
-    document.getElementById('cfg-embedding-backoff').textContent =
-        Number.isFinite(pipeline.retry_backoff_seconds) ? `${pipeline.retry_backoff_seconds}s (on failure)` : NOT_AVAILABLE;
+async function loadPipelineConfig() {
+    try {
+        const resp = await fetch(`${API_BASE}/models/config`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const config = await resp.json();
+        const embeddingId = config.tasks?.embedding;
+        const embedding = embeddingId ? config.models?.[embeddingId] : null;
+        document.getElementById('cfg-embedding-model').textContent =
+            embedding ? `${embedding.name || embedding.id} (via LiteLLM)` : NOT_AVAILABLE;
+        document.getElementById('cfg-embedding-endpoint').textContent =
+            embedding ? 'LiteLLM catalog route' : NOT_AVAILABLE;
+        document.getElementById('cfg-embedding-timeout').textContent = 'Catalog';
+        document.getElementById('cfg-embedding-backoff').textContent = 'Catalog';
+    } catch (err) {
+        document.getElementById('cfg-embedding-model').textContent = NOT_AVAILABLE;
+        document.getElementById('cfg-embedding-endpoint').textContent = NOT_AVAILABLE;
+    }
 }
 function renderProcesses(d) {
     const rows = (d.processes || []).map(p => [

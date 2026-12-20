@@ -72,6 +72,7 @@ async def api_models_config():
 
     # Build a clean per-model response
     models = {}
+    tasks: dict[str, str] = {}
     for model_id, entry in models_raw.items():
         litellm_cfg = entry.get("litellm", {})
         models[model_id] = {
@@ -86,12 +87,15 @@ async def api_models_config():
             "litellm_model": litellm_cfg.get("model", ""),
             "aliases": entry.get("aliases", []),
         }
+        for task in entry.get("tasks", []):
+            tasks.setdefault(task, model_id)
 
     return {
         "schema_version": catalog.get("schema_version", 1),
         "routing": catalog.get("routing", {}),
         "agent_aliases": catalog.get("agent_aliases", {}),
         "criteria": catalog.get("criteria", {}),
+        "tasks": tasks,
         "models": models,
     }
 
