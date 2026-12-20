@@ -15,6 +15,7 @@ signature, or with a bad or an old one, the names are what they were: good to re
 """
 import hashlib
 import hmac
+import secrets
 import time
 from contextvars import ContextVar
 
@@ -22,6 +23,7 @@ AGENT_HEADER = "X-Aria-Agent"
 SESSION_HEADER = "X-Aria-Caller-Session"
 SIGNED_AT_HEADER = "X-Aria-Signed-At"
 SIGNATURE_HEADER = "X-Aria-Signature"
+NONCE_HEADER = "X-Aria-Signature-Nonce"
 # Seconds a signature is accepted before and after its time: signer and verifier share a clock.
 SIGNATURE_MAX_AGE_SECONDS = 300
 _MAX_LENGTH = 100
@@ -30,6 +32,7 @@ _SIGNED_FORMAT = "aria-turn-v1"
 _acting_agent: ContextVar[str] = ContextVar("aria_acting_agent", default="")
 _acting_session: ContextVar[str] = ContextVar("aria_acting_session", default="")
 _signing_key = b""
+_used_signatures: set[str] = set()
 
 
 def _header_value(value) -> str:
@@ -69,9 +72,9 @@ def has_signing_key() -> bool:
     return bool(_signing_key)
 
 
-def _signature(agent: str, session: str, signed_at: str) -> str:
-    """The MAC over the names of one turn and one time. No signed value holds a line break."""
-    message = "\n".join((_SIGNED_FORMAT, agent, session, signed_at)).encode()
+def _signature(agent: str, session: str, signed_at: str, nonce: str) -> str:
+    """The MAC over the names, time and nonce of one turn."""
+    message = "\n".join((_SIGNED_FORMAT, agent, session, signed_at, nonce)).encode()
     return hmac.new(_signing_key, message, hashlib.sha256).hexdigest()
 
 
@@ -81,7 +84,12 @@ def turn_headers() -> dict[str, str]:
     headers = {AGENT_HEADER: agent, SESSION_HEADER: session}
     if _signing_key and (agent or session):
         signed_at = str(int(time.time()))
-        headers |= {SIGNED_AT_HEADER: signed_at, SIGNATURE_HEADER: _signature(agent, session, signed_at)}
+        nonce = secrets.token_urlsafe(18)
+        headers |= {
+            SIGNED_AT_HEADER: signed_at,
+            NONCE_HEADER: nonce,
+            SIGNATURE_HEADER: _signature(agent, session, signed_at, nonce),
+        }
     return {name: value for name, value in headers.items() if value}
 
 
@@ -92,13 +100,23 @@ def verified_turn(headers, now: float | None = None) -> tuple[str, str] | None:
     SIGNATURE_MAX_AGE_SECONDS from now. The names are compared as they were sent; the caller
     reads them in its own form afterwards. ``headers`` is any mapping with ``get``.
     """
-    agent, session, signed_at, signature = (
+    agent, session, signed_at, nonce, signature = (
         (headers.get(name) or "").strip()
-        for name in (AGENT_HEADER, SESSION_HEADER, SIGNED_AT_HEADER, SIGNATURE_HEADER)
+        for name in (AGENT_HEADER, SESSION_HEADER, SIGNED_AT_HEADER, NONCE_HEADER, SIGNATURE_HEADER)
     )
     if not (_signing_key and signature.isascii() and signed_at.isascii() and signed_at.isdigit()):
         return None
-    if len(signed_at) > 12 or not hmac.compare_digest(signature, _signature(agent, session, signed_at)):
+    if len(signed_at) > 12 or len(nonce) < 16 or len(nonce) > 128:
+        return None
+    if not hmac.compare_digest(signature, _signature(agent, session, signed_at, nonce)):
         return None
     age = (time.time() if now is None else now) - int(signed_at)
-    return (agent, session) if abs(age) <= SIGNATURE_MAX_AGE_SECONDS else None
+    if abs(age) > SIGNATURE_MAX_AGE_SECONDS:
+        return None
+    if now is None:
+        if signature in _used_signatures:
+            return None
+        _used_signatures.add(signature)
+        if len(_used_signatures) > 4096:
+            _used_signatures.clear()
+    return (agent, session)

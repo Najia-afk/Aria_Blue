@@ -616,7 +616,7 @@ async def chat_websocket(
     except ImportError:
         from ..auth import validate_ws_api_key
     api_key = websocket.query_params.get("api_key")
-    if not await validate_ws_api_key(api_key):
+    if not await validate_ws_api_key(api_key, session_id):
         await websocket.close(code=4401, reason="Unauthorized — invalid or missing API key")
         return
 

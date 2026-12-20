@@ -34,7 +34,7 @@ def _lan_networks() -> list[ipaddress.IPv4Network | ipaddress.IPv6Network]:
     Docker's own bridge networks (172.16.0.0/12 by default) are deliberately not
     in the default, so other containers stay unreachable by address.
     """
-    raw = os.environ.get("ARIA_BROWSER_LAN_CIDRS", "192.168.0.0/16,10.0.0.0/8")
+    raw = os.environ.get("ARIA_BROWSER_LAN_CIDRS", "")
     networks = []
     for item in raw.split(","):
         try:

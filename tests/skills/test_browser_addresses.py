@@ -30,12 +30,19 @@ async def test_container_internal_and_non_web_addresses_are_refused(url):
 @pytest.mark.parametrize("url", [
     "https://93.184.216.34/",
     "http://1.1.1.1/dns-query",
-    "http://192.168.1.50:5050/sprint-board",    # the dashboard on the LAN
-    "http://192.168.65.254:5050/chat/",         # the Docker host (host.docker.internal)
+])
+async def test_public_web_is_allowed(url):
+    assert await internal_url_reason(url) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("url", [
+    "http://192.168.1.50:5050/sprint-board",
+    "http://192.168.65.254:5050/chat/",
     "http://10.0.0.5/",
 ])
-async def test_public_web_dashboard_and_lan_are_allowed(url):
-    assert await internal_url_reason(url) is None
+async def test_private_lan_is_refused_by_default(url):
+    assert await internal_url_reason(url)
 
 
 @pytest.mark.asyncio

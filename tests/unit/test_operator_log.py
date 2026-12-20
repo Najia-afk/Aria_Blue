@@ -178,15 +178,12 @@ def test_a_caller_taken_for_the_operator_without_a_configured_key_leaves_a_row_w
     http = TestClient(app)
     monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", "")
 
-    assert http.patch("/proposals/p-1", headers=API).status_code == 200
+    assert http.patch("/proposals/p-1", headers=API).status_code == 403
     assert http.delete("/goals/g-1", headers=API).status_code == 200
-    assert log.rows == [("api", "PATCH /proposals/{proposal_id}", "proposal_id=p-1")]
+    assert log.rows == []
     monkeypatch.setattr(auth, "ARIA_API_KEY", "")
-    assert http.patch("/proposals/p-2").status_code == 200
-    assert log.rows[1:] == [("none", "PATCH /proposals/{proposal_id}", "proposal_id=p-2")]
-    monkeypatch.setattr(auth, "_IS_PRODUCTION", True)  # nobody is the operator there without a key
-    assert http.patch("/proposals/p-3").status_code in (403, 503)
-    assert len(log.rows) == 2
+    assert http.patch("/proposals/p-2").status_code == 503
+    assert log.rows == []
 
 
 def test_no_key_configured_is_no_key_class(log, monkeypatch):

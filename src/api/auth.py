@@ -6,8 +6,8 @@ Two-tier API key authentication:
   - require_admin_key: Elevated access for admin/maintenance endpoints
 
 Keys are loaded from environment variables:
-  - ARIA_API_KEY: Standard API key (fail-open if unset in dev)
-  - ARIA_ADMIN_KEY: Admin API key (fail-open if unset in dev)
+  - ARIA_API_KEY: Standard API key
+  - ARIA_ADMIN_KEY: Admin API key
 
 Health, docs, and metrics endpoints are exempt from authentication.
 """
@@ -15,6 +15,10 @@ Health, docs, and metrics endpoints are exempt from authentication.
 import os
 import secrets
 import logging
+import base64
+import hashlib
+import hmac
+import time
 
 from fastapi import Depends, HTTPException, Request, Security
 from fastapi.security import APIKeyHeader
@@ -24,37 +28,21 @@ from aria_engine.env import env
 _logger = logging.getLogger("aria.auth")
 
 API_KEY_HEADER = APIKeyHeader(name="X-API-Key", auto_error=False)
+_WS_TOKEN_VERSION = "v1"
+_WS_TOKEN_TTL_SECONDS = 60
+_used_ws_nonces: set[str] = set()
 
 # Keys loaded from environment at import time
 ARIA_API_KEY = os.environ.get("ARIA_API_KEY", "")
 ARIA_ADMIN_KEY = os.environ.get("ARIA_ADMIN_KEY", "")
 
-# S-16: Production mode = fail-closed when keys are not set
-# SEC-03: Enforce non-empty keys in all environments (dev + production)
+# SEC-03: Enforce non-empty keys in every environment.
 _IS_PRODUCTION = env("ARIA_ENV").lower() in ("production", "prod")
 
 if not ARIA_API_KEY:
-    if _IS_PRODUCTION:
-        _logger.critical(
-            "ARIA_API_KEY not set in PRODUCTION mode — all API endpoints will reject requests. "
-            "Set ARIA_API_KEY in .env immediately."
-        )
-    else:
-        _logger.warning(
-            "ARIA_API_KEY not set — API endpoints are UNPROTECTED (dev mode). "
-            "Set ARIA_API_KEY in .env for production."
-        )
+    _logger.critical("ARIA_API_KEY not set — all API endpoints will reject requests.")
 if not ARIA_ADMIN_KEY:
-    if _IS_PRODUCTION:
-        _logger.critical(
-            "ARIA_ADMIN_KEY not set in PRODUCTION mode — admin endpoints will reject requests. "
-            "Set ARIA_ADMIN_KEY in .env immediately."
-        )
-    else:
-        _logger.warning(
-            "ARIA_ADMIN_KEY not set — admin endpoints are UNPROTECTED (dev mode). "
-            "Set ARIA_ADMIN_KEY in .env for production."
-        )
+    _logger.critical("ARIA_ADMIN_KEY not set — admin endpoints will reject requests.")
 
 
 def _same_key(presented: str, key: str) -> bool:
@@ -63,30 +51,18 @@ def _same_key(presented: str, key: str) -> bool:
 
 
 async def require_api_key(api_key: str = Security(API_KEY_HEADER)) -> str:
-    """Require valid API key for standard endpoints.
-
-    Fail-open when ARIA_API_KEY is not configured in dev mode.
-    Fail-closed in production (ARIA_ENV=production).
-    """
+    """Require a valid API key for standard endpoints."""
     if not ARIA_API_KEY:
-        if _IS_PRODUCTION:
-            raise HTTPException(status_code=503, detail="API key not configured on server")
-        return "no-auth-configured"
+        raise HTTPException(status_code=503, detail="API key not configured on server")
     if not api_key or not _same_key(api_key, ARIA_API_KEY):
         raise HTTPException(status_code=401, detail="Invalid or missing API key")
     return api_key
 
 
 async def require_admin_key(api_key: str = Security(API_KEY_HEADER)) -> str:
-    """Require admin API key for privileged endpoints.
-
-    Fail-open when ARIA_ADMIN_KEY is not configured in dev mode.
-    Fail-closed in production (ARIA_ENV=production).
-    """
+    """Require the admin API key for privileged endpoints."""
     if not ARIA_ADMIN_KEY:
-        if _IS_PRODUCTION:
-            raise HTTPException(status_code=503, detail="Admin key not configured on server")
-        return "no-auth-configured"
+        raise HTTPException(status_code=503, detail="Admin key not configured on server")
     if not api_key or not _same_key(api_key, ARIA_ADMIN_KEY):
         raise HTTPException(status_code=403, detail="Admin access required")
     return api_key
@@ -104,7 +80,7 @@ def is_operator_request(request: Request) -> bool:
     admin key is configured.
     """
     if not ARIA_ADMIN_KEY:
-        return not _IS_PRODUCTION and _taken_for_the_operator(request)
+        return False
     presented = request.headers.get("X-Operator-Key", "")
     return bool(presented) and _same_key(presented, ARIA_ADMIN_KEY) and _taken_for_the_operator(request)
 
@@ -140,19 +116,40 @@ def key_class(request: Request) -> str:
     return "api" if presents("X-API-Key", ARIA_API_KEY) else "none"
 
 
-async def validate_ws_api_key(api_key: str | None) -> bool:
-    """Validate API key for WebSocket connections.
+def _b64decode(value: str) -> str:
+    padded = value + "=" * ((4 - len(value) % 4) % 4)
+    return base64.urlsafe_b64decode(padded.encode()).decode("utf-8")
 
-    S-16: WebSocket endpoints cannot use header-based auth directly,
-    so they accept the key as a query param or first message field.
 
-    Returns True if the key is valid or auth is not configured (dev).
-    Raises HTTPException if the key is invalid in production.
-    """
+async def validate_ws_api_key(api_key: str | None, session_id: str | None = None) -> bool:
+    """Validate a raw API key or a short-lived dashboard WebSocket token."""
     if not ARIA_API_KEY:
-        if _IS_PRODUCTION:
-            return False
-        return True
-    if not api_key or not _same_key(api_key, ARIA_API_KEY):
         return False
-    return True
+    if api_key and _same_key(api_key, ARIA_API_KEY):
+        return True
+    if not api_key:
+        return False
+    try:
+        parts = api_key.split(".")
+        if len(parts) != 5 or parts[0] != _WS_TOKEN_VERSION:
+            return False
+        expires = int(parts[1])
+        sid = _b64decode(parts[2])
+        nonce = parts[3]
+        signature = parts[4]
+        if session_id is not None and sid != session_id:
+            return False
+        if expires < int(time.time()) or expires > int(time.time()) + _WS_TOKEN_TTL_SECONDS:
+            return False
+        message = ".".join((_WS_TOKEN_VERSION, str(expires), parts[2], nonce)).encode()
+        expected = hmac.new(ARIA_API_KEY.encode(), message, hashlib.sha256).hexdigest()
+        if not hmac.compare_digest(signature, expected):
+            return False
+        if nonce in _used_ws_nonces:
+            return False
+        _used_ws_nonces.add(nonce)
+        if len(_used_ws_nonces) > 4096:
+            _used_ws_nonces.clear()
+        return True
+    except (ValueError, UnicodeDecodeError, base64.binascii.Error):
+        return False

@@ -1,35 +1,25 @@
+diff --git a/stacks/brain/docker-compose.yml b/stacks/brain/docker-compose.yml
+index d1e24b5..b51a6fb 100644
 --- a/stacks/brain/docker-compose.yml
 +++ b/stacks/brain/docker-compose.yml
-@@ -65,6 +65,10 @@
+@@ -65,6 +65,8 @@ services:
        ENGINE_API_BASE_URL: http://aria-api:${API_INTERNAL_PORT:-8000}
        # S-103: API key for engine→API authentication
        ARIA_API_KEY: ${ARIA_API_KEY:-}
-+      # U-3: private ranges the browser may open; none unless the operator names them
 +      ARIA_BROWSER_LAN_CIDRS: ${ARIA_BROWSER_LAN_CIDRS:-}
-+      # U-4: the instance directory inside the container (mounted read-only below)
 +      ARIA_INSTANCE_PATH: /instance
        ARIA_CREATOR_NAME: ${ARIA_CREATOR_NAME:-Najia}
        ARIA_CREATOR_PRONOUNS: ${ARIA_CREATOR_PRONOUNS:-He}
        ARIA_OPERATOR_NAME: ${ARIA_OPERATOR_NAME:-${ARIA_CREATOR_NAME:-Najia}}
-@@ -92,6 +96,8 @@
-     volumes:
-       - ../../aria_memories:/app/aria_memories
-       - ../../aria_mind:/aria_mind:ro
-+      # U-4: the instance directory: identity overlay, the doctor report (read-only)
-+      - ${ARIA_INSTANCE_DIR:-../../instance}:/instance:ro
-       - ../../aria_models:/aria_models:ro
-       # Shadow baked /app/aria_models with bind mount for live models.yaml updates
-       - ../../aria_models:/app/aria_models:ro
-@@ -102,6 +108,8 @@
+@@ -102,6 +104,7 @@ services:
        - ../../aria_skills:/app/aria_skills:ro
        - ../../aria_agents:/app/aria_agents:ro
        - ../../aria_mind:/app/aria_mind:ro
-+      # U-4: the instance directory: identity overlay, the doctor report (read-only)
 +      - ${ARIA_INSTANCE_DIR:-../../instance}:/instance:ro
        - ../../tests:/app/tests:ro
        - ../../pyproject.toml:/app/pyproject.toml:ro
        - ../../src/api:/app/src/api:ro
-@@ -145,8 +153,8 @@
+@@ -145,8 +148,8 @@ services:
      environment:
        TOR_SOCKS_INTERNAL_PORT: ${TOR_SOCKS_INTERNAL_PORT:-9050}
      ports:
@@ -40,7 +30,7 @@
      healthcheck:
        test: ["CMD-SHELL", "curl --socks5 localhost:$${TOR_SOCKS_INTERNAL_PORT} -s https://check.torproject.org/api/ip >/dev/null || exit 1"]
        interval: 60s
-@@ -210,9 +218,9 @@
+@@ -210,9 +213,9 @@ services:
        - "--entrypoints.websecure.transport.respondingTimeouts.idleTimeout=300s"
        - "--metrics.prometheus=true"
      ports:
@@ -53,7 +43,7 @@
      volumes:
        - ./traefik-entrypoint.sh:/traefik-entrypoint.sh:ro
        - ./traefik-dynamic.template.yaml:/etc/traefik/dynamic.template.yaml:ro
-@@ -296,7 +304,7 @@
+@@ -328,7 +331,7 @@ services:
      environment:
        PROMETHEUS_INTERNAL_PORT: ${PROMETHEUS_INTERNAL_PORT:-9090}
      ports:
@@ -62,7 +52,16 @@
      healthcheck:
        test: ["CMD-SHELL", "wget -q --spider http://localhost:$${PROMETHEUS_INTERNAL_PORT}/-/ready || exit 1"]
        interval: 30s
-@@ -324,7 +332,7 @@
+@@ -347,7 +350,7 @@ services:
+     restart: unless-stopped
+     profiles: ["monitoring"]
+     environment:
+-      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-admin}
++      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:?GRAFANA_PASSWORD is required for monitoring profile}
+       GF_USERS_ALLOW_SIGN_UP: "false"
+       GF_SERVER_ROOT_URL: "%(protocol)s://%(domain)s/grafana/"
+       GF_SERVER_SERVE_FROM_SUB_PATH: "true"
+@@ -356,7 +359,7 @@ services:
        - grafana_data:/var/lib/grafana
        - ./grafana/provisioning:/etc/grafana/provisioning:ro
      ports:
@@ -71,7 +70,12 @@
      healthcheck:
        test: ["CMD-SHELL", "wget -q --spider http://localhost:$${GRAFANA_INTERNAL_PORT}/api/health || exit 1"]
        interval: 30s
-@@ -427,7 +435,7 @@
+@@ -455,11 +458,11 @@ services:
+     profiles: ["monitoring"]
+     environment:
+       PGADMIN_DEFAULT_EMAIL: ${PGADMIN_EMAIL:-admin@aria.dev}
+-      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:-admin}
++      PGADMIN_DEFAULT_PASSWORD: ${PGADMIN_PASSWORD:?PGADMIN_PASSWORD is required for monitoring profile}
        SCRIPT_NAME: /pgadmin
        PGADMIN_INTERNAL_PORT: ${PGADMIN_INTERNAL_PORT:-80}
      ports:
@@ -80,7 +84,7 @@
      healthcheck:
        test: ["CMD-SHELL", "curl -fsS http://localhost:$${PGADMIN_INTERNAL_PORT}/misc/ping || exit 1"]
        interval: 30s
-@@ -485,7 +493,7 @@
+@@ -517,7 +520,7 @@ services:
        - ../../src/web/static:/app/static:ro
        - ../../src/web/app.py:/app/app.py:ro
      ports:
@@ -89,35 +93,24 @@
      healthcheck:
        test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://localhost:'+str($${WEB_INTERNAL_PORT})+'/')\" || exit 1"]
        interval: 15s
-@@ -499,15 +507,16 @@
+@@ -551,6 +554,7 @@ services:
+       API_WORKERS: ${API_WORKERS:-1}
+       DATABASE_URL: postgresql://${DB_USER:-admin}:${DB_PASSWORD:-admin}@aria-db:${DB_INTERNAL_PORT:-5432}/${DB_NAME:-aria_warehouse}
        # S-103: API authentication keys
++      ARIA_ENV: ${ARIA_ENV:-production}
        ARIA_API_KEY: ${ARIA_API_KEY:-}
        ARIA_ADMIN_KEY: ${ARIA_ADMIN_KEY:-}
        ARIA_CREATOR_NAME: ${ARIA_CREATOR_NAME:-Najia}
-       ARIA_CREATOR_PRONOUNS: ${ARIA_CREATOR_PRONOUNS:-He}
-       ARIA_OPERATOR_NAME: ${ARIA_OPERATOR_NAME:-${ARIA_CREATOR_NAME:-Najia}}
-       ARIA_OPERATOR_PRONOUNS: ${ARIA_OPERATOR_PRONOUNS:-${ARIA_CREATOR_PRONOUNS:-He}}
-       ARIA_OPERATOR_TIMEZONE: ${ARIA_OPERATOR_TIMEZONE:-Europe/Paris}
-       ARIA_OPERATOR_LANGUAGES: ${ARIA_OPERATOR_LANGUAGES:-English, French}
-       ARIA_OPERATOR_STYLE: ${ARIA_OPERATOR_STYLE:-Concise, technical, code over prose}
-       ARIA_OPERATOR_STACK: ${ARIA_OPERATOR_STACK:-Python, TypeScript, Docker, PostgreSQL}
-       ARIA_OPERATOR_PROJECTS: ${ARIA_OPERATOR_PROJECTS:-Aria}
-       ARIA_OPERATOR_WORKSTATION: ${ARIA_OPERATOR_WORKSTATION:-Mac host}
-       ARIA_OPERATOR_CHANNEL: ${ARIA_OPERATOR_CHANNEL:-VSCode Copilot Chat}
-+      ARIA_ENV: ${ARIA_ENV:-production}
-       GRAFANA_URL: ${GRAFANA_URL:-http://grafana:3000}
-@@ -585,6 +607,10 @@
+@@ -617,6 +621,8 @@ services:
        SENTIMENT_MODEL: ${SENTIMENT_MODEL:-}
        # Cron job YAML path inside container (auto-synced on startup)
        CRON_JOBS_YAML: /aria_mind/cron_jobs.yaml
-+      # U-3: a job new to the database starts disabled; the operator switch survives a restart
 +      CRON_JOBS_START_DISABLED: ${CRON_JOBS_START_DISABLED:-true}
-+      # U-4: the instance directory inside the container (mounted read-only below)
 +      ARIA_INSTANCE_PATH: /instance
      volumes:
        # Mount API source for live reload during development
        - ../../src/api:/app:ro
-@@ -605,11 +617,11 @@
+@@ -637,11 +643,11 @@ services:
        # Mount aria_agents for soul file browser (read-only)
        - ../../aria_agents:/aria_agents:ro
        # Mount aria_souvenirs for soul file browser (read-only)
@@ -131,7 +124,7 @@
      depends_on:
        aria-db:
          condition: service_healthy
-@@ -679,8 +691,8 @@
+@@ -711,8 +717,8 @@ services:
      environment:
        COLLECTOR_OTLP_ENABLED: "true"
      ports:

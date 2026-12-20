@@ -11,6 +11,11 @@ import re
 import time
 import logging
 import requests as http_requests
+import base64
+import hashlib
+import hmac
+import secrets
+import time
 from urllib.parse import quote as url_quote, urlsplit
 
 _logger = logging.getLogger("aria.web")
@@ -310,7 +315,6 @@ def create_app():
             'service_host': service_host,
             'api_base_url': api_base_url,
             'ws_base_url': _ws_base_url,
-            'ws_api_key': _api_key,
             'api_port': _api_port,
             'litellm_port': _litellm_port,
             'build_ts': _build_ts,
@@ -361,6 +365,22 @@ def create_app():
     # 16-R: what the proxy says of every request it forwards. The API describes a row of its request
     # log with it and grants nothing on it (the names: aria_skills/request_origin.py).
     _caller_header = ('X-Aria-Caller', 'dashboard')
+
+    @app.route('/api/ws-token/<path:session_id>', methods=['GET'])
+    def issue_ws_token(session_id):
+        """Issue a short-lived, session-bound WebSocket token without exposing the API key."""
+        if not _api_key:
+            return jsonify({"error": "API key not configured"}), 503
+        session_id = str(session_id or "").strip()
+        if not session_id or len(session_id) > 128:
+            return jsonify({"error": "Invalid session"}), 400
+        expires = int(time.time()) + 60
+        nonce = secrets.token_urlsafe(18)
+        sid = base64.urlsafe_b64encode(session_id.encode()).decode().rstrip("=")
+        message = f"v1.{expires}.{sid}.{nonce}".encode()
+        signature = hmac.new(_api_key.encode(), message, hashlib.sha256).hexdigest()
+        token = f"v1.{expires}.{sid}.{nonce}.{signature}"
+        return jsonify({"token": token, "expires": expires})
 
     @app.route('/api/', defaults={'path': ''}, methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])
     @app.route('/api/<path:path>', methods=['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'])

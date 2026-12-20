@@ -2923,7 +2923,6 @@
     let wsAttempts = 0;
     let wsReconnectTimer = null;
     let wsPingTimer = null;
-    const wsApiKey = '{{ ws_api_key }}';
     const WS_PING_MS = 20000;
     const WS_MAX_BACKOFF_MS = 15000;
 
@@ -2980,9 +2979,9 @@
         }, WS_PING_MS);
     }
 
-    function buildWsUrls(sid) {
+    function buildWsUrls(sid, token) {
         const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-        const qp = wsApiKey ? `?api_key=${encodeURIComponent(wsApiKey)}` : '';
+        const qp = token ? `?api_key=${encodeURIComponent(token)}` : '';
         const urls = [];
 
         // Priority 1: explicitly configured WS base URL
@@ -3002,7 +3001,7 @@
         return [...new Set(urls)];
     }
 
-    function connectWS() {
+    async function connectWS() {
         if (ws && ws.readyState <= 1) return;
         if (!sessionId) return;
         if (wsReconnectTimer) {
@@ -3010,7 +3009,18 @@
             wsReconnectTimer = null;
         }
 
-        const urls = buildWsUrls(sessionId);
+        let token = '';
+        try {
+            const response = await fetch(`/api/ws-token/${encodeURIComponent(sessionId)}`);
+            if (response.ok) token = (await response.json()).token || '';
+        } catch (e) {
+            console.debug('Could not issue WebSocket token:', e);
+        }
+        if (!token) {
+            setStatus('disconnected');
+            return;
+        }
+        const urls = buildWsUrls(sessionId, token);
         const urlIdx = wsAttempts % urls.length;
         const url = urls[urlIdx];
 
@@ -3049,12 +3059,7 @@
             setStatus('disconnected');
             wsAttempts++;
             if (!sessionId) return;
-            // Quick retry (1s) when cycling through fallback URLs,
-            // then exponential-ish backoff capped to avoid reconnect storms.
-            const urls = buildWsUrls(sessionId);
-            const delay = wsAttempts < urls.length
-                ? 1000
-                : Math.min(1000 * (2 ** Math.min(wsAttempts, 4)), WS_MAX_BACKOFF_MS);
+            const delay = Math.min(1000 * (2 ** Math.min(wsAttempts - 1, 4)), WS_MAX_BACKOFF_MS);
             wsReconnectTimer = setTimeout(() => connectWS(), delay);
         };
 

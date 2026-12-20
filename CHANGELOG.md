@@ -10,6 +10,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [4.0.1] — 2026-12-20 — Security hardening
+
+### Security
+- API and admin authentication now fail closed whenever keys are missing.
+- Dashboard HTML and JavaScript no longer expose the API key; chat WebSockets use short-lived session-bound tokens.
+- Turn-signature replay is blocked with a nonce and a one-use signature cache.
+- Browser automation denies private LAN addresses unless an explicit `ARIA_BROWSER_LAN_CIDRS` allowlist is configured.
+- API, dashboard, Traefik and optional monitoring/admin ports bind to loopback by default.
+- Grafana and pgAdmin require non-empty passwords instead of fallback credentials.
+
+---
+
 ## [4.0.0] — 2026-12-20 — Production rebuild and portable model routing
 
 ### Added

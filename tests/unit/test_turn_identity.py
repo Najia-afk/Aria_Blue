@@ -10,7 +10,7 @@ import pytest
 
 from aria_skills import turn_identity
 from aria_skills.turn_identity import AGENT_HEADER, SESSION_HEADER, begin_turn, turn_headers
-from aria_skills.turn_identity import SIGNATURE_HEADER, SIGNED_AT_HEADER
+from aria_skills.turn_identity import SIGNATURE_HEADER, SIGNED_AT_HEADER, NONCE_HEADER
 
 ROOT = Path(__file__).resolve().parents[2]
 SESSION = "3f2b1c9e-8d47-4c1a-9b6e-0a1d2c3e4f50"
@@ -139,6 +139,7 @@ KEY = "0f" * 32
 def signing(monkeypatch):
     """A process that holds the signing key, for one test."""
     monkeypatch.setattr(turn_identity, "_signing_key", KEY.encode())
+    turn_identity._used_signatures.clear()
 
 
 def _signed_turn(agent="aria", session=SESSION):
@@ -150,7 +151,7 @@ def _signed_turn(agent="aria", session=SESSION):
 
 def test_a_turn_is_signed_when_the_process_holds_the_key(signing):
     headers = _signed_turn()
-    assert set(headers) == {AGENT_HEADER, SESSION_HEADER, SIGNED_AT_HEADER, SIGNATURE_HEADER}
+    assert set(headers) == {AGENT_HEADER, SESSION_HEADER, SIGNED_AT_HEADER, NONCE_HEADER, SIGNATURE_HEADER}
     assert turn_identity.verified_turn(headers) == ("aria", SESSION)
     assert KEY not in "".join(headers.values())
     assert turn_identity.verified_turn(_signed_turn(agent=None)) == ("", SESSION)  # a session without an agent
@@ -168,6 +169,12 @@ def test_a_turn_is_signed_when_the_process_holds_the_key(signing):
 ])
 def test_a_changed_or_unsigned_name_is_not_verified(signing, change):
     assert turn_identity.verified_turn({**_signed_turn(), **change}) is None
+
+
+def test_a_signed_turn_cannot_be_replayed(signing):
+    headers = _signed_turn()
+    assert turn_identity.verified_turn(headers) == ("aria", SESSION)
+    assert turn_identity.verified_turn(headers) is None
 
 
 def test_a_signature_holds_for_a_short_time_and_only_under_the_same_key(signing, monkeypatch):
@@ -209,13 +216,14 @@ def test_the_api_offers_a_verified_caller_for_a_good_signature_and_for_the_opera
     assert caller({AGENT_HEADER: "creator", SESSION_HEADER: SESSION}) == deps.VerifiedCaller()  # unsigned: as before
     assert read.await_count == 2  # the key is asked for only when a signature came
     assert caller({"X-Operator-Key": "admin-key"}) == deps.VerifiedCaller(operator=True)
-    assert caller({"X-Operator-Key": "a guess", **signed}) == deps.VerifiedCaller(agent="creator", session=SESSION)
+    assert caller({"X-Operator-Key": "a guess", **signed}) == deps.VerifiedCaller()
     assert deps.calling_session_id(_request(signed)) == SESSION  # today's readers answer as they did
     stored.assert_awaited_with(SESSION)
 
     # A good signature proves an agent only when the signed session stores that agent, as it is stored.
     for held in ("aria", "unknown", "", " creator", AsyncMock(side_effect=RuntimeError("no database"))):
         monkeypatch.setattr(deps, "_registered_agent_of_session", held if callable(held) else AsyncMock(return_value=held))
+        turn_identity._used_signatures.clear()
         assert caller(signed) == deps.VerifiedCaller(session=SESSION)
     assert caller(_signed_turn(None, SESSION)) == deps.VerifiedCaller(session=SESSION)  # a session without an agent
 
