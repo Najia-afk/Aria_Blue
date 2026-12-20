@@ -10,10 +10,10 @@
 
 | Agent | Role | Model | Prompt file |
 |-------|------|:-----:|-------------|
-| `rpg_master` | DM — narrates, adjudicates rules, controls world state | trinity | `prompts/rpg/dungeon_master.md` |
-| `rpg_npc` | NPC Controller — friendly/neutral NPCs with distinct voices | trinity | `prompts/rpg/npc.md` |
-| `rpg_boss` | Boss Controller — antagonists, tactical combat AI | trinity | `prompts/rpg/boss.md` |
-| `rpg_paladin` | Sera Dawnblade — in-party AI Paladin, party advisor | trinity | `prompts/rpg/paladin.md` |
+| `rpg_master` | DM — narrates, adjudicates rules, controls world state | primary catalog model | `prompts/rpg/dungeon_master.md` |
+| `rpg_npc` | NPC Controller — friendly/neutral NPCs with distinct voices | primary catalog model | `prompts/rpg/npc.md` |
+| `rpg_boss` | Boss Controller — antagonists, tactical combat AI | primary catalog model | `prompts/rpg/boss.md` |
+| `rpg_paladin` | Sera Dawnblade — in-party AI Paladin, party advisor | primary catalog model | `prompts/rpg/paladin.md` |
 
 ## Turn Sequence
 
@@ -165,7 +165,7 @@ File name: `<player_name>_<character_name>.yaml`
 
 ```yaml
 # Character Sheet — Pathfinder 2e
-player: "Shiva"                    # Real player name
+player: "Najia"                     # Instance-specific player name
 character:
   name: "Kael Stormwind"
   ancestry: "Human"

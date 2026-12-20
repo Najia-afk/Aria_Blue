@@ -8,7 +8,7 @@ Files for the machine that runs the stack; nothing here starts it. From a clone 
 |---|---|
 | `compose-safe-defaults.patch` | The safe defaults of a first run and the instance directory, as a patch of the compose file that is not applied yet: [UPGRADING.md](../UPGRADING.md#safe-defaults-and-the-instance-directory-prepared-not-applied) |
 | `mac/MLX_SETUP.md` | [How to run the local MLX model server](mac/MLX_SETUP.md) on an Apple Silicon host |
-| `mac/com.aria.mlx-server.plist` | The launchd agent of the MLX server |
-| `mac/com.aria.nas-backup.plist` | The launchd agent of the NAS backup: [backups and restore](../docs/operations/backups-and-restore.md) |
-| `mac/com.aria.host-stats.plist`, `mac/host-stats-server.py` | The launchd agent and the small server that report host figures to the API |
+| `templates/` | Portable launchd/systemd units rendered with `deploy/templates/render.py`; no account or home path |
+| `mac/com.aria.nas-backup.plist` | A placeholder-based NAS launchd example: replace `@...@` values before installation |
+| `mac/host-stats-server.py` | The small server that reports host figures to the API |
 | `grafana/` | Grafana files of the monitoring profile |

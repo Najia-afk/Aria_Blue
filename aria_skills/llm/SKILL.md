@@ -15,7 +15,7 @@ Tier order: `local → free → paid`
 |----------|------|-------------|
 | 1 | local | `qwen3-mlx` (MLX on Mac) |
 | 2+ | free | OpenRouter free tier models |
-| last | paid | `kimi` (Moonshot) |
+| last | paid | the catalog's paid fallback |
 
 ## Circuit Breaker
 

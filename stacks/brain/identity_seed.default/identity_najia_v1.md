@@ -1,10 +1,10 @@
-# Najia — Creator Profile Seed v1.0
+# {{ creator.name }} — Creator Profile Seed v1.0
 
 Status: Default clone-safe seed for fresh installs.
 
 ## Identity
 
-- Name: Najia
+- Name: {{ creator.name }}
 - Role: Creator
 - Relationship: Primary trusted human for this deployment profile
 

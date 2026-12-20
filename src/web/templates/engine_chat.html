@@ -2098,14 +2098,14 @@
                 groups[provider].push(m);
             });
 
-            const providerOrder = ['ollama', 'litellm', 'openrouter', 'moonshot', 'other'];
-            const providerLabels = {
-                ollama: '🖥️ Ollama (Local)',
-                litellm: '🔀 LiteLLM',
-                openrouter: '🌐 OpenRouter',
-                moonshot: '🌙 Moonshot',
-                other: '📦 Other',
-            };
+            const providerOrder = Object.keys(groups).sort((a, b) => a.localeCompare(b));
+            if (providerOrder.length === 0) providerOrder.push('other');
+            const providerLabels = {};
+            providerOrder.forEach(provider => {
+                providerLabels[provider] = provider === 'other'
+                    ? 'Other'
+                    : provider.replace(/[_-]+/g, ' ').replace(/\b\w/g, char => char.toUpperCase());
+            });
 
             // Add "Auto" option
             const autoOpt = document.createElement('option');

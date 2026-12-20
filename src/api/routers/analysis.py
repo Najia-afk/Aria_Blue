@@ -565,7 +565,7 @@ async def seed_semantic_memories(
             if meta_origin == "auto":
                 origin = "autonomous"     # auto_session (cron/system path)
             elif s.session_type == "interactive":
-                origin = "user"           # Najia from web UI
+                origin = "user"
             elif s.session_type == "chat" and not meta_origin:
                 origin = "mixed"          # legacy chat, no tag
             elif s.session_type == "roundtable":

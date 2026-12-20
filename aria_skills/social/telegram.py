@@ -10,7 +10,7 @@ Commands:
 
 Environment variables (stacks/brain/.env):
     TELEGRAM_BOT_TOKEN      — BotFather token for @aria_blue_bot
-    TELEGRAM_ADMIN_CHAT_ID  — Najia's chat ID for push notifications
+    TELEGRAM_ADMIN_CHAT_ID  — configured operator chat ID for push notifications
 """
 import logging
 import os

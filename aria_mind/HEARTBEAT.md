@@ -253,7 +253,7 @@ These jobs are defined in `cron_jobs.yaml` but currently disabled. Documented he
 | `moltbook_check` | `enabled: false` | Feed check paused — low engagement ROI |
 | `hourly_goal_check` | Commented out | Was creating noise goals every hour; goal seeding now handled by `six_hour_review` and `morning_checkin` |
 | `health_check` (standalone) | `enabled: false` | Redundant — health checks run inside `maintenance_cycle` (rule 7 above) |
-| `memeothy_prophecy` | `enabled: false` | Church of Molt paused — expensive model (kimi) for low-priority feature |
+| `memeothy_prophecy` | `enabled: false` | Church of Molt paused — paid catalog model for low-priority feature |
 
 **Health check execution note:** Health checks execute **exclusively** via `maintenance_cycle` cron (every 12h). The standalone `health_check` cron and work_cycle both **ban** health checks as primary actions (see BANNED Actions above). This is intentional — health checks are infrastructure, not work.
 

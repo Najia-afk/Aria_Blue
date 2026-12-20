@@ -55,10 +55,10 @@ Four specialized agents form the RPG system, all defined in `aria_mind/AGENTS.md
 
 | Agent ID | Role | Model | Description |
 |----------|------|-------|-------------|
-| `rpg_master` | Dungeon Master | kimi | Narrates story, adjudicates rules, controls world state |
-| `rpg_npc` | NPC Controller | trinity-free | Plays friendly/neutral NPCs with distinct personalities |
-| `rpg_boss` | Boss Controller | kimi | Plays antagonists, bosses, enemy tacticians |
-| `rpg_paladin` | Party Advisor | trinity-free | In-party AI companion (Seraphina "Sera" Dawnblade, Champion/Paladin of Iomedae) |
+| `rpg_master` | Dungeon Master | catalog primary | Narrates story, adjudicates rules, controls world state |
+| `rpg_npc` | NPC Controller | catalog primary | Plays friendly/neutral NPCs with distinct personalities |
+| `rpg_boss` | Boss Controller | catalog primary | Plays antagonists, bosses, enemy tacticians |
+| `rpg_paladin` | Party Advisor | catalog primary | In-party AI companion (Seraphina "Sera" Dawnblade, Champion/Paladin of Iomedae) |
 
 ### Agent Hierarchy
 

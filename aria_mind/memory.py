@@ -498,7 +498,7 @@ class MemoryManager:
         "must", "need to", "required", "essential", "vital",
         "remember", "don't forget", "note", "remind",
         "goal", "objective", "milestone", "target",
-        "najia", "user", "human", "preference", "like", "dislike",
+        "operator", "user", "human", "preference", "like", "dislike",
         # Work output signals — ensures real deliverables score high
         "implemented", "created", "delivered", "built", "deployed",
         "fixed", "resolved", "completed", "shipped", "wrote",
@@ -518,7 +518,7 @@ class MemoryManager:
         
         Scoring factors:
         - Keyword matches (critical, urgent, error, etc.)
-        - User mentions (Najia, user preferences)
+        - User mentions (the configured operator, user preferences)
         - Actionable language (todo, task, fix)
         - Content length (very short or very long = less important)
         - Category bonuses (security, goals = higher)
@@ -533,7 +533,15 @@ class MemoryManager:
         score = 0.0
         
         # 1. Keyword matching (up to 0.4 points)
-        keyword_matches = sum(1 for kw in self._HIGH_IMPORTANCE_KEYWORDS if kw in content_lower)
+        keywords = set(self._HIGH_IMPORTANCE_KEYWORDS)
+        try:
+            from aria_mind.operator_profile import load_operator_profile
+            operator_name = load_operator_profile().operator_name.lower()
+            if operator_name:
+                keywords.add(operator_name)
+        except Exception:
+            pass
+        keyword_matches = sum(1 for kw in keywords if kw in content_lower)
         score += min(0.4, keyword_matches * 0.1)
         
         # 2. Action patterns (up to 0.2 points)

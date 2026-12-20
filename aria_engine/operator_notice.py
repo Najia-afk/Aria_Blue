@@ -152,6 +152,11 @@ def _read(config: Any) -> tuple[str | None, str | None, int, int]:
     try:
         modified = Path(path).stat().st_mtime
         written = Path(path).read_text(encoding="utf-8-sig")
+        try:
+            from aria_mind.operator_profile import render_operator_profile
+            written = render_operator_profile(written)
+        except Exception:
+            pass
         if "\x00" in written:
             raise UnicodeError("not a text file")  # and the database cannot store a prompt that holds one
         problem = _leak(written)

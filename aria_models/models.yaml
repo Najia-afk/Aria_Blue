@@ -38,6 +38,8 @@ answered_by:
 # The limit itself is never written here: the provider reports it (counter). Read with
 # load_catalog() at each decision, so a change takes effect within the loader's 300 s, no restart.
 allowance:
+  balance_url: https://openrouter.ai/api/v1/auth/key
+  balance_api_key_env: OPEN_ROUTER_KEY
   enforce: true                  # false: count and show only; nothing is skipped, nothing is refused
   quota_key: openrouter_free_tier_daily   # the retry_policy.quota_key whose requests are shared out
   counter:                       # where the provider reports {used, limit, remaining} of the UTC day
@@ -315,4 +317,5 @@ models:
       api_base: https://api.moonshot.ai/v1
       temperature: 1
     provider_label: moonshot
+    balance_url: https://api.moonshot.ai/v1/users/me/balance
     thinking_params: {}

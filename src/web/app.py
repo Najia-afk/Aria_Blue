@@ -15,6 +15,17 @@ from urllib.parse import quote as url_quote, urlsplit
 
 _logger = logging.getLogger("aria.web")
 
+
+def _url_port(url: str, default: str) -> str:
+    """Return the browser-visible host port, or a config default."""
+    if not url:
+        return default
+    try:
+        port = urlsplit(url).port
+        return str(port) if port else default
+    except ValueError:
+        return default
+
 # =============================================================================
 # Navigation - the one registry of links (S-186). base.html draws the header of every page
 # from it: a page that must be reachable from everywhere is added here and nowhere else.
@@ -274,6 +285,15 @@ def create_app():
     _api_port = os.environ.get('ARIA_API_PORT', '8000')
     # LiteLLM external port (for browser-side model router link)
     _litellm_port = os.environ.get('LITELLM_PORT', '18793')
+    _api_internal_port = os.environ.get('API_INTERNAL_PORT', '8000')
+    _db_internal_port = os.environ.get('DB_INTERNAL_PORT', '5432')
+    _grafana_internal_port = os.environ.get('GRAFANA_INTERNAL_PORT', '3000')
+    _prometheus_internal_port = os.environ.get('PROMETHEUS_INTERNAL_PORT', '9090')
+    _pgadmin_internal_port = os.environ.get('PGADMIN_INTERNAL_PORT', '80')
+    _ollama_url = os.environ.get('OLLAMA_URL')
+    _mlx_url = os.environ.get('MLX_URL')
+    _ollama_port = _url_port(_ollama_url, '11434')
+    _mlx_port = _url_port(_mlx_url, '8080')
 
     # C-3: read once at startup, like the templates' own script tags
     _remote_sources = remote_sources()
@@ -579,7 +599,7 @@ def create_app():
                         'id': 'aria-web',
                         'name': 'aria-web',
                         'icon': '🌐',
-                        'port': 'Flask :5000',
+                        'port': f'Flask :{os.environ.get("WEB_INTERNAL_PORT", "5000")}',
                         'href': '/',
                         'control': True,
                         'control_note': 'Flask UI',
@@ -588,7 +608,7 @@ def create_app():
                         'id': 'aria-api',
                         'name': 'aria-api',
                         'icon': '🚀',
-                        'port': 'FastAPI :8000',
+                        'port': f'FastAPI :{_api_internal_port}',
                         'href': '/api/docs',
                         'target': '_blank',
                         'control': True,
@@ -603,8 +623,8 @@ def create_app():
                         'id': 'mlx',
                         'name': 'MLX',
                         'icon': '🍎',
-                        'port': ':8080 (Metal)',
-                        'href': f'http://{dynamic_host}:8080/',
+                        'port': f':{_mlx_port}',
+                        'href': f'http://{dynamic_host}:{_mlx_port}/',
                         'target': '_blank',
                         'control': True,
                         'control_note': 'Apple Silicon',
@@ -613,7 +633,7 @@ def create_app():
                         'id': 'ollama',
                         'name': 'Ollama',
                         'icon': '🦙',
-                        'port': ':11434',
+                        'port': f':{_ollama_port}',
                         'href': '/ollama/',
                         'target': '_blank',
                         'control': True,
@@ -621,9 +641,9 @@ def create_app():
                     },
                     {
                         'id': 'openrouter',
-                        'name': 'OpenRouter',
+                        'name': 'Cloud models',
                         'icon': '🌐',
-                        'port': 'Free Models',
+                        'port': 'Configured provider',
                         'clickable': False,
                         'status': 'info',
                     },
@@ -636,14 +656,14 @@ def create_app():
                         'id': 'postgres',
                         'name': 'PostgreSQL',
                         'icon': '🐘',
-                        'port': ':5432',
+                        'port': f':{_db_internal_port}',
                         'clickable': False,
                     },
                     {
                         'id': 'grafana',
                         'name': 'Grafana',
                         'icon': '📈',
-                        'port': ':3001',
+                        'port': f':{os.environ.get("GRAFANA_PORT", _grafana_internal_port)}',
                         'href': '/grafana/',
                         'target': '_blank',
                         'control': True,
@@ -653,7 +673,7 @@ def create_app():
                         'id': 'prometheus',
                         'name': 'Prometheus',
                         'icon': '📊',
-                        'port': ':9090',
+                        'port': f':{os.environ.get("PROMETHEUS_PORT", _prometheus_internal_port)}',
                         'href': '/prometheus/',
                         'target': '_blank',
                         'control': True,
@@ -663,7 +683,7 @@ def create_app():
                         'id': 'pgadmin',
                         'name': 'PgAdmin',
                         'icon': '🔧',
-                        'port': ':5050',
+                        'port': f':{os.environ.get("PGADMIN_PORT", _pgadmin_internal_port)}',
                         'href': '/pgadmin/',
                         'target': '_blank',
                     },

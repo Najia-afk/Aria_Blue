@@ -53,6 +53,8 @@ if HAS_PYDANTIC:
         default_model: str = Field(default_factory=_resolve_default_model)
         default_temperature: float = 0.7
         default_max_tokens: int = 4096
+        creator_name: str = Field(default="Najia", alias="ARIA_CREATOR_NAME")
+        operator_name: str = Field(default="Najia", alias="ARIA_OPERATOR_NAME")
 
         # Agent pool
         max_concurrent_agents: int = LIMITS.max_concurrent_agents
@@ -176,6 +178,8 @@ else:
         default_model: str = field(default_factory=_resolve_default_model)
         default_temperature: float = 0.7
         default_max_tokens: int = 4096
+        creator_name: str = field(default_factory=lambda: os.environ.get("ARIA_CREATOR_NAME", "Najia"))
+        operator_name: str = field(default_factory=lambda: os.environ.get("ARIA_OPERATOR_NAME", os.environ.get("ARIA_CREATOR_NAME", "Najia")))
 
         # Agent pool
         max_concurrent_agents: int = LIMITS.max_concurrent_agents

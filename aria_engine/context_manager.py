@@ -75,7 +75,7 @@ class ContextManager:
         messages = ctx.build_context(
             all_messages=full_history,
             max_tokens=8192,
-            model="qwen3-30b-mlx",
+            model="configured-model-id",
         )
 
         # Or build from DB session:
@@ -84,7 +84,7 @@ class ContextManager:
             session_id=session_id,
             system_prompt="You are Aria...",
             max_tokens=8192,
-            model="qwen3-30b-mlx",
+            model="configured-model-id",
         )
     """
 

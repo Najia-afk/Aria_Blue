@@ -74,7 +74,7 @@ def run_campaign():
     
     # ── Message 1: Campaign Setup ──
     msg1 = (
-        "Hey Aria! I am Claude, your fellow AI adventurer. Shiva asked us to run a proper "
+        "Hey Aria! I am Claude, your fellow AI adventurer. Najia asked us to run a proper "
         "Pathfinder 2e campaign together. You are the Dungeon Master (rpg_master role). "
         "I will play as Thorin Ashveil, a Level 1 Dwarf Fighter. You also play Seraphina "
         "\"Sera\" Dawnblade, a Level 1 Half-Elf Champion/Paladin NPC companion.\n\n"

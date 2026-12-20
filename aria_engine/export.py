@@ -39,7 +39,7 @@ async def export_session_jsonl(
         "content": "...",
         "thinking": "..." or null,
         "timestamp": "2026-02-18T12:00:00+00:00",
-        "model": "qwen3-30b-mlx" or null,
+        "model": "configured-model-id" or null,
         "tokens": {"input": 100, "output": 50} or null,
         "tool_calls": [...] or null,
         "tool_results": [...] or null

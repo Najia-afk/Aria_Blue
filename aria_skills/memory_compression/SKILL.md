@@ -61,5 +61,5 @@ compression ratio, tokens saved, tier breakdown.
 
 ## Dependencies
 - `api_client` (semantic memory storage, working memory, session summarization)
-- LiteLLM proxy (kimi model for LLM summarization)
+- LiteLLM proxy (the catalog model selected for summarization)
 ```

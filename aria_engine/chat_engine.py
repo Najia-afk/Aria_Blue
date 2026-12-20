@@ -96,7 +96,7 @@ class ChatEngine:
         engine = ChatEngine(config, gateway, tool_registry, db_session_factory)
 
         # Create a new session:
-        session = await engine.create_session(agent_id="main", model="qwen3-30b-mlx")
+        session = await engine.create_session(agent_id="main", model="configured-model-id")
 
         # Send a message and get a response:
         response = await engine.send_message(session.id, "Hello, Aria!")

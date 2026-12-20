@@ -79,7 +79,31 @@ for file_name in "${FILES[@]}"; do
     continue
   fi
 
-  cp "$src" "$dst"
+  python3 - "$src" "$dst" <<'PY'
+import os
+import sys
+from pathlib import Path
+
+creator = os.environ.get("ARIA_CREATOR_NAME", "Najia").strip() or "Najia"
+operator = os.environ.get("ARIA_OPERATOR_NAME", creator).strip() or creator
+values = {
+    "{{ creator.name }}": creator,
+    "{{ creator.pronouns }}": os.environ.get("ARIA_CREATOR_PRONOUNS", "He").strip() or "He",
+    "{{ operator.name }}": operator,
+    "{{ operator.pronouns }}": os.environ.get("ARIA_OPERATOR_PRONOUNS", os.environ.get("ARIA_CREATOR_PRONOUNS", "He")).strip() or "He",
+    "{{ operator.timezone }}": os.environ.get("ARIA_OPERATOR_TIMEZONE", "Europe/Paris").strip() or "Europe/Paris",
+    "{{ operator.languages }}": os.environ.get("ARIA_OPERATOR_LANGUAGES", "English, French").strip() or "English, French",
+    "{{ operator.style }}": os.environ.get("ARIA_OPERATOR_STYLE", "Concise, technical, code over prose").strip() or "Concise, technical, code over prose",
+    "{{ operator.stack }}": os.environ.get("ARIA_OPERATOR_STACK", "Python, TypeScript, Docker, PostgreSQL").strip() or "Python, TypeScript, Docker, PostgreSQL",
+    "{{ operator.projects }}": os.environ.get("ARIA_OPERATOR_PROJECTS", "Aria").strip() or "Aria",
+    "{{ operator.workstation }}": os.environ.get("ARIA_OPERATOR_WORKSTATION", "Mac host").strip() or "Mac host",
+    "{{ operator.channel }}": os.environ.get("ARIA_OPERATOR_CHANNEL", "VSCode Copilot Chat").strip() or "VSCode Copilot Chat",
+}
+text = Path(sys.argv[1]).read_text(encoding="utf-8")
+for key, value in values.items():
+    text = text.replace(key, value)
+Path(sys.argv[2]).write_text(text, encoding="utf-8")
+PY
   seeded=$((seeded + 1))
   echo "Seeded: $dst"
 done

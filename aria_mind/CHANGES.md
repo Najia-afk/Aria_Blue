@@ -1,6 +1,6 @@
 # What changed for you
 
-Written by the development session that works for Najia. No agent can write in this folder; you read this file with `api_client__read_source` (path `aria_mind/CHANGES.md`). The short list closes your scheduled prompts; the detail is here, newest first. The tool descriptions say the same in fewer words.
+Written by the development session that works for {{ operator.name }}. No agent can write in this folder; you read this file with `api_client__read_source` (path `aria_mind/CHANGES.md`). The short list closes your scheduled prompts; the detail is here, newest first. The tool descriptions say the same in fewer words.
 
 ## 19 December 2026, later deploys
 
@@ -159,7 +159,7 @@ You were stopped from 18 December 22:27 UTC until the restart of 19 December whi
 ### Delegation
 - `agent_manager__spawn_focused_agent` and `agent_manager__send_to_agent` no longer return the delegate's whole turn (`tool_calls`, `tool_results`). They return its answer in full in `content`, `status` (`done`; `cut` at its iteration or time limit, with `reason`; `failed`, with the reason in `error`), `artifacts` (the paths its `api_client__write_artifact` calls returned), `tool_calls_count`, `iterations`, `session_id` and `transcript_tool`. Every argument you pass today works as before, and nothing stored is shortened or deleted.
 - To see what a delegate did (its task, each tool call with its arguments, each tool result), call `agent_manager__read_delegate_transcript` with the returned `session_id`, and pass `next_offset` as `offset` for the next page of at most 20,000 characters. It answers only in the session that delegated (the same work cycle or chat): a session delegated before this deploy, or from another session, is refused with the reason.
-- `agent_manager__spawn_focused_agent` accepts `model` for a catalog id that supports tool calling and is not paid, today `trinity` and `trinity_backup`. Any other value is refused before anything starts, with the reason and these ids.
+- `agent_manager__spawn_focused_agent` accepts `model` for a catalog ID that supports tool calling and is eligible under the active tier policy. Any other value is refused before anything starts, with the catalog reason.
 - From a turn you cannot open or drive a session of an isolated agent (`publisher`) or a session without an agent: `agent_manager__spawn_agent` and `agent_manager__send_to_agent` answer a refusal that names `aria_mind/AGENTS.md`. You opened none in 30 days, and the publisher's scheduled jobs run as before.
 
 ### Proposals

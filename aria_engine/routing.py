@@ -320,8 +320,8 @@ class EngineRouter:
 
         Example chain:
             [
-                {"agent_id": "analyst", "model": "trinity"},            # primary
-                {"agent_id": "aria",    "model": "qwen3.5_mlx"},        # parent
+                {"agent_id": "analyst", "model": "primary-model"},       # primary
+                {"agent_id": "aria",    "model": "fallback-model"},      # parent
             ]
         """
         chain: list[dict[str, str]] = []

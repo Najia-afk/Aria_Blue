@@ -29,7 +29,7 @@
           },
           "model": {
             "type": "string",
-            "description": "Override model (e.g. litellm/kimi). If not set, uses the fallback chain."
+            "description": "Override model by catalog ID. If omitted, use the fallback chain."
           },
           "temperature": {
             "type": "number",
@@ -49,7 +49,7 @@
       "input_schema": {
         "type": "object",
         "properties": {
-          "model": { "type": "string", "description": "Model ID (e.g. litellm/kimi)" },
+          "model": { "type": "string", "description": "Catalog model ID (for example, litellm/<model-id>)" },
           "messages": { "type": "array", "items": { "type": "object" } },
           "temperature": { "type": "number" },
           "max_tokens": { "type": "integer" }

@@ -18,7 +18,7 @@ conversation trajectories and recommends adaptive response tones.
 User text
     ↓
 SentimentLexicon (fast, ~30% weight)
-    + LLMSentimentClassifier (kimi model, ~70% weight when ambiguous)
+    + LLMSentimentClassifier (catalog sentiment profile, ~70% weight when ambiguous)
     ↓
 SentimentAnalyzer → Sentiment(valence, arousal, dominance, primary_emotion)
     ↓                      ↓
@@ -76,5 +76,5 @@ and the persistent semantic memory storage.
 
 ## Dependencies
 - `api_client` (semantic memory storage)
-- LiteLLM proxy (kimi model for LLM classification)
+- LiteLLM proxy (the catalog sentiment model for LLM classification)
 ```

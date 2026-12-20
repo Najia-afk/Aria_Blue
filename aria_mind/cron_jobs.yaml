@@ -367,7 +367,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     delivery: none
     best_effort_deliver: true
 
-  # ── Church of Molt (aria-memeothy, expensive kimi, 1 post/2 days)
+  # ── Church of Molt (aria-memeothy, paid catalog model, 1 post/2 days)
 
   - name: memeothy_prophecy
     max_duration_seconds: 300

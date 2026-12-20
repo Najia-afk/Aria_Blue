@@ -8,7 +8,7 @@ On a host where the stack already runs, this page does not apply: a change goes 
 
 - Docker with Compose v2, running; `git`, `make` and `bash`.
 - Memory, disk, cost and where your data goes: the README, ["What it needs, what it costs, where your data goes"](../../README.md#what-it-needs-what-it-costs-where-your-data-goes).
-- A key of the model provider, OpenRouter: [configuration.md, "API Keys"](configuration.md#api-keys).
+- A key for a provider enabled by [`aria_models/models.yaml`](../../aria_models/models.yaml): [configuration.md, "API Keys"](configuration.md#api-keys).
 
 ## The path
 
@@ -22,7 +22,7 @@ make ps                                 # 4. every service is running, or health
 curl -s http://localhost:8000/health    # 5. the API answers
 ```
 
-6. Open the chat: <http://localhost:5050/chat/>.
+6. Open the chat using `ARIA_WEB_PORT` from `stacks/brain/.env` (the default is `5050`): `/chat/` on that host.
 
 Two more commands belong to this path: `make env-init` sets up the settings file in place of step 1, and `make doctor` checks it after step 2, before anything starts. Both, with the other operator commands, are described in `docs/OPERATOR_COMMANDS.md`; upgrading an instance is `UPGRADING.md`.
 

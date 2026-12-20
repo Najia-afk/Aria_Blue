@@ -62,7 +62,7 @@ ALWAYS log progress with api_client__create_activity after every action.
 ```
 For anything you cannot or may not do yourself (your code, config, cron jobs, scope, a blocked goal):
 1. Submit it with api_client__propose_improvement (title, description, rationale). It appears on
-   Najia's Proposals page. A file in aria_memories/plans/ is NOT a proposal: she does not see it.
+   {{ operator.name }}'s Proposals page. A file in aria_memories/plans/ is NOT a proposal: she does not see it.
 2. Check answers with api_client__get_proposals. Do not propose the same thing twice.
 3. Wait for her decision. You cannot approve or implement your own proposals.
 ```
@@ -77,7 +77,7 @@ For anything you cannot or may not do yourself (your code, config, cron jobs, sc
 | `api_client__get_goals(limit=3)` | ~300 tok | Active work check |
 | `api_client__get_memory(key)` | ~30 tok | Config lookup |
 
-**LLM Priority:** Free cloud (trinity, then trinity_backup) for all reasoning and tool work → Paid (kimi, last resort, needs an operator-provided key). The local models only serve embeddings and sentiment, called by the system: the host has no memory for more, so never pick a local model for a task. `aria_models/models.yaml` is the only list of valid model ids.
+**LLM Priority:** Resolve the routing priority and fallback chain from `aria_models/models.yaml` for every reasoning and tool task. Local models only serve embeddings and sentiment; never select a local model for general reasoning. The catalog is the only list of valid model IDs.
 
 **Tool names:** call only the function tools supplied with the request. Their names are
 `<skill>__<function>` (for example `api_client__get_goals`); the examples in this file use those exact

@@ -4,9 +4,9 @@ Has 10 real roundtable conversations with Aria on the live server.
 Uses /api/engine/chat/sessions (create) + /api/engine/chat/sessions/{id}/messages (send).
 Run on Mac Mini: python3 /tmp/talk_to_aria.py
 """
-import json, subprocess, time
+import json, os, subprocess, time
 
-BASE = "http://localhost:8000"
+BASE = os.environ.get("ARIA_API_URL", "http://localhost:8000")
 
 def curl_post(path, body):
     r = subprocess.run(
@@ -61,9 +61,9 @@ def print_wrapped(text, indent=4):
 sessions_config = [
     {
         "id": "RT-01",
-        "title": "RT-01: Ghost sessions — why is Shiva's chat empty?",
+        "title": "RT-01: Ghost sessions — why is the operator chat empty?",
         "question": (
-            "Aria, Shiva opened session 7d4953a6-beda-4d9c-b9dc-6f77614bde3b and found it completely empty "
+            "Aria, the operator opened session 7d4953a6-beda-4d9c-b9dc-6f77614bde3b and found it completely empty "
             "with 0 messages. The live DB shows 2 ghost sessions (0 messages) out of 94 total. "
             "As PO: (1) Why do ghost sessions get created — is it every page load at /chat? "
             "(2) What should happen to ghost sessions — delete after 15 minutes? "
@@ -76,9 +76,9 @@ sessions_config = [
         "question": (
             "Aria, live audit shows: 88 of 94 sessions are type=cron. "
             "Only 4 are real interactive chats. So 93% of the session list is cron execution logs. "
-            "As PO: (1) Should cron sessions be hidden from Shiva's /chat sidebar by default? "
+            "As PO: (1) Should cron sessions be hidden from the operator's /chat sidebar by default? "
             "(2) How long should cron sessions be kept — 24 hours, 7 days? "
-            "(3) Where should Shiva read your cron reports if not in the sessions list?"
+            "(3) Where should the operator read your cron reports if not in the sessions list?"
         )
     },
     {
@@ -87,9 +87,9 @@ sessions_config = [
         "question": (
             "Aria, ALL 92 non-roundtable sessions belong to agent=aria. "
             "Agents aria-analyst, aria-coder, aria-creative, aria-talk are registered but have 0 sessions each. "
-            "4 engine models registered (kimi, qwen3.5_mlx, trinity, embedding) "
+            "The engine models are registered from aria_models/models.yaml, "
             "but their display IDs are blank in the DB. "
-            "As PO: is this expected? Should Shiva be able to talk to aria-analyst directly? "
+            "As PO: is this expected? Should the operator be able to talk to aria-analyst directly? "
             "What needs to change so other agents actually respond?"
         )
     },
@@ -100,7 +100,7 @@ sessions_config = [
             "Aria, POST /api/engine/sessions/{id}/archive only sets a status flag in the main table. "
             "It does NOT copy data to EngineChatSessionArchive. The archive table is completely empty. "
             "As PO: (1) What should archive mean — physical move to archive table, or just hide from list? "
-            "(2) Should there be a browsable archive view for Shiva? "
+            "(2) Should there be a browsable archive view for the operator? "
             "(3) What is your acceptance criteria for the archive button to be done?"
         )
     },
@@ -120,10 +120,10 @@ sessions_config = [
         "id": "RT-06",
         "title": "RT-06: Chat UI — no agent or model visible on responses",
         "question": (
-            "Aria, when Shiva chats at https://192.168.1.53/chat, every reply shows no agent name "
-            "and no model name — just text. Even if aria-analyst should respond, Shiva cannot tell. "
-            "As PO: (1) Should each assistant message show a badge like: aria · kimi? "
-            "(2) Should Shiva be able to SELECT which agent to talk to in the chat header? "
+            "Aria, in the operator chat, every reply shows no agent name "
+            "and no model name — just text. Even if aria-analyst should respond, the operator cannot tell. "
+            "As PO: (1) Should each assistant message show a badge with the agent and catalog model? "
+            "(2) Should the operator be able to SELECT which agent to talk to in the chat header? "
             "(3) Which agents should be selectable? Describe the ideal chat interface header."
         )
     },
@@ -131,7 +131,7 @@ sessions_config = [
         "id": "RT-07",
         "title": "RT-07: No quick mini-roundtable from chat",
         "question": (
-            "Aria, Shiva wants a small roundtable from the chat page — asking multiple agents the same thing. "
+            "Aria, the operator wants a small roundtable from the chat page — asking multiple agents the same thing. "
             "The current /roundtable page requires too many steps. "
             "As PO: (1) Would a /rt slash command work? e.g. /rt @aria-analyst What approach for X? "
             "(2) What is the minimum viable quick roundtable: how many agents, how many rounds? "
@@ -141,11 +141,11 @@ sessions_config = [
     },
     {
         "id": "RT-08",
-        "title": "RT-08: Session titles are UUIDs — Shiva cannot find old chats",
+        "title": "RT-08: Session titles are UUIDs — the operator cannot find old chats",
         "question": (
             "Aria, most sessions show UUIDs. LLM title generation takes 3-5 seconds async. "
-            "During that delay Shiva sees a UUID. Ghost sessions never get a title. "
-            "As PO: (1) Should interactive sessions auto-title from the first 8 words of Shiva's message "
+            "During that delay the operator sees a UUID. Ghost sessions never get a title. "
+            "As PO: (1) Should interactive sessions auto-title from the first 8 words of the operator's message "
             "immediately and synchronously, then refine with LLM title later? "
             "(2) What should empty/ghost sessions show — hide them or label them differently? "
             "Tell me your preferred approach."
@@ -155,9 +155,9 @@ sessions_config = [
         "id": "RT-09",
         "title": "RT-09: Chat has no model picker — models.yaml has 22 models, UI shows none",
         "question": (
-            "Aria, models.yaml has 22 models with friendly names like Qwen3 Coder 480B. "
+            "Aria, models.yaml contains the active catalog with friendly names for each configured model. "
             "The /models admin page shows them correctly but /chat has no model selector. "
-            "Shiva cannot choose deepseek-free for research vs qwen3-coder-free for coding. "
+            "The operator cannot choose a research catalog model versus a coding catalog model. "
             "As PO: (1) Should the chat header have a model picker grouped by tier: Local, Free, Paid? "
             "(2) Is it more useful to pick a MODEL or an AGENT? "
             "(3) Should the selection persist across browser sessions?"
@@ -165,11 +165,11 @@ sessions_config = [
     },
     {
         "id": "RT-10",
-        "title": "RT-10: What should Aria proactively surface to Shiva each morning?",
+        "title": "RT-10: What should Aria proactively surface to the operator each morning?",
         "question": (
-            "Aria, Shiva manually checks sessions page, health page, models page for your overnight activity. "
+            "Aria, the operator manually checks sessions page, health page, models page for your overnight activity. "
             "Your morning_checkin cron runs at 16:00 UTC but the report is buried in a cron session. "
-            "As PO: (1) What are the 3 most important metrics Shiva should see on the homepage? "
+            "As PO: (1) What are the 3 most important metrics the operator should see on the homepage? "
             "(2) Should there be a Morning Brief widget on / that shows your overnight digest? "
             "(3) Any proactive communication channels you want that are currently broken? "
             "Be specific — what exactly would you put in the morning brief."
@@ -234,7 +234,7 @@ with open("/tmp/roundtable_results.json", "w") as f:
 print(f"\n{'='*70}")
 print("ALL 10 ROUNDTABLE SESSIONS COMPLETE")
 print(f"{'='*70}")
-print("\nSession IDs (Shiva can view at https://192.168.1.53/chat/<id>):")
+print("\nSession IDs (open the configured chat host and append /chat/<id>):")
 for r in results:
     print(f"  {r['id']}: {r.get('session_id','ERROR')}")
 print(f"\nResults: /tmp/roundtable_results.json")

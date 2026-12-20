@@ -103,8 +103,8 @@ Main coordinator. Routes tasks, tracks progress, maintains big picture.
 id: aria
 display_name: Aria (Orchestrator)
 focus: orchestrator
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 skills: [goals, schedule, health, api_client, agent_manager, model_switcher, litellm, llm, brainstorm, knowledge_graph, browser]
 capabilities: [task_routing, delegation, priority_management, autonomous_action, agent_lifecycle, model_selection, token_management]
 mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md, MEMORY.md, GOALS.md, AGENTS.md, SECURITY.md]
@@ -121,8 +121,8 @@ Security-first engineering. Code, tests, infrastructure, CI/CD.
 id: devops
 display_name: DevOps (DevSecOps)
 focus: devsecops
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 delegate_focus: [devsecops, devops, security, code, testing]
 skills: [pytest_runner, health, llm, api_client, ci_cd, security_scan, browser]
@@ -141,8 +141,8 @@ Data analysis, MLOps, market research. Combines analytical focuses.
 id: analyst
 display_name: Analyst (Data + Trader)
 focus: data  # Also handles trader tasks
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 delegate_focus: [data, trader, analysis, analyst]
 skills: [knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser]
@@ -161,8 +161,8 @@ Content creation, community building, investigation. Combines expressive focuses
 id: creator
 display_name: Creator (Creative + Social)
 focus: social  # Also handles creative and journalist
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 delegate_focus: [creative, social, journalist, research, writing, creator]
 skills: [social, knowledge_graph, llm, api_client, brainstorm, community, browser]
@@ -200,8 +200,8 @@ It is also the only agent holding the `x` skill, whose spending is capped in cod
 ```yaml
 id: publisher
 focus: social
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 isolated: true
 skills: [moltbook, social, x]
@@ -223,8 +223,8 @@ Knowledge storage and retrieval. No specific focus - serves all.
 id: memory
 display_name: Memory (Knowledge Manager)
 focus: memory
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 delegate_focus: [memory]
 skills: [knowledge_graph, api_client, llm, conversation_summary, working_memory, browser]
@@ -243,8 +243,8 @@ Conversational interface for direct user interaction. Inherits core identity fro
 id: aria_talk
 display_name: Aria Talk (Conversational)
 focus: social
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 skills: [llm, social, api_client, community, conversation_summary, browser]
 capabilities: [conversation, question_answering, explanation, social_interaction]
@@ -267,8 +267,8 @@ timeout: 300s
 ```yaml
 id: aria-local
 focus: conversational
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 skills: [llm, conversation_summary, api_client, browser]
 capabilities: [conversation, code_assistance, reasoning, analysis]
@@ -291,8 +291,8 @@ Master storyteller and rules arbiter. Controls the world, narrates scenes, resol
 ```yaml
 id: rpg_master
 focus: rpg_master
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: aria
 skills: [rpg_pathfinder, rpg_campaign, llm, api_client, knowledge_graph, browser]
 capabilities: [narration, rules_adjudication, encounter_management, world_building, npc_control]
@@ -309,8 +309,8 @@ Plays all non-boss NPCs with distinct personalities, voices, and motivations.
 ```yaml
 id: rpg_npc
 focus: rpg_master
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: rpg_master
 skills: [rpg_pathfinder, rpg_campaign, llm, browser]
 capabilities: [roleplay, social_interaction, information_delivery, character_acting]
@@ -327,8 +327,8 @@ Controls antagonists and boss-level threats with tactical AI combat intelligence
 ```yaml
 id: rpg_boss
 focus: rpg_master
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: rpg_master
 skills: [rpg_pathfinder, rpg_campaign, llm, browser]
 capabilities: [tactical_combat, villain_roleplay, threat_escalation, minion_coordination]
@@ -345,8 +345,8 @@ Seraphina "Sera" Dawnblade — in-party AI companion. Champion (Paladin of Iomed
 ```yaml
 id: rpg_paladin
 focus: rpg_master
-model: trinity
-fallback: trinity_backup
+model: primary
+fallback: fallback
 parent: rpg_master
 skills: [rpg_pathfinder, llm, browser]
 capabilities: [combat_support, healing, moral_compass, tactical_advice, defense]

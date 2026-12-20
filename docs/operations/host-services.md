@@ -1,6 +1,6 @@
 # Host services: Ollama and MLX
 
-Two model servers run on the host, outside Docker. Both are optional, and the stack reaches each at the address `aria_models/models.yaml` gives it (`api_base`). The two guides below are for macOS.
+Two model servers can run on the host, outside Docker. Both are optional, and the stack reaches each at the address `aria_models/models.yaml` gives it (`api_base`). macOS launchd and Linux systemd templates are both supported.
 
 | Server | What Aria uses it for | Without it |
 |---|---|---|
@@ -78,4 +78,4 @@ launchctl disable gui/$(id -u)/com.<user>.ollama
 
 ## MLX server (Apple Silicon)
 
-Optional. On macOS with Apple Silicon a local MLX server classifies sentiment; nothing else is routed to it. The stack calls the model and the address that `qwen3.5_mlx` names in [`aria_models/models.yaml`](../../aria_models/models.yaml). Installation, start command and launchd agent: [deploy/mac/MLX_SETUP.md](../../deploy/mac/MLX_SETUP.md).
+Optional. On macOS with Apple Silicon a local MLX server can classify sentiment; nothing else is routed to it. The stack reads the model and host address from [`aria_models/models.yaml`](../../aria_models/models.yaml). Installation, start command and launchd agent: [deploy/mac/MLX_SETUP.md](../../deploy/mac/MLX_SETUP.md).

@@ -19,7 +19,7 @@ These rules are **non-negotiable**. Violations are blocked, not warned.
 | SQL injection | `InputSanitizer` | REJECT input |
 | Path traversal | `InputSanitizer` | REJECT input |
 | Rate abuse | `RateLimiter` | Return 429 |
-| HIGH / CRITICAL threat | `AriaSecurityGateway` | BLOCK + alert Najia |
+| HIGH / CRITICAL threat | `AriaSecurityGateway` | BLOCK + alert {{ operator.name }} |
 
 **Skill:** `aria-input-guard`
 **Module:** `aria_mind/security.py`

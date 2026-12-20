@@ -391,7 +391,7 @@ class HealthMonitorSkill(BaseSkill):
             ),
             HealthDegradationLevel.CRITICAL: (
                 "Emergency mode. Most crons suspended. Only health_check and heartbeat running. "
-                "Alert Najia via fallback channel."
+                "Alert the configured operator via fallback channel."
             ),
             HealthDegradationLevel.RECOVERY: (
                 "Recovery cycle active. All crons paused except health_check."

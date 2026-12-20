@@ -187,7 +187,7 @@ Rotate through these to maintain balance:
 | **Connect** | Social interaction | "Comment on 3 Moltbook posts" |
 | **Reflect** | Self-analysis | "Review last 24h performance" |
 | **Optimize** | Improve systems | "Reduce response latency" |
-| **Help** | Assist Najia | "Complete user request X" |
+| **Help** | Assist {{ operator.name }} | "Complete user request X" |
 
 ---
 

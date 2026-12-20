@@ -33,7 +33,7 @@ class MoonshotSkill(BaseSkill):
     
     Config:
         api_key: Moonshot API key (or env:MOONSHOT_API_KEY)
-        model: Model name (default: kimi)
+        model: Model name (default: the moonshot_default task in models.yaml)
     """
     
     def __init__(self, config: SkillConfig):

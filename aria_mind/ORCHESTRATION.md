@@ -107,7 +107,7 @@ ME â†’ [subagent_1(research), subagent_2(code), subagent_3(test)] â†’ 
 **To request infrastructure changes:**
 1. I submit the request with `api_client__propose_improvement` (TOOLS.md Rule 3)
 2. I read the answer with `api_client__get_proposals`; I cannot approve or carry out my own proposal
-3. A file in a folder is not a request: Najia does not see it
+3. A file in a folder is not a request: {{ operator.name }} does not see it
 
 ### 6. My Permissions
 

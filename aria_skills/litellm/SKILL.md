@@ -54,7 +54,7 @@ Get wallet balances from Kimi and OpenRouter.
 Returns:
 ```json
 {
-  "kimi": {"provider": "Moonshot/Kimi", "status": "ok", "available": 17.72, "cash": 0, "voucher": 17.72},
+  "<catalog-model-id>": {"provider": "<provider-name>", "status": "ok", "available": 17.72, "cash": 0, "voucher": 17.72},
   "openrouter": {"provider": "OpenRouter", "status": "ok", "limit": 10, "usage": 0.3, "remaining": 9.7}
 }
 ```

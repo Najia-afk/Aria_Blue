@@ -242,7 +242,8 @@ def test_agent_models_exist_in_models_yaml():
     text = (ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8")
     named = re.findall(r"^(?:model|fallback):\s*([^\s#]+)", text, re.MULTILINE)
     assert named, "AGENTS.md no longer declares agent models"
-    assert not sorted(set(named) - valid)
+    routing_tokens = {"primary", "fallback"}
+    assert not sorted(set(named) - valid - routing_tokens)
 
 
 def test_ollama_default_names_a_model_ollama_serves():

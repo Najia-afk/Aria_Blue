@@ -23,13 +23,32 @@ logger = logging.getLogger(__name__)
 _default_model = get_primary_model_full()
 
 
+def _resolve_declared_model(value: Any) -> str:
+    """Resolve routing-role values in agent definitions against models.yaml."""
+    text = str(value or "").strip()
+    role = text.lower()
+    if role in {"", "primary", "primary_model", "models.yaml"}:
+        return _default_model
+    if role in {"fallback", "fallback_model"}:
+        try:
+            catalog = load_catalog()
+            chain = catalog.get("routing", {}).get("fallbacks", [])
+            primary = catalog.get("routing", {}).get("primary", "")
+            for candidate in chain:
+                if candidate != primary:
+                    return candidate
+        except Exception:
+            pass
+    return text
+
+
 class AgentLoader:
     """
     Loads agent configurations from AGENTS.md files.
     
     Format:
         ## agent_id
-        - model: qwen3-vl:8b
+        - model: primary
         - parent: aria
         - capabilities: [research, summarize]
         - skills: [ollama, browser]
@@ -153,7 +172,7 @@ class AgentLoader:
                 id=agent_id,
                 name=props.get("name", agent_id),
                 role=role,
-                model=props.get("model", _default_model),
+                model=_resolve_declared_model(props.get("model", _default_model)),
                 parent=props.get("parent"),
                 capabilities=capabilities,
                 skills=skills,

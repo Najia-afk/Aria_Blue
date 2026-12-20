@@ -74,7 +74,7 @@ Aria's resilience is built in four phases across the Skills layer.
 
 ### Phase 3 — LLM Fallback Chain (S-45)
 - `aria_skills/llm/__init__.py` — `LLMSkill` — new skill.
-- `LLM_FALLBACK_CHAIN` comes from `models.yaml`: `trinity` (OpenRouter Free Models Router) → `trinity_backup` (static free fallback); no local or paid automatic fallback.
+- `LLM_FALLBACK_CHAIN` comes entirely from `models.yaml`; its routing fallback list determines the tier order and static fallbacks. No local or paid automatic fallback is added in skill code.
 - MLX is reserved for sentiment classification. When OpenRouter's account-wide daily free quota is exhausted, retries stop instead of cycling through other free model IDs.
 - `complete_with_fallback(messages)` iterates chain, skips open circuits, records success/failure per model.
 - `complete(messages, model=None)` pins to a specific model with auto-fallback on failure.

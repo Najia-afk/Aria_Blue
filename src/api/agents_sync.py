@@ -22,6 +22,8 @@ import yaml
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
+from aria_models.loader import get_primary_model_full, get_fallback_chain
+
 logger = logging.getLogger("aria.api.agents_sync")
 
 # Known paths to AGENTS.md (try in order)
@@ -66,8 +68,23 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
 
         agent_id = str(data["id"])
         focus = data.get("focus", "")
-        model = data.get("model", "unknown")
-        fallback = data.get("fallback")
+        model_value = str(data.get("model", "primary")).strip()
+        fallback_value = str(data.get("fallback", "fallback")).strip()
+
+        if model_value.lower() in {"", "primary", "primary_model", "models.yaml"}:
+            model = get_primary_model_full()
+        else:
+            model = model_value
+
+        if fallback_value.lower() in {"", "fallback", "fallback_model"}:
+            chain = get_fallback_chain()
+            primary = get_primary_model_full()
+            fallback = next(
+                (item["model"] for item in chain if item["model"] != primary),
+                None,
+            )
+        else:
+            fallback = fallback_value
         parent = data.get("parent")
         skills = data.get("skills", [])
         capabilities = data.get("capabilities", [])

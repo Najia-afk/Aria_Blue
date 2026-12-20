@@ -145,7 +145,7 @@ Selects tone profile based on current sentiment state:
 ### Skill: `aria_skills/memory_compression/`
 
 **Class:** `MemoryCompressionSkill` (527 lines)  
-**Model:** Uses primary LLM from `aria_models/models.yaml` (default: kimi)
+**Model:** Uses the primary LLM selected by `aria_models/models.yaml`
 
 #### Three-Tier Compression
 
@@ -235,7 +235,7 @@ The analysis router includes sophisticated noise filtering to prevent system/cro
 ## Embedding Generation
 
 Semantic analysis uses vector embeddings generated via LiteLLM:
-- **Model:** `nomic-embed-text` (via Ollama/LiteLLM)
+- **Model:** the embedding task selected by `aria_models/models.yaml` (via the catalog's embedding route)
 - **Storage:** pgvector columns in SemanticMemory table
 - **Timeout:** 5s with zero-vector fallback
 - **Endpoint:** `LITELLM_URL/v1/embeddings`

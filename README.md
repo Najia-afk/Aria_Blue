@@ -85,10 +85,10 @@ A refusal is stored as one security event under the name of its guard, and the S
 
 ## Quick Start
 
-The steps are on one page, [docs/operations/quickstart.md](docs/operations/quickstart.md), and this is their summary. You need Docker with Compose v2, `git`, `make`, `bash` and a key of the model provider, OpenRouter. From the root of a clone:
+The steps are on one page, [docs/operations/quickstart.md](docs/operations/quickstart.md), and this is their summary. You need Docker with Compose v2, `git`, `make`, `bash` and a key for a provider enabled in [`aria_models/models.yaml`](aria_models/models.yaml). From the root of a clone:
 
 1. `make check-env` writes `stacks/brain/.env` from `stacks/brain/.env.example`, with a generated value for each secret and the default ports. It does nothing when the file exists.
-2. Set `OPEN_ROUTER_KEY` in that file to your key.
+2. Set the provider key named by `aria_models/models.yaml` and `stacks/brain/.env.example`.
 3. `make doctor` checks the file. `make up` builds the images of this repository, downloads the others and starts the services. `make ps` lists them with their state.
 4. The API answers at `http://localhost:8000/health`, and the chat is at `http://localhost:5050/chat/`.
 

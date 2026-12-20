@@ -100,20 +100,39 @@ def check_5layer():
 def check_hardcoded_models():
     """Check for hardcoded model names outside models.yaml."""
     violations = []
-    for pyfile in find_python_files(WORKSPACE / "src"):
-        rel = pyfile.relative_to(WORKSPACE).as_posix()
-        if "models.yaml" in rel or "models_config" in rel:
+    scan_roots = [
+        WORKSPACE / "aria_agents",
+        WORKSPACE / "aria_engine",
+        WORKSPACE / "aria_mind",
+        WORKSPACE / "aria_skills",
+        WORKSPACE / "src",
+    ]
+    allowed = {"src/api/data/stack_components.json"}
+    extensions = {".py", ".md", ".html", ".js", ".json", ".yaml", ".yml"}
+
+    for scan_root in scan_roots:
+        if not scan_root.exists():
             continue
-        try:
-            for i, line in enumerate(pyfile.read_text().splitlines(), 1):
-                if line.strip().startswith("#"):
-                    continue
-                for model in HARDCODED_MODELS:
-                    if model in line:
-                        violations.append(f"  🟡 [MODEL] {rel}:{i}: hardcoded '{model}'")
-        except (OSError, UnicodeDecodeError):
-            # Skip files that can't be read
-            continue
+        for path in scan_root.rglob("*"):
+            if not path.is_file() or path.suffix not in extensions:
+                continue
+            rel = path.relative_to(WORKSPACE).as_posix()
+            if rel in allowed or "aria_souvenirs" in rel or "__pycache__" in rel:
+                continue
+            try:
+                for i, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+                    if line.strip().startswith("#"):
+                        continue
+                    for model in HARDCODED_MODELS:
+                        patterns = [
+                            rf"\blitellm/{re.escape(model)}\b",
+                            rf"(?i)(?:model|fallback)\s*:\s*[\"']?{re.escape(model)}[\"']?",
+                            rf"(?:model|fallback)\s*=\s*[\"']{re.escape(model)}[\"']",
+                        ]
+                        if any(re.search(pattern, line) for pattern in patterns):
+                            violations.append(f"  🟡 [MODEL] {rel}:{i}: hardcoded '{model}'")
+            except (OSError, UnicodeDecodeError):
+                continue
     return violations
 
 

@@ -69,7 +69,7 @@ class LLMResponse:
 def unwrap_json_message_envelope(content: str) -> str:
     """Strip an accidental {"message": "..."} JSON envelope from model output.
 
-    Some free-tier models (observed on nvidia/nemotron-3.5-lightning:free) wrap
+    Some free-tier models may wrap
     their entire reply in a JSON object like {"message": "...", "user_name": "..."}
     instead of a real tool call or plain text, when given a large tool-calling
     context. Only unwraps when the WHOLE trimmed content is a single JSON object
@@ -144,10 +144,10 @@ class LLMGateway:
 
     Usage:
         gateway = LLMGateway(config)
-        response = await gateway.complete(messages, model="trinity")
+        response = await gateway.complete(messages, model="primary-model-id")
 
         # Streaming:
-        async for chunk in gateway.stream(messages, model="qwen3.5_mlx"):
+        async for chunk in gateway.stream(messages, model="configured-sentiment-model"):
             print(chunk.content, end="")
     """
 
@@ -335,7 +335,7 @@ class LLMGateway:
     async def _filter_candidates_by_budget(self, candidates: list[str]) -> list[str]:
         """Drop paid-tier FALLBACK candidates once the daily spend cap is reached.
 
-        Safety rail for paid fallback models (e.g. kimi) added to the auto
+        Safety rail for paid fallback models added to the auto
         fallback chain — without this, a sustained failure loop retrying a
         paid model every few minutes for hours could run up real cost with
         no ceiling. Disable via LLM_DAILY_SPEND_CAP_USD=0.

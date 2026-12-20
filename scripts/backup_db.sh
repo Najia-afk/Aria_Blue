@@ -5,7 +5,9 @@
 
 set -euo pipefail
 
-BACKUP_DIR="${ARIA_BACKUP_DIR:-/Users/najia/aria/backups/db}"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+BACKUP_DIR="${ARIA_BACKUP_DIR:-$ROOT_DIR/backups/db}"
 RETENTION_DAYS=7
 CONTAINER="aria-db"
 DB_USER="${DB_USER:-admin}"

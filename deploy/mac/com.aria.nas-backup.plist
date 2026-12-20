@@ -19,16 +19,16 @@
         <string>-o</string><string>StrictHostKeyChecking=yes</string>
         <string>-o</string><string>ConnectTimeout=10</string>
         <string>-o</string><string>ServerAliveInterval=30</string>
-        <string>-i</string><string>/Users/najia/.ssh/REPLACE_WITH_LOGIN_KEY</string>
-        <string>najia@localhost</string>
-        <string>/bin/bash /Users/najia/aria/scripts/aria_backup.sh --nas-only</string>
+        <string>-i</string><string>@HOME@/.ssh/@LOGIN_KEY@</string>
+        <string>@USER@@localhost</string>
+        <string>/bin/bash @ARIA_DIR@/scripts/aria_backup.sh --nas-only</string>
     </array>
     <key>StartCalendarInterval</key>
     <dict>
         <key>Hour</key><integer>4</integer>
         <key>Minute</key><integer>0</integer>
     </dict>
-    <key>StandardOutPath</key><string>/Users/najia/aria_vault/backups/nas.out.log</string>
-    <key>StandardErrorPath</key><string>/Users/najia/aria_vault/backups/nas.err.log</string>
+    <key>StandardOutPath</key><string>@ARIA_VAULT_DIR@/backups/nas.out.log</string>
+    <key>StandardErrorPath</key><string>@ARIA_VAULT_DIR@/backups/nas.err.log</string>
 </dict>
 </plist>

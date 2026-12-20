@@ -406,6 +406,11 @@ class PromptAssembler:
 
         try:
             content = file_path.read_text(encoding="utf-8")
+            try:
+                from aria_mind.operator_profile import render_operator_profile
+                content = render_operator_profile(content)
+            except Exception as exc:
+                logger.debug("Operator profile rendering skipped: %s", exc)
             self._soul_cache[filename] = content
             self._soul_cache_times[filename] = now
             logger.debug("Loaded soul file: %s (%d chars)", filename, len(content))

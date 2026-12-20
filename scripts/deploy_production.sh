@@ -14,8 +14,8 @@ set -euo pipefail
 #   ./scripts/deploy_production.sh --rollback         # Rollback to previous
 #
 # Requirements:
-#   - SSH key: ~/.ssh/najia_mac_key
-#   - Target: najia@192.168.1.53
+#   - SSH key: a key for the operator's deployment account
+#   - Target: deployment host and account in ARIA_DEPLOY_* settings
 #   - Docker + Docker Compose on target
 #
 # ============================================================================
@@ -46,8 +46,8 @@ REMOTE_DIR="${ARIA_DEPLOY_DIR:-}"
 COMPOSE_FILE="${ARIA_DEPLOY_COMPOSE_FILE:-stacks/brain/docker-compose.yml}"
 # All docker compose commands must reference the compose file relative to REMOTE_DIR
 COMPOSE_ARGS="-f $COMPOSE_FILE"
-BACKUP_DIR="${ARIA_DEPLOY_BACKUP_DIR:-/Users/${REMOTE_USER:-aria}/aria_vault/deploy_backups}"
-DEPLOY_LOG="${ARIA_DEPLOY_LOG:-/Users/${REMOTE_USER:-aria}/aria/deploy.log}"
+BACKUP_DIR="${ARIA_DEPLOY_BACKUP_DIR:-}"
+DEPLOY_LOG="${ARIA_DEPLOY_LOG:-}"
 DEPLOY_DISK_CHECK_PATH="${ARIA_DEPLOY_DISK_CHECK_PATH:-${REMOTE_DIR:-/}}"
 
 # --- Flags ---
@@ -81,6 +81,12 @@ validate_config() {
     [ -n "${SSH_KEY}" ] || { error "Missing ARIA_DEPLOY_SSH_KEY"; exit 1; }
     [ -n "${REMOTE_DIR}" ] || { error "Missing ARIA_DEPLOY_DIR"; exit 1; }
     [ -f "${SSH_KEY}" ] || { error "SSH key not found: ${SSH_KEY}"; exit 1; }
+    if [ -z "${BACKUP_DIR}" ]; then
+        BACKUP_DIR="${REMOTE_DIR}/aria_vault/deploy_backups"
+    fi
+    if [ -z "${DEPLOY_LOG}" ]; then
+        DEPLOY_LOG="${REMOTE_DIR}/deploy.log"
+    fi
 }
 
 ssh_cmd() {

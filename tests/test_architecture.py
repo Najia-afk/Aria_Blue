@@ -59,6 +59,61 @@ class TestModelsYaml:
         assert isinstance(data, (dict, list)), "models.yaml is not valid YAML"
 
 
+class TestCatalogIsCentralized:
+    """Catalog IDs belong in models.yaml, not active agent/runtime configuration."""
+
+    def test_active_config_and_docs_do_not_name_catalog_ids(self):
+        from aria_models.loader import list_all_model_ids
+
+        catalog_ids = set(list_all_model_ids())
+        scan_roots = [
+            "aria_agents",
+            "aria_engine",
+            "aria_mind",
+            "aria_skills",
+            "src/api",
+            "src/web",
+        ]
+        allowed_suffixes = {
+            "aria_models/models.yaml",
+            "src/api/data/stack_components.json",
+        }
+        violations = []
+
+        for root_name in scan_roots:
+            base = os.path.join(PROJECT_ROOT, root_name)
+            if not os.path.isdir(base):
+                continue
+            for root, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if d not in {
+                    "__pycache__", ".git", "node_modules", ".venv", "venv",
+                    "aria_souvenirs",
+                }]
+                for name in files:
+                    if not name.endswith((".py", ".md", ".html", ".js", ".json", ".yaml", ".yml")):
+                        continue
+                    path = os.path.join(root, name)
+                    rel = os.path.relpath(path, PROJECT_ROOT).replace(os.sep, "/")
+                    if rel in allowed_suffixes:
+                        continue
+                    try:
+                        content = open(path, encoding="utf-8", errors="ignore").read()
+                    except OSError:
+                        continue
+                    for model_id in catalog_ids:
+                        if not model_id:
+                            continue
+                        patterns = [
+                            rf"\blitellm/{re.escape(model_id)}\b",
+                            rf"(?i)(?:model|fallback)\s*:\s*[\"']?{re.escape(model_id)}[\"']?",
+                            rf"(?:model|fallback)\s*=\s*[\"']{re.escape(model_id)}[\"']",
+                        ]
+                        if any(re.search(pattern, content) for pattern in patterns):
+                            violations.append(f"{rel}: {model_id}")
+
+        assert not violations, "Active files hardcode model catalog IDs:\n" + "\n".join(violations)
+
+
 class TestNoHardcodedSecrets:
     """No API keys or tokens hardcoded in source."""
 
@@ -86,6 +141,35 @@ class TestNoHardcodedSecrets:
                             violations.append(os.path.relpath(path, PROJECT_ROOT))
                             break
         assert not violations, f"Hardcoded secrets found: {violations}"
+
+
+class TestHostPortableProductionPaths:
+    """Production scripts must derive host paths instead of naming this checkout."""
+
+    def test_scripts_do_not_contain_najia_host_paths(self):
+        scan_roots = ["scripts", "deploy"]
+        violations = []
+        for root_name in scan_roots:
+            base = os.path.join(PROJECT_ROOT, root_name)
+            for root, dirs, files in os.walk(base):
+                dirs[:] = [d for d in dirs if d not in {"__pycache__"}]
+                for name in files:
+                    path = os.path.join(root, name)
+                    if not name.endswith((".py", ".sh", ".ps1", ".service", ".timer", ".plist")):
+                        continue
+                    try:
+                        content = open(path, encoding="utf-8", errors="ignore").read()
+                    except OSError:
+                        continue
+                    if "/Users/najia" in content:
+                        violations.append(os.path.relpath(path, PROJECT_ROOT))
+        assert not violations, f"Host-specific Najia paths found: {violations}"
+
+    def test_chat_model_provider_list_is_data_driven(self):
+        path = os.path.join(PROJECT_ROOT, "src", "web", "templates", "engine_chat.html")
+        content = open(path, encoding="utf-8", errors="ignore").read()
+        assert "providerOrder = ['ollama'" not in content
+        assert "Object.keys(groups)" in content
 
 
 class TestCriticalFilesExist:

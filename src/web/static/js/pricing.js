@@ -7,8 +7,8 @@
  * Usage:
  *   await AriaModels.init();                      // call once on page load
  *   const cost = AriaModels.calculateLogCost(log); // per spend-log entry
- *   const p    = AriaModels.getProvider('kimi');
- *   const pr   = AriaModels.getPricing('kimi');
+ *   const p    = AriaModels.getProvider(modelId);
+ *   const pr   = AriaModels.getPricing(modelId);
  */
 
 const AriaModels = {
@@ -74,13 +74,8 @@ const AriaModels = {
             }
         }
 
-        // 3. Infer from tier hints
-        if (m.includes(':free') || m.includes('local') || m.includes('mlx') || m.includes('ollama')) {
-            return { input: 0, output: 0, tier: 'free' };
-        }
-
-        // 4. Unknown paid model — conservative default
-        return { input: 0.50, output: 1.00, tier: 'unknown' };
+        // 3. Unknown model: no guessed provider or tier. The catalog is the only authority.
+        return { input: 0, output: 0, tier: 'unknown' };
     },
 
     /**
@@ -99,14 +94,6 @@ const AriaModels = {
      */
     getProvider(modelId) {
         const m = (modelId || '').toLowerCase();
-        if (m.includes('kimi') || m.includes('moonshot'))  return 'kimi';
-        if (m.includes(':free'))                            return 'openrouter-free';
-        if (m.includes('openrouter/'))                      return 'openrouter';
-        if (m.includes('gpt') || m.includes('openai'))     return 'openai';
-        if (m.includes('claude') || m.includes('anthropic')) return 'anthropic';
-        if (m.includes('gemini') || m.includes('google'))  return 'google';
-        if (m.includes('local') || m.includes('mlx') || m.includes('ollama')) return 'local';
-
         // Check tier from loaded pricing data
         const p = this.getPricing(modelId);
         if (p.tier === 'free')  return 'openrouter-free';
@@ -117,7 +104,7 @@ const AriaModels = {
 
     getProviderColor(provider) {
         const colors = {
-            'kimi': '#6366f1', 'openrouter': '#f59e0b', 'openrouter-free': '#22c55e',
+            'openrouter': '#f59e0b', 'openrouter-free': '#22c55e',
             'openai': '#10a37f', 'anthropic': '#d97706', 'google': '#4285f4',
             'local': '#22c55e', 'paid': '#6366f1', 'unknown': '#6b7280',
         };

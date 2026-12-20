@@ -1856,7 +1856,7 @@ class FocusProfileEntry(Base):
     # Optional model override — stores slug from models.yaml, not hardcoded name
     model_override: Mapped[str | None] = mapped_column(
         String(200),
-        comment="model_id slug (e.g. 'trinity'). Resolved via models.yaml."
+        comment="Model ID slug resolved via models.yaml."
     )
 
     # Skills auto-injected when focus is activated
@@ -1938,7 +1938,7 @@ class LlmModelEntry(Base):
     __tablename__ = "llm_models"
     __table_args__ = {"schema": "aria_engine"}
 
-    id: Mapped[str] = mapped_column(String(100), primary_key=True, comment="Short unique key, e.g. 'kimi'")
+    id: Mapped[str] = mapped_column(String(100), primary_key=True, comment="Short model catalog ID.")
     name: Mapped[str] = mapped_column(String(300), nullable=False, comment="Human-readable display name")
     provider: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'litellm'"), comment="Provider group (litellm, ollama, openrouter …)")
     tier: Mapped[str] = mapped_column(String(30), nullable=False, server_default=text("'free'"), comment="Cost tier: local / free / paid")
@@ -1951,7 +1951,7 @@ class LlmModelEntry(Base):
     cost_input: Mapped[float] = mapped_column(Numeric(12, 6), server_default=text("0"), comment="$/1M input tokens")
     cost_output: Mapped[float] = mapped_column(Numeric(12, 6), server_default=text("0"), comment="$/1M output tokens")
     cost_cache_read: Mapped[float] = mapped_column(Numeric(12, 6), server_default=text("0"))
-    litellm_model: Mapped[str | None] = mapped_column(String(300), comment="litellm SDK model string, e.g. moonshot/kimi-k2.5")
+    litellm_model: Mapped[str | None] = mapped_column(String(300), comment="litellm SDK model string from models.yaml.")
     litellm_api_key: Mapped[str | None] = mapped_column(String(500), comment="'os.environ/VAR' or raw key")
     litellm_api_base: Mapped[str | None] = mapped_column(String(500), comment="Per-model API base URL")
     route_skill: Mapped[str | None] = mapped_column(String(100))

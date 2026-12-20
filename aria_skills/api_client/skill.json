@@ -1225,7 +1225,7 @@
     },
     {
       "name": "propose_improvement",
-      "description": "Submit a proposal to the operator. It appears on the dashboard's Proposals page, where Najia approves or rejects it. Use it for anything you cannot or may not do yourself: a blocked goal, a change to your code, config, cron jobs or scope. Returns the proposal id. You cannot approve or implement your own proposals.",
+      "description": "Submit a proposal to the operator. It appears on the dashboard's Proposals page, where the configured creator approves or rejects it. Use it for anything you cannot or may not do yourself: a blocked goal, a change to your code, config, cron jobs or scope. Returns the proposal id. You cannot approve or implement your own proposals.",
       "parameters": {
         "type": "object",
         "properties": {

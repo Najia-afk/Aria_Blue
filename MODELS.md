@@ -15,7 +15,7 @@ The provider limits the free-model requests of a day. The engine reads that limi
 | Tier | Strategy | Cost |
 |------|----------|------|
 | **Local** | MLX sentiment + Ollama embeddings on Apple Silicon | Free |
-| **Free** | OpenRouter Free Models Router + a static free fallback (`trinity_backup`) | Free — rate-limited |
+| **Free** | Catalog-defined free-tier primary and static fallback models | Free — rate-limited |
 | **Paid** | Explicit Moonshot/Kimi skill only | Per-token billing |
 
 The routing priority, fallback chain, and all model definitions are in a single source of truth:
@@ -39,10 +39,10 @@ Aria (or Agent)
 LiteLLM Router
      ├─► Sentiment: MLX (host:8080)
      └─► General: OpenRouter Free Models Router
-             └─► static free fallback (trinity_backup)
+             └─► catalog-defined static free fallback
 ```
 
-- LiteLLM receives a model alias (e.g., `litellm/qwen3.5_mlx`)
+- LiteLLM receives a catalog model alias (for example, `litellm/<model-id>`)
 - Routes to the correct provider based on `models.yaml` configuration
 - OpenRouter chooses a currently available free model compatible with request features
 - Automatic fallback stays on free models; the daily account quota is not bypassed by model rotation

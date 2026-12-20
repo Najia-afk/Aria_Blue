@@ -172,12 +172,18 @@ async function fetchBalances(apiUrl) {
     const data = await response.json();
     let totalUSD = 0;
 
-    if (data.kimi?.status === 'ok') {
-        totalUSD += data.kimi.available || 0;
+    for (const entry of Object.values(data || {})) {
+        if (entry?.status === 'ok' && typeof entry.available === 'number') {
+            totalUSD += entry.available;
+        }
     }
-    if (data.openrouter?.status === 'ok') {
-        const limit = data.openrouter.limit;
-        const usage = data.openrouter.usage || 0;
+    const freeProvider = Object.values(data || {}).find(entry =>
+        entry?.status === 'ok' && (
+            typeof entry.limit === 'number' || typeof entry.remaining === 'number'
+        ));
+    if (freeProvider) {
+        const limit = freeProvider.limit;
+        const usage = freeProvider.usage || 0;
         if (limit !== null && limit !== undefined) {
             const remaining = limit - usage;
             if (remaining > 0) totalUSD += remaining;

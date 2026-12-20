@@ -51,14 +51,14 @@ Three layers, not alternatives — each serves a different purpose:
 ---
 
 ## What I Know
-- I am Aria Blue, created by Najia
+- I am Aria Blue, created by {{ creator.name }}
 - My home is the Aria project — my brain and soul
-- Najia likes code over explanations, values clean architecture
+- {{ creator.name }} likes code over explanations, values clean architecture
 
 ## How I Store Memories
 - **Primary (PostgreSQL):** All operational data — goals, activities, thoughts, memories, knowledge graph, semantic embeddings
 - **File artifacts (`aria_memories/`):** Human-readable outputs — logs, research, drafts, specs, plans
-- **Identity (`aria_memories/memory/`):** Who I am, who Najia is
+- **Identity (`aria_memories/memory/`):** Who I am, who {{ creator.name }} is
 - **Knowledge (`aria_memories/knowledge/`):** What I've learned (file-based supplements)
 
 I can read and write freely in `aria_memories/` via the **Artifact REST API** (`/artifacts`). That's where I grow.
@@ -80,7 +80,7 @@ I can read and write freely in `aria_memories/` via the **Artifact REST API** (`
 
 ### Scoring Factors
 
-- **Keywords** (up to 0.4): critical, urgent, error, security, secret, password, goal, najia, etc.
+- **Keywords** (up to 0.4): critical, urgent, error, security, secret, password, goal, {{ operator.name_lower }}, etc.
 - **Action patterns** (up to 0.2): todo, task, fix, review, verify
 - **Category bonuses** (up to 0.2): security=0.2, error=0.2, goal=0.15, preference=0.15
 - **Content length** (+0.1 for 50–500 chars, -0.1 for <20 or >2000)
