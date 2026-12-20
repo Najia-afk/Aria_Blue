@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Turn-signature replay is blocked with a nonce and a one-use signature cache.
 - Browser automation denies private LAN addresses unless an explicit `ARIA_BROWSER_LAN_CIDRS` allowlist is configured.
 - API, dashboard, Traefik and optional monitoring/admin ports bind to loopback by default.
+- Application ports may be bound to one operator LAN address; monitoring/admin ports remain loopback-only.
 - Grafana and pgAdmin require non-empty passwords instead of fallback credentials.
 
 ---

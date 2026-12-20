@@ -400,6 +400,8 @@ Three names of this table open no host port: the compose file does not read `DB_
 |---|---|:---:|---|
 | `MAC_LAN_IP` | *(empty)* | — | Mac LAN IP — added to TLS certificate SAN so HTTPS works from other devices |
 | `MAC_TAILSCALE_IP` | *(empty)* | — | Mac Tailscale IP — added to TLS SAN |
+| `ARIA_BIND_ADDRESS` | `127.0.0.1` | — | Host address for published application ports; set to the LAN address for LAN access |
+| `ARIA_ADMIN_BIND_ADDRESS` | `127.0.0.1` | — | Host address for optional monitoring and admin ports |
 | `DOCKER_HOST_IP` | `host.docker.internal` | — | Host IP reachable from inside containers (override on Linux: the gateway address of the Docker bridge network) |
 | `DOCKER_SOCKET_PATH` | `/var/run/docker.sock` | — | Docker socket path. Override on Windows: `//./pipe/docker_engine` |
 

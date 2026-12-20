@@ -331,7 +331,7 @@ services:
     environment:
       PROMETHEUS_INTERNAL_PORT: ${PROMETHEUS_INTERNAL_PORT:-9090}
     ports:
-      - "${ARIA_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:${PROMETHEUS_INTERNAL_PORT:-9090}"
+      - "${ARIA_ADMIN_BIND_ADDRESS:-127.0.0.1}:${PROMETHEUS_PORT:-9090}:${PROMETHEUS_INTERNAL_PORT:-9090}"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:$${PROMETHEUS_INTERNAL_PORT}/-/ready || exit 1"]
       interval: 30s
@@ -359,7 +359,7 @@ services:
       - grafana_data:/var/lib/grafana
       - ./grafana/provisioning:/etc/grafana/provisioning:ro
     ports:
-      - "${ARIA_BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3001}:${GRAFANA_INTERNAL_PORT:-3000}"
+      - "${ARIA_ADMIN_BIND_ADDRESS:-127.0.0.1}:${GRAFANA_PORT:-3001}:${GRAFANA_INTERNAL_PORT:-3000}"
     healthcheck:
       test: ["CMD-SHELL", "wget -q --spider http://localhost:$${GRAFANA_INTERNAL_PORT}/api/health || exit 1"]
       interval: 30s
@@ -462,7 +462,7 @@ services:
       SCRIPT_NAME: /pgadmin
       PGADMIN_INTERNAL_PORT: ${PGADMIN_INTERNAL_PORT:-80}
     ports:
-      - "${ARIA_BIND_ADDRESS:-127.0.0.1}:${PGADMIN_PORT:-5051}:${PGADMIN_INTERNAL_PORT:-80}"
+      - "${ARIA_ADMIN_BIND_ADDRESS:-127.0.0.1}:${PGADMIN_PORT:-5051}:${PGADMIN_INTERNAL_PORT:-80}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:$${PGADMIN_INTERNAL_PORT}/misc/ping || exit 1"]
       interval: 30s
@@ -717,8 +717,8 @@ services:
     environment:
       COLLECTOR_OTLP_ENABLED: "true"
     ports:
-      - "${ARIA_BIND_ADDRESS:-127.0.0.1}:${JAEGER_UI_PORT:-16686}:${JAEGER_UI_INTERNAL_PORT:-16686}"
-      - "${ARIA_BIND_ADDRESS:-127.0.0.1}:${JAEGER_OTLP_GRPC_PORT:-4317}:${JAEGER_OTLP_GRPC_INTERNAL_PORT:-4317}"
+      - "${ARIA_ADMIN_BIND_ADDRESS:-127.0.0.1}:${JAEGER_UI_PORT:-16686}:${JAEGER_UI_INTERNAL_PORT:-16686}"
+      - "${ARIA_ADMIN_BIND_ADDRESS:-127.0.0.1}:${JAEGER_OTLP_GRPC_PORT:-4317}:${JAEGER_OTLP_GRPC_INTERNAL_PORT:-4317}"
     networks:
       - monitoring
     mem_limit: 512m
