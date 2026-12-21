@@ -33,6 +33,35 @@ def _fake_response(content: str = "ok") -> SimpleNamespace:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_strict_model_preserves_multimodal_payload_and_never_falls_back(monkeypatch, streaming):
+    from aria_engine.exceptions import LLMError
+
+    gateway = LLMGateway(EngineConfig())
+    monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: ["fallback-model"])
+    sent = []
+    content = [{"type": "text", "text": "Describe"},
+               {"type": "image_url", "image_url": {"url": "data:image/png;base64,AAAA"}}]
+
+    async def fake_acompletion(**kwargs):
+        sent.append(kwargs)
+        raise ValueError("provider refused")
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=fake_acompletion):
+        with pytest.raises(LLMError):
+            if streaming:
+                async for _ in gateway.stream(messages=[{"role": "user", "content": content}],
+                                              model="selected", strict_model=True):
+                    pass
+            else:
+                await gateway.complete(messages=[{"role": "user", "content": content}],
+                                       model="selected", strict_model=True)
+    assert len(sent) == 1
+    assert next(m["content"] for m in sent[0]["messages"] if m["role"] == "user") == content
+    assert sent[0].get("stream", False) is streaming
+
+
+@pytest.mark.asyncio
 async def test_complete_falls_through_on_non_retriable_error(monkeypatch):
     gateway = LLMGateway(EngineConfig())
     monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: ["openrouter_free"])

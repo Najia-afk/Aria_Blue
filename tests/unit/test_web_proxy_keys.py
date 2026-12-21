@@ -35,6 +35,7 @@ def proxy(monkeypatch):
         sent.append(SimpleNamespace(
             method=method, url=prepared.url, path=unquote(urlsplit(prepared.url).path),
             headers={k.lower(): v for k, v in (headers or {}).items()},
+            data=data, timeout=timeout,
         ))
         return SimpleNamespace(content=b"{}", status_code=200, headers={"Content-Type": "application/json"})
 
@@ -95,6 +96,27 @@ def test_a_plain_path_is_forwarded_with_the_keys_it_had(proxy, method, path, api
     assert request.url == "http://aria-api:8000" + path[len("/api"):]
     assert request.headers.get("x-api-key") == api_key
     assert request.headers.get("x-operator-key") == operator_key
+
+
+@pytest.mark.parametrize("extra_byte", [0, 1])
+def test_attachment_proxy_bounds_body_and_preserves_binary_upload(proxy, extra_byte):
+    from aria_models.workspace import value
+
+    client, sent = proxy
+    policy = value("chat_attachments")
+    body = b"x" * (policy["max_file_bytes"] + extra_byte)
+    response = client.post("/api/engine/chat/sessions/session-1/attachments", data=body, headers={
+        "Content-Type": "application/pdf", "X-Attachment-Name": "safe%20name.pdf",
+    })
+    if extra_byte:
+        assert response.status_code == 413
+        assert sent == []
+    else:
+        assert response.status_code == 200
+        assert sent[0].data == body
+        assert sent[0].headers["x-attachment-name"] == "safe%20name.pdf"
+        assert sent[0].headers["content-type"] == "application/pdf"
+        assert sent[0].timeout == policy["parse_timeout_seconds"] + 10
 
 
 def test_the_query_and_a_trailing_slash_are_kept(proxy):

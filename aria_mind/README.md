@@ -3,21 +3,21 @@
 
 Generated from `aria_mind/AGENTS.md`, `aria_mind/cron_jobs.yaml`, `aria_mind/startup.py` and `aria_engine/prompts.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../docs/index.md).
 
-What the agents are told. These files are run-time input: a change here changes what a model reads.
+Mind files are runtime inputs. The tables describe the lists declared in `AGENTS.md` and the sizes of files in this checkout, not necessarily a running agent's prompt.
 
-- An agent's system prompt carries the files of its `mind_files` list in `AGENTS.md`, whole, in that order. An agent that names none gets `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md`.
-- A file in no list reaches a prompt only when a job text names it or a tool reads it.
+- For a session, the assembler reads an agent's nonempty `mind_files` selection from its database metadata; absent a selection it uses the defaults below. Sections are ordered by priority. When deferred loading is enabled for a non-isolated agent, reference sections may be moved out of the prompt. An instance overlay can replace a product file. The default selection is `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md`.
+- Jobs may instruct agents to read additional files; tools can also return file content. See `aria_engine/prompts.py` for assembly.
 - `SOUL.md`, `IDENTITY.md` and the folder `soul/` never change.
 - `CHANGES.md` is written for Aria by the development session after a deploy.
 - A file written in Aria's first person stays in her first person when it is corrected.
 
-## Which file is loaded where
+## Declared mind files
 
 Boot check: `startup.py` refuses to start without the file.
 
-| File | Size | In the system prompt of | Boot check | Named by the text of the job |
+| File | Size | Declared in AGENTS.md for | Boot check | Named by the text of the job |
 |---|---|---|---|---|
-| `AGENTS.md` | 13.0 KB | `aria` | yes | — |
+| `AGENTS.md` | 13.1 KB | `aria` | yes | — |
 | `ARIA.md` | 3.4 KB | no agent | no | — |
 | `AWAKENING.md` | 3.3 KB | no agent | yes | — |
 | `CHANGES.md` | 35.2 KB | no agent | no | — |
@@ -34,9 +34,9 @@ Boot check: `startup.py` refuses to start without the file.
 | `TOOLS.md` | 11.8 KB | `aria`, `devops`, `analyst`, `creator`, `aria_talk`, `aria-local` | yes | — |
 | `USER.md` | 0.9 KB | no agent | no | — |
 
-## What each agent carries
+## What each agent declares
 
-| Agent | Mind files | Size on every turn |
+| Agent | Declared mind files | Listed checkout file sizes |
 |---|---|---|
 | `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 77.3 KB |
 | `devops` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SECURITY.md` | 33.2 KB |

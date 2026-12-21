@@ -369,6 +369,82 @@ def test_iteration_prompt_contains_vote_instructions():
 
 # ── execute() validation ──────────────────────────────────────────────────────
 
+@pytest.mark.asyncio
+async def test_get_agent_vote_persists_vote_fields():
+    orch = _make_orchestrator()
+    orch._pool.process_with_agent = AsyncMock(
+        return_value={"content": "[VOTE: pivot] [CONFIDENCE: 0.0]"}
+    )
+    orch._persist_message = AsyncMock()
+
+    vote = await orch._get_agent_vote("session", "agent", "prompt", 2, 5)
+
+    orch._persist_message.assert_awaited_once_with(
+        "session", "agent", vote.content, "swarm-2",
+        metadata={"iteration": 2, "vote": "pivot", "confidence": 0.0, "duration_ms": vote.duration_ms},
+    )
+
+
+@pytest.mark.asyncio
+async def test_vote_metadata_reaches_message_store_with_agent_id(monkeypatch):
+    from types import SimpleNamespace
+    import aria_engine.swarm as swarm
+
+    stored = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        def begin(self):
+            return self
+
+        def add(self, message):
+            stored.append(message)
+
+    orch = _make_orchestrator()
+    orch._async_session = Session
+    monkeypatch.setattr(swarm, "EngineChatMessage", lambda **kwargs: SimpleNamespace(**kwargs))
+    orch._pool.process_with_agent = AsyncMock(return_value={"content": "[VOTE: disagree] [CONFIDENCE: 0.0]"})
+
+    vote = await orch._get_agent_vote("session", "agent", "prompt", 1, 5)
+
+    assert len(stored) == 1
+    assert (stored[0].role, stored[0].session_id) == ("swarm-1", "session")
+    assert stored[0].metadata_json == {
+        "agent_id": "agent", "iteration": 1, "vote": "disagree", "confidence": 0.0, "duration_ms": vote.duration_ms,
+    }
+
+
+@pytest.mark.asyncio
+async def test_execute_persists_computed_consensus_and_chunk_metadata():
+    orch = _make_orchestrator()
+    orch._create_session = AsyncMock()
+    orch._get_pheromone_weights = AsyncMock(return_value={})
+    orch._run_iteration = AsyncMock(return_value=[_vote("a", confidence=0.8), _vote("b", confidence=0.8)])
+    orch._build_consensus = AsyncMock(return_value=("result", {
+        "chunk_count": 2, "notice": "chunked", "kind": "swarm",
+    }))
+    orch._persist_message = AsyncMock()
+    orch._router.update_scores = AsyncMock()
+
+    result = await orch.execute("topic", ["a", "b"], max_iterations=1)
+
+    orch._persist_message.assert_awaited_once_with(
+        result.session_id, "swarm", "result", "consensus",
+        metadata={
+            "agent_id": "swarm", "consensus_score": result.consensus_score,
+            "converged": result.converged, "iterations": result.iterations,
+            "vote_count": result.vote_count,
+            "total_duration_ms": result.total_duration_ms,
+            "chunked_mode": True, "chunk_count": 2,
+            "chunk_notice": "chunked", "chunk_kind": "swarm",
+        },
+    )
+
 
 @pytest.mark.asyncio
 async def test_execute_raises_with_one_agent():

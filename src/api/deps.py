@@ -3,10 +3,11 @@ FastAPI dependencies for the Aria Brain API.
 """
 
 import logging
+import hashlib
 from dataclasses import dataclass
 from typing import AsyncGenerator
 
-from fastapi import HTTPException, Request
+from fastapi import Depends, HTTPException, Request
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -145,6 +146,35 @@ async def verified_caller(request: Request) -> VerifiedCaller:
         return VerifiedCaller(operator=operator)
     session = calling_session_id(request)
     return VerifiedCaller(operator=operator, agent=await _proven_agent(turn[0], session), session=session)
+
+
+async def verified_external_actor(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Authenticate an external peer using its separate, task-scoped credential.
+
+    The header is intentionally independent from the operator/API keys and from
+    Aria's signed-turn identity. Only a stored active principal can authenticate.
+    """
+    from sqlalchemy import select
+
+    from db.models import ExternalActorPrincipal
+
+    token = (request.headers.get("X-Aria-Actor-Token") or "").strip()
+    if not token or len(token) > 4096:
+        raise HTTPException(status_code=401, detail="Invalid or missing actor credential")
+    digest = hashlib.sha256(token.encode("utf-8")).hexdigest()
+    principal = (await db.execute(
+        select(ExternalActorPrincipal).where(
+            ExternalActorPrincipal.credential_hash == digest,
+            ExternalActorPrincipal.status == "active",
+            ExternalActorPrincipal.revoked_at.is_(None),
+        )
+    )).scalar_one_or_none()
+    if principal is None:
+        raise HTTPException(status_code=401, detail="Invalid or missing actor credential")
+    return principal
 
 
 async def _proven_agent(signed: str, session_id: str) -> str:

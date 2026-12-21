@@ -34,9 +34,12 @@ docker compose -f stacks/brain/docker-compose.yml ps
 
 ### Database errors
 
+Replace `YOUR_DB_USER` and `YOUR_DB_NAME` with values verified for the target deployment.
+Compose defaults to user `admin` and database `aria_warehouse`, but the deployment may differ.
+
 ```bash
 docker logs aria-db
-docker exec -it aria-db psql -U ${DB_USER:-admin} -d aria_warehouse -c '\dt'
+docker exec -it aria-db psql -U "YOUR_DB_USER" -d "YOUR_DB_NAME" -c '\dt aria_data.*'
 ```
 
 ### Engine disconnects (WebSocket 1006)
@@ -73,9 +76,11 @@ docker inspect --format '{{.State.Health.Status}}' aria-engine
 
 ### Database
 
+Use the database user and name verified for the target deployment:
+
 ```bash
-docker exec -it aria-db psql -U ${DB_USER:-admin} -d aria_warehouse -c '\dt'
-docker exec -it aria-db psql -U ${DB_USER:-admin} -d aria_warehouse -c 'SELECT COUNT(*) FROM activity_log'
+docker exec -it aria-db psql -U "YOUR_DB_USER" -d "YOUR_DB_NAME" -c '\dt aria_data.*'
+docker exec -it aria-db psql -U "YOUR_DB_USER" -d "YOUR_DB_NAME" -c 'SELECT COUNT(*) FROM aria_data.activity_log'
 ```
 
 ### Service URLs
@@ -91,25 +96,34 @@ docker exec -it aria-db psql -U ${DB_USER:-admin} -d aria_warehouse -c 'SELECT C
 
 ## Database access
 
+Compose configures LiteLLM to use the `litellm` schema in `DB_NAME`, not a separate
+`litellm` database. Verify the target deployment's database name and user before connecting;
+the Compose defaults are `aria_warehouse` and `admin`.
+
 ```bash
-# Connect to aria_warehouse (default DB_USER is 'admin')
-docker exec -it aria-db psql -U ${DB_USER:-admin} -d aria_warehouse
+# Replace the placeholders with the verified database user and name
+docker exec -it aria-db psql -U "YOUR_DB_USER" -d "YOUR_DB_NAME"
 
-# Connect to litellm
-docker exec -it aria-db psql -U ${DB_USER:-admin} -d litellm
-
-# List tables
-\dt
+# In psql: list tables by schema
+\dt aria_data.*
+\dt litellm.*
 
 # Quick row count
-SELECT COUNT(*) FROM activity_log;
+SELECT COUNT(*) FROM aria_data.activity_log;
 ```
 
-## Rollback Procedure
-1. Use latest backup from `aria_memories/exports/patch_backup_*`.
-2. Restore files: `rsync -a <backup_dir>/ ./`
-3. Restart containers: `docker compose -f stacks/brain/docker-compose.yml restart aria-api aria-web aria-brain`
-4. Re-run `./tests/e2e/verify_deployment.sh --quick`.
+## Patch recovery limitations
+
+`scripts/apply_patch.sh` saves pre-existing files it replaces under
+`aria_memories/exports/patch_backup_*`. Its automatic rollback copies those saved files back,
+but does **not** remove files introduced by the patch. A patch backup alone is not a complete
+rollback; a failed patch may also have been only partly applied.
+
+Before any recovery, an operator should identify the specific patch and backup, compare them
+with the current files and any independent pre-patch snapshot, and account for changes since
+the patch as well as data or configuration effects. Plan and verify recovery for that deployment
+without overwriting later work. Follow [deploy.md](deploy.md#deploying-code-changes) for
+deployment and restart constraints; do not assume a blanket restart is safe.
 
 ## Incident Notes
 - Keep all runtime logs and alerts in `aria_memories/logs/`.

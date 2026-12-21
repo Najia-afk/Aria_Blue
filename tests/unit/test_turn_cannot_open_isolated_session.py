@@ -10,25 +10,29 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 import sys
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
 import deps
 from agents_sync import _parse_agents_md
 from aria_engine.chat_engine import ChatEngine, ChatResponse
+from aria_engine.chat_attachments import AttachmentError
 from aria_engine.exceptions import AllowanceRefusal, LLMError, SessionError
 from aria_engine.scheduler import EngineScheduler
 from aria_engine.streaming import StreamManager
+from aria_engine.exceptions import is_allowance_refusal_tool_result
+from aria_engine.tool_registry import ToolRegistry
 from aria_skills.agent_manager import AgentManagerSkill
 from aria_skills.api_client import AriaAPIClient
 from aria_skills.base import SkillConfig
@@ -148,10 +152,77 @@ def _drive(api, session_id, headers):
     return api.http.post(f"/engine/chat/sessions/{session_id}/messages", json={"content": "post this"}, headers=headers)
 
 
+def _drive_with_attachment(api, session_id):
+    return api.http.post(
+        f"/engine/chat/sessions/{session_id}/messages",
+        json={"content": "post this", "attachment_ids": [str(uuid.uuid4())]},
+    )
+
+
+@pytest.mark.parametrize("status", [400, 403, 404])
+def test_attachment_session_http_refusal_preserves_response(api, monkeypatch, status):
+    from routers import chat_attachments
+
+    check = AsyncMock(side_effect=HTTPException(
+        status_code=status, detail={"reason": "attachment session refused"}, headers={"X-Test-Refusal": "present"},
+    ))
+    monkeypatch.setattr(chat_attachments, "_session", check)
+    monkeypatch.setattr(api.engine, "_db_factory", lambda: api.tables, raising=False)
+    session_id = _stored(api, OTHERS[0])
+
+    response = _drive_with_attachment(api, session_id)
+
+    assert response.status_code == status
+    assert response.json() == {"detail": {"reason": "attachment session refused"}}
+    assert response.headers["X-Test-Refusal"] == "present"
+    check.assert_awaited_once()
+    assert api.engine.sent == [] and api.tables.open == 0
+
+
+@pytest.mark.parametrize("wrapped", [False, True])
+def test_allowance_refusal_after_attachment_check_remains_429(api, monkeypatch, wrapped):
+    from routers import chat_attachments
+
+    check = AsyncMock()
+    monkeypatch.setattr(chat_attachments, "_session", check)
+    monkeypatch.setattr(api.engine, "_db_factory", lambda: api.tables, raising=False)
+
+    async def fail(*args, **kwargs):
+        refusal = AllowanceRefusal("Allowance refused")
+        if wrapped:
+            raise SessionError("message failed") from refusal
+        raise refusal
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    response = _drive_with_attachment(api, _stored(api, OTHERS[0]))
+
+    assert response.status_code == 429
+    assert response.json()["detail"] == "Allowance refused"
+    assert response.headers["X-Aria-Error-Code"] == "allowance_refused"
+    check.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("error", "status"),
+    [(AttachmentError("attachment failed"), 400), (LLMError("provider failed"), 502),
+     (RuntimeError("unexpected failure"), 500)],
+)
+def test_other_message_errors_keep_existing_responses(api, monkeypatch, error, status):
+    async def fail(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    response = _drive(api, _stored(api, OTHERS[0]), {})
+
+    assert response.status_code == status
+    assert response.json()["detail"] == str(error)
+    assert "X-Aria-Error-Code" not in response.headers
+
+
 @pytest.mark.parametrize(
     ("cause", "expected_status"),
     [(LLMError("LLM completion timed out"), 502),
-     (AllowanceRefusal("Allowance refused"), 404),
+     (AllowanceRefusal("Allowance refused"), 429),
      (None, 404)],
 )
 def test_message_errors_distinguish_provider_failures_from_session_errors(api, monkeypatch, cause, expected_status):
@@ -161,6 +232,137 @@ def test_message_errors_distinguish_provider_failures_from_session_errors(api, m
     monkeypatch.setattr(api.engine, "send_message", fail)
     response = _drive(api, _stored(api, OTHERS[0]), {})
     assert response.status_code == expected_status
+    if expected_status == 429:
+        assert response.headers["X-Aria-Error-Code"] == "allowance_refused"
+        assert response.json()["detail"] == str(cause)
+    else:
+        assert "X-Aria-Error-Code" not in response.headers
+
+
+def test_direct_allowance_refusal_returns_429(api, monkeypatch):
+    async def fail(*args, **kwargs):
+        raise AllowanceRefusal("Allowance refused")
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    response = _drive(api, _stored(api, OTHERS[0]), {})
+    assert response.status_code == 429
+    assert response.headers["X-Aria-Error-Code"] == "allowance_refused"
+    assert response.json()["detail"] == "Allowance refused"
+
+
+@pytest.mark.asyncio
+async def test_real_client_returns_full_allowance_detail_without_retry(api, skill, monkeypatch):
+    detail = "First line\n" + "x" * 320
+    effects = []
+
+    async def fail(*args, **kwargs):
+        effects.append(1)
+        raise AllowanceRefusal(detail)
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    skill._api._max_retries = 3
+    skill._api._base_backoff_seconds = 0
+    skill._api._circuit_failure_threshold = 1
+    result = await skill._api.post(f"/engine/chat/sessions/{_stored(api, OTHERS[0])}/messages", data={"content": "x"})
+    await skill._api._client.aclose()
+    assert not result.success and result.error == detail
+    assert result.data == {"error_code": "allowance_refused"}
+    assert effects == [1] and not skill._api._is_circuit_open()
+
+
+@pytest.mark.asyncio
+async def test_refusal_discriminator_survives_real_tool_registry(api, skill, monkeypatch):
+    async def fail(*args, **kwargs):
+        raise AllowanceRefusal("task send failed: allowance")
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    registry = ToolRegistry()
+    registry.register_tool("agent_manager__send_to_agent", "send", {}, skill.send_to_agent)
+    result = await registry.execute("call", "agent_manager__send_to_agent", {
+        "session_id": _stored(api, OTHERS[0]), "message": "Go on",
+    })
+    await skill._api._client.aclose()
+    assert not result.success and is_allowance_refusal_tool_result(result.content)
+    assert json.loads(result.content)["error"] == "task send failed: allowance"
+
+
+def test_direct_provider_failure_remains_502(api, monkeypatch):
+    async def fail(*args, **kwargs):
+        raise LLMError("provider unavailable")
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    response = _drive(api, _stored(api, OTHERS[0]), {})
+    assert response.status_code == 502
+    assert "X-Aria-Error-Code" not in response.headers
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("wrapped", [False, True])
+@pytest.mark.parametrize("focused", [False, True])
+async def test_allowance_refusal_is_not_replayed_or_treated_as_channel_failure(api, skill, monkeypatch, wrapped, focused):
+    detail = "HTTP 403: aria_mind/AGENTS.md\nReason: " + "x" * 320
+    attempts = []
+
+    async def fail(*args, **kwargs):
+        attempts.append("tool effect")
+        refusal = AllowanceRefusal(detail)
+        if wrapped:
+            raise SessionError("message failed") from refusal
+        raise refusal
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    skill._api._max_retries = 3
+    skill._api._base_backoff_seconds = 0
+    skill._api._circuit_failure_threshold = 1
+    if focused:
+        result = await skill.spawn_focused_agent(task="Write x", focus="research", persistent=True)
+    else:
+        result = await skill.send_to_agent(session_id=_stored(api, OTHERS[0]), message="Go on")
+    await skill._api._client.aclose()
+
+    assert not result.success and detail in result.error
+    assert result.data["error_code"] == "allowance_refused"
+    assert attempts == ["tool effect"]
+    assert skill._subagent_circuit_until is None
+    assert not skill._api._is_circuit_open()
+    assert not any(engine._is_blocking_delegation_failure(result.error) for engine in (ChatEngine, StreamManager))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("persistent", [True, False])
+async def test_focused_allowance_refusal_retains_session(api, skill, monkeypatch, persistent):
+    detail = "Allowance refused after a tool action"
+    effects = []
+
+    async def fail(session_id, content, **kwargs):
+        effects.append(session_id)
+        raise SessionError("message failed") from AllowanceRefusal(detail)
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    with patch.object(skill._api, "delete", wraps=skill._api.delete) as delete:
+        result = await skill.spawn_focused_agent(task="Write x", focus="research", persistent=persistent)
+    await skill._api._client.aclose()
+
+    assert not result.success and result.error == detail
+    assert result.data["error_code"] == "allowance_refused"
+    assert effects == [result.data["session_id"]]
+    assert result.data["session_id"] in api.tables.sessions
+    assert skill._subagent_circuit_until is None
+    delete.assert_not_awaited()
+    assert result.data["session_retained"] is True
+
+
+@pytest.mark.asyncio
+async def test_follow_up_propagates_other_failure_and_opens_circuit(api, skill, monkeypatch):
+    async def fail(*args, **kwargs):
+        raise SessionError("message failed") from LLMError("provider unavailable")
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    result = await skill.send_to_agent(session_id=_stored(api, OTHERS[0]), message="Go on")
+    await skill._api._client.aclose()
+    assert not result.success and "HTTP 502" in result.error
+    assert "No response" not in result.error
+    assert skill._subagent_circuit_until is not None
 
 
 # ── The rule, on the two routes ───────────────────────────────────────────────

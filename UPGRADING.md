@@ -14,14 +14,20 @@ A change set that is released changes that line, gets the tag `v<version>` and a
 
 ## Every upgrade
 
+For an already running host, follow the
+[running-host deployment rules](docs/operations/deploy.md) and an approved
+landing plan before changing bind-mounted files or services. Preserve and
+reconcile local changes; do not use a generic pull or bare Compose start there.
+
 1. Keep a copy: `bash scripts/aria_export.sh --yes` (see [docs/OPERATOR_COMMANDS.md](docs/OPERATOR_COMMANDS.md)).
-2. Fetch the code: `git pull`, or check out the tag. The source folders are mounted into the
-   containers, so new code runs at the next restart of a container; an image keeps the libraries it
-   was built with until it is rebuilt.
+2. Fetch the code or check out the tag in an appropriate clean checkout. For a running host, use
+   the approved landing plan instead. The source folders are mounted into the containers, so new
+   code runs at the next restart; an image keeps the libraries it was built with until rebuilt.
 3. Variables: read "Variables" of every section between your version and the new one, edit
    `stacks/brain/.env`, then run `python3 scripts/aria_doctor.py check`.
 4. Rebuild what "Rebuild" names: `cd stacks/brain && docker compose build <service>`.
-5. Start: `docker compose up -d`. Compose recreates the containers whose image or settings changed.
+5. Start a new stack with `docker compose up -d`. On a running host, follow the targeted service
+   procedure in the running-host deployment rules instead; do not use a bare Compose start.
 6. Schema steps need no command. The API runs them at every start (`ensure_schema()` in
    `src/api/db/session.py`): each step creates what is missing (a schema, an extension, a table of
    the ORM, a column of the column list) and nothing else. No step drops, renames or rewrites.
@@ -78,6 +84,40 @@ Not in the patch: a login for the dashboard with a generated passphrase. Until i
 loopback address is what keeps a new dashboard private.
 
 ## Change sets
+
+### Conversation, actors and graph fidelity (unreleased review candidate)
+
+Not deployed. Follow [the dated acceptance board](aria_souvenirs/aria_v3_211226/SPRINT_CHAT_ACTORS_211226.md)
+and the [running-host deployment rules](docs/operations/deploy.md), not a bare
+Compose start. The combined release owner must first verify native scanned-PDF
+OCR, PostgreSQL lock/concurrency and private/final-session cleanup in an approved
+isolated runtime. Before a schema deployment, take a fresh verified database
+and managed-files backup from a matched, consistent checkpoint. Verify its
+integrity and rehearse restoring both together in an isolated environment;
+record the results and do not restore over production. A restore plan alone
+does not satisfy this gate. Follow the
+[matched recovery preflight](docs/operations/backups-and-restore.md#matched-recovery-preflight);
+the sequential backup script does not itself guarantee a matched checkpoint.
+Validate the final image's dependency licences and bundled notices before release.
+
+- **Schema:** the existing API bootstrap creates `ExternalActorPrincipal`,
+  `ExternalActorTask` and `ExternalActorEvent` ORM tables and adds nullable
+  `participant_kind` and `actor_principal_id` columns to live/archive chat
+  messages. Existing rows remain unattributed; they are not backfilled by guess.
+- **Image dependencies:** the API image adds the locked Pillow/pypdfium2 packages
+  and local Tesseract/English data. Rebuild the API image before using the
+  attachment parser; preserve the bundled third-party notices. No external OCR
+  service or automatic model change is introduced.
+- **Files:** persist the existing shared `aria_memories` volume. Managed uploads
+  are session-owned under `.chat_attachments`, not ordinary workspace artifacts.
+  Orphan, private and final-session cleanup follow the workspace catalog.
+- **Cache settings:** optional `KG_ENTITY_CACHE_TTL_SECONDS` and
+  `KG_TRAVERSAL_CACHE_TTL_SECONDS` are forwarded to API/engine/brain. Both Python
+  defaults are 24 hours; zero disables storage. Other processes can remain
+  stale until expiry or explicit refresh; this is not distributed invalidation.
+- **Peers:** provision a separately scoped actor credential only when desired.
+  Do not give external clients API/admin keys or place the one-time credential
+  in a transcript. See [the open actor contract](docs/external-actor-contract.md).
 
 The lists below were read from the repository: tables from `src/api/db/models.py`, columns from the
 column list of `ensure_schema()`, variables from `stacks/brain/.env.example`, rebuilds from the

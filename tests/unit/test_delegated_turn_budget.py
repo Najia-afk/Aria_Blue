@@ -5,6 +5,7 @@ A turn that the engine ends at that budget says so in its response (S-167).
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 import time
 import uuid
@@ -15,6 +16,7 @@ import pytest
 
 import aria_engine.chat_engine as chat_engine
 from aria_engine.chat_engine import ChatEngine
+from aria_engine.exceptions import is_allowance_refusal_tool_result
 from aria_engine.llm_gateway import LLMResponse
 from aria_engine.tool_registry import ToolResult
 from aria_engine.turn_outcome import TURN_CUT
@@ -69,8 +71,8 @@ class _Db:
         return None
 
 
-def _calls_a_tool(text):
-    call = {"id": f"call-{uuid.uuid4().hex[:8]}", "type": "function", "function": {"name": "notes__read", "arguments": "{}"}}
+def _calls_a_tool(text, name="notes__read"):
+    call = {"id": f"call-{uuid.uuid4().hex[:8]}", "type": "function", "function": {"name": name, "arguments": "{}"}}
     return LLMResponse(content=text, tool_calls=[call], finish_reason="tool_calls")
 
 
@@ -89,7 +91,7 @@ def turn(monkeypatch):
     monkeypatch.setattr(chat_engine, "log_model_usage", _no_telemetry, raising=False)  # the gateway records usage since S-166
     monkeypatch.setattr(chat_engine, "log_skill_invocation", _no_telemetry)
 
-    def _run(replies, budget, tool_seconds=0.0):
+    def _run(replies, budget, tool_seconds=0.0, tool_result=None, executions=None):
         requests = []
 
         async def _complete(**kwargs):
@@ -98,10 +100,13 @@ def turn(monkeypatch):
 
         async def _execute(tool_call_id, function_name, arguments):
             await asyncio.sleep(tool_seconds)
-            return ToolResult(tool_call_id=tool_call_id, name=function_name, content="{}")
+            if executions is not None:
+                executions.append(function_name)
+            return ToolResult(tool_call_id=tool_call_id, name=function_name,
+                              content=tool_result or "{}", success=tool_result is None)
 
         async def _allowed(_db, _agent_id):
-            return ["notes"]
+            return ["notes", "agent_manager"]
 
         session = SimpleNamespace(
             status="active", ended_at=None, model="test-model", temperature=0.2, max_tokens=256,
@@ -168,3 +173,60 @@ def test_a_turn_the_model_ended_keeps_the_models_own_finish_reason(turn):
 
     assert (response.finish_reason, response.iterations) == ("stop", 1)
     assert response.content == "Saved research/x.md." and len(requests) == 2
+
+
+@pytest.mark.parametrize("error_code, expected_calls", [("allowance_refused", 5), ("other", 1)])
+def test_delegation_refusal_does_not_trigger_failure_circuits(turn, error_code, expected_calls):
+    name = "agent_manager__send_to_agent"
+    payload = json.dumps({"success": False, "data": {"error_code": error_code}, "error": "task send failed"})
+    executions = []
+    replies = [_calls_a_tool("", name) for _ in range(5)] + [LLMResponse(content="Done.", finish_reason="stop")]
+    response, _ = turn(replies, {"max_iterations": 8}, tool_result=payload, executions=executions)
+    assert len(executions) == expected_calls
+    assert response.content == "Done."
+
+
+@pytest.mark.parametrize("content", [
+    "not json", "[]", '{"success": false, "data": null}',
+    '{"success": true, "data": {"error_code": "allowance_refused"}}',
+    '{"success": false, "error": "allowance_refused"}',
+])
+def test_unstructured_results_are_not_allowance_refusals(content):
+    assert not is_allowance_refusal_tool_result(content)
+
+
+@pytest.mark.parametrize("last_thinking", ["C", None])
+def test_non_streamed_turn_preserves_each_reasoning_step_and_its_tool_boundary(turn, monkeypatch, last_thinking):
+    stored = []
+    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+    first, second = _calls_a_tool("Checking."), _calls_a_tool("Checking again.")
+    first.thinking, second.thinking = "A🌟", "B"
+    response, requests = turn([
+        first, second, LLMResponse(content="Finished.", thinking=last_thinking, finish_reason="stop"),
+    ], {})
+
+    final_row = [row for row in stored if row.role == "assistant"][-1]
+    assert response.thinking == final_row.thinking == "A🌟B" + (last_thinking or "")
+    assert final_row.metadata_json["activity_steps"] == [
+        {"end": 2, "first_call": 0},
+        {"end": 3, "first_call": 1},
+        {"end": 3 + len(last_thinking or ""), "first_call": 2},
+    ]
+    assert len(requests) == 3 and len(final_row.tool_calls) == 2
+    assert final_row.content == "Finished."
+
+
+def test_tool_only_steps_have_boundaries_but_a_plain_answer_needs_none(turn, monkeypatch):
+    stored = []
+    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+    turn([_calls_a_tool("Checking."), LLMResponse(content="Finished.", finish_reason="stop")], {})
+    final_row = [row for row in stored if row.role == "assistant"][-1]
+    assert final_row.thinking is None
+    assert final_row.metadata_json["activity_steps"] == [
+        {"end": 0, "first_call": 0}, {"end": 0, "first_call": 1},
+    ]
+
+    stored.clear()
+    turn([LLMResponse(content="Hello.", finish_reason="stop")], {})
+    final_row = [row for row in stored if row.role == "assistant"][-1]
+    assert "activity_steps" not in final_row.metadata_json

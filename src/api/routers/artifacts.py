@@ -83,9 +83,12 @@ def _validate_path_segment(segment: str) -> None:
 
 
 def _is_inside_root(path: Path, root: Path | None = None) -> bool:
-    """True when ``path``, with symlinks resolved, is the storage root or below it."""
+    """True for workspace paths, excluding session-owned chat attachment storage."""
     try:
-        return path.resolve().is_relative_to(root or _storage_root())
+        from aria_engine.chat_attachments import DIRECTORY
+        storage = (root or _storage_root()).resolve()
+        resolved = path.resolve()
+        return resolved.is_relative_to(storage) and not resolved.is_relative_to(storage / DIRECTORY)
     except (OSError, RuntimeError, ValueError):
         return False
 

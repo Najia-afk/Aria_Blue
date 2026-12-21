@@ -11,6 +11,7 @@ This guide was split on 2026-12-19. How to run, deploy, back up and restore Aria
 | Which services run, from which images, on which ports? | [docs/operations/services.md](docs/operations/services.md) |
 | Which model servers run on the host, how do they start at login, and how are their launchd or systemd units rendered? | [docs/operations/host-services.md](docs/operations/host-services.md) |
 | Which command checks health, restarts a service, finds an error, exports an instance or uninstalls it? | [docs/operations/runbook.md](docs/operations/runbook.md) |
+| What must be verified before propagating ticket skill access to existing agents? | [docs/operations/ticket-agent-access.md](docs/operations/ticket-agent-access.md) |
 
 How Aria is built is another place: [ARCHITECTURE.md](ARCHITECTURE.md) and [STRUCTURE.md](STRUCTURE.md). What the owner decided: [docs/decisions/](docs/decisions/README.md). Every document: [docs/index.md](docs/index.md).
 

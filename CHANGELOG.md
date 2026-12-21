@@ -8,6 +8,27 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- Add scoped direct-memory access checks in isolated source review; withheld-404 disclosure acceptance remains open.
+- Preserve attachment-session HTTP refusals and their response details in the isolated chat candidate.
+- Keep the chat's explicit agent filter independent of the selected conversation; discard obsolete navigation responses.
+- Use the available chat viewport on desktop and phone, with softer shared light surfaces and contrast checks on sampled text.
+- Discover newly running conversations and refresh their stored transcript on completion without replacing active streams or unchanged expanded activity.
+- Preserve cumulative reasoning and ordered activity boundaries for newly stored non-streamed chat turns.
+- Resolve manifest dependency edges after all skill graph nodes exist.
+- Preserve recorded local participants and participant-specific tool results; retain real swarm measurements through cache loss and archival, with honest unknowns for legacy records.
+
+### Added
+- Read-only source/ticket preview into the editable chat draft, without automatic sending.
+- Session-owned text/image/PDF attachments, bounded local parsing and OCR integration, explicit provider-bound Send, history/export metadata and private/orphan/final-session cleanup.
+- Optional independently authenticated external peers, explicit task-context grants, ordered replay/cancellation and distinct chat attribution; no new supervisor or mandatory handoff.
+
+### Changed
+- Entity and traversal caches default to 24 hours, with scoped keys, source-age metadata, refresh race guards and immediate local invalidation. Other processes can remain stale until expiry or explicit refresh.
+
+### Review
+- The eleven E15/E16 tickets are integrated in isolation, not deployed. Native OCR, PostgreSQL concurrency and local Compose acceptance remain release gates; see the [dated sprint board](aria_souvenirs/aria_v3_211226/SPRINT_CHAT_ACTORS_211226.md).
+
 ---
 
 ## [4.0.1] — 2026-12-20 — Security hardening

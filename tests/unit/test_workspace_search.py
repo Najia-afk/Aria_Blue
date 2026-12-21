@@ -81,6 +81,15 @@ def test_a_known_line_is_found_in_an_artifact_and_in_a_source_file_with_what_rea
     assert read.json()["content"] == "3\tdef needle_in_code():"
 
 
+def test_search_does_not_index_session_attachments_or_symlink_aliases(client):
+    root = artifacts.ARIA_MEMORIES_PATH
+    hidden = root / ".chat_attachments" / "session" / "file" / "metadata.json"
+    _write(hidden, "private-attachment-search-needle")
+    (root / "logs" / "attachment-alias").symlink_to(hidden)
+    body = _search(client, q="private-attachment-search-needle", scope="memories").json()
+    assert body["matches"] == []
+
+
 @pytest.mark.parametrize("params", [
     {"q": "needle"}, {"q": "needle", "scope": "source"}, {"q": "needle", "scope": "memories"},
     {"q": "*", "where": "name"}, {"q": "MUST-NEVER-LEAK"}, {"q": "needle", "path": "aria_skills"},

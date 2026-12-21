@@ -200,7 +200,24 @@ class PytestSkill(BaseSkill):
                 await proc.wait()
             if isinstance(exc, asyncio.CancelledError):
                 raise
-            return SkillResult.fail(f"Test run timed out after {self._timeout}s")
+            self._last_result = {
+                "path": test_path,
+                "return_code": proc.returncode if proc is not None else None,
+                "passed": 0,
+                "failed": 0,
+                "skipped": 0,
+                "errors": 0,
+                "timed_out": True,
+                "success": False,
+                "output": "",
+                "stderr": "",
+                "run_at": datetime.now(timezone.utc).isoformat(),
+            }
+            return SkillResult(
+                success=False,
+                data=self._last_result,
+                error=f"Test run timed out after {self._timeout}s",
+            )
         except Exception as exc:
             return SkillResult.fail(f"Test run failed: {exc}")
 
@@ -245,7 +262,7 @@ class PytestSkill(BaseSkill):
                 failed_files.append(relative)
                 detail = data.get("output", "") + data.get("stderr", "")
                 failures.append(f"{relative}: {result.error or 'test process failed'}\n{detail[-2000:]}")
-                if data.get("return_code") in (-9, 137):
+                if data.get("timed_out") or data.get("return_code") in (-9, 137):
                     break
 
         succeeded = not failures and completed == len(files) and counts["passed"] > 0

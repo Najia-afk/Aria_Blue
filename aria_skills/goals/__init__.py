@@ -5,7 +5,7 @@ Goal and task management skill.
 Handles goal creation, scheduling, and tracking.
 Persists via REST API (TICKET-12: eliminate in-memory stubs).
 """
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Any
 
 from aria_skills.api_client import AriaAPIClient, get_api_client
@@ -59,7 +59,7 @@ class GoalSchedulerSkill(BaseSkill):
         title: str,
         description: str = "",
         priority: int | None = None,
-        due_date: datetime | None = None,
+        due_date: date | datetime | str | None = None,
         parent_id: str | None = None,
         tags: list[str] | None = None,
         **kwargs,
@@ -71,7 +71,8 @@ class GoalSchedulerSkill(BaseSkill):
             title: Goal title
             description: Detailed description
             priority: 1-5 (1 is highest)
-            due_date: Optional deadline
+            due_date: ISO date/datetime accepted by datetime.fromisoformat (including Z),
+                or a Python date/datetime. Naive values remain naive.
             parent_id: Not stored (a goal has no parent link); a call that passes it is refused
             tags: Optional categorization tags
             
@@ -86,6 +87,19 @@ class GoalSchedulerSkill(BaseSkill):
             )
         if refused := AriaAPIClient._unknown_arguments(self.create_goal, kwargs):
             return SkillResult.fail(refused)
+
+        if due_date is None or due_date == "":
+            deadline = None
+        elif isinstance(due_date, date):
+            deadline = due_date.isoformat()
+        elif isinstance(due_date, str):
+            try:
+                datetime.fromisoformat(due_date.replace("Z", "+00:00"))
+            except ValueError:
+                return SkillResult.fail("create_goal was not run and nothing was written: due_date must be an ISO date or datetime.")
+            deadline = due_date
+        else:
+            return SkillResult.fail("create_goal was not run and nothing was written: due_date must be an ISO date or datetime.")
 
         # Check active goal limit
         active_count = sum(1 for g in self._goals.values() if g["status"] == "active")
@@ -103,7 +117,7 @@ class GoalSchedulerSkill(BaseSkill):
             "status": "active",
             "progress": 0,
             "created_at": datetime.now(timezone.utc).isoformat(),
-            "due_date": due_date.isoformat() if due_date else None,
+            "due_date": deadline,
             "parent_id": parent_id,
             "tags": tags or [],
             "subtasks": [],
@@ -349,30 +363,71 @@ class GoalSchedulerSkill(BaseSkill):
         """
         Get prioritized next actions.
         
-        Returns highest priority active goals that are due soonest.
+        Returns the API's prioritized active-goal page in its original order.
         """
         try:
             result = await self._api.get("/goals", params={"status": "active", "limit": limit})
             if not result:
-                raise Exception(result.error)
-            api_data = result.data
-            goals = api_data if isinstance(api_data, list) else api_data.get("goals", [])
-            return SkillResult.ok({"next_actions": goals[:limit], "total_active": len(goals)})
+                raise ValueError(getattr(result, "error", None) or "goals request failed")
+            goals, total = self._goal_page(result.data)
+            return SkillResult.ok({"next_actions": goals[:limit], "total_active": total})
         except Exception as e:
-            self.logger.warning(f"API get_next_actions failed, using fallback: {e}")
-            active = [g for g in self._goals.values() if g["status"] == "active"]
-            now = datetime.now(timezone.utc)
-            def score(goal):
-                priority_score = goal["priority"] * 100
-                if goal.get("due_date"):
-                    due = datetime.fromisoformat(goal["due_date"])
-                    days = (due - now).days
-                    if days < 0:
-                        return priority_score + days * 10
-                    return priority_score + days
-                return priority_score + 50
-            active.sort(key=score)
-            return SkillResult.ok({"next_actions": active[:limit], "total_active": len(active)})
+            return SkillResult.fail(f"Cannot get next actions: {e}")
+
+    @staticmethod
+    def _goal_page(payload: Any) -> tuple[list[dict[str, Any]], int | None]:
+        if isinstance(payload, list):
+            goals, total = payload, None
+        elif isinstance(payload, dict):
+            goals = payload.get("items", payload.get("goals"))
+            total = payload.get("total")
+        else:
+            raise ValueError("invalid goals response")
+        if not isinstance(goals, list) or not all(isinstance(goal, dict) for goal in goals):
+            raise ValueError("invalid goals items")
+        if total is not None and (type(total) is not int or total < len(goals)):
+            raise ValueError("invalid goals total")
+        return goals, total
+
+    async def _all_goal_pages(self) -> list[dict[str, Any]]:
+        result = await self._api.get("/goals")
+        if not result:
+            raise ValueError(getattr(result, "error", None) or "goals request failed")
+        payload = result.data
+        goals, total = self._goal_page(payload)
+        if total is None:
+            raise ValueError("goals response has no total; completeness is unknown")
+        goals = list(goals)
+        if isinstance(payload, dict) and any(key in payload for key in ("page", "limit", "pages")):
+            page_size = payload.get("limit")
+            pages = payload.get("pages")
+            if (type(page_size) is not int or page_size <= 0 or payload.get("page") != 1
+                    or type(pages) is not int or pages != (total + page_size - 1) // page_size
+                    or len(goals) != min(page_size, total)):
+                raise ValueError("invalid goals pagination metadata")
+        if total > len(goals):
+            if not isinstance(payload, dict) or not all(key in payload for key in ("page", "limit", "pages")):
+                raise ValueError("goals pagination metadata is missing")
+            page_size = payload["limit"]
+            pages = payload["pages"]
+            for page in range(2, pages + 1):
+                result = await self._api.get("/goals", params={"page": page, "limit": page_size})
+                if not result:
+                    raise ValueError(getattr(result, "error", None) or f"goals page {page} failed")
+                part, part_total = self._goal_page(result.data)
+                if (not isinstance(result.data, dict) or part_total != total
+                        or result.data.get("page") != page or result.data.get("limit") != page_size
+                        or result.data.get("pages") != pages
+                        or len(part) != min(page_size, total - len(goals))):
+                    raise ValueError("goals pages changed or are incomplete")
+                goals.extend(part)
+        if len(goals) != total:
+            raise ValueError("goals pages are incomplete")
+        ids = [goal.get("id") for goal in goals]
+        if total and (not all(isinstance(goal_id, str) and goal_id for goal_id in ids)
+                      or len(set(ids)) != len(ids)):
+            raise ValueError("goals pages contain missing or duplicate IDs")
+        return goals
     
     @logged_method()
     async def add_subtask(
@@ -403,13 +458,9 @@ class GoalSchedulerSkill(BaseSkill):
     
     @logged_method()
     async def get_summary(self) -> SkillResult:
-        """Get goal summary statistics."""
+        """Get goal statistics across pages; fail when completeness cannot be checked."""
         try:
-            result = await self._api.get("/goals")
-            if not result:
-                raise Exception(result.error)
-            api_data = result.data
-            goals = api_data if isinstance(api_data, list) else api_data.get("goals", [])
+            goals = await self._all_goal_pages()
 
             board_counts = {
                 "backlog": 0,
@@ -420,15 +471,24 @@ class GoalSchedulerSkill(BaseSkill):
                 "archived": 0,
             }
             board_resp = await self._api.get_goal_board("current")
-            if board_resp and board_resp.success and isinstance(board_resp.data, dict):
-                cols = board_resp.data.get("columns") or {}
-                if isinstance(cols, dict):
-                    for col in ("backlog", "todo", "doing", "on_hold", "done"):
-                        values = cols.get(col)
-                        board_counts[col] = len(values) if isinstance(values, list) else 0
+            if not board_resp:
+                raise ValueError(getattr(board_resp, "error", None) or "goal board request failed")
+            if not isinstance(board_resp.data, dict) or not isinstance(board_resp.data.get("columns"), dict):
+                raise ValueError("invalid goal board response")
+            cols = board_resp.data["columns"]
+            for col in ("backlog", "todo", "doing", "on_hold", "done"):
+                values = cols.get(col)
+                if not isinstance(values, list):
+                    raise ValueError("invalid goal board column")
+                board_counts[col] = len(values)
             archive_resp = await self._api.get_goal_archive(page=1, limit=1)
-            if archive_resp and archive_resp.success and isinstance(archive_resp.data, dict):
-                board_counts["archived"] = int(archive_resp.data.get("total") or 0)
+            if not archive_resp:
+                raise ValueError(getattr(archive_resp, "error", None) or "goal archive request failed")
+            archive_data = archive_resp.data
+            if (not isinstance(archive_data, dict) or type(archive_data.get("total")) is not int
+                    or archive_data["total"] < 0):
+                raise ValueError("goal archive total is unavailable")
+            board_counts["archived"] = archive_data["total"]
 
             return SkillResult.ok({
                 "total": len(goals),
@@ -442,25 +502,7 @@ class GoalSchedulerSkill(BaseSkill):
                 "by_priority": {
                     p: sum(1 for g in goals if g.get("priority") == p) for p in range(1, 6)
                 },
+                "aggregation_note": "Counts span all returned pages; separate requests do not provide a snapshot and concurrent changes may affect them.",
             })
         except Exception as e:
-            self.logger.warning(f"API get_summary failed, using fallback: {e}")
-            goals = list(self._goals.values())
-            return SkillResult.ok({
-                "total": len(goals),
-                "by_status": {
-                    "active": sum(1 for g in goals if g["status"] == "active"),
-                    "completed": sum(1 for g in goals if g["status"] == "completed"),
-                    "paused": sum(1 for g in goals if g["status"] == "paused"),
-                    "cancelled": sum(1 for g in goals if g["status"] == "cancelled"),
-                },
-                "by_priority": {
-                    p: sum(1 for g in goals if g["priority"] == p) for p in range(1, 6)
-                },
-                "overdue": sum(
-                    1 for g in goals
-                    if g["status"] == "active"
-                    and g.get("due_date")
-                    and datetime.fromisoformat(g["due_date"]) < datetime.now(timezone.utc)
-                ),
-            })
+            return SkillResult.fail(f"Cannot get complete goal summary: {e}")

@@ -150,17 +150,21 @@ function renderRecap(data) {
     document.getElementById('recap-topic').textContent = data.topic || 'Swarm Session';
 
     const badge = document.getElementById('converged-badge');
-    badge.className = `convergence-badge ${data.converged ? 'converged' : 'diverged'}`;
-    badge.textContent = data.converged ? '✓ Converged' : '✗ Diverged';
+    const outcomeAvailable = data.outcome_available !== false;
+    badge.className = `convergence-badge ${outcomeAvailable ? (data.converged ? 'converged' : 'diverged') : ''}`;
+    badge.textContent = !outcomeAvailable ? 'Outcome: Unknown' : (data.converged ? '✓ Converged' : '✗ Diverged');
 
     // Stats
-    const score = data.consensus_score != null ? (data.consensus_score * 100).toFixed(0) : '—';
-    const duration = data.total_duration_ms != null ? (data.total_duration_ms / 1000).toFixed(1) + 's' : '—';
+    const score = outcomeAvailable && data.consensus_score != null ? (data.consensus_score * 100).toFixed(0) + '%' : '—';
+    const duration = outcomeAvailable && data.total_duration_ms != null ? (data.total_duration_ms / 1000).toFixed(1) + 's' : '—';
+    const voteRows = (data.votes || []).length;
+    const voteTotal = data.vote_count_available !== false && Number.isInteger(data.vote_count) && data.vote_count >= 0 ? data.vote_count : null;
+    const voteLabel = voteTotal === null ? 'Vote rows (recorded total unknown)' : (voteRows === voteTotal ? 'Votes' : `Vote rows (${voteTotal} recorded)`);
     document.getElementById('recap-stats').innerHTML = `
-        <div class="stat-card"><div class="stat-value">${data.iterations || 0}</div><div class="stat-label">Iterations</div></div>
+        <div class="stat-card"><div class="stat-value">${outcomeAvailable ? (data.iterations ?? '—') : '—'}</div><div class="stat-label">Iterations</div></div>
         <div class="stat-card"><div class="stat-value">${(data.participants || []).length}</div><div class="stat-label">Participants</div></div>
-        <div class="stat-card"><div class="stat-value">${(data.votes || []).length}</div><div class="stat-label">Total Votes</div></div>
-        <div class="stat-card"><div class="stat-value">${esc(score)}%</div><div class="stat-label">Consensus</div></div>
+        <div class="stat-card"><div class="stat-value">${voteRows}</div><div class="stat-label">${voteLabel}</div></div>
+        <div class="stat-card"><div class="stat-value">${esc(score)}</div><div class="stat-label">Consensus</div></div>
         <div class="stat-card"><div class="stat-value">${esc(duration)}</div><div class="stat-label">Duration</div></div>
     `;
 
@@ -177,7 +181,7 @@ function renderRecap(data) {
     const votes = data.votes || [];
     const byIteration = {};
     votes.forEach(v => {
-        const iter = v.iteration || 0;
+        const iter = v.iteration_available === false ? 'unknown' : (v.iteration || 0);
         if (!byIteration[iter]) byIteration[iter] = [];
         byIteration[iter].push(v);
     });
@@ -188,17 +192,17 @@ function renderRecap(data) {
     }
     container.innerHTML = iters.map(iter => `
         <div class="iteration-section">
-            <div class="iteration-header">Iteration ${Number(iter) + 1}</div>
+            <div class="iteration-header">${iter === 'unknown' ? 'Iteration unknown' : `Iteration ${Number(iter)}`}</div>
             ${byIteration[iter].map(v => `
                 <div class="vote-card">
                     <div class="vote-meta">
                         <span class="vote-agent">${esc(v.agent_id)}</span>
-                        <span class="vote-badge ${(v.vote || '').toLowerCase()}">${esc(v.vote || 'unknown')}</span>
+                        <span class="vote-badge ${v.outcome_available === false ? 'unknown' : (v.vote || '').toLowerCase()}">${esc(v.outcome_available === false ? 'unknown' : (v.vote || 'unknown'))}</span>
                     </div>
                     <div class="vote-content">${esc(v.content)}</div>
                     <div class="vote-detail">
-                        <span>Confidence: ${v.confidence != null ? (v.confidence * 100).toFixed(0) + '%' : '—'}</span>
-                        <span>Duration: ${v.duration_ms != null ? v.duration_ms + 'ms' : '—'}</span>
+                        <span>Confidence: ${v.outcome_available !== false && v.confidence != null ? (v.confidence * 100).toFixed(0) + '%' : '—'}</span>
+                        <span>Duration: ${v.outcome_available !== false && v.duration_ms != null ? v.duration_ms + 'ms' : '—'}</span>
                     </div>
                 </div>
             `).join('')}

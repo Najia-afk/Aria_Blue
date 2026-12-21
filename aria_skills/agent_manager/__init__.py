@@ -13,6 +13,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any
 
 from aria_engine.limits import LIMITS
+from aria_engine.exceptions import ALLOWANCE_REFUSED
 from aria_engine.turn_outcome import TURN_CUT
 from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
@@ -549,6 +550,9 @@ class AgentManagerSkill(BaseSkill):
                 first response (ephemeral / one-shot).  If True, the session
                 stays open so the caller can send follow-ups via
                 send_to_agent() and close it later with terminate_agent().
+
+        An allowance refusal retains the session, even when ephemeral, so its
+        transcript can be inspected. The failure data includes session_retained.
         """
         if not self._api:
             return SkillResult.fail("Not initialized")
@@ -637,6 +641,15 @@ class AgentManagerSkill(BaseSkill):
                 },
                 timeout=240,
             )
+            if (msg_result is not None and not msg_result.success
+                    and isinstance(msg_result.data, dict)
+                    and msg_result.data.get("error_code") == ALLOWANCE_REFUSED):
+                self._log_usage("spawn_focused_agent", False, error=msg_result.error)
+                detail = msg_result.error if msg_result.error is not None else "Allowance refused"
+                refused = self._delegation_failed(detail, session_id)
+                refused.data["error_code"] = ALLOWANCE_REFUSED
+                refused.data["session_retained"] = True
+                return refused
             if msg_result is None or not msg_result.success:
                 err = getattr(msg_result, "error", None) or "No response"
                 raise Exception(f"Task send failed: {err}")
@@ -788,12 +801,20 @@ class AgentManagerSkill(BaseSkill):
                 },
                 timeout=180,
             )
+            if (msg_result is not None and not msg_result.success
+                    and isinstance(msg_result.data, dict)
+                    and msg_result.data.get("error_code") == ALLOWANCE_REFUSED):
+                self._log_usage("send_to_agent", False, error=msg_result.error)
+                detail = msg_result.error if msg_result.error is not None else "Allowance refused"
+                refused = self._delegation_failed(detail, session_id)
+                refused.data["error_code"] = ALLOWANCE_REFUSED
+                return refused
             # A refusal is an answer, not a failed channel: the circuit stays closed (S-236)
             if refused := await self._isolated_session_refusal(msg_result):
                 self._log_usage("send_to_agent", False, error=refused)
                 return SkillResult.fail(f"The message was not sent. {refused}")
-            if not msg_result or not msg_result.success:
-                err = msg_result.error if msg_result else "No response"
+            if msg_result is None or not msg_result.success:
+                err = getattr(msg_result, "error", None) or "No response"
                 raise Exception(f"Message send failed: {err}")
 
             response_data = msg_result.data or {}

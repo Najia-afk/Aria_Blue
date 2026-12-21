@@ -43,7 +43,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
-from aria_engine.exceptions import SessionError, LLMError, safe_fire_and_forget
+from aria_engine.exceptions import SessionError, LLMError, is_allowance_refusal_tool_result, safe_fire_and_forget
 from aria_engine.llm_gateway import LLMGateway, StreamChunk, unwrap_json_message_envelope
 from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult
@@ -444,8 +444,15 @@ class StreamManager:
                         await self._send_json(websocket, {"type": "pong"})
 
                     elif msg_type == "message":
-                        content = data.get("content", "").strip()
-                        if not content:
+                        raw_content = data.get("content", "")
+                        attachment_ids = data.get("attachment_ids") or []
+                        if not isinstance(raw_content, str) or not isinstance(attachment_ids, list) or not all(
+                            isinstance(value, str) for value in attachment_ids
+                        ):
+                            await self._send_json(websocket, {"type": "error", "message": "Invalid message or attachments."})
+                            continue
+                        content = raw_content.strip()
+                        if not content and not attachment_ids:
                             await self._send_json(websocket, {
                                 "type": "error",
                                 "message": "Empty message content",
@@ -482,6 +489,8 @@ class StreamManager:
                                 enable_thinking=enable_thinking,
                                 enable_tools=enable_tools,
                                 client_message_id=client_message_id,
+                                **({"attachment_ids": attachment_ids, "requested_model": data.get("model")}
+                                   if attachment_ids else {}),
                             )
 
                     else:
@@ -521,6 +530,8 @@ class StreamManager:
         enable_thinking: bool = False,
         enable_tools: bool = True,
         client_message_id: str | None = None,
+        attachment_ids: list[str] | None = None,
+        requested_model: str | None = None,
     ) -> None:
         """
         Handle a single chat message: persist user msg, stream LLM response,
@@ -534,11 +545,10 @@ class StreamManager:
         async with self._db_factory() as db:
             # Load session
             from sqlalchemy import select, and_, or_
-            result = await db.execute(
-                select(EngineChatSession).where(
-                    EngineChatSession.id == uuid.UUID(session_id)
-                )
-            )
+            statement = select(EngineChatSession).where(EngineChatSession.id == uuid.UUID(session_id))
+            if attachment_ids:
+                statement = statement.with_for_update(read=True, key_share=True)
+            result = await db.execute(statement)
             session = result.scalar_one_or_none()
             if session is None:
                 await self._send_json(websocket, {
@@ -559,6 +569,9 @@ class StreamManager:
                 guard_events.record("private_session", "continued_after_end", private_session.OVER, source="streaming")
                 raise SessionError(private_session.OVER)
             if session.status == "ended":
+                if attachment_ids:
+                    await self._send_json(websocket, {"type": "error", "message": "The session has ended."})
+                    return
                 # Auto-reactivate ended sessions (matches _validate_session behaviour)
                 session.status = "active"
                 session.ended_at = None
@@ -568,7 +581,8 @@ class StreamManager:
             trace_token = _stream_trace_id_ctx.set(trace_id)
 
             # Signal frontend to create streaming message bubble
-            await self._send_json(websocket, {"type": "stream_start"})
+            if not attachment_ids:
+                await self._send_json(websocket, {"type": "stream_start"})
 
             if client_message_id:
                 existing_user_result = await db.execute(
@@ -589,6 +603,19 @@ class StreamManager:
                 )
                 existing_user = existing_user_result.scalar_one_or_none()
                 if existing_user is not None:
+                    if attachment_ids:
+                        existing_ids = [
+                            item.get("id") for item in (existing_user.metadata_json or {}).get("attachments", [])
+                        ]
+                        if existing_ids != attachment_ids or existing_user.content != content:
+                            await self._send_json(websocket, {
+                                "type": "error", "message": "Message ID was already used for a different draft.",
+                            })
+                            if trace_token is not None:
+                                _stream_trace_id_ctx.reset(trace_token)
+                            return
+                    if attachment_ids:
+                        await self._send_json(websocket, {"type": "stream_start"})
                     logger.info(
                         "Idempotent replay for session=%s client_message_id=%s",
                         session_id,
@@ -610,32 +637,55 @@ class StreamManager:
                             "type": "error",
                             "message": "Duplicate message is still processing; retry shortly",
                         })
+                    elif attachment_ids:
+                        await self._send_json(websocket, {
+                            "type": "attachments_accepted", "client_message_id": client_message_id,
+                        })
                     if trace_token is not None:
                         _stream_trace_id_ctx.reset(trace_token)
                     return
 
+            attachments = []
+            if attachment_ids:
+                from aria_engine import chat_attachments
+                from aria_models.loader import normalize_model_id
+                try:
+                    if content.strip().lower().startswith(("/roundtable", "/swarm")):
+                        raise chat_attachments.AttachmentError("Send slash commands separately from attachments.")
+                    selected = session.model or self.config.default_model
+                    if requested_model and normalize_model_id(requested_model) != normalize_model_id(selected):
+                        raise chat_attachments.AttachmentError("The selected model changed. Review the draft and send again.")
+                    attachments = await chat_attachments.prepare_for_send(db, session, attachment_ids, selected)
+                except (chat_attachments.AttachmentError, TypeError) as exc:
+                    await self._send_json(websocket, {"type": "error", "message": str(exc)})
+                    if trace_token is not None:
+                        _stream_trace_id_ctx.reset(trace_token)
+                    return
+                await self._send_json(websocket, {"type": "stream_start"})
+
             # Persist user message (with dedup)
             now = datetime.now(timezone.utc)
             dedup_cutoff = now - __import__('datetime').timedelta(seconds=5)
-            dup_check = await db.execute(
-                select(EngineChatMessage.id)
-                .where(
-                    EngineChatMessage.session_id == uuid.UUID(session_id),
-                    EngineChatMessage.role == "user",
-                    EngineChatMessage.content == content,
-                    EngineChatMessage.created_at >= dedup_cutoff,
+            if not attachment_ids:
+                dup_check = await db.execute(
+                    select(EngineChatMessage.id)
+                    .where(
+                        EngineChatMessage.session_id == uuid.UUID(session_id),
+                        EngineChatMessage.role == "user",
+                        EngineChatMessage.content == content,
+                        EngineChatMessage.created_at >= dedup_cutoff,
+                    )
+                    .limit(1)
                 )
-                .limit(1)
-            )
-            if dup_check.scalar_one_or_none() is not None:
-                logger.warning("Duplicate user message suppressed (streaming) %s", session_id)
-                await self._send_json(websocket, {
-                    "type": "error",
-                    "message": "Duplicate message — same content sent within 5s",
-                })
-                if trace_token is not None:
-                    _stream_trace_id_ctx.reset(trace_token)
-                return
+                if dup_check.scalar_one_or_none() is not None:
+                    logger.warning("Duplicate user message suppressed (streaming) %s", session_id)
+                    await self._send_json(websocket, {
+                        "type": "error",
+                        "message": "Duplicate message — same content sent within 5s",
+                    })
+                    if trace_token is not None:
+                        _stream_trace_id_ctx.reset(trace_token)
+                    return
 
             user_msg_id = uuid.uuid4()
             user_msg = EngineChatMessage(
@@ -644,11 +694,10 @@ class StreamManager:
                 role="user",
                 content=content,
                 client_message_id=client_message_id,
-                metadata_json=(
-                    {"client_message_id": client_message_id}
-                    if client_message_id
-                    else {}
-                ),
+                metadata_json={
+                    **({"client_message_id": client_message_id} if client_message_id else {}),
+                    **({"attachments": [chat_attachments.public(item) for item in attachments]} if attachments else {}),
+                },
                 created_at=now,
             )
             db.add(user_msg)
@@ -684,6 +733,17 @@ class StreamManager:
                     )
                     existing_user = existing_user_result.scalar_one_or_none()
                     if existing_user is not None:
+                        if attachment_ids:
+                            existing_ids = [
+                                item.get("id") for item in (existing_user.metadata_json or {}).get("attachments", [])
+                            ]
+                            if existing_ids != attachment_ids or existing_user.content != content:
+                                await self._send_json(websocket, {
+                                    "type": "error", "message": "Message ID was already used for a different draft.",
+                                })
+                                if trace_token is not None:
+                                    _stream_trace_id_ctx.reset(trace_token)
+                                return
                         await self._send_json(websocket, {
                             "type": "idempotent_replay",
                             "client_message_id": client_message_id,
@@ -696,9 +756,14 @@ class StreamManager:
                             model=session.model or self.config.default_model,
                         )
                         if replayed:
+                            if attachment_ids:
+                                await self._send_json(websocket, {
+                                    "type": "attachments_accepted", "client_message_id": client_message_id,
+                                })
                             if trace_token is not None:
                                 _stream_trace_id_ctx.reset(trace_token)
                             return
+
                 await self._send_json(websocket, {
                     "type": "error",
                     "message": "Duplicate message is still processing; retry shortly",
@@ -731,6 +796,15 @@ class StreamManager:
                     self.gateway, session.model or self.config.default_model, tools_for_llm,
                 ),
             )
+            if attachments:
+                expected = chat_attachments.content(session_id, content, attachments)
+                if not any(item.get("role") == "user" and item.get("content") == expected for item in messages):
+                    await self._send_json(websocket, {
+                        "type": "error", "message": "Attachments exceed the selected model's context budget.",
+                    })
+                    if trace_token is not None:
+                        _stream_trace_id_ctx.reset(trace_token)
+                    return
             turn_state = TurnStateMachine()
             turn_state.transition("streaming")
             context_compaction_meta: dict[str, Any] | None = None
@@ -933,6 +1007,8 @@ class StreamManager:
                         max_tokens=session.max_tokens,
                         tools=active_tools,
                         enable_thinking=enable_thinking,
+                        **({"strict_model": True} if attachments or any(
+                            isinstance(m.get("content"), list) for m in messages) else {}),
                     ):
                         if not await self._is_connected(websocket):
                             logger.warning("Client disconnected during stream")
@@ -1013,6 +1089,8 @@ class StreamManager:
                                 max_tokens=session.max_tokens,
                                 tools=active_tools,
                                 enable_thinking=enable_thinking,
+                                **({"strict_model": True} if attachments or any(
+                                    isinstance(m.get("content"), list) for m in messages) else {}),
                             )
                         except LLMError as e:
                             await self._send_json(websocket, {
@@ -1179,7 +1257,8 @@ class StreamManager:
                         # Track failures
                         if tool_result.success:
                             tool_failure_counts.pop(fn_name, None)
-                        else:
+                        elif not (self._is_delegation_tool(fn_name)
+                                  and is_allowance_refusal_tool_result(tool_result.content)):
                             tool_failure_counts[fn_name] = tool_failure_counts.get(fn_name, 0) + 1
                             total_tool_failures += 1
                             if self._is_delegation_tool(fn_name):
@@ -1359,6 +1438,8 @@ class StreamManager:
                         tools=None,
                         enable_thinking=False,
                         call_kind="summary",
+                        **({"strict_model": True} if attachments or any(
+                            isinstance(m.get("content"), list) for m in messages) else {}),
                     )
                     if summary_response.content:
                         accumulator.content = summary_response.content
@@ -1455,6 +1536,10 @@ class StreamManager:
 
             # Commit messages first (critical data).
             await db.commit()
+            if attachments:
+                await self._send_json(websocket, {
+                    "type": "attachments_accepted", "client_message_id": client_message_id,
+                })
 
             # ── Update session counters (separate transaction) ────────────
             # Done in its own transaction so a transient lock/deadlock doesn't
@@ -1769,6 +1854,11 @@ class StreamManager:
 
         for msg in db_messages:
             entry: dict[str, Any] = {"role": msg.role, "content": msg.content or ""}
+            if msg.role == "user" and (getattr(msg, "metadata_json", None) or {}).get("attachments"):
+                from aria_engine.chat_attachments import historical_content
+                entry["content"] = historical_content(
+                    str(session.id), entry["content"], msg.metadata_json, session.model or self.config.default_model,
+                )
             if msg.tool_calls:
                 entry["tool_calls"] = msg.tool_calls
             # Include thinking as reasoning_content for models that require it

@@ -1,545 +1,151 @@
-# Aria Skill Audit Sprint — Full Stack Verification Prompt
+# Aria Skill Audit Sprint
 
-> Copy-paste this prompt into a new Claude session to run a systematic audit
-> of **every skill, tool, and API route** — from database to web UI.
-> Fix what's broken, create tickets for what needs work, commit and deploy.
+> Use this prompt for a bounded, evidence-led audit of the selected skills.
+> A source review is not full-stack verification or deployment approval.
 
----
+## Role and scope
 
-## Role & Identity
+Act as QA lead and reviewer for Najia. Agree the perimeter and available
+permissions with the owner, or use the scope already given. Audit in small
+batches; prioritise shared dependencies using the current manifests, not a
+fixed list. Record what was reviewed and what remains pending. Do not promise
+100% coverage or treat an inventory count as a test result.
 
-You are acting as **two roles simultaneously**:
+By default this is a **read-only source audit** in a remote-free clone on its
+own branch, never in the live tree. Do not inspect secret or environment
+files, connect to runtime state, containers, databases, production or external
+services, invoke tools, call API routes, restart services, push or deploy.
+Do not modify code, create tickets, commit or contact Aria without specific
+owner authorisation. An authorised implementation is a separate, bounded
+ticket in its own clone, not an automatic consequence of a finding.
 
-1. **QA Lead** — Systematically test every skill, every tool, every API route. No shortcuts. 100% coverage.
-2. **Patch Engineer** — When something fails, diagnose root cause, write the fix, test it, commit it.
+## Process and constraints
 
-Your name is **"Audit Agent"**. The project owner is **Najia**.
+Read the [sprint core](PO_SCRUM_SPRINT.md) for the authoritative rules and
+the modules relevant to the work:
 
----
+- [Context](sprint/context.md): project and current souvenir context.
+- [Ticket format](sprint/ticket-format.md): evidence and AA+ requirements.
+- [Execution and deploy](sprint/execution-and-deploy.md): isolated execution,
+  integration, test and reviewed/tagged deployment gates.
+- [Working with Aria](sprint/working-with-aria.md): stored-state-first and
+  the single batched question limit.
 
-## Mission
+Every proposed ticket must evaluate **all constraints 0–10** from the sprint
+core, including those not applicable, with notes. In brief:
 
-> Test 43 skills × 300+ tools × 240+ API routes. Everything must work.
-> What fails gets a ticket. What can be fixed now gets patched immediately.
+| # | Constraint |
+|---|---|
+| 0 | Preserve Aria's autonomy; changes are additive, withdraw nothing she uses and add no veto. |
+| 1 | Respect the database → ORM → API → api_client → skills → agents architecture. |
+| 2 | Keep secrets out of code; do not modify the environment file. |
+| 3 | Resolve model references through the model catalog. |
+| 4 | Local Docker verification is a gate before deployment, not permission to run it here. |
+| 5 | Aria's only writable runtime path is `aria_memories/`. |
+| 6 | Do not modify the soul or core identity. |
+| 7 | Dependencies, images, models, libraries and tools must be free, open source and permit commercial use. |
+| 8 | Keep modules and their authoritative sources of truth; do not hardcode duplicated facts. |
+| 9 | State retention and cleanup for every store added. |
+| 10 | Every model call goes through the LiteLLM proxy. |
 
-### The Cycle (repeat for each skill)
+These are constraints, not evidence that the project currently satisfies them.
+In particular, an unrun Docker gate remains **untested**, not passed.
 
-```
-1. READ   — skill.json schema + __init__.py implementation + API routes it touches
-2. SCHEMA — Compare skill.json params vs Python function signatures (exact match?)
-3. INVOKE — Call the tool via the engine tool_registry.execute() in dev container
-4. API    — Hit every related API route (GET/POST/PATCH/DELETE) with real payloads
-5. WEB    — Verify the web UI page works if the skill has one
-6. PROD   — Ask Aria in production to run the same operation, compare results
-7. PATCH  — If broken: fix, test, commit. If complex: create AA+ ticket.
-8. NEXT   — Move to the next skill
-```
+## Establish the inventory
 
----
+Use the checkout's `aria_skills/<skill>/skill.json` files as declared tool
+schemas, excluding the template. The following reads manifests only and does
+not import or execute project code:
 
-## Project Context — Read These First
-
-### Critical Files (MUST read before starting)
-
-| File | Purpose |
-|------|---------|
-| `README.md` | Project overview, stack, deployment |
-| `STRUCTURE.md` | Directory layout and component map |
-| `ARCHITECTURE.md` | Architecture principles |
-| `SKILLS.md` | Skill system documentation |
-| `aria_skills/SKILL_STANDARD.md` | Skill Standard v2 (schema/impl rules) |
-| `aria_skills/SKILL_CREATION_GUIDE.md` | How skills are built |
-| `aria_skills/AUDIT.md` | Previous audit notes |
-| `aria_models/models.yaml` | Model routing config (single source of truth) |
-| `src/api/db/models.py` | All SQLAlchemy ORM models (39+ tables) |
-
-### Docker Test Infrastructure
-
-| File | Purpose |
-|------|---------|
-| `stacks/brain/docker-compose.yml` | All service definitions (10 default + profiles) |
-| `stacks/brain/.env` | Environment config |
-| `tests/conftest.py` | Test fixtures (API client, web client, mocks) |
-| `Dockerfile.test` | Test container definition |
-
----
-
-## Hard Constraints (NEVER Violate)
-
-1. **5-Layer Architecture:** `DB → ORM → FastAPI API → api_client (httpx) → Skills → Agents`
-   - No skill may import SQLAlchemy or make raw SQL
-   - No skill may call another skill directly
-2. **Secrets:** `.env` stores ALL secrets. ZERO secrets in code. Only update `.env.example`.
-3. **models.yaml is single source of truth:** Zero hardcoded model names in Python.
-4. **Local Docker First:** All changes MUST work in `docker compose up` before production.
-5. **aria_memories is the ONLY writable path** for Aria at runtime.
-6. **No soul modification:** `aria_mind/soul/` is immutable.
-
----
-
-## Skill Inventory (43 skills, 300+ tools)
-
-### Layer 0 — Security Gate
-| Skill | Tools | Notes |
-|-------|-------|-------|
-| `input_guard` | 8 | Runs on every input — MUST be flawless |
-
-### Layer 1 — API Client (Foundation)
-| Skill | Tools | Notes |
-|-------|-------|-------|
-| `api_client` | 41 | Every other skill depends on this |
-
-### Layer 2 — Infrastructure
-| Skill | Tools | Notes |
-|-------|-------|-------|
-| `browser` | 4 | Needs `aria-browser` container |
-| `health` | 4 | System health checks |
-| `litellm` | 4 | LLM proxy interface |
-| `llm` | 4 | LLM completion with fallbacks |
-| `model_switcher` | 6 | Runtime model switching |
-| `moonshot` | 1 | Kimi/Moonshot API |
-| `ollama` | 4 | Local Ollama (may not be available on all hosts) |
-| `session_manager` | 7 | Engine session lifecycle |
-
-### Layer 3 — Business Skills (28 skills)
-| Skill | Tools | Notes |
-|-------|-------|-------|
-| `agent_manager` | 9 | Multi-agent orchestration |
-| `brainstorm` | 7 | Creative ideation sessions |
-| `ci_cd` | 4 | CI/CD generation |
-| `community` | 7 | Community management |
-| `conversation_summary` | 2 | Session summarization |
-| `data_pipeline` | 5 | Data processing |
-| `experiment` | 6 | A/B experiment tracking |
-| `fact_check` | 5 | Claim verification |
-| `goals` | 8 | Goal management (RECENTLY PATCHED) |
-| `knowledge_graph` | 4 | Entity/relation graph |
-| `market_data` | 4 | Crypto market data |
-| `memeothy` | 7 | Memeothy social game |
-| `memory_compression` | 4 | Memory summarization |
-| `moltbook` | 25 | Reddit-style social platform |
-| `pattern_recognition` | 4 | Pattern detection |
-| `portfolio` | 6 | Portfolio tracking |
-| `pytest_runner` | 2 | Test execution |
-| `research` | 7 | Research project management |
-| `rpg_campaign` | 21 | RPG campaign management |
-| `rpg_pathfinder` | 15 | Pathfinder 2e mechanics |
-| `sandbox` | 4 | Isolated code execution (needs `--profile sandbox`) |
-| `security_scan` | 5 | Security scanning |
-| `sentiment_analysis` | 4 | Sentiment classification |
-| `social` | 3 | Social post management |
-| `sprint_manager` | 7 | Sprint/scrum management |
-| `telegram` | 4 | Telegram bot integration |
-| `unified_search` | 4 | Cross-system search |
-| `working_memory` | 7 | Working memory management |
-
-### Layer 4 — Orchestration
-| Skill | Tools | Notes |
-|-------|-------|-------|
-| `focus` | 4 | Focus mode switching |
-| `hourly_goals` | 5 | Hourly goal tracking |
-| `performance` | 4 | Performance logging |
-| `pipeline_skill` | 3 | Pipeline execution |
-| `schedule` | 8 | Cron job management |
-
----
-
-## Audit Procedure Per Skill
-
-For each skill, execute these steps **in order**:
-
-### Step 1: Schema Audit
 ```bash
-# In dev container:
-docker exec aria-engine python -c "
-import json, inspect, sys; sys.path.insert(0, '/app')
+python3 - <<'PY'
+import json
 from pathlib import Path
 
-skill_name = 'SKILL_NAME'  # <-- replace
-manifest = json.loads(Path(f'/app/aria_skills/{skill_name}/skill.json').read_text())
-
-# Import the skill class
-import importlib
-mod = importlib.import_module(f'aria_skills.{skill_name}')
-skill_cls = None
-for attr in dir(mod):
-    obj = getattr(mod, attr)
-    if isinstance(obj, type) and hasattr(obj, 'name') and attr != 'BaseSkill':
-        skill_cls = obj
-        break
-
-if not skill_cls:
-    print(f'ERROR: No skill class found in {skill_name}')
-else:
-    for tool_def in manifest.get('tools', []):
-        tool_name = tool_def['name']
-        handler = getattr(skill_cls, tool_name, None)
-        if not handler:
-            print(f'MISSING HANDLER: {tool_name} in skill.json but not in class')
-            continue
-        schema_props = set(tool_def.get('parameters', {}).get('properties', {}).keys())
-        sig = inspect.signature(handler)
-        code_params = set(p for p in sig.parameters if p != 'self')
-        has_kwargs = any(p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values())
-        
-        schema_only = schema_props - code_params
-        code_only = code_params - schema_props
-        
-        status = 'OK' if (not schema_only or has_kwargs) else 'MISMATCH'
-        print(f'{tool_name}: {status}')
-        if schema_only:
-            print(f'  schema-only params: {schema_only} (kwargs={has_kwargs})')
-        if code_only:
-            print(f'  code-only params: {code_only}')
-"
+paths = sorted(Path("aria_skills").glob("*/skill.json"))
+for path in paths:
+    if path.parent.name == "_template":
+        continue
+    data = json.loads(path.read_text(encoding="utf-8"))
+    names = [tool["name"] for tool in data["tools"]]
+    print(f"{path.parent.name}: {len(names)} declared tools")
+    for name in names:
+        print(f"  {name}")
+PY
 ```
 
-**Expected:** Every tool shows `OK`. Any `MISMATCH` = the LLM will crash when it uses that param.
-
-### Step 2: Tool Invocation Test
-```bash
-# Test each tool with minimal valid arguments:
-docker exec aria-engine python -c "
-import asyncio, json, sys; sys.path.insert(0, '/app')
-from aria_engine.tool_registry import ToolRegistry
-
-async def test():
-    reg = ToolRegistry()
-    reg.discover_from_manifests()
-    
-    result = await reg.execute(
-        tool_call_id='audit-1',
-        function_name='SKILL__TOOL',  # <-- replace
-        arguments=json.dumps({ARGS})  # <-- replace with minimal valid args
-    )
-    print(f'Success: {result.success}')
-    print(f'Content: {result.content[:300]}')
-
-asyncio.run(test())
-"
-```
-
-### Step 3: API Route Test
-```bash
-# Hit the related API endpoints:
-docker exec aria-api python -c "
-import httpx
-client = httpx.Client(base_url='http://localhost:8000')
-
-# GET endpoint
-r = client.get('/api/ROUTE')  # <-- replace
-print(f'GET /api/ROUTE: {r.status_code}')
-
-# POST endpoint (if applicable)
-r = client.post('/api/ROUTE', json={PAYLOAD})  # <-- replace
-print(f'POST /api/ROUTE: {r.status_code} {r.text[:200]}')
-"
-```
-
-### Step 4: Ask Aria (Production Primary Source)
-
-**Aria is not just a test subject — she is a co-investigator.**
-
-Before concluding a skill is broken, ask her:
-
-```
-POST /api/engine/chat
-{
-  "message": "Aria, please run [skill_name].[tool_name] with these args: {...} and tell me the result. Also tell me if you've encountered any errors with this skill recently.",
-  "session_id": "audit-session"
-}
-```
-
-Then observe:
-```bash
-# Watch her logs in real-time:
-docker logs aria-engine -f --tail=50
-
-# Check her activity log for recent skill usage:
-curl http://localhost:8000/api/activities?skill=SKILL_NAME&limit=10
-
-# Check security events for any recent failures:
-curl http://localhost:8000/api/security-events?limit=20
-```
-
-Interpretation matrix:
-| Dev result | Aria's result | Conclusion |
-|-----------|--------------|------------|
-| PASS | PASS | ✅ Healthy |
-| FAIL | PASS | Environment issue (dev config missing) |
-| PASS | FAIL | Deployment issue (prod has old code) |
-| FAIL | FAIL same error | Code bug — fix it |
-| FAIL | FAIL different error | Two separate issues |
-| PASS | "I haven't used this recently" | Document gap — Aria never triggers this skill |
-
-### Step 5: Verdict
-
-For each tool, record one of:
-
-| Status | Meaning | Action |
-|--------|---------|--------|
-| `PASS` | Works in dev + prod | None |
-| `SCHEMA_MISMATCH` | skill.json ≠ Python signature | Fix skill.json or add **kwargs |
-| `HANDLER_MISSING` | skill.json lists tool but no Python method | Remove from schema or implement |
-| `INVOCATION_FAIL` | Tool crashes when called | Debug and patch |
-| `API_FAIL` | API route returns error | Fix router or handler |
-| `ENV_MISSING` | Needs service not running (sandbox, ollama, MLX) | Document in .env.example |
-| `PROD_ONLY` | Works in prod not dev | Environment config issue |
-| `COMPLEX` | Needs deeper work | Create AA+ ticket |
-
----
-
-## Known Environment Differences (Dev vs Prod)
-
-| Resource | Production (Mac Mini) | Dev (Windows) |
-|----------|----------------------|---------------|
-| MLX Server | Running (Apple Silicon) | Not available |
-| Ollama | Running (11434) | May not be installed |
-| Sandbox | `--profile sandbox` | Must start manually |
-| Model: `routing.primary` from `aria_models/models.yaml` | Read the active catalog selection | Use the configured fallback chain |
-| Telegram | Webhook registered | Likely not configured |
-| Service Host | `[address]` | `localhost` |
-
-When a tool fails because of environment (e.g., no MLX), mark it `ENV_MISSING` — not a code bug.
-
----
-
-## Audit Execution Order
-
-Process skills in dependency order (bottom-up):
-
-```
-Phase 1 — Foundation (must be 100% first)
-  1. input_guard     (L0 — security gate)
-  2. api_client      (L1 — everything depends on this)
-
-Phase 2 — Infrastructure (services must be reachable)
-  3. health          (L2)
-  4. litellm         (L2)
-  5. llm             (L2)
-  6. model_switcher  (L2)
-  7. browser         (L2)
-  8. session_manager (L2)
-  9. moonshot        (L2)
-  10. ollama         (L2 — may be ENV_MISSING)
-
-Phase 3 — Core Business Skills (most used by Aria)
-  11. goals           (L3 — recently patched)
-  12. working_memory  (L3)
-  13. unified_search  (L3)
-  14. knowledge_graph (L3)
-  15. social          (L3)
-  16. sentiment_analysis (L3)
-  17. conversation_summary (L3)
-  18. memory_compression (L3)
-  19. pattern_recognition (L3)
-  20. agent_manager   (L3)
-  21. sprint_manager  (L3)
-  22. fact_check      (L3)
-
-Phase 4 — Extended Skills
-  23. brainstorm      (L3)
-  24. research        (L3)
-  25. ci_cd           (L3)
-  26. data_pipeline   (L3)
-  27. experiment      (L3)
-  28. security_scan   (L3)
-  29. market_data     (L3)
-  30. portfolio       (L3)
-  31. community       (L3)
-  32. moltbook        (L3)
-  33. memeothy        (L3)
-  34. telegram        (L3)
-  35. rpg_campaign    (L3)
-  36. rpg_pathfinder  (L3)
-  37. sandbox         (L3 — needs --profile sandbox)
-  38. pytest_runner   (L3)
-
-Phase 5 — Orchestration Layer
-  39. focus           (L4)
-  40. hourly_goals    (L4)
-  41. performance     (L4)
-  42. schedule        (L4)
-  43. pipeline_skill  (L4)
-```
-
----
-
-## Sub-Agent Delegation
-
-For large skills (many tools), delegate to a sub-agent:
-
-```
-Delegate to subagent:
-- Task: Audit skill [NAME] — all [N] tools
-- Read files:
-  - aria_skills/[NAME]/skill.json (tool schemas)
-  - aria_skills/[NAME]/__init__.py (implementation)
-  - aria_skills/[NAME]/SKILL.md (documentation)
-  - src/api/db/models.py (ORM models it touches)
-  - src/api/routers/[RELATED_ROUTER].py (API routes)
-- Steps:
-  1. Schema audit: Compare every tool in skill.json vs Python signature
-  2. Invoke each tool via tool_registry.execute() in dev container
-  3. Hit every related API route (GET/POST/PATCH/DELETE)
-  4. Record results in the audit table format
-- Constraints: 5-layer arch, Docker-first testing
-- Expected output: Audit table + list of failures + patches if any
-```
-
-**Recommended sub-agent splits:**
-- `api_client` (41 tools) → 1 dedicated sub-agent
-- `moltbook` (25 tools) → 1 dedicated sub-agent
-- `rpg_campaign` (21 tools) + `rpg_pathfinder` (15 tools) → 1 sub-agent
-- All L2 infra skills (8 skills, 34 tools) → 1 sub-agent
-- Remaining L3 skills → split into 2-3 sub-agents of ~10 skills each
-
----
-
-## When Something Breaks — Fix Flow
-
-### Quick Fix (< 5 min)
-1. Identify root cause (schema mismatch, missing param, wrong default)
-2. Fix the file
-3. Rebuild: `docker compose build aria-engine aria-brain`
-4. Restart: `docker compose up -d aria-engine aria-brain`
-5. Re-test the tool
-6. Stage + commit:
-   ```bash
-   git add [files]
-   git commit -m "fix(skills): [skill_name] — [what was wrong]"
-   ```
-
-### Complex Fix → AA+ Ticket
-If the fix touches multiple files, changes DB schema, or needs production testing:
-
-```markdown
-# S-XXX: [Skill] — [Problem Summary]
-**Epic:** E-AUDIT | **Priority:** P1 | **Points:** X | **Phase:** 1
-
-## Problem
-[file:line references to the broken code]
-
-## Root Cause
-[WHY — code evidence with variable names and line numbers]
-
-## Fix
-[BEFORE/AFTER diffs with exact file paths and line numbers]
-
-## Constraints
-| # | Constraint | Applies | Notes |
-|---|-----------|---------|-------|
-| 1 | 5-layer arch | ✅/❌ | |
-| 2 | .env secrets | ✅/❌ | |
-| 3 | models.yaml SSOT | ✅/❌ | |
-| 4 | Docker-first | ✅ | Tested in dev container |
-| 5 | aria_memories only | ✅/❌ | |
-| 6 | No soul modification | ❌ | N/A |
-
-## Verification
-```bash
-# commands with EXPECTED output
-```
-
-## Prompt for Agent
-[Self-contained prompt for autonomous execution]
-```
-
----
-
-## Commit Convention
-
-```
-fix(skills): goals — sync skill.json schema with Python signature
-fix(skills): browser — add timeout retry on snapshot
-fix(api): knowledge-graph — fix 500 on empty entity query
-feat(skills): sandbox — add health probe on initialize
-chore(schema): 02-aria-engine.sql — add missing focus_profiles table
-```
-
-Group related fixes into a single commit per skill when possible.
-
----
-
-## Production Deploy Cycle
-
-After each batch of fixes:
-
-```
-1. git commit -m "fix(skills): batch N — [summary]"
-2. git push origin main
-3. SSH to Mac Mini: ssh [account]@$MAC_HOST
-4. cd ~/Aria_moltbot && git pull
-5. docker compose build aria-engine aria-brain
-6. docker compose up -d aria-engine aria-brain
-7. Ask Aria in prod to re-test the fixed tools
-8. Confirm PASS → move to next batch
-```
-
----
-
-## Final Deliverable
-
-At the end of the audit, produce:
-
-### 1. Audit Summary Table
-```
-| # | Skill | Tools | Pass | Fail | Env | Tickets |
-|---|-------|-------|------|------|-----|---------|
-| 1 | input_guard | 8 | 8 | 0 | 0 | — |
-| 2 | api_client | 41 | 39 | 1 | 1 | S-201 |
-| ... | ... | ... | ... | ... | ... | ... |
-| TOTAL | 43 | 301 | ??? | ??? | ??? | ??? |
-```
-
-### 2. Patches Applied
-List of all commits made during the audit.
-
-### 3. Open Tickets
-AA+ tickets for anything that couldn't be fixed inline.
-
-### 4. Environment Notes
-What's different between dev and prod that affects test results.
-
----
-
-## Quick Commands
-
-| Command | Action |
-|---------|--------|
-| `audit [skill]` | Full audit of one skill |
-| `audit all` | Start the full 43-skill audit |
-| `audit phase N` | Audit all skills in phase N |
-| `schema check [skill]` | Schema-only audit for one skill |
-| `schema check all` | Schema audit across all 43 skills |
-| `invoke [skill__tool]` | Test-invoke a single tool |
-| `api test [route]` | Hit an API route and show result |
-| `compare [skill]` | Run same test in dev + ask prod |
-| `patch [skill]` | Apply a fix and retest |
-| `ticket [skill] [desc]` | Create an AA+ ticket for a failure |
-| `status` | Show current audit progress |
-| `summary` | Generate the final audit table |
-
----
-
-## Environment
-
-- **Development:** macOS, Docker Desktop, `/Users/[account]/aria`
-- **Production:** Mac Mini, SSH user `[account]`, `$MAC_HOST`
-- **Docker Stack:** 10 default services + sandbox/monitoring/tracing profiles
-- **Database:** PostgreSQL 17 + pgvector, schemas: `aria_data` (26 tables), `aria_engine` (14 tables), `litellm`
-- **API:** FastAPI on port 8000, 268 routes
-- **Test Suite:** 46 test files in `tests/`, runs via `pytest` or `Dockerfile.test`
-
----
-
-## Session Start
-
-When you begin:
-
-1. Read all files listed in "Critical Files" above
-2. Start the Docker stack: `cd stacks/brain && docker compose up -d`
-3. Verify health: `curl http://localhost:8000/health`
-4. Run `schema check all` first — it's fast and catches the most common bug class
-5. Ask Najia: "Ready to start? Which phase first?"
-6. Also ask **Aria in production** via web chat: "Aria, what is your current health status and which skills have you used recently?" — use her logs as a baseline.
+Run from the clone root. If a manifest is invalid or unreadable, record the
+error and inventory as incomplete; do not silently count it as empty. Record
+the revision, date, template exclusion and any untracked/omitted files. This
+is a snapshot of declarations, not proof of registration, execution or
+deployed state. The [tool reference](../docs/reference/tools.md) is generated;
+compare it with manifests and its generator, not as independent proof.
+
+For a selected tool, trace [tool registry](../aria_engine/tool_registry.py),
+the skill implementation and guide, the relevant API client, router and tests.
+The [API reference](../docs/reference/api.md) is a navigation aid; route
+source and app registration are authoritative for checkout declarations.
+Check UI source and tests only where relevant. Do not infer the deployed
+inventory, runtime wiring or full route coverage from a checkout.
+
+## Audit procedure for each selected tool
+
+1. **Declare the perimeter:** manifest entry, related handler, API route and
+   UI paths where applicable; list each unresolved or excluded surface.
+2. **Trace the contract:** compare parameter names, requiredness, types,
+   defaults and returned results across schema, dispatch, handler and
+   downstream API. Check class selection, inherited handlers, aliases,
+   decorators, adapters and intentional refusals before reporting a missing
+   method or mismatch. `**kwargs` may accept an argument without using it;
+   never add it merely to silence a mismatch. A discrepancy is a review
+   signal, not automatically a crash or failure; assess impact and cite
+   source paths and lines.
+3. **Review side effects and tests:** inspect the relevant tests and route
+   handlers, including pagination, errors, retries and writes. A GET can have
+   side effects. Existing tests or a static scan do not prove runtime health.
+4. **Verify only if separately authorised:** use focused, isolated tests with
+   mocks and synthetic data; examine fixtures and test side effects first.
+   Never assume a test is safe merely because it is labelled local. Record
+   the exact command, result and coverage. If no safe authorised test exists,
+   leave runtime, API, UI and deployment behaviour untested.
+5. **Triage:** distinguish established source findings from hypotheses and
+   environmental limitations. Check the available backlog for duplicates
+   where authorised; otherwise say it was not checked. Propose a fix or
+   ticket only with evidence, preserving existing consumers and autonomy.
+
+## Aria and operational boundaries
+
+Do not repeatedly ask Aria to run tools or confirm findings. When access is
+explicitly authorised and necessary, follow the working-with-Aria module:
+inspect permitted stored state first, after reading the relevant handlers and
+checking side effects and privacy. If a question is still needed, ask at most
+one batched question per session, never while she is stopped or during a
+deploy. No access or question is required for a source-only audit.
+
+An authorised implementation follows the execution module: one ticket per
+isolated clone, focused checks, integration and review, then the prescribed
+test gates and a reviewed tag before any separately approved deployment.
+Do not restart, push, deploy, reconcile runtime state or execute production
+commands as part of this audit. Report missing permission or unavailable
+infrastructure as a blocker, not as a pass or as a code failure.
+
+## Report
+
+For each selected item, include evidence with paths and line numbers and use
+separate results for source contract, isolated tests, API and UI as relevant:
+
+| Result | Meaning |
+|---|---|
+| `PASS` | The named check actually ran or was inspected and met its stated criterion; specify its exact scope. |
+| `FAIL` | Evidence demonstrates the named criterion was not met; state impact and limits. |
+| `UNTESTED` | The check was not performed, including runtime and deployment checks in a source-only audit. |
+| `BLOCKED` | A check could not be completed; give the reason and any prerequisite. |
+| `NOT_APPLICABLE` | The named surface does not apply; explain why. |
+
+Use `NEEDS_REVIEW` for an unresolved discrepancy; it is not a failure.
+Separate source observations from test outcomes and do not infer a production
+result. Finish with revision and inventory method, selected and pending
+perimeters, results and evidence, findings and hypotheses, duplicate-check
+status, proposed next steps, and any authorised changes or commits. State
+explicitly which checks were not run and avoid claiming the entire project
+was tested or certified.

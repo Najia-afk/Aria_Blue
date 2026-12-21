@@ -106,6 +106,46 @@ def test_the_turns_of_a_roundtable_a_job_started_are_read_from_its_archived_sess
     assert (answer["participants"], answer["rounds"], answer["turn_count"]) == (["analyst", "devops"], 2, 2)
 
 
+def test_swarm_cache_cold_reads_archived_outcomes_from_archive_tables(roundtable, monkeypatch):
+    session_id = str(uuid4())
+    row = SimpleNamespace(id=session_id, title="Swarm: archived", created_at=None,
+                          metadata_json={"participants": ["agent"]})
+    messages = [
+        message("swarm-1", "vote", agent_id="agent", vote="disagree", confidence=0.0, duration_ms=0),
+        message("consensus", "result", consensus_score=0.0, converged=False, iterations=1, total_duration_ms=0),
+    ]
+    reads = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            pass
+
+        async def execute(self, statement):
+            table = statement.get_final_froms()[0].name
+            reads.append(table)
+            if table == "chat_sessions":
+                return SimpleNamespace(scalar_one_or_none=lambda: None)
+            if table == "chat_sessions_archive":
+                return SimpleNamespace(scalar_one_or_none=lambda: row)
+            assert table == ARCHIVE
+            return Answer(messages)
+
+    monkeypatch.setattr(roundtable, "_db_session", Session)
+    monkeypatch.setattr(roundtable, "_swarm_completed", {})
+    data = asyncio.run(roundtable.get_swarm(session_id))
+
+    assert reads == ["chat_sessions", "chat_sessions_archive", ARCHIVE]
+    assert data["outcome_available"] is True
+    assert (data["consensus_score"], data["converged"], data["total_duration_ms"]) == (0.0, False, 0)
+    assert data["votes"][0]["outcome_available"] is True
+    assert (data["votes"][0]["vote"], data["votes"][0]["confidence"], data["votes"][0]["duration_ms"]) == (
+        "disagree", 0.0, 0
+    )
+
+
 def test_a_roundtable_whose_session_is_gone_keeps_the_figures_its_job_recorded_and_no_turn(roundtable):
     recorded = tool_answer(session_id=str(uuid4()), participants=["analyst", "devops", "memory"], rounds=2, turn_count=6)
 
@@ -173,11 +213,48 @@ def test_the_ghost_purge_archives_a_session_that_holds_messages_and_deletes_only
 
     assert asyncio.run(manager.delete_ghost_sessions(older_than_minutes=60)) == 2
     assert archived == ["roundtable-1"]
-    holding_messages, empty = statements
+    holding_messages, empty, orphan_cleanup = statements
     assert holding_messages.startswith("SELECT") and "EXISTS (SELECT" in holding_messages and "NOT (EXISTS" not in holding_messages
     assert empty.startswith("DELETE FROM aria_engine.chat_sessions") and "NOT (EXISTS (SELECT" in empty
     assert "aria_engine.chat_messages.session_id = aria_engine.chat_sessions.id" in empty
     assert "NOT IN" not in holding_messages + empty  # no turn is running
+    assert orphan_cleanup.startswith("DELETE FROM aria_engine.external_actor_tasks")
+    assert "chat_sessions_archive.id = aria_engine.external_actor_tasks.session_id" in orphan_cleanup
+
+
+def test_orphan_actor_cleanup_is_bounded_and_requires_both_session_stores_absent(real_models):
+    from aria_engine.session_manager import NativeSessionManager
+
+    statements = []
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        def begin(self):
+            return self
+
+        async def execute(self, statement):
+            compiled = statement.compile(
+                dialect=postgresql.dialect(),
+                compile_kwargs={"render_postcompile": True},
+            )
+            statements.append((str(compiled), compiled.params))
+            return SimpleNamespace(all=lambda: [("deleted-task",)])
+
+    manager = NativeSessionManager.__new__(NativeSessionManager)
+    manager._async_session = Session
+
+    assert asyncio.run(manager.purge_orphaned_actor_tasks(batch_size=37)) == 1
+    sql, params = statements[0]
+    assert sql.startswith("DELETE FROM aria_engine.external_actor_tasks")
+    assert "NOT (EXISTS (SELECT" in sql
+    assert "aria_engine.chat_sessions.id = aria_engine.external_actor_tasks.session_id" in sql
+    assert "aria_engine.chat_sessions_archive.id = aria_engine.external_actor_tasks.session_id" in sql
+    assert 37 in params.values()
 
 
 @pytest.mark.parametrize("older_than_minutes", [15, 60, 0])
@@ -208,7 +285,7 @@ def test_no_purge_takes_a_session_whose_turn_is_running(real_models, monkeypatch
     manager._async_session = Session
 
     assert asyncio.run(manager.delete_ghost_sessions(older_than_minutes=older_than_minutes)) == 0
-    assert [str(s).split(" ")[0] for s in statements] == ["SELECT", "DELETE"]
-    for statement in statements:
+    assert [str(s).split(" ")[0] for s in statements] == ["SELECT", "DELETE", "DELETE"]
+    for statement in statements[:2]:
         assert "aria_engine.chat_sessions.id NOT IN (" in str(statement)
         assert at_work in statement.params.values()

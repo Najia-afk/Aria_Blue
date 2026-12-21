@@ -49,6 +49,7 @@ class _FakeDb:
     def __init__(self, session):
         self._pending = [session]  # first query loads the session row
         self.added = []
+        self.statements = []
 
     async def __aenter__(self):
         return self
@@ -57,6 +58,7 @@ class _FakeDb:
         return False
 
     async def execute(self, _stmt):
+        self.statements.append(_stmt)
         return _Result(self._pending.pop(0) if self._pending else None)
 
     def add(self, row):
@@ -90,7 +92,7 @@ class _FakeGateway:
         return self._completions.pop(0)
 
 
-def _run_turn(streaming, streams, completions=(), repair_enabled=True):
+def _run_turn(streaming, streams, completions=(), repair_enabled=True, tool_result=None, executions=None):
     """Run one turn; return (WebSocket events, final assistant row)."""
     from starlette.websockets import WebSocketState
 
@@ -101,11 +103,13 @@ def _run_turn(streaming, streams, completions=(), repair_enabled=True):
     db = _FakeDb(session)
 
     async def _execute(tool_call_id, function_name, arguments):
+        if executions is not None:
+            executions.append(function_name)
         return streaming.ToolResult(
             tool_call_id=tool_call_id,
             name=function_name,
-            content=json.dumps({"tool": function_name}),
-            success=function_name != "y",
+            content=tool_result or json.dumps({"tool": function_name}),
+            success=tool_result is None and function_name != "y",
         )
 
     manager = streaming.StreamManager.__new__(streaming.StreamManager)
@@ -135,6 +139,21 @@ def _tool_delta(streaming, index, name, arguments="{}", call_id=None):
     return streaming.StreamChunk(
         tool_call_delta={"index": index, "id": call_id, "function": {"name": name, "arguments": arguments}},
     )
+
+
+@pytest.mark.parametrize("error_code, expected_calls", [("allowance_refused", 5), ("other", 1)])
+def test_streamed_delegation_refusal_does_not_trigger_failure_circuits(streaming, error_code, expected_calls):
+    chunk = streaming.StreamChunk
+    name = "agent_manager__send_to_agent"
+    streams = [
+        [_tool_delta(streaming, 0, name, call_id=f"call_{i}"), chunk(finish_reason="tool_calls")]
+        for i in range(5)
+    ] + [[chunk(content="Done."), chunk(finish_reason="stop")]]
+    payload = json.dumps({"success": False, "data": {"error_code": error_code}, "error": "task send failed"})
+    executions = []
+    _, row = _run_turn(streaming, streams, tool_result=payload, executions=executions)
+    assert len(executions) == expected_calls
+    assert row.content == "Done."
 
 
 def test_activity_steps_mark_where_each_iteration_reasoning_and_tools_begin(streaming):
@@ -176,6 +195,62 @@ def test_activity_plain_answer_stores_no_boundaries(streaming):
 
     assert "activity_steps" not in final_row.metadata_json
     assert events[-1]["corrected_content"] is None
+
+
+@pytest.mark.parametrize("context_fits", [True, False])
+def test_attachment_turn_reaches_stream_with_strict_model_or_fails_explicitly(
+    streaming, monkeypatch, tmp_path, context_fits,
+):
+    from starlette.websockets import WebSocketState
+    from aria_engine import chat_attachments as files
+
+    root = tmp_path / "aria_memories"
+    root.mkdir()
+    monkeypatch.setenv("ARIA_MEMORIES_PATH", str(root))
+    sid = str(uuid.uuid4())
+    item = files.store(sid, "picture.png", b"picture", {"mime": "image/png", "text": ""})
+    meta = files.load(sid, item["id"])
+    monkeypatch.setattr(files, "prepare_for_send", AsyncMock(return_value=[meta]))
+    session = SimpleNamespace(
+        status="active", ended_at=None, model="test-model", temperature=0.2,
+        max_tokens=256, agent_id=None, title="t", message_count=0,
+    )
+    db = _FakeDb(session)
+    manager = streaming.StreamManager.__new__(streaming.StreamManager)
+    manager.config = SimpleNamespace(default_model="test-model", streaming_promised_action_repair=False)
+    sent = []
+
+    class Gateway(_FakeGateway):
+        async def stream(self, **kwargs):
+            sent.append(kwargs)
+            yield streaming.StreamChunk(content="seen")
+            yield streaming.StreamChunk(finish_reason="stop")
+
+    manager.gateway = Gateway([])
+    manager.tools = SimpleNamespace(get_tools_for_llm=lambda filter_skills=None: [])
+    manager._db_factory = lambda: db
+    manager._repair_stats = {"triggered": 0, "succeeded": 0, "skipped_disabled": 0}
+    multimodal = files.content(sid, "describe", [meta])
+    manager._build_context = AsyncMock(return_value=[
+        {"role": "user", "content": multimodal if context_fits else "different"},
+    ])
+    manager._get_model_token_limits = lambda model: (10**6, 10**6)
+    events = []
+    async def send(payload):
+        events.append(json.loads(payload))
+    websocket = SimpleNamespace(client_state=WebSocketState.CONNECTED, send_text=send)
+    asyncio.run(manager._handle_message(websocket, sid, "describe", attachment_ids=[item["id"]]))
+    if context_fits:
+        from sqlalchemy.dialects import postgresql
+
+        assert "FOR KEY SHARE" in str(db.statements[0].compile(dialect=postgresql.dialect()))
+        assert sent[0]["strict_model"] is True
+        assert sent[0]["messages"][0]["content"] == multimodal
+        assert any(event["type"] == "attachments_accepted" for event in events)
+        assert db.added[0].metadata_json["attachments"][0]["id"] == item["id"]
+    else:
+        assert sent == []
+        assert any("context budget" in event.get("message", "") for event in events)
 
 
 @pytest.mark.parametrize("fallback_thinking, expected_steps", [

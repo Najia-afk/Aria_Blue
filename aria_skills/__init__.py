@@ -25,7 +25,7 @@ Usage:
     await registry.load_from_config("aria_mind/TOOLS.md")
     
     moltbook = registry.get("moltbook")
-    await moltbook.post_status("Hello world!")
+    await moltbook.create_post(draft_id="an-approved-draft-id")
 """
 
 from aria_engine.version import __version__  # the one version (U-8)

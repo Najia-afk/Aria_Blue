@@ -320,6 +320,10 @@
           "due_date": {
             "type": "string",
             "description": "Due date in ISO format"
+          },
+          "assigned_to": {
+            "type": "string",
+            "description": "Optional owner chosen for the goal; leave out to keep it unassigned."
           }
         },
         "required": ["title"]
@@ -358,6 +362,10 @@
           "deliverable_path": {
             "type": "string",
             "description": "The path value returned by write_artifact for the file that is the evidence. The API rejects the update if that file does not exist."
+          },
+          "assigned_to": {
+            "type": "string",
+            "description": "Optional owner chosen for the goal; leave out to keep the current owner."
           }
         },
         "required": ["goal_id"]
@@ -459,6 +467,10 @@
           "entity_type": {
             "type": "string",
             "description": "Filter by entity type"
+          },
+          "relation_type": {
+            "type": "string",
+            "description": "Only entities incident to this relation type"
           }
         }
       }
@@ -698,6 +710,94 @@
           }
         },
         "required": ["task_id", "status"]
+      }
+    },
+    {
+      "name": "list_external_actors",
+      "description": "List owner-scoped optional external peers. Choose a peer only when it serves your task; actor labels do not grant authority.",
+      "parameters": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "name": "create_external_actor_task",
+      "description": "Send an attributable task to one selected external peer. Only the supplied context snapshot is shared; no session transcript is exposed. Set allow_aria_request only when you explicitly permit that peer to request an Aria turn.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "principal_id": {
+            "type": "string",
+            "description": "Stable external actor principal id from list_external_actors"
+          },
+          "request": {
+            "type": "string",
+            "description": "Task request for the selected peer"
+          },
+          "context": {
+            "type": "object",
+            "description": "Exact context snapshot to share; omitted context is not inferred from chat history"
+          },
+          "allow_aria_request": {
+            "type": "boolean",
+            "description": "Whether an explicit peer message may request an Aria turn (default false)"
+          }
+        },
+        "required": ["principal_id", "request"]
+      }
+    },
+    {
+      "name": "get_external_actor_task",
+      "description": "Read one external peer task created in your current verified session.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "The actor task id"
+          }
+        },
+        "required": ["task_id"]
+      }
+    },
+    {
+      "name": "get_external_actor_events",
+      "description": "Reconnect to ordered peer task activity after the last seen sequence; repeated reads are safe.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "The actor task id"
+          },
+          "after_sequence": {
+            "type": "integer",
+            "description": "Return events with a larger sequence (default 0)"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum events (default 100, maximum 500)"
+          }
+        },
+        "required": ["task_id"]
+      }
+    },
+    {
+      "name": "cancel_external_actor_task",
+      "description": "Cancel a selected peer task. This cancels only the actor task and does not cancel the parent run.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "The actor task id"
+          },
+          "event_id": {
+            "type": "string",
+            "description": "A unique UUID for this cancellation event so retries are idempotent"
+          }
+        },
+        "required": ["task_id", "event_id"]
       }
     },
     {

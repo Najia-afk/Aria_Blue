@@ -467,6 +467,28 @@ async def _sync(agents):
     return isolated, others
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auto_wire", ["true", "false"])
+async def test_sync_keeps_app_managed_skills_even_when_tickets_is_declared(agents, monkeypatch, auto_wire):
+    import agents_sync
+
+    monkeypatch.setenv("ARIA_SKILL_AUTO_WIRE", auto_wire)
+    selected = {"analyst", "aria-local", "aria_talk", "creator", "devops", "memory", "rpg_master"}
+    declared = agents_sync._parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
+    for agent in declared:
+        if agent["agent_id"] in selected:
+            assert "tickets" in agent["skills"]
+            agents.add(_AgentRow(agent_id=agent["agent_id"], app_managed=True,
+                                 skills=["existing"], metadata_json={"exclude_skills": ["browser"]},
+                                 model=agent["model"], fallback_model=agent["fallback_model"]))
+
+    await agents_sync.sync_agents_from_markdown(lambda: agents)
+
+    for name in selected:
+        assert agents.rows[name].skills == ["existing"]
+        assert agents.rows[name].metadata_json == {"exclude_skills": ["browser"]}
+
+
 async def _update(agent_id, **fields):
     from routers.agents_crud import AgentUpdate, update_agent_db
 

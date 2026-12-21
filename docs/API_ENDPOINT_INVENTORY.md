@@ -410,6 +410,16 @@
 
 ## 28. Engine Chat — `src/api/routers/engine_chat.py` (prefix: `/engine/chat`)
 
+For `POST /engine/chat/sessions/{session_id}/messages`, an allowance refusal
+returns HTTP 429 with `X-Aria-Error-Code: allowance_refused` and the original
+reason in the JSON `detail` string. Do not automatically replay this response:
+earlier tool iterations may have had effects. Other 429 responses retain the
+ordinary throttling retry policy. Missing sessions remain 404 and provider
+failures remain 502. Clients that retry every 429 must adopt this discriminator;
+older or external clients do not automatically gain the new retry behavior.
+Intermediaries must preserve the header; a stripped header looks like ordinary
+throttling to the client.
+
 | # | Method | Path | Handler | DB Models / Tables | Skills / External | Test Coverage |
 |---|--------|------|---------|--------------------|-------------------|---------------|
 | 188 | POST | `/engine/chat/sessions` | `create_session` | EngineChatSession | ChatEngine | ✅ test_engine_chat.py, test_websocket.py, test_cross_entity.py, test_smoke.py |

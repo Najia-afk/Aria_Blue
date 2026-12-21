@@ -10,6 +10,7 @@ Covers:
 """
 from __future__ import annotations
 
+import json
 import sys
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -25,6 +26,12 @@ def health_skill():
     cfg = SkillConfig(name="health", config={})
     skill = HealthMonitorSkill(cfg)
     return skill
+
+
+@pytest.fixture(autouse=True)
+def mock_activity_logging():
+    with patch("aria_skills.base._post_activity", new_callable=AsyncMock):
+        yield
 
 
 # ---------------------------------------------------------------------------
@@ -219,14 +226,14 @@ async def test_get_full_status_detects_quota_exhaustion():
         if path == "/status":
             return MagicMock(data={"litellm": {"status": "up"}}, __bool__=lambda self: True)
         if path == "/schedule":
-            return MagicMock(data={"jobs_total": 18, "jobs_failed": 12}, __bool__=lambda self: True)
+            return MagicMock(data={"jobs_total": 18, "jobs_successful": 6, "jobs_failed": 12}, __bool__=lambda self: True)
         if path == "/engine/agents":
             return MagicMock(data={"status_counts": {"idle": 11}}, __bool__=lambda self: True)
         if path.startswith("/skills/health/dashboard"):
             return MagicMock(data={"overall": {"health_score": 85.4, "status": "healthy"}}, __bool__=lambda self: True)
         if path.startswith("/heartbeat"):
             return MagicMock(
-                data={"heartbeats": [{"details": {"raw": "RateLimitError: daily limit exceeded"}}]},
+                data={"heartbeats": [{"created_at": "2020-01-01T00:00:00Z", "details": {"raw": "RateLimitError: daily limit exceeded"}}]},
                 __bool__=lambda self: True,
             )
         return MagicMock(data={}, __bool__=lambda self: True)
@@ -236,8 +243,192 @@ async def test_get_full_status_detects_quota_exhaustion():
 
     result = await skill.get_full_status()
     assert result.success
-    assert result.data["llm_quota_exhausted"] is True
+    assert result.data["llm_quota_exhausted"] is None
+    assert result.data["llm_circuit_breaker_open"] is None
+    assert result.data["heartbeat_signals"]["quota_exhausted"] is True
+    assert "historical" in result.data["advice"].lower()
     assert result.data["cron"]["jobs_total"] == 18
     assert result.data["cron"]["jobs_healthy"] == 6
     assert result.data["skill_health_score"] == 85.4
+    assert result.data["completeness"] == "sources_complete"
+    assert result.data["llm_current_status"] == "unknown"
+
+
+@pytest.fixture
+def status_responses():
+    return {
+        "/status": SkillResult.ok({"litellm": {"status": "up", "code": 200}}),
+        "/schedule": SkillResult.ok({"jobs_total": 5, "jobs_successful": 2, "jobs_failed": 1}),
+        "/engine/agents": SkillResult.ok({"status_counts": {"idle": 3}}),
+        "/skills/health/dashboard?hours=24": SkillResult.ok(
+            {"overall": {"health_score": 90, "status": "healthy"}}
+        ),
+        "/heartbeat?limit=20": SkillResult.ok({"heartbeats": []}),
+    }
+
+
+@pytest.mark.asyncio
+async def test_full_status_uses_successful_jobs_and_does_not_claim_current_llm_health(health_skill, status_responses):
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = lambda path: status_responses[path]
+    result = await health_skill.get_full_status()
+    assert result.success
+    assert result.data["cron"] == {"jobs_total": 5, "jobs_failed": 1, "jobs_healthy": 2}
+    assert result.data["completeness"] == "sources_complete"
+    assert result.data["llm_current_status"] == "unknown"
+    assert result.data["heartbeat_signals"]["quota_exhausted"] is False
+    assert result.data["llm_quota_exhausted"] is None
+    assert result.data["llm_circuit_breaker_open"] is None
+    assert "unknown" in result.data["advice"].lower()
+
+
+@pytest.mark.asyncio
+async def test_full_status_keeps_partial_data_when_dependencies_fail(health_skill, status_responses):
+    status_responses["/schedule"] = SkillResult.fail("request timed out; token=secret-value")
+    status_responses["/heartbeat?limit=20"] = SkillResult.fail("HTTP 503; token=secret-value")
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = lambda path: status_responses[path]
+    result = await health_skill.get_full_status()
+    assert not result.success
+    assert result.data["completeness"] == "sources_incomplete"
+    assert "schedule" in result.error and "heartbeat" in result.error
+    assert "timeout" in result.error and "503" in result.error
+    assert "secret-value" not in result.error
+    assert result.data["sources"]["schedule"] == "error"
+    assert result.data["sources"]["heartbeat"] == "error"
+    assert result.data["cron"] == {"jobs_total": None, "jobs_failed": None, "jobs_healthy": None}
+    assert result.data["services"]["litellm"]["status"] == "up"
+    assert result.data["agents"] == {"idle": 3}
+    assert result.data["heartbeat_signals"]["quota_exhausted"] is None
+    assert result.data["llm_quota_exhausted"] is None
+    assert "no llm" not in result.data["advice"].lower()
+
+
+@pytest.mark.asyncio
+async def test_full_status_handles_partial_and_malformed_payloads(health_skill, status_responses):
+    status_responses["/schedule"] = SkillResult.ok({"jobs_total": 5, "jobs_failed": 1})
+    status_responses["/engine/agents"] = SkillResult.ok({"status_counts": None})
+    status_responses["/skills/health/dashboard?hours=24"] = SkillResult.ok({"overall": None})
+    status_responses["/heartbeat?limit=20"] = SkillResult.ok({"heartbeats": [None]})
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = lambda path: status_responses[path]
+    result = await health_skill.get_full_status()
+    assert not result.success
+    assert result.data["completeness"] == "sources_incomplete"
+    assert all(name in result.error for name in ("schedule", "agents", "skills", "heartbeat"))
+    assert result.data["cron"] == {"jobs_total": 5, "jobs_failed": 1, "jobs_healthy": None}
+    assert all(result.data["sources"][name] == "partial" for name in ("schedule", "agents", "skills", "heartbeat"))
+    assert result.data["heartbeat_signals"]["circuit_breaker_open"] is None
+
+
+@pytest.mark.asyncio
+async def test_full_status_handles_exception_and_inconsistent_counts(health_skill, status_responses, caplog):
+    status_responses["/schedule"] = SkillResult.ok({"jobs_total": 2, "jobs_successful": 3, "jobs_failed": 1})
+    async def get(path):
+        if path == "/status":
+            raise RuntimeError("response data secret-value")
+        return status_responses[path]
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = get
+    result = await health_skill.get_full_status()
+    assert not result.success
+    assert "status" in result.error and "exception" in result.error
+    assert "schedule" in result.error and "partial" in result.error
+    assert "status" in caplog.text and "exception" in caplog.text
+    assert "secret-value" not in result.error
+    assert "secret-value" not in caplog.text
+    assert result.data["sources"]["status"] == "error"
+    assert result.data["sources"]["schedule"] == "partial"
+    assert result.data["cron"]["jobs_healthy"] is None
+
+
+@pytest.mark.asyncio
+async def test_full_status_preserves_observed_signals_in_partial_heartbeat_data(health_skill, status_responses):
+    status_responses["/status"] = SkillResult.ok({"litellm": {"status": "unknown"}})
+    status_responses["/skills/health/dashboard?hours=24"] = SkillResult.ok(
+        {"overall": {"health_score": 90, "status": "unknown"}}
+    )
+    status_responses["/heartbeat?limit=20"] = SkillResult.ok(
+        {"heartbeats": [{"details": "Circuit breaker open"}, {"details": None}]}
+    )
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = lambda path: status_responses[path]
+    result = await health_skill.get_full_status()
+    assert not result.success
+    assert result.data["sources"]["status"] == "partial"
+    assert result.data["sources"]["heartbeat"] == "partial"
+    assert result.data["sources"]["skills"] == "partial"
+    assert result.data["heartbeat_signals"]["circuit_breaker_open"] is True
+    assert result.data["heartbeat_signals"]["quota_exhausted"] is None
+    assert result.data["llm_circuit_breaker_open"] is None
+
+
+@pytest.mark.asyncio
+async def test_full_status_all_sources_fail_without_fabricating_data(health_skill):
+    health_skill._api = AsyncMock()
+    health_skill._api.get.return_value = SkillResult.fail("unavailable")
+    result = await health_skill.get_full_status()
+    assert not result.success
+    assert result.data["completeness"] == "sources_incomplete"
+    assert all(name in result.error for name in ("status", "schedule", "agents", "skills", "heartbeat"))
+    assert set(result.data["sources"].values()) == {"error"}
+    assert result.data["cron"] == {"jobs_total": None, "jobs_failed": None, "jobs_healthy": None}
+    assert result.data["agents"] is None
+    assert result.data["skill_health_score"] is None
+    assert result.data["heartbeat_signals"]["quota_exhausted"] is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("payload", "reason"),
+    [(["secret-value"], "invalid response format"),
+     ({"error": "secret-value"}, "API returned an error")],
+)
+async def test_full_status_sanitizes_invalid_responses(health_skill, status_responses, payload, reason):
+    status_responses["/status"] = SkillResult.ok(payload)
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = lambda path: status_responses[path]
+    result = await health_skill.get_full_status()
+    assert not result.success
+    assert result.data["source_errors"]["status"] == reason
+    assert reason in result.error
+    assert "secret-value" not in result.error
+    assert "secret-value" not in json.dumps(result.data)
+
+
+@pytest.mark.asyncio
+async def test_full_status_failure_retains_data_through_tool_registry(health_skill, status_responses):
+    from aria_engine.tool_registry import ToolRegistry
+
+    status_responses["/schedule"] = SkillResult.fail("request timed out")
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = lambda path: status_responses[path]
+    registry = ToolRegistry()
+    registry.register_tool("health__get_full_status", "status", {}, health_skill.get_full_status)
+    result = await registry.execute("health-call", "health__get_full_status", {})
+    payload = json.loads(result.content)
+    assert not result.success
+    assert result.error_type == "SkillExecutionError"
+    assert payload["success"] is False
+    assert "schedule" in payload["error"]
+    assert payload["data"]["agents"] == {"idle": 3}
+    assert payload["data"]["llm_current_status"] == "unknown"
+
+
+@pytest.mark.asyncio
+async def test_full_status_requires_api_client(health_skill):
+    result = await health_skill.get_full_status()
+    assert not result.success
+    assert "not initialized" in result.error
+
+
+def test_health_metrics_are_inherited_usage_metrics(health_skill):
+    from aria_skills.base import BaseSkill
+    from aria_skills.registry import SkillRegistry
+
+    assert SkillRegistry._skill_classes["health"].get_metrics is BaseSkill.get_metrics
+    metrics = health_skill.get_metrics()
+    assert metrics["name"] == "health"
+    assert metrics["use_count"] == 0
+    assert "error_count" in metrics
 

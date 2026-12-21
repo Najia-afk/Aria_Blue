@@ -34,7 +34,7 @@
     .stat-card.blue .value { color: var(--accent-blue); }
     .stat-card.green .value { color: var(--success); }
     .stat-card.purple .value { color: #a855f7; }
-    .stat-card.orange .value { color: #f59e0b; }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
     .stat-card.red .value { color: var(--danger); }
     /* S-185: "not available" is words, not a figure; readable in both themes. !important because
        the ghost card colours its value inline. */
@@ -52,6 +52,7 @@
     .data-table { width: 100%; background: var(--bg-secondary); border-radius: 12px; overflow: hidden; border: 1px solid var(--border-color); }
     .data-table th, .data-table td { padding: 10px 14px; text-align: left; border-bottom: 1px solid var(--border-color); font-size: 13px; }
     .data-table th { background: rgba(0,0,0,0.2); font-weight: 600; color: var(--text-secondary); font-size: 11px; text-transform: uppercase; }
+    [data-theme="light"] .data-table th { color: var(--text-primary); }
     .data-table tr:hover { background: rgba(0,212,255,0.04); }
     .data-table tr:last-child td { border-bottom: none; }
 
@@ -70,7 +71,7 @@
     .status-badge.completed { background: rgba(59,130,246,0.2); color: #3b82f6; }
     .status-badge.ended { background: rgba(100,100,100,0.2); color: var(--text-muted); }
     .status-badge.error { background: rgba(239,68,68,0.2); color: var(--danger); }
-    .agent-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; background: rgba(124,58,237,0.15); border-radius: 10px; font-size: 11px; font-weight: 600; color: #a855f7; }
+    .agent-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; background: rgba(124,58,237,0.15); border-radius: 10px; font-size: 11px; font-weight: 600; color: var(--on-light-violet, #a855f7); }
     .type-badge { display: inline-block; padding: 2px 6px; border-radius: 8px; font-size: 10px; font-weight: 600; background: rgba(0,212,255,0.15); color: var(--accent-blue); }
     .empty-state { text-align: center; padding: 50px 20px; color: var(--text-secondary); }
 
@@ -158,8 +159,8 @@
             <div class="stats-sub" id="stat-errors-sub"></div>
         </div>
         <div class="stat-card" id="ghost-stat-card" style="border-color:rgba(239,68,68,0.3)">
-            <h4 style="color:#f87171">Ghost Sessions</h4>
-            <div class="value" id="stat-ghosts" style="color:#f87171">-</div>
+            <h4 style="color:var(--on-light-red, #f87171)">Ghost Sessions</h4>
+            <div class="value" id="stat-ghosts" style="color:var(--on-light-red, #f87171)">-</div>
             <div class="stats-sub">0-msg, purgeable</div>
         </div>
     </div>

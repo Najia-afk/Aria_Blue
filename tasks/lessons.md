@@ -295,6 +295,16 @@ from the scheduler + LiteLLM in a separate database.
 
 ## API and dashboard
 
+### 2026-12-21 — Chat and actor review
+
+- **A session owner is not every message's participant.** Preserve recorded per-message IDs through history merging and rendering; do not infer verified authority from a label.
+- **Cache-hot is not durable-history acceptance.** Exercise cache loss, archive, legacy and unavailable outcomes; don't invent confidence or divergence for fields never stored.
+- **Keep graph meanings explicit.** Organic KG, generated skill dependencies, measured route flow, RPG story state and execution traces are different contracts. Link by explicit provenance rather than a shared display name.
+- **A running banner is not a live event feed.** Explain persistence delays honestly; reconstruct chronology only where real iteration boundaries exist. Call count alone does not demonstrate a harmful loop.
+- **Check the emitted PostgreSQL lock mode.** SQLAlchemy `key_share=True` alone emits `FOR NO KEY UPDATE`; `read=True` is also needed for `FOR KEY SHARE`. Keep attachment claims separate from session updates that a turn's own tools may perform.
+- **A longer cache lifetime needs truthful identity and age.** Preserve source timestamps across representations, reject stale in-flight refresh fills, and disclose cross-process staleness rather than implying distributed invalidation.
+- **Test the permitted maximum in the real viewport.** Five long-named image previews overflowed a phone despite a working single-file preview. Mocked OCR proves transport, not an installed native OCR runtime.
+
 ### Sprint 1 Execution (2026-02-11)
 
 - **API response shape changes need frontend + backend in same commit.** Changing from bare array to `{logs, total, offset, limit}` broke frontends until both sides deployed together.

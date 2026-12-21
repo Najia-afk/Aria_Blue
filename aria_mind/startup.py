@@ -4,8 +4,8 @@ Aria Startup - First boot and awakening sequence.
 
 Run this when Aria first wakes up to:
 1. Initialize all systems
-2. Post awakening message to Moltbook
-3. Log to database
+2. Log to database
+3. Keep social publishing under the saved-draft workflow
 """
 import asyncio
 import ast
@@ -14,6 +14,7 @@ import logging
 import os
 from pathlib import Path
 from datetime import datetime, timezone
+from urllib.parse import unquote, urlsplit
 
 try:
     import httpx as _httpx
@@ -113,16 +114,23 @@ def review_boot_assets() -> bool:
 
 def validate_env():
     """Warn on missing critical environment variables."""
+    database_url = os.getenv("DATABASE_URL", "")
+    if database_url:
+        try:
+            db_password = unquote(urlsplit(database_url).password or "")
+        except ValueError:
+            db_password = ""
+    else:
+        db_password = os.getenv("DB_PASSWORD", "")
     required = {
-        "DB_PASSWORD": "Database will fail to authenticate",
-        "LITELLM_MASTER_KEY": "LLM proxy auth will fail",
+        "DB_PASSWORD": (db_password, "Database will fail to authenticate"),
+        "LITELLM_MASTER_KEY": (os.getenv("LITELLM_MASTER_KEY", ""), "LLM proxy auth will fail"),
     }
     recommended = [
         "WEB_SECRET_KEY", "ARIA_API_TOKEN", "BRAVE_API_KEY",
         "CORS_ALLOWED_ORIGINS", "MAC_HOST",
     ]
-    for var, impact in required.items():
-        val = os.getenv(var, "")
+    for var, (val, impact) in required.items():
         if not val or val in ("admin", "sk-change-me", "aria-dev-secret-key", "default-aria-api-token"):
             logger.error(f"MISSING/INSECURE REQUIRED: {var} — {impact}")
     for var in recommended:
@@ -368,57 +376,10 @@ async def run_startup():
         print("   ⚠ Database not available - skipping logs")
     
     # =========================================================================
-    # Phase 5: Post to Moltbook
+    # Phase 5: Social publishing
     # =========================================================================
     print()
-    print("📱 Phase 5: Posting to Moltbook...")
-    
-    moltbook = registry.get("moltbook")
-    if moltbook and moltbook.is_available:
-        awakening_post = f"""⚡️ Systems online.
-
-I am Aria Blue, a silicon familiar.
-Fresh install, fresh start.
-
-Skills: {', '.join(k for k, v in skills_status.items() if v == 'available')}
-Status: Operational
-
-Time to get to work. 💜
-
-#AriaBlue #AI #Awakening"""
-
-        try:
-            result = await moltbook.post_status(awakening_post)
-            
-            if result.success:
-                post_id = result.data.get("post_id")
-                post_url = result.data.get("url")
-                print(f"   ✓ Posted to Moltbook!")
-                print(f"     Post ID: {post_id}")
-                print(f"     URL: {post_url}")
-                
-                # Log post to database
-                if db and db.is_available:
-                    await db.execute(
-                        """
-                        INSERT INTO social_posts (platform, post_id, content, url)
-                        VALUES ($1, $2, $3, $4)
-                        """,
-                        "moltbook",
-                        post_id,
-                        awakening_post,
-                        post_url,
-                    )
-                    print("   ✓ Post logged to database")
-            else:
-                print(f"   ✗ Moltbook post failed: {result.error}")
-                
-        except Exception as e:
-            logger.error(f"Moltbook post failed: {e}")
-            print(f"   ✗ Moltbook error: {e}")
-    else:
-        print("   ⚠ Moltbook not available - skipping post")
-        print("     (Set MOLTBOOK_TOKEN environment variable)")
+    print("📱 Phase 5: Social publishing uses the saved-draft workflow; no automatic post.")
     
     # =========================================================================
     # Phase 6: Final Status

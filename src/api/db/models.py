@@ -1581,6 +1581,9 @@ class EngineChatMessage(Base):
 
     id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     session_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_engine.chat_sessions.id", ondelete="CASCADE"), nullable=False)
+    # External peer attribution is separate from the local execution agent in agent_id.
+    participant_kind: Mapped[str | None] = mapped_column(String(30))
+    actor_principal_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
     agent_id: Mapped[str | None] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -1668,6 +1671,8 @@ class EngineChatMessageArchive(Base):
         ForeignKey("aria_engine.chat_sessions_archive.id", ondelete="CASCADE"),
         nullable=False,
     )
+    participant_kind: Mapped[str | None] = mapped_column(String(30))
+    actor_principal_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
     agent_id: Mapped[str | None] = mapped_column(String(100))
     role: Mapped[str] = mapped_column(String(20), nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
@@ -1764,6 +1769,106 @@ class EngineRun(Base):
 Index("idx_runs_session", EngineRun.session_id)
 Index("idx_runs_job_started", EngineRun.job_id, EngineRun.started_at.desc())
 Index("idx_runs_started", EngineRun.started_at.desc())
+
+
+class ExternalActorPrincipal(Base):
+    """A separately authenticated peer, never a local agent or operator.
+
+    The label is display-only. The credential digest and the task grants establish
+    identity and access; neither an actor id nor a label carries authority.
+    """
+
+    __tablename__ = "external_actor_principals"
+    __table_args__ = (
+        UniqueConstraint("credential_hash", name="uq_external_actor_credential_hash"),
+        {"schema": "aria_engine"},
+    )
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    label: Mapped[str] = mapped_column(String(200), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    credential_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_by_agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    created_by_session_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'active'"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+Index("idx_external_actor_principals_owner", ExternalActorPrincipal.owner_id)
+Index("idx_external_actor_principals_status", ExternalActorPrincipal.status)
+
+
+class ExternalActorTask(Base):
+    """A peer contribution linked to an existing Aria session and run lineage.
+
+    This is an exchange record, not a local agent run or a second task scheduler.
+    Session context is the explicit JSON snapshot supplied by Aria at creation;
+    the actor API never reads the linked session transcript. Rows stay with normal
+    archived sessions and are removed with private-session content.
+    """
+
+    __tablename__ = "external_actor_tasks"
+    __table_args__ = {"schema": "aria_engine"}
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    principal_id: Mapped[Any] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("aria_engine.external_actor_principals.id", ondelete="CASCADE"), nullable=False,
+    )
+    owner_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    initiated_by_agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    initiated_by_session_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    session_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    parent_run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    request_text: Mapped[str] = mapped_column(Text, nullable=False)
+    context_snapshot: Mapped[dict | None] = mapped_column(JSONB)
+    allow_aria_request: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'pending'"))
+    result: Mapped[dict | None] = mapped_column(JSONB)
+    next_sequence: Mapped[int] = mapped_column(BigInteger, nullable=False, server_default=text("1"))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+    completed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    cancelled_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+Index("idx_external_actor_tasks_principal", ExternalActorTask.principal_id, ExternalActorTask.created_at.desc())
+Index("idx_external_actor_tasks_session", ExternalActorTask.session_id)
+Index("idx_external_actor_tasks_run", ExternalActorTask.run_id)
+
+
+class ExternalActorEvent(Base):
+    """Durable, replayable peer activity for one explicitly granted task."""
+
+    __tablename__ = "external_actor_events"
+    __table_args__ = (
+        UniqueConstraint("task_id", "event_id", name="uq_external_actor_event_id"),
+        UniqueConstraint("task_id", "sequence", name="uq_external_actor_event_sequence"),
+        {"schema": "aria_engine"},
+    )
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    task_id: Mapped[Any] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("aria_engine.external_actor_tasks.id", ondelete="CASCADE"), nullable=False,
+    )
+    schema_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+    event_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    sequence: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    principal_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    source: Mapped[str] = mapped_column(String(30), nullable=False)
+    kind: Mapped[str] = mapped_column(String(30), nullable=False)
+    status: Mapped[str] = mapped_column(String(30), nullable=False)
+    payload: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    partial: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    turn_status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'not_requested'"))
+    turn_result: Mapped[dict | None] = mapped_column(JSONB)
+    session_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    run_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
+
+
+Index("idx_external_actor_events_task_sequence", ExternalActorEvent.task_id, ExternalActorEvent.sequence)
 
 
 class EngineAgentState(Base):

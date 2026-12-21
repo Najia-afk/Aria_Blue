@@ -170,6 +170,14 @@ async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Dep
 
     refuse_test_write(request)
 
+    deadline_text = body.due_date or body.target_date
+    deadline = None
+    if deadline_text:
+        try:
+            deadline = datetime.fromisoformat(deadline_text.replace("Z", "+00:00"))
+        except ValueError:
+            raise HTTPException(status_code=422, detail="due_date or target_date must be an ISO date or datetime")
+
     goal = Goal(
         id=new_id,
         goal_id=goal_id,
@@ -178,7 +186,7 @@ async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Dep
         status=body.status,
         progress=body.progress,
         priority=body.priority,
-        due_date=body.due_date or body.target_date,
+        due_date=deadline,
         sprint=body.sprint,
         board_column=body.board_column,
         position=body.position,

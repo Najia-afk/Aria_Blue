@@ -440,6 +440,9 @@ async def lifespan(app: FastAPI):
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     ghost_task = asyncio.create_task(_ghost_purge_loop())
     cron_cleanup_task = asyncio.create_task(_cron_session_cleanup_loop())
+    from aria_engine.chat_attachments import sweep_loop as attachment_sweep_loop
+    from db import AsyncSessionLocal as _attachment_sessions
+    attachment_cleanup_task = asyncio.create_task(attachment_sweep_loop(_attachment_sessions))
     print("🧹 Session auto-cleanup launched (every 6h, >30d) + ghost purge (every 10m, 0-msg >60m) + cron TTL (every 1h, >1d, runs on startup)")
 
     # S-158: working-memory rows past their TTL are exported, then removed. Never at start-up:
@@ -485,7 +488,8 @@ async def lifespan(app: FastAPI):
     cache_snapshot_task.cancel()  # S-15K: the counters are written once more below
 
     # Graceful shutdown
-    for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, wm_cleanup_task, board_settle_task):
+    for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, attachment_cleanup_task,
+                 wm_cleanup_task, board_settle_task):
         task.cancel()
         try:
             await task
@@ -697,6 +701,8 @@ from routers.engine_cron import router as engine_cron_router
 from routers.allowance_moves import router as allowance_moves_router
 from routers.engine_allowance import router as engine_allowance_router, admin_router as engine_allowance_admin_router, configure_allowance
 from routers.engine_sessions import router as engine_sessions_router
+from routers.actors import router as engine_actors_router
+from routers.chat_attachments import router as chat_attachments_router
 from routers.engine_agents import router as engine_agents_router
 from routers.engine_agent_metrics import router as engine_agent_metrics_router
 from routers.agents_crud import router as agents_crud_router
@@ -771,6 +777,10 @@ app.include_router(engine_allowance_router, dependencies=_api_deps)  # GET /engi
 app.include_router(allowance_moves_router, dependencies=_api_deps)  # her own share, hers to move (S-276)
 app.include_router(engine_allowance_admin_router, dependencies=_admin_deps)  # DELETE /engine/quota-block/{key} (S-146)
 app.include_router(engine_sessions_router, dependencies=_api_deps)
+# External actor routes authenticate per-route: local operations require the API/admin
+# keys, while peer operations use only their scoped actor credential.
+app.include_router(engine_actors_router)
+app.include_router(chat_attachments_router, dependencies=_api_deps)
 app.include_router(engine_agent_metrics_router, dependencies=_api_deps)
 app.include_router(engine_agents_router, dependencies=_api_deps)
 app.include_router(engine_focus_router, dependencies=_api_deps)

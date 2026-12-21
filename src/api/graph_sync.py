@@ -104,6 +104,7 @@ async def sync_skill_graph() -> dict:
             logger.info("Cleared %d skill graph entities", cleared)
 
             entity_map: dict[str, SkillGraphEntity] = {}  # key → entity
+            skill_dirs: dict[str, SkillGraphEntity] = {}
 
             # Focus modes
             for fm_name, fm_desc in FOCUS_MODES.items():
@@ -139,7 +140,6 @@ async def sync_skill_graph() -> dict:
                 skill_layer = skill.get("layer", 3)
                 skill_cat = skill.get("category", "unknown")
                 focus_list = skill.get("focus_affinity", [])
-                deps = skill.get("dependencies", [])
                 tools = skill.get("tools", [])
 
                 skill_key = f"skill:{skill_name}"
@@ -154,6 +154,7 @@ async def sync_skill_graph() -> dict:
                 })
                 db.add(se)
                 entity_map[skill_key] = se
+                skill_dirs[skill["_dir"]] = se
                 stats["skills"] += 1
                 stats["entities"] += 1
 
@@ -190,12 +191,18 @@ async def sync_skill_graph() -> dict:
                         db.add(_make_relation(se.id, entity_map[fm_key].id, "affinity"))
                         stats["relations"] += 1
 
-                # depends_on
-                for dep in deps:
-                    dep_key = f"skill:{dep}"
-                    if dep_key in entity_map:
-                        db.add(_make_relation(se.id, entity_map[dep_key].id, "depends_on"))
-                        stats["relations"] += 1
+            # Dependencies refer to skill directories; resolve after all skills exist.
+            for skill in skills:
+                source = skill_dirs.get(skill["_dir"])
+                if source is None:
+                    continue
+                for dep in skill.get("dependencies", []):
+                    target = skill_dirs.get(dep) or entity_map.get(f"skill:{dep}")
+                    if target is None:
+                        logger.warning("Unknown skill dependency %s for %s", dep, skill["_dir"])
+                        continue
+                    db.add(_make_relation(source.id, target.id, "depends_on"))
+                    stats["relations"] += 1
 
     logger.info(
         "Graph sync complete: %d entities (%d skills, %d tools, %d focus_modes, %d categories), %d relations",

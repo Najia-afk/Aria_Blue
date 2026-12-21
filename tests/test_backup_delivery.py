@@ -9,7 +9,7 @@ class BackupDeliveryTest(unittest.TestCase):
         script = Path(__file__).resolve().parents[1] / "scripts/aria_backup.sh"
         # Run a relocated copy so neither the production .env nor SMB mounts are used.
         source = script.read_text().replace("/tmp/aria_nas_backup.", "$HOME/aria_nas_backup.")
-        for mode in ("mount_failure", "copy_failure", "corrupt", "busy", "hold", "success"):
+        for mode in ("mount_failure", "copy_failure", "corrupt", "busy", "hold", "keep_all", "success"):
             with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
                 root = Path(tmp)
                 (root / "scripts").mkdir()
@@ -49,10 +49,11 @@ class BackupDeliveryTest(unittest.TestCase):
                     cwd=root, capture_output=True, text=True,
                     env={"HOME": tmp, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "mode": mode,
                          "NAS_BACKUP_ENABLED": "true", "NAS_BACKUP_PASSWORD": "fixture",
+                         "ARIA_BACKUP_RETAIN_ALL": "true" if mode in ("keep_all", "corrupt") else "false",
                          "NAS_BACKUP_HOST": "fixture.invalid", "NAS_BACKUP_SHARE": "fixture",
                          "NAS_BACKUP_USER": "fixture"},
                 )
-                failed = mode not in ("success", "hold")
+                failed = mode not in ("success", "hold", "keep_all")
                 self.assertEqual(result.returncode, int(failed), result.stderr)
                 if mode != "mount_failure":
                     self.assertIn("incomplete run 20260102_031500", result.stderr)
@@ -65,5 +66,8 @@ class BackupDeliveryTest(unittest.TestCase):
                     # A hash-verified copy keeps its marker even if the unmount then fails.
                     self.assertEqual((old / ".nas-verified").exists(), mode == "busy")
                     self.assertEqual(len(list(old.glob("[!.]*"))), 7)
-                if mode == "hold":
+                if mode in ("hold", "keep_all"):
                     self.assertTrue((old / ".nas-verified").is_file())
+                if mode == "keep_all":
+                    self.assertTrue((old.parent / ".restore-approved").is_file())
+                    self.assertEqual(len(list(old.glob("[!.]*"))), 7)

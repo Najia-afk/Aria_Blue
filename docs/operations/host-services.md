@@ -5,7 +5,7 @@ The default catalog selects one MLX server for sentiment and semantic embeddings
 | Server | What Aria uses it for | Without it |
 |---|---|---|
 | MLX server (Apple Silicon) | Sentiment and semantic embeddings; both models load in one server | Recall is skipped and semantic writes are refused while the endpoint is unavailable; sentiment uses the configured fallback |
-| Ollama (optional) | Sentiment and embeddings when selected in `task_models` | It is not contacted unless selected |
+| Ollama (optional) | Sentiment and embeddings when selected in `task_models`; also available to the Ollama skill | Those selected tasks need an available endpoint |
 
 The MLX server's port, 8080, is also the default of `TRAEFIK_HTTP_PORT`: on a host that runs both, give one of them another port.
 
@@ -13,8 +13,9 @@ The units of the host services exist in a portable form: `python3 deploy/templat
 
 ## Ollama on macOS (persistent auto-start)
 
-In this stack, Ollama is host-native on macOS (not a Docker Compose service), so Docker `restart:` policies do not manage it.
-Use `launchd` (not `systemctl`) for auto-start and auto-restart.
+This section describes the optional host-native macOS setup; Compose also defines an optional
+`local-models` profile for containerized Ollama. Docker `restart:` policies do not manage a
+host-native Ollama process. Use `launchd` (not `systemctl`) for its auto-start and auto-restart.
 
 1. Create `~/Library/LaunchAgents/com.<user>.ollama.plist` (replace `<user>` in the label and in the three paths):
 
@@ -69,7 +70,16 @@ curl -sS http://localhost:11434/api/tags
 curl -sS http://localhost:8000/api/status/ollama
 ```
 
-4. Linux persistent auto-start:
+4. Disable/remove the macOS launchd job later (if needed):
+
+```bash
+launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.<user>.ollama.plist
+launchctl disable gui/$(id -u)/com.<user>.ollama
+```
+
+## Host-native Ollama on Linux
+
+For persistent auto-start:
 
 ```bash
 python3 deploy/templates/render.py --out /tmp/aria-host-units --platform systemd
@@ -77,22 +87,16 @@ python3 deploy/templates/render.py --out /tmp/aria-host-units --platform systemd
 
 The renderer prints the exact copy and `systemctl --user` commands. Ollama must be bound to `0.0.0.0:11434` and start with `OLLAMA_HOST=0.0.0.0:11434 ollama serve`.
 
-For a Docker-only Linux or Windows clone, start the `local-models` profile instead:
+## Containerized Ollama
 
-```bash
-OLLAMA_API_BASE=http://aria-ollama:11434 \
-docker compose -f stacks/brain/docker-compose.yml --profile local-models up -d aria-ollama aria-ollama-models litellm
-```
+For a Docker-only Linux or Windows clone, Compose defines the `local-models` profile with
+`aria-ollama` and `aria-ollama-models`. LiteLLM can use the container endpoint
+`http://aria-ollama:11434` via `OLLAMA_API_BASE`; other consumers use `OLLAMA_URL`.
+Choose endpoints for the actual deployment and follow [deploy.md](deploy.md#deploying-code-changes)
+when changing a running stack rather than recreating services blindly.
 
 The pull job reads the selected Ollama models from `models.yaml`; with the default MLX selections it
 does not download models. Enable the examples and change `task_models` first when choosing Ollama.
-
-5. Disable/remove later (if needed):
-
-```bash
-launchctl bootout gui/$(id -u) ~/Library/LaunchAgents/com.<user>.ollama.plist
-launchctl disable gui/$(id -u)/com.<user>.ollama
-```
 
 ## MLX server (Apple Silicon)
 

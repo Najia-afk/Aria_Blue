@@ -43,6 +43,21 @@ def _enabled_jobs():
     return [j for j in jobs if j.get("enabled", True)]
 
 
+def test_work_cycle_informs_todo_discovery_without_vetoing_a_next_step():
+    text = next(job["text"] for job in _enabled_jobs() if job["name"] == "work_cycle")
+    resolution = text.split("3. Resolve goal", 1)[1].split("\n4. NO LIVE-ACTION", 1)[0]
+    resolution = " ".join(resolution.split())
+    discovery = resolution.split("If (c) succeeds and is empty,", 1)[1].split("A new goal must not", 1)[0]
+
+    assert not re.search(r"\bstop\b|\bonly if\b|\bmust\b", discovery, re.IGNORECASE)
+    assert 'api_client__get_goals(status="todo", limit=5)' in discovery
+    assert "actual status is todo, not the todo board column" in discovery
+    assert "not on_hold" in discovery
+    assert "A failed lookup or a first page without an eligible goal is not proof the backlog is empty" in discovery
+    assert "choose whether to continue, defer, or create a goal" in discovery
+    assert "Never pick or resume an on_hold goal; only the operator does" in resolution
+
+
 @pytest.mark.parametrize("job", _enabled_jobs(), ids=lambda j: j["name"])
 def test_job_agent_holds_every_tool_the_job_names(job):
     tools, skill_map = _wiring()
@@ -56,6 +71,34 @@ def test_job_agent_holds_every_tool_the_job_names(job):
     not_held = sorted(t for skill, t in named if t in tools and skill not in skill_map[agent])
     assert not unknown, f"{job['name']}: tools that do not exist: {unknown}"
     assert not not_held, f"{job['name']}: agent {agent!r} does not hold: {not_held}"
+
+
+def test_work_cycle_and_ticket_guide_show_review_first_with_evidence_and_optional_done():
+    work_cycle = next(job for job in _enabled_jobs() if job["name"] == "work_cycle")
+    job_text = " ".join(work_cycle["text"].split())
+    guide = " ".join((ROOT / "aria_skills" / "tickets" / "SKILL.md").read_text(encoding="utf-8").split())
+
+    for text in (job_text, guide):
+        call = re.search(r"tickets__queue_ticket\((\{.*?\})\)", text)
+        assert call
+        arguments = json.loads(call.group(1))
+        assert set(arguments) == {"ticket_id", "agent", "paths", "note"}
+        assert "ticket text and criteria" in text
+    assert "question and requested evidence" in json.loads(
+        re.search(r"tickets__queue_ticket\((\{.*?\})\)", job_text).group(1)
+    )["note"]
+    for guidance in (
+        "Omitting move_to uses the existing review handoff for a successful turn",
+        'You may still choose move_to="done"',
+        "A supported finding and a well-supported finding of no issue are both possible outcomes",
+        "a missing answer or evidence is inconclusive, not proof of no issue",
+        "what was checked, the result and evidence",
+        "create a sub-ticket or queue another entry with the context and specific question",
+        "For blocked or failed runs, report the returned state and reason",
+    ):
+        assert guidance in job_text
+    assert 'Omit `move_to` to use the existing review handoff on a successful turn' in guide
+    assert 'choose `move_to: "done"` when appropriate' in guide
 
 
 _PUBLISHING_CALL = re.compile(

@@ -1,7 +1,7 @@
 {
   "name": "aria-goals",
   "version": "1.0.0",
-  "description": "Manage user goals, habits, and progress tracking. Create, update, and query goals with reminders and milestones.",
+  "description": "Manage goals and track progress.",
   "author": "Aria Team",
   "layer": 3,
   "dependencies": [
@@ -13,7 +13,7 @@
   "tools": [
     {
       "name": "list_goals",
-      "description": "List all active goals with their status and progress.",
+      "description": "List goals with optional filters and progress.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -33,7 +33,7 @@
               "archive",
               "all"
             ],
-            "description": "Filter by goal status (default: active)"
+            "description": "Filter by goal status; omitted by default."
           },
           "priority": {
             "type": "integer",
@@ -139,7 +139,7 @@
     },
     {
       "name": "get_summary",
-      "description": "Get a summary of all goals and their overall progress.",
+      "description": "Get goal counts by status, priority, and board column across all pages; fails if completeness cannot be verified.",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -147,7 +147,7 @@
     },
     {
       "name": "get_next_actions",
-      "description": "Get recommended next actions across all active goals.",
+      "description": "Get the first page of prioritized active goals and the reported active total, if available.",
       "parameters": {
         "type": "object",
         "properties": {}

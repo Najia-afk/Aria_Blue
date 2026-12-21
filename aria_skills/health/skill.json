@@ -15,7 +15,7 @@
   "tools": [
     {
       "name": "check_system",
-      "description": "Run health checks on all Aria services and return status summary.",
+      "description": "Check the skill process's Python, memory, disk, network, and environment.",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -23,7 +23,7 @@
     },
     {
       "name": "check_service",
-      "description": "Check health of a specific external service (real check, not a self-status stub).",
+      "description": "Read a service's /status entry; HTTP responses count as up even for errors. Moltbook currently maps to aria-web, not a Moltbook probe.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -53,7 +53,7 @@
     },
     {
       "name": "get_metrics",
-      "description": "Get collected health metrics and statistics.",
+      "description": "Get this skill's inherited usage metrics, not system resource metrics.",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -61,7 +61,7 @@
     },
     {
       "name": "get_full_status",
-      "description": "Comprehensive live self-introspection: service status (api/chat/litellm/postgres), cron job health, agent pool status, skill health score, and whether the LLM circuit breaker or a rate-limit/quota condition is currently blocking calls. This is the same data the human-facing Architecture Overview dashboard shows.",
+      "description": "Combine service, scheduler, agent, skill health and historical heartbeat data. Failed or partial sources return failure with partial data and sanitized reasons; source completeness does not establish current LLM quota or circuit-breaker state.",
       "parameters": {
         "type": "object",
         "properties": {}

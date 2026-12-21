@@ -16,6 +16,16 @@ litellm__<function>(<json_args>)
 
 ## Functions
 
+### get_metrics
+Return local LiteLLM skill usage metrics, not API spend logs or model usage.
+The response contains `name`, `status`, `last_used`, `use_count`, `error_count`,
+`error_rate`, and `avg_latency_ms`. The optional `limit` and `model` parameters
+are accepted but ignored; they do not limit or filter the response.
+
+```tool
+litellm__get_metrics({})
+```
+
 ### litellm_models
 List all available models.
 

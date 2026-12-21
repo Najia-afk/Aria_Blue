@@ -172,3 +172,33 @@ def test_a_session_whose_turn_is_running_is_listed_as_running_and_the_toggle_sta
     assert page.locator(f"#sessionList .session-item[data-id='{EMPTY}']").count() == 0
     assert page.locator("#hiddenSessionCount").text_content() == ""
     assert errors == []
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+@pytest.mark.parametrize("width", [1280, 1920, 2560])
+def test_desktop_chat_uses_the_viewport_without_clipping_the_composer(page, theme, width):
+    errors = open_phone_chat(page, theme)
+    page.set_viewport_size({"width": width, "height": 900})
+    page.evaluate("toggleSidebar()")
+    page.wait_for_function("document.getElementById('chatSidebar').getBoundingClientRect().width === 300")
+    at = page.evaluate(MEASURE)
+
+    assert at["container"]["left"] == 0
+    assert at["container"]["right"] == width
+    assert at["container"]["bottom"] <= 900
+    assert at["pageScroll"] <= 1
+    assert at["footer"]["display"] == "none"
+    assert 0 < at["input"]["top"] < at["input"]["bottom"] <= 900
+    assert at["send"]["right"] <= width
+    assert page.evaluate(REACH_BOTH_ENDS) == [True, True]
+
+    widths = page.evaluate("""() => ({
+        main: document.querySelector('.chat-main').getBoundingClientRect().width,
+        message: document.querySelector('.message').getBoundingClientRect().width,
+        composer: document.querySelector('.chat-input-wrapper').getBoundingClientRect().width,
+        overflow: document.documentElement.scrollWidth - innerWidth,
+    })""")
+    assert widths["main"] - widths["message"] <= 48
+    assert widths["main"] - widths["composer"] <= 48
+    assert widths["overflow"] <= 1
+    assert errors == []

@@ -5,6 +5,7 @@ headless browser of tests/unit/test_dashboard_numbers.py; what they ask of the A
 The catalog of these tests names states and kinds the real one does not hold: a page that shows
 them has read them from GET /tickets/metadata and typed none.
 """
+import json
 import re
 from types import SimpleNamespace
 from urllib.parse import urlsplit
@@ -36,10 +37,10 @@ CATALOG = {
 }
 TICKETS = {"total": 2, "limit": 50, "offset": 0, "tickets": [
     {"id": FIRST, "ticket_id": "T-1", "state": "now", "block_kind": None, "kind": "errand", "title": "Buy <b>bread</b>",
-     "assigned_to": "aria", "rank": 1, "priority": 2, "updated_at": "2026-06-15T00:00:00Z"},
+     "assigned_to": "aria", "rank": 1, "priority": 2, "created_at": "2026-06-14T00:00:00Z", "updated_at": "2026-06-15T00:00:00Z"},
     # A kind the catalog does not name, a title that is markup, fields the API holds empty.
     {"id": SECOND, "ticket_id": "goal-7", "state": "later", "block_kind": "rain", "kind": "unlisted", "title": MARKUP,
-     "assigned_to": None, "rank": None, "priority": 3, "updated_at": None}]}
+     "assigned_to": None, "rank": None, "priority": 3, "created_at": None, "updated_at": None}]}
 NO_TICKETS = {"total": 0, "limit": 50, "offset": 0, "tickets": []}
 LIST_LOADED = "document.getElementById('tickets-read-at').textContent !== '-'"
 LIST_FIGURES = ("tickets-stored", "tickets-matching", "tickets-shown")
@@ -150,8 +151,8 @@ def test_tickets_board_has_one_column_for_each_state_of_the_catalog_with_the_tot
     assert viewer.evaluate(TEXTS, ".ticket-column .ticket-count") == ["2", "2"]
     assert {"/api/tickets?state=now", "/api/tickets?state=later"} <= set(seen.requests)
     cards = viewer.evaluate(TEXTS, ".ticket-column:first-of-type .ticket-card")
-    assert cards == ["Buy <b>bread</b>An errand · owner aria · rank 1 · priority 2",
-                     f"{MARKUP}unlisted · owner not set · rank not set · priority 3"]
+    assert cards == ["Buy <b>bread</b>An errand · owner aria · rank 1 · priority 2 · created 14/06/2026, 12:00:00",
+                     f"{MARKUP}unlisted · owner not set · rank not set · priority 3 · created not set"]
     assert viewer.evaluate("getComputedStyle(document.querySelector('.ticket-column .ticket-state'))"
                            ".getPropertyValue('--ticket-state-colour')") == "#d29922"
     assert viewer.evaluate("[document.getElementById('tickets-list').hidden, location.search, window.__xss]") == [
@@ -160,6 +161,31 @@ def test_tickets_board_has_one_column_for_each_state_of_the_catalog_with_the_tot
     _chosen(viewer, "#tickets-kind", "letter", "state=later&kind=letter")
     assert "/api/tickets?state=now&kind=letter" in seen.requests
     _only_reads_with_the_standard_key(dashboard)
+    assert seen.errors == []
+
+
+def test_newest_order_is_shareable_and_board_links_to_the_filtered_list(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": {**TICKETS, "total": 51}})
+    seen = open_page(viewer, dashboard, "/tickets")
+    settle(viewer, LIST_LOADED)
+    _chosen(viewer, "#tickets-sort", "newest", "sort=newest")
+    assert viewer.evaluate("location.search") == "?sort=newest"
+    settle(viewer, "document.querySelector('#tickets-rows td:last-child').textContent.includes('14/06/2026')")
+    assert viewer.locator("#tickets-date-heading").text_content() == "Created (your local time)"
+    viewer.click("#tickets-view-board")
+    settle(viewer, "document.querySelectorAll('#tickets-board .ticket-column').length === 2")
+    assert "/api/tickets?state=now&sort=newest" in seen.requests
+    note = viewer.locator(".ticket-column").first.locator(".ticket-note")
+    assert "Showing 2 of 51." in note.text_content()
+    assert note.locator("a").get_attribute("href") == "/tickets?state=now&sort=newest"
+    assert viewer.locator(".ticket-column").first.locator(".ticket-card").count() == 2
+    note.locator("a").click()
+    viewer.wait_for_url("http://aria.test/tickets?state=now&sort=newest", wait_until="domcontentloaded")
+    settle(viewer, LIST_LOADED)
+    assert viewer.locator("#tickets-sort").input_value() == "newest"
+    assert viewer.locator("#tickets-state").input_value() == "now"
+    assert viewer.locator("#tickets-list").is_visible()
+    assert viewer.locator("#tickets-date-heading").text_content() == "Created (your local time)"
     assert seen.errors == []
 
 
@@ -403,6 +429,95 @@ def test_ticket_page_shows_the_fields_both_marks_the_links_the_runs_and_the_even
     # The page of events is the largest the catalog allows.
     assert {"/api/tickets/T-1", "/api/tickets/T-1/events?limit=200"} <= set(seen.requests)
     _only_reads_with_the_standard_key(dashboard)
+    assert seen.errors == []
+
+
+def _stub_children(viewer, pages, delay_first=False):
+    viewer.add_init_script("""
+        (() => {
+            const fetchOriginal = window.fetch;
+            const pages = PAGES;
+            window.childPages = pages;
+            window.childCalls = [];
+            window.failChildren = false;
+            window.fetch = (input, options) => {
+                const url = new URL(input, location.href);
+                if (url.pathname !== '/api/tickets' || !url.searchParams.has('parent_id'))
+                    return fetchOriginal(input, options);
+                const offset = Number(url.searchParams.get('offset'));
+                window.childCalls.push([url.searchParams.get('parent_id'), offset]);
+                if (window.failChildren) return Promise.resolve(new Response('', {status: 503}));
+                const response = page => new Response(JSON.stringify(page), {status: 200});
+                if (DELAY && window.childCalls.length === 1)
+                    return new Promise(resolve => { window.releaseChild = () => resolve(response(pages.stale)); });
+                return Promise.resolve(response(pages[offset]));
+            };
+        })();
+    """.replace("PAGES", json.dumps(pages)).replace("DELAY", json.dumps(delay_first)))
+
+
+def test_subtickets_paginate_safely_with_keyboard_and_show_failures(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets/T-1": TICKET, "/tickets/T-1/events": EVENTS})
+    pages = {
+        0: {"tickets": [TICKETS["tickets"][1]], "total": 2, "limit": 1, "offset": 0},
+        1: {"tickets": [TICKETS["tickets"][0]], "total": 2, "limit": 1, "offset": 1},
+    }
+    _stub_children(viewer, pages)
+    viewer.set_viewport_size({"width": 390, "height": 900})
+    seen = open_page(viewer, dashboard, "/tickets/T-1")
+    settle(viewer, "document.getElementById('children-status').textContent.startsWith('Showing 1')")
+    assert viewer.evaluate(TABLE_ROWS, "ticket-children") == [
+        ["goal-7", MARKUP, "Kept for later: Waits for the rain", "not set"]]
+    assert viewer.locator("#ticket-children a").get_attribute("href") == f"/tickets/{SECOND}"
+    assert viewer.evaluate("[window.__xss, document.documentElement.scrollWidth <= innerWidth]") == [None, True]
+    viewer.focus("#children-next")
+    viewer.keyboard.press("Enter")
+    settle(viewer, "document.getElementById('children-status').textContent.startsWith('Showing 2')")
+    assert viewer.locator("#children-next").get_attribute("aria-disabled") == "true"
+    assert viewer.evaluate("document.activeElement.id") == "children-next"
+    viewer.focus("#children-previous")
+    viewer.keyboard.press("Enter")
+    settle(viewer, "document.getElementById('children-status').textContent.startsWith('Showing 1')")
+    assert viewer.evaluate("window.childCalls") == [[FIRST, 0], [FIRST, 1], [FIRST, 0]]
+    viewer.evaluate("window.failChildren = true")
+    viewer.click("#ticket-refresh")
+    settle(viewer, "document.getElementById('children-status').textContent === 'Sub-tickets could not be read.'")
+    assert viewer.locator("#ticket-title").text_content() == MARKUP
+    assert viewer.evaluate(TABLE_ROWS, "ticket-children") == [["not available"]]
+    assert seen.errors == []
+
+
+def test_subtickets_report_an_empty_page_and_remain_navigable_after_a_shrink(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets/T-1": TICKET, "/tickets/T-1/events": EVENTS})
+    pages = {0: {"tickets": [TICKETS["tickets"][0]], "total": 2, "limit": 1, "offset": 0},
+             1: {"tickets": [], "total": 1, "limit": 1, "offset": 1}}
+    _stub_children(viewer, pages)
+    seen = open_page(viewer, dashboard, "/tickets/T-1")
+    settle(viewer, "document.getElementById('children-status').textContent.startsWith('Showing 1')")
+    viewer.click("#children-next")
+    settle(viewer, "document.getElementById('children-status').textContent.startsWith('No sub-tickets on this page')")
+    assert viewer.locator("#children-previous").get_attribute("aria-disabled") == "false"
+    viewer.click("#children-previous")
+    settle(viewer, "document.getElementById('children-status').textContent.startsWith('Showing 1')")
+    viewer.evaluate("""window.childPages[0] = {tickets: [], total: 0, limit: 1, offset: 0}""")
+    viewer.click("#ticket-refresh")
+    settle(viewer, "document.getElementById('children-status').textContent === 'No sub-tickets.'")
+    assert viewer.evaluate(TABLE_ROWS, "ticket-children") == [["No sub-tickets."]]
+    assert seen.errors == []
+
+
+def test_subtickets_ignore_a_stale_response_after_refresh(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets/T-1": TICKET, "/tickets/T-1/events": EVENTS})
+    pages = {0: {"tickets": [TICKETS["tickets"][0]], "total": 1, "limit": 1, "offset": 0},
+             "stale": {"tickets": [TICKETS["tickets"][1]], "total": 1, "limit": 1, "offset": 0}}
+    _stub_children(viewer, pages, delay_first=True)
+    seen = open_page(viewer, dashboard, "/tickets/T-1")
+    settle(viewer, "typeof window.releaseChild === 'function'")
+    viewer.click("#ticket-refresh")
+    settle(viewer, "window.childCalls.length === 2 && document.getElementById('children-status').textContent.startsWith('Showing')")
+    viewer.evaluate("window.releaseChild()")
+    viewer.wait_for_timeout(100)
+    assert viewer.evaluate(TABLE_ROWS, "ticket-children") == [["T-1", "Buy <b>bread</b>", "Worked on now", "aria"]]
     assert seen.errors == []
 
 

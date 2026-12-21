@@ -118,6 +118,18 @@ def test_read_refuses_symlinks_that_leave_the_root(client, root, tmp_path):
     assert client.get("/artifacts/logs/alias.txt").json()["content"] == "in"
 
 
+def test_chat_attachments_are_not_artifacts_even_through_symlink_aliases(client, root):
+    protected = root / ".chat_attachments" / "session" / "file"
+    protected.mkdir(parents=True)
+    (protected / "original").write_text("private attachment")
+    (root / "logs").mkdir()
+    (root / "logs" / "alias.txt").symlink_to(protected / "original")
+    (root / "logs" / "aliasdir").symlink_to(protected, target_is_directory=True)
+    for path in ("alias.txt", "aliasdir/original", "original"):
+        assert client.get(f"/artifacts/logs/{path}").status_code == 404
+    assert client.get("/artifacts", params={"category": "logs"}).json()["files"] == []
+
+
 @pytest.mark.parametrize("pattern", ["../../*", "../*", "%2e%2e/*", "/etc/*", "sub/../../../*"])
 def test_list_refuses_patterns_that_leave_the_root(client, root, pattern):
     (root / "logs" / "sub").mkdir(parents=True)

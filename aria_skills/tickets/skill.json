@@ -116,6 +116,10 @@
             "type": "string",
             "description": "ISO 8601 date and time."
           },
+          "assigned_to": {
+            "type": "string",
+            "description": "Optional owner chosen for the ticket."
+          },
           "parent_id": {
             "type": "string",
             "description": "The ticket this one is a part of."
@@ -196,6 +200,10 @@
           "due_date": {
             "type": "string",
             "description": "ISO 8601 date and time."
+          },
+          "assigned_to": {
+            "type": "string",
+            "description": "Optional owner chosen for the ticket."
           },
           "met_by_agent": {
             "type": "boolean",
@@ -303,6 +311,19 @@
           "ticket_id",
           "check"
         ]
+      }
+    },
+    {
+      "name": "link_ticket",
+      "description": "Link this ticket to another using a relation from the ticket catalog. For a finding's follow-up, use discovered_from on the follow-up and name the source as target.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {"type": "string", "description": "The ticket from which the relation starts."},
+          "kind": {"type": "string", "description": "A relation kind in the ticket catalog."},
+          "target": {"type": "string", "description": "The other ticket's ID."}
+        },
+        "required": ["ticket_id", "kind", "target"]
       }
     },
     {

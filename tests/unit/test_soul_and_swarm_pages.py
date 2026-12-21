@@ -187,6 +187,23 @@ def test_swarm_recap_detail_renders_what_the_api_returns_as_text(page, dashboard
     assert seen.errors == []
 
 
+def test_swarm_recap_shows_unknown_for_unrecorded_outcomes(page, dashboard):
+    dashboard.api["/engine/roundtable/swarm/s-1"] = {
+        "session_id": "s-1", "topic": "old", "participants": ["aria"],
+        "iterations": 0, "vote_count": 8, "consensus_score": 0.0, "converged": False,
+        "total_duration_ms": 0, "outcome_available": False,
+        "votes": [{"agent_id": "aria", "iteration": 1, "content": "vote",
+                   "vote": "extend", "confidence": 0.5, "duration_ms": 0, "outcome_available": False}],
+    }
+    seen = open_page(page, dashboard, "/swarm-recap/s-1", "dark")
+    page.wait_for_selector(".vote-card", timeout=5000)
+    assert page.locator("#converged-badge").text_content() == "Outcome: Unknown"
+    assert page.locator(".vote-badge").text_content() == "unknown"
+    assert "Vote rows (8 recorded)" in page.locator("#recap-stats").text_content()
+    assert "50%" not in page.locator(".vote-card").text_content()
+    assert seen.errors == []
+
+
 def test_soul_lists_the_files_of_a_root_and_shows_the_first_file(page, dashboard):
     dashboard.api.update({"/admin/files/mind": [{"path": "SOUL.md", "type": "file", "size": 2048, "mtime": 0}],
                           "/admin/files/mind/SOUL.md": {"path": "SOUL.md", "content": "# Soul\n\nfirst line of the file"}})
@@ -224,6 +241,21 @@ def test_a_roundtable_whose_turns_were_not_kept_says_so_in_place_of_an_empty_gra
     assert page.locator("#synthesis-content").text_content() == "Six turns, two rounds."
     # The header's total is the figure of the list route; the roundtable on view does not replace it.
     assert page.locator("#stat-total").text_content() == "22" and page.locator("#stat-turns").text_content() == "41"
+    assert seen.errors == []
+
+
+def test_roundtable_swarm_shows_unknown_instead_of_legacy_defaults(page, dashboard):
+    seen = open_roundtable(page, dashboard, {"participants": ["aria"], "rounds": 0, "turn_count": 0, "turns": []})
+    page.evaluate("""() => renderRoundtableDetail({
+        _mode: 'swarm', topic: 'old', participants: ['aria'],
+        votes: [{agent_id: 'aria', iteration: 1, content: 'vote', outcome_available: false}],
+        iterations: 0, vote_count: 8, consensus_score: 0, converged: false,
+        outcome_available: false
+    })""")
+    assert page.locator("#swarm-consensus-box").is_visible()
+    assert page.locator("#consensus-score").text_content() == "Unknown"
+    assert page.locator("#swarm-converged").text_content() == "Unknown"
+    assert page.locator("#turns-notice").text_content() == "The summary recorded 8 votes; shown: 1 vote."
     assert seen.errors == []
 
 

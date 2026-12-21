@@ -33,6 +33,7 @@ from db.models import (
     EngineChatMessage,
     EngineChatSessionArchive,
     EngineChatMessageArchive,
+    ExternalActorTask,
 )
 
 logger = logging.getLogger("aria.engine.session_manager")
@@ -487,9 +488,8 @@ class NativeSessionManager:
                     ).with_for_update()
                 )
                 if private.first():
-                    await session.execute(
-                        delete(EngineChatMessage)
-                        .where(EngineChatMessage.session_id == session_id)
+                    await private_session.forget_messages(
+                        session, EngineChatSession.id == session_id,
                     )
                     await session.execute(
                         delete(EngineChatSession)
@@ -679,6 +679,10 @@ class NativeSessionManager:
                 "id": str(m.id),
                 "session_id": str(m.session_id),
                 "role": m.role,
+                "participant_kind": getattr(m, "participant_kind", None),
+                "actor_principal_id": (
+                    str(m.actor_principal_id) if getattr(m, "actor_principal_id", None) else None
+                ),
                 "content": m.content or "",
                 "thinking": m.thinking if hasattr(m, "thinking") else None,
                 "tool_calls": m.tool_calls if hasattr(m, "tool_calls") else None,
@@ -867,6 +871,8 @@ class NativeSessionManager:
                     select(
                         EngineChatMessage.id,
                         EngineChatMessage.session_id,
+                        EngineChatMessage.participant_kind,
+                        EngineChatMessage.actor_principal_id,
                         EngineChatMessage.agent_id,
                         EngineChatMessage.role,
                         EngineChatMessage.content,
@@ -890,7 +896,8 @@ class NativeSessionManager:
                     pg_insert(EngineChatMessageArchive)
                     .from_select(
                         [
-                            "id", "session_id", "agent_id", "role", "content", "thinking",
+                            "id", "session_id", "participant_kind", "actor_principal_id",
+                            "agent_id", "role", "content", "thinking",
                             "tool_calls", "tool_results", "client_message_id", "model", "tokens_input", "tokens_output",
                             "cost", "latency_ms", "embedding", "metadata", "created_at", "archived_at",
                         ],
@@ -1061,6 +1068,8 @@ class NativeSessionManager:
                     select(
                         EngineChatMessage.id,
                         EngineChatMessage.session_id,
+                        EngineChatMessage.participant_kind,
+                        EngineChatMessage.actor_principal_id,
                         EngineChatMessage.agent_id,
                         EngineChatMessage.role,
                         EngineChatMessage.content,
@@ -1084,7 +1093,8 @@ class NativeSessionManager:
                     pg_insert(EngineChatMessageArchive)
                     .from_select(
                         [
-                            "id", "session_id", "agent_id", "role", "content", "thinking",
+                            "id", "session_id", "participant_kind", "actor_principal_id",
+                            "agent_id", "role", "content", "thinking",
                             "tool_calls", "tool_results", "client_message_id", "model", "tokens_input", "tokens_output",
                             "cost", "latency_ms", "embedding", "metadata", "created_at", "archived_at",
                         ],
@@ -1178,6 +1188,8 @@ class NativeSessionManager:
                     select(
                         EngineChatMessage.id,
                         EngineChatMessage.session_id,
+                        EngineChatMessage.participant_kind,
+                        EngineChatMessage.actor_principal_id,
                         EngineChatMessage.agent_id,
                         EngineChatMessage.role,
                         EngineChatMessage.content,
@@ -1201,7 +1213,8 @@ class NativeSessionManager:
                     pg_insert(EngineChatMessageArchive)
                     .from_select(
                         [
-                            "id", "session_id", "agent_id", "role", "content", "thinking",
+                            "id", "session_id", "participant_kind", "actor_principal_id",
+                            "agent_id", "role", "content", "thinking",
                             "tool_calls", "tool_results", "client_message_id", "model", "tokens_input", "tokens_output",
                             "cost", "latency_ms", "embedding", "metadata", "created_at", "archived_at",
                         ],
@@ -1315,6 +1328,39 @@ class NativeSessionManager:
             "offset": offset,
         }
 
+    async def purge_orphaned_actor_tasks(self, batch_size: int = 200) -> int:
+        """Purge one bounded batch whose owning session is absent from both stores."""
+        if not 1 <= batch_size <= 1000:
+            raise ValueError("batch_size must be between 1 and 1000")
+
+        has_live_session = (
+            select(EngineChatSession.id)
+            .where(EngineChatSession.id == ExternalActorTask.session_id)
+            .exists()
+        )
+        has_archived_session = (
+            select(EngineChatSessionArchive.id)
+            .where(EngineChatSessionArchive.id == ExternalActorTask.session_id)
+            .exists()
+        )
+        orphan_ids = (
+            select(ExternalActorTask.id)
+            .where(~has_live_session, ~has_archived_session)
+            .order_by(ExternalActorTask.created_at.asc(), ExternalActorTask.id.asc())
+            .limit(batch_size)
+        )
+        async with self._async_session() as session:
+            async with session.begin():
+                deleted = await session.execute(
+                    delete(ExternalActorTask)
+                    .where(ExternalActorTask.id.in_(orphan_ids))
+                    .returning(ExternalActorTask.id)
+                )
+                count = len(deleted.all())
+        if count:
+            logger.info("Purged %d actor tasks with no live or archived owning session", count)
+        return count
+
     async def delete_ghost_sessions(self, older_than_minutes: int = 15) -> int:
         """
         Delete sessions with 0 messages older than ``older_than_minutes``.
@@ -1341,6 +1387,11 @@ class NativeSessionManager:
             .where(EngineChatMessage.session_id == EngineChatSession.id)
             .exists()
         )
+        has_actor_tasks = (
+            select(ExternalActorTask.id)
+            .where(ExternalActorTask.session_id == EngineChatSession.id)
+            .exists()
+        )
         async with self._async_session() as session:
             async with session.begin():
                 if older_than_minutes > 0:
@@ -1356,13 +1407,15 @@ class NativeSessionManager:
                     where_clause = and_(where_clause, EngineChatSession.id.notin_(at_work))
 
                 kept = await session.execute(
-                    select(EngineChatSession.id).where(where_clause, has_messages, private_session.kept_sessions())
+                    select(EngineChatSession.id).where(
+                        where_clause, or_(has_messages, has_actor_tasks), private_session.kept_sessions(),
+                    )
                 )
                 not_ghosts = [str(row[0]) for row in kept.all()]
 
                 result = await session.execute(
                     delete(EngineChatSession)
-                    .where(where_clause, ~has_messages)
+                    .where(where_clause, ~has_messages, ~has_actor_tasks)
                     .returning(EngineChatSession.id)
                 )
                 deleted = len(result.all())
@@ -1381,4 +1434,5 @@ class NativeSessionManager:
                 "Ghost purge: deleted %d empty sessions (older_than=%d min)",
                 deleted, older_than_minutes,
             )
+        await self.purge_orphaned_actor_tasks()
         return deleted

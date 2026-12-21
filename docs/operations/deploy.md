@@ -89,4 +89,5 @@ the baked image from shadowing updated handlers. Reload the API after tool
 manifest changes so its in-memory registry and YAML-backed cron configuration
 are refreshed. The job has a one-hour deadline; each file has the runner's
 individual timeout. Nonzero pytest exits, missing tests and incomplete suites
-are job failures; test counts are derived from JUnit XML rather than agent claims.
+are job failures; a timed-out file is reported as failed and stops the suite
+before later files start. Test counts are derived from JUnit XML rather than agent claims.

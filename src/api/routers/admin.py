@@ -168,6 +168,8 @@ def _list_tree(base: str, rel: str = "") -> list[dict]:
             continue
         child_rel = f"{rel}/{name}" if rel else name
         child_full = os.path.join(full, name)
+        if _is_chat_attachment(child_full):
+            continue
         if os.path.isdir(child_full):
             entries.append({"path": child_rel, "type": "dir"})
             entries.extend(_list_tree(base, child_rel))
@@ -194,6 +196,12 @@ _FILE_ROOTS = {
 }
 
 
+def _is_chat_attachment(path: str) -> bool:
+    from aria_engine.chat_attachments import DIRECTORY
+
+    return Path(path).resolve().is_relative_to(Path(_get_root_path("memories")).resolve() / DIRECTORY)
+
+
 def _get_root_path(kind: str) -> str:
     root = _FILE_ROOTS.get(kind)
     if not root:
@@ -207,6 +215,8 @@ def _read_root_file(kind: str, path: str) -> dict:
     if ".." in safe:
         raise HTTPException(status_code=400, detail="Invalid path")
     full = f"{root}/{safe}"
+    if _is_chat_attachment(full):
+        raise HTTPException(status_code=404, detail="File not found")
     if not os.path.isfile(full):
         raise HTTPException(status_code=404, detail="File not found")
     ext = os.path.splitext(full)[1].lower()

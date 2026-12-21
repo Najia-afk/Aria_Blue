@@ -26,6 +26,7 @@ class _Db:
 
     def __init__(self, answers=None):
         self.sql, self.values, self.added, self.answers = [], [], [], answers or {}
+        self.commits = 0
 
     async def execute(self, statement, params=None):
         compiled = statement.compile(dialect=postgresql.dialect())
@@ -47,7 +48,7 @@ class _Db:
         return self
 
     async def commit(self):
-        pass
+        self.commits += 1
 
     async def refresh(self, row):
         pass
@@ -329,6 +330,83 @@ def test_a_row_of_a_class_the_caller_does_not_receive_is_withheld_by_name(api):
     assert AriaAPIClient._withheld(api.http.get("/memories/semantic/none/none")) is None
     shown = api.read_as(api.scope.OWNER_CHAT, "personal", answers=answers).http.get("/memories/k")
     assert shown.status_code == 200 and shown.json()["sensitivity"] == "personal"
+
+
+@pytest.mark.parametrize("method", ["patch", "delete"])
+def test_kv_mutations_obey_reader_scope(api, monkeypatch, method):
+    from db.models import Memory
+    from routers import memories
+
+    recorded = MagicMock()
+    monkeypatch.setattr(memories.guard_events, "record", recorded)
+    row = Memory(id=uuid.uuid4(), key="k", value="original", category="general", sensitivity="personal")
+    answers = {"FROM aria_data.memories": [row], "DELETE FROM aria_data.memories": [1]}
+    box = api.read_as(api.scope.AGENT_WORK, answers=answers)
+    request = lambda: (box.http.patch("/memories/k", json={"value": "updated"})
+                       if method == "patch" else box.http.delete("/memories/k"))
+
+    withheld = request()
+    assert withheld.status_code == 404
+    assert withheld.json()["detail"] == api.scope.withheld_row(row)
+    assert row.value == "original" and box.db.commits == 0
+    assert len(box.db.sql) == 1 and box.db.sql[0].endswith("FOR UPDATE")
+    recorded.assert_called_once()
+    assert recorded.call_args.args[:2] == ("memory_scope", "write_withheld")
+
+    box = api.read_as(api.scope.OWNER_CHAT, "personal", answers=answers)
+    allowed = request()
+    assert allowed.status_code == 200 and box.db.commits == 1
+    if method == "patch":
+        assert allowed.json() == row.to_dict()
+        assert row.value == "updated"
+    else:
+        assert allowed.json() == {"deleted": True, "key": "k"}
+        assert box.db.sql[1].startswith("DELETE FROM aria_data.memories")
+        assert row.id in box.db.values[1].values()
+
+    box = api.read_as(api.scope.AGENT_WORK)
+    missing = request()
+    assert missing.status_code == 404 and box.db.commits == 0
+    assert missing.json()["detail"] == ("Memory not found" if method == "patch" else "No memory has this key")
+
+
+@pytest.mark.parametrize("reader,expected_status", [("agent_work", 404), ("owner_chat", 200)])
+def test_archived_item_inherits_parent_session_scope(api, reader, expected_status):
+    from datetime import datetime, timezone
+    from db.models import EngineChatMessageArchive
+
+    message = EngineChatMessageArchive(
+        id=uuid.uuid4(), session_id=uuid.uuid4(), role="user", content="archived text",
+        agent_id="aria", model="model", created_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+    )
+    box = api.read_as(reader, answers={"FROM aria_engine.chat_messages_archive": [message]})
+    execute = box.db.execute
+
+    async def execute_with_parent_scope(statement, params=None):
+        result = await execute(statement, params)
+        sql, values = box.db.sql[-1], box.db.values[-1]
+        if ("chat_sessions_archive.sensitivity IN" in sql
+                and "personal" not in next(v for k, v in values.items() if k.startswith("sensitivity"))):
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: []))
+        return result
+
+    box.db.execute = execute_with_parent_scope
+    response = box.http.get("/memory-search/item", params={"type": "archived_conversation", "id": str(message.id)})
+    assert response.status_code == expected_status
+    assert len(box.db.sql) == 1
+    assert "JOIN aria_engine.chat_sessions_archive ON aria_engine.chat_messages_archive.session_id = aria_engine.chat_sessions_archive.id" in box.db.sql[0]
+    assert "aria_engine.chat_sessions_archive.sensitivity IN" in box.db.sql[0]
+    assert list(api.scope.classes_for(reader)) in box.db.values[0].values()
+    if expected_status == 404:
+        assert response.json() == {"detail": "Item not found"}
+    else:
+        assert response.json() == {
+            "type": "archived_conversation", "id": str(message.id),
+            "title": "[user] message of an archived session", "text": "archived text", "source": "aria",
+            "category": None, "importance": None, "created_at": "2026-01-01T00:00:00+00:00",
+            "updated_at": None, "accessed_at": None, "access_count": None,
+            "metadata": {"session_id": str(message.session_id), "role": "user", "model": "model"},
+        }
 
 
 def test_a_write_records_class_and_provenance_from_the_caller_never_from_the_body(api):

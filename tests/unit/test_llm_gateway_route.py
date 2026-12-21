@@ -73,6 +73,37 @@ async def test_complete_sends_the_turn_to_the_service_and_stores_no_name_the_ser
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_successful_multimodal_turn_reaches_litellm_without_model_rotation(gateway, monkeypatch, streaming):
+    sent = []
+    content = [{"type": "text", "text": "Describe"},
+               {"type": "image_url", "image_url": {"url": "data:image/png;base64,aGVsbG8="}}]
+
+    async def stream_response():
+        yield SimpleNamespace(choices=[SimpleNamespace(
+            delta=SimpleNamespace(content="seen", tool_calls=None, reasoning_content=None), finish_reason="stop",
+        )])
+
+    async def acompletion(**kwargs):
+        sent.append(kwargs)
+        return stream_response() if streaming else _answer("through")
+
+    monkeypatch.setattr(gateway, "_build_model_candidates", lambda model: ["through", "straight"])
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=acompletion):
+        if streaming:
+            answer = [part.content async for part in gateway.stream(
+                messages=[{"role": "user", "content": content}], model="through", strict_model=True)]
+            assert answer == ["seen"]
+        else:
+            answer = await gateway.complete(
+                messages=[{"role": "user", "content": content}], model="through", strict_model=True)
+            assert answer.content == "ok"
+    assert len(sent) == 1
+    assert sent[0]["model"] == "openai/through" and sent[0]["api_base"] == "http://service:4000/v1"
+    assert next(item["content"] for item in sent[0]["messages"] if item["role"] == "user") == content
+
+
+@pytest.mark.asyncio
 async def test_the_provider_is_asked_which_model_answered_as_the_catalog_says(gateway, monkeypatch):
     catalog = {**CATALOG, "answered_by": {"hosted": {"url": "https://provider.example/generation", "id_param": "id",
                                                     "field": "data.model", "wait_seconds": [0, 0], "timeout_seconds": 1}}}
