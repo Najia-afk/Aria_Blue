@@ -74,6 +74,7 @@ def served() -> set[tuple[str, str]]:
         "DATABASE_URL": os.environ["DATABASE_URL"],
         "PYTHONPATH": os.pathsep.join([str(ROOT), str(api)]),
         "PYTHONDONTWRITEBYTECODE": "1",
+        "LITELLM_LOCAL_MODEL_COST_MAP": "True",
         **{name: os.environ[name] for name in ("PATH", "HOME", "TMPDIR", "LANG") if name in os.environ},
     }
     child = subprocess.run(

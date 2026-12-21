@@ -57,6 +57,19 @@ async def test_non_prompt_uses_tool_registry_when_pool_has_no_skill():
     result = await scheduler._dispatch_non_prompt("nightly_tests", "skill", "pytest_runner.run_tests {}")
     assert result["data"]["passed"] == 3
     assert scheduler._tool_registry.execute.call_args.args[1] == "pytest_runner__run_tests"
+    assert scheduler._tool_registry.execute.call_args.kwargs["timeout_seconds"] is None
+
+
+@pytest.mark.asyncio
+async def test_scheduled_skill_receives_the_job_deadline():
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._agent_pool = None
+    scheduler._tool_registry = MagicMock()
+    scheduler._tool_registry.execute = AsyncMock(return_value=ToolResult("call", "test__run", "{}", True))
+
+    await scheduler._dispatch_non_prompt("job", "skill", "test.run {}", execution_timeout=3600)
+
+    assert scheduler._tool_registry.execute.call_args.kwargs["timeout_seconds"] == 3600
 
 
 @pytest.mark.asyncio

@@ -3,7 +3,7 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-357 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+358 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
@@ -36,7 +36,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `performance` | 4 | 4 | `api_client` | active |
 | `pipeline_skill` | 4 | 3 | `api_client` | active |
 | `portfolio` | 3 | 6 | `api_client`, `market_data` | active |
-| `pytest_runner` | 3 | 2 | `api_client` | active |
+| `pytest_runner` | 3 | 3 | `api_client` | active |
 | `research` | 3 | 7 | `api_client` | active |
 | `rpg_campaign` | 3 | 22 | `api_client` | — |
 | `rpg_pathfinder` | 3 | 15 | `api_client` | active |
@@ -499,6 +499,7 @@ Run pytest for Aria codebase and return structured results.
 | Tool | Arguments | What it does |
 |---|---|---|
 | `pytest_runner__run_tests` | `path`, `markers`, `keywords`, `verbose` | Run pytest and return stdout/stderr with exit code. |
+| `pytest_runner__run_tests_isolated` | `path` | Run each test file in a fresh process and combine the results. |
 | `pytest_runner__get_last_result` | — | Get the result of the last pytest run. |
 
 ## research

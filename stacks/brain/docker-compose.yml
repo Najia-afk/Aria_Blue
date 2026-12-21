@@ -110,6 +110,19 @@ services:
       - ../../src/api:/app/src/api:ro
       - ../../scripts:/app/scripts:ro
       - ../../deploy/templates:/app/deploy/templates:ro
+      - ../../deploy/compose-safe-defaults.patch:/app/deploy/compose-safe-defaults.patch:ro
+      - ./docker-compose.yml:/app/stacks/brain/docker-compose.yml:ro
+      - ./.env.example:/app/stacks/brain/.env.example:ro
+      - ./init-scripts:/app/stacks/brain/init-scripts:ro
+      - ./locks:/app/stacks/brain/locks:ro
+      - ../sandbox/server.py:/app/stacks/sandbox/server.py:ro
+      - ../sandbox/Dockerfile:/app/stacks/sandbox/Dockerfile:ro
+      - ../../Dockerfile:/app/Dockerfile:ro
+      - ../../src/web/Dockerfile:/app/src/web/Dockerfile:ro
+      - ../../src/web/static/vendor/versions.json:/app/src/web/static/vendor/versions.json:ro
+      - ../../THIRD_PARTY_NOTICES.md:/app/THIRD_PARTY_NOTICES.md:ro
+      - ../../docs/legal/third-party:/app/docs/legal/third-party:ro
+      - ../../tasks/lessons.md:/app/tasks/lessons.md:ro
       - ../../aria_agents:/aria_agents:ro
       # db.models needed by agent_pool, routing, heartbeat
       - ../../src/api/db:/db:ro

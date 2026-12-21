@@ -10,6 +10,7 @@ from __future__ import annotations
 import asyncio
 import os
 import re
+import signal
 import subprocess
 import sys
 import tempfile
@@ -88,7 +89,9 @@ class PytestSkill(BaseSkill):
     def _test_environment(self) -> dict[str, str]:
         """The environment of a test run: the listed names only (S-289)."""
         passthrough = getattr(self, "_env_passthrough", TEST_ENV_PASSTHROUGH)
-        return {name: os.environ[name] for name in passthrough if name in os.environ}
+        environment = {name: os.environ[name] for name in passthrough if name in os.environ}
+        environment["LITELLM_LOCAL_MODEL_COST_MAP"] = "True"
+        return environment
     
     async def health_check(self) -> SkillStatus:
         """Check pytest availability."""
@@ -156,6 +159,7 @@ class PytestSkill(BaseSkill):
                     env=self._test_environment(),
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
+                    start_new_session=os.name == "posix",
                 )
                 stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=self._timeout)
                 counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
@@ -185,14 +189,83 @@ class PytestSkill(BaseSkill):
                     error=None if succeeded else f"Pytest did not pass (exit code {proc.returncode})",
                 )
         except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
-            if proc is not None and proc.returncode is None:
-                proc.kill()
+            if proc is not None:
+                try:
+                    if os.name == "posix":
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    elif proc.returncode is None:
+                        proc.kill()
+                except ProcessLookupError:
+                    pass
                 await proc.wait()
             if isinstance(exc, asyncio.CancelledError):
                 raise
             return SkillResult.fail(f"Test run timed out after {self._timeout}s")
         except Exception as exc:
             return SkillResult.fail(f"Test run failed: {exc}")
+
+    async def run_tests_isolated(self, path: str = "tests/unit") -> SkillResult:
+        """Run each test file in a fresh process and combine the measured results."""
+        self._last_result = None
+        try:
+            test_path = _validate_path(path)
+            root = (self._working_dir / test_path).resolve()
+            if not root.is_relative_to(self._working_dir.resolve()) or not root.is_dir():
+                return SkillResult.fail("The isolated test path must be a directory inside the test root")
+            files = sorted(
+                file for file in root.rglob("*.py")
+                if file.name.startswith("test_") or file.name.endswith("_test.py")
+            )
+            if any(not file.resolve().is_relative_to(root) for file in files):
+                return SkillResult.fail("A test file resolves outside the isolated test directory")
+        except (OSError, ValueError) as exc:
+            return SkillResult.fail(f"Cannot discover isolated tests: {exc}")
+        if not files:
+            return SkillResult.fail(f"No test files found in {test_path}")
+
+        counts = {"passed": 0, "failed": 0, "skipped": 0, "errors": 0}
+        failures: list[str] = []
+        failed_files: list[str] = []
+        completed = 0
+        for file in files:
+            self._last_result = {
+                "path": test_path, **counts, "files_completed": completed,
+                "files_total": len(files), "success": False, "output": "Suite in progress",
+            }
+            relative = file.relative_to(self._working_dir.resolve()).as_posix()
+            self.logger.info("Running isolated test file %s (%d/%d)", relative, completed + 1, len(files))
+            result = await self.run_tests(path=relative, verbose=False)
+            data = result.data or {}
+            for key in counts:
+                counts[key] += data.get(key, 0)
+            completed += 1
+            skipped_only = (data.get("return_code") in (0, 5) and data.get("skipped", 0) > 0
+                            and data.get("passed", 0) == data.get("failed", 0) == data.get("errors", 0) == 0)
+            if not result.success and not skipped_only:
+                failed_files.append(relative)
+                detail = data.get("output", "") + data.get("stderr", "")
+                failures.append(f"{relative}: {result.error or 'test process failed'}\n{detail[-2000:]}")
+                if data.get("return_code") in (-9, 137):
+                    break
+
+        succeeded = not failures and completed == len(files) and counts["passed"] > 0
+        self._last_result = {
+            "path": test_path,
+            "return_code": 0 if succeeded else 1,
+            **counts,
+            "files_completed": completed,
+            "files_total": len(files),
+            "failed_files": failed_files,
+            "success": succeeded,
+            "output": "\n".join(failures)[-5000:],
+            "stderr": "",
+            "run_at": datetime.now(timezone.utc).isoformat(),
+        }
+        return SkillResult(
+            success=succeeded,
+            data=self._last_result,
+            error=None if succeeded else "Isolated test suite did not pass; see output and file counts",
+        )
     
     async def get_last_result(self) -> SkillResult:
         """Get results of last test run."""

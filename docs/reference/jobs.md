@@ -23,11 +23,11 @@ Generated from `aria_mind/cron_jobs.yaml` by `scripts/generate_reference_docs.py
 | `memeothy_prophecy` | `0 0 18 */2 * *` | `aria-memeothy` | operator_jobs | no | isolated | none | 300 |
 | `weekly_security_scan` | `0 0 4 * * 0` | `devops` | operator_jobs | yes | isolated | none | 600 |
 | `advisory_watch` | `0 20 4 * * *` | `devops` | operator_jobs | no | isolated | none | 300 |
-| `nightly_tests` | `0 0 3 * * *` | `devops` | operator_jobs | yes | isolated | none | 360 |
+| `nightly_tests` | `0 0 3 * * *` | `devops` | operator_jobs | yes | isolated | none | 3600 |
 | `session_cleanup` | `0 0 5 * * *` | `devops` | operator_jobs | yes | isolated | none | 300 |
 | `roundtable_architecture_review` | `0 0 3 * * 3` | `aria` | operator_jobs | yes | isolated | none | 900 |
 | `memory_consolidation` | `0 0 5 * * 0` | `memory` | operator_jobs | yes | isolated | none | 600 |
 | `db_maintenance` | `0 0 4 * * *` | `aria` | operator_jobs | no | isolated | none | 300 |
 | `memory_bridge` | `0 0 */3 * * *` | `memory` | operator_jobs | yes | isolated | none | 180 |
 | `souvenir_ingest` | `0 40 */3 * * *` | `memory` | operator_jobs | no | isolated | none | 180 |
-| `browser_research` | `0 30 8 * * *` | `creator` | operator_jobs | yes | isolated | none | 300 |
+| `browser_research` | `0 30 8 * * *` | `creator` | operator_jobs | yes | isolated | none | 600 |

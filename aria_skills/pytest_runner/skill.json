@@ -38,6 +38,19 @@
       }
     },
     {
+      "name": "run_tests_isolated",
+      "description": "Run each test file in a fresh process and combine the results.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {
+            "type": "string",
+            "description": "Test directory to run (default: tests/unit)"
+          }
+        }
+      }
+    },
+    {
       "name": "get_last_result",
       "description": "Get the result of the last pytest run.",
       "parameters": {

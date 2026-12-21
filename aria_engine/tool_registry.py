@@ -903,6 +903,8 @@ class ToolRegistry:
         function_name: str,
         arguments: str | dict[str, Any],
         scope_id: str | None = None,
+        *,
+        timeout_seconds: float | None = None,
     ) -> ToolResult:
         """
         Execute a tool call from the LLM.
@@ -1020,6 +1022,7 @@ class ToolRegistry:
                     error_type="ConsentRequired",
                 )
 
+        timeout = self._timeout if timeout_seconds is None else timeout_seconds
         try:
             inspect.signature(tool._handler).bind(**args)
             # Execute with timeout
@@ -1030,13 +1033,13 @@ class ToolRegistry:
                 if asyncio.iscoroutinefunction(tool._handler):
                     result = await asyncio.wait_for(
                         tool._handler(**args),
-                        timeout=self._timeout,
+                        timeout=timeout,
                     )
                 else:
                     loop = asyncio.get_running_loop()
                     result = await asyncio.wait_for(
                         loop.run_in_executor(None, lambda: tool._handler(**args)),
-                        timeout=self._timeout,
+                        timeout=timeout,
                     )
 
             elapsed_ms = int((time.monotonic() - start) * 1000)
@@ -1083,7 +1086,7 @@ class ToolRegistry:
             return ToolResult(
                 tool_call_id=tool_call_id,
                 name=function_name,
-                content=json.dumps({"error": f"Tool timed out after {self._timeout}s"}),
+                content=json.dumps({"error": f"Tool timed out after {timeout}s"}),
                 success=False,
                 duration_ms=elapsed_ms,
                 error_type="TimeoutError",

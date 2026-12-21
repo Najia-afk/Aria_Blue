@@ -151,6 +151,24 @@ async def test_skill_failure_is_categorized():
     assert result.error_type == "SkillExecutionError"
 
 
+@pytest.mark.asyncio
+async def test_scheduled_tool_can_use_a_deadline_without_changing_the_default():
+    import asyncio
+
+    registry = ToolRegistry(timeout_seconds=0.01)
+
+    async def handler():
+        await asyncio.sleep(0.05)
+        return SkillResult.ok("done")
+
+    registry.register_tool("test__deadline", "test", {}, handler)
+    ordinary = await registry.execute("ordinary", "test__deadline", {})
+    scheduled = await registry.execute("scheduled", "test__deadline", {}, timeout_seconds=1)
+
+    assert not ordinary.success and ordinary.error_type == "TimeoutError"
+    assert scheduled.success
+
+
 def test_prompt_declares_current_tools_authoritative():
     from aria_engine.config import EngineConfig
     from aria_engine.prompts import PromptAssembler

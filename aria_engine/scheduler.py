@@ -646,6 +646,7 @@ class EngineScheduler:
                             session_mode=session_mode,
                             model=model,
                             job_name=resolve_cron_job_display_name(job_name, job_id),
+                            execution_timeout=max_duration,
                         ),
                         timeout=max_duration,
                     ) or {}
@@ -877,6 +878,7 @@ class EngineScheduler:
         session_mode: str,
         model: str = "",
         job_name: str = "",
+        execution_timeout: float | None = None,
     ) -> dict:
         """
         Dispatch a job by creating a session via aria-api and sending
@@ -889,7 +891,7 @@ class EngineScheduler:
 
         if payload_type != "prompt":
             # skill / pipeline payloads are not session-based
-            return await self._dispatch_non_prompt(job_id, payload_type, payload)
+            return await self._dispatch_non_prompt(job_id, payload_type, payload, execution_timeout)
 
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=None, connect=30)) as http:
             display_job_name = resolve_cron_job_display_name(job_name, job_id)
@@ -1067,6 +1069,7 @@ class EngineScheduler:
 
     async def _dispatch_non_prompt(
         self, job_id: str, payload_type: str, payload: str,
+        execution_timeout: float | None = None,
     ) -> dict:
         """Handle skill/pipeline payloads that don't need a chat session."""
         if payload_type == "skill":
@@ -1093,7 +1096,9 @@ class EngineScheduler:
                 registry = ToolRegistry()
                 registry.discover_from_manifests()
                 self._tool_registry = registry
-            result = await registry.execute(str(uuid4()), f"{skill_name}__{func_name}", args)
+            result = await registry.execute(
+                str(uuid4()), f"{skill_name}__{func_name}", args, timeout_seconds=execution_timeout,
+            )
             if not result.success:
                 raise SchedulerError(result.content)
             return _json.loads(result.content)

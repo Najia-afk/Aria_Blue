@@ -70,8 +70,10 @@ marker. The folder `aria_mind/operator/` is not served by the source routes (`/s
 ## The nightly check inside the engine
 
 The engine's nightly check uses the `pytest_runner` skill directly with the
-isolated `tests/unit` suite. It does not run live API integration tests or rely
-on model availability. The image installs the `checks` dependency group, and
+isolated `tests/unit` suite, one test file per fresh process to release memory
+between files. It does not run live API integration tests or rely on model
+availability; LiteLLM uses its local cost map during tests. The image installs
+the `checks` dependency group, and
 Compose mounts tests, project metadata, scripts and deployment templates read-only beneath `/app`.
 
 After changes to mounts, recreate only the engine:
@@ -85,5 +87,6 @@ For changes to image dependencies, replace `--no-build` with `--build`.
 Skill code is mounted at both `/aria_skills` and `/app/aria_skills` to prevent
 the baked image from shadowing updated handlers. Reload the API after tool
 manifest changes so its in-memory registry and YAML-backed cron configuration
-are refreshed. Nonzero pytest exits and missing or uncollected tests are job
-failures; test counts are derived from JUnit XML rather than agent claims.
+are refreshed. The job has a one-hour deadline; each file has the runner's
+individual timeout. Nonzero pytest exits, missing tests and incomplete suites
+are job failures; test counts are derived from JUnit XML rather than agent claims.

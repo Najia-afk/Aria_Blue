@@ -171,10 +171,11 @@ async def test_run_tests_timeout():
     skill = PytestSkill(SkillConfig(name="pytest_runner", config={"timeout": 1}))
     await skill.initialize()
 
-    mock_proc = AsyncMock()
+    mock_proc = AsyncMock(pid=12345)
     mock_proc.communicate = AsyncMock(side_effect=asyncio.TimeoutError)
 
-    with patch("asyncio.create_subprocess_exec", return_value=mock_proc):
+    with patch("asyncio.create_subprocess_exec", return_value=mock_proc), \
+            patch("aria_skills.pytest_runner.os.killpg", create=True):
         result = await skill.run_tests(path="tests/")
     assert not result.success
     assert "timed out" in result.error.lower()
@@ -206,13 +207,36 @@ async def test_no_tests_is_not_success(exit_code):
 async def test_timeout_terminates_subprocess():
     skill = PytestSkill(SkillConfig(name="pytest_runner"))
     await skill.initialize()
-    proc = MagicMock(returncode=None)
+    proc = MagicMock(returncode=None, pid=12345)
     proc.communicate = AsyncMock(side_effect=asyncio.TimeoutError)
     proc.wait = AsyncMock()
-    with patch("asyncio.create_subprocess_exec", return_value=proc):
+    with patch("asyncio.create_subprocess_exec", return_value=proc) as started, \
+            patch("aria_skills.pytest_runner.os.killpg", create=True) as kill_group:
         result = await skill.run_tests()
     assert not result.success
-    proc.kill.assert_called_once()
+    if started.call_args.kwargs["start_new_session"]:
+        kill_group.assert_called_once_with(proc.pid, 9)
+    else:
+        proc.kill.assert_called_once()
+    proc.wait.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("returncode", [None, 0])
+async def test_cancellation_terminates_subprocess_group(returncode):
+    skill = PytestSkill(SkillConfig(name="pytest_runner"))
+    await skill.initialize()
+    proc = MagicMock(returncode=returncode, pid=12345)
+    proc.communicate = AsyncMock(side_effect=asyncio.CancelledError)
+    proc.wait = AsyncMock()
+    with patch("asyncio.create_subprocess_exec", return_value=proc) as started, \
+            patch("aria_skills.pytest_runner.os.killpg", create=True) as kill_group:
+        with pytest.raises(asyncio.CancelledError):
+            await skill.run_tests()
+    if started.call_args.kwargs["start_new_session"]:
+        kill_group.assert_called_once_with(proc.pid, 9)
+    elif returncode is None:
+        proc.kill.assert_called_once()
     proc.wait.assert_awaited_once()
 
 
@@ -240,10 +264,51 @@ async def test_a_test_run_inherits_only_the_listed_names(monkeypatch):
     with patch("asyncio.create_subprocess_exec", return_value=proc) as started:
         await skill.run_tests(path="tests/unit")
     env = started.call_args.kwargs["env"]
-    assert set(env) <= set(TEST_ENV_PASSTHROUGH)
+    assert set(env) <= set(TEST_ENV_PASSTHROUGH) | {"LITELLM_LOCAL_MODEL_COST_MAP"}
+    assert env["LITELLM_LOCAL_MODEL_COST_MAP"] == "True"
     assert env["PYTHONPATH"] == "/app" and "PATH" in env
     assert not set(secrets) & set(env)
     assert not set(secrets.values()) & set(env.values())
+
+
+@pytest.mark.asyncio
+async def test_isolated_suite_runs_each_file_and_accepts_collection_skips(tmp_path):
+    root = tmp_path / "tests" / "unit"
+    root.mkdir(parents=True)
+    (root / "test_pass.py").write_text("def test_pass():\n    assert True\n")
+    (root / "test_skip.py").write_text("import pytest\npytest.skip('unavailable', allow_module_level=True)\n")
+    (root / "test_skip_case.py").write_text(
+        "import pytest\n@pytest.mark.skip(reason='unavailable')\ndef test_skip():\n    pass\n"
+    )
+    skill = PytestSkill(SkillConfig(name="pytest_runner", config={"working_dir": str(tmp_path)}))
+    await skill.initialize()
+
+    result = await skill.run_tests_isolated()
+
+    assert result.success
+    assert (result.data["passed"], result.data["skipped"]) == (1, 2)
+    assert result.data["files_completed"] == result.data["files_total"] == 3
+
+
+@pytest.mark.asyncio
+async def test_isolated_suite_reports_failure_and_stops_after_killed_process(tmp_path, monkeypatch):
+    root = tmp_path / "tests" / "unit"
+    root.mkdir(parents=True)
+    for name in ("test_a.py", "test_b.py"):
+        (root / name).touch()
+    skill = PytestSkill(SkillConfig(name="pytest_runner", config={"working_dir": str(tmp_path)}))
+    await skill.initialize()
+    run = AsyncMock(return_value=SkillResult(
+        success=False, error="killed", data={"return_code": -9, "output": ""}
+    ))
+    monkeypatch.setattr(skill, "run_tests", run)
+
+    result = await skill.run_tests_isolated()
+
+    assert not result.success
+    assert result.data["files_completed"] == 1 and result.data["files_total"] == 2
+    assert "test_a.py" in result.data["output"]
+    run.assert_awaited_once()
 
 
 def test_the_suite_never_gets_the_database_url_of_its_environment():
