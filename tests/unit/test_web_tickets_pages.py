@@ -243,8 +243,8 @@ ACTIVITY = {"days": 2, "states": ["now", "later"], "total": 6, "note": "UTC days
 ACTIVITY_DRAWN = {"labels": ["2026-06-14", "2026-06-15"], "datasets": [
     {"label": "Worked on now", "data": [0, 3], "backgroundColor": "#d29922", "borderWidth": 0, "borderRadius": 2},
     {"label": "Kept for later", "data": [1, 2], "backgroundColor": "#3fb950", "borderWidth": 0, "borderRadius": 2}]}
-# The goal board loads Chart.js under this name; /tickets loads it the same way.
-CHART = {"chart.js@4": STUBS["chart.js"]}
+# The goal board and /tickets load the same vendored Chart.js.
+CHART = {"chart.umd.min.js": STUBS["chart.umd.min.js"]}
 WAITING = {"id": FIRST, "title": MARKUP, "description": "What and why.", "category": "cron", "risk_level": "low",
            "status": "proposed", "created_at": "2026-06-14T00:00:00Z"}
 DECIDED = {"id": SECOND, "title": "Rename a job", "status": "rejected", "reviewed_by": "operator",
@@ -259,7 +259,7 @@ def test_tickets_opens_with_the_chart_then_the_counts_then_list_and_board_and_de
     assert places == sorted(places)
     # Only "All" is typed: the views by kind are filled by the script.
     assert re.findall(r'data-kind="([^"]*)"', page) == [""]
-    chart = '<script src="https://cdn.jsdelivr.net/npm/chart.js@4" async></script>'
+    chart = '<script src="/static/vendor/js/chart.umd.min.js"></script>'
     assert chart in html and chart in (TEMPLATES / "sprint_board.html").read_text(encoding="utf-8")
 
     # The one script that writes sends what the Proposals page sends, to its two paths, and names no key.

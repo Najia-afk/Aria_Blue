@@ -73,7 +73,10 @@
     <div>
         <div class="card" style="margin-bottom:1rem;">
             <div class="card-header"><h3>How to read this</h3></div>
-            <div class="card-body" id="projectionGuide" style="font-size:0.82rem;color:var(--text-muted);"></div>
+            <div class="card-body" style="font-size:0.82rem;color:var(--text-muted);">
+                <p id="projectionWarning" role="status" style="color:#f59e0b;" hidden></p>
+                <div id="projectionGuide"></div>
+            </div>
         </div>
         <div class="card" style="margin-bottom:1rem;">
             <div class="card-header"><h3>Inspector</h3></div>
@@ -225,6 +228,9 @@ async function loadData() {
         ov.style.display = 'none';
 
         if (d.error) { alert(d.error); return; }
+        const warning = document.getElementById('projectionWarning');
+        warning.textContent = d.embedding_warning || '';
+        warning.hidden = !d.embedding_warning;
         allPoints = d.points || [];
         document.getElementById('pointCount').textContent = `${allPoints.length} points`;
 

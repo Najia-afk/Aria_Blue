@@ -33,7 +33,7 @@ from deps import get_db
 from schemas.requests import SentimentFeedback
 
 # S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
-from aria_engine.embeddings import embed_text as _generate_embedding
+from aria_engine.embeddings import embed_text as _generate_embedding, embedding_metadata
 from sentiment_scoring import reference_lookup, status as _scoring_status
 
 
@@ -63,7 +63,7 @@ async def _embedding_or_none(text: str, failures: list[str]) -> list[float] | No
     A sentiment row is stored for search with a real vector or not at all.
     """
     try:
-        return await _generate_embedding(text)
+        return await _generate_embedding(text, purpose="similarity")
     except Exception as e:
         logger.warning("Sentiment not stored for search, embedding failed: %s", e)
         failures.append(str(e))
@@ -435,7 +435,8 @@ async def analyze_message_sentiment(req: SentimentRequest, db: AsyncSession = De
                 embedding=embedding,
                 importance=max(0.3, abs(sentiment.valence)),
                 source="analysis_api",
-                metadata_json=_build_sentiment_metadata(sentiment, req.text, {"source": "analysis_api"}),
+                metadata_json={**_build_sentiment_metadata(sentiment, req.text, {"source": "analysis_api"}),
+                               **embedding_metadata()},
             )
             db.add(mem)
             await db.commit()
@@ -628,7 +629,7 @@ async def backfill_sentiment_from_sessions(
                         embedding=embedding,
                         importance=max(0.3, abs(float(sentiment.valence))),
                         source="session_backfill",
-                        metadata_json=_build_sentiment_metadata(sentiment, text, origin),
+                        metadata_json={**_build_sentiment_metadata(sentiment, text, origin), **embedding_metadata()},
                     ))
 
             stored += 1
@@ -828,7 +829,7 @@ async def analyze_realtime_user_reply_sentiment(
                     embedding=embedding,
                     importance=max(0.3, abs(float(sentiment.valence))),
                     source="realtime_reply",
-                    metadata_json=metadata,
+                    metadata_json={**metadata, **embedding_metadata()},
                 )
                 db.add(mem)
                 await db.flush()
@@ -975,7 +976,7 @@ async def backfill_sentiment_from_session_messages(
                             embedding=embedding,
                             importance=max(0.3, abs(float(sentiment.valence))),
                             source="backfill_session_messages",
-                            metadata_json=_build_sentiment_metadata(sentiment, text, origin),
+                            metadata_json={**_build_sentiment_metadata(sentiment, text, origin), **embedding_metadata()},
                         )
                     )
 
@@ -1300,7 +1301,7 @@ async def seed_sentiment_references(
             continue
 
         try:
-            embedding = await _generate_embedding(text)
+            embedding = await _generate_embedding(text, purpose="similarity")
         except Exception as e:
             logger.warning("Embedding failed for ref '%s': %s", text[:40], e)
             errors += 1
@@ -1314,6 +1315,7 @@ async def seed_sentiment_references(
             importance=0.9,  # references are high-importance
             source="seed_sentiment_references",
             metadata_json={
+                **embedding_metadata(),
                 "sentiment_label": label,
                 "primary_emotion": emotion,
                 "valence": valence,
@@ -1423,7 +1425,7 @@ async def sentiment_feedback_loop(
         return {"promoted": False, "reason": "already_reference"}
 
     try:
-        embedding = await _generate_embedding(content)
+        embedding = await _generate_embedding(content, purpose="similarity")
     except Exception as e:
         logger.warning("Embedding failed for feedback: %s", e)
         return {"promoted": False, "reason": f"embedding_failed: {e}"}
@@ -1436,6 +1438,7 @@ async def sentiment_feedback_loop(
         importance=0.8,
         source="feedback_loop",
         metadata_json={
+            **embedding_metadata(),
             "sentiment_label": event.sentiment_label,
             "primary_emotion": event.primary_emotion or "neutral",
             "valence": float(event.valence),
@@ -1504,7 +1507,7 @@ async def auto_promote_high_confidence_events(
             continue
 
         try:
-            embedding = await _generate_embedding(content)
+            embedding = await _generate_embedding(content, purpose="similarity")
         except Exception:
             skipped += 1
             continue
@@ -1517,6 +1520,7 @@ async def auto_promote_high_confidence_events(
             importance=0.8,
             source="auto_promote",
             metadata_json={
+                **embedding_metadata(),
                 "sentiment_label": event.sentiment_label,
                 "primary_emotion": event.primary_emotion or "neutral",
                 "valence": float(event.valence),

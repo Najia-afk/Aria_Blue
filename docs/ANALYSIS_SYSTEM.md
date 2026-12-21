@@ -42,7 +42,8 @@ All three are L3 Domain Skills that access data via `api_client` → FastAPI →
 │                                                               │
 │  Storage                                                      │
 │    ├── PostgreSQL: SentimentEvent, SemanticMemory tables       │
-│    └── pgvector embeddings via LiteLLM (nomic-embed-text)     │
+│    └── pgvector embeddings via the selected model in          │
+│        aria_models/models.yaml                                │
 │                                                               │
 └───────────────────────────────────────────────────────────────┘
 ```

@@ -34,3 +34,23 @@ Install the NAS agent on a new host: copy the plist to `~/Library/LaunchAgents/`
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aria.nas-backup.plist`.
 Restore drill: load `aria_warehouse.sql.gz` into a throwaway `pgvector` container with
 `--network none`; never restore over production.
+
+## Semantic memory and index maintenance
+
+Semantic memories are retained in PostgreSQL. Re-embedding changes their vectors, not their text;
+it requires a verified backup, a tested embedding endpoint and an approved maintenance plan.
+Vectors from different embedding spaces must not be compared. Existing PostgreSQL indexes are
+updated as rows change; do not schedule nightly reindexing without evidence that it is needed.
+Before applying a re-embedding batch, the migration checks that the original input of sentiment
+rows whose stored text is only a summary can be recovered. It refuses to run if that input is
+missing or ambiguous. Its private audit records the old vectors and metadata; keep it with the
+verified database backup. Only rows with existing vectors are migrated; unembedded archived
+conversations remain stored but are not given vectors by this operation.
+
+Semantic duplicate cleanup is an explicit operator command, not a scheduled index rebuild.
+It exports rows before removal and only groups duplicates with the same owner and sensitivity
+class. Automatic working-memory TTL cleanup is disabled by the workspace retention policy.
+Expired rows and checkpoint copies remain in PostgreSQL but expired rows are excluded from
+normal reads. Explicit cleanup and deletion can still remove rows; when cleanup runs, it
+exports rows before removal. A policy change takes effect only after the updated configuration
+is deployed and the API is restarted.

@@ -130,7 +130,8 @@ async def test_llm_fallback_chain_skips_open_circuit():
     """
     skill, mock_http, fallback_chain = _make_llm_skill()
     primary = fallback_chain[0]["model"]
-    expected_fallback = next(entry["model"] for entry in fallback_chain if entry["model"] != primary)
+    expected_fallback = "litellm/example_free_fallback"
+    fallback_chain = [fallback_chain[0], {"model": expected_fallback, "tier": "free"}]
 
     # Open circuit for primary
     skill._circuit_open_until[primary] = time.monotonic() + 999.0
@@ -146,7 +147,7 @@ async def test_llm_fallback_chain_skips_open_circuit():
     ))
 
     messages = [{"role": "user", "content": "hello"}]
-    result = await skill.complete_with_fallback(messages)
+    result = await skill.complete_with_fallback(messages, chain=fallback_chain)
 
     assert result.ok, f"Expected success, got: {result}"
     used_model = result.data.get("_aria_model_used")
@@ -161,10 +162,7 @@ async def test_llm_fallback_chain_skips_open_circuit():
 def test_llm_fallback_chain_excludes_local_and_paid_models():
     _, _, fallback_chain = _make_llm_skill()
 
-    assert [entry["model"] for entry in fallback_chain] == [
-        "litellm/trinity",
-        "litellm/trinity_backup",
-    ]
+    assert [entry["model"] for entry in fallback_chain] == ["litellm/openrouter_free"]
     assert all(entry["tier"] == "free" for entry in fallback_chain)
 
 

@@ -84,9 +84,15 @@ def test_the_templates_render_to_units_that_parse_and_no_file_is_written_twice(t
     again = _render(tmp_path / "mac", "launchd")
     assert again.returncode == 1 and "refused" in again.stderr
 
-    _render(tmp_path / "mlx", "launchd", "--mlx-python", "/opt/python/bin/python3", "--mlx-model", "some-org/some-model")
+    _render(tmp_path / "mlx", "launchd", "--aria-dir", str(ROOT),
+            "--mlx-python", "/opt/python/bin/python3")
     server = plistlib.loads((tmp_path / "mlx" / "com.aria.mlx-server.plist").read_bytes())
-    assert server["ProgramArguments"][:5] == ["/opt/python/bin/python3", "-m", "mlx_lm.server", "--model", "some-org/some-model"]
+    assert server["ProgramArguments"] == [
+        "/opt/python/bin/python3", "-m", "mlx_vlm.server", "--model",
+        "mlx-community/Qwen3.5-4B-MLX-4bit", "--embedding-model",
+        "mlx-community/embeddinggemma-2-4bit", "--host", "0.0.0.0",
+        "--port", "8080", "--max-num-seqs", "1",
+    ]
     assert server["WorkingDirectory"] == "/srv/home"
 
     assert _render(tmp_path / "linux", "systemd").returncode == 0

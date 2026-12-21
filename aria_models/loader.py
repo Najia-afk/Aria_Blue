@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any
@@ -142,6 +143,10 @@ def _materialize_views(catalog: dict[str, Any]) -> dict[str, Any]:
         for pname, pconf in m.get("profiles", {}).items():
             if pname not in profiles:
                 profiles[pname] = {"model": mid, **pconf}
+    for task, model_id in (catalog.get("task_models") or {}).items():
+        if task in profiles and model_id in models:
+            profile = (models[model_id].get("profiles") or {}).get(task, {})
+            profiles[task] = {"model": model_id, **profile}
     catalog["profiles"] = profiles
 
     return catalog
@@ -236,10 +241,29 @@ def validate_models(path: Path | None = None) -> list[str]:
             else:
                 api_base = litellm_block.get("api_base") or entry.get("api_base")
                 if api_base is not None:
-                    if not isinstance(api_base, str) or not api_base.startswith(("http://", "https://")):
+                    is_url = isinstance(api_base, str) and api_base.startswith(("http://", "https://"))
+                    is_env_ref = isinstance(api_base, str) and re.fullmatch(
+                        r"os\.environ/[A-Za-z_][A-Za-z0-9_]*", api_base
+                    )
+                    if not (is_url or is_env_ref):
                         errors.append(
-                            f"Model '{model_id}': 'api_base' must be an http/https URL, got {api_base!r}"
+                            f"Model '{model_id}': 'api_base' must be an http/https URL or os.environ reference, got {api_base!r}"
                         )
+
+    task_models = catalog.get("task_models") or {}
+    if not isinstance(task_models, dict):
+        errors.append("'task_models' must be a mapping of task names to model IDs")
+        return errors
+    for task, model_id in task_models.items():
+        if not isinstance(model_id, str) or model_id not in models:
+            errors.append(f"task_models.{task} must name a model in 'models', got {model_id!r}")
+            continue
+        entry = models[model_id]
+        if not isinstance(entry, dict):
+            continue
+        supports_task = task in (entry.get("tasks") or []) or task in (entry.get("profiles") or {})
+        if not supports_task:
+            errors.append(f"task_models.{task} selects model '{model_id}' that does not support task '{task}'")
 
     return errors
 
@@ -292,12 +316,15 @@ def get_task_model(task: str, catalog: dict[str, Any] | None = None) -> str:
     or one of its shortcuts (get_primary_model, get_embedding_model, etc.).
     """
     catalog = catalog or load_catalog()
+    configured = (catalog.get("task_models") or {}).get(task)
+    if configured:
+        return normalize_model_id(str(configured), catalog)
     tasks = catalog.get("tasks", {}) if catalog else {}
     return tasks.get(task, "")
 
 
 def get_ollama_model_name(task: str = "ollama_default", catalog: dict[str, Any] | None = None) -> str:
-    """Name to pass to the Ollama server for a task, e.g. ``qwen2.5:0.5b``.
+    """Name to pass to the Ollama server for a task, e.g. ``model:tag``.
 
     Empty when the task's model is not served by Ollama.
     """
@@ -345,6 +372,34 @@ def get_embedding_context_window(catalog: dict[str, Any] | None = None) -> int:
     return context
 
 
+def get_embedding_prompt(purpose: str, catalog: dict[str, Any] | None = None) -> str:
+    """Return the catalog-owned instruction prefix for a query, document, or similarity vector."""
+    if purpose not in {"query", "document", "similarity"}:
+        raise ValueError(f"unsupported embedding purpose: {purpose}")
+    catalog = catalog or load_catalog()
+    model_id = get_embedding_model(catalog)
+    entry = (catalog.get("models") or {}).get(model_id) or {}
+    prompt = (entry.get("prompts") or {}).get(purpose)
+    if not isinstance(prompt, str):
+        raise ValueError(
+            f"aria_models/models.yaml: embedding model '{model_id}' has no '{purpose}' prompt"
+        )
+    return prompt
+
+
+def get_embedding_space(catalog: dict[str, Any] | None = None) -> str:
+    """Return the catalog-owned identity of the current embedding vector space."""
+    catalog = catalog or load_catalog()
+    model_id = get_embedding_model(catalog)
+    entry = (catalog.get("models") or {}).get(model_id) or {}
+    space = entry.get("embedding_space")
+    if not isinstance(space, str) or not space.strip():
+        raise ValueError(
+            f"aria_models/models.yaml: embedding model '{model_id}' has no 'embedding_space'"
+        )
+    return space
+
+
 def get_sentiment_settings(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
     """The ``sentiment`` section of models.yaml (S-241).
 
@@ -385,6 +440,35 @@ def get_provider_label(model_id: str, catalog: dict[str, Any] | None = None) -> 
     if not entry:
         return "unknown"
     return entry.get("provider_label", entry.get("provider", "unknown"))
+
+
+def get_model_display_name(
+    model_id: str | None,
+    response_model: str | None = None,
+    provider: str | None = None,
+    catalog: dict[str, Any] | None = None,
+) -> str:
+    """Prefer the provider's answering model; otherwise use the catalog's configured name."""
+    if response_model and response_model.strip():
+        return response_model.strip()
+
+    catalog = catalog or load_catalog()
+    entry = get_model_entry(model_id or "", catalog=catalog)
+    if entry and entry.get("name"):
+        return str(entry["name"])
+
+    provider_value = (provider or "").strip().casefold()
+    for provider_id, provider_config in (catalog.get("providers") or {}).items():
+        labels = (provider_id, provider_config.get("provider_label", ""))
+        if any(
+            provider_value == label.casefold()
+            or provider_value.startswith(f"{label.casefold()}/")
+            for label in labels
+            if label
+        ):
+            return str(provider_config.get("name") or provider_id)
+
+    return model_id or "unknown"
 
 
 def normalize_temperature(

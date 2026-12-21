@@ -3,20 +3,22 @@
 
 Generated from `aria_models/models.yaml` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-6 models, in the order of the catalog.
+3 models, in the order of the catalog.
 
 | Id | Name | Tier | Tasks | Tool calling | Context window | Max tokens | Routed as | Endpoint |
 |---|---|---|---|---|---|---|---|---|
-| `qwen3.5_mlx` | Qwen3.5 4B Instruct (MLX Local) | local | sentiment | — | 131072 | 8192 | `openai/mlx-community/Qwen3.5-4B-MLX-4bit` | host.docker.internal:8080 |
-| `sentiment_tiny` | Qwen2.5 0.5B Instruct (Ollama Local) | local | ollama_default | — | 32768 | 512 | `ollama/qwen2.5:0.5b` | host.docker.internal:11434 |
-| `embedding` | Nomic Embed Text (Ollama Local) | local | embedding | — | 8192 | 0 | `ollama/nomic-embed-text` | host.docker.internal:11434 |
-| `trinity` | OpenRouter Free Models Router | free | openrouter_default, primary, local_fast, focus_classify, reflection, planning, pevr, summarization, memory_compression, conversation_summary, token_counting | yes | 262144 | 8192 | `openrouter/openrouter/free` | the provider's own |
-| `trinity_backup` | Nemotron 3.5 Lightning (OpenRouter FREE, backup) | free | — | yes | 1000000 | 8192 | `openrouter/nvidia/nemotron-3.5-lightning:free` | the provider's own |
-| `kimi` | Kimi K2.5 (Moonshot Paid) | paid | moonshot_default | yes | 256000 | 16384 | `moonshot/kimi-k2.5` | api.moonshot.ai |
+| `sentiment_local` | Local Sentiment Classifier (MLX) | local | sentiment | — | 131072 | 8192 | `openai/mlx-community/Qwen3.5-4B-MLX-4bit` | MLX_API_BASE |
+| `embedding` | EmbeddingGemma 2 (MLX Local) | local | embedding | — | 8192 | 0 | `openai/mlx-community/embeddinggemma-2-4bit` | MLX_API_BASE |
+| `openrouter_free` | OpenRouter Free Models Router | free | openrouter_default, primary, local_fast, focus_classify, reflection, planning, pevr, summarization, memory_compression, conversation_summary, token_counting | yes | 262144 | 8192 | `openrouter/openrouter/free` | the provider's own |
+
+## Selected task models
+
+- `sentiment`: `sentiment_local`
+- `embedding`: `embedding`
 
 ## Routing
 
-- `primary`: `"litellm/trinity"`
+- `primary`: `"litellm/openrouter_free"`
 - `bypass`: `false`
 - `tier_order`: `["local", "free", "paid"]`
 - `timeout`: `300`

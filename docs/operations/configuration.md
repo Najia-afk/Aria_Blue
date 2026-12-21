@@ -19,7 +19,8 @@ rotation read that section rather than duplicating numbers in routes or backgrou
 - Cron and swarm sessions: 1 day
 - Sub-agent sessions: 1 hour stale
 - Ghost sessions: 60 minutes
-- Working-memory rows: export, then delete after their item TTL
+- Working-memory rows: automatic TTL removal is disabled; expired rows remain in PostgreSQL but
+  are hidden from normal working-memory reads. Explicit cleanup and deletion remain available.
 - Request log: 14 days
 - Runs and tickets: kept
 - Local database snapshots: 7 days

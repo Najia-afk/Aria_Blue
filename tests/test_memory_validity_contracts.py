@@ -21,7 +21,7 @@ REQUEST = SimpleNamespace(headers={})
 
 def _memory(**fields):
     row = dict(id=uuid.uuid4(), content="the old statement", importance=0.5, superseded_by=None,
-               metadata_json={"origin": "user"})
+               metadata_json={"origin": "user"}, sensitivity="internal")
     return SimpleNamespace(**{**row, **fields})
 
 
@@ -72,6 +72,59 @@ async def test_a_correction_is_stored_as_a_memory_and_the_old_row_keeps_its_text
     assert answer == {"id": str(old.id), "superseded_by": str(new_id), "marked": True, "correction_stored": True}
     db.commit.assert_awaited_once()
     db.delete.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_correction_storage_receives_the_database_and_retains_the_original_class(store):
+    from aria_engine import memory_scope
+
+    original = _memory(sensitivity="personal")
+    db = _db()
+    scope = memory_scope.operator_scope()
+    await memory_validity.store_correction(db, REQUEST, "corrected", "operator", None,
+                                           corrects=original, scope=scope)
+
+    body = store.await_args.args[0]
+    assert body.sensitivity == "personal"
+    assert store.await_args.kwargs == {"scope": scope, "db": db}
+
+
+@pytest.mark.asyncio
+async def test_correction_is_stored_through_the_real_semantic_route(monkeypatch):
+    from aria_engine import memory_scope
+    from routers import memories
+    from tests.unit.test_semantic_write_dedup import _Store
+
+    db = _Store()
+    monkeypatch.setattr(memories, "generate_embedding", AsyncMock(return_value=[0.1] * 768))
+    monkeypatch.setattr(memory_validity, "store_semantic_memory", memories.store_semantic_memory)
+    original = _memory(sensitivity="personal")
+
+    correction_id = await memory_validity.store_correction(
+        db, REQUEST, "corrected statement", "operator", "new evidence",
+        corrects=original, scope=memory_scope.operator_scope(),
+    )
+
+    assert correction_id == db.rows[0].id
+    assert db.rows[0].content == "corrected statement"
+    assert db.rows[0].sensitivity == "personal"
+    assert db.rows[0].metadata_json["corrects"] == str(original.id)
+
+
+@pytest.mark.asyncio
+async def test_correction_and_contest_lookups_use_the_callers_visibility():
+    from aria_engine import memory_scope
+    from sqlalchemy.dialects import postgresql
+
+    caller = memory_scope.Scope(memory_scope.AGENT_WORK, "owner", "internal")
+    row = _memory(superseded_by=uuid.uuid4())
+    db = _db(row)
+    await memory_validity.contest_memory_mark(
+        row.id, ContestMemoryMark(evidence="evidence"), REQUEST, db, scope=caller,
+    )
+    compiled = db.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    assert "sensitivity IN" in str(compiled)
+    assert ["public", "internal"] in compiled.params.values()
 
 
 @pytest.mark.asyncio

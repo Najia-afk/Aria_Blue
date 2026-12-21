@@ -2,7 +2,7 @@
 Engine Roundtable — multi-agent collaborative discussion using TaskGroup.
 
 Ports roundtable logic from aria_agents/coordinator.py with:
-- Structured concurrency via asyncio.TaskGroup (Python 3.11+)
+- Structured concurrency via asyncio.TaskGroup (project minimum: Python 3.14)
 - Proper agent pool integration (S4-01)
 - Session isolation per roundtable (S4-02)
 - All turns persisted to chat_messages

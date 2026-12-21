@@ -192,7 +192,7 @@ def _section_title(chunk: str) -> str:
     return title.lstrip("#").strip()[:200]
 
 
-async def _generate_embedding_batch(text: str) -> list[float]:
+async def _generate_embedding_batch(text: str, *, purpose: str = "document") -> list[float]:
     """The one embedding function with a bulk pass's patience: timeout + retries, no breaker.
 
     Raises on failure -- callers must treat a raised exception as "skip this
@@ -200,7 +200,9 @@ async def _generate_embedding_batch(text: str) -> list[float]:
     """
     from aria_engine.embeddings import embed_text
 
-    return await embed_text(text, timeout=BATCH_EMBED_TIMEOUT_SECONDS, retries=BATCH_EMBED_RETRIES)
+    return await embed_text(
+        text, purpose=purpose, timeout=BATCH_EMBED_TIMEOUT_SECONDS, retries=BATCH_EMBED_RETRIES
+    )
 
 
 async def repair_zero_embeddings(
@@ -211,7 +213,7 @@ async def repair_zero_embeddings(
 ) -> dict[str, Any]:
     """Repair a bounded legacy zero-vector cohort without altering source text."""
     from db.models import SemanticMemory
-    from aria_models.loader import get_embedding_model
+    from aria_models.loader import get_embedding_model, get_embedding_space, get_sentiment_settings
     from aria_engine.embeddings import vector_problem
 
     if not 1 <= limit <= 100:
@@ -239,14 +241,24 @@ async def repair_zero_embeddings(
         with os.fdopen(descriptor, "a", encoding="utf-8") as audit:
             for row in rows:
                 try:
+                    purpose = (
+                        "similarity"
+                        if row.category == get_sentiment_settings()["reference_category"]
+                        else "document"
+                    )
                     embedded_text = row.content[:MAX_CHARS]
                     digest = _content_hash(embedded_text)
-                    vector = embeddings.get(digest)
+                    cache_key = f"{purpose}:{digest}"
+                    vector = embeddings.get(cache_key)
                     if vector is None:
-                        vector = await _generate_embedding_batch(embedded_text)
+                        vector = (
+                            await _generate_embedding_batch(embedded_text, purpose="similarity")
+                            if purpose == "similarity"
+                            else await _generate_embedding_batch(embedded_text)
+                        )
                         if vector_problem(vector):
                             raise ValueError("invalid replacement embedding")
-                        embeddings[digest] = vector
+                        embeddings[cache_key] = vector
                     original_metadata = row.metadata_json or {}
                     audit.write(json.dumps({
                         "id": str(row.id), "embedding": [float(value) for value in row.embedding],
@@ -256,6 +268,7 @@ async def repair_zero_embeddings(
                     os.fsync(audit.fileno())
                     metadata = {
                         **original_metadata, "embedding_model": get_embedding_model(),
+                        "embedding_space": get_embedding_space(),
                         "embedding_dimensions": len(vector), "is_fallback_embedding": False,
                         "embedding_input_hash": digest,
                         "embedding_repaired_at": datetime.now(timezone.utc).isoformat(),
@@ -289,11 +302,17 @@ async def repair_zero_embeddings(
 def _in_step(rows: list, file_hash: str, chunk_count: int) -> bool:
     """Whether the stored rows of a file are the chunks of this version of it.
 
-    A row written before S-159 has no file_hash; its content_hash is the hash of the file when the
-    file fitted one row, so such a file is not embedded again.
+    A row written before S-159 can use its content_hash as the file hash when the file fitted one
+    row. It is still in step only if its embedding space matches the current model.
     """
-    hashes = [(row.metadata_json or {}).get("file_hash", (row.metadata_json or {}).get("content_hash")) for row in rows]
-    return len(rows) == chunk_count and all(stored == file_hash for stored in hashes)
+    from aria_models.loader import get_embedding_space
+
+    space = get_embedding_space()
+    return len(rows) == chunk_count and all(
+        (row.metadata_json or {}).get("file_hash", (row.metadata_json or {}).get("content_hash")) == file_hash
+        and (row.metadata_json or {}).get("embedding_space") == space
+        for row in rows
+    )
 
 
 async def _stored_rows(db, SemanticMemory) -> dict[str, list]:
@@ -316,6 +335,8 @@ async def _store_file(db, SemanticMemory, path: Path, text: str, rows: list, sta
     Every chunk is embedded before anything is written, so a failed embedding leaves the stored
     rows of the file as they are, for the next run.
     """
+    from aria_models.loader import get_embedding_model, get_embedding_space
+
     rel_path = _relative_path(path)
     chunks = _chunks(text)
     contents = _chunk_contents(rel_path, chunks)
@@ -336,6 +357,8 @@ async def _store_file(db, SemanticMemory, path: Path, text: str, rows: list, sta
             metadata = {
                 "file_path": rel_path, "file_hash": file_hash, "content_hash": _content_hash(content),
                 "chunk_index": index, "chunk_count": len(chunks), "section": section,
+                "embedding_model": get_embedding_model(), "embedding_space": get_embedding_space(),
+                "embedding_dimensions": len(vector), "is_fallback_embedding": False,
             }
             if index < len(rows):
                 kept = {**(rows[index].metadata_json or {}), **metadata}

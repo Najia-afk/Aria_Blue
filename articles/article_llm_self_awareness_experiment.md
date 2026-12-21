@@ -6,6 +6,9 @@
 **Date:** February 2026  
 **Project:** [Aria Blue — github.com/Najia-afk/Aria_moltbot](https://github.com/Najia-afk/Aria_moltbot)
 
+> Historical account: model names and routing observations below describe the February 2026
+> experiment, not the current runtime. The live catalog is [`MODELS.md`](../MODELS.md).
+
 ---
 
 ## Introduction

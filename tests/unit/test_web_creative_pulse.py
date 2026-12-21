@@ -99,7 +99,7 @@ LITTLE_WORK = {
     "states": {"ready": {"label": "Ready", "colour": "#58a6ff"}, "done": {"label": "Done", "colour": "#3fb950"}},
 }
 # A stand-in for Chart.js that also keeps the count axis of what is drawn.
-AXIS_STUBS = {"chart.js": """
+AXIS_STUBS = {"chart.umd.min.js": """
     window.__charts = {}; window.__axes = {};
     window.Chart = class {
         constructor(ctx, config) { window.__charts[ctx.canvas.id] = config.data; window.__axes[ctx.canvas.id] = config.options.scales.y; }

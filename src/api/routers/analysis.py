@@ -33,7 +33,7 @@ import pattern_detection
 import pattern_findings
 
 # S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
-from aria_engine.embeddings import embed_text as _generate_embedding
+from aria_engine.embeddings import embed_text as _generate_embedding, embedding_metadata
 from aria_engine.job_attributes import ORIGIN_KEY
 from aria_engine.seed_text import activity_record, is_tool_call_text
 
@@ -194,6 +194,7 @@ async def run_compression(req: CompressionRequest, db: AsyncSession = Depends(ge
                 importance=0.7 if cm.tier == "archive" else 0.5,
                 source="compression_api",
                 metadata_json={
+                    **embedding_metadata(),
                     "tier": cm.tier,
                     "original_count": cm.original_count,
                     "key_entities": cm.key_entities,
@@ -308,6 +309,7 @@ async def run_auto_compression(
                 importance=0.7 if cm.tier == "archive" else 0.5,
                 source="compression_auto",
                 metadata_json={
+                    **embedding_metadata(),
                     "tier": cm.tier,
                     "original_count": cm.original_count,
                     "key_entities": cm.key_entities,
@@ -410,6 +412,7 @@ async def seed_semantic_memories(
                 importance=importance,
                 source="seed_thoughts",
                 metadata_json={
+                    **embedding_metadata(),
                     "original_id": str(t.id),
                     "thought_category": cat,
                     "origin": origin,
@@ -484,6 +487,7 @@ async def seed_semantic_memories(
                 importance=importance,
                 source="seed_activities",
                 metadata_json={
+                    **embedding_metadata(),
                     "original_id": str(a.id),
                     "action": a.action,
                     "skill": a.skill,
@@ -593,6 +597,7 @@ async def seed_semantic_memories(
                 # S-175: a memory made of a session holds the class of that session.
                 **memory_scope.inherited(s, s.id),
                 metadata_json={
+                    **embedding_metadata(),
                     "original_session_id": str(s.id),
                     "agent_id": s.agent_id,
                     "session_type": s.session_type,

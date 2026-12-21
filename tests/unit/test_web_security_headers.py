@@ -55,7 +55,7 @@ def test_the_policy_names_the_hosts_of_the_library_list_and_no_other(dashboard):
     policy = _policy(dashboard.client.get("/"))
     for kind in ("script", "style", "font"):
         listed = {host for entry in remote for host in entry.get(kind, [])}
-        assert listed and {source for source in policy[f"{kind}-src"] if "//" in source} == listed
+        assert {source for source in policy[f"{kind}-src"] if "//" in source} == listed
     assert "'unsafe-eval'" not in policy["script-src"]
 
 

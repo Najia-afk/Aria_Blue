@@ -10,7 +10,7 @@ Thank you for your interest in contributing to Aria Blue. This guide covers deve
 
 | Requirement | Version | Notes |
 |-------------|---------|-------|
-| **Python** | 3.13+ | Required for all engine and skill code |
+| **Python** | 3.14+ | Required for all engine and skill code |
 | **Docker** & **Docker Compose** | Latest stable | Full stack runs in containers |
 | **PostgreSQL** | the `aria-db` image in `stacks/brain/docker-compose.yml` | Via Docker (aria-db service) |
 | **Git** | 2.x+ | Version control |
@@ -21,14 +21,15 @@ Start from a clone with the stack running: both are the [quick start](docs/opera
 
 ```bash
 # 1. Create virtual environment
-python -m venv .venv
+python3.14 -m venv .venv
 # Windows:
 .venv\Scripts\Activate.ps1
 # macOS/Linux:
 source .venv/bin/activate
 
 # 2. Install dependencies
-pip install -e ".[dev]"
+python -m pip install -r stacks/brain/locks/aria-dev.txt
+python -m pip install --no-deps -e .
 
 # 3. Set PYTHONPATH so aria_engine can resolve the db package
 #    (src/api/db is mounted as /db inside Docker but must be added
@@ -196,4 +197,4 @@ Which directory holds what: [STRUCTURE.md](STRUCTURE.md). Every document, with t
 
 ---
 
-*Aria Blue ⚡️ — Python 3.13 · FastAPI · PostgreSQL · Docker*
+*Aria Blue ⚡️ — Python 3.14+ · FastAPI · PostgreSQL · Docker*

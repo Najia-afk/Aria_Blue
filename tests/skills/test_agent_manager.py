@@ -338,7 +338,7 @@ async def test_delegation_runs_as_the_declared_agent_that_owns_the_focus(mock_ap
     skill._api = mock_api
     mock_api.post = AsyncMock(side_effect=[
         SkillResult.ok({"id": "sess-1"}),
-        SkillResult.ok({"content": "done", "model": "trinity"}),
+        SkillResult.ok({"content": "done", "model": "openrouter_free"}),
     ])
     mock_api.delete = AsyncMock(return_value=SkillResult.ok({}))
 

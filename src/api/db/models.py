@@ -880,8 +880,8 @@ Index("uq_wm_category_key", WorkingMemory.category, WorkingMemory.key, unique=Tr
 class WorkingMemoryCheckpoint(Base):
     """S-158: the rows of one checkpoint with the values they had when it was taken.
 
-    Retention: the newest WORKING_MEMORY_CHECKPOINTS_KEPT copies stay; the working-memory clean-up
-    exports an older copy to aria_memories/exports/working_memory/ and then removes it.
+    When automatic working-memory cleanup is enabled, it retains the newest
+    WORKING_MEMORY_CHECKPOINTS_KEPT copies and exports older copies before removing them.
     """
     __tablename__ = "working_memory_checkpoints"
     __table_args__ = {"schema": "aria_data"}
@@ -1932,8 +1932,8 @@ Index("idx_eat_agent", EngineAgentTool.agent_id)
 class LlmModelEntry(Base):
     """One LLM model available in the system.
 
-    Seeded from ``models.yaml`` at startup; thereafter editable through the
-    admin UI so operators can add/remove/tweak models without redeploying.
+    Seeded from ``models.yaml`` at startup. The catalog owns available IDs;
+    admin edits to catalog entries are preserved until a forced sync.
     """
     __tablename__ = "llm_models"
     __table_args__ = {"schema": "aria_engine"}

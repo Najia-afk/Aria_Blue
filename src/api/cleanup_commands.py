@@ -120,10 +120,12 @@ SEMANTIC_LOCK = "aria.cleanup.semantic_memories"
 SEMANTIC_EXPORT = ("exports", "semantic")
 # The key of a kept row's metadata that holds the number of copies merged into it (B-50).
 MERGED_KEY = "merged_copies"
-# What the server adds to the metadata of a row: the four keys of POST /memories/semantic and the
-# key above. The rest is what the caller stored, and rows that differ there are not copies.
+# What the server adds to a row: embedding metadata, re-embedding audit fields, and the merge key.
+# The rest is what the caller stored, and rows that differ there are not copies.
 SERVER_METADATA_KEYS = (
-    "original_length", "is_fallback_embedding", "embedding_model", "embedding_dimensions", MERGED_KEY,
+    "original_length", "is_fallback_embedding", "embedding_model", "embedding_space",
+    "embedding_dimensions", "embedding_input_hash", "embedding_reembedded_at",
+    "embedding_reembed_audit", MERGED_KEY,
 )
 # A text that holds no content, by class, as a regular expression PostgreSQL and Python read alike:
 # nothing, the bare label of an activity (aria_engine/seed_text.py: no payload after action and
@@ -150,9 +152,10 @@ def _caller_metadata_sql():
 
 
 def same_memory(copy, kept) -> bool:
-    """Whether two rows are one memory: same source, same text, same metadata of the caller."""
+    """Whether two rows have the same owner, class, source, text and caller metadata."""
     return (
         copy.source == kept.source and copy.content == kept.content
+        and copy.owner_id == kept.owner_id and copy.sensitivity == kept.sensitivity
         and caller_metadata(copy) == caller_metadata(kept)
     )
 
@@ -160,10 +163,11 @@ def same_memory(copy, kept) -> bool:
 def duplicates_statement():
     """(id, kept_id) of every row that repeats an older row: the oldest of a group is kept.
 
-    A group is one source, one text and one metadata of the caller. Rows without content are
-    not looked at: they leave whole, copies or not.
+    A group shares its owner, class, source, text and caller metadata. Rows without content
+    are not looked at: they leave whole, copies or not.
     """
-    group = (SemanticMemory.source, func.md5(SemanticMemory.content), _caller_metadata_sql())
+    group = (SemanticMemory.source, func.md5(SemanticMemory.content), SemanticMemory.owner_id,
+             SemanticMemory.sensitivity, _caller_metadata_sql())
     oldest_first = (SemanticMemory.created_at, SemanticMemory.id)
     ranked = select(
         SemanticMemory.id.label("id"),
@@ -242,7 +246,7 @@ def _semantic_lines(report: dict) -> list[str]:
     lines = [
         f"rows in aria_data.semantic_memories: {before['rows']}",
         f"without content: {before['content_free']} ({classes})",
-        f"copies of an older row (same source, text and caller metadata): {before['copies']} "
+        f"copies of an older row (same owner, class, source, text and caller metadata): {before['copies']} "
         f"in {before['groups']} groups; the oldest row of a group is kept and counts them in "
         f"metadata.{MERGED_KEY}",
     ]

@@ -76,7 +76,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `MLX_ENABLED` | `false` | — | Enable local MLX inference. Set `true` to add MLX to the service health checks and routing |
+| `MLX_ENABLED` | `false` | — | Add the MLX endpoint to API service-health checks. This does not enable or disable model routing; `task_models` in `aria_models/models.yaml` selects the backend |
 | `MLX_URL` | `http://host.docker.internal:8080` | — | MLX server base URL for health checks |
 | `MLX_API_BASE` | `http://host.docker.internal:8080/v1` | — | MLX OpenAI-compatible endpoint for LiteLLM routing |
 

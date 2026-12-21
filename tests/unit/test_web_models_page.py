@@ -31,7 +31,7 @@ def _names_of_the_catalog():
 @pytest.mark.parametrize("part", PARTS)
 def test_no_provider_and_no_model_of_the_catalog_is_written_into_the_page(part):
     names = _names_of_the_catalog()
-    assert len(names) >= 5
+    assert names
     source = (TEMPLATES / part).read_text(encoding="utf-8").lower()
     assert [name for name in names if name in source] == []
 
@@ -46,6 +46,15 @@ def test_the_page_has_three_tabs_and_each_chart_once(dashboard):
     # The parts are placed whole: the Model Manager's form and the usage tables are on the page.
     assert html.count('id="modelForm"') == 1 and html.count('id="llm-recent-body"') == 1
     assert "{%" not in html and "macro" not in html
+
+
+def test_usage_labels_prefer_the_api_model_name_without_alias_maps():
+    source = (TEMPLATES / "model_usage.html").read_text(encoding="utf-8")
+
+    assert "m.display_model || m.response_model || m.model" in source
+    assert "u.display_model || u.response_model || u.model" in source
+    assert "function modelNameHtml(model)" in source
+    assert "legacyNames" not in source
 
 
 def test_the_pricing_tab_reads_the_api_and_writes_no_answer_as_markup():

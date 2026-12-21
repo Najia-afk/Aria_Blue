@@ -270,7 +270,10 @@ def jobs_page(root: Path) -> str:
 
 def _endpoint(entry: dict) -> str:
     """Host and port of the address a model is called at; never a key."""
-    address = urlparse(str((entry.get("litellm") or {}).get("api_base") or ""))
+    value = str((entry.get("litellm") or {}).get("api_base") or "")
+    if value.startswith("os.environ/"):
+        return value.removeprefix("os.environ/")
+    address = urlparse(value)
     return address.netloc or "the provider's own"
 
 
@@ -282,9 +285,12 @@ def models_page(root: Path) -> str:
              entry.get("maxTokens", ""), f"`{(entry.get('litellm') or {}).get('model', '')}`", _endpoint(entry)]
             for name, entry in catalog["models"].items()]
     routing = catalog.get("routing") or {}
+    task_models = catalog.get("task_models") or {}
     body = [
         f"{len(rows)} models, in the order of the catalog.", "",
         *_table(["Id", "Name", "Tier", "Tasks", "Tool calling", "Context window", "Max tokens", "Routed as", "Endpoint"], rows), "",
+        "## Selected task models", "",
+        *[f"- `{task}`: `{model}`" for task, model in task_models.items()], "",
         "## Routing", "",
         *[f"- `{key}`: `{json.dumps(value)}`" for key, value in routing.items()],
     ]

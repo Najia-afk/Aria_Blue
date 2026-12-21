@@ -29,7 +29,7 @@ def test_the_embedding_function_says_what_it_last_saw(monkeypatch):
     monkeypatch.setattr(embeddings, "_memory_cache", lambda: None)
     assert embeddings.state()["state"] == "unknown"
 
-    async def refuse(text, timeout):
+    async def refuse(text, timeout, purpose):
         raise httpx.ConnectError("refused")
 
     monkeypatch.setattr(embeddings, "_request", refuse)
@@ -41,7 +41,7 @@ def test_the_embedding_function_says_what_it_last_saw(monkeypatch):
         asyncio.run(embeddings.embed_text("hello"))
     assert embeddings.state()["state"] == "off"
 
-    async def answer(text, timeout):
+    async def answer(text, timeout, purpose):
         return [0.1] * embeddings.get_embedding_dimensions()
 
     monkeypatch.setattr(embeddings, "_request", answer)

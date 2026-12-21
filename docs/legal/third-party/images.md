@@ -14,7 +14,7 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | ollama/ollama | 0.17.7 | stacks/brain/docker-compose.yml: aria-ollama, stacks/brain/docker-compose.yml: aria-ollama-models | – | to confirm | to confirm |
 | pgvector/pgvector | 1.0.0-pg17 | stacks/brain/docker-compose.yml: aria-db | – | to confirm | to confirm |
 | prom/prometheus | v3.17.0 | stacks/brain/docker-compose.yml: prometheus | – | to confirm | to confirm |
-| python | 3.13-alpine | stacks/sandbox/Dockerfile | – | to confirm | to confirm |
-| python | 3.13-slim | Dockerfile, src/api/Dockerfile, src/web/Dockerfile | – | to confirm | to confirm |
+| python | 3.14-alpine | stacks/sandbox/Dockerfile | – | to confirm | to confirm |
+| python | 3.14-slim | Dockerfile, src/api/Dockerfile, src/web/Dockerfile | – | to confirm | to confirm |
 | tecnativa/docker-socket-proxy | 0.2.0 | stacks/brain/docker-compose.yml: docker-socket-proxy | – | to confirm | to confirm |
 | traefik | v3.8.3 | stacks/brain/docker-compose.yml: traefik | – | to confirm | to confirm |

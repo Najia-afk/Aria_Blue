@@ -715,10 +715,10 @@ Persistent working memory that survives restarts. Stores key/value items with im
 | Tool | Arguments | What it does |
 |---|---|---|
 | `working_memory__remember` | `key`*, `value`*, `category`, `importance`, `ttl_hours`, `source` | Store or upsert a working memory item with category, importance, and optional TTL. |
-| `working_memory__recall` | `key`, `category`, `limit` | Retrieve working memory items filtered by key and/or category. Items past their TTL (counted from their last write) are not returned: they are removed hourly, and each one is first appended, whole, t… |
+| `working_memory__recall` | `key`, `category`, `limit` | Retrieve working memory items filtered by key and/or category. Items past their TTL (counted from their last write) are not returned by default. Automatic cleanup follows the workspace retention poli… |
 | `working_memory__get_context` | `limit`, `weight_recency`, `weight_importance`, `weight_access`, `category` | Weighted-ranked retrieval of working memory for LLM context injection. |
 | `working_memory__checkpoint` | — | Snapshot current working memory state for later restoration. |
-| `working_memory__restore_checkpoint` | — | Retrieve the items of the most recent checkpoint with the values they had when it was taken. The newest checkpoints are kept (20 by default). |
+| `working_memory__restore_checkpoint` | — | Retrieve the items of the most recent checkpoint with the values they had when it was taken. Checkpoint cleanup follows the workspace retention policy. |
 | `working_memory__forget` | `item_id`* | Delete a working memory item by its UUID. |
 | `working_memory__reflect` | — | Produce a human-readable summary of current working memory grouped by category. |
 

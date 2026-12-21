@@ -20,8 +20,11 @@ except ImportError:
 
 # Load default Moonshot model name from models.yaml (single source of truth)
 try:
-    from aria_models.loader import get_task_model
-    _DEFAULT_MOONSHOT_MODEL = get_task_model("moonshot_default")
+    from aria_models.loader import get_model_entry, get_task_model
+    _moonshot_entry = get_model_entry(get_task_model("moonshot_default")) or {}
+    _DEFAULT_MOONSHOT_MODEL = str(
+        (_moonshot_entry.get("litellm") or {}).get("model", "")
+    ).removeprefix("moonshot/")
 except Exception:
     _DEFAULT_MOONSHOT_MODEL = ""
 
@@ -62,6 +65,10 @@ class MoonshotSkill(BaseSkill):
             return False
         
         self._model = self.config.config.get("model", _DEFAULT_MOONSHOT_MODEL)
+        if not self._model:
+            self.logger.warning("No Moonshot model configured")
+            self._status = SkillStatus.UNAVAILABLE
+            return False
         
         self._client = httpx.AsyncClient(
             base_url="https://api.moonshot.ai/v1",

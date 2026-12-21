@@ -1871,7 +1871,7 @@ class StreamManager:
 
             # Generate embedding for the user message (Tier 1 cached)
             from routers.memories import generate_embedding
-            query_embedding = await generate_embedding(user_message)
+            query_embedding = await generate_embedding(user_message, purpose="query")
 
             # ── Check Tier 2 cache for semantic results ─────────────────
             if _mcache:
@@ -1902,8 +1902,10 @@ class StreamManager:
                 _sem_t0 = _time.monotonic()
 
             distance_col = SemanticMemory.embedding.cosine_distance(query_embedding).label("distance")
+            from aria_models.loader import get_embedding_space
             stmt = (
                 select(SemanticMemory.content, SemanticMemory.category, SemanticMemory.importance, distance_col)
+                .where(SemanticMemory.metadata_json["embedding_space"].astext == get_embedding_space())
                 .order_by("distance")
                 .limit(self.SEMANTIC_MEMORY_LIMIT)
             )

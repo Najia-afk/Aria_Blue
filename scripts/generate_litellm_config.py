@@ -124,14 +124,8 @@ def generate_model_list(catalog: dict) -> list[dict]:
             continue
 
         # Build litellm_params section
-        params = {}
-        params["model"] = litellm_params["model"]
-        model_ref = litellm_params["model"]
-        if model_ref.startswith("ollama/"):
-            params["api_base"] = "os.environ/OLLAMA_API_BASE"
-        elif model_ref.startswith("openai/") and entry.get("provider") == "litellm":
-            params["api_base"] = "os.environ/MLX_API_BASE"
-        elif "api_base" in litellm_params:
+        params = {"model": litellm_params["model"]}
+        if "api_base" in litellm_params:
             params["api_base"] = litellm_params["api_base"]
         if "api_key" in litellm_params:
             params["api_key"] = litellm_params["api_key"]

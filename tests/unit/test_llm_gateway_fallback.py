@@ -6,10 +6,8 @@ for "retriable" errors (timeout/rate-limit/network-ish messages). A
 non-retriable error on the primary model -- e.g. an unresolvable model
 name, an expired/invalid API key, or exhausted provider credits -- would
 abort the whole request immediately even though untried fallback
-candidates (trinity, trinity_backup) were still available. That defeats
-the entire purpose of having a fallback chain, and is exactly the
-scenario where a paid model (kimi) becoming unavailable should
-transparently degrade to a free one instead of failing outright.
+candidates were still available. These tests configure an example fallback
+explicitly; the default catalog has none.
 """
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
@@ -35,8 +33,9 @@ def _fake_response(content: str = "ok") -> SimpleNamespace:
 
 
 @pytest.mark.asyncio
-async def test_complete_falls_through_on_non_retriable_error():
+async def test_complete_falls_through_on_non_retriable_error(monkeypatch):
     gateway = LLMGateway(EngineConfig())
+    monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: ["openrouter_free"])
 
     calls = []
 
@@ -94,7 +93,7 @@ async def test_complete_stops_retrying_on_openrouter_daily_free_quota(monkeypatc
         with pytest.raises(LLMError, match="free-models-per-day"):
             await gateway.complete(
                 messages=[{"role": "user", "content": "hi"}],
-                model="trinity",
+                model="openrouter_free",
             )
 
     assert len(calls) == 1
@@ -119,7 +118,7 @@ async def test_stream_stops_retrying_on_openrouter_daily_free_quota(monkeypatch)
         with pytest.raises(LLMError, match="free-models-per-day"):
             async for _ in gateway.stream(
                 messages=[{"role": "user", "content": "hi"}],
-                model="trinity",
+                model="openrouter_free",
             ):
                 pass
 
@@ -146,27 +145,27 @@ async def test_quota_answer_without_a_stated_reset_blocks_until_the_next_utc_mid
         with pytest.raises(LLMError, match="free-models-per-day"):
             await gateway.complete(
                 messages=[{"role": "user", "content": "first"}],
-                model="trinity",
+                model="openrouter_free",
             )
 
         with pytest.raises(LLMError, match="quota cooldown"):
             await gateway.complete(
                 messages=[{"role": "user", "content": "second"}],
-                model="trinity",
+                model="openrouter_free",
             )
 
     assert len(calls) == 1
     # The catalog rule (S-146): the next 00:00 UTC plus the margin, not a duration from the error.
-    margin = gateway._get_retry_policy("trinity")["quota_reset_margin_seconds"]
+    margin = gateway._get_retry_policy("openrouter_free")["quota_reset_margin_seconds"]
     until_reset = (time.time() // 86400 + 1) * 86400 + margin - time.time()
-    assert abs(gateway._quota_cooldown_remaining("trinity") - until_reset) <= 2
+    assert abs(gateway._quota_cooldown_remaining("openrouter_free") - until_reset) <= 2
 
 
 # ---------------------------------------------------------------------------
 # Daily spend cap for the paid (kimi) fallback candidate.
 #
 # kimi (Moonshot, paid) was added as a last-resort auto-fallback after
-# trinity/trinity_backup both proved to be free OpenRouter models sharing one
+# The free OpenRouter route and its configured fallback share one
 # account-wide daily quota. This cap is the safety rail so a sustained
 # failure loop can't run up unbounded real cost retrying a paid model.
 # ---------------------------------------------------------------------------
@@ -177,7 +176,7 @@ async def test_budget_filter_keeps_paid_fallback_under_cap(monkeypatch):
     gateway = LLMGateway(EngineConfig())
     gateway._get_today_spend_usd = AsyncMock(return_value=0.50)
 
-    candidates = ["litellm/trinity", "litellm/trinity_backup", "litellm/kimi"]
+    candidates = ["litellm/openrouter_free", "litellm/openrouter_free_fallback", "litellm/kimi"]
     result = await gateway._filter_candidates_by_budget(candidates)
 
     assert result == candidates
@@ -187,12 +186,13 @@ async def test_budget_filter_keeps_paid_fallback_under_cap(monkeypatch):
 async def test_budget_filter_drops_paid_fallback_over_cap(monkeypatch):
     monkeypatch.setenv("LLM_DAILY_SPEND_CAP_USD", "3.0")
     gateway = LLMGateway(EngineConfig())
+    monkeypatch.setattr(gateway, "_load_models", lambda: {"models": {"kimi": {"tier": "paid"}}})
     gateway._get_today_spend_usd = AsyncMock(return_value=5.00)
 
-    candidates = ["litellm/trinity", "litellm/trinity_backup", "litellm/kimi"]
+    candidates = ["litellm/openrouter_free", "litellm/openrouter_free_fallback", "litellm/kimi"]
     result = await gateway._filter_candidates_by_budget(candidates)
 
-    assert result == ["litellm/trinity", "litellm/trinity_backup"]
+    assert result == ["litellm/openrouter_free", "litellm/openrouter_free_fallback"]
 
 
 @pytest.mark.asyncio
@@ -203,7 +203,7 @@ async def test_budget_filter_never_drops_explicit_paid_primary(monkeypatch):
     gateway = LLMGateway(EngineConfig())
     gateway._get_today_spend_usd = AsyncMock(return_value=5.00)
 
-    candidates = ["litellm/kimi", "litellm/trinity"]
+    candidates = ["litellm/kimi", "litellm/openrouter_free"]
     result = await gateway._filter_candidates_by_budget(candidates)
 
     assert result == candidates
@@ -215,7 +215,7 @@ async def test_budget_filter_disabled_via_zero_cap(monkeypatch):
     gateway = LLMGateway(EngineConfig())
     gateway._get_today_spend_usd = AsyncMock(return_value=999.0)
 
-    candidates = ["litellm/trinity", "litellm/kimi"]
+    candidates = ["litellm/openrouter_free", "litellm/kimi"]
     result = await gateway._filter_candidates_by_budget(candidates)
 
     assert result == candidates
@@ -248,7 +248,13 @@ def usage(monkeypatch):
     monkeypatch.setattr("aria_engine.telemetry.log_model_usage", _log_model_usage)
     gateway = LLMGateway(EngineConfig())
     gateway._db_engine = object()
-    primary, backup = gateway._build_model_candidates(None)[:2]  # the catalog names them
+    primary = gateway._build_model_candidates(None)[0]
+    backup = "example_free_fallback"
+    catalog = gateway._load_models()
+    models = dict(catalog["models"])
+    models["example_free_fallback"] = dict(models[primary.split("/", 1)[-1]])
+    monkeypatch.setattr(gateway, "_load_models", lambda: {**catalog, "models": models})
+    monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: [primary, backup])
     return SimpleNamespace(gateway=gateway, rows=rows, primary=primary, backup=backup)
 
 

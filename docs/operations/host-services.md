@@ -1,11 +1,11 @@
-# Host services: Ollama and MLX
+# Host services: MLX and optional Ollama
 
-Two model servers can run on the host, outside Docker. Ollama is available on macOS and Linux; MLX is macOS/Apple-Silicon only. Both are optional, and the stack reaches each at the address `aria_models/models.yaml` gives it (`api_base`). macOS launchd and Linux systemd templates are supported.
+The default catalog selects one MLX server for sentiment and semantic embeddings on Apple Silicon. Ollama is an optional alternative for hosts without MLX. The selected model IDs are in `task_models` in `aria_models/models.yaml`; LiteLLM reads each model's configured endpoint. Ollama is available on macOS and Linux, while MLX requires Apple Silicon and macOS 15 or later.
 
 | Server | What Aria uses it for | Without it |
 |---|---|---|
-| Ollama | Embeddings: semantic memory and recall. The embedding model is named in `aria_models/models.yaml`; pull it once with `ollama pull <model>` | Recall is skipped, and a semantic write is refused until the server answers |
-| MLX server (Apple Silicon) | Sentiment, nothing else | Sentiment is scored by the built-in lexicon |
+| MLX server (Apple Silicon) | Sentiment and semantic embeddings; both models load in one server | Recall is skipped and semantic writes are refused while the endpoint is unavailable; sentiment uses the configured fallback |
+| Ollama (optional) | Sentiment and embeddings when selected in `task_models` | It is not contacted unless selected |
 
 The MLX server's port, 8080, is also the default of `TRAEFIK_HTTP_PORT`: on a host that runs both, give one of them another port.
 
@@ -80,12 +80,12 @@ The renderer prints the exact copy and `systemctl --user` commands. Ollama must 
 For a Docker-only Linux or Windows clone, start the `local-models` profile instead:
 
 ```bash
-OLLAMA_URL=http://aria-ollama:11434 \
 OLLAMA_API_BASE=http://aria-ollama:11434 \
 docker compose -f stacks/brain/docker-compose.yml --profile local-models up -d aria-ollama aria-ollama-models litellm
 ```
 
-This starts Ollama and pulls `nomic-embed-text` plus `qwen2.5:0.5b` into a named Docker volume.
+The pull job reads the selected Ollama models from `models.yaml`; with the default MLX selections it
+does not download models. Enable the examples and change `task_models` first when choosing Ollama.
 
 5. Disable/remove later (if needed):
 
@@ -96,4 +96,12 @@ launchctl disable gui/$(id -u)/com.<user>.ollama
 
 ## MLX server (Apple Silicon)
 
-Optional. On macOS with Apple Silicon a local MLX server can classify sentiment; nothing else is routed to it. The stack reads the model and host address from [`aria_models/models.yaml`](../../aria_models/models.yaml). Installation, start command and launchd agent: [deploy/mac/MLX_SETUP.md](../../deploy/mac/MLX_SETUP.md).
+On Apple Silicon, the default MLX-VLM server loads both the catalog-selected sentiment model and embedding model. Its OpenAI-compatible endpoint is configured by `MLX_API_BASE`. Installation, launchd rendering and verification: [deploy/mac/MLX_SETUP.md](../../deploy/mac/MLX_SETUP.md).
+
+## Ollama alternative
+
+For a host without Apple MLX, uncomment the Ollama examples under `models`, then set `task_models.sentiment` to `ollama_sentiment` and
+`task_models.embedding` to `ollama_embedding` in [`aria_models/models.yaml`](../../aria_models/models.yaml).
+Then configure `OLLAMA_API_BASE` and start the `local-models` Compose profile, or point that variable
+at a host Ollama server. Regenerate the LiteLLM config and restart the affected services during a maintenance window.
+Switching embedding spaces also requires a planned vector migration; existing vectors are not interchangeable.

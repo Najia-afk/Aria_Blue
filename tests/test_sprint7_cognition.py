@@ -60,7 +60,7 @@ def _make_llm_skill(response_text="Test LLM response"):
         "choices": [
             {"message": {"content": response_text}}
         ],
-        "_aria_model_used": "litellm/qwen3.5_mlx",
+        "_aria_model_used": "litellm/sentiment_local",
     }
     llm.complete = AsyncMock(return_value=result)
     return llm

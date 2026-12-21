@@ -25,6 +25,71 @@
     }
     .status-card {
         margin-bottom: 16px;
+        padding: 20px;
+    }
+    .status-card h2 {
+        font-size: 17px;
+    }
+    .status-source {
+        line-height: 1.5;
+    }
+    .status-figures {
+        gap: 0 16px;
+    }
+    .status-figures dt,
+    .status-figures dd {
+        padding: 7px 0;
+        border-bottom: 1px solid var(--border-color);
+    }
+    .status-table-wrap {
+        border: 1px solid var(--border-color);
+        border-radius: 8px;
+    }
+    .status-table-wrap:focus-visible {
+        outline: 2px solid var(--accent-solid);
+        outline-offset: 2px;
+    }
+    .failure-table {
+        table-layout: fixed;
+        min-width: 760px;
+    }
+    .failure-table th {
+        background: var(--bg-tertiary);
+    }
+    .failure-table th,
+    .failure-table td {
+        line-height: 1.5;
+    }
+    .jobs-table col:nth-child(1) { width: 19%; }
+    .jobs-table col:nth-child(2) { width: 14%; }
+    .jobs-table col:nth-child(3) { width: 37%; }
+    .jobs-table col:nth-child(4) { width: 20%; }
+    .jobs-table col:nth-child(5) { width: 10%; }
+    .runs-table col:nth-child(1) { width: 22%; }
+    .runs-table col:nth-child(2) { width: 20%; }
+    .runs-table col:nth-child(3) { width: 14%; }
+    .runs-table col:nth-child(4) { width: 44%; }
+    .reason-preview,
+    .reason-details pre {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
+    .reason-details summary {
+        cursor: pointer;
+        margin-top: 6px;
+        text-decoration: underline;
+    }
+    .reason-details pre {
+        max-height: 16rem;
+        overflow: auto;
+        margin: 8px 0 0;
+        padding: 8px;
+        border: 1px solid var(--border-color);
+        border-radius: 6px;
+        font: inherit;
+    }
+    @media (max-width: 600px) {
+        .status-card { padding: 16px; }
     }
     #allowance-text {
         margin: 0;
@@ -67,7 +132,7 @@
     <h3>Reserves kept for the operator</h3>
     <div class="status-table-wrap">
         <table class="status-table">
-            <thead><tr><th>Reserve</th><th>Used today (requests)</th><th>Size (requests)</th></tr></thead>
+            <thead><tr><th scope="col">Reserve</th><th scope="col">Used today (requests)</th><th scope="col">Size (requests)</th></tr></thead>
             <tbody id="allowance-reserves"></tbody>
         </table>
     </div>
@@ -79,9 +144,10 @@
 <section class="status-card" aria-labelledby="jobs-heading">
     <h2 id="jobs-heading">Scheduled jobs whose last run failed or was skipped</h2>
     <p class="status-source">From <code>GET /engine/cron</code>: the last status and the last error of each job.</p>
-    <div class="status-table-wrap">
-        <table class="status-table">
-            <thead><tr><th>Job</th><th>Last status</th><th>Reason</th><th>Last run (your local time)</th><th>Failed runs</th></tr></thead>
+    <div class="status-table-wrap" role="region" aria-label="Scheduled job failures" tabindex="0">
+        <table class="status-table failure-table jobs-table">
+            <colgroup><col><col><col><col><col></colgroup>
+            <thead><tr><th scope="col">Job</th><th scope="col">Last status</th><th scope="col">Reason</th><th scope="col">Last run (your local time)</th><th scope="col">Failed runs</th></tr></thead>
             <tbody id="jobs-not-run"></tbody>
         </table>
     </div>
@@ -90,9 +156,10 @@
 <section class="status-card" aria-labelledby="runs-heading">
     <h2 id="runs-heading">Runs recorded as failed or skipped</h2>
     <p class="status-source">From <code>GET /heartbeat</code>: the newest <span id="runs-rows"></span> rows with the status <span id="runs-statuses"></span>.</p>
-    <div class="status-table-wrap">
-        <table class="status-table">
-            <thead><tr><th>When (your local time)</th><th>Job</th><th>Status</th><th>Reason</th></tr></thead>
+    <div class="status-table-wrap" role="region" aria-label="Failed and skipped runs" tabindex="0">
+        <table class="status-table failure-table runs-table">
+            <colgroup><col><col><col><col></colgroup>
+            <thead><tr><th scope="col">When (your local time)</th><th scope="col">Job</th><th scope="col">Status</th><th scope="col">Reason</th></tr></thead>
             <tbody id="runs-not-done"></tbody>
         </table>
     </div>
@@ -117,9 +184,26 @@
             ([name, reserve]) => [name.replace(/_/g, ' '), reserve.used, reserve.size], 'The answer names no reserve.');
     }
 
+    function reasonCell(reason) {
+        if (typeof reason !== 'string' || reason.length <= 200) return reason;
+        const container = document.createElement('div');
+        const preview = document.createElement('div');
+        preview.className = 'reason-preview';
+        preview.textContent = `${reason.slice(0, 200)}…`;
+        const details = document.createElement('details');
+        details.className = 'reason-details';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Show full reason';
+        const full = document.createElement('pre');
+        full.textContent = reason;
+        details.append(summary, full);
+        container.append(preview, details);
+        return container;
+    }
+
     function jobCells(job) {
         return [
-            job.name, job.last_status, job.last_error,
+            job.name, job.last_status, reasonCell(job.last_error),
             job.last_run_at ? formatDateTime(job.last_run_at) : null,
             job.fail_count == null || job.run_count == null ? null : `${job.fail_count} of ${job.run_count}`,
         ];
@@ -127,7 +211,7 @@
 
     function runCells(run) {
         const when = run.executed_at || run.created_at;
-        return [when ? formatDateTime(when) : null, run.job_name, run.status, runReason(run)];
+        return [when ? formatDateTime(when) : null, run.job_name, run.status, reasonCell(runReason(run))];
     }
 
     async function loadAllowancePage() {

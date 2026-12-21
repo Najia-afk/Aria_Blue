@@ -175,6 +175,12 @@ def world(monkeypatch):
     def gateway():
         made = LLMGateway(EngineConfig())
         made._db_engine = made.allowance._engine = database
+        catalog = loader.load_catalog()
+        primary_id = loader.get_primary_model()
+        backup_id = "example_free_fallback"
+        models = {**catalog["models"], backup_id: dict(catalog["models"][primary_id])}
+        made._models_config = {**catalog, "models": models}
+        monkeypatch.setattr(made, "_get_fallback_chain", lambda: [backup_id])
         return made
 
     first = gateway()
@@ -215,11 +221,11 @@ def test_the_block_ends_at_the_instant_the_catalog_rule_gives(policy, reset, exp
     assert quota_deadline(policy, _text(reset=reset), NOW) == expected
 
 
-def test_the_catalog_names_the_status_the_rule_the_header_and_the_margin_for_both_free_models():
+def test_the_catalog_names_the_status_the_rule_the_header_and_the_margin_for_the_free_router():
     models = loader.load_catalog()["models"]
     policies = [m["retry_policy"] for m in models.values() if (m.get("retry_policy") or {}).get("quota_key") == KEY]
 
-    assert len(policies) == 2
+    assert len(policies) == 1
     for policy in policies:
         assert policy["quota_reset"] == "provider_header" and policy["quota_error_status"] == [429]
         assert policy["quota_reset_header"] and policy["quota_reset_margin_seconds"] > 0

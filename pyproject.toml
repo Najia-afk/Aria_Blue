@@ -4,7 +4,7 @@ name = "aria-blue"
 dynamic = ["version"]
 description = "Autonomous AI agent platform with multi-model LLM routing, modular skills, and multi-agent orchestration"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 license = {file = "LICENSE"}
 authors = [
     {name = "Najia-afk"}
@@ -16,7 +16,7 @@ classifiers = [
     "Intended Audience :: Developers",
     "License :: Other/Proprietary License",
     "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
 
@@ -25,7 +25,7 @@ dependencies = [
     "asyncpg>=0.29.0,<1.0",
     "pyyaml>=6.0,<7.0",
     "python-dotenv>=1.0.0,<2.0",
-    "structlog>=24.0,<25.0",
+    "structlog>=26.1.0,<27.0",
     # Pinned to the reviewed 1.114.2 line after the 1.82.x supply-chain and CVE fixes.
     "litellm==1.114.2",
     # APScheduler 4.x has no stable PyPI release (alphas only); scheduler.py
@@ -34,7 +34,7 @@ dependencies = [
     "aiohttp>=3.9,<4.0",
     "sqlalchemy[asyncio]>=2.1.10,<3.0",
     "prometheus-client>=0.21.0,<1.0",
-    "websockets>=13.0,<15.0",
+    "websockets>=17.4,<18.0",
     "uvicorn[standard]>=0.58.0,<1.0",
     "fastapi>=0.168.3,<1.0",
     "mcp>=1.0.0,<2.0",
@@ -165,7 +165,7 @@ show_missing = true
 
 [tool.black]
 line-length = 100
-target-version = ["py313"]
+target-version = ["py314"]
 include = '\.pyi?$'
 exclude = '''
 /(
@@ -188,7 +188,7 @@ exclude = '''
 
 [tool.ruff]
 line-length = 100
-target-version = "py313"
+target-version = "py314"
 
 [tool.ruff.lint]
 select = [
@@ -217,7 +217,7 @@ known-first-party = ["aria_mind", "aria_skills", "aria_agents", "aria_engine"]
 # ============================================================================
 
 [tool.mypy]
-python_version = "3.13"
+python_version = "3.14"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false

@@ -118,7 +118,7 @@
    "licence": null,
    "licence_source": "to confirm",
    "name": "python",
-   "version": "3.13-alpine",
+   "version": "3.14-alpine",
    "where": [
     "stacks/sandbox/Dockerfile"
    ]
@@ -129,7 +129,7 @@
    "licence": null,
    "licence_source": "to confirm",
    "name": "python",
-   "version": "3.13-slim",
+   "version": "3.14-slim",
    "where": [
     "Dockerfile",
     "src/api/Dockerfile",
@@ -161,10 +161,10 @@
   {
    "digest": "",
    "kind": "model",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "src/api/data/component_policy.yaml: https://huggingface.co/google/embeddinggemma-2 (2026-12-19)",
    "name": "embedding",
-   "version": "ollama/nomic-embed-text",
+   "version": "openai/mlx-community/embeddinggemma-2-4bit",
    "where": [
     "aria_models/models.yaml"
    ]
@@ -174,40 +174,7 @@
    "kind": "model",
    "licence": null,
    "licence_source": "to confirm",
-   "name": "kimi",
-   "version": "moonshot/kimi-k2.5",
-   "where": [
-    "aria_models/models.yaml"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "model",
-   "licence": null,
-   "licence_source": "to confirm",
-   "name": "qwen3.5_mlx",
-   "version": "openai/mlx-community/Qwen3.5-4B-MLX-4bit",
-   "where": [
-    "aria_models/models.yaml"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "model",
-   "licence": null,
-   "licence_source": "to confirm",
-   "name": "sentiment_tiny",
-   "version": "ollama/qwen2.5:0.5b",
-   "where": [
-    "aria_models/models.yaml"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "model",
-   "licence": null,
-   "licence_source": "to confirm",
-   "name": "trinity",
+   "name": "openrouter_free",
    "version": "openrouter/openrouter/free",
    "where": [
     "aria_models/models.yaml"
@@ -218,8 +185,8 @@
    "kind": "model",
    "licence": null,
    "licence_source": "to confirm",
-   "name": "trinity_backup",
-   "version": "openrouter/nvidia/nemotron-3.5-lightning:free",
+   "name": "sentiment_local",
+   "version": "openai/mlx-community/Qwen3.5-4B-MLX-4bit",
    "where": [
     "aria_models/models.yaml"
    ]
@@ -311,18 +278,8 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "Apache-2.0 AND MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "aiohttp",
-   "version": "3.14.4",
-   "where": [
-    "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -334,7 +291,11 @@
    "name": "aiohttp",
    "version": "3.14.5",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine"
    ]
   },
   {
@@ -347,6 +308,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -356,11 +319,14 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "annotated-doc",
-   "version": "0.0.5",
+   "version": "0.0.7",
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -373,7 +339,10 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -382,22 +351,15 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "anyio",
-   "version": "4.12.1",
-   "where": [
-    "aria-sandbox"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "anyio",
-   "version": "4.15.1",
+   "version": "4.16.0",
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -410,7 +372,20 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "ast-serialize",
+   "version": "0.13.1",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -419,9 +394,12 @@
    "licence": "Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "asyncpg",
-   "version": "0.31.0",
+   "version": "0.32.0",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -435,7 +413,42 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "bandit",
+   "version": "1.9.4",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "bidict",
+   "version": "0.24.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "black",
+   "version": "26.12.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -446,7 +459,31 @@
    "name": "blinker",
    "version": "1.9.0",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "boltons",
+   "version": "21.0.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "boolean-py",
+   "version": "5.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -459,6 +496,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -472,7 +511,42 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "bracex",
+   "version": "3.4",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "brotli",
+   "version": "1.2.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "cachecontrol",
+   "version": "0.15.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -485,6 +559,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -498,28 +574,11 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MPL-2.0",
-   "licence_source": "installed metadata (classifier)",
-   "name": "certifi",
-   "version": "2026.2.25",
-   "where": [
-    "aria-sandbox"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MPL-2.0",
-   "licence_source": "installed metadata (classifier)",
-   "name": "certifi",
-   "version": "2026.7.22",
-   "where": [
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
+    "aria-sandbox",
     "aria-web"
    ]
   },
@@ -531,8 +590,12 @@
    "name": "cffi",
    "version": "2.1.1",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-web"
    ]
   },
@@ -542,22 +605,26 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License)",
    "name": "charset-normalizer",
-   "version": "3.5.1",
-   "where": [
-    "aria-web"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License)",
-   "name": "charset-normalizer",
-   "version": "3.5.2",
+   "version": "3.5.3",
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
+    "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "click",
+   "version": "8.4.2",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -566,34 +633,75 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "click",
-   "version": "8.5.0",
+   "version": "8.5.1",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-web"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "BSD-3-Clause",
-   "licence_source": "installed metadata (classifier)",
-   "name": "cloudpickle",
-   "version": "3.1.2",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "click-option-group",
+   "version": "0.5.10",
    "where": [
-    "aria-api"
+    "aria-dev"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "MIT",
+   "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
-   "name": "cross-web",
-   "version": "0.7.0",
+   "name": "cloudpickle",
+   "version": "3.1.3",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "colorama",
+   "version": "0.4.6",
+   "where": [
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-sandbox"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "configargparse",
+   "version": "1.10.2",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "coverage",
+   "version": "7.18.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -604,7 +712,10 @@
    "name": "cross-web",
    "version": "0.9.0",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -614,21 +725,92 @@
    "licence": "Apache-2.0 OR BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "cryptography",
-   "version": "50.0.1",
+   "version": "51.0.1",
    "where": [
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
     "aria-web"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "Apache-2.0 OR BSD-3-Clause",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "cryptography",
-   "version": "50.0.2",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "cyclonedx-python-lib",
+   "version": "11.14.0",
    "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (classifier)",
+   "name": "datasets",
+   "version": "5.2.0",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "defusedxml",
+   "version": "0.7.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (classifier)",
+   "name": "dill",
+   "version": "0.4.1",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "docker",
+   "version": "7.2.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "exceptiongroup",
+   "version": "1.2.2",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "face",
+   "version": "26.0.1",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -641,7 +823,10 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -654,6 +839,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -663,21 +850,14 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "filelock",
-   "version": "4.0.12",
+   "version": "4.7.0",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "filelock",
-   "version": "4.2.2",
-   "where": [
-    "aria-api"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -688,6 +868,8 @@
    "name": "flask",
    "version": "3.1.3",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
    ]
   },
@@ -699,7 +881,20 @@
    "name": "flask-cors",
    "version": "6.0.5",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "flask-login",
+   "version": "0.6.3",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -710,7 +905,19 @@
    "name": "flask-wtf",
    "version": "1.3.0",
    "where": [
+    "aria-ci",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "freezegun",
+   "version": "1.5.5",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -723,6 +930,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -736,7 +945,10 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -747,18 +959,42 @@
    "name": "gevent",
    "version": "26.9.0",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "graphql-core",
-   "version": "3.3.0",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "geventhttpclient",
+   "version": "2.6.3",
    "where": [
-    "aria-api"
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "glom",
+   "version": "25.12.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "googleapis-common-protos",
+   "version": "1.76.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -769,7 +1005,10 @@
    "name": "graphql-core",
    "version": "3.3.2",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -783,6 +1022,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
     "aria-web"
    ]
@@ -793,8 +1034,9 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "gunicorn",
-   "version": "26.2.0",
+   "version": "27.0.1",
    "where": [
+    "aria-ci",
     "aria-web"
    ]
   },
@@ -808,7 +1050,10 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-sandbox"
    ]
   },
@@ -822,6 +1067,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -831,21 +1078,14 @@
    "licence": "Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "hf-xet",
-   "version": "1.6.0",
+   "version": "1.8.2",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "Apache-2.0",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "hf-xet",
-   "version": "1.7.0",
-   "where": [
-    "aria-api"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -858,6 +1098,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -871,7 +1113,10 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-sandbox"
    ]
   },
@@ -881,33 +1126,14 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "httpcore2",
-   "version": "2.13.1",
+   "version": "2.18.1",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "BSD-3-Clause",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "httpcore2",
-   "version": "2.14.0",
-   "where": [
-    "aria-api"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "httptools",
-   "version": "0.8.0",
-   "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -918,7 +1144,11 @@
    "name": "httptools",
    "version": "0.9.0",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine"
    ]
   },
   {
@@ -931,7 +1161,10 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-sandbox"
    ]
   },
@@ -943,7 +1176,10 @@
    "name": "httpx-sse",
    "version": "0.4.3",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -953,44 +1189,14 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "httpx2",
-   "version": "2.13.1",
+   "version": "2.18.1",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "BSD-3-Clause",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "httpx2",
-   "version": "2.14.0",
-   "where": [
-    "aria-api"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "Apache-2.0",
-   "licence_source": "installed metadata (classifier)",
-   "name": "huggingface-hub",
-   "version": "1.33.0",
-   "where": [
-    "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "Apache-2.0",
-   "licence_source": "installed metadata (classifier)",
-   "name": "huggingface-hub",
-   "version": "2.2.0",
-   "where": [
-    "aria-api"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -998,11 +1204,44 @@
    "kind": "pypi",
    "licence": null,
    "licence_source": "to confirm",
-   "name": "hyperframe",
-   "version": "6.1.0",
+   "name": "httpx2-jsfetch",
+   "version": "1.0",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (classifier)",
+   "name": "huggingface-hub",
+   "version": "2.8.0",
+   "where": [
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "hyperframe",
+   "version": "6.2.0",
+   "where": [
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1012,22 +1251,15 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "idna",
-   "version": "3.11",
-   "where": [
-    "aria-sandbox"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "BSD-3-Clause",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "idna",
-   "version": "3.20",
+   "version": "3.22",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
+    "aria-sandbox",
     "aria-web"
    ]
   },
@@ -1041,6 +1273,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1050,9 +1284,11 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "iniconfig",
-   "version": "2.3.0",
+   "version": "2.3.1",
    "where": [
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
     "aria-sandbox"
    ]
@@ -1065,6 +1301,8 @@
    "name": "itsdangerous",
    "version": "2.2.0",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
    ]
   },
@@ -1078,7 +1316,10 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-web"
    ]
   },
@@ -1088,10 +1329,12 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "jiter",
-   "version": "0.17.0",
+   "version": "0.21.0",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1105,6 +1348,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1116,7 +1361,19 @@
    "name": "joblib",
    "version": "1.6.0",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "jsonschema",
+   "version": "4.25.1",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1129,6 +1386,7 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
     "aria-engine"
    ]
   },
@@ -1142,7 +1400,53 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License)",
+   "name": "kernels",
+   "version": "0.19.3",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "librt",
+   "version": "0.17.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "license-expression",
+   "version": "30.4.4",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "linkify-it-py",
+   "version": "2.2.3",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1155,18 +1459,43 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "BSD-3-Clause",
+   "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
-   "name": "markupsafe",
-   "version": "3.0.3",
+   "name": "llguidance",
+   "version": "1.11.0",
    "where": [
-    "aria-web"
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "locust",
+   "version": "2.48.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (classifier)",
+   "name": "markdown-it-py",
+   "version": "4.4.0",
+   "where": [
+    "aria-dev",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1179,7 +1508,22 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
+    "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "mcp",
+   "version": "1.29.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1190,20 +1534,121 @@
    "name": "mcp",
    "version": "1.30.0",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
     "aria-engine"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "Apache-2.0",
-   "licence_source": "installed metadata (License)",
-   "name": "multidict",
-   "version": "6.9.1",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "mdit-py-plugins",
+   "version": "0.8.0",
    "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (classifier)",
+   "name": "mdurl",
+   "version": "0.1.2",
+   "where": [
+    "aria-dev",
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "memray",
+   "version": "1.21.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "miniaudio",
+   "version": "1.73",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License)",
+   "name": "mlx",
+   "version": "0.33.0",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "mlx-audio",
+   "version": "0.6.12",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License)",
+   "name": "mlx-metal",
+   "version": "0.33.0",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (classifier)",
+   "name": "mlx-vlm",
+   "version": "0.8.5",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (classifier)",
+   "name": "mpmath",
+   "version": "1.3.0",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "msgpack",
+   "version": "1.2.4",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1212,9 +1657,46 @@
    "licence": "Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "multidict",
-   "version": "7.1.0",
+   "version": "7.3.0",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (classifier)",
+   "name": "multiprocess",
+   "version": "0.70.19",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "mypy",
+   "version": "2.5.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "mypy-extensions",
+   "version": "1.2.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1223,9 +1705,21 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "narwhals",
-   "version": "2.27.1",
+   "version": "2.31.0",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "networkx",
+   "version": "3.7",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1234,9 +1728,11 @@
    "licence": "BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "numpy",
-   "version": "2.5.4",
+   "version": "2.5.5",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1245,9 +1741,12 @@
    "licence": "Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "openai",
-   "version": "3.24.0",
+   "version": "3.74.1",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1255,11 +1754,22 @@
    "digest": "",
    "kind": "pypi",
    "licence": "Apache-2.0",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "openai",
-   "version": "3.35.1",
+   "licence_source": "installed metadata (classifier)",
+   "name": "opencv-python",
+   "version": "5.1.0.95",
    "where": [
-    "aria-api"
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-api",
+   "version": "1.45.3",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1268,21 +1778,156 @@
    "licence": "Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "opentelemetry-api",
-   "version": "1.45.0",
+   "version": "1.46.2",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "Apache-2.0",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "opentelemetry-api",
-   "version": "1.45.1",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-exporter-http-transport",
+   "version": "0.66b3",
    "where": [
-    "aria-api"
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-exporter-otlp-common",
+   "version": "0.66b3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-exporter-otlp-proto-common",
+   "version": "1.45.3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-exporter-otlp-proto-http",
+   "version": "1.45.3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-instrumentation",
+   "version": "0.66b3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-instrumentation-logging",
+   "version": "0.66b3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-instrumentation-requests",
+   "version": "0.66b3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-instrumentation-threading",
+   "version": "0.66b3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-proto",
+   "version": "1.45.3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-sdk",
+   "version": "1.45.3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-semantic-conventions",
+   "version": "0.66b3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "opentelemetry-util-http",
+   "version": "0.66b3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "packageurl-python",
+   "version": "0.17.6",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1291,34 +1936,48 @@
    "licence": "Apache-2.0 OR BSD-2-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "packaging",
-   "version": "26.0",
+   "version": "26.4",
    "where": [
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
     "aria-sandbox"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "Apache-2.0 OR BSD-2-Clause",
+   "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
-   "name": "packaging",
-   "version": "26.3",
+   "name": "pandas",
+   "version": "3.1.2",
    "where": [
-    "aria-api",
-    "aria-brain",
-    "aria-engine"
+    "aria-mlx-mac"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "pgvector",
-   "version": "0.5.0",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pathspec",
+   "version": "1.1.1",
    "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "peewee",
+   "version": "3.19.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1329,7 +1988,88 @@
    "name": "pgvector",
    "version": "0.5.1",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT-CMU",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "pillow",
+   "version": "13.0.0",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pip",
+   "version": "26.3.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pip-api",
+   "version": "0.0.35",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pip-audit",
+   "version": "2.10.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pip-requirements-parser",
+   "version": "32.0.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "platformdirs",
+   "version": "4.16.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "playwright",
+   "version": "1.66.1",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1338,9 +2078,11 @@
    "licence": "MIT",
    "licence_source": "installed metadata (classifier)",
    "name": "pluggy",
-   "version": "1.6.0",
+   "version": "1.7.0",
    "where": [
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
     "aria-sandbox"
    ]
@@ -1351,22 +2093,13 @@
    "licence": "Apache-2.0 AND BSD-2-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "prometheus-client",
-   "version": "0.26.0",
+   "version": "0.27.0",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "ISC",
-   "licence_source": "installed metadata (License)",
-   "name": "prometheus-fastapi-instrumentator",
-   "version": "8.1.0",
-   "where": [
-    "aria-api"
    ]
   },
   {
@@ -1377,7 +2110,10 @@
    "name": "prometheus-fastapi-instrumentator",
    "version": "8.1.1",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1391,7 +2127,20 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "protobuf",
+   "version": "7.37.1",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1404,6 +2153,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1415,19 +2166,11 @@
    "name": "psycopg",
    "version": "3.3.10",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "LGPL-3.0-only",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "psycopg",
-   "version": "3.3.6",
-   "where": [
-    "aria-api"
    ]
   },
   {
@@ -1438,19 +2181,11 @@
    "name": "psycopg-binary",
    "version": "3.3.10",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "LGPL-3.0-only",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "psycopg-binary",
-   "version": "3.3.6",
-   "where": [
-    "aria-api"
    ]
   },
   {
@@ -1461,7 +2196,41 @@
    "name": "psycopg2-binary",
    "version": "2.9.13",
    "where": [
+    "aria-ci",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "py-serializable",
+   "version": "2.2.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "py-spy",
+   "version": "0.4.4",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "pyarrow",
+   "version": "26.0.1",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1470,23 +2239,15 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "pycparser",
-   "version": "3.0",
+   "version": "3.12",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-web"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "pydantic",
-   "version": "2.13.5",
-   "where": [
-    "aria-brain",
-    "aria-engine"
    ]
   },
   {
@@ -1497,19 +2258,12 @@
    "name": "pydantic",
    "version": "2.14.4",
    "where": [
-    "aria-api"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "pydantic-core",
-   "version": "2.46.5",
-   "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1520,19 +2274,12 @@
    "name": "pydantic-core",
    "version": "2.50.5",
    "where": [
-    "aria-api"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "pydantic-settings",
-   "version": "2.15.0",
-   "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1541,20 +2288,13 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "pydantic-settings",
-   "version": "2.16.0",
+   "version": "2.16.4",
    "where": [
-    "aria-api"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "BSD-3-Clause",
-   "licence_source": "installed metadata (classifier)",
-   "name": "pygments",
-   "version": "2.19.2",
-   "where": [
-    "aria-sandbox"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine"
    ]
   },
   {
@@ -1566,7 +2306,11 @@
    "version": "2.21.0",
    "where": [
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -1577,7 +2321,10 @@
    "name": "pyjwt",
    "version": "2.15.1",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1585,23 +2332,23 @@
    "digest": "",
    "kind": "pypi",
    "licence": "Apache-2.0",
-   "licence_source": "installed metadata (classifier)",
+   "licence_source": "installed metadata (License)",
    "name": "pyopenssl",
-   "version": "26.4.0",
+   "version": "26.5.1",
    "where": [
+    "aria-ci",
     "aria-web"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "pytest",
-   "version": "9.1.1",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pyparsing",
+   "version": "3.3.4",
    "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-dev"
    ]
   },
   {
@@ -1612,6 +2359,10 @@
    "name": "pytest",
    "version": "9.2.0",
    "where": [
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
     "aria-sandbox"
    ]
   },
@@ -1621,21 +2372,34 @@
    "licence": "Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "pytest-asyncio",
-   "version": "1.4.0",
+   "version": "1.5.0",
    "where": [
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "Apache-2.0 AND BSD-3-Clause",
-   "licence_source": "installed metadata (classifier)",
-   "name": "python-dateutil",
-   "version": "2.9.0.post0",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pytest-cov",
+   "version": "7.1.0",
    "where": [
-    "aria-api"
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (classifier)",
+   "name": "pytest-playwright",
+   "version": "0.10.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1646,8 +2410,12 @@
    "name": "python-dateutil",
    "version": "4.0.0",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1660,7 +2428,20 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "python-engineio",
+   "version": "4.15.3",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1669,23 +2450,72 @@
    "licence": "Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "python-multipart",
-   "version": "0.0.32",
+   "version": "0.0.37",
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
    "licence": "MIT",
-   "licence_source": "installed metadata (classifier)",
-   "name": "pyyaml",
-   "version": "6.0.3",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "python-slugify",
+   "version": "9.2.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "python-socketio",
+   "version": "5.20.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pytokens",
+   "version": "0.4.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pyupgrade",
+   "version": "3.22.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pywin32",
+   "version": "312",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1697,7 +2527,24 @@
    "name": "pyyaml",
    "version": "6.0.5",
    "where": [
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
     "aria-sandbox"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "pyzmq",
+   "version": "27.3.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1710,6 +2557,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1719,11 +2568,14 @@
    "licence": "Apache-2.0 AND CNRI-Python",
    "licence_source": "installed metadata (License-Expression)",
    "name": "regex",
-   "version": "2026.9.29",
+   "version": "2026.12.19",
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1736,8 +2588,23 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (classifier)",
+   "name": "rich",
+   "version": "15.0.0",
+   "where": [
+    "aria-dev",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1750,7 +2617,31 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "ruamel-yaml",
+   "version": "0.19.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "ruff",
+   "version": "0.17.8",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1763,7 +2654,20 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (classifier)",
+   "name": "safetensors",
+   "version": "0.8.0",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1772,9 +2676,10 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "scikit-learn",
-   "version": "1.9.1",
+   "version": "1.10.0",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci"
    ]
   },
   {
@@ -1785,18 +2690,75 @@
    "name": "scipy",
    "version": "1.18.1",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci",
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "semantic-version",
+   "version": "2.10.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "semgrep",
+   "version": "1.190.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "sentencepiece",
+   "version": "0.2.3",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
    "licence": "MIT",
-   "licence_source": "installed metadata (classifier)",
-   "name": "six",
-   "version": "1.17.0",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "setuptools",
+   "version": "84.2.1",
    "where": [
-    "aria-api"
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "ISC",
+   "licence_source": "installed metadata (classifier)",
+   "name": "shellingham",
+   "version": "1.5.4",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "simple-websocket",
+   "version": "1.1.0",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1809,7 +2771,31 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "sortedcontainers",
+   "version": "2.4.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "sounddevice",
+   "version": "0.5.6",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1822,6 +2808,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1831,9 +2819,12 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "sse-starlette",
-   "version": "3.5.0",
+   "version": "4.0.1",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1843,32 +2834,25 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "starlette",
-   "version": "1.7.0",
+   "version": "1.11.2",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "BSD-3-Clause",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "starlette",
-   "version": "1.9.0",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "stevedore",
+   "version": "5.10.0",
    "where": [
-    "aria-api"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "strawberry-graphql",
-   "version": "0.336.0",
-   "where": [
-    "aria-api"
+    "aria-dev"
    ]
   },
   {
@@ -1879,7 +2863,10 @@
    "name": "strawberry-graphql",
    "version": "0.347.3",
    "where": [
+    "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -1889,21 +2876,58 @@
    "licence": "MIT OR Apache-2.0",
    "licence_source": "installed metadata (License-Expression)",
    "name": "structlog",
-   "version": "24.4.0",
+   "version": "26.1.0",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT OR Apache-2.0",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "structlog",
-   "version": "25.5.0",
-   "where": [
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
     "aria-sandbox"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (classifier)",
+   "name": "sympy",
+   "version": "1.14.0",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "testcontainers",
+   "version": "4.15.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Artistic License AND GNU General Public License (GPL) AND GNU General Public License v2 or later (GPLv2+)",
+   "licence_source": "installed metadata (classifier)",
+   "name": "text-unidecode",
+   "version": "1.3",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "textual",
+   "version": "8.2.8",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -1912,9 +2936,10 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "threadpoolctl",
-   "version": "3.7.0",
+   "version": "3.8.0",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci"
    ]
   },
   {
@@ -1927,19 +2952,20 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "Apache-2.0",
-   "licence_source": "installed metadata (classifier)",
-   "name": "tokenizers",
-   "version": "0.23.2",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "tokenize-rt",
+   "version": "6.2.0",
    "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-dev"
    ]
   },
   {
@@ -1950,7 +2976,67 @@
    "name": "tokenizers",
    "version": "0.23.3",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "tomli",
+   "version": "2.4.1",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "tomli-w",
+   "version": "1.2.0",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "tomlkit",
+   "version": "0.15.3",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "torch",
+   "version": "2.16.0",
+   "where": [
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-3-Clause",
+   "licence_source": "installed metadata (License)",
+   "name": "torchvision",
+   "version": "0.29.2",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1959,23 +3045,25 @@
    "licence": "MPL-2.0 AND MIT",
    "licence_source": "installed metadata (License)",
    "name": "tqdm",
-   "version": "4.70.1",
+   "version": "4.70.2",
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "truststore",
-   "version": "0.10.4",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License)",
+   "name": "transformers",
+   "version": "5.27.1",
    "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1986,7 +3074,23 @@
    "name": "truststore",
    "version": "0.10.5",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "typer",
+   "version": "0.29.5",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
@@ -1999,7 +3103,11 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -2008,11 +3116,14 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "typing-inspection",
-   "version": "0.4.4",
+   "version": "0.4.5",
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -2023,8 +3134,12 @@
    "name": "tzdata",
    "version": "2026.6",
    "where": [
+    "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -2033,10 +3148,12 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "tzlocal",
-   "version": "5.4.4",
+   "version": "5.4.5",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -2046,11 +3163,14 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "urllib3",
-   "version": "2.8.0",
+   "version": "2.8.1",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine",
+    "aria-mlx-mac",
     "aria-web"
    ]
   },
@@ -2064,7 +3184,10 @@
    "where": [
     "aria-api",
     "aria-brain",
-    "aria-engine"
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -2073,10 +3196,12 @@
    "licence": "Apache-2.0 AND MIT",
    "licence_source": "installed metadata (classifier)",
    "name": "uvloop",
-   "version": "0.23.0",
+   "version": "0.24.0",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -2090,19 +3215,31 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "BSD-3-Clause",
-   "licence_source": "installed metadata (classifier)",
-   "name": "websockets",
-   "version": "14.2",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "wcmatch",
+   "version": "8.5.2",
    "where": [
-    "aria-brain",
-    "aria-engine"
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "websocket-client",
+   "version": "1.9.2",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -2111,9 +3248,14 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "websockets",
-   "version": "17.2",
+   "version": "17.4",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-brain",
+    "aria-ci",
+    "aria-dev",
+    "aria-engine",
+    "aria-mlx-mac"
    ]
   },
   {
@@ -2122,9 +3264,33 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "werkzeug",
-   "version": "3.1.8",
+   "version": "3.1.9",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "wrapt",
+   "version": "2.5.2",
+   "where": [
+    "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "wsproto",
+   "version": "1.3.2",
+   "where": [
+    "aria-dev"
    ]
   },
   {
@@ -2133,9 +3299,21 @@
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (classifier)",
    "name": "wtforms",
-   "version": "3.2.2",
+   "version": "3.3.2",
    "where": [
+    "aria-ci",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-2-Clause",
+   "licence_source": "installed metadata (License)",
+   "name": "xxhash",
+   "version": "4.1.0",
+   "where": [
+    "aria-mlx-mac"
    ]
   },
   {
@@ -2148,6 +3326,8 @@
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -2157,10 +3337,12 @@
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "zipp",
-   "version": "4.1.1",
+   "version": "4.1.2",
    "where": [
     "aria-api",
     "aria-brain",
+    "aria-ci",
+    "aria-dev",
     "aria-engine"
    ]
   },
@@ -2172,6 +3354,8 @@
    "name": "zope-event",
    "version": "6.2",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
    ]
   },
@@ -2181,8 +3365,10 @@
    "licence": "ZPL-2.1",
    "licence_source": "installed metadata (License-Expression)",
    "name": "zope-interface",
-   "version": "8.6",
+   "version": "8.7",
    "where": [
+    "aria-ci",
+    "aria-dev",
     "aria-web"
    ]
   }

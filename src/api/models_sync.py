@@ -1,9 +1,8 @@
 """
 Sync models.yaml → llm_models DB table on startup.
 
-Idempotent: inserts new models, updates existing ones, never deletes.
-Respects ``app_managed`` flag — rows edited via API/UI are skipped
-unless ``force=True`` is passed.
+Idempotent: inserts and updates catalog models, and removes rows no longer in the catalog.
+Respects ``app_managed`` for catalog rows — edited rows are skipped unless ``force=True``.
 Called from main.py lifespan.
 """
 import logging
@@ -11,7 +10,6 @@ from datetime import datetime, timezone
 from typing import Any
 
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = logging.getLogger("aria.api.models_sync")
 
@@ -23,7 +21,7 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
         db_factory: Async session factory.
         force: If True, overwrite even ``app_managed`` rows.
 
-    Returns {"inserted": N, "updated": N, "skipped": N, "total": N}.
+    Returns counts for inserted, updated, skipped, removed, and total catalog rows.
     """
     from db.models import LlmModelEntry
 
@@ -58,19 +56,16 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
     inserted = 0
     updated = 0
     skipped = 0
+    deleted = 0
 
     async with db_factory() as db:
-        # Delete or remap stale app-managed rows whose ID is no longer in YAML.
-        # Historical model_usage rows are intentionally left untouched.
+        # The catalog is authoritative for available model IDs. Historical usage rows are untouched.
         catalog_ids = set(models_raw)
-        stale = await db.execute(
-            select(LlmModelEntry).where(
-                LlmModelEntry.app_managed == True,  # noqa: E712
-            )
-        )
+        stale = await db.execute(select(LlmModelEntry))
         for row in stale.scalars().all():
             if row.id not in catalog_ids:
                 await db.delete(row)
+                deleted += 1
 
         for model_id, entry in models_raw.items():
             litellm_block = entry.get("litellm", {})
@@ -120,7 +115,13 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
 
     total = inserted + updated
     logger.info(
-        "Models sync: %d inserted, %d updated, %d skipped (%d total)",
-        inserted, updated, skipped, total,
+        "Models sync: %d inserted, %d updated, %d skipped, %d removed (%d total)",
+        inserted, updated, skipped, deleted, total,
     )
-    return {"inserted": inserted, "updated": updated, "skipped": skipped, "total": total}
+    return {
+        "inserted": inserted,
+        "updated": updated,
+        "skipped": skipped,
+        "deleted": deleted,
+        "total": total,
+    }

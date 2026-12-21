@@ -14,7 +14,7 @@ function escapeHtml(str) {
     if (str == null) return '';
     const div = document.createElement('div');
     div.appendChild(document.createTextNode(String(str)));
-    return div.innerHTML;
+    return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 window.escapeHtml = escapeHtml;
 

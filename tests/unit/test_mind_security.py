@@ -289,6 +289,6 @@ def test_contains_sensitive_false_for_clean_text():
 
 
 def test_filter_output_strict_mode_redacts_file_paths():
-    text = "Error occurred at /usr/local/lib/python3.13/site-packages/foo.py"
+    text = "Error occurred at /usr/local/lib/python3.14/site-packages/foo.py"
     filtered = OutputFilter.filter_output(text, strict=True)
     assert "[REDACTED_PATH]" in filtered

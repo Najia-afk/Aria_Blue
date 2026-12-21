@@ -146,6 +146,18 @@ async def test_spending_stops_when_a_cost_cannot_be_recorded():
 
 
 @pytest.mark.asyncio
+async def test_withheld_budget_is_not_treated_as_an_empty_ledger():
+    skill = _skill()
+    skill._api.get_memory = AsyncMock(return_value=SkillResult.ok({"withheld": {"internal": 1}}))
+
+    result = await skill.create_post(draft_id=_post(skill, "A thought"))
+
+    assert not result.success and "budget record could not be read" in result.error
+    skill._client.request.assert_not_called()
+    skill._api.set_memory.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_writers_draft_becomes_the_published_record():
     skill = _skill()
     thought, real_answer = _post(skill, "A thought"), _answer(skill, "A real answer")

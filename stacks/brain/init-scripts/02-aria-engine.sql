@@ -392,5 +392,5 @@ CREATE INDEX IF NOT EXISTS idx_rlw_updated  ON aria_engine.rate_limit_windows(up
 -- Seed default agent
 -- ============================================================================
 INSERT INTO aria_engine.agent_state (agent_id, display_name, model, system_prompt, status)
-VALUES ('aria', 'Aria (Orchestrator)', 'trinity', 'You are Aria, an autonomous AI agent.', 'idle')
+VALUES ('aria', 'Aria (Orchestrator)', 'openrouter_free', 'You are Aria, an autonomous AI agent.', 'idle')
 ON CONFLICT (agent_id) DO NOTHING;

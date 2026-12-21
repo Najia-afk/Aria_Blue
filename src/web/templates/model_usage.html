@@ -404,9 +404,15 @@ let usagePager;
 let _usageRequestSeq = 0;
 let _dashboardRefreshInFlight = false;
 
-function safeModelName(model) {
+function displayModelName(model) {
     const value = (model ?? '').toString().trim();
     return value || 'unknown';
+}
+
+function modelNameHtml(model) {
+    return displayModelName(model).replace(/[&<>"']/g, char => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+    })[char]);
 }
 
 function safeNumber(value, fallback = 0) {
@@ -415,7 +421,7 @@ function safeNumber(value, fallback = 0) {
 }
 
 function skillDisplayName(model) {
-    const name = safeModelName(model);
+    const name = displayModelName(model);
     return name.startsWith('skill:') ? name.slice(6) : name;
 }
 
@@ -555,7 +561,7 @@ function renderModelUsageOverview() {
     if (topLLM.length > 0) {
         overviewLLMBody.innerHTML = topLLM.map(m => `
             <tr>
-                <td><span class="model-name">${safeModelName(m.model)}</span></td>
+                <td><span class="model-name">${modelNameHtml(m.display_model || m.response_model || m.model)}</span></td>
                 <td><span class="provider-badge">${m.provider || '-'}</span></td>
                 <td>${safeNumber(m.requests)}</td>
                 <td>${formatNumber(safeNumber(m.input_tokens) + safeNumber(m.output_tokens))}</td>
@@ -605,7 +611,7 @@ function renderLLMTab() {
     document.getElementById('llm-stat-cost').textContent = formatCost(llmCost);
 
     // ── Chart: Requests per Model (horizontal bar) ──
-    const modelNames = llmModels.slice(0, 10).map(m => safeModelName(m.model));
+    const modelNames = llmModels.slice(0, 10).map(m => displayModelName(m.display_model || m.response_model || m.model));
     const modelReqs = llmModels.slice(0, 10).map(m => safeNumber(m.requests));
     const modelColors = llmModels.slice(0, 10).map(m => providerColor(llmModels, m.provider || 'unknown'));
     ARIAChartHelpers.renderChart(_charts, 'chart-llm-models', 'bar', {
@@ -621,7 +627,7 @@ function renderLLMTab() {
     // ── Chart: Input vs Output tokens (bar) ──
     const topByTokens = llmModels.filter(m => safeNumber(m.input_tokens) + safeNumber(m.output_tokens) > 0).slice(0, 8);
     ARIAChartHelpers.renderChart(_charts, 'chart-llm-tokens', 'bar', {
-        labels: topByTokens.map(m => safeModelName(m.model)),
+        labels: topByTokens.map(m => displayModelName(m.display_model || m.response_model || m.model)),
         datasets: [
             {
                 label: 'Input',
@@ -643,7 +649,7 @@ function renderLLMTab() {
     if (llmModels.length > 0) {
         llmBody.innerHTML = llmModels.map(m => `
             <tr>
-                <td><span class="model-name">🧠 ${safeModelName(m.model)}</span></td>
+                <td><span class="model-name">🧠 ${modelNameHtml(m.display_model || m.response_model || m.model)}</span></td>
                 <td><span class="provider-badge">${m.provider || '-'}</span></td>
                 <td>${safeNumber(m.requests)}</td>
                 <td>${formatNumber(safeNumber(m.input_tokens))}</td>
@@ -663,7 +669,7 @@ function renderRecentLLM() {
     if (llmRecent.length > 0) {
         body.innerHTML = llmRecent.map(u => `
             <tr>
-                <td><span class="model-name">🧠 ${safeModelName(u.model)}</span></td>
+                <td><span class="model-name">🧠 ${modelNameHtml(u.display_model || u.response_model || u.model)}</span></td>
                 <td><span class="provider-badge">${u.provider || '-'}</span></td>
                 <td>${formatNumber(safeNumber(u.input_tokens))}</td>
                 <td>${formatNumber(safeNumber(u.output_tokens))}</td>

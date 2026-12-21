@@ -296,7 +296,7 @@ For each tool, record one of:
 | MLX Server | Running (Apple Silicon) | Not available |
 | Ollama | Running (11434) | May not be installed |
 | Sandbox | `--profile sandbox` | Must start manually |
-| Model: `qwen3-mlx` | Available (primary local) | Unavailable — use free models |
+| Model: `routing.primary` from `aria_models/models.yaml` | Read the active catalog selection | Use the configured fallback chain |
 | Telegram | Webhook registered | Likely not configured |
 | Service Host | `[address]` | `localhost` |
 

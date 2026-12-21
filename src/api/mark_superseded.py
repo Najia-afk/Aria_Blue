@@ -70,6 +70,7 @@ async def run(args: argparse.Namespace, session_factory=None, out=print) -> dict
     from sqlalchemy import func, select
 
     from db.models import SemanticMemory
+    from aria_engine import memory_scope
     from routers.memory_validity import mark_superseded, store_correction
 
     if session_factory is None:
@@ -91,7 +92,9 @@ async def run(args: argparse.Namespace, session_factory=None, out=print) -> dict
         if not rows:
             out(f"Nothing was written: {selected} memories selected, all of them already marked.")
             return counts
-        new_id = await store_correction(db, _NO_REQUEST, args.correction, args.marked_by, args.reason)
+        sensitivity = memory_scope.stricter(*(getattr(row, "sensitivity", None) for row in rows))
+        new_id = await store_correction(db, _NO_REQUEST, args.correction, args.marked_by, args.reason,
+                                        sensitivity=sensitivity)
         for row in rows:
             if row.id != new_id:
                 mark_superseded(row, new_id, args.marked_by, args.reason)

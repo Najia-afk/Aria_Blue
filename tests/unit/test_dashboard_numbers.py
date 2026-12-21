@@ -21,7 +21,7 @@ from tests.unit.test_soul_and_swarm_pages import ADMIN, ORIGIN, STANDARD, STATIC
 
 NOW = "2026-06-15T10:00:00Z"
 # Chart.js is not loaded (no network): the pages get a stand-in that keeps what they draw.
-STUBS = {"chart.js": """
+STUBS = {"chart.umd.min.js": """
     window.__charts = {};
     window.Chart = class {
         constructor(ctx, config) { this.options = config.options || {}; window.__charts[ctx.canvas.id] = config.data; }
@@ -62,8 +62,7 @@ def viewer(browser):
 
 
 def open_page(page, dashboard, path, theme="dark", stubs=STUBS):
-    """Open a rendered dashboard page. Its /api calls go through the dashboard's proxy; a script of
-    another origin is answered with its stand-in from `stubs` (by file name), or with nothing."""
+    """Open a rendered dashboard page, replacing scripts named in `stubs` with their stand-ins."""
     html = dashboard.client.get(path).get_data(as_text=True)
     seen = SimpleNamespace(errors=[], requests=[])
     page.on("pageerror", lambda error: seen.errors.append(str(error)))
@@ -74,6 +73,8 @@ def open_page(page, dashboard, path, theme="dark", stubs=STUBS):
             route.fulfill(status=200, content_type="application/javascript", body=stubs.get(url.path.rsplit("/", 1)[-1], ""))
         elif url.path == path:
             route.fulfill(status=200, content_type="text/html", body=html)
+        elif url.path.startswith("/static/") and url.path.rsplit("/", 1)[-1] in stubs:
+            route.fulfill(status=200, content_type="application/javascript", body=stubs[url.path.rsplit("/", 1)[-1]])
         elif url.path.startswith("/static/") and (STATIC / url.path[len("/static/"):]).is_file():
             route.fulfill(path=str(STATIC / url.path[len("/static/"):]))
         else:
@@ -94,6 +95,15 @@ def texts(page, *ids):
 
 def settle(page, expression):
     page.wait_for_function(expression)
+
+
+def test_embedding_explorer_shows_unverified_space_warning(viewer, dashboard):
+    warning = "Some embeddings have unverified model provenance."
+    dashboard.api["/memories/embedding-projection"] = {"points": [], "embedding_warning": warning}
+    seen = open_page(viewer, dashboard, "/embedding-explorer")
+    settle(viewer, "() => !document.getElementById('projectionWarning').hidden")
+    assert viewer.locator("#projectionWarning").inner_text() == warning
+    assert not seen.errors
 
 
 # ── What the Operations Hub read: the hub is folded into Home (14-W), its figures are tested there ──
@@ -456,6 +466,43 @@ def test_allowance_page_shows_the_figures_of_the_api_and_each_job_that_did_not_r
     assert {call["method"] for call in dashboard.sent} == {"GET"}
     for call in dashboard.sent:
         assert call["headers"].get("X-API-Key") == STANDARD and ADMIN not in call["headers"].values()
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("width", [1440, 948, 375])
+def test_allowance_job_columns_remain_readable_with_a_long_error(viewer, dashboard, width):
+    viewer.set_viewport_size({"width": width, "height": 900})
+    reason = "Timeout after 60s: " + "x" * 1000 + "<img src=x onerror=window.__xss=1>"
+    cron = {"jobs": [{
+        "name": "database_maintenance", "last_status": "failed",
+        "last_error": reason,
+        "last_run_at": "2026-06-15T10:00:00Z", "fail_count": 3, "run_count": 6,
+    }]}
+    dashboard.api.update({
+        **ALLOWANCE_API, "/engine/cron": cron,
+        "/heartbeat": {"heartbeats": [{"job_name": "database_maintenance", "status": "error",
+                                       "details": {"raw": reason}}]},
+    })
+    seen = open_page(viewer, dashboard, "/operations/allowance/")
+    settle(viewer, ALLOWANCE_LOADED)
+
+    table = viewer.locator("#jobs-not-run").locator("..")
+    widths = table.locator("thead th").evaluate_all(
+        "cells => cells.map(cell => cell.getBoundingClientRect().width)"
+    )
+    assert all(actual >= minimum for actual, minimum in zip(widths, [140, 95, 220, 140, 70]))
+    assert table.locator("thead").evaluate("(el) => el.getBoundingClientRect().height") < 75
+    for selector, column in [("#jobs-not-run", 2), ("#runs-not-done", 3)]:
+        cell = viewer.locator(f"{selector} tr").first.locator("td").nth(column)
+        assert cell.bounding_box()["height"] < 180
+        details = cell.locator("details")
+        assert details.count() == 1 and not details.locator("pre").is_visible()
+        details.locator("summary").click()
+        assert details.locator("pre").text_content() == reason
+        assert details.locator("pre").evaluate("(el) => el.scrollHeight > el.clientHeight")
+        assert cell.locator("img").count() == 0
+    if width == 375:
+        assert table.evaluate("(el) => el.parentElement.scrollWidth > el.parentElement.clientWidth")
     assert seen.errors == []
 
 
@@ -822,7 +869,7 @@ def test_markup_in_an_answer_is_shown_as_text_on_the_corrected_pages(viewer, das
     ("/chat/", "Aria Chat", 'id="chatTitle"'),
     ("/memory-cache", "Memory Cache", "<h1>🧠 Memory Cache</h1>"),
     ("/models", "Models", "<h1>🤖 Models</h1>"),
-    ("/", "Home", "<h1>Aria Blue</h1>"),
+    ("/", "Aria Blue - Home", "<h1>Aria Blue</h1>"),
     ("/memories", "Memories - Aria", "<h1>💾 Aria's Memories</h1>"),
 ])
 def test_corrected_pages_keep_their_title_and_heading_and_hold_no_stronger_key(dashboard, path, title, heading):

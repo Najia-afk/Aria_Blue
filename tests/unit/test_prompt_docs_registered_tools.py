@@ -246,10 +246,10 @@ def test_agent_models_exist_in_models_yaml():
     assert not sorted(set(named) - valid - routing_tokens)
 
 
-def test_ollama_default_names_a_model_ollama_serves():
-    """The ollama skill's default must be an Ollama model name, resolved through models.yaml."""
+def test_ollama_default_is_empty_when_no_ollama_model_is_configured():
+    """An inactive Ollama route must not supply a default model."""
     from aria_models.loader import get_model_entry, get_ollama_model_name, get_task_model
 
     name = get_ollama_model_name()
     entry = get_model_entry(get_task_model("ollama_default"))
-    assert name and entry["litellm"]["model"] == f"ollama/{name}"
+    assert name == "" and entry is None

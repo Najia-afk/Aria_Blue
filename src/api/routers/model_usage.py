@@ -10,15 +10,16 @@ import logging
 import uuid
 from datetime import datetime, timedelta, timezone
 
+from db.models import ModelUsage
+from deps import get_db
 from fastapi import APIRouter, Depends, HTTPException
+from pagination import build_paginated_response
+from schemas.requests import CreateModelUsage
 from sqlalchemy import and_, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS, usage_row
-from db.models import ModelUsage
-from deps import get_db
-from pagination import build_paginated_response
-from schemas.requests import CreateModelUsage
+from aria_models.loader import get_model_display_name, load_catalog
 
 router = APIRouter(tags=["Model Usage"])
 # Deleting a row changes what a count of requests reads: main.py mounts this router with the admin key.
@@ -74,7 +75,7 @@ async def get_model_usage(
     source: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Model usage from aria_data.model_usage (single source of truth)."""
+    """Model usage, with the provider's answering model and a catalog-derived display name."""
     cutoff: datetime | None = None
     if hours is not None and int(hours) > 0:
         cutoff = datetime.now(timezone.utc) - timedelta(hours=int(hours))
@@ -101,12 +102,15 @@ async def get_model_usage(
     rows = (await db.execute(page_stmt)).scalars().all()
 
     items = []
+    catalog = load_catalog()
     for r in rows:
         if _is_test_usage_entry(r.model, r.provider):
             continue
         items.append({
             "id": str(r.id),
             "model": r.model,
+            "response_model": r.response_model,
+            "display_model": get_model_display_name(r.model, r.response_model, r.provider, catalog),
             "provider": r.provider,
             "input_tokens": r.input_tokens or 0,
             "output_tokens": r.output_tokens or 0,
@@ -193,6 +197,7 @@ async def get_model_usage_stats(
         select(
             ModelUsage.model,
             ModelUsage.provider,
+            ModelUsage.response_model,
             func.count(ModelUsage.id).filter(_counts_as_request()).label("requests"),
             func.coalesce(func.sum(ModelUsage.input_tokens), 0).label("input_tokens"),
             func.coalesce(func.sum(ModelUsage.output_tokens), 0).label("output_tokens"),
@@ -200,18 +205,21 @@ async def get_model_usage_stats(
             _avg_request_latency(),
         )
         .where(window_filter)
-        .group_by(ModelUsage.model, ModelUsage.provider)
+        .group_by(ModelUsage.model, ModelUsage.provider, ModelUsage.response_model)
         .order_by(func.count(ModelUsage.id).desc())
     )
+    catalog = load_catalog()
     by_model_list = [
         {
             "model": r[0],
             "provider": r[1],
-            "requests": r[2],
-            "input_tokens": r[3],
-            "output_tokens": r[4],
-            "cost": float(r[5]),
-            "avg_latency": int(r[6]),
+            "response_model": r[2],
+            "display_model": get_model_display_name(r[0], r[2], r[1], catalog),
+            "requests": r[3],
+            "input_tokens": r[4],
+            "output_tokens": r[5],
+            "cost": float(r[6]),
+            "avg_latency": int(r[7]),
             "source": "engine",
         }
         for r in by_model_result.all()

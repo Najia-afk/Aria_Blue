@@ -48,6 +48,10 @@ def test_no_reader_types_a_category_list_or_a_root_list(rel):
     ("source.roots", ["/etc"], "source.roots"),
     ("artifacts.protected", [], "artifacts.protected"),
     ("source.read.max_lines", 0, "source.read.max_lines"),
+    ("retention.memories.working_memory_prune_interval_seconds", -1, "working_memory_prune_interval_seconds"),
+    ("retention.memories.working_memory_prune_interval_seconds", True, "working_memory_prune_interval_seconds"),
+    ("retention.memories.working_memory_prune_interval_seconds", "0", "working_memory_prune_interval_seconds"),
+    ("retention.memories.working_memory_prune_interval_seconds", 0.5, "working_memory_prune_interval_seconds"),
     ("artifacts.categories", {"Logs": {"lifetime": "forever"}}, "category 'Logs'"),
     ("artifacts.categories", {"logs": {"lifetime": "soon"}}, "artifacts.categories.logs.lifetime"),
 ])
@@ -61,6 +65,12 @@ def test_a_wrong_catalog_entry_is_refused_with_its_key(dotted, bad, named):
     with pytest.raises(ValueError) as refused:
         catalog.check_workspace(broken)
     assert named in str(refused.value)
+
+
+def test_working_memory_automatic_cleanup_can_be_disabled():
+    policy = copy.deepcopy(catalog.load_workspace())
+    policy["retention"]["memories"]["working_memory_prune_interval_seconds"] = 0
+    assert catalog.check_workspace(policy) == policy
 
 
 def test_config_route_serves_the_catalog_the_write_route_obeys(tmp_path, monkeypatch):

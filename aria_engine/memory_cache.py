@@ -481,6 +481,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
 
     try:
         from db.models import SemanticMemory
+        from aria_models.loader import get_embedding_space
         from sqlalchemy import select
         from routers.memories import generate_embedding
         import time as _time
@@ -488,7 +489,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
         _mcache = get_memory_cache()
 
         # Tier 1 — embedding cache
-        query_embedding = await generate_embedding(user_message)
+        query_embedding = await generate_embedding(user_message, purpose="query")
 
         # Tier 2 — semantic-result cache
         _sem_t0 = _time.monotonic()
@@ -518,6 +519,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
             .where(SemanticMemory.category != "sentiment_reference")
             .where(SemanticMemory.metadata_json["is_reference"].astext.is_distinct_from("true"))
             .where(SemanticMemory.metadata_json["is_fallback_embedding"].astext.is_distinct_from("true"))
+            .where(SemanticMemory.metadata_json["embedding_space"].astext == get_embedding_space())
             .order_by("distance")
             .limit(SEMANTIC_MEMORY_LIMIT * 4)
         )

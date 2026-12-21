@@ -9,13 +9,16 @@ as contested, and recall sends the memory again (aria_engine.memory_cache).
 
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine import memory_scope
 from aria_engine.memory_cache import CONTESTS_KEY, SUPERSEDED_CHAIN_MAX, VALIDITY_KEY, get_memory_cache
+from caller_scope import caller_scope
 from db.models import SemanticMemory
 from deps import get_db, refuse_test_write, registered_caller
 from routers.memories import store_semantic_memory
@@ -44,14 +47,16 @@ class ContestMemoryMark(BaseModel):
     contested_by: str | None = None
 
 
-async def _memory(db: AsyncSession, memory_id: uuid.UUID) -> SemanticMemory:
-    row = (await db.execute(select(SemanticMemory).where(SemanticMemory.id == memory_id).limit(1))).scalars().first()
+async def _memory(db: AsyncSession, memory_id: uuid.UUID, reader: str) -> SemanticMemory:
+    row = (await db.execute(select(SemanticMemory).where(
+        SemanticMemory.id == memory_id, memory_scope.readable(SemanticMemory, reader),
+    ).limit(1))).scalars().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Semantic memory not found")
     return row
 
 
-async def _refuse_a_circle(db: AsyncSession, old_id: uuid.UUID, replacement: SemanticMemory) -> None:
+async def _refuse_a_circle(db: AsyncSession, old_id: uuid.UUID, replacement: SemanticMemory, reader: str) -> None:
     """A mark never leads back to the row it is on, directly or through the marks behind it."""
     row = replacement
     for _ in range(SUPERSEDED_CHAIN_MAX):
@@ -60,7 +65,7 @@ async def _refuse_a_circle(db: AsyncSession, old_id: uuid.UUID, replacement: Sem
                 "Nothing was marked: the memory named as the replacement is this memory, or is itself superseded by it."))
         if row.superseded_by is None:
             return
-        row = await _memory(db, row.superseded_by)
+        row = await _memory(db, row.superseded_by, reader)
     raise HTTPException(status_code=422, detail=(
         f"Nothing was marked: the memory named as the replacement has more than {SUPERSEDED_CHAIN_MAX} marks behind it."))
 
@@ -78,7 +83,7 @@ def mark_superseded(old: SemanticMemory, new_id: uuid.UUID, marked_by: str, reas
 
 async def store_correction(
     db: AsyncSession, request, text: str, marked_by: str, reason: str | None,
-    corrects: SemanticMemory | None = None,
+    corrects: SemanticMemory | None = None, scope: Any = None, sensitivity: str | None = None,
 ) -> uuid.UUID:
     """Store a correction as a semantic memory, the way any semantic memory is stored, and answer its id.
 
@@ -88,7 +93,8 @@ async def store_correction(
     importance = max(float(getattr(corrects, "importance", None) or 0), CORRECTION_MIN_IMPORTANCE)
     stored = await store_semantic_memory(CreateSemanticMemory(
         content=text, category=CORRECTION_CATEGORY, importance=importance, source=marked_by, metadata=metadata,
-    ), request, db)
+        sensitivity=sensitivity or getattr(corrects, "sensitivity", None),
+    ), request, scope=memory_scope.as_scope(scope), db=db)
     return uuid.UUID(stored["id"])
 
 
@@ -96,6 +102,7 @@ async def store_correction(
 async def supersede_memory(
     memory_id: uuid.UUID, body: SupersedeMemory, request: Request,
     db: AsyncSession = Depends(get_db),
+    scope: Any = Depends(caller_scope),
 ):
     """Mark a semantic memory as superseded, by a correction given as text or by a stored memory.
 
@@ -109,16 +116,19 @@ async def supersede_memory(
         raise HTTPException(status_code=422, detail=(
             "Nothing was marked: give 'correction' (the text that replaces the memory) or "
             "'superseded_by' (the id of a stored memory), one of the two."))
-    old = await _memory(db, memory_id)
+    caller = memory_scope.as_scope(scope)
+    old = await _memory(db, memory_id, caller.reader)
     if old.superseded_by is not None:
         raise HTTPException(status_code=409, detail=(
             f"Nothing was marked: this memory is already superseded by {old.superseded_by}. "
             "To correct it again, mark that memory; to dispute the mark, contest it."))
     if body.superseded_by is not None:
-        await _refuse_a_circle(db, old.id, await _memory(db, body.superseded_by))
+        await _refuse_a_circle(db, old.id, await _memory(db, body.superseded_by, caller.reader), caller.reader)
         new_id = body.superseded_by
     else:
-        new_id = await store_correction(db, request, body.correction, marked_by, body.reason, corrects=old)
+        assert body.correction is not None
+        new_id = await store_correction(db, request, body.correction, marked_by, body.reason,
+                                        corrects=old, scope=caller)
     mark_superseded(old, new_id, marked_by, body.reason)
     await db.commit()
     get_memory_cache().invalidate_semantic()
@@ -130,6 +140,7 @@ async def supersede_memory(
 async def contest_memory_mark(
     memory_id: uuid.UUID, body: ContestMemoryMark, request: Request,
     db: AsyncSession = Depends(get_db),
+    scope: Any = Depends(caller_scope),
 ):
     """Contest the mark on a semantic memory, with evidence.
 
@@ -138,7 +149,7 @@ async def contest_memory_mark(
     """
     contested_by = body.contested_by or await registered_caller(request, db) or UNNAMED_CALLER
     refuse_test_write(request, source=contested_by)
-    old = await _memory(db, memory_id)
+    old = await _memory(db, memory_id, memory_scope.as_scope(scope).reader)
     if old.superseded_by is None:
         raise HTTPException(status_code=409, detail="Nothing was recorded: this memory carries no mark to contest.")
     metadata = dict(old.metadata_json or {})

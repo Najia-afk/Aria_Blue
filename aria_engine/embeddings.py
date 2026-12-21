@@ -31,6 +31,9 @@ from aria_models.loader import (
     get_embedding_context_window,
     get_embedding_dimensions,
     get_embedding_model,
+    get_embedding_prompt,
+    get_embedding_space,
+    get_model_entry,
 )
 from aria_engine.env import env
 
@@ -70,6 +73,16 @@ def vector_problem(vector: Any) -> str | None:
     return None
 
 
+def embedding_metadata() -> dict[str, Any]:
+    """Identify the catalog space used by newly stored vectors."""
+    return {
+        "embedding_model": get_embedding_model(),
+        "embedding_space": get_embedding_space(),
+        "embedding_dimensions": get_embedding_dimensions(),
+        "is_fallback_embedding": False,
+    }
+
+
 def is_cold(now: float | None = None) -> bool:
     """True when no vector came back for EMBED_IDLE_SECONDS and the cold-start wait is still to give."""
     now = time.monotonic() if now is None else now
@@ -107,17 +120,25 @@ def _reason(exc: Exception, timeout: float) -> str:
     return str(exc) if isinstance(exc, ValueError) else type(exc).__name__
 
 
-async def _request(text: str, timeout: float) -> list[float]:
+def _cache_key(text: str, purpose: str) -> str:
+    model = get_embedding_model()
+    entry = get_model_entry(model) or {}
+    model_ref = (entry.get("litellm") or {}).get("model", model)
+    return "\0".join((get_embedding_space(), str(model_ref), purpose, get_embedding_prompt(purpose), text))
+
+
+async def _request(text: str, timeout: float, purpose: str = "document") -> list[float]:
     """One request through the gateway. Raises on a transport error and on a vector that cannot be used."""
     context_window = get_embedding_context_window()
+    prompt = get_embedding_prompt(purpose)
     # Character count is an approximation, not a tokenizer; one character per
     # worst-case token gives the smallest bounded input for future Unicode text.
-    max_chars = max(1, context_window)
+    max_chars = max(1, context_window - len(prompt))
     bounded_text = text if len(text) <= max_chars else text[:max_chars]
     async with httpx.AsyncClient() as client:
         response = await client.post(
             f"{LITELLM_URL}/v1/embeddings",
-            json={"model": get_embedding_model(), "input": bounded_text},
+            json={"model": get_embedding_model(), "input": prompt + bounded_text},
             headers={"Authorization": f"Bearer {LITELLM_KEY}"},
             timeout=httpx.Timeout(timeout),
         )
@@ -129,22 +150,25 @@ async def _request(text: str, timeout: float) -> list[float]:
     return vector
 
 
-async def _request_with_retries(text: str, timeout: float, retries: int) -> list[float]:
+async def _request_with_retries(text: str, timeout: float, retries: int, purpose: str) -> list[float]:
     for attempt in range(retries + 1):
         try:
-            return await _request(text, timeout)
+            return await _request(text, timeout, purpose)
         except Exception:
             if attempt == retries:
                 raise
             await asyncio.sleep(EMBED_RETRY_BACKOFF_SECONDS * (attempt + 1))
 
 
-async def embed_text(text: str, *, timeout: float | None = None, retries: int = 0) -> list[float]:
+async def embed_text(
+    text: str, *, purpose: str = "document", timeout: float | None = None, retries: int = 0
+) -> list[float]:
     """Return the vector of ``text`` from the catalog's embedding model, or raise EmbeddingError."""
     global _breaker_until, _last_vector_at, _cold_start_spent, _last_failure
 
     cache = _memory_cache()
-    cached = cache.get_embedding(text) if cache is not None else None
+    cache_key = _cache_key(text, purpose)
+    cached = cache.get_embedding(cache_key) if cache is not None else None
     if cached is not None:
         cache.record_embedding_latency(0.0, source="cached")
         return cached
@@ -160,7 +184,7 @@ async def embed_text(text: str, *, timeout: float | None = None, retries: int = 
     if not bulk:
         timeout = EMBED_COLD_START_TIMEOUT_SECONDS if cold else EMBED_REMOTE_TIMEOUT_SECONDS
     try:
-        vector = await _request_with_retries(text, timeout, retries)
+        vector = await _request_with_retries(text, timeout, retries, purpose)
     except Exception as exc:
         if cold and isinstance(exc, httpx.TimeoutException):
             _cold_start_spent = True
@@ -174,7 +198,7 @@ async def embed_text(text: str, *, timeout: float | None = None, retries: int = 
     _last_vector_at = time.monotonic()
     _breaker_until, _cold_start_spent, _last_failure = 0.0, False, ""
     if cache is not None:
-        cache.put_embedding(text, vector)
+        cache.put_embedding(cache_key, vector)
         cache.record_embedding_latency((_last_vector_at - started) * 1000, source="remote")
         cache.record_embedding_dims(len(vector))
     return vector

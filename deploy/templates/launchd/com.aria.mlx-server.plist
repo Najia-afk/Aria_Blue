@@ -13,23 +13,17 @@
     <array>
         <string>@MLX_PYTHON@</string>
         <string>-m</string>
-        <string>mlx_lm.server</string>
+        <string>mlx_vlm.server</string>
         <string>--model</string>
         <string>@MLX_MODEL@</string>
+        <string>--embedding-model</string>
+        <string>@MLX_EMBEDDING_MODEL@</string>
         <string>--host</string>
         <string>0.0.0.0</string>
         <string>--port</string>
         <string>8080</string>
-        <string>--chat-template-args</string>
-        <string>{"enable_thinking":false}</string>
-        <string>--decode-concurrency</string>
+        <string>--max-num-seqs</string>
         <string>1</string>
-        <string>--prompt-concurrency</string>
-        <string>1</string>
-        <string>--prompt-cache-size</string>
-        <string>1</string>
-        <string>--prompt-cache-bytes</string>
-        <string>1073741824</string>
     </array>
     <key>RunAtLoad</key><true/>
     <key>KeepAlive</key><true/>

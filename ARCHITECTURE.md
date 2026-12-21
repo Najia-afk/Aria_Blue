@@ -358,7 +358,7 @@ This list stood in the README until 19 December 2026. Versions are not repeated 
 |---|---|
 | Engine | `aria_engine`: agent orchestration and tool execution, in Python |
 | Model gateway | [LiteLLM](https://github.com/BerriAI/litellm): one proxy for every model call |
-| Local models | [Ollama](https://ollama.com/) for embeddings, [MLX](https://github.com/ml-explore/mlx) on Apple Silicon for sentiment (optional); both run on the host |
+| Local models | [MLX](https://github.com/ml-explore/mlx) for sentiment and embeddings on Apple Silicon; optional [Ollama](https://ollama.com/) routes are selected in the model catalog |
 | API | [FastAPI](https://fastapi.tiangolo.com/) and [Strawberry GraphQL](https://strawberry.rocks/) |
 | ORM | [SQLAlchemy 2.0](https://www.sqlalchemy.org/), async |
 | Database | [PostgreSQL](https://www.postgresql.org/) with pgvector; Aria's database and LiteLLM's are separate |
@@ -366,7 +366,7 @@ This list stood in the README until 19 December 2026. Versions are not repeated 
 | Containers | [Docker Compose](https://docs.docker.com/compose/) |
 | Monitoring | [Prometheus](https://prometheus.io/) and [Grafana](https://grafana.com/), an optional profile |
 | Reverse proxy | [Traefik](https://traefik.io/), HTTPS |
-| Language | Python 3.13 |
+| Language | Python 3.14+ |
 
 ---
 

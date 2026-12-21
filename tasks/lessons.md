@@ -339,7 +339,7 @@ from the scheduler + LiteLLM in a separate database.
 ### Sprint 1 Execution (2026-02-11)
 
 - **Token counting formula: prefer `total_tokens || (prompt + completion)`.** Never add all three — `total_tokens` already equals `prompt + completion`. Copy-paste bugs made this 3× inflated in two locations.
-- **`tool_calling: false` must be explicit in models.yaml.** Without it, the coordinator assigns tool-needing tasks to models that 404 on tool calls. Chimera-free and trinity-free now marked.
+- **`tool_calling: false` must be explicit in models.yaml.** Without it, the coordinator assigns tool-needing tasks to models that 404 on tool calls. Each catalog entry states whether it supports tool calling.
 
 ### Sprint S-47 — Sentiment Pipeline (2026-02-16)
 

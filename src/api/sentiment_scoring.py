@@ -10,7 +10,7 @@ import os
 
 from sqlalchemy import select
 
-from aria_models.loader import get_sentiment_settings, load_catalog
+from aria_models.loader import get_embedding_space, get_sentiment_settings, load_catalog
 from db.models import SemanticMemory
 from deps import SESSION_STARTER_KEY
 
@@ -78,6 +78,7 @@ def reference_lookup(db):
         stmt = (
             select(SemanticMemory.metadata_json, distance)
             .where(SemanticMemory.category == category)
+            .where(SemanticMemory.metadata_json["embedding_space"].astext == get_embedding_space())
             .order_by("distance")
             .limit(top_k)
         )

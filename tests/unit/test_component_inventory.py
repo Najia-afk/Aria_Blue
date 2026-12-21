@@ -61,7 +61,7 @@ def tree(tmp_path):
         inventory.LIBRARIES: json.dumps({"vendored": [{"name": "chart", "version": "4.4.1", "licence": "MIT", "sha256": "f0"}],
                                          "remote": [{"name": "fonts", "requested": "unpinned", "licence": "OFL-1.1"}]}),
         inventory.POLICY: (ROOT / inventory.POLICY).read_text(encoding="utf-8"),
-        **{path: "FROM python:3.13-slim AS builder\nFROM python:3.13-slim\n" for path in inventory.DOCKERFILES},
+        **{path: "FROM python:3.14-slim AS builder\nFROM python:3.14-slim\n" for path in inventory.DOCKERFILES},
     }
     for path, text in files.items():
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)

@@ -3,9 +3,10 @@ Agent Sync — parse AGENTS.md and upsert into aria_engine.agent_state.
 
 Called by POST /agents/db/sync and optionally on startup.
 Respects ``app_managed`` flag — rows edited via API/UI are skipped
-unless ``force=True`` is passed. One exception: ``isolated`` and the
-skills of an isolated agent are declared in AGENTS.md only, so they are
-written on every row, app-managed or not.
+unless ``force=True`` is passed. A model reference missing from the active
+catalog is repaired from AGENTS.md because the configured route no longer exists.
+One exception: ``isolated`` and the skills of an isolated agent are declared
+in AGENTS.md only, so they are written on every row, app-managed or not.
 
 When ``ARIA_SKILL_AUTO_WIRE=true`` (default), the ``skills`` column is
 NOT overwritten on existing rows — the auto-wiring engine in
@@ -14,15 +15,19 @@ ToolRegistry.build_agent_skill_map() manages it instead.
 import logging
 import os
 import re
-from pathlib import Path
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import yaml
-from sqlalchemy import select, func
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from aria_models.loader import get_primary_model_full, get_fallback_chain
+from aria_models.loader import (
+    get_fallback_chain,
+    get_model_entry,
+    get_primary_model_full,
+)
 
 logger = logging.getLogger("aria.api.agents_sync")
 
@@ -202,7 +207,22 @@ async def sync_agents_from_markdown(
                 if meta != (existing.metadata_json or {}):
                     existing.metadata_json = meta
                 if existing.app_managed and not force:
-                    # Row was edited through the API/UI — don't overwrite
+                    model_repaired = False
+                    if not get_model_entry(existing.model):
+                        existing.model = agent["model"]
+                        model_repaired = True
+                    if existing.fallback_model and not get_model_entry(existing.fallback_model):
+                        existing.fallback_model = agent["fallback_model"]
+                        model_repaired = True
+                    if model_repaired:
+                        existing.updated_at = now
+                        logger.warning(
+                            "Agent %s referenced a model absent from the catalog; "
+                            "reset only unavailable model routes to AGENTS.md defaults",
+                            agent["agent_id"],
+                        )
+                        updated += 1
+                    # Preserve API/UI edits except for routes that no longer exist.
                     skipped += 1
                     continue
 

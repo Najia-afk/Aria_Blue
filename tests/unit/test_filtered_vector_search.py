@@ -67,15 +67,13 @@ async def test_filtered_search_binds_its_limits_from_configuration_and_logs_a_sh
     assert "returned 2 of the 5 rows asked" in caplog.text
 
 @pytest.mark.asyncio
-async def test_unfiltered_search_sends_only_the_query_and_answers_as_before(db):
+async def test_search_without_user_filters_still_filters_by_embedding_space(db):
     found = await memories.search_memories(query="what did we learn", limit=5, db=db, **NO_FILTER)
     by_vector = await memories.search_memories_by_vector(body=SearchByVector(embedding=[0.1] * 768, limit=5), db=db)
-    statement = memories.select.return_value.order_by.return_value.limit.return_value   # nothing added to it
-    assert [c.args for c in db.execute.await_args_list] == [(statement,), (statement,)]
-    statement.where.assert_not_called()
-    assert [m["id"] for m in found["memories"]] == [m["id"] for m in by_vector["memories"]] == ["far", "near"]   # the database's order
-    # S-175: the answer also says how many rows the caller's class kept from it; a call in the process
-    # reads as the operator, who receives every class: nothing is added to the statement, nothing is counted.
+    statement = memories.select.return_value.where.return_value.order_by.return_value.limit.return_value
+    assert _sent(db) == [SAVEPOINT, *SETTINGS, RELEASE, str(statement)] * 2
+    assert memories.select.return_value.where.call_count == 2
+    assert [m["id"] for m in found["memories"]] == [m["id"] for m in by_vector["memories"]] == ["near", "far"]
     assert (set(found), set(by_vector)) == ({"memories", "query", "withheld"}, {"memories", "count", "withheld"})
     assert found["withheld"] == by_vector["withheld"] == {}
 
@@ -97,7 +95,7 @@ async def test_setting_refused_by_the_database_is_undone_and_the_search_answers_
     with caplog.at_level("WARNING", logger=memory_cache.logger.name):
         found = await memories.search_memories(query="what did we learn", limit=5, db=db, **{**NO_FILTER, "category": "lesson"})
     assert _sent(db)[:-1] == [SAVEPOINT, *SETTINGS[:refused + 1], UNDO, RELEASE]
-    assert db.execute.await_args.args == (memories.select.return_value.order_by.return_value.limit.return_value.where.return_value,)
+    assert db.execute.await_args.args == (memories.select.return_value.where.return_value.order_by.return_value.limit.return_value.where.return_value,)
     db.rollback.assert_not_awaited()
     assert [m["id"] for m in found["memories"]] == ["far", "near"]   # the database's order, as before the fix
     assert "refused" in caplog.text

@@ -1,6 +1,6 @@
 # Dockerfile for Aria Blue — Multi-stage build
 # Stage 1: Builder — install dependencies
-FROM python:3.13-slim AS builder
+FROM python:3.14-slim AS builder
 
 WORKDIR /build
 
@@ -10,6 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Copy project metadata and source for pip install
 COPY pyproject.toml README.md LICENSE ./
+COPY stacks/brain/locks/aria-engine.txt /tmp/requirements.txt
 COPY aria_mind/ ./aria_mind/
 COPY aria_skills/ ./aria_skills/
 COPY aria_agents/ ./aria_agents/
@@ -19,10 +20,11 @@ COPY scripts/ ./scripts/
 COPY src/ ./src/
 
 # Install Python dependencies (non-editable for production)
-RUN pip install --no-cache-dir ".[checks]"
+RUN pip install --no-cache-dir -r /tmp/requirements.txt && \
+    pip install --no-cache-dir --no-deps .
 
 # Stage 2: Runtime — lean production image
-FROM python:3.13-slim
+FROM python:3.14-slim
 
 WORKDIR /app
 
@@ -31,7 +33,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Copy installed packages from builder
-COPY --from=builder /usr/local/lib/python3.13/site-packages /usr/local/lib/python3.13/site-packages
+COPY --from=builder /usr/local/lib/python3.14/site-packages /usr/local/lib/python3.14/site-packages
 COPY --from=builder /usr/local/bin /usr/local/bin
 
 # Copy application code (no tests in production)

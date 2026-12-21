@@ -523,7 +523,9 @@ body {
         <p>
             Aria isn't one agent. She's a coordinator that delegates to specialized agents, each with their own
             model tier, skill set, mind files, and timeout. Pheromone scoring determines who gets the task.
-            Full configs in <a class="file-link" href="#">aria_mind/AGENTS.md</a>.
+            Agent defaults come from <a class="file-link" href="../aria_mind/AGENTS.md">aria_mind/AGENTS.md</a>;
+            their configured model is the catalog's routing primary in
+            <a class="file-link" href="../MODELS.md">MODELS.md</a>.
         </p>
 
         <table class="roster-table">
@@ -531,7 +533,7 @@ body {
                 <tr>
                     <th>Agent</th>
                     <th>Focus</th>
-                    <th>Model</th>
+                    <th>Configured model</th>
                     <th>Skills</th>
                     <th>Timeout</th>
                     <th>Delegate When</th>
@@ -541,7 +543,7 @@ body {
                 <tr>
                     <td><strong>aria</strong></td>
                     <td><span class="roster-badge badge-orch">🎯 Orchestrator</span></td>
-                    <td>kimi</td>
+                    <td>OpenRouter Free Models Router</td>
                     <td>12 skills</td>
                     <td>1800s</td>
                     <td>Coordination, routing, task management</td>
@@ -549,7 +551,7 @@ body {
                 <tr>
                     <td><strong>devops</strong></td>
                     <td><span class="roster-badge badge-sec">🔒 DevSecOps</span></td>
-                    <td>qwen3-coder-free</td>
+                    <td>OpenRouter Free Models Router</td>
                     <td>8 skills</td>
                     <td>600s</td>
                     <td>Code, tests, security, CI/CD</td>
@@ -557,7 +559,7 @@ body {
                 <tr>
                     <td><strong>analyst</strong></td>
                     <td><span class="roster-badge badge-data">📊 Data + Trader</span></td>
-                    <td>kimi</td>
+                    <td>OpenRouter Free Models Router</td>
                     <td>8 skills</td>
                     <td>600s</td>
                     <td>Data analysis, market research, metrics</td>
@@ -565,7 +567,7 @@ body {
                 <tr>
                     <td><strong>creator</strong></td>
                     <td><span class="roster-badge badge-creative">🎨 Creative + Social</span></td>
-                    <td>trinity-free</td>
+                    <td>OpenRouter Free Models Router</td>
                     <td>8 skills</td>
                     <td>300s</td>
                     <td>Content, posts, research, community</td>
@@ -573,7 +575,7 @@ body {
                 <tr>
                     <td><strong>memory</strong></td>
                     <td><span class="roster-badge badge-memory">🧠 Memory</span></td>
-                    <td>kimi</td>
+                    <td>OpenRouter Free Models Router</td>
                     <td>7 skills</td>
                     <td>120s</td>
                     <td>Store, search, consolidate knowledge</td>
@@ -581,7 +583,7 @@ body {
                 <tr>
                     <td><strong>aria_talk</strong></td>
                     <td><span class="roster-badge badge-social">💬 Social</span></td>
-                    <td>qwen3-mlx</td>
+                    <td>OpenRouter Free Models Router</td>
                     <td>8 skills</td>
                     <td>300s</td>
                     <td>Direct conversation, chat, Q&A</td>
@@ -589,7 +591,7 @@ body {
                 <tr>
                     <td><strong>rpg_master</strong></td>
                     <td><span class="roster-badge badge-rpg">🎲 RPG Master</span></td>
-                    <td>kimi</td>
+                    <td>OpenRouter Free Models Router</td>
                     <td>6 skills</td>
                     <td>600s</td>
                     <td>All tabletop RPG sessions</td>

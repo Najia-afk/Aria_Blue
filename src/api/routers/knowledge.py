@@ -394,7 +394,7 @@ async def graph_traverse(
     start: str = Query(..., description="Starting entity ID or name"),
     relation_type: str | None = Query(None, description="Filter by relation type"),
     max_depth: int = Query(3, ge=1, le=10),
-    direction: str = Query("outgoing", regex="^(outgoing|incoming|both)$"),
+    direction: str = Query("outgoing", pattern="^(outgoing|incoming|both)$"),
     db: AsyncSession = Depends(get_db),
 ):
     """BFS traversal from a starting entity in the skill graph."""
@@ -636,7 +636,7 @@ async def kg_traverse(
     start: str = Query(..., description="Starting entity UUID, name, or 'type:name' ref"),
     relation_type: str | None = Query(None, description="Filter by relation type"),
     max_depth: int = Query(2, ge=1, le=5),
-    direction: str = Query("both", regex="^(outgoing|incoming|both)$"),
+    direction: str = Query("both", pattern="^(outgoing|incoming|both)$"),
     db: AsyncSession = Depends(get_db),
 ):
     """BFS traversal on the organic knowledge graph (knowledge_entities / knowledge_relations)."""

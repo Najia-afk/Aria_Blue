@@ -2,23 +2,23 @@
 
 Single source of truth for model definitions and routing.
 
-> Last updated: 2026-12-18
 > User-facing routing guide: [MODELS.md](../MODELS.md)
 
 - Catalog: `aria_models/models.yaml` (YAML, JSON-compatible)
 - Loader: `aria_models/loader.py`
 - Generated LiteLLM config: `stacks/brain/litellm-config.yaml`
+- Active implementations: `task_models` in `models.yaml`
+
+The selected embedding model owns its dimensions, task prompts, and `embedding_space` identity. If
+the model or prompts change, re-embed stored vectors before using semantic retrieval:
+`python scripts/reembed_vectors.py` reports candidates without writing; `--apply` requires a
+private audit path.
 
 ## Active catalog
 
-The repo keeps a small curated set of active models. This list says what each id is for; the product behind an id is named in `models.yaml` only:
-
-- `qwen3.5_mlx` — local MLX sentiment classifier only
-- `sentiment_tiny` — local Ollama model kept for explicit use; not routed automatically
-- `embedding` — local Ollama embedding model
-- `trinity` — OpenRouter Free Models Router, selects a compatible free model per request
-- `trinity_backup` — static free fallback
-- `kimi` — paid Moonshot model for explicit Moonshot skill calls only
+Model IDs, display names, provider targets, tasks, tiers, and routes are defined in
+[`models.yaml`](models.yaml). The generated [model reference](../docs/reference/models.md)
+shows the active catalog without duplicating those definitions here.
 
 ## Quick read (Python)
 
@@ -29,18 +29,12 @@ catalog = load_catalog()
 models = catalog["models"].keys()
 ```
 
-## Shape (derived views)
+## Read the derived routing
 
-```yaml
-schema_version: 5
-routing:
-  primary: litellm/trinity
-criteria:
-  tiers:
-    local: [qwen3.5_mlx, sentiment_tiny, embedding]
-    free: [trinity, trinity_backup]
-    paid: [kimi]
-tasks:
-  primary: trinity
-  embedding: embedding
+```python
+from aria_models.loader import get_fallback_chain, get_primary_model_full, get_task_model
+
+primary = get_primary_model_full()
+sentiment = get_task_model("sentiment")
+fallbacks = get_fallback_chain()
 ```

@@ -9,7 +9,7 @@ import pytest
 
 from aria_engine import embeddings
 from aria_engine.memory_cache import MemoryCacheManager
-from aria_models.loader import get_embedding_dimensions
+from aria_models.loader import get_embedding_dimensions, get_embedding_space
 from routers import memories
 
 
@@ -46,7 +46,7 @@ def repair_session(rows):
 async def test_zero_vector_repair_defaults_to_nonwriting_inventory(monkeypatch):
     from aria_engine import memory_file_ingest as ingest
 
-    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", metadata_json={"original_id": "event-one"}, embedding=[0.0] * 768)
+    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", category="general", metadata_json={"original_id": "event-one"}, embedding=[0.0] * 768)
     database, factory = repair_session([row])
     embedding = AsyncMock()
     monkeypatch.setattr(ingest, "_generate_embedding_batch", embedding)
@@ -63,7 +63,7 @@ async def test_zero_vector_repair_requires_audit_and_preserves_content(monkeypat
     import json
     from aria_engine import memory_file_ingest as ingest
 
-    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", metadata_json={"original_id": "event-one"}, embedding=[0.0] * 768)
+    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", category="general", metadata_json={"original_id": "event-one"}, embedding=[0.0] * 768)
     database, factory = repair_session([row])
     monkeypatch.setattr(ingest, "_generate_embedding_batch", AsyncMock(return_value=[1.0] + [0.0] * 767))
     with pytest.raises(ValueError, match="audit"):
@@ -85,7 +85,7 @@ async def test_zero_vector_repair_requires_audit_and_preserves_content(monkeypat
 async def test_zero_vector_repair_rejects_invalid_embeddings(monkeypatch, tmp_path, vector):
     from aria_engine import memory_file_ingest as ingest
 
-    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", metadata_json={}, embedding=[0.0] * 768)
+    row = SimpleNamespace(id="controlled-memory", content="Original durable observation", source="seed_thoughts", category="general", metadata_json={}, embedding=[0.0] * 768)
     database, factory = repair_session([row])
     monkeypatch.setattr(ingest, "_generate_embedding_batch", AsyncMock(return_value=vector))
     stats = await ingest.repair_zero_embeddings(factory, limit=1, dry_run=False, audit_path=tmp_path / "repair.jsonl")
@@ -98,7 +98,7 @@ async def test_zero_vector_repair_rejects_invalid_embeddings(monkeypatch, tmp_pa
 async def test_zero_vector_repair_skips_concurrently_changed_rows(monkeypatch, tmp_path):
     from aria_engine import memory_file_ingest as ingest
 
-    row = SimpleNamespace(id="controlled-memory", content="Original observation", source="seed_thoughts", metadata_json={}, embedding=[0.0] * 768)
+    row = SimpleNamespace(id="controlled-memory", content="Original observation", source="seed_thoughts", category="general", metadata_json={}, embedding=[0.0] * 768)
     database, factory = repair_session([row])
     selection = MagicMock()
     selection.scalars.return_value.all.return_value = [row]
@@ -184,7 +184,8 @@ async def test_souvenir_ingest_stores_whole_files_in_chunks_and_never_a_held_fil
         return SimpleNamespace(id=name, importance=0.2, metadata_json={"file_path": f"aria_souvenirs/{path}", **metadata})
 
     database, factory = _ingest_session([
-        row("letter", "letter.md", content_hash=ingest._content_hash("a letter")),  # written before S-159, unchanged
+        row("letter", "letter.md", content_hash=ingest._content_hash("a letter"),
+            embedding_space=get_embedding_space()),  # unchanged in the current space
         row("long", "long.md", content_hash="the hash of its first 6,000 characters"),  # written before S-159, was cut
         *(row(f"short-{index}", "short_now.md", file_hash="an older version", chunk_index=index) for index in range(3)),
     ])
@@ -415,7 +416,33 @@ async def test_projection_methods_return_finite_points(method):
     assert len(response["points"]) == 12
     assert all(math.isfinite(point[coordinate]) for point in response["points"] for coordinate in ("x", "y"))
     assert response["sampling"] == "category_stratified"
+    assert "unverified" in response["embedding_warning"]
     assert "row_number() OVER" in str(database.execute.await_args.args[0])
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("spaces", "warning"), [
+    (["space-a"] * 3, None),
+    (["space-a", "space-a", "space-b"], "different"),
+    (["space-a", "space-a", None], "unverified"),
+])
+async def test_projection_reports_when_embedding_spaces_may_not_be_comparable(spaces, warning):
+    rows = [SimpleNamespace(
+        id=str(index), embedding=[float(index + offset) for offset in range(8)],
+        metadata_json={"embedding_space": space} if space else {},
+        summary=f"item {index}", content="evidence", category="decision", importance=0.7,
+        source="controlled", access_count=0, created_at=datetime.now(timezone.utc),
+    ) for index, space in enumerate(spaces)]
+    result = MagicMock()
+    result.scalars.return_value.all.return_value = rows
+    database = SimpleNamespace(execute=AsyncMock(return_value=result))
+    response = await memories.get_embedding_projection(
+        limit=10, method="pca", category=None, min_importance=0, dims=2, z_axis="pca", db=database,
+    )
+    if warning is None:
+        assert response["embedding_warning"] is None
+    else:
+        assert warning in response["embedding_warning"]
 
 
 @pytest.mark.asyncio
@@ -520,7 +547,7 @@ async def test_sentiment_classifier_embeds_through_the_one_function(monkeypatch)
     one = AsyncMock(return_value=[0.1] * get_embedding_dimensions())
     monkeypatch.setattr(embeddings, "embed_text", one)
     assert await EmbeddingSentimentClassifier()._embed("x" * 3000) == one.return_value
-    one.assert_awaited_once_with("x" * 2000)
+    one.assert_awaited_once_with("x" * 2000, purpose="similarity")
 
 
 @pytest.mark.asyncio

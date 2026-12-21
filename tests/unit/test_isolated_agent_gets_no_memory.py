@@ -568,6 +568,39 @@ async def test_sync_writes_the_flag_and_the_skills_of_an_isolated_agent_on_an_ap
     assert (other.metadata_json, other.skills, other.display_name) == ({"note": "edited"}, ["another_skill"], "Edited")
 
 
+@pytest.mark.asyncio
+async def test_sync_repairs_only_unavailable_routes_on_an_app_managed_agent(agents):
+    _, declared = await _sync(agents)
+    agent = declared[0]
+    row = agents.rows[agent["agent_id"]]
+    row.app_managed = True
+    row.display_name = "Operator-edited name"
+    row.model = "retired-model-id"
+    row.fallback_model = "retired-fallback-id"
+
+    await _sync(agents)
+
+    assert row.model == agent["model"]
+    assert row.fallback_model == agent["fallback_model"]
+    assert row.display_name == "Operator-edited name"
+    assert row.app_managed is True
+
+
+@pytest.mark.asyncio
+async def test_sync_keeps_valid_app_managed_model_and_repairs_only_its_fallback(agents):
+    _, declared = await _sync(agents)
+    agent = declared[0]
+    row = agents.rows[agent["agent_id"]]
+    row.app_managed = True
+    row.model = agent["model"]
+    row.fallback_model = "retired-fallback-id"
+
+    await _sync(agents)
+
+    assert row.model == agent["model"]
+    assert row.fallback_model == agent["fallback_model"]
+
+
 # ── No agent route writes what AGENTS.md declares for an isolated agent ───────
 
 def _pool(agents, row):

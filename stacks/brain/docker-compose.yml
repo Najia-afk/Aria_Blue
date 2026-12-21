@@ -253,7 +253,7 @@ services:
       OPEN_ROUTER_KEY_DEEP: ${OPEN_ROUTER_KEY_DEEP:-${OPENROUTER_API_KEY_DEEP:-${OPEN_ROUTER_KEY:-${OPENROUTER_API_KEY:-}}}}
       STORE_MODEL_IN_DB: "True"
       OLLAMA_API_BASE: ${OLLAMA_API_BASE:-${OLLAMA_URL:-http://host.docker.internal:11434}}
-      MLX_API_BASE: ${MLX_URL:-http://host.docker.internal:8080}/v1
+      MLX_API_BASE: ${MLX_API_BASE:-http://host.docker.internal:8080/v1}
       LITELLM_INTERNAL_PORT: ${LITELLM_INTERNAL_PORT:-4000}
     volumes:
       - ./litellm-config.yaml:/app/config.yaml:ro
@@ -484,8 +484,8 @@ services:
   # Aria Web Portal - Flask Dashboard
   aria-web:
     build:
-      context: ../../src/web
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: src/web/Dockerfile
     container_name: aria-web
     restart: unless-stopped
     environment:
@@ -549,8 +549,8 @@ services:
   # Aria API - FastAPI backend (data routes)
   aria-api:
     build:
-      context: ../../src/api
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: src/api/Dockerfile
     container_name: aria-api
     restart: unless-stopped
     environment:
@@ -735,8 +735,8 @@ services:
   # S-102: Isolated network, read-only filesystem, no-new-privileges
   aria-sandbox:
     build:
-      context: ../sandbox
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: stacks/sandbox/Dockerfile
     container_name: aria-sandbox
     restart: unless-stopped
     environment:
@@ -780,8 +780,8 @@ services:
   # (plain Python, standard library).
   sandbox-egress:
     build:
-      context: ../sandbox
-      dockerfile: Dockerfile
+      context: ../..
+      dockerfile: stacks/sandbox/Dockerfile
     container_name: sandbox-egress
     restart: unless-stopped
     entrypoint: ["python", "-u", "/egress_proxy.py"]

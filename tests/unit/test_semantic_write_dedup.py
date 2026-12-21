@@ -1,4 +1,4 @@
-"""E13-S153: one semantic row per (source, text) at write time; skip_existing stays accepted and switches nothing."""
+"""Semantic writes deduplicate within one owner and class; skip_existing remains accepted."""
 import sys
 import uuid
 from types import SimpleNamespace
@@ -39,6 +39,8 @@ class _Store:
             found = [
                 r.id for r in self.rows
                 if (r.source, r.content) == (bound["source_1"], bound["md5_1"])
+                and ("sensitivity_1" not in bound or r.sensitivity == bound["sensitivity_1"])
+                and ("owner_id_1" not in bound or r.owner_id == bound["owner_id_1"])
                 and all((r.metadata_json or {}).get(key) == value for key, value in asked.items())
             ][:1]
         else:   # the seed route's older question: is this archived session stored?
@@ -112,6 +114,27 @@ def test_a_repeated_write_returns_the_existing_row_and_another_text_or_source_is
     assert len({first["id"], other_text["id"], other_source["id"]}) == 3 and len(store.rows) == 3
     assert "duplicate" not in other_text and "duplicate" not in other_source
     assert _asked_as_the_index_is_built(store)
+
+
+def test_deduplication_does_not_reuse_a_different_visibility_class(routes):
+    from caller_scope import caller_scope
+    from deps import get_db
+    from aria_engine import memory_scope
+
+    store = _Store()
+    app = FastAPI()
+    app.include_router(routes.memories.router)
+    app.dependency_overrides[get_db] = lambda: store
+    app.dependency_overrides[caller_scope] = memory_scope.operator_scope
+    http = TestClient(app)
+    body = {"content": "a corrected memory", "source": "operator"}
+
+    internal = http.post("/memories/semantic", json={**body, "sensitivity": "internal"}).json()
+    personal = http.post("/memories/semantic", json={**body, "sensitivity": "personal"}).json()
+
+    assert internal["id"] != personal["id"]
+    assert personal["sensitivity"] == "personal"
+    assert http.post("/memories/semantic", json={**body, "sensitivity": "personal"}).json()["duplicate"]
 
 
 def test_a_repeat_is_a_repeat_only_when_the_row_holds_the_same_metadata(routes):

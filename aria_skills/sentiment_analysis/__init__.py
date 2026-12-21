@@ -275,30 +275,19 @@ class EmbeddingSentimentClassifier:
 
     @staticmethod
     def _resolve_embedding_model() -> str:
-        from aria_models import load_catalog
+        from aria_models.loader import get_embedding_model
 
-        cfg = load_catalog() or {}
-        profiles = cfg.get("profiles", {}) or {}
-        profile_model = (profiles.get("embedding") or {}).get("model")
-        if profile_model:
-            return str(profile_model)
-
-        models = cfg.get("models", {}) or {}
-        for name, meta in models.items():
-            use_for = meta.get("use_for", []) if isinstance(meta, dict) else []
-            if isinstance(use_for, list) and "embedding" in use_for:
-                return str(name)
-
-        raise ValueError(
-            "No embedding model configured. Set profiles.embedding.model or mark a model with use_for: [embedding] in aria_models/models.yaml"
-        )
+        model = get_embedding_model()
+        if not model:
+            raise ValueError("No embedding model selected in aria_models/models.yaml")
+        return model
 
     # ── embedding generation ────────────────────────────────────────
     async def _embed(self, text: str) -> list[float]:
         """The vector of ``text`` from the one embedding function (S-164); it raises when there is none."""
         from aria_engine.embeddings import embed_text
 
-        return await embed_text(text[:2000])
+        return await embed_text(text[:2000], purpose="similarity")
 
     # ── reference lookup ─────────────────────────────────────────────
     async def _find_nearest_references(

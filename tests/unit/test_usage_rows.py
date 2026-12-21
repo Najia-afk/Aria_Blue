@@ -133,6 +133,35 @@ def test_failed_write_is_logged_and_not_raised(api, caplog):
     ]
 
 
+def test_usage_list_exposes_and_displays_the_provider_answer(api):
+    row = SimpleNamespace(
+        id="usage-id",
+        model="openrouter_free",
+        response_model="vendor/selected-model",
+        provider="openrouter",
+        input_tokens=12,
+        output_tokens=8,
+        cost_usd=0,
+        latency_ms=50,
+        success=True,
+        error_message=None,
+        session_id=None,
+        created_at=None,
+    )
+    count = MagicMock()
+    count.scalar.return_value = 1
+    records = MagicMock()
+    records.scalars.return_value = records
+    records.all.return_value = [row]
+    db = MagicMock(execute=AsyncMock(side_effect=[count, records]))
+
+    item = _http(api, db).get("/model-usage", headers={"X-API-Key": API_KEY}).json()["items"][0]
+
+    assert item["model"] == "openrouter_free"
+    assert item["response_model"] == "vendor/selected-model"
+    assert item["display_model"] == "vendor/selected-model"
+
+
 def test_scorer_rows_are_marked_and_not_counted(api):
     db = _Session()
 
@@ -237,13 +266,14 @@ def test_stats_average_is_the_duration_of_one_provider_request(api):
     answers = [MagicMock(), MagicMock(), MagicMock()]
     answers[0].one.return_value = totals
     answers[1].scalar.return_value = 3
-    answers[2].all.return_value = [("some-alias", "some-provider", 4, 20, 10, 0, 1234.6)]
+    answers[2].all.return_value = [("some-alias", "some-provider", None, 4, 20, 10, 0, 1234.6)]
     db = MagicMock(execute=AsyncMock(side_effect=answers))
 
     body = _http(api, db).get("/model-usage/stats", headers={"X-API-Key": API_KEY}).json()
 
     assert body["avg_latency_ms"] == 1234 and body["total_requests"] == 4
     assert body["by_model"][0]["avg_latency"] == 1234
+    assert body["by_model"][0]["response_model"] is None
     average = (
         "coalesce(avg(aria_data.model_usage.latency_ms) FILTER "
         f"(WHERE aria_data.model_usage.call_kind IN {REQUEST_KINDS_SQL}), 0) AS avg_latency"

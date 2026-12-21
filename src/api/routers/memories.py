@@ -24,20 +24,26 @@ from pagination import paginate_query, build_paginated_response
 from word_search import search_words, word_match
 from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector, SummarizeSession, UpdateMemory
 from aria_engine import guard_events, memory_scope
-from aria_engine.embeddings import EmbeddingError, embed_text
+from aria_engine.embeddings import EmbeddingError, embed_text, embedding_metadata
 from aria_engine.env import env
 from caller_scope import caller_scope
 
 try:
     from aria_models.loader import (
         get_embedding_model as _get_embedding_model,
+        get_embedding_space as _get_embedding_space,
         get_primary_model as _get_primary_model,
+        get_sentiment_settings as _get_sentiment_settings,
         get_task_model as _get_task_model,
         normalize_temperature as _normalize_temperature,
     )
 except ImportError:
     def _get_embedding_model() -> str:
         return ""
+    def _get_embedding_space() -> str:
+        return ""
+    def _get_sentiment_settings() -> dict:
+        return {}
     def _get_primary_model() -> str:
         return ""
     def _get_task_model(task: str) -> str:
@@ -251,23 +257,25 @@ async def create_or_update_memory(
 # Must be registered BEFORE /memories/{key} to avoid route collision
 # ===========================================================================
 
-async def generate_embedding(text: str) -> list[float]:
+async def generate_embedding(text: str, *, purpose: str = "document") -> list[float]:
     """The vector of ``text`` from the one embedding function (S-164), or its EmbeddingError."""
-    return await embed_text(text)
+    return await embed_text(text, purpose=purpose)
 
 
 @router.get("/memories/semantic/stats")
-async def semantic_memory_stats(db: AsyncSession = Depends(get_db)):
+async def semantic_memory_stats(db: AsyncSession = Depends(get_db), scope: Any = Depends(caller_scope)):
     """Return aggregate statistics for the semantic memory store."""
     from sqlalchemy import case, cast, String, text as sa_text
 
+    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
     total = (await db.execute(
-        select(func.count()).select_from(SemanticMemory)
+        select(func.count()).select_from(SemanticMemory).where(readable)
     )).scalar() or 0
 
     # Breakdown by category
     cat_rows = (await db.execute(
         select(SemanticMemory.category, func.count())
+        .where(readable)
         .group_by(SemanticMemory.category)
         .order_by(func.count().desc())
     )).all()
@@ -276,6 +284,7 @@ async def semantic_memory_stats(db: AsyncSession = Depends(get_db)):
     # Breakdown by source
     src_rows = (await db.execute(
         select(SemanticMemory.source, func.count())
+        .where(readable)
         .group_by(SemanticMemory.source)
         .order_by(func.count().desc())
     )).all()
@@ -283,21 +292,21 @@ async def semantic_memory_stats(db: AsyncSession = Depends(get_db)):
 
     # Average importance
     avg_imp = (await db.execute(
-        select(func.avg(SemanticMemory.importance))
+        select(func.avg(SemanticMemory.importance)).where(readable)
     )).scalar()
 
     # Most recent and oldest
     newest = (await db.execute(
-        select(func.max(SemanticMemory.created_at))
+        select(func.max(SemanticMemory.created_at)).where(readable)
     )).scalar()
     oldest = (await db.execute(
-        select(func.min(SemanticMemory.created_at))
+        select(func.min(SemanticMemory.created_at)).where(readable)
     )).scalar()
 
     # Most accessed
     top_accessed = (await db.execute(
         select(SemanticMemory.summary, SemanticMemory.category, SemanticMemory.access_count)
-        .where(SemanticMemory.access_count > 0)
+        .where(SemanticMemory.access_count > 0, readable)
         .order_by(SemanticMemory.access_count.desc())
         .limit(10)
     )).all()
@@ -372,10 +381,12 @@ async def store_semantic_memory(
     # S-175: the class and the provenance come from the caller the server verified, not from the body.
     sensitivity = _class_of_write(scope, body.sensitivity)
 
-    # S-153: one row per (source, text). A repeat is answered with the row that holds it and is not embedded again.
+    # S-153: a repeat within the same owner and class is not embedded again.
     # The caller's metadata is part of what it stores (the text of a sentiment row is its scores, the
     # message is in the metadata): a row is a repeat only if it holds that metadata too.
-    same = [SemanticMemory.source == source, func.md5(SemanticMemory.content) == func.md5(content)]
+    same = [SemanticMemory.source == source, func.md5(SemanticMemory.content) == func.md5(content),
+            SemanticMemory.owner_id == memory_scope.as_scope(scope).owner_id,
+            SemanticMemory.sensitivity == sensitivity]
     if metadata:
         same.append(SemanticMemory.metadata_json.contains(metadata))
     duplicate = (await db.execute(select(SemanticMemory.id).where(*same).limit(1))).scalar_one_or_none()
@@ -386,7 +397,12 @@ async def store_semantic_memory(
                 "duplicate": True}
 
     try:
-        embedding = await generate_embedding(content)
+        purpose = (
+            "similarity"
+            if category == _get_sentiment_settings().get("reference_category")
+            else "document"
+        )
+        embedding = await generate_embedding(content, purpose=purpose)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Embedding generation failed: {e}")
 
@@ -398,9 +414,7 @@ async def store_semantic_memory(
         importance=importance,
         source=source,
         **memory_scope.provenance(memory_scope.as_scope(scope), sensitivity),
-        metadata_json={**(metadata or {}), "original_length": len(content),
-                   "is_fallback_embedding": False, "embedding_model": _get_embedding_model(),
-                   "embedding_dimensions": len(embedding)},
+        metadata_json={**(metadata or {}), "original_length": len(content), **embedding_metadata()},
     )
     db.add(memory)
     await db.commit()
@@ -504,13 +518,20 @@ async def search_memories(
     lists read these two columns, so a caller whose reads should count asks for the record.
     """
     try:
-        query_embedding = await generate_embedding(query)
+        purpose = (
+            "similarity"
+            if category == _get_sentiment_settings().get("reference_category")
+            else "query"
+        )
+        query_embedding = await generate_embedding(query, purpose=purpose)
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Embedding generation failed: {e}")
 
     reader = memory_scope.as_scope(scope).reader
     distance_col = SemanticMemory.embedding.cosine_distance(query_embedding).label("distance")
-    stmt = select(SemanticMemory, distance_col).order_by("distance").limit(limit)
+    stmt = (select(SemanticMemory, distance_col)
+            .where(SemanticMemory.metadata_json["embedding_space"].astext == _get_embedding_space())
+            .order_by("distance").limit(limit))
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -526,7 +547,7 @@ async def search_memories(
 
     # S-175: the class filter comes last and only for a reader it can keep a row from.
     stmt = memory_scope.filtered(stmt, SemanticMemory, reader)
-    filtered = bool(category or source or origin or min_importance > 0) or memory_scope.narrows(reader)
+    filtered = True
     rows = await _vector_rows(db, stmt, limit, filtered, "GET /memories/search")
     memories = []
     now = datetime.now(timezone.utc)
@@ -569,7 +590,9 @@ async def search_memories_by_vector(
 
     reader = memory_scope.as_scope(scope).reader
     distance_col = SemanticMemory.embedding.cosine_distance(embedding).label("distance")
-    stmt = select(SemanticMemory, distance_col).order_by("distance").limit(limit)
+    stmt = (select(SemanticMemory, distance_col)
+            .where(SemanticMemory.metadata_json["embedding_space"].astext == _get_embedding_space())
+            .order_by("distance").limit(limit))
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -579,7 +602,7 @@ async def search_memories_by_vector(
         stmt = stmt.where(SemanticMemory.importance >= min_importance)
 
     stmt = memory_scope.filtered(stmt, SemanticMemory, reader)
-    filtered = bool(category or source or min_importance > 0) or memory_scope.narrows(reader)
+    filtered = True
     memories = []
     for mem, dist in await _vector_rows(db, stmt, limit, filtered, "POST /memories/search-by-vector"):
         d = mem.to_dict()
@@ -685,7 +708,7 @@ async def summarize_session(
     # Store episodic summary as semantic memory
     stored_ids = []
     try:
-        emb = await generate_embedding(summary_text)
+        emb = await generate_embedding(summary_text, purpose="document")
         mem = SemanticMemory(
             content=summary_text,
             summary=summary_text[:100],
@@ -693,7 +716,8 @@ async def summarize_session(
             embedding=emb,
             importance=0.7,
             source="conversation_summary",
-            metadata_json={"hours_back": hours_back, "activity_count": len(activities), "tone": parsed.get("tone")},
+            metadata_json={"hours_back": hours_back, "activity_count": len(activities),
+                           "tone": parsed.get("tone"), **embedding_metadata()},
         )
         db.add(mem)
         await db.flush()
@@ -704,7 +728,7 @@ async def summarize_session(
     for decision in decisions:
         if isinstance(decision, str) and decision.strip():
             try:
-                emb = await generate_embedding(decision)
+                emb = await generate_embedding(decision, purpose="document")
                 dmem = SemanticMemory(
                     content=decision,
                     summary=decision[:100],
@@ -712,6 +736,7 @@ async def summarize_session(
                     embedding=emb,
                     importance=0.8,
                     source="conversation_summary",
+                    metadata_json=embedding_metadata(),
                 )
                 db.add(dmem)
                 await db.flush()
@@ -741,6 +766,7 @@ async def get_embedding_projection(
                                     "'access_count' = access frequency, "
                                     "'age' = time since creation (recent = high)"),
     db: AsyncSession = Depends(get_db),
+    scope: Any = Depends(caller_scope),
 ):
     """Project semantic memory embeddings to 2D or 3D for scatter plot visualization."""
     import numpy as np
@@ -749,6 +775,7 @@ async def get_embedding_projection(
         SemanticMemory.embedding.isnot(None),
         SemanticMemory.importance >= min_importance,
         func.vector_norm(SemanticMemory.embedding) > 0,
+        memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader),
     )
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -781,6 +808,20 @@ async def get_embedding_projection(
 
     if len(embeddings) < 3:
         return {"points": [], "method": method, "error": "Not enough valid embeddings"}
+
+    spaces = set()
+    for memory in valid_memories:
+        metadata = getattr(memory, "metadata_json", None)
+        space = metadata.get("embedding_space") if isinstance(metadata, dict) else None
+        spaces.add(space if isinstance(space, str) and space.strip() else None)
+    if None in spaces:
+        embedding_warning = ("Some embeddings have unverified model provenance; "
+                             "their distances and clusters may not be comparable.")
+    elif len(spaces) > 1:
+        embedding_warning = ("This projection combines different embedding spaces; "
+                             "distances and clusters across spaces are not comparable.")
+    else:
+        embedding_warning = None
 
     X = np.array(embeddings, dtype=np.float32)
 
@@ -893,6 +934,7 @@ async def get_embedding_projection(
         "sampling": "category_stratified",
         "z_axis": z_axis if actual_dims == 3 else None,
         "z_debug": z_debug if actual_dims == 3 else None,
+        "embedding_warning": embedding_warning,
         "total": len(points),
         "categories": categories,
     }
@@ -983,6 +1025,7 @@ async def get_memory_graph(
     if "semantic" in types:
         stmt = (
             select(SemanticMemory)
+            .where(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader))
             .order_by(SemanticMemory.importance.desc())
             .limit(limit)
         )
@@ -1029,7 +1072,9 @@ async def get_memory_graph(
 
     # ── KV Memories ────────────────────────────────────────────────
     if "kv" in types:
-        stmt = select(Memory).order_by(Memory.updated_at.desc()).limit(limit)
+        stmt = (select(Memory)
+                .where(memory_scope.readable(Memory, memory_scope.as_scope(scope).reader))
+                .order_by(Memory.updated_at.desc()).limit(limit))
         rows = (await db.execute(stmt)).scalars().all()
         for m in rows:
             nid = f"kv_{m.id}"
@@ -1167,7 +1212,7 @@ async def unified_memory_search(
     # 1. Semantic search (vector)
     if "semantic" in search_types:
         try:
-            embedding = await generate_embedding(query)
+            embedding = await generate_embedding(query, purpose="query")
             if embedding:
                 from pgvector.sqlalchemy import Vector
                 stmt = (
@@ -1176,6 +1221,7 @@ async def unified_memory_search(
                         SemanticMemory.embedding.cosine_distance(embedding).label("distance"),
                     )
                     .where(SemanticMemory.embedding.isnot(None), memory_scope.readable(SemanticMemory, reader))
+                    .where(SemanticMemory.metadata_json["embedding_space"].astext == _get_embedding_space())
                     .order_by("distance")
                     .limit(limit)
                 )
@@ -1493,9 +1539,11 @@ async def get_memory_timeline(
     hours: int = Query(168, ge=1, le=720, description="Hours lookback (default 7 days)"),
     bucket_hours: int = Query(1, ge=1, le=24),
     db: AsyncSession = Depends(get_db),
+    scope: Any = Depends(caller_scope),
 ):
     """Time-bucketed memory creation data for Chart.js timeline charts."""
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
+    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
 
     sem_stmt = (
         select(
@@ -1503,7 +1551,7 @@ async def get_memory_timeline(
             func.count().label("count"),
             func.avg(SemanticMemory.importance).label("avg_importance"),
         )
-        .where(SemanticMemory.created_at >= cutoff)
+        .where(SemanticMemory.created_at >= cutoff, readable)
         .group_by("bucket")
         .order_by("bucket")
     )
@@ -1573,7 +1621,7 @@ async def get_memory_timeline(
             func.extract("hour", SemanticMemory.created_at).label("hour"),
             func.count().label("count"),
         )
-        .where(SemanticMemory.created_at >= cutoff)
+        .where(SemanticMemory.created_at >= cutoff, readable)
         .group_by("dow", "hour")
     )
     heatmap_result = await db.execute(heatmap_stmt)
@@ -1601,6 +1649,7 @@ async def get_memory_timeline(
 @router.get("/memory-consolidation")
 async def get_memory_consolidation_dashboard(
     db: AsyncSession = Depends(get_db),
+    scope: Any = Depends(caller_scope),
 ):
     """Memory consolidation dashboard: file tier counts, source distribution, promo candidates."""
     from pathlib import Path
@@ -1631,11 +1680,12 @@ async def get_memory_consolidation_dashboard(
     for tier in tier_names:
         tiers[tier] = await asyncio.to_thread(_scan_tier, tier_root / tier)
 
+    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
     source_stmt = select(
         SemanticMemory.source,
         func.count().label("count"),
         func.avg(SemanticMemory.importance).label("avg_importance"),
-    ).group_by(SemanticMemory.source)
+    ).where(readable).group_by(SemanticMemory.source)
     source_result = await db.execute(source_stmt)
     sources = {
         (r.source or "unknown"): {
@@ -1648,7 +1698,7 @@ async def get_memory_consolidation_dashboard(
     cutoff_24h = datetime.now(timezone.utc) - timedelta(hours=24)
     recent_stmt = (
         select(SemanticMemory)
-        .where(SemanticMemory.created_at >= cutoff_24h)
+        .where(SemanticMemory.created_at >= cutoff_24h, readable)
         .order_by(SemanticMemory.created_at.desc())
         .limit(20)
     )
@@ -1688,7 +1738,7 @@ async def get_memory_consolidation_dashboard(
         func.count().label("count"),
         func.avg(func.length(SemanticMemory.content)).label("avg_content_len"),
         func.avg(func.length(SemanticMemory.summary)).label("avg_summary_len"),
-    ).group_by(SemanticMemory.category)
+    ).where(readable).group_by(SemanticMemory.category)
     cat_result = await db.execute(category_stmt)
     compression_stats: dict = {}
     for r in cat_result.all():
@@ -1702,7 +1752,7 @@ async def get_memory_consolidation_dashboard(
             "compression_ratio": ratio,
         }
 
-    semantic_total = (await db.execute(select(func.count()).select_from(SemanticMemory))).scalar() or 0
+    semantic_total = (await db.execute(select(func.count()).select_from(SemanticMemory).where(readable))).scalar() or 0
 
     return {
         "file_tiers": tiers,
@@ -2064,7 +2114,7 @@ async def warmup_memory_cache(
         if not summary or not summary.strip():
             continue
         try:
-            await generate_embedding(summary)
+            await generate_embedding(summary, purpose="document")
             cached += 1
         except Exception:
             errors += 1

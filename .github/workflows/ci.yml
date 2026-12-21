@@ -30,9 +30,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install
-        run: python -m pip install -e ".[checks]"
+        run: python -m pip install -r stacks/brain/locks/aria-engine.txt
       - name: Compose base and local-model profile
         run: |
           docker compose -f stacks/brain/docker-compose.yml config >/dev/null
@@ -52,10 +52,12 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       # The library sets of the engine, the API and the dashboard, and the test tools.
       - name: Install
-        run: python -m pip install -e ".[checks,api]" -r src/api/requirements.txt -r src/web/requirements.txt
+        run: |
+          python -m pip install -r stacks/brain/locks/aria-ci.txt
+          python -m pip install --no-deps -e .
       # No running instance is needed or reached: a live test is skipped unless ARIA_TEST_API_URL names one.
       - name: Host suite
         run: python -m pytest tests/unit tests/skills -q
@@ -70,9 +72,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install
-        run: python -m pip install -e ".[checks]"
+        run: python -m pip install -r stacks/brain/locks/aria-engine.txt
       - name: Architecture check
         run: python tests/check_architecture.py
       - name: Architecture tests
@@ -88,9 +90,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
-          python-version: "3.13"
+          python-version: "3.14"
       - name: Install
-        run: python -m pip install -e ".[checks]"
+        run: python -m pip install -r stacks/brain/locks/aria-engine.txt
       - name: Document guards
         run: python -m pytest tests/unit/test_document_guards.py -q
 

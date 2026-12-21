@@ -22,7 +22,7 @@ retention:
     cron_interval_seconds: 3600
   memories:
     semantic: forever
-    working_memory_prune_interval_seconds: 3600
+    working_memory_prune_interval_seconds: 0  # 0 keeps expired rows and checkpoints in PostgreSQL
     working_memory_checkpoint_hours: 24
   request_log:
     days: 14

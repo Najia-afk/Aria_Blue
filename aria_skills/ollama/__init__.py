@@ -30,7 +30,7 @@ class OllamaSkill(BaseSkill):
     
     Config:
         host: Ollama server URL (default: http://localhost:11434)
-        model: Model name (default: llama2)
+        model: Model name (default: the configured ollama_default task)
     """
     
     def __init__(self, config: SkillConfig):
@@ -56,6 +56,10 @@ class OllamaSkill(BaseSkill):
         ).rstrip("/")
         
         self._model = self.config.config.get("model", _DEFAULT_OLLAMA_MODEL)
+        if not self._model:
+            self.logger.warning("No Ollama model configured")
+            self._status = SkillStatus.UNAVAILABLE
+            return False
         
         self._client = httpx.AsyncClient(
             base_url=self._host,

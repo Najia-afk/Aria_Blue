@@ -45,7 +45,6 @@ _NUMBERS = (
     "retention.sessions.swarm_days", "retention.sessions.subagent_hours",
     "retention.sessions.ghost_minutes", "retention.sessions.stale_interval_seconds",
     "retention.sessions.ghost_interval_seconds", "retention.sessions.cron_interval_seconds",
-    "retention.memories.working_memory_prune_interval_seconds",
     "retention.memories.working_memory_checkpoint_hours",
     "retention.request_log.days", "retention.backups.local_keep_days",
     "retention.backups.destination_keep_days",
@@ -98,6 +97,10 @@ def check_workspace(catalog: dict[str, Any]) -> dict[str, Any]:
         number = _at(catalog, dotted)
         if isinstance(number, bool) or not isinstance(number, (int, float)) or number <= 0:
             raise ValueError(f"workspace.yaml: '{dotted}' must be a number greater than zero")
+    dotted = "retention.memories.working_memory_prune_interval_seconds"
+    interval = _at(catalog, dotted)
+    if isinstance(interval, bool) or not isinstance(interval, int) or interval < 0:
+        raise ValueError(f"workspace.yaml: '{dotted}' must be a non-negative integer")
     for dotted in (
         "retention.memories.semantic",
         "retention.runs.lifetime",

@@ -38,5 +38,5 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 certs-init (completed) ──► traefik
 aria-db (healthy) ──► aria-api (healthy) ──► aria-brain
 litellm ──► aria-engine, aria-brain, aria-api, aria-web
-MLX Server (host:8080) ◄── LiteLLM (sentiment only)
+MLX-VLM Server (host:8080) ◄── LiteLLM (selected sentiment and embedding tasks)
 ```

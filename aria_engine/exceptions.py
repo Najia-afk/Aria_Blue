@@ -14,10 +14,7 @@ def safe_fire_and_forget(coro, *, name: str = "") -> asyncio.Task:
     """
     task = asyncio.ensure_future(coro)
     if name:
-        try:
-            task.set_name(name)
-        except AttributeError:
-            pass  # Python < 3.8 compat (shouldn't happen on 3.13+)
+        task.set_name(name)
 
     def _on_done(t: asyncio.Task) -> None:
         if t.cancelled():

@@ -136,7 +136,11 @@ async def lifespan(app: FastAPI):
         except ImportError:
             from db import AsyncSessionLocal as _SeedSessionLocal
         seed_stats = await sync_models_from_yaml(_SeedSessionLocal)
-        print(f"✅ Models synced to DB: {seed_stats['inserted']} new, {seed_stats['updated']} updated ({seed_stats['total']} total)")
+        print(
+            f"✅ Models synced to DB: {seed_stats['inserted']} new, "
+            f"{seed_stats['updated']} updated, {seed_stats.get('deleted', 0)} removed "
+            f"({seed_stats['total']} total)"
+        )
     except Exception as e:
         print(f"⚠️  Models DB sync failed (non-fatal): {e}")
 
@@ -448,7 +452,10 @@ async def lifespan(app: FastAPI):
         )
     )
     wm_cleanup_task = asyncio.create_task(working_memory_cleanup_loop(wm_interval))
-    print("🧹 Working-memory clean-up launched (export, then delete; first run one period after start)")
+    if wm_interval:
+        print("🧹 Working-memory clean-up launched (export, then delete; first run one period after start)")
+    else:
+        print("🧹 Automatic working-memory clean-up is disabled")
 
     # DA-9: one data-health row a day (rows per store, retrieval canary). Never at start-up: the
     # first look is one period after this start (DATA_HEALTH_INTERVAL_SECONDS).

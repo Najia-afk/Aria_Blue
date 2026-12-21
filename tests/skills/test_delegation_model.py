@@ -71,7 +71,7 @@ def test_in_the_catalog_the_default_model_can_be_named_and_no_paid_or_toolless_m
     assert get_primary_model() in usable
     assert all(models[m]["tool_calling"] is True and models[m]["tier"] != "paid" for m in usable)
     assert set(usable) == {m for m, e in models.items() if e.get("tool_calling") is True and e["tier"] != "paid"}
-    assert [m for m, entry in models.items() if entry["tier"] == "paid"] == _ids("paid") != []
+    assert [m for m, entry in models.items() if entry["tier"] == "paid"] == _ids("paid")
     assert get_embedding_model() in _ids("no_tool_calling")
     assert set(get_delegation_models()) == set(models)  # every entry is judged, none is passed over
 

@@ -42,6 +42,7 @@ service_kinds: [image]
 names:
   Apache Software License: Apache-2.0
   Apache 2.0: Apache-2.0
+  Apache 2.0 License: Apache-2.0
   Apache License 2.0: Apache-2.0
   BSD License: BSD-3-Clause
   BSD: BSD-3-Clause
@@ -59,7 +60,13 @@ names:
 # (an image, a model). An entry names where it was read and on which day. Empty: such a
 # component is listed as "to confirm" until its row is written here.
 #   - {kind: image, name: traefik, licence: MIT, source: "https://github.com/traefik/traefik/blob/master/LICENSE.md", read: "2026-12-19"}
-stated: []
+stated:
+  - {kind: model, name: embedding, licence: Apache-2.0,
+     source: "https://huggingface.co/google/embeddinggemma-2",
+     read: "2026-12-19"}
+  - {kind: model, name: ollama_embedding, licence: Apache-2.0,
+     source: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5",
+     read: "2026-12-19"}
 
 # Dated exceptions: a component whose licence is outside the rule above and that stays for the
 # reason given. The check passes them and names each one in the notices. `decision` is "to decide"

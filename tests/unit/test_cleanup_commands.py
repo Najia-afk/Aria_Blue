@@ -51,7 +51,8 @@ class _Store:
         groups: dict = {}
         for row in sorted(self.tables["semantic_memories"], key=lambda row: row.created_at):
             if not self.without_content(row):
-                same = (row.source, row.content, json.dumps(self.cc.caller_metadata(row), sort_keys=True))
+                same = (row.source, row.content, row.owner_id, row.sensitivity,
+                        json.dumps(self.cc.caller_metadata(row), sort_keys=True))
                 groups.setdefault(same, []).append(row)
         return [(row.id, group[0].id) for group in groups.values() for row in group[1:]] + self.wrong_pairs
 
@@ -153,7 +154,7 @@ def test_without_yes_a_command_counts_and_changes_nothing(store, memory, capsys)
 
     said = capsys.readouterr().out
     assert "DRY RUN" in said and "without content: 1 (empty 0, activity_label 1, tool_call_text 0)" in said
-    assert "copies of an older row (same source, text and caller metadata): 1 in 1 groups" in said
+    assert "copies of an older row (same owner, class, source, text and caller metadata): 1 in 1 groups" in said
     assert "a run with --yes writes 2 rows to aria_memories/exports/semantic/duplicates-" in said
     assert len(store.tables["semantic_memories"]) == 3 and store.written() == [] and store.commits == 0
     assert not any(s.startswith(("DELETE", "UPDATE")) or "advisory" in s for s in store.statements)
@@ -226,16 +227,39 @@ def test_pair_that_is_not_one_memory_when_locked_stays(store, memory):
     assert "merged_copies" not in first.metadata_json
 
 
+def test_different_owners_or_classes_are_not_semantic_duplicates(store, memory):
+    first, other_class, other_owner = (memory("a thought") for _ in range(3))
+    first.owner_id = other_class.owner_id = "one"
+    first.sensitivity = other_owner.sensitivity = "internal"
+    other_class.sensitivity = "personal"
+    other_owner.owner_id = "two"
+
+    assert store.copies() == []
+    assert not store.cc.same_memory(first, other_class)
+    assert not store.cc.same_memory(first, other_owner)
+
+
 def test_copies_are_one_source_one_text_one_caller_metadata_and_the_oldest_is_kept(store):
     sql = " ".join(str(store.cc.duplicates_statement().compile(dialect=postgresql.dialect())).split())
     table = "aria_data.semantic_memories"
-    group = f"OVER (PARTITION BY {table}.source, md5({table}.content), coalesce({table}.metadata, "
+    group = (f"OVER (PARTITION BY {table}.source, md5({table}.content), "
+             f"{table}.owner_id, {table}.sensitivity, coalesce({table}.metadata, ")
     assert sql.count(group) == 2 and sql.count(f" AS TEXT[]) ORDER BY {table}.created_at, {table}.id)") == 2
     assert "first_value(" in sql and "WHERE NOT (" in sql and "WHERE ranked.nth > " in sql
-    # The server's keys are the four the write route adds and the count this command writes.
+    # The route's embedding fields and migration-owned fields are excluded from caller metadata.
     route = (ROOT / "src" / "api" / "routers" / "memories.py").read_text(encoding="utf-8")
     added = route.split("metadata_json={**(metadata or {}),", 1)[1].split("},", 1)[0]
-    assert set(re.findall(r'"(\w+)":', added)) | {store.cc.MERGED_KEY} == set(store.cc.SERVER_METADATA_KEYS)
+    from aria_engine.embeddings import embedding_metadata
+
+    assert "**embedding_metadata()" in added
+    route_keys = set(re.findall(r'"(\w+)":', added)) | set(embedding_metadata())
+    assert route_keys == {
+        "original_length", "is_fallback_embedding", "embedding_model",
+        "embedding_space", "embedding_dimensions",
+    }
+    assert route_keys | {store.cc.MERGED_KEY} <= set(store.cc.SERVER_METADATA_KEYS)
+    assert {"embedding_input_hash", "embedding_reembedded_at", "embedding_reembed_audit"} <= \
+        set(store.cc.SERVER_METADATA_KEYS)
 
 
 def test_a_text_without_content_is_nothing_a_bare_label_or_a_printed_tool_call(store):

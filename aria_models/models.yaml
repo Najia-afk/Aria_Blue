@@ -26,13 +26,18 @@ providers:
     status: free
 
 # Routing — fallbacks derived from per-model fallback_order
-# General requests use free OpenRouter models; MLX is reserved for sentiment.
+# General requests use OpenRouter Free; MLX serves the selected local sentiment and embedding tasks.
 routing:
-  primary: litellm/trinity
+  primary: litellm/openrouter_free
   bypass: false
   tier_order: [local, free, paid]
   timeout: 300
   retries: 2
+
+# Select one configured implementation per task. Optional Ollama examples appear below.
+task_models:
+  sentiment: sentiment_local
+  embedding: embedding
 
 # Which model answered (19 December 2026). Every model call passes the LiteLLM service, and the
 # service returns the name that was asked for, not the model a provider's router chose (LiteLLM
@@ -104,9 +109,9 @@ sentiment:
 #
 # Keep one fully defined example per active provider path:
 #   - local chat via MLX
-#   - local embeddings via Ollama
+#   - local embeddings via MLX
 #   - OpenRouter free chat
-#   - Moonshot/Kimi paid long-context model
+# Optional Ollama, fixed free fallback and paid Moonshot examples are commented out.
 #
 # Key fields the loader materializes from:
 #   tasks:          list     → builds the tasks map
@@ -140,11 +145,11 @@ models:
   #     api_key: os.environ/MY_PROVIDER_KEY     # optional
   #   # Add tags/focus_for/profiles/thinking_params only if that model needs them.
 
-  # ─── LOCAL (sentiment only; excluded from general routing) ────────────
-  qwen3.5_mlx:
+  # ─── LOCAL CHAT (sentiment only; excluded from general routing) ───────
+  sentiment_local:
     provider: litellm
-    name: Qwen3.5 4B Instruct (MLX Local)
-    alias: Qwen3.5 4B Instruct (MLX Local)
+    name: Local Sentiment Classifier (MLX)
+    alias: Local Sentiment Classifier (MLX)
     _note: 'Dedicated to sentiment classification; excluded from general routing to preserve RAM for the harness.'
     tier: local
     tasks: [sentiment]
@@ -157,10 +162,8 @@ models:
     routeSkill: litellm
     litellm:
       model: openai/mlx-community/Qwen3.5-4B-MLX-4bit
-      api_base: http://host.docker.internal:8080/v1
+      api_base: os.environ/MLX_API_BASE
       api_key: not-needed
-    litellm_comments:
-      model: 'OLD 9B: openai/mlx-community/Qwen3.5-9B-MLX-4bit'
     provider_label: local/mlx
     thinking_params:
       extra_body:
@@ -168,30 +171,10 @@ models:
     profiles:
       sentiment: {temperature: 0.2, max_tokens: 256}
 
-  # ─── LOCAL COMPATIBILITY MODEL (not auto-routed) ─────────────────────
-  sentiment_tiny:
-    provider: litellm
-    name: Qwen2.5 0.5B Instruct (Ollama Local)
-    alias: Qwen2.5 0.5B (Sentiment)
-    _note: 'Retained for explicit/manual Ollama use; sentiment routing uses MLX.'
-    tier: local
-    tasks: [ollama_default]
-    reasoning: false
-    input: [text]
-    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
-    contextWindow: 32768
-    maxTokens: 512
-    routeSkill: litellm
-    litellm:
-      model: ollama/qwen2.5:0.5b
-      api_base: http://host.docker.internal:11434
-    provider_label: local/ollama
-    thinking_params: {}
-
   embedding:
     provider: litellm
-    name: Nomic Embed Text (Ollama Local)
-    alias: Nomic Embed Text (Ollama Local)
+    name: EmbeddingGemma 2 (MLX Local)
+    alias: EmbeddingGemma 2 (MLX Local)
     tier: local
     tasks: [embedding]
     type: embedding
@@ -199,28 +182,33 @@ models:
     input: [text]
     cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
     dimensions: 768
+    embedding_space: embeddinggemma-2-4bit-768d-v1
     contextWindow: 8192
     maxTokens: 0
     routeSkill: litellm
     purpose: semantic memory search
     use_for: [embedding]
+    prompts:
+      query: 'task: search result | query: '
+      document: 'title: none | text: '
+      similarity: 'task: sentence similarity | query: '
     litellm:
-      model: ollama/nomic-embed-text
-      api_base: http://host.docker.internal:11434
-    provider_label: local/ollama
+      model: openai/mlx-community/embeddinggemma-2-4bit
+      api_base: os.environ/MLX_API_BASE
+      api_key: not-needed
+    provider_label: local/mlx
     thinking_params: {}
     profiles:
       embedding: {max_tokens: 0}
 
   # ─── FREE ────────────────────────────────────────────────────────────
-  trinity:
+  openrouter_free:
     provider: litellm
     name: OpenRouter Free Models Router
     alias: OpenRouter Free Models Router
     _note: 'Selects an available free model compatible with each request.'
     tier: free
     priority: 2
-    fallback_order: 2
     tasks: [openrouter_default, primary, local_fast, focus_classify, reflection, planning, pevr, summarization, memory_compression, conversation_summary, token_counting]
     tags: {default: 1, creative_writing: 1}
     focus_for: [orchestrator, creative, social, journalist, devsecops, data, trader]
@@ -267,66 +255,62 @@ models:
       trader: {temperature: 0.4, max_tokens: 4096}
       research: {temperature: 0.2, max_tokens: 8192}
 
-  # Static free fallback if the dynamic router request itself fails.
-  trinity_backup:
-    provider: litellm
-    name: Nemotron 3.5 Lightning (OpenRouter FREE, backup)
-    alias: Nemotron 3.5 Lightning (OpenRouter FREE, backup)
-    _note: 'Catalog verified 2026-10-18; shares the primary free-tier quota. Probe was quota-limited.'
-    tier: free
-    priority: 3
-    fallback_order: 3
-    tags: {default: 2}
-    reasoning: true
-    tool_calling: true
-    input: [text]
-    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
-    contextWindow: 1000000
-    safe_prompt_tokens: 120000
-    maxTokens: 8192
-    routeSkill: litellm
-    litellm:
-      model: openrouter/nvidia/nemotron-3.5-lightning:free
-      api_key: os.environ/OPEN_ROUTER_KEY
-    provider_label: openrouter
-    retry_policy:
-      quota_key: openrouter_free_tier_daily
-      quota_error_markers: [openrouter_free_tier_daily, free-models-per-day]
-      # Quota exhaustion = this HTTP status together with one of the markers; a marker alone is not.
-      quota_error_status: [429]
-      # Until when requests are held back: provider_header (the reset instant the provider states
-      # under quota_reset_header in its error, else the next 00:00 UTC) | utc_midnight |
-      # fixed (default when absent: quota_cooldown_seconds from the error).
-      quota_reset: provider_header
-      quota_reset_header: X-RateLimit-Reset
-      quota_reset_margin_seconds: 60
-    thinking_params:
-      extra_body:
-        reasoning: {enabled: false}
-    profiles:
-      routing: {temperature: 0.3, max_tokens: 512}
-      orchestrator: {temperature: 0.3, max_tokens: 512}
+  # Optional Ollama examples: uncomment both blocks and select their IDs in
+  # task_models. Switching embedding spaces requires a planned vector migration.
+  # ollama_sentiment:
+  #   provider: litellm
+  #   name: Ollama Sentiment Model (Local)
+  #   alias: Ollama Sentiment Model (Local)
+  #   tier: local
+  #   tasks: [sentiment, ollama_default]
+  #   contextWindow: 32768
+  #   maxTokens: 512
+  #   litellm:
+  #     model: ollama/qwen2.5:0.5b
+  #     api_base: os.environ/OLLAMA_API_BASE
+  #   provider_label: local/ollama
+  #   profiles: {sentiment: {temperature: 0.2, max_tokens: 256}}
+  # ollama_embedding:
+  #   provider: litellm
+  #   name: Nomic Embed Text (Optional Ollama)
+  #   alias: Nomic Embed Text (Optional Ollama)
+  #   tier: local
+  #   tasks: [embedding]
+  #   type: embedding
+  #   dimensions: 768
+  #   embedding_space: nomic-embed-text-768d-v1
+  #   contextWindow: 8192
+  #   maxTokens: 0
+  #   prompts: {query: 'search_query: ', document: 'search_document: ', similarity: 'classification: '}
+  #   litellm:
+  #     model: ollama/nomic-embed-text
+  #     api_base: os.environ/OLLAMA_API_BASE
+  #   provider_label: local/ollama
+  #   profiles: {embedding: {max_tokens: 0}}
 
-  # ─── PAID ────────────────────────────────────────────────────────────
-  kimi:
-    provider: litellm
-    name: Kimi K2.5 (Moonshot Paid)
-    alias: Kimi K2.5 (Moonshot Paid)
-    _note: 'Explicit Moonshot skill only; excluded from general routing and automatic fallbacks.'
-    tier: paid
-    tasks: [moonshot_default]
-    reasoning: true
-    tool_calling: true
-    input: [text]
-    cost: {input: 0.56, output: 2.94, cacheRead: 0.098, cacheWrite: 0}
-    contextWindow: 256000
-    safe_prompt_tokens: 240000
-    maxTokens: 16384
-    routeSkill: litellm
-    litellm:
-      model: moonshot/kimi-k2.5
-      api_key: os.environ/MOONSHOT_KIMI_KEY
-      api_base: https://api.moonshot.ai/v1
-      temperature: 1
-    provider_label: moonshot
-    thinking_params: {}
+  # Optional fixed free fallback: uncomment and replace the example model with
+  # an available free model. It shares the OpenRouter account's free quota.
+  # openrouter_free_fallback:
+  #   provider: litellm
+  #   name: Fixed free fallback
+  #   alias: Fixed free fallback
+  #   tier: free
+  #   fallback_order: 3
+  #   contextWindow: 8192
+  #   maxTokens: 4096
+  #   litellm: {model: 'openrouter/provider/model:free', api_key: os.environ/OPEN_ROUTER_KEY}
+  #   provider_label: openrouter
+  #   retry_policy: {quota_key: openrouter_free_tier_daily, quota_error_markers: [openrouter_free_tier_daily, free-models-per-day], quota_error_status: [429], quota_reset: provider_header, quota_reset_header: X-RateLimit-Reset, quota_reset_margin_seconds: 60}
+
+  # Optional paid Moonshot example: verify model availability and prices before use.
+  # kimi:
+  #   provider: litellm
+  #   name: Moonshot paid model
+  #   alias: Moonshot paid model
+  #   tier: paid
+  #   tasks: [moonshot_default]
+  #   contextWindow: 256000
+  #   maxTokens: 16384
+  #   cost: {input: 0.56, output: 2.94, cacheRead: 0.098, cacheWrite: 0}
+  #   litellm: {model: moonshot/kimi-k2.5, api_key: os.environ/MOONSHOT_KIMI_KEY, api_base: 'https://api.moonshot.ai/v1'}
+  #   provider_label: moonshot

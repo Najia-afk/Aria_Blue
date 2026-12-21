@@ -34,7 +34,8 @@ class _Db:
         self.values.append(dict(compiled.params))
         rows = next((rows for marker, rows in self.answers.items() if marker in sql), [])
         return SimpleNamespace(
-            all=lambda: rows, first=lambda: rows[0] if rows else None, scalar=lambda: len(rows),
+            all=lambda: rows, first=lambda: rows[0] if rows else None,
+            scalar=lambda: None if sql.startswith(("SELECT max(", "SELECT min(")) and not rows else len(rows),
             scalars=lambda: SimpleNamespace(all=lambda: rows),
             scalar_one_or_none=lambda: rows[0] if rows else None, rowcount=len(rows),
         )
@@ -89,7 +90,7 @@ def api(scope, monkeypatch):
     memories = importlib.import_module("routers.memories")
     operator = importlib.import_module("routers.memory_scope")
 
-    async def embedding(text):
+    async def embedding(text, *, purpose="document"):
         return [0.0] * 4
 
     async def vector_rows(db, stmt, wanted, filtered, what):
@@ -206,6 +207,46 @@ def test_a_search_on_agent_work_gets_no_personal_row_and_is_told_how_many(api):
     assert own.json()["withheld"] == {}  # B-64: a personal memory is usable in the owner's session at once
     # A reader that receives every class a row can hold: nothing is added to the index read (S-145).
     assert len(api.db.sql) == 1 and "sensitivity IN" not in api.db.sql[0]
+
+
+def test_embedding_projection_filters_before_sampling_for_each_reader(api, monkeypatch):
+    monkeypatch.setitem(sys.modules, "numpy", MagicMock())
+    for reader, expected in (
+        (api.scope.PUBLIC_POST, ["public"]),
+        (api.scope.AGENT_WORK, ["public", "internal"]),
+        (api.scope.OWNER_CHAT, ["public", "internal", "personal"]),
+    ):
+        response = api.read_as(reader).http.get("/memories/embedding-projection")
+        assert response.status_code == 200
+        sql, values = api.db.sql[0], api.db.values[0]
+        assert sql.count("sensitivity IN") == 2
+        assert expected in values.values()
+
+
+def test_memory_graph_filters_semantic_and_key_value_nodes(api, monkeypatch):
+    from aria_engine import memory_cache
+
+    monkeypatch.setattr(memory_cache, "get_memory_cache", memory_cache.MemoryCacheManager)
+    response = api.read_as(api.scope.AGENT_WORK).http.get(
+        "/memory-graph", params={"include_types": "semantic,kv"}
+    )
+    assert response.status_code == 200
+    reads = [(sql, values) for sql, values in zip(api.db.sql, api.db.values)]
+    assert len(reads) == 2
+    assert all("sensitivity IN" in sql and ["public", "internal"] in values.values()
+               for sql, values in reads)
+
+
+@pytest.mark.parametrize("path", ["/memories/semantic/stats", "/memory-timeline", "/memory-consolidation"])
+def test_memory_dashboard_semantic_queries_respect_reader_visibility(api, path, monkeypatch, tmp_path):
+    monkeypatch.setenv("ARIA_MEMORIES_PATH", str(tmp_path))
+    response = api.read_as(api.scope.AGENT_WORK).http.get(path)
+    assert response.status_code == 200
+    reads = [(sql, values) for sql, values in zip(api.db.sql, api.db.values)
+             if "aria_data.semantic_memories" in sql]
+    assert reads
+    assert all("sensitivity IN" in sql and ["public", "internal"] in values.values()
+               for sql, values in reads)
 
 
 def test_every_listing_and_text_search_of_her_tools_goes_through_the_filter(api):

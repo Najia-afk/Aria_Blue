@@ -211,7 +211,7 @@ src/api/db/models.py → EngineChatSessionArchive, EngineChatMessageArchive
 2. **Seed-memories bridge**: The `_build_archived_session_memory()` function in analysis.py converts archived conversations into semantic memories. Is the extraction logic lossy? What user context is lost?
 3. **Recall pathways**: When Aria needs to remember something, how many queries run? Is the recall path efficient? Are there redundant searches?
 4. **Archive search**: We recently added archive conversation search (archive_search in unified_search, retrieve_archived_conversations in memory_cache.py). Is this wired correctly? Are there edge cases?
-5. **Embedding quality**: 768-dim pgvector embeddings via Ollama. Is the embedding model good enough? Are there stale embeddings?
+5. **Embedding quality**: Read the embedding model, dimensions, prompts, and `embedding_space` from `aria_models/models.yaml`. Are stored vectors in the selected space?
 6. **RRF merge weights**: Unified search uses Reciprocal Rank Fusion with configurable weights. Are the weights sensible?
 7. **Memory importance scoring**: In aria_mind/memory.py, importance is scored 1-10. Is the scoring rubric well-calibrated?
 8. **Working memory vs semantic memory vs knowledge graph**: When should each be used? Is there clear documentation for this?
@@ -248,7 +248,7 @@ aria_engine/entrypoint.py            # HTTP server
 4. **Dedup window**: 5-second dedup window for identical user messages. Is this sufficient?
 5. **Delegation failure handling**: After MAX_DELEGATION_FAILURES, delegation is blocked for the turn. Is this the right recovery strategy?
 6. **Streaming SSE format**: Is the streaming protocol well-structured for the frontend? Are there edge cases (disconnects, partial responses)?
-7. **LLM gateway fallback chain**: MLX → OpenRouter → Moonshot. Is the fallback logic correct? What about partial failures?
+7. **LLM gateway fallback chain**: Read `routing.primary` and `routing.fallbacks` from `aria_models/models.yaml`. Is the configured fallback logic correct? What about partial failures?
 8. **System prompt assembly**: prompts.py builds the system prompt from mind files. Is it too long? Does it fit within model context windows?
 
 ---
@@ -800,26 +800,9 @@ The team debate (see Section 7).
 
 ## 12) REFERENCE: MODEL ROUTING
 
-```yaml
-# Active models (from aria_models/models.yaml)
-Local:
-  - qwen3.5_mlx: MLX chat model on Metal GPU (~25-35 tok/s)
-  - embedding: Ollama embedding model (768-dim)
-
-Free:
-  - trinity: OpenRouter Trinity 400B MoE (rate-limited)
-
-Paid:
-  - kimi: Moonshot K2.5 (long-context, per-token billing)
-
-Routing:
-  LiteLLM (:18793)
-    ├─ litellm/qwen3.5_mlx → MLX Server (host:8080)
-    ├─ litellm/trinity → OpenRouter
-    └─ litellm/kimi → Moonshot API
-
-Fallback: qwen3.5_mlx → trinity → kimi
-```
+The current model inventory and routing are owned by `aria_models/models.yaml`. Read its
+`task_models`, `routing`, and `models` sections directly; do not treat this historical prompt as a
+model list. The generated view is [docs/reference/models.md](../docs/reference/models.md).
 
 ---
 

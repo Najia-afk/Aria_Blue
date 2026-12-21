@@ -184,6 +184,9 @@ class XSkill(BaseSkill):
         result = await self._api.get_memory(f"x_budget_{now:%Y-%m}")
         if not result.success:
             return None
+        if isinstance(result.data, dict) and result.data.get("withheld"):
+            self.logger.warning("X budget record was withheld; spending is paused")
+            return None
         value = (result.data or {}).get("value") if isinstance(result.data, dict) else None
         if isinstance(value, str) and value.strip():
             try:

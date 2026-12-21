@@ -29,7 +29,7 @@ _STATIC_FALLBACK_CHAIN: list[dict] = []
 
 
 def _build_fallback_chain() -> list[dict]:
-    """Load fallback chain from aria_models/models.yaml routing.fallbacks.
+    """Load the primary route and optional fallbacks from models.yaml.
 
     Falls back to _STATIC_FALLBACK_CHAIN on any loading error.
     """
@@ -38,7 +38,9 @@ def _build_fallback_chain() -> list[dict]:
 
         catalog = _load_catalog()
         routing = catalog.get("routing", {})
+        primary = routing.get("primary")
         fallbacks: list[str] = routing.get("fallbacks", [])
+        routes = list(dict.fromkeys([route for route in [primary, *fallbacks] if route]))
 
         # Build a tier map keyed by the routed alias used throughout the skill.
         models_map: dict[str, str] = {}
@@ -48,7 +50,7 @@ def _build_fallback_chain() -> list[dict]:
             models_map[alias] = tier
 
         chain = []
-        for i, model_id in enumerate(fallbacks):
+        for i, model_id in enumerate(routes):
             # Infer tier: check models_map, then fallback name heuristics
             tier = models_map.get(model_id, "")
             if not tier:

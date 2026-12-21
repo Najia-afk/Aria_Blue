@@ -35,7 +35,22 @@ def test_embedding_request_bounds_input_by_catalog_context(monkeypatch):
     monkeypatch.setattr(embeddings.httpx, "AsyncClient", lambda: Client())
     monkeypatch.setattr(embeddings, "get_embedding_context_window", lambda: 8)
     monkeypatch.setattr(embeddings, "get_embedding_dimensions", lambda: 1)
+    monkeypatch.setattr(embeddings, "get_embedding_prompt", lambda purpose: "xx")
 
-    vector = asyncio.run(embeddings._request("0123456789abcdef", timeout=2.5))
-    assert seen["input"] == "01234567"
+    vector = asyncio.run(embeddings._request("0123456789abcdef", timeout=2.5, purpose="query"))
+    assert seen["input"] == "xx012345"
     assert vector == [1.0]
+
+
+def test_embedding_cache_key_separates_model_space_and_purpose(monkeypatch):
+    monkeypatch.setattr(embeddings, "get_embedding_model", lambda: "embedding")
+    monkeypatch.setattr(embeddings, "get_embedding_space", lambda: "space-v1")
+    monkeypatch.setattr(
+        embeddings, "get_model_entry", lambda model: {"litellm": {"model": "openai/vendor/model"}}
+    )
+    monkeypatch.setattr(embeddings, "get_embedding_prompt", lambda purpose: f"{purpose}: ")
+
+    query = embeddings._cache_key("same text", "query")
+    document = embeddings._cache_key("same text", "document")
+
+    assert query != document

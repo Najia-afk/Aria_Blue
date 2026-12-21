@@ -13,8 +13,7 @@ from urllib.parse import urlsplit
 import pytest
 
 jinja2 = pytest.importorskip("jinja2")
-pytest.importorskip("playwright.sync_api")
-pytest.importorskip("pytest_playwright")
+sync_api = pytest.importorskip("playwright.sync_api")
 
 REPO = Path(__file__).resolve().parent.parent
 TEMPLATES = Path(os.environ.get("ARIA_WEB_TEMPLATES", REPO / "src" / "web" / "templates"))
@@ -98,6 +97,17 @@ DESCRIBE_BUBBLES = """
 """
 
 
+@pytest.fixture
+def page():
+    with sync_api.sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            page = browser.new_page()
+            yield page
+        finally:
+            browser.close()
+
+
 def _render_chat_page() -> str:
     env = jinja2.Environment(loader=jinja2.FileSystemLoader(str(TEMPLATES)), autoescape=True)
     return env.get_template("engine_chat.html").render(
@@ -124,6 +134,8 @@ def open_chat(page, history):
             route.fulfill(path=str(STATIC / url.path[len("/static/"):]))
         elif url.path == f"/api/engine/sessions/{SESSION}/messages":
             route.fulfill(status=200, content_type="application/json", body=json.dumps(history))
+        elif url.path == f"/api/ws-token/{SESSION}":
+            route.fulfill(status=200, content_type="application/json", body='{"token":"test-token"}')
         elif url.path.startswith("/api/"):
             route.fulfill(status=200, content_type="application/json", body="{}")
         else:

@@ -8,14 +8,11 @@ Provides resilient LLM completions with per-model circuit breakers and automatic
 
 ## Model Chain
 
-Loaded dynamically at startup from `aria_models/models.yaml` (`routing.fallbacks`).  
-Tier order: `local → free → paid`
+Loaded dynamically from `aria_models/models.yaml` (`routing.fallbacks`). The active primary,
+fallback IDs, and configured display names are in the generated [model reference](../../docs/reference/models.md).
+A task-specific local model is not part of general chat fallback unless the catalog explicitly routes it.
 
-| Priority | Tier | Model Source |
-|----------|------|-------------|
-| 1 | local | `qwen3-mlx` (MLX on Mac) |
-| 2+ | free | OpenRouter free tier models |
-| last | paid | the catalog's paid fallback |
+The fallback order is catalog-owned; do not add model IDs or provider names to this guide.
 
 ## Circuit Breaker
 
