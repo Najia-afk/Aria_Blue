@@ -26,7 +26,7 @@ from sqlalchemy.dialects import postgresql
 import deps
 from agents_sync import _parse_agents_md
 from aria_engine.chat_engine import ChatEngine, ChatResponse
-from aria_engine.exceptions import SessionError
+from aria_engine.exceptions import AllowanceRefusal, LLMError, SessionError
 from aria_engine.scheduler import EngineScheduler
 from aria_engine.streaming import StreamManager
 from aria_skills.agent_manager import AgentManagerSkill
@@ -146,6 +146,21 @@ def _open(api, agent_id, headers):
 
 def _drive(api, session_id, headers):
     return api.http.post(f"/engine/chat/sessions/{session_id}/messages", json={"content": "post this"}, headers=headers)
+
+
+@pytest.mark.parametrize(
+    ("cause", "expected_status"),
+    [(LLMError("LLM completion timed out"), 502),
+     (AllowanceRefusal("Allowance refused"), 404),
+     (None, 404)],
+)
+def test_message_errors_distinguish_provider_failures_from_session_errors(api, monkeypatch, cause, expected_status):
+    async def fail(*args, **kwargs):
+        raise SessionError("message failed") from cause
+
+    monkeypatch.setattr(api.engine, "send_message", fail)
+    response = _drive(api, _stored(api, OTHERS[0]), {})
+    assert response.status_code == expected_status
 
 
 # ── The rule, on the two routes ───────────────────────────────────────────────

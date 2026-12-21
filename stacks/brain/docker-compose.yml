@@ -108,6 +108,8 @@ services:
       - ../../tests:/app/tests:ro
       - ../../pyproject.toml:/app/pyproject.toml:ro
       - ../../src/api:/app/src/api:ro
+      - ../../scripts:/app/scripts:ro
+      - ../../deploy/templates:/app/deploy/templates:ro
       - ../../aria_agents:/aria_agents:ro
       # db.models needed by agent_pool, routing, heartbeat
       - ../../src/api/db:/db:ro

@@ -461,9 +461,10 @@ async def send_message(
 
     A message sent on a turn starts a turn of the same class of requests as the turn it was sent
     from (S-147): the session id a tool names does not choose whose share is spent.
+    A provider failure is reported as 502, not as a missing session.
     """
     from aria_engine.allowance import turn_started_from
-    from aria_engine.exceptions import SessionError, LLMError
+    from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError
     from aria_engine.turns_in_progress import turn_running
     from deps import calling_session_class, refuse_isolated_session_on_a_turn
 
@@ -497,6 +498,8 @@ async def send_message(
             context_tokens_after=response.context_tokens_after,
         )
     except SessionError as e:
+        if isinstance(e.__cause__, LLMError) and not isinstance(e.__cause__, AllowanceRefusal):
+            raise HTTPException(status_code=502, detail=str(e))
         raise HTTPException(status_code=404, detail=str(e))
     except LLMError as e:
         raise HTTPException(status_code=502, detail=str(e))
