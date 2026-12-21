@@ -515,6 +515,16 @@ class UnifiedSearchSkill(BaseSkill):
             "backend": "archive",
         })
 
+    @logged_method()
+    async def semantic_archive_search(self, query: str, limit: int = 10,
+                                      role: str | None = None) -> SkillResult:
+        """Search indexed past conversations by meaning using the local embedding model."""
+        if self._api is None:
+            return SkillResult.fail("unified_search not initialized — archive backend unavailable")
+        if not query.strip():
+            return SkillResult.fail("No query provided")
+        return await self._api.search_archived_conversations_semantic(query=query, limit=limit, role=role)
+
     async def close(self) -> None:
         self._api = None
         self._semantic = None

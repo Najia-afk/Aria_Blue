@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-355 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+357 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 11 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 68 | — | — |
+| `api_client` | 1 | 69 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -50,7 +50,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `sprint_manager` | 3 | 7 | `api_client` | active |
 | `telegram` | 3 | 4 | `api_client` | active |
 | `tickets` | 4 | 19 | `api_client` | active |
-| `unified_search` | 3 | 4 | `api_client` | active |
+| `unified_search` | 3 | 5 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
 
@@ -139,6 +139,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__ingest_souvenirs` | `max_files`, `timeout_seconds` | Index new and changed files of aria_souvenirs/ (the curated archive) into semantic memory, whole and in chunks, so recall and semantic search find them. Runs on the souvenir_ingest schedule; a file o… |
 | `api_client__supersede_memory` | `memory_id`*, `correction`, `superseded_by`, `reason` | Mark a semantic memory as superseded by a correction. The memory is kept and stays readable; every search result of it shows superseded_by; recall sends the correction in its place. Give correction (… |
 | `api_client__contest_memory_mark` | `memory_id`*, `evidence`* | Contest the superseded mark on a semantic memory, with your evidence. The mark stays and reads as contested; recall sends the memory to you again, labelled; every contest and its evidence is kept in… |
+| `api_client__manage_memory_weight` | `memory_id`*, `action`*, `weight`, `reason` | Inspect, set or reset the recall weight of a semantic memory. Inspect shows its base importance, current override, derived weight and reversible history. Set or reset needs a reason; the base importa… |
 | `api_client__get_recall_log` | `limit`, `session_id`, `kind` | Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sen… |
 | `api_client__detect_patterns` | `category`, `limit` | Have the API find what recurs in the last weeks: ticket kinds that get blocked or reopened, ticket titles made again, a job that fails again with the same error, a tool that fails or answers no rows… |
 | `api_client__derive_lessons` | `days` | Have the API count the failures that repeat in your stored events (failed tool calls and failed runs of scheduled jobs) and store each as a lesson. No model is involved: it is a count. Returns {perio… |
@@ -706,6 +707,7 @@ Unified search across semantic memories, the skill graph, the knowledge graph, k
 | `unified_search__search` | `query`*, `limit`, `backends`, `category`, `min_importance` | Unified search across all backends (semantic, graph, knowledge, memory, archive) with RRF merge. Returns deduplicated, ranked results; backend_counts gives the rows of each backend and not_searched n… |
 | `unified_search__semantic_search` | `query`*, `limit`, `category` | Search semantic memories only (pgvector cosine similarity). |
 | `unified_search__graph_search` | `query`*, `limit` | Search the knowledge graph you write and the skill graph, by words: an entity matches when its name holds a word of the query, or its description holds at least half of the words. backend_counts give… |
+| `unified_search__semantic_archive_search` | `query`*, `limit`, `role` | Search indexed archived user and assistant messages by meaning with the local embedding model. This respects the current reader's sensitivity classes and does not search unembedded messages. |
 | `unified_search__memory_search` | `query`*, `limit`, `category` | Search key-value memories only, by words, in keys and values. A result reads '<key>: <value>'. |
 
 ## working_memory

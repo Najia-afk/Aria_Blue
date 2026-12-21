@@ -45,3 +45,15 @@ def base_url():
 @pytest.fixture(scope="session")
 def api_url():
     return API_URL
+
+
+@pytest.fixture
+def page():
+    from playwright.sync_api import sync_playwright
+
+    with sync_playwright() as playwright:
+        browser = playwright.chromium.launch()
+        try:
+            yield browser.new_page()
+        finally:
+            browser.close()

@@ -2394,17 +2394,6 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": "Apache-2.0",
-   "licence_source": "installed metadata (classifier)",
-   "name": "pytest-playwright",
-   "version": "0.10.0",
-   "where": [
-    "aria-dev"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
    "licence": "BSD-3-Clause",
    "licence_source": "installed metadata (License-Expression)",
    "name": "python-dateutil",
@@ -2458,17 +2447,6 @@
     "aria-dev",
     "aria-engine",
     "aria-mlx-mac"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "python-slugify",
-   "version": "9.2.1",
-   "where": [
-    "aria-dev"
    ]
   },
   {
@@ -2904,17 +2882,6 @@
    "licence_source": "to confirm",
    "name": "testcontainers",
    "version": "4.15.0",
-   "where": [
-    "aria-dev"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "Artistic License AND GNU General Public License (GPL) AND GNU General Public License v2 or later (GPLv2+)",
-   "licence_source": "installed metadata (classifier)",
-   "name": "text-unidecode",
-   "version": "1.3",
    "where": [
     "aria-dev"
    ]

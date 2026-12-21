@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import re
+import uuid
 from urllib.parse import unquote
 import time
 from typing import Any
@@ -1886,6 +1887,34 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"The contest was not recorded: {self._failure_reason(e)}")
 
+    async def manage_memory_weight(
+        self, memory_id: str, action: str, weight: float | None = None,
+        reason: str | None = None, **kwargs,
+    ) -> SkillResult:
+        """Inspect, set or reset a semantic-memory weight without changing its base importance."""
+        if refused := self._unknown_arguments(self.manage_memory_weight, kwargs):
+            return SkillResult.fail(refused)
+        if action not in {"inspect", "set", "reset"}:
+            return SkillResult.fail("Action must be inspect, set or reset.")
+        if action == "set" and weight is None:
+            return SkillResult.fail("Set requires a weight between 0 and 1.")
+        if action != "set" and weight is not None:
+            return SkillResult.fail("Only set accepts a weight.")
+        if action != "inspect" and (not isinstance(reason, str) or not reason.strip()):
+            return SkillResult.fail("Set and reset require a reason.")
+        try:
+            path = f"/memories/semantic/{memory_id}/weight"
+            if action == "inspect":
+                response = await self._request_with_retry("GET", path)
+            else:
+                response = await self._request_with_retry("POST", path, json={
+                    "weight": weight if action == "set" else None,
+                    "reason": reason, "request_id": str(uuid.uuid4()),
+                })
+            return SkillResult.ok(response.json())
+        except Exception as e:
+            return SkillResult.fail(f"The memory weight was not changed: {self._failure_reason(e)}")
+
     async def get_recall_log(
         self, limit: int = 20, session_id: str | None = None, kind: str | None = None,
     ) -> SkillResult:
@@ -1998,6 +2027,19 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to search archived conversations: {e}")
+
+    async def search_archived_conversations_semantic(
+        self, query: str, limit: int = 10, role: str | None = None,
+    ) -> SkillResult:
+        """Search locally embedded archived messages by meaning."""
+        try:
+            params: dict[str, Any] = {"query": query, "limit": limit}
+            if role:
+                params["role"] = role
+            response = await self._request_with_retry("GET", "/archive-semantic-search", params=params)
+            return SkillResult.ok(response.json())
+        except Exception as e:
+            return SkillResult.fail(f"Archive semantic search failed: {self._failure_reason(e)}")
 
     async def list_semantic_memories(
         self, category: str = None, source: str = None,

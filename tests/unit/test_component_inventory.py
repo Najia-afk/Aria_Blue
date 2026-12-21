@@ -34,6 +34,9 @@ def test_every_pinned_package_image_model_and_library_is_in_the_inventory():
 
 @pytest.mark.parametrize("licence, kind, name, expected", [
     ("MIT", "pypi", "some-package", "allowed"),
+    ("BSL-1.0", "pypi", "some-package", "allowed"),
+    ("Apache-2.0 WITH LLVM-exception", "pypi", "some-package", "allowed"),
+    ("Apache-2.0 WITH unknown-exception", "pypi", "some-package", "not allowed"),
     ("MIT License", "pypi", "some-package", "allowed"),
     ("Apache-2.0 OR GPL-3.0-only", "pypi", "some-package", "allowed"),
     ("(MIT AND BSD-3-Clause) OR GPL-2.0-only", "pypi", "some-package", "allowed"),

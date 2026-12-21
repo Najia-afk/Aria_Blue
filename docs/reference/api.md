@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-370 routes. Every path is below the root path `/api` of the app.
+373 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -355,6 +355,7 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/memory-search` | `unified_memory_search` | api |
 | GET | `/memory-search/item` | `read_memory_item` | api |
 | GET | `/archive-search` | `search_archived_conversations` | api |
+| GET | `/archive-semantic-search` | `semantic_search_archived_conversations` | api |
 | GET | `/memory-timeline` | `get_memory_timeline` | api |
 | GET | `/memory-consolidation` | `get_memory_consolidation_dashboard` | api |
 | GET | `/memory-cache/analytics` | `memory_cache_analytics` | api |
@@ -386,6 +387,8 @@ Included without a route of its own in `src/api/routers/`:
 
 | Method | Path | Handler | Key |
 |---|---|---|---|
+| GET | `/memories/semantic/{memory_id}/weight` | `get_memory_weight` | api |
+| POST | `/memories/semantic/{memory_id}/weight` | `set_memory_weight` | api |
 | POST | `/memories/semantic/{memory_id}/supersede` | `supersede_memory` | api |
 | POST | `/memories/semantic/{memory_id}/contest` | `contest_memory_mark` | api |
 

@@ -1116,6 +1116,20 @@
       }
     },
     {
+      "name": "manage_memory_weight",
+      "description": "Inspect, set or reset the recall weight of a semantic memory. Inspect shows its base importance, current override, derived weight and reversible history. Set or reset needs a reason; the base importance and memory content remain unchanged. Superseded memories still follow their correction marks.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "memory_id": {"type": "string", "description": "ID of a readable semantic memory"},
+          "action": {"type": "string", "enum": ["inspect", "set", "reset"], "description": "Inspect, set an override, or reset to the original importance"},
+          "weight": {"type": "number", "minimum": 0, "maximum": 1, "description": "Override from 0 to 1; required only for set"},
+          "reason": {"type": "string", "description": "Why this weight should change; required for set and reset"}
+        },
+        "required": ["memory_id", "action"]
+      }
+    },
+    {
       "name": "get_recall_log",
       "description": "Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sent, nothing_found, off_by_policy, isolated_agent), query_from (message, goal or job), and items: the ids and similarities of what was sent, never its text. kept_days says how long a row is kept.",
       "parameters": {

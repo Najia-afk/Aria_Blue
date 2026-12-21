@@ -26,6 +26,7 @@ from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector,
 from aria_engine import guard_events, memory_scope
 from aria_engine.embeddings import EmbeddingError, embed_text, embedding_metadata
 from aria_engine.env import env
+from aria_engine.memory_weight import WEIGHT_KEY, effective_weight
 from caller_scope import caller_scope
 
 try:
@@ -377,6 +378,8 @@ async def store_semantic_memory(
     source = body.source
     summary = _without_secrets(body.summary)[0] or content[:100]
     metadata = body.metadata
+    if metadata and WEIGHT_KEY in metadata:
+        raise HTTPException(status_code=422, detail="Weighting metadata is managed by the memory weight tool.")
     refuse_test_write(request, source=source)
     # S-175: the class and the provenance come from the caller the server verified, not from the body.
     sensitivity = _class_of_write(scope, body.sensitivity)
@@ -553,16 +556,13 @@ async def search_memories(
     now = datetime.now(timezone.utc)
     record = bool(touch_access and rows and background_tasks is not None)
     for mem, dist in rows:
-        last_access = mem.accessed_at or mem.created_at or now
         d = mem.to_dict()
         if record:
             d.update(accessed_at=now.isoformat(), access_count=int(mem.access_count or 0) + 1)
         d["similarity"] = round(1 - dist, 4)
-        # P2-1: Time-decayed effective importance (0.95^days since last access)
-        age_days = max((now - last_access).total_seconds() / 86400, 0)
-        d["effective_importance"] = round(
-            float(mem.importance or 0.5) * (0.95 ** age_days), 4
-        )
+        weighting = (mem.metadata_json or {}).get(WEIGHT_KEY)
+        d["effective_importance"] = round(effective_weight(
+            mem.importance, weighting, mem.created_at, mem.accessed_at, now=now), 4)
         memories.append(d)
     if record:
         background_tasks.add_task(_record_semantic_access, [mem.id for mem, _ in rows], now)
@@ -1526,6 +1526,61 @@ async def search_archived_conversations(
         "results": messages,
         "total": len(messages),
         "withheld": await memory_scope.withheld(db, EngineChatSessionArchive, memory_scope.as_scope(scope).reader),
+    }
+
+
+@router.get("/archive-semantic-search")
+async def semantic_search_archived_conversations(
+    query: str = Query(..., min_length=1, max_length=500),
+    limit: int = Query(20, ge=1, le=100),
+    role: str | None = Query(None, description="Filter by role: user, assistant"),
+    session_type: str | None = Query(None, description="Filter by session type"),
+    scope: Any = Depends(caller_scope),
+    db: AsyncSession = Depends(get_db),
+):
+    """Search indexed archive messages locally, without changing text-search behavior."""
+    import httpx
+    from aria_engine.local_embedding import embed_locally
+    from aria_engine.memory_cache import SEMANTIC_MEMORY_MIN_SIMILARITY
+
+    try:
+        embedding = await embed_locally(query, purpose="query")
+    except (httpx.HTTPError, ValueError) as exc:
+        logger.warning("Local archive embedding failed: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="Local archive embedding is unavailable.") from exc
+
+    reader = memory_scope.as_scope(scope).reader
+    distance = EngineChatMessageArchive.embedding.cosine_distance(embedding).label("distance")
+    stmt = (
+        select(EngineChatMessageArchive, distance, EngineChatSessionArchive.title,
+               EngineChatSessionArchive.session_type, EngineChatSessionArchive.agent_id)
+        .join(EngineChatSessionArchive, EngineChatMessageArchive.session_id == EngineChatSessionArchive.id)
+        .where(
+            EngineChatMessageArchive.embedding.is_not(None),
+            EngineChatMessageArchive.metadata_json["embedding_space"].astext == _get_embedding_space(),
+            EngineChatMessageArchive.role.in_(["user", "assistant"]),
+            memory_scope.readable(EngineChatSessionArchive, reader),
+        )
+    )
+    if role:
+        stmt = stmt.where(EngineChatMessageArchive.role == role)
+    if session_type:
+        stmt = stmt.where(EngineChatSessionArchive.session_type == session_type)
+    stmt = stmt.order_by("distance").limit(limit)
+    rows = await _vector_rows(db, stmt, limit, True, "GET /archive-semantic-search")
+    messages = []
+    for msg, dist, title, kind, agent in rows:
+        if dist is None or not math.isfinite(dist) or 1 - dist < SEMANTIC_MEMORY_MIN_SIMILARITY:
+            continue
+        messages.append({
+            "id": str(msg.id), "session_id": str(msg.session_id),
+            "session_title": title or "Untitled", "session_type": kind or "chat",
+            "agent": agent, "role": msg.role, "content": (msg.content or "")[:1000],
+            "created_at": _dt_iso_utc(msg.created_at), "similarity": round(1 - dist, 4),
+        })
+    return {
+        "query": query, "results": messages, "total": len(messages),
+        "withheld": await memory_scope.withheld(db, EngineChatSessionArchive, reader),
     }
 
 

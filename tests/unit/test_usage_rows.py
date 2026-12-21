@@ -173,6 +173,26 @@ def test_scorer_rows_are_marked_and_not_counted(api):
     assert not api.telemetry.OTHER_USAGE_KINDS & api.telemetry.PROVIDER_REQUEST_KINDS  # never counted
 
 
+def test_scorer_usage_provider_follows_the_model_catalog(api, monkeypatch):
+    db = _Session()
+    monkeypatch.setattr(api.scorer, "get_provider_label", lambda model: f"provider-for-{model}")
+
+    asyncio.run(api.scorer._track_model_usage(db, model="embedding"))
+    asyncio.run(api.scorer._track_model_usage(db, model="sentiment_local"))
+
+    assert [row.provider for row in db.added] == [
+        "provider-for-embedding", "provider-for-sentiment_local",
+    ]
+
+
+def test_scorer_usage_respects_an_explicit_provider(api):
+    db = _Session()
+
+    asyncio.run(api.scorer._track_model_usage(db, model="embedding", provider="explicit"))
+
+    assert db.added[0].provider == "explicit"
+
+
 # ── Schema: two nullable columns, created by ensure_schema() alone ───────────
 
 def test_two_nullable_columns_are_created_on_an_empty_database_by_the_bootstrap(api, monkeypatch):

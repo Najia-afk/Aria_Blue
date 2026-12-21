@@ -109,6 +109,13 @@ def check_workspace(catalog: dict[str, Any]) -> dict[str, Any]:
         lifetime = _at(catalog, dotted)
         if lifetime != "forever":
             raise ValueError(f"workspace.yaml: '{dotted}' must be 'forever'")
+    for key in ("similarity_fraction", "daily_decay", "minimum_decay"):
+        dotted = f"semantic_weighting.{key}"
+        number = _at(catalog, dotted)
+        if isinstance(number, bool) or not isinstance(number, (int, float)) or not 0 <= number <= 1:
+            raise ValueError(f"workspace.yaml: '{dotted}' must be a number between zero and one")
+        if key == "daily_decay" and number == 0:
+            raise ValueError(f"workspace.yaml: '{dotted}' must be greater than zero")
     _check_memory_scope(catalog)
     return catalog
 

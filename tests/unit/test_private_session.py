@@ -151,6 +151,30 @@ def test_archive_prune_and_ghost_clean_up_leave_a_private_session_out(private_se
     assert not db.said("INSERT")
 
 
+def test_removing_a_normal_session_archives_its_messages_first(private_session, monkeypatch):
+    db = _Db({KEPT_ONLY: [(SID,)]})
+    assert asyncio.run(_manager(db, monkeypatch).delete_session(str(SID))) is True
+    assert all(sql.endswith("FOR UPDATE") for sql in db.said("SELECT"))
+    assert len(db.said("INSERT INTO aria_engine.chat_sessions_archive")) == 1
+    assert len(db.said("INSERT INTO aria_engine.chat_messages_archive")) == 1
+    assert db.sql.index(db.said("INSERT INTO aria_engine.chat_messages_archive")[0]) < db.sql.index(
+        db.said("DELETE FROM aria_engine.chat_messages")[0]
+    )
+
+
+def test_removing_a_private_session_never_archives_it(private_session, monkeypatch):
+    db = _Db({"aria_engine.chat_sessions.privacy_mode = ": [(SID,)]})
+    assert asyncio.run(_manager(db, monkeypatch).delete_session(str(SID))) is True
+    assert not db.said("INSERT")
+    assert len(db.said("DELETE FROM aria_engine.chat_messages")) == 1
+
+
+def test_removing_a_missing_session_does_not_delete_anything(private_session, monkeypatch):
+    db = _Db()
+    assert asyncio.run(_manager(db, monkeypatch).delete_session(str(SID))) is False
+    assert not db.said("DELETE")
+
+
 def test_a_private_session_nobody_ended_is_ended_after_the_idle_hours(private_session, monkeypatch):
     db = _Db({PRIVATE_IDS: [(SID,)]}, deleted=2)
     manager = _manager(db, monkeypatch)

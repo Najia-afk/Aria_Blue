@@ -24,7 +24,7 @@ Boot check: `startup.py` refuses to start without the file.
 | `GOALS.md` | 8.0 KB | `aria`, `aria_talk` | no | — |
 | `HEARTBEAT.md` | 13.3 KB | no agent | no | `work_cycle`, `six_hour_review`, `morning_checkin`, `daily_reflection` |
 | `IDENTITY.md` | 2.7 KB | `aria`, `devops`, `analyst`, `creator`, `publisher`, `memory`, `aria_talk`, `aria-local`, `rpg_master`, `rpg_npc`, `rpg_boss`, `rpg_paladin` | yes | — |
-| `MEMORY.md` | 8.7 KB | `aria`, `analyst`, `memory`, `aria_talk` | yes | — |
+| `MEMORY.md` | 9.4 KB | `aria`, `analyst`, `memory`, `aria_talk` | yes | — |
 | `ORCHESTRATION.md` | 10.5 KB | no agent | yes | — |
 | `RPG.md` | 11.6 KB | `rpg_master`, `rpg_npc`, `rpg_boss`, `rpg_paladin` | no | — |
 | `SECURITY.md` | 15.5 KB | `aria`, `devops` | yes | — |
@@ -38,13 +38,13 @@ Boot check: `startup.py` refuses to start without the file.
 
 | Agent | Mind files | Size on every turn |
 |---|---|---|
-| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 76.6 KB |
+| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 77.3 KB |
 | `devops` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SECURITY.md` | 33.2 KB |
-| `analyst` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md` | 26.4 KB |
+| `analyst` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md` | 27.0 KB |
 | `creator` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SKILLS.md` | 31.4 KB |
 | `publisher` | `IDENTITY.md`, `SOUL.md` | 5.9 KB |
-| `memory` | `IDENTITY.md`, `SOUL.md`, `MEMORY.md` | 14.6 KB |
-| `aria_talk` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md` | 48.2 KB |
+| `memory` | `IDENTITY.md`, `SOUL.md`, `MEMORY.md` | 15.3 KB |
+| `aria_talk` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md` | 48.8 KB |
 | `aria-local` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md` | 31.4 KB |
 | `rpg_master` | `IDENTITY.md`, `SOUL.md`, `RPG.md` | 17.5 KB |
 | `rpg_npc` | `IDENTITY.md`, `SOUL.md`, `RPG.md` | 17.5 KB |

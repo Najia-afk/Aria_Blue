@@ -143,6 +143,60 @@ def test_a_write_takes_the_class_of_its_session_and_a_turn_can_only_raise_it(sco
         scope.class_of_write(work, "top")
 
 
+def test_archive_semantic_search_uses_local_embeddings_and_parent_session_scope(api, monkeypatch):
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock
+    from aria_engine import local_embedding
+    from routers import memories
+
+    msg = SimpleNamespace(
+        id=uuid.uuid4(), session_id=uuid.uuid4(), role="user", content="An archived decision",
+        created_at=datetime.now(timezone.utc),
+    )
+    embedding = AsyncMock(return_value=[0.1] * 768)
+    monkeypatch.setattr(local_embedding, "embed_locally", embedding)
+
+    async def vector_rows(db, stmt, wanted, filtered, what):
+        await db.execute(stmt)
+        return [(msg, 0.1, "session", "interactive", "aria"),
+                (msg, float("nan"), "session", "interactive", "aria")]
+
+    monkeypatch.setattr(memories, "_vector_rows", vector_rows)
+    box = api.read_as(api.scope.AGENT_WORK)
+    response = box.http.get("/archive-semantic-search", params={"query": "archived decision"})
+
+    assert response.status_code == 200 and response.json()["total"] == 1
+    assert response.json()["results"][0]["similarity"] == 0.9
+    embedding.assert_awaited_once_with("archived decision", purpose="query")
+    sql = next(sql for sql in box.db.sql if "chat_messages_archive" in sql and "ORDER BY" in sql)
+    assert "chat_sessions_archive.sensitivity IN" in sql
+    assert "chat_messages_archive.embedding IS NOT NULL" in sql
+    values = next(values for sql, values in zip(box.db.sql, box.db.values) if "ORDER BY" in sql)
+    assert ["public", "internal"] in values.values()
+    assert "embedding_space" in values.values()
+
+
+def test_archive_semantic_search_refuses_to_send_query_when_local_embedding_fails(api, monkeypatch):
+    from unittest.mock import AsyncMock
+    from aria_engine import local_embedding
+
+    monkeypatch.setattr(local_embedding, "embed_locally", AsyncMock(side_effect=ValueError("not local")))
+    box = api.read_as(api.scope.AGENT_WORK)
+    response = box.http.get("/archive-semantic-search", params={"query": "private example"})
+    assert response.status_code == 503
+    assert response.json()["detail"] == "Local archive embedding is unavailable."
+    assert box.db.sql == []
+
+
+def test_semantic_memory_creation_cannot_forge_weight_history(api):
+    box = api.read_as(api.scope.AGENT_WORK)
+    response = box.http.post("/memories/semantic", json={
+        "content": "example", "metadata": {"weighting": {"current": 1.0, "history": []}},
+    })
+    assert response.status_code == 422
+    assert box.db.sql == []
+
+
 def test_the_owners_own_chat_is_personal_and_everything_else_is_agent_work(scope):
     session = lambda held: SimpleNamespace(id=SID, owner_id="owner", sensitivity=held)
 

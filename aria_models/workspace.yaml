@@ -34,6 +34,13 @@ retention:
     local_keep_days: 7
     destination_keep_days: 30
 
+# Semantic recall ranks relevant candidates mostly by similarity. Importance is never
+# overwritten by the automatic decay; an explicit, reversible override lives with the memory.
+semantic_weighting:
+  similarity_fraction: 0.9
+  daily_decay: 0.99
+  minimum_decay: 0.5
+
 artifacts:
   # Categories a write may name (aria_memories/<category>/). lifetime is how long a file of the
   # category is meant to live: forever, heartbeat (until the next one) or a count of hours or

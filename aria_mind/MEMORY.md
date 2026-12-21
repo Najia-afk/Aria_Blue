@@ -67,6 +67,14 @@ I can read and write freely in `aria_memories/` via the **Artifact REST API** (`
 
 ## Importance Scoring System
 
+For a durable semantic memory, use `api_client__manage_memory_weight` with `action="inspect"`
+to see its base importance, current override and history. Use `action="set"`, a weight from
+0 to 1, and a reason when evidence changes its priority; use `action="reset"` and a reason to
+return to its base. The base and text are never overwritten, and the history keeps who changed
+what and why. Prefer changing the memory in force, not an uncontested superseded memory.
+Automatic recall combines relevance with a bounded age-adjusted weight; it does not count
+recall itself as another access. Other processes may retain a cached ranking for up to two minutes.
+
 `MemoryManager` now supports automatic importance scoring on short-term memories. This lets Aria prioritize what to focus on and surface critical information.
 
 ### Key Functions

@@ -181,7 +181,7 @@ def build(root: Path = ROOT, paths=None) -> list:
 
 # ── The licence check ──────────────────────────────────────────────────────────
 
-def _grade(tokens: list, allowed: set, service: set) -> int:
+def _grade(tokens: list, allowed: set, service: set, allowed_with: set) -> int:
     """2: every part is allowed; 1: allowed for a separate service; 0: not allowed. OR takes the best, AND the worst."""
     def leaf():
         token = tokens.pop(0)
@@ -190,7 +190,10 @@ def _grade(tokens: list, allowed: set, service: set) -> int:
             tokens.pop(0)
             return grade
         if tokens and tokens[0] == "WITH":
-            del tokens[:2]
+            tokens.pop(0)
+            exception = tokens.pop(0)
+            if f"{token} WITH {exception}" not in allowed_with:
+                return 0
         return 2 if token in allowed else 1 if token in service else 0
 
     def both():
@@ -219,7 +222,8 @@ def standing(component: dict, policy: dict) -> str:
     licence = (policy.get("names") or {}).get(licence, licence)
     service = set(policy["copyleft"]) if component["kind"] in policy["service_kinds"] else set()
     try:
-        grade = _grade(_TOKEN.findall(licence), set(policy["allowed"]), service) if _TOKEN.sub("", licence).strip() == "" else 0
+        grade = _grade(_TOKEN.findall(licence), set(policy["allowed"]), service,
+                       set(policy.get("allowed_with") or [])) if _TOKEN.sub("", licence).strip() == "" else 0
     except IndexError:
         grade = 0
     if grade == 2:

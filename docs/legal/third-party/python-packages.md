@@ -166,12 +166,10 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | pytest | 9.2.0 | aria-brain, aria-ci, aria-dev, aria-engine, aria-sandbox | MIT | installed metadata (License-Expression) | allowed |
 | pytest-asyncio | 1.5.0 | aria-brain, aria-ci, aria-dev, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | pytest-cov | 7.1.0 | aria-dev | – | to confirm | to confirm |
-| pytest-playwright | 0.10.0 | aria-dev | Apache-2.0 | installed metadata (classifier) | allowed |
 | python-dateutil | 4.0.0 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine, aria-mlx-mac | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | python-dotenv | 1.2.4 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine | BSD-3-Clause | installed metadata (License) | allowed |
 | python-engineio | 4.15.3 | aria-dev | – | to confirm | to confirm |
 | python-multipart | 0.0.37 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine, aria-mlx-mac | Apache-2.0 | installed metadata (License-Expression) | allowed |
-| python-slugify | 9.2.1 | aria-dev | MIT | installed metadata (License-Expression) | allowed |
 | python-socketio | 5.20.0 | aria-dev | – | to confirm | to confirm |
 | pytokens | 0.4.1 | aria-dev | – | to confirm | to confirm |
 | pyupgrade | 3.22.0 | aria-dev | – | to confirm | to confirm |
@@ -206,7 +204,6 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | structlog | 26.1.0 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine, aria-sandbox | MIT OR Apache-2.0 | installed metadata (License-Expression) | allowed |
 | sympy | 1.14.0 | aria-mlx-mac | BSD-3-Clause | installed metadata (classifier) | allowed |
 | testcontainers | 4.15.0 | aria-dev | – | to confirm | to confirm |
-| text-unidecode | 1.3 | aria-dev | Artistic License AND GNU General Public License (GPL) AND GNU General Public License v2 or later (GPLv2+) | installed metadata (classifier) | not allowed |
 | textual | 8.2.8 | aria-dev | – | to confirm | to confirm |
 | threadpoolctl | 3.8.0 | aria-api, aria-ci | BSD-3-Clause | installed metadata (License-Expression) | allowed |
 | tiktoken | 0.14.0 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine | – | to confirm | to confirm |
@@ -215,7 +212,7 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | tomli | 2.4.1 | aria-dev | – | to confirm | to confirm |
 | tomli-w | 1.2.0 | aria-dev | – | to confirm | to confirm |
 | tomlkit | 0.15.3 | aria-mlx-mac | MIT | installed metadata (License-Expression) | allowed |
-| torch | 2.16.0 | aria-mlx-mac | Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib | installed metadata (License-Expression) | not allowed |
+| torch | 2.16.0 | aria-mlx-mac | Apache-2.0 AND Apache-2.0 WITH LLVM-exception AND BSD-2-Clause AND BSD-3-Clause AND BSL-1.0 AND ISC AND MIT AND Zlib | installed metadata (License-Expression) | allowed |
 | torchvision | 0.29.2 | aria-mlx-mac | BSD-3-Clause | installed metadata (License) | allowed |
 | tqdm | 4.70.2 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine, aria-mlx-mac | MPL-2.0 AND MIT | installed metadata (License) | exception |
 | transformers | 5.27.1 | aria-mlx-mac | Apache-2.0 | installed metadata (License) | allowed |

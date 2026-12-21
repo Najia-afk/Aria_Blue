@@ -566,7 +566,7 @@ async def cleanup_sessions(
 
 @router.delete("/{session_id}")
 async def delete_session(session_id: str):
-    """Delete a session and all its messages."""
+    """Remove a live session; archive normal sessions and delete private ones without archiving."""
     mgr = await _get_manager()
 
     deleted = await mgr.delete_session(session_id)

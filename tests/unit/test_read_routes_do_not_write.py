@@ -150,7 +150,7 @@ def test_search_writes_nothing_and_records_the_access_after_the_answer_only_when
     shape = (_columns(Memory) - {"embedding"}) | {"similarity", "effective_importance"}
     assert all(set(memory) == shape for memory in plain["memories"])
     assert [(m["access_count"], m["similarity"], m["effective_importance"]) for m in plain["memories"]] == [
-        (4, 0.75, 0.6859), (0, 0.5, 0.475),  # 0.8 × 0.95³ and 0.5 × 0.95¹: the stored last access decides
+        (4, 0.75, 0.7762), (0, 0.5, 0.495),  # The catalog's daily decay uses the stored last access.
     ]
 
     asked = http.get("/memories/search", params={"query": "what did we learn", "touch_access": "true"}).json()

@@ -91,6 +91,35 @@ async def test_recall_diversifies_duplicate_content(monkeypatch):
 
 
 @pytest.mark.asyncio
+async def test_semantic_recall_uses_weight_within_relevant_candidates(monkeypatch):
+    import sqlalchemy
+    import aria_engine.memory_cache as memory_cache
+
+    query = MagicMock()
+    query.where.return_value = query
+    query.order_by.return_value = query
+    query.limit.return_value = query
+    monkeypatch.setattr(sqlalchemy, "select", MagicMock(return_value=query))
+    routers = ModuleType("routers")
+    routers.__path__ = []
+    memories = ModuleType("routers.memories")
+    memories.generate_embedding = AsyncMock(return_value=[0.1] * 768)
+    monkeypatch.setitem(sys.modules, "routers", routers)
+    monkeypatch.setitem(sys.modules, "routers.memories", memories)
+    monkeypatch.setattr(memory_cache, "get_memory_cache", MemoryCacheManager)
+    result = MagicMock()
+    result.all.return_value = [
+        ("Closer but unimportant", "general", 0.0, 0.1, None, None, None, None, None, None),
+        ("Important and relevant", "general", 1.0, 0.12, None, None, None, None, None, None),
+    ]
+    database = SimpleNamespace(execute=AsyncMock(return_value=result))
+
+    block = await retrieve_semantic_memories.__wrapped__(database, "a controlled memory question")
+
+    assert block.index("Important and relevant") < block.index("Closer but unimportant")
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("envelope", ["items", "thoughts", "list"])
 async def test_consolidation_bridge_accepts_current_and_legacy_thought_envelopes(monkeypatch, envelope):
     from aria_mind.heartbeat import Heartbeat

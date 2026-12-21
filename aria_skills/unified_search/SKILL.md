@@ -59,6 +59,9 @@ unified_search__graph_search({"query": "moltbook"})
 
 # Memory-only search
 unified_search__memory_search({"query": "user preferences"})
+
+# Archived conversations by meaning (only indexed messages)
+unified_search__semantic_archive_search({"query": "what did we decide about backups?"})
 ```
 
 ## Functions
@@ -79,6 +82,10 @@ holds at least half of the words.
 ### memory_search
 Search key-value memories only, by words, in keys and values.
 Supports category filter.
+
+### semantic_archive_search
+Search indexed archived user and assistant messages by meaning. The query is embedded locally;
+the reader's sensitivity filter still applies. Unembedded messages can only be found by text.
 
 ## Dependencies
 - `api_client` (all backend searches)

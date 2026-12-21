@@ -26,7 +26,7 @@ from aria_engine import private_session
 from aria_engine.telemetry import usage_row
 from config import ARIA_AGENTS_ROOT
 from db.session import AsyncSessionLocal
-from aria_models.loader import get_sentiment_settings
+from aria_models.loader import get_provider_label, get_sentiment_settings
 from db.models import SessionMessage, SentimentEvent, EngineChatMessage, EngineChatSession
 from sentiment_scoring import SENTIMENT_METHOD, SENTIMENT_MODEL, reference_lookup, scoring_steps, session_origin
 
@@ -47,7 +47,7 @@ async def _track_model_usage(
     db: AsyncSession,
     *,
     model: str,
-    provider: str = "litellm",
+    provider: str | None = None,
     input_tokens: int = 0,
     output_tokens: int = 0,
     cost_usd: float = 0.0,
@@ -60,7 +60,7 @@ async def _track_model_usage(
         row = usage_row(
             model=model or "unknown",
             call_kind="sentiment",
-            provider=provider,
+            provider=provider if provider is not None else get_provider_label(model),
             input_tokens=input_tokens,
             output_tokens=output_tokens,
             cost_usd=cost_usd,
@@ -481,7 +481,6 @@ async def _score_batch(db: AsyncSession) -> int:
                     await _track_model_usage(
                         db,
                         model=semantic_classifier._embedding_model,
-                        provider="ollama",
                         input_tokens=len(text.split()),
                         latency_ms=int((time.monotonic() - t0) * 1000),
                     )
@@ -489,7 +488,7 @@ async def _score_batch(db: AsyncSession) -> int:
                 print(f"🎯 _score_batch: semantic timeout for msg {msg.id}")
                 await _track_model_usage(
                     db, model=semantic_classifier._embedding_model,
-                    provider="ollama", success=False,
+                    success=False,
                     error_message="timeout",
                     latency_ms=int((time.monotonic() - t0) * 1000),
                 )
@@ -497,7 +496,7 @@ async def _score_batch(db: AsyncSession) -> int:
                 print(f"🎯 _score_batch: semantic analyze failed for msg {msg.id}: {e}")
                 await _track_model_usage(
                     db, model=semantic_classifier._embedding_model,
-                    provider="ollama", success=False,
+                    success=False,
                     error_message=str(e)[:200],
                     latency_ms=int((time.monotonic() - t0) * 1000),
                 )
@@ -515,7 +514,6 @@ async def _score_batch(db: AsyncSession) -> int:
                     await _track_model_usage(
                         db,
                         model=llm_classifier._model,
-                        provider="mlx" if "mlx" in llm_classifier._model else "litellm",
                         input_tokens=len(text.split()),
                         output_tokens=50,  # ~200 max_tokens, typically ~50
                         latency_ms=int((time.monotonic() - t0) * 1000),
@@ -524,7 +522,6 @@ async def _score_batch(db: AsyncSession) -> int:
                 print(f"🎯 _score_batch: llm timeout for msg {msg.id}")
                 await _track_model_usage(
                     db, model=llm_classifier._model,
-                    provider="mlx" if "mlx" in llm_classifier._model else "litellm",
                     success=False, error_message="timeout",
                     latency_ms=int((time.monotonic() - t0) * 1000),
                 )
@@ -533,7 +530,6 @@ async def _score_batch(db: AsyncSession) -> int:
                 print(f"🎯 _score_batch: llm analyze failed for msg {msg.id}: {e}")
                 await _track_model_usage(
                     db, model=llm_classifier._model,
-                    provider="mlx" if "mlx" in llm_classifier._model else "litellm",
                     success=False, error_message=str(e)[:200],
                     latency_ms=int((time.monotonic() - t0) * 1000),
                 )

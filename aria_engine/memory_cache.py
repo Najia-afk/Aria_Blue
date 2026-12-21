@@ -481,6 +481,7 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
 
     try:
         from db.models import SemanticMemory
+        from aria_engine.memory_weight import WEIGHT_KEY, recall_score
         from aria_models.loader import get_embedding_space
         from sqlalchemy import select
         from routers.memories import generate_embedding
@@ -514,7 +515,9 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
             select(SemanticMemory.content, SemanticMemory.category,
                    SemanticMemory.importance, distance_col,
                    SemanticMemory.id, SemanticMemory.superseded_by,
-                   SemanticMemory.metadata_json[VALIDITY_KEY])
+                   SemanticMemory.metadata_json[VALIDITY_KEY],
+                   SemanticMemory.metadata_json[WEIGHT_KEY],
+                   SemanticMemory.created_at, SemanticMemory.accessed_at)
             .where(memory_scope.readable(SemanticMemory, reader))
             .where(SemanticMemory.category != "sentiment_reference")
             .where(SemanticMemory.metadata_json["is_reference"].astext.is_distinct_from("true"))
@@ -545,9 +548,9 @@ async def retrieve_semantic_memories(db, user_message: str, sent: list | None = 
                 continue
             seen_content.add(content)
             relevant.append(_recall_entry(content, category, importance, 1 - distance, *mark))
-            if len(relevant) == SEMANTIC_MEMORY_LIMIT:
-                break
         relevant = await _in_force(db, relevant)
+        relevant.sort(key=lambda entry: recall_score(entry["similarity"], entry["effective_weight"]), reverse=True)
+        relevant = relevant[:SEMANTIC_MEMORY_LIMIT]
 
         if not relevant:
             _mcache.put_semantic_results(
@@ -594,10 +597,14 @@ def _mark_label(memory: dict) -> str:
     return " (marked superseded, the mark is contested)" if memory.get("contested") else " (marked superseded)"
 
 
-def _recall_entry(content, category, importance, similarity, memory_id=None, superseded_by=None, validity=None) -> dict:
+def _recall_entry(content, category, importance, similarity, memory_id=None, superseded_by=None, validity=None,
+                  weighting=None, created_at=None, accessed_at=None) -> dict:
     """One recalled memory as it is cached, sent and logged."""
+    from aria_engine.memory_weight import effective_weight
+
     entry = {"id": str(memory_id) if memory_id else None, "content": content, "category": category,
-             "importance": float(importance), "similarity": float(similarity)}
+             "importance": float(importance) if importance is not None else 0.5, "similarity": float(similarity),
+             "effective_weight": effective_weight(importance, weighting, created_at, accessed_at)}
     if superseded_by is not None:
         entry.update(superseded_by=str(superseded_by), contested=mark_is_contested(validity))
     return entry
@@ -629,6 +636,7 @@ async def _rows_in_force(db, pointers: set[str]) -> dict[str, dict]:
     import uuid
 
     from db.models import SemanticMemory
+    from aria_engine.memory_weight import WEIGHT_KEY
     from sqlalchemy import select
 
     found: dict[str, dict] = {}
@@ -639,16 +647,18 @@ async def _rows_in_force(db, pointers: set[str]) -> dict[str, dict]:
         result = await in_savepoint(db, "recall_corrections", select(
             SemanticMemory.content, SemanticMemory.category, SemanticMemory.importance,
             SemanticMemory.id, SemanticMemory.superseded_by, SemanticMemory.metadata_json[VALIDITY_KEY],
+            SemanticMemory.metadata_json[WEIGHT_KEY], SemanticMemory.created_at, SemanticMemory.accessed_at,
         ).where(SemanticMemory.id.in_([uuid.UUID(row_id) for row_id in pending]),
                 _readable_now(SemanticMemory)))
         following: dict[str, list[str]] = {}
-        for content, category, importance, memory_id, superseded_by, validity in (result.all() if result is not None else []):
+        for content, category, importance, memory_id, superseded_by, validity, *weight_fields in (result.all() if result is not None else []):
             answers = pending.get(str(memory_id), [])
             if superseded_by is not None and not mark_is_contested(validity):
                 following.setdefault(str(superseded_by), []).extend(answers)
                 continue
             for pointer in answers:
-                found[pointer] = _recall_entry(content, category, importance, 0.0, memory_id, superseded_by, validity)
+                found[pointer] = _recall_entry(
+                    content, category, importance, 0.0, memory_id, superseded_by, validity, *weight_fields)
         pending = following
     return found
 

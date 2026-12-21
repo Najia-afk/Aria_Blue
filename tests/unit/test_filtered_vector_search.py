@@ -18,7 +18,8 @@ RELEASE = "RELEASE SAVEPOINT vector_scan_settings"
 SETTINGS = ["hnsw.iterative_scan", "hnsw.max_scan_tuples", "statement_timeout"]
 
 def _row(name, distance):
-    memory = SimpleNamespace(accessed_at=None, created_at=None, access_count=0, importance=0.5, to_dict=lambda: {"id": name})
+    memory = SimpleNamespace(accessed_at=None, created_at=None, access_count=0, importance=0.5,
+                             metadata_json={}, to_dict=lambda: {"id": name})
     return memory, distance
 
 @pytest.fixture

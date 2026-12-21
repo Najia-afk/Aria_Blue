@@ -68,6 +68,19 @@
       }
     },
     {
+      "name": "semantic_archive_search",
+      "description": "Search indexed archived user and assistant messages by meaning with the local embedding model. This respects the current reader's sensitivity classes and does not search unembedded messages.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {"type": "string", "description": "What to recall"},
+          "limit": {"type": "integer", "description": "Maximum results", "default": 10},
+          "role": {"type": "string", "enum": ["user", "assistant"], "description": "Optional message role"}
+        },
+        "required": ["query"]
+      }
+    },
+    {
       "name": "memory_search",
       "description": "Search key-value memories only, by words, in keys and values. A result reads '<key>: <value>'.",
       "input_schema": {

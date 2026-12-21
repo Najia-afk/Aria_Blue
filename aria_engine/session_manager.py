@@ -470,33 +470,34 @@ class NativeSessionManager:
         session_id: str,
     ) -> bool:
         """
-        Delete a session and all its messages.
+        Remove a session from the live tables.
 
-        Uses CASCADE from chat_messages FK, but explicit delete
-        handles cases where FK constraints don't exist yet.
+        Normal sessions are archived with their messages first. Private sessions are
+        deleted without an archive, as requested when they were opened.
 
         Returns:
             True if session existed and was deleted.
         """
         async with self._async_session() as session:
             async with session.begin():
-                # Delete messages first (safe even with CASCADE)
-                await session.execute(
-                    delete(EngineChatMessage)
-                    .where(EngineChatMessage.session_id == session_id)
+                private = await session.execute(
+                    select(EngineChatSession.id).where(
+                        EngineChatSession.id == session_id,
+                        EngineChatSession.privacy_mode == private_session.PRIVATE,
+                    ).with_for_update()
                 )
-
-                result = await session.execute(
-                    delete(EngineChatSession)
-                    .where(EngineChatSession.id == session_id)
-                    .returning(EngineChatSession.id)
-                )
-                deleted = result.first() is not None
-
-        if deleted:
-            logger.info("Deleted session %s", session_id)
-
-        return deleted
+                if private.first():
+                    await session.execute(
+                        delete(EngineChatMessage)
+                        .where(EngineChatMessage.session_id == session_id)
+                    )
+                    await session.execute(
+                        delete(EngineChatSession)
+                        .where(EngineChatSession.id == session_id)
+                    )
+                    logger.info("Deleted private session %s", session_id)
+                    return True
+        return await self.archive_session(session_id)
 
     async def end_session(
         self,
@@ -1126,6 +1127,7 @@ class NativeSessionManager:
                 check = await session.execute(
                     select(EngineChatSession.id)
                     .where(EngineChatSession.id == session_id, private_session.kept_sessions())
+                    .with_for_update()
                 )
                 if not check.first():
                     return False

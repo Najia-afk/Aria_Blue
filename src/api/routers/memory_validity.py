@@ -8,6 +8,7 @@ as contested, and recall sends the memory again (aria_engine.memory_cache).
 """
 
 import uuid
+import math
 from datetime import datetime, timezone
 from typing import Any
 
@@ -18,6 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine import memory_scope
 from aria_engine.memory_cache import CONTESTS_KEY, SUPERSEDED_CHAIN_MAX, VALIDITY_KEY, get_memory_cache
+from aria_engine.memory_weight import WEIGHT_KEY, effective_weight
 from caller_scope import caller_scope
 from db.models import SemanticMemory
 from deps import get_db, refuse_test_write, registered_caller
@@ -47,10 +49,19 @@ class ContestMemoryMark(BaseModel):
     contested_by: str | None = None
 
 
-async def _memory(db: AsyncSession, memory_id: uuid.UUID, reader: str) -> SemanticMemory:
-    row = (await db.execute(select(SemanticMemory).where(
+class SetMemoryWeight(BaseModel):
+    weight: float | None = Field(ge=0, le=1, allow_inf_nan=False, strict=True)
+    reason: str = Field(min_length=1, max_length=500)
+    request_id: uuid.UUID = Field(default_factory=uuid.uuid4)
+
+
+async def _memory(db: AsyncSession, memory_id: uuid.UUID, reader: str, *, lock: bool = False) -> SemanticMemory:
+    stmt = select(SemanticMemory).where(
         SemanticMemory.id == memory_id, memory_scope.readable(SemanticMemory, reader),
-    ).limit(1))).scalars().first()
+    ).limit(1)
+    if lock:
+        stmt = stmt.with_for_update()
+    row = (await db.execute(stmt)).scalars().first()
     if row is None:
         raise HTTPException(status_code=404, detail="Semantic memory not found")
     return row
@@ -72,6 +83,75 @@ async def _refuse_a_circle(db: AsyncSession, old_id: uuid.UUID, replacement: Sem
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def _weighting(row: SemanticMemory) -> tuple[dict, list]:
+    metadata = row.metadata_json
+    if not isinstance(metadata, dict):
+        raise HTTPException(status_code=409, detail="Memory metadata is not an object; no weight was changed.")
+    value = metadata.get(WEIGHT_KEY)
+    if value is None:
+        return {}, []
+    if not isinstance(value, dict) or not isinstance(value.get("history", []), list):
+        raise HTTPException(status_code=409, detail="Memory weighting metadata is invalid; no weight was changed.")
+    current = value.get("current")
+    if current is not None and (isinstance(current, bool) or not isinstance(current, (int, float))
+                                or not math.isfinite(current) or not 0 <= current <= 1):
+        raise HTTPException(status_code=409, detail="Memory weight override is invalid; no weight was changed.")
+    return value, value.get("history", [])
+
+
+def _weight_answer(row: SemanticMemory) -> dict:
+    weighting, history = _weighting(row)
+    return {
+        "id": str(row.id), "base_importance": row.importance,
+        "override": weighting.get("current"),
+        "effective_importance": round(effective_weight(
+            row.importance, weighting, row.created_at, row.accessed_at), 4),
+        "history": history, "superseded_by": str(row.superseded_by) if row.superseded_by else None,
+    }
+
+
+@router.get("/memories/semantic/{memory_id}/weight")
+async def get_memory_weight(
+    memory_id: uuid.UUID, db: AsyncSession = Depends(get_db), scope: Any = Depends(caller_scope),
+):
+    """Inspect the stored base, current override, derived weight and change history."""
+    row = await _memory(db, memory_id, memory_scope.as_scope(scope).reader)
+    return _weight_answer(row)
+
+
+@router.post("/memories/semantic/{memory_id}/weight")
+async def set_memory_weight(
+    memory_id: uuid.UUID, body: SetMemoryWeight, request: Request,
+    db: AsyncSession = Depends(get_db), scope: Any = Depends(caller_scope),
+):
+    """Set or clear an override without replacing the base importance."""
+    actor = await registered_caller(request, db) or UNNAMED_CALLER
+    refuse_test_write(request, source=actor)
+    reason = body.reason.strip()
+    if not reason:
+        raise HTTPException(status_code=422, detail="A reason is required.")
+    row = await _memory(db, memory_id, memory_scope.as_scope(scope).reader, lock=True)
+    weighting, history = _weighting(row)
+    for event in history:
+        if not isinstance(event, dict):
+            raise HTTPException(status_code=409, detail="Memory weight history is invalid; no weight was changed.")
+        if event.get("request_id") == str(body.request_id):
+            if (event.get("weight"), event.get("reason"), event.get("actor")) != (body.weight, reason, actor):
+                raise HTTPException(status_code=409, detail="This request id was used for a different weight change.")
+            return {**_weight_answer(row), "duplicate": True}
+    event = {
+        "request_id": str(body.request_id), "previous": weighting.get("current"), "weight": body.weight,
+        "reason": reason, "actor": actor, "at": _now(),
+    }
+    row.metadata_json = {
+        **row.metadata_json,
+        WEIGHT_KEY: {**weighting, "current": body.weight, "history": [*history, event]},
+    }
+    await db.commit()
+    get_memory_cache().invalidate_semantic()
+    return {**_weight_answer(row), "duplicate": False}
 
 
 def mark_superseded(old: SemanticMemory, new_id: uuid.UUID, marked_by: str, reason: str | None) -> None:

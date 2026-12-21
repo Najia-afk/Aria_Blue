@@ -2,7 +2,7 @@
 E2E browser tests — Playwright against running Docker services (S-30).
 
 Prerequisites:
-    pip install pytest-playwright
+    pip install ".[test]"
     playwright install chromium
     docker compose up -d
 

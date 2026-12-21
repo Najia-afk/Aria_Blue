@@ -705,7 +705,7 @@ Model `EngineChatMessageArchive`. Archived copy of engine chat messages (interna
 - Foreign keys: `session_id` → `aria_engine.chat_sessions_archive.id` (on delete CASCADE)
 - Unique: none
 - Indexes: `idx_ecma_session` (session_id), `idx_ecma_role` (role), `idx_ecma_created` (created_at), `idx_ecma_archived` (archived_at), `idx_ecma_session_created` (session_id, created_at), `idx_ecma_content_trgm` (content)
-- Written by: `aria_engine/session_manager.py` (insert); `src/api/routers/engine_roundtable.py` (insert)
+- Written by: `aria_engine/session_manager.py` (insert); `scripts/embed_archive.py` (update); `src/api/routers/engine_roundtable.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_engine.cron_jobs
