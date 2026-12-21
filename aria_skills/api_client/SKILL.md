@@ -8,6 +8,11 @@ metadata: {"aria": {"emoji": "🔌", "requires": {"env": ["ARIA_API_URL"]}}}
 
 Centralized HTTP client for all aria-api interactions. Skills should use this instead of direct database access when available.
 
+Graph traversal and search methods accept `refresh=True` to bypass their local
+cache and any server cache. Cached graph responses include `_cache` age and
+source-time metadata; the process-local cache and cross-process stale window are
+described in `aria_skills/knowledge_graph/SKILL.md`.
+
 ## Usage
 
 ```tool

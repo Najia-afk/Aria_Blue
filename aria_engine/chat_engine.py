@@ -31,7 +31,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
-from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError
+from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError, is_allowance_refusal_tool_result
 from aria_engine.llm_gateway import LLMGateway, LLMResponse
 from aria_engine.runs import ends_its_run
 from aria_engine.session_protection import SessionProtection
@@ -338,6 +338,10 @@ class ChatEngine:
         enable_thinking: bool = False,
         enable_tools: bool = True,
         context_messages: list[dict[str, str]] | None = None,
+        actor_principal_id: uuid.UUID | str | None = None,
+        client_message_id: str | None = None,
+        external_actor_context: dict[str, Any] | None = None,
+        attachment_ids: list[str] | None = None,
     ) -> ChatResponse:
         """
         Send a user message and get an assistant response.
@@ -359,6 +363,8 @@ class ChatEngine:
             enable_tools: Whether to provide tool definitions to the LLM.
             context_messages: Pre-built context (from ContextManager). If None,
                               loads last N messages from DB.
+            external_actor_context: Explicit task request/context for a peer turn;
+                                    excludes parent-session history and memory recall.
 
         Returns:
             ChatResponse with assistant content, thinking, tool_calls, usage.
@@ -366,13 +372,15 @@ class ChatEngine:
         from db.models import EngineChatSession, EngineChatMessage
 
         sid = uuid.UUID(str(session_id)) if not isinstance(session_id, uuid.UUID) else session_id
+        external_actor_id = uuid.UUID(str(actor_principal_id)) if actor_principal_id else None
         overall_start = time.monotonic()
 
         async with self._db_factory() as db:
             # ── 1. Load session ───────────────────────────────────────────
-            result = await db.execute(
-                select(EngineChatSession).where(EngineChatSession.id == sid)
-            )
+            statement = select(EngineChatSession).where(EngineChatSession.id == sid)
+            if attachment_ids:
+                statement = statement.with_for_update(read=True, key_share=True)
+            result = await db.execute(statement)
             session = result.scalar_one_or_none()
             if session is None:
                 raise SessionError(f"Session {sid} not found")
@@ -387,15 +395,27 @@ class ChatEngine:
             await begin_run_turn(self._db_factory, session)
             if session.status == "ended":
                 raise SessionError(f"Session {sid} has ended — create a new session")
+            attachments = []
+            if attachment_ids:
+                from aria_engine import chat_attachments
+                if content.strip().lower().startswith(("/roundtable", "/swarm")):
+                    raise chat_attachments.AttachmentError("Send slash commands separately from attachments.")
+                attachments = await chat_attachments.prepare_for_send(
+                    db, session, attachment_ids, session.model or self.config.default_model,
+                )
 
             # ── 1b. Session protection: injection check + rate limiting ───────────
-            if self._protector is not None and content:
+            if self._protector is not None and (content or attachments):
                 from aria_engine.session_protection import is_job_text
+                protected_content = (
+                    chat_attachments.content(str(sid), content, attachments, images=False)[0]["text"]
+                    if attachments else content
+                )
                 await self._protector.validate_and_check(
                     session_id=str(sid),
                     agent_id=session.agent_id or "unknown",
                     role="user",
-                    content=content,
+                    content=protected_content,
                     # S-15S.2: only a job's text is sent with the argument; any other call is as before.
                     **({"job_text": True} if is_job_text(session) else {}),
                 )
@@ -411,32 +431,37 @@ class ChatEngine:
             dedup_cutoff = now - __import__('datetime').timedelta(
                 seconds=self.DEDUP_WINDOW_SECONDS,
             )
-            dup_check = await db.execute(
-                select(EngineChatMessage.id)
-                .where(
-                    EngineChatMessage.session_id == sid,
-                    EngineChatMessage.role == "user",
-                    EngineChatMessage.content == content,
-                    EngineChatMessage.created_at >= dedup_cutoff,
+            if not attachment_ids:
+                dup_check = await db.execute(
+                    select(EngineChatMessage.id)
+                    .where(
+                        EngineChatMessage.session_id == sid,
+                        EngineChatMessage.role == "user",
+                        EngineChatMessage.content == content,
+                        EngineChatMessage.created_at >= dedup_cutoff,
+                    )
+                    .limit(1)
                 )
-                .limit(1)
-            )
-            if dup_check.scalar_one_or_none() is not None:
-                logger.warning(
-                    "Duplicate user message suppressed in session %s (within %ds)",
-                    sid, self.DEDUP_WINDOW_SECONDS,
-                )
-                raise SessionError(
-                    "Duplicate message — same content sent within "
-                    f"{self.DEDUP_WINDOW_SECONDS}s"
-                )
+                if dup_check.scalar_one_or_none() is not None:
+                    logger.warning(
+                        "Duplicate user message suppressed in session %s (within %ds)",
+                        sid, self.DEDUP_WINDOW_SECONDS,
+                    )
+                    raise SessionError(
+                        "Duplicate message — same content sent within "
+                        f"{self.DEDUP_WINDOW_SECONDS}s"
+                    )
 
             user_msg_id = uuid.uuid4()
             user_msg = EngineChatMessage(
                 id=user_msg_id,
                 session_id=sid,
                 role="user",
+                participant_kind="external_actor" if external_actor_id else None,
+                actor_principal_id=external_actor_id,
+                client_message_id=client_message_id,
                 content=content,
+                metadata_json={"attachments": [chat_attachments.public(item) for item in attachments]} if attachments else {},
                 created_at=now,
             )
             db.add(user_msg)
@@ -445,7 +470,7 @@ class ChatEngine:
             # ── 2b. Slash command: /roundtable or /swarm ──────────────────
             slash_result = await self._handle_slash_command(
                 db, session, sid, content, overall_start
-            )
+            ) if not attachments else None
             if slash_result is not None:
                 return slash_result
 
@@ -470,8 +495,14 @@ class ChatEngine:
                 ),
             )
             tools_for_llm, allowed_skills = turn_tools.carried, turn_tools.allowed_skills
-            if context_messages is not None:
+            if external_actor_id is not None:
+                messages = await self._build_actor_context(
+                    db, session, content, external_actor_context or {},
+                )
+            elif context_messages is not None:
                 messages = list(context_messages)
+                if attachments:
+                    messages.append({"role": "user", "content": chat_attachments.content(str(sid), content, attachments)})
             else:
                 messages = await self._build_context(
                     db, session, content,
@@ -479,6 +510,10 @@ class ChatEngine:
                         self.gateway, session.model or self.config.default_model, tools_for_llm,
                     ),
                 )
+            if attachments:
+                expected = chat_attachments.content(str(sid), content, attachments)
+                if not any(item.get("role") == "user" and item.get("content") == expected for item in messages):
+                    raise chat_attachments.AttachmentError("Attachments exceed the selected model's context budget.")
 
             # ── 4. LLM completion with tool-call loop ─────────────────────
             accumulated_tool_calls: list[dict[str, Any]] = []
@@ -494,6 +529,9 @@ class ChatEngine:
             total_cost = 0.0
             final_content = ""
             final_thinking = None
+            thinking_parts: list[str] = []
+            thinking_length = 0
+            activity_steps: list[dict[str, int]] = []
             final_finish_reason = ""
             context_compaction_meta: dict[str, Any] | None = None
             # Execution trace for UI graph reconstruction
@@ -550,6 +588,7 @@ class ChatEngine:
                         messages=messages,
                         hard_limit=_hard_lim - _tool_tokens,  # what the schemas leave to the messages
                         token_count=_iter_tokens - _tool_tokens,
+                        allow_session_compression=external_actor_id is None,
                     )
                     _iter_tokens += _tool_tokens
                     if _iter_tokens > _hard_lim:
@@ -606,6 +645,8 @@ class ChatEngine:
                         max_tokens=session.max_tokens,
                         tools=active_tools,
                         enable_thinking=enable_thinking,
+                        **({"strict_model": True} if attachments or any(
+                            isinstance(m.get("content"), list) for m in messages) else {}),
                     )
                 except AllowanceRefusal as e:  # kept back by the allowance: its own text, no failure of a model
                     logger.warning("Request not sent in session %s: %s", sid, e)
@@ -619,6 +660,13 @@ class ChatEngine:
                 total_cost += llm_response.cost_usd
                 final_content = llm_response.content
                 final_thinking = llm_response.thinking or final_thinking
+                if llm_response.thinking:
+                    thinking_parts.append(llm_response.thinking)
+                    thinking_length += len(llm_response.thinking)
+                activity_steps.append({
+                    "end": thinking_length,
+                    "first_call": len(accumulated_tool_calls),
+                })
                 final_finish_reason = llm_response.finish_reason
 
                 # Telemetry → aria_data.model_usage: the gateway writes one row per attempt
@@ -770,7 +818,8 @@ class ChatEngine:
                     # Track per-tool failures for circuit-break
                     if tool_result.success:
                         tool_failure_counts.pop(fn_name, None)
-                    else:
+                    elif not (self._is_delegation_tool(fn_name)
+                              and is_allowance_refusal_tool_result(tool_result.content)):
                         tool_failure_counts[fn_name] = tool_failure_counts.get(fn_name, 0) + 1
                         if self._is_delegation_tool(fn_name):
                             delegation_failures += 1
@@ -865,6 +914,8 @@ class ChatEngine:
                         tools=None,  # No tools — force a plain text answer
                         enable_thinking=False,
                         call_kind="summary",
+                        **({"strict_model": True} if attachments or any(
+                            isinstance(m.get("content"), list) for m in messages) else {}),
                     )
                     total_input_tokens += summary_response.input_tokens
                     total_output_tokens += summary_response.output_tokens
@@ -926,6 +977,10 @@ class ChatEngine:
                 for n in _exec_trace["nodes"]:
                     n.pop("_iter", None)
                 _trace_meta = {"exec_trace": _exec_trace}
+
+            final_thinking = "".join(thinking_parts) or None
+            if activity_steps and (final_thinking or accumulated_tool_calls):
+                _trace_meta["activity_steps"] = activity_steps
 
             assistant_msg_id = uuid.uuid4()
             assistant_msg = EngineChatMessage(
@@ -1005,6 +1060,40 @@ class ChatEngine:
             )
 
     # ── Private helpers ───────────────────────────────────────────────────
+
+    async def _build_actor_context(
+        self,
+        db: AsyncSession,
+        session,
+        current_content: str,
+        external_actor_context: dict[str, Any],
+    ) -> list[dict[str, str]]:
+        """Build a peer-triggered turn from Aria's prompt and only the task grant."""
+        from aria_engine.focus_overlay import apply_focus_addon, resolve_focus_addon
+
+        system_prompt = apply_focus_addon(
+            session.system_prompt or "",
+            await resolve_focus_addon(db, session.agent_id),
+        )
+        messages: list[dict[str, str]] = []
+        if system_prompt:
+            messages.append({"role": "system", "content": system_prompt})
+        messages.append({
+            "role": "system",
+            "content": (
+                "This is an external collaboration turn. Use only this task request, its explicitly "
+                "granted context, and the peer's message for this turn. Do not rely on prior messages "
+                "or recalled conversations from the parent session."
+            ),
+        })
+        messages.append({
+            "role": "system",
+            "content": "Explicit external actor task context:\n" + json.dumps(
+                external_actor_context, ensure_ascii=False, sort_keys=True, default=str,
+            ),
+        })
+        messages.append({"role": "user", "content": current_content})
+        return messages
 
     async def _build_context(
         self,
@@ -1100,6 +1189,11 @@ class ChatEngine:
 
         for msg in db_messages:
             entry: dict[str, Any] = {"role": msg.role, "content": msg.content or ""}
+            if msg.role == "user" and (getattr(msg, "metadata_json", None) or {}).get("attachments"):
+                from aria_engine.chat_attachments import historical_content
+                entry["content"] = historical_content(
+                    str(session.id), entry["content"], msg.metadata_json, session.model or self.config.default_model,
+                )
             if msg.tool_calls:
                 entry["tool_calls"] = msg.tool_calls
             # Include thinking as reasoning_content for models that require it
@@ -1506,6 +1600,7 @@ class ChatEngine:
         messages: list[dict[str, Any]],
         hard_limit: int,
         token_count: int,
+        allow_session_compression: bool = True,
     ) -> tuple[list[dict[str, Any]], int]:
         """Emergency context reduction for oversized iterative tool loops.
 
@@ -1521,23 +1616,24 @@ class ChatEngine:
         if current_tokens <= hard_limit:
             return current, current_tokens
 
-        try:
-            compressed = await self._maybe_compress_context(
-                db=db,
-                session=session,
-                messages=current,
-                token_count=current_tokens,
-                soft_threshold=int(hard_limit * 0.70),
-            )
-            current = compressed
-            current_tokens = self.gateway.estimate_tokens_for_messages(
-                model=model_name,
-                messages=current,
-            )
-            if current_tokens <= hard_limit:
-                return current, current_tokens
-        except Exception as exc:
-            logger.warning("Emergency compression pass failed (non-fatal): %s", exc)
+        if allow_session_compression:
+            try:
+                compressed = await self._maybe_compress_context(
+                    db=db,
+                    session=session,
+                    messages=current,
+                    token_count=current_tokens,
+                    soft_threshold=int(hard_limit * 0.70),
+                )
+                current = compressed
+                current_tokens = self.gateway.estimate_tokens_for_messages(
+                    model=model_name,
+                    messages=current,
+                )
+                if current_tokens <= hard_limit:
+                    return current, current_tokens
+            except Exception as exc:
+                logger.warning("Emergency compression pass failed (non-fatal): %s", exc)
 
         reserve = min(
             int(session.max_tokens or self.config.default_max_tokens),
@@ -1647,6 +1743,11 @@ class ChatEngine:
             "id": str(msg.id),
             "session_id": str(msg.session_id),
             "role": msg.role,
+            "agent_id": getattr(msg, "agent_id", None),
+            "participant_kind": getattr(msg, "participant_kind", None),
+            "actor_principal_id": (
+                str(msg.actor_principal_id) if getattr(msg, "actor_principal_id", None) else None
+            ),
             "content": msg.content,
             "thinking": msg.thinking,
             "tool_calls": msg.tool_calls,
@@ -1656,5 +1757,6 @@ class ChatEngine:
             "tokens_output": msg.tokens_output,
             "cost": float(msg.cost) if msg.cost else None,
             "latency_ms": msg.latency_ms,
+            "metadata": getattr(msg, "metadata_json", None),
             "created_at": msg.created_at.isoformat() if msg.created_at else None,
         }

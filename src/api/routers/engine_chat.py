@@ -19,7 +19,7 @@ from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -70,9 +70,16 @@ class CreateSessionResponse(BaseModel):
 
 class SendMessageRequest(BaseModel):
     """Request body for sending a message."""
-    content: str = Field(..., min_length=1, max_length=100000, description="Message content")
+    content: str = Field(default="", max_length=100000, description="Message content")
+    attachment_ids: list[str] = Field(default_factory=list)
     enable_thinking: bool = Field(default=False, description="Request reasoning tokens")
     enable_tools: bool = Field(default=True, description="Allow tool calling")
+
+    @model_validator(mode="after")
+    def has_content(self):
+        if not self.content.strip() and not self.attachment_ids:
+            raise ValueError("A message or attachment is required.")
+        return self
 
 
 class SendMessageResponse(BaseModel):
@@ -462,20 +469,29 @@ async def send_message(
     A message sent on a turn starts a turn of the same class of requests as the turn it was sent
     from (S-147): the session id a tool names does not choose whose share is spent.
     A provider failure is reported as 502, not as a missing session.
+    An allowance refusal is HTTP 429 with X-Aria-Error-Code: allowance_refused
+    and the original detail. It must not be automatically replayed: earlier tool
+    iterations may already have taken effect. Other 429 responses keep the existing retry policy.
     """
     from aria_engine.allowance import turn_started_from
-    from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError
+    from aria_engine.chat_attachments import AttachmentError
+    from aria_engine.exceptions import ALLOWANCE_REFUSED, ERROR_CODE_HEADER, AllowanceRefusal, SessionError, LLMError
     from aria_engine.turns_in_progress import turn_running
     from deps import calling_session_class, refuse_isolated_session_on_a_turn
 
     await refuse_isolated_session_on_a_turn(request, session_id=session_id)
     try:
+        if body.attachment_ids:
+            from routers.chat_attachments import _session as attachment_session
+            async with engine._db_factory() as db:
+                await attachment_session(db, request, session_id, write=False)
         with turn_started_from(session_id, await calling_session_class(request)), turn_running(session_id):
             response: ChatResponse = await engine.send_message(
                 session_id=session_id,
                 content=body.content,
                 enable_thinking=body.enable_thinking,
                 enable_tools=body.enable_tools,
+                **({"attachment_ids": body.attachment_ids} if body.attachment_ids else {}),
             )
         return SendMessageResponse(
             message_id=response.message_id,
@@ -497,15 +513,52 @@ async def send_message(
             context_tokens_before=response.context_tokens_before,
             context_tokens_after=response.context_tokens_after,
         )
+    except HTTPException:
+        raise
+    except AttachmentError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except SessionError as e:
-        if isinstance(e.__cause__, LLMError) and not isinstance(e.__cause__, AllowanceRefusal):
+        if isinstance(e.__cause__, AllowanceRefusal):
+            raise HTTPException(status_code=429, detail=str(e.__cause__),
+                                headers={ERROR_CODE_HEADER: ALLOWANCE_REFUSED})
+        if isinstance(e.__cause__, LLMError):
             raise HTTPException(status_code=502, detail=str(e))
         raise HTTPException(status_code=404, detail=str(e))
+    except AllowanceRefusal as e:
+        raise HTTPException(status_code=429, detail=str(e),
+                            headers={ERROR_CODE_HEADER: ALLOWANCE_REFUSED})
     except LLMError as e:
         raise HTTPException(status_code=502, detail=str(e))
     except Exception as e:
         logger.error("send_message failed: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+async def send_actor_message(
+    session_id: str,
+    content: str,
+    actor_principal_id: UUID,
+    actor_event_id: UUID,
+    engine: ChatEngine,
+    external_actor_context: dict[str, Any],
+) -> ChatResponse:
+    """Run an explicitly addressed peer message through Aria's normal chat path.
+
+    Peer headers are not local turn identity; they cannot choose an allowance
+    class, local agent, or signed session. The actor identity is persisted only
+    as participant provenance on the incoming user message.
+    """
+    from aria_engine.allowance import turn_started_from
+    from aria_engine.turns_in_progress import turn_running
+
+    with turn_started_from(session_id, None), turn_running(session_id):
+        return await engine.send_message(
+            session_id=session_id,
+            content=content,
+            actor_principal_id=actor_principal_id,
+            client_message_id=str(actor_event_id),
+            external_actor_context=external_actor_context,
+        )
 
 
 @router.delete("/sessions/{session_id}")
@@ -555,14 +608,24 @@ async def export_session_endpoint(
 
     if request is not None:
         from caller_scope import caller_scope
-        from db.models import EngineChatSession
+        from db.models import EngineChatSession, EngineChatSessionArchive
 
-        reader = (await caller_scope(request)).reader
+        scope = await caller_scope(request)
+        reader = scope.reader
         if memory_scope.narrows(reader):
             async with engine._db_factory() as db:
                 held = await memory_scope.withheld(db, EngineChatSession, reader, EngineChatSession.id == session_id)
+                held_archive = await memory_scope.withheld(
+                    db, EngineChatSessionArchive, reader, EngineChatSessionArchive.id == session_id,
+                )
+                held = {**held, **held_archive}
             if held:
                 raise HTTPException(status_code=403, detail=memory_scope.WITHHELD.format(name=", ".join(held)))
+        if reader != memory_scope.OPERATOR and str(scope.session_id) != str(session_id):
+            from routers.chat_attachments import _references
+            async with engine._db_factory() as db:
+                if await _references(db, session_id) or await _references(db, session_id, archived=True):
+                    raise HTTPException(status_code=403, detail="The caller cannot export attachments of this session.")
     try:
         content = await export_session(
             session_id=session_id,

@@ -94,10 +94,23 @@ RECORD, CATALOG = "INSERT INTO aria_engine.schema_steps", "pg_catalog.pg_namespa
 NEW_HERE = {  # what the packages after the last deploy make: this host does not hold it yet
     ("relation", "aria_engine", "schema_steps", ""), ("relation", "aria_engine", "signing_keys", ""),
     ("relation", "aria_engine", "runs", ""), ("relation", "aria_engine", "operator_actions", ""),
+    ("relation", "aria_engine", "external_actor_principals", ""),
+    ("relation", "aria_engine", "external_actor_tasks", ""),
+    ("relation", "aria_engine", "external_actor_events", ""),
     ("relation", "aria_data", "data_health_daily", ""), ("column", "aria_data", "model_usage", "run_id"),
     ("relation", "aria_engine", "idx_operator_actions_created", ""), ("relation", "aria_engine", "idx_runs_session", ""),
     ("relation", "aria_engine", "idx_runs_started", ""), ("relation", "aria_engine", "idx_runs_job_started", ""),
     ("relation", "aria_data", "idx_model_usage_run", ""),
+    ("relation", "aria_engine", "idx_external_actor_principals_owner", ""),
+    ("relation", "aria_engine", "idx_external_actor_principals_status", ""),
+    ("relation", "aria_engine", "idx_external_actor_tasks_principal", ""),
+    ("relation", "aria_engine", "idx_external_actor_tasks_session", ""),
+    ("relation", "aria_engine", "idx_external_actor_tasks_run", ""),
+    ("relation", "aria_engine", "idx_external_actor_events_task_sequence", ""),
+    ("column", "aria_engine", "chat_messages", "participant_kind"),
+    ("column", "aria_engine", "chat_messages", "actor_principal_id"),
+    ("column", "aria_engine", "chat_messages_archive", "participant_kind"),
+    ("column", "aria_engine", "chat_messages_archive", "actor_principal_id"),
 }
 _lines = lambda conn: [params for sql, params in conn.statements if sql.startswith(RECORD)]
 _work = lambda conn: [sql for sql, _ in conn.statements
@@ -139,11 +152,16 @@ def test_on_a_database_that_holds_the_objects_only_what_is_missing_runs(session,
     missing = [sql for (sql, _), m in zip(empty.statements, made) if m in NEW_HERE or m is None]
     assert _work(conn) == ["CREATE SCHEMA IF NOT EXISTS aria_engine"] + [s for s in missing if s in _work(empty)]
     assert [s for s in _work(conn) if s.startswith("ALTER")] == [
-        "ALTER TABLE aria_data.model_usage ADD COLUMN IF NOT EXISTS run_id UUID"]
+        "ALTER TABLE aria_engine.chat_messages ADD COLUMN IF NOT EXISTS participant_kind VARCHAR(30)",
+        "ALTER TABLE aria_engine.chat_messages ADD COLUMN IF NOT EXISTS actor_principal_id UUID",
+        "ALTER TABLE aria_engine.chat_messages_archive ADD COLUMN IF NOT EXISTS participant_kind VARCHAR(30)",
+        "ALTER TABLE aria_engine.chat_messages_archive ADD COLUMN IF NOT EXISTS actor_principal_id UUID",
+        "ALTER TABLE aria_data.model_usage ADD COLUMN IF NOT EXISTS run_id UUID",
+    ]
     assert any(s.startswith("INSERT INTO aria_engine.signing_keys") for s in _work(conn))
     lines = _lines(conn)
     assert len(lines) == len(_lines(empty)) and report["failed"] == []  # every step has its line
-    assert report["steps"] == sum(line["outcome"] == "ran" for line in lines) < 20
+    assert report["steps"] == sum(line["outcome"] == "ran" for line in lines) < 30
     assert {line["outcome"] for line in lines} == {"ran", "present"}
 
 

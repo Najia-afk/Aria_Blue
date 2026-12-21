@@ -18,7 +18,7 @@ export PATH=/Applications/Docker.app/Contents/Resources/bin:/usr/local/bin:/usr/
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ARIA_DIR="$(dirname "$SCRIPT_DIR")"
 case "${1:-}" in
-    "") config_keys='DB_USER|VAULT_DIR' ;;
+    "") config_keys='DB_USER|DB_NAME|VAULT_DIR' ;;
     --nas-only) config_keys='NAS_BACKUP_[A-Z_]+|VAULT_DIR' ;;
     *) echo "Usage: aria_backup.sh [--nas-only]" >&2; exit 2 ;;
 esac
@@ -26,9 +26,14 @@ esac
 # Source environment from .env if available
 # Uses grep to safely extract KEY=VALUE pairs, skipping values with spaces
 ENV_FILE="${ARIA_DIR}/stacks/brain/.env"
+db_name_in_environment="${DB_NAME+x}"
 if [ -f "${ENV_FILE}" ]; then
     while IFS='=' read -r key value; do
         [[ "$key" =~ ^#.*$ || -z "$key" || "$value" == *" "* ]] && continue
+        # Compose gives a shell-provided DB_NAME precedence over the env file.
+        if [ "$key" = DB_NAME ] && [ "$db_name_in_environment" = x ]; then
+            continue
+        fi
         export "$key=$value"
     done < <(grep -E "^(${config_keys})=" "${ENV_FILE}" | sed 's/\r$//')
 fi
@@ -38,7 +43,7 @@ VAULT_DIR="${VAULT_DIR:-${HOME}/aria_vault}"
 BACKUP_ROOT="${VAULT_DIR}/backups/postgres_daily"
 local_snapshot() {
 DB_CONTAINER="aria-db"
-DB_NAME="aria_warehouse"
+DB_NAME="${DB_NAME:-aria_warehouse}"
 DB_USER="${DB_USER:-admin}"
 TIMESTAMP=$(date +%Y%m%d_%H%M%S)
 RUN_DIR="${BACKUP_ROOT}/${TIMESTAMP}"
@@ -91,7 +96,7 @@ docker exec "${DB_CONTAINER}" pg_dumpall \
 ALL_DB_SIZE=$(ls -lh "${ALL_DB_BACKUP_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] all-databases backup: ${ALL_DB_BACKUP_FILE} (${ALL_DB_SIZE})"
 
-# Full aria_warehouse backup (includes all current and future tables)
+# Full application database backup (includes all current and future tables)
 docker exec "${DB_CONTAINER}" pg_dump \
     -U "${DB_USER}" \
     -d "${DB_NAME}" \
@@ -102,9 +107,9 @@ docker exec "${DB_CONTAINER}" pg_dump \
     2>/dev/null | gzip > "${BACKUP_FILE}"
 
 BACKUP_SIZE=$(ls -lh "${BACKUP_FILE}" | awk '{print $5}')
-echo "[$(date -Iseconds)] aria_warehouse backup: ${BACKUP_FILE} (${BACKUP_SIZE})"
+echo "[$(date -Iseconds)] ${DB_NAME} backup: ${BACKUP_FILE} (${BACKUP_SIZE})"
 
-# Explicit schema backups inside aria_warehouse
+# Explicit schema backups inside the application database
 docker exec "${DB_CONTAINER}" pg_dump \
     -U "${DB_USER}" \
     -d "${DB_NAME}" \
@@ -144,7 +149,7 @@ docker exec "${DB_CONTAINER}" pg_dump \
 LITELLM_SCHEMA_SIZE=$(ls -lh "${LITELLM_SCHEMA_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] litellm schema backup: ${LITELLM_SCHEMA_FILE} (${LITELLM_SCHEMA_SIZE})"
 
-# LiteLLM stores its tables in the `litellm` schema of aria_warehouse.
+# LiteLLM stores its tables in the application's `litellm` schema.
 # The separate litellm-schema dump above is the complete LiteLLM-owned object set.
 
 # Archive ignored memory files separately from the database.

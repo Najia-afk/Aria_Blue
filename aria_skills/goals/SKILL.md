@@ -1,78 +1,23 @@
 ---
 name: aria-goals
-description: Manage user goals, habits, and progress tracking. Create goals with milestones and reminders.
-metadata: {"aria": {"emoji": "🎯", "requires": {"env": ["DATABASE_URL"]}}}
+description: Manage goals and track progress.
+metadata: {"aria": {"emoji": "🎯"}}
 ---
 
 # aria-goals
 
-Manage user goals, habits, and progress tracking. Create goals with milestones, track progress, and set reminders.
+Manage goals and track progress. The `tools` returned by `skill_guide__read` name the registered calls; their argument schemas are in the tool definitions.
 
 ## Usage
 
-```tool
-goals__<function>(<json_args>)
-```
+The registered `list_goals` tool defines the supported filters and their types in its schema.
 
-## Functions
+The guide does not define milestone or reminder tools. Use the registered tool list returned by `skill_guide__read`.
 
-### list
-List goals with optional filtering.
+## Goal Organization
 
-```tool
-# (no registered tool "goals__list" - callable names are in `tools` returned by skill_guide__read)
-```
+Use the registered tool schemas for supported tags and filters.
 
-**Filter options:**
-- `status`: "active", "completed", "paused", "all"
-- `category`: filter by category name
+## Storage
 
-### create
-Create a new goal.
-
-```tool
-# (no registered tool "goals__create" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### update
-Update goal progress or details.
-
-```tool
-# (no registered tool "goals__update" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### complete_milestone
-Mark a milestone as completed.
-
-```tool
-# (no registered tool "goals__complete_milestone" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### get_reminders
-Get goals with upcoming deadlines or check-in reminders.
-
-```tool
-# (no registered tool "goals__get_reminders" - callable names are in `tools` returned by skill_guide__read)
-```
-
-## Goal Categories
-
-Common categories:
-- `health` - Fitness, wellness, medical
-- `work` - Career, professional development
-- `learning` - Education, skills, languages
-- `personal` - Hobbies, relationships, lifestyle
-- `financial` - Savings, investments, budgets
-
-## Database Schema
-
-Goals are stored in the `goals` table with:
-- `id`, `title`, `description`
-- `category`, `status`, `progress` (0-100)
-- `target_date`, `created_at`, `updated_at`
-- `milestones` (JSONB array)
-- `metadata` (JSONB for extra data)
-
-## Python Module
-
-This skill wraps `/app/skills/aria_skills/goals.py`
+The skill reaches the goals API through `api_client`. Subtask calls are not stored; the `add_subtask` description suggests creating a separate goal instead.

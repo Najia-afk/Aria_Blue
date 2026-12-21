@@ -223,16 +223,15 @@ async def test_query_by_entity_name():
 
 
 @pytest.mark.asyncio
-async def test_query_by_type_fallback():
-    """When API fails, query falls back to local cache."""
+async def test_query_by_type_failure_is_not_an_empty_success():
     api = _mock_api()
     api.get = AsyncMock(side_effect=Exception("Offline"))
     skill, _ = await _make_skill(api)
     # Pre-populate fallback
     skill._entities["concept:test"] = {"id": "concept:test", "name": "Test", "type": "concept"}
     result = await skill.query(entity_type="concept")
-    assert result.success
-    assert result.data["total_entities"] >= 1
+    assert not result.success
+    assert "unavailable" in result.error
 
 
 @pytest.mark.asyncio
@@ -243,3 +242,93 @@ async def test_get_entities_alias():
     result = await skill.get_entities(type="concept", limit=10)
     assert result.success
     assert "entities" in result.data
+
+
+@pytest.mark.asyncio
+async def test_ack_is_not_cached_and_exact_id_is_not_a_name_search():
+    skill, api = await _make_skill()
+    skill._cache.clear()
+    api.post.return_value = SkillResult.ok({"id": "123", "created": True})
+    assert (await skill.add_entity("Alpha", "concept")).success
+    api.get.return_value = SkillResult.ok({"entities": [{"id": "123", "name": "Alpha", "type": "concept"}]})
+    result = await skill.get_entity(entity_id="123")
+    assert result.data["entity"]["name"] == "Alpha"
+    assert api.get.call_args.kwargs["params"]["entity_id"] == "123"
+    api.get.reset_mock()
+    cached = await skill.get_entity(entity_id="123")
+    assert cached.data["_cached"] and cached.data["_cache"]["age_seconds"] >= 0
+    assert not api.get.called
+    await skill.get_entity(entity_id="123", refresh=True)
+    assert api.get.called
+
+
+@pytest.mark.asyncio
+async def test_cold_name_lookup_paginates_and_failure_is_not_not_found():
+    skill, api = await _make_skill()
+    skill._cache.clear()
+    first = [{"id": str(i), "name": "other", "type": "concept"} for i in range(500)]
+    api.get.side_effect = [
+        SkillResult.ok({"entities": first}),
+        SkillResult.ok({"entities": [{"id": "last", "name": "Unique", "type": "concept"}]}),
+    ]
+    assert (await skill.get_entity(query="Unique")).data["entity"]["id"] == "last"
+    assert api.get.call_args.kwargs["params"]["offset"] == 500
+    api.get.side_effect = RuntimeError("offline")
+    failed = await skill.get_entity(entity_id="missing", refresh=True)
+    assert not failed.success and "unavailable" in failed.error
+
+
+@pytest.mark.asyncio
+async def test_relation_only_and_empty_vs_failure():
+    skill, api = await _make_skill()
+    skill._cache.clear()
+    api.get.side_effect = [
+        SkillResult.ok({"entities": [{"id": "a", "name": "A", "type": "x"}]}),
+        SkillResult.ok({"relations": [{"relation_type": "knows"}]}),
+    ]
+    result = await skill.query(relation="knows")
+    assert result.success and result.data["total_relations"] == 1
+    assert all(call.kwargs["params"]["relation_type"] == "knows" for call in api.get.call_args_list)
+    api.get.side_effect = None
+    api.get.return_value = SkillResult.ok({"entities": []})
+    empty = await skill.query()
+    assert empty.success and empty.data["entities"] == []
+    api.get.side_effect = RuntimeError("down")
+    failed = await skill.query(entity_name="A", refresh=True)
+    assert not failed.success and "unavailable" in failed.error
+
+
+@pytest.mark.asyncio
+async def test_skill_projection_refresh_bypasses_server_and_own_cache():
+    skill, api = await _make_skill()
+    skill._cache.clear()
+    api.get.return_value = SkillResult.ok({"nodes": [{"id": "a", "type": "x"}], "edges": [], "total_edges": 0})
+    first = await skill.query(entity_name="A", entity_type="x")
+    assert first.data["entities"][0]["id"] == "a"
+    assert (await skill.query(entity_name="A", entity_type="x")).data["_cached"]
+    api.get.reset_mock()
+    await skill.query(entity_name="A", entity_type="x", refresh=True)
+    assert api.get.call_args.kwargs["params"]["refresh"] is True
+
+
+@pytest.mark.asyncio
+async def test_successful_relation_write_invalidates_intermediate_and_aliases():
+    skill, api = await _make_skill()
+    skill._cache.clear()
+    skill._cache.put_entity({"id": "id-b", "name": "Beta", "type": "x"})
+    skill._cache.put_traversal("A", 2, {"nodes": ["A", "id-b"]})
+    api.post.return_value = SkillResult.ok({"id": "edge", "created": True})
+    assert (await skill.add_relation("id-b", "knows", "C")).success
+    assert skill._cache.get_entity_by_name("Beta", "x") is None
+    assert skill._cache.get_entity("id-b") is None
+    assert skill._cache.get_traversal("A", 2) is None
+
+
+@pytest.mark.asyncio
+async def test_malformed_and_application_error_are_not_empty():
+    skill, api = await _make_skill()
+    skill._cache.clear()
+    for data in ({}, {"error": "backend unavailable"}):
+        api.get.return_value = SkillResult.ok(data)
+        result = await skill.query(entity_name="A", refresh=True)
+        assert not result.success and "unavailable" in result.error

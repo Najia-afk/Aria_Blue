@@ -145,6 +145,83 @@ SESSION_CARDS = ("stat-total", "stat-total-sub", "stat-tokens", "stat-tokens-sub
 SESSIONS_LOADED = "!['stat-cost', 'stat-ghosts'].some(id => document.getElementById(id).textContent === '-')"
 
 
+@pytest.mark.parametrize("width", [390, 1280])
+@pytest.mark.parametrize("surface", ["--bg-primary", "--bg-secondary", "--bg-tertiary"])
+def test_sessions_light_table_headers_remain_readable_over_light_surfaces(viewer, dashboard, width, surface):  # noqa: F811
+    viewer.context.set_offline(True)
+    viewer.set_viewport_size({"width": width, "height": 900})
+    dashboard.api.update(SESSIONS_API)
+    seen = open_page(viewer, dashboard, "/sessions", "light")
+    settle(viewer, SESSIONS_LOADED)
+
+    ratios = viewer.evaluate("""surface => {
+        const table = document.querySelector('#panel-overview .data-table');
+        table.style.setProperty('--bg-secondary',
+            getComputedStyle(document.documentElement).getPropertyValue(surface));
+        const rgba = color => {
+            const values = color.match(/[\\d.]+/g).map(Number);
+            return [values[0], values[1], values[2], values.length > 3 ? values[3] : 1];
+        };
+        const over = (fg, bg) => fg.slice(0, 3).map((v, i) => v * fg[3] + bg[i] * (1 - fg[3]));
+        const luminance = rgb => rgb.map(v => {
+            v /= 255;
+            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const background = rgba(getComputedStyle(table).backgroundColor);
+        return [...table.querySelectorAll('th')].map(header => {
+            const style = getComputedStyle(header);
+            const bg = over(rgba(style.backgroundColor), background);
+            const fg = over(rgba(style.color), bg);
+            const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+            return (hi + 0.05) / (lo + 0.05);
+        });
+    }""", surface)
+    assert len(ratios) == 4 and min(ratios) >= 4.5, (surface, ratios)
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_sessions_light_figures_and_badge_worsened_by_surfaces_are_readable(viewer, dashboard, width):  # noqa: F811
+    viewer.context.set_offline(True)
+    viewer.set_viewport_size({"width": width, "height": 900})
+    dashboard.api.update(SESSIONS_API)
+    seen = open_page(viewer, dashboard, "/sessions", "light")
+    settle(viewer, SESSIONS_LOADED)
+    ratios = viewer.evaluate("""() => {
+        const rgba = color => {
+            const values = color.match(/[\\d.]+/g).map(Number);
+            return [values[0], values[1], values[2], values.length > 3 ? values[3] : 1];
+        };
+        const over = (fg, bg) => [
+            ...fg.slice(0, 3).map((v, i) => v * fg[3] + bg[i] * (1 - fg[3])), 1
+        ];
+        const luminance = rgb => rgb.slice(0, 3).map(v => {
+            v /= 255;
+            return v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+        }).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+        const selectors = ['#stat-cost', '#ghost-stat-card h4', '#stat-ghosts', '.data-table .agent-badge'];
+        return Object.fromEntries(selectors.map(selector => {
+            const el = document.querySelector(selector);
+            const chain = [];
+            for (let node = el; node; node = node.parentElement) {
+                const background = rgba(getComputedStyle(node).backgroundColor);
+                chain.push(background);
+                if (background[3] === 1) break;
+            }
+            const bg = chain.reverse().reduce((result, color) => over(color, result), [255, 255, 255, 1]);
+            const fg = over(rgba(getComputedStyle(el).color), bg);
+            const [hi, lo] = [luminance(fg), luminance(bg)].sort((a, b) => b - a);
+            return [selector, (hi + 0.05) / (lo + 0.05)];
+        }));
+    }""")
+    for selector, minimum in {
+        "#stat-cost": 3, "#ghost-stat-card h4": 4.5,
+        "#stat-ghosts": 3, ".data-table .agent-badge": 4.5,
+    }.items():
+        assert ratios[selector] >= minimum, (selector, ratios[selector])
+    assert seen.errors == []
+
+
 def test_sessions_page_keeps_the_two_ledgers_apart_and_counts_what_the_api_counts(viewer, dashboard):
     dashboard.api.update(SESSIONS_API)
     seen = open_page(viewer, dashboard, "/sessions")

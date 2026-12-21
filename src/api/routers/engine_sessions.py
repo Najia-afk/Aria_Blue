@@ -91,6 +91,8 @@ class MessageResponse(BaseModel):
     client_message_id: str | None = None
     model: str | None = None
     agent_id: str | None = None
+    participant_kind: str | None = None
+    actor_principal_id: str | None = None
     metadata: dict[str, Any] | None = None
     created_at: str
 
@@ -438,21 +440,26 @@ def _transcript_entries(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     entries: list[dict[str, Any]] = []
     for message in messages:
         role, text = message.get("role"), message.get("content") or ""
+        participant = {
+            "agent_id": message.get("agent_id"),
+            "participant_kind": message.get("participant_kind"),
+            "actor_principal_id": message.get("actor_principal_id"),
+        }
         calls, results = message.get("tool_calls"), message.get("tool_results")
         if role == "tool":
             name = results.get("name") if isinstance(results, dict) else None
-            entries.append({"role": role, "tool": name, "text": text})
+            entries.append({"role": role, "tool": name, "text": text, **participant})
             continue
         closes_turn = isinstance(results, list) and bool(results)
         if text or closes_turn or not calls:
-            entries.append({"role": role, "tool": None, "text": text})
+            entries.append({"role": role, "tool": None, "text": text, **participant})
         for call in ([] if closes_turn or not isinstance(calls, list) else calls):
             function = call.get("function") if isinstance(call, dict) else None
             function = function if isinstance(function, dict) else {}
             arguments = function.get("arguments")
             if not isinstance(arguments, str):
                 arguments = "" if arguments is None else json.dumps(arguments, default=str)
-            entries.append({"role": role, "tool": function.get("name"), "text": arguments})
+            entries.append({"role": role, "tool": function.get("name"), "text": arguments, **participant})
     return entries
 
 

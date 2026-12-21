@@ -20,6 +20,7 @@ from datetime import datetime
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
 from aria_engine.env import env
+from aria_engine.exceptions import ALLOWANCE_REFUSED, ERROR_CODE_HEADER
 from aria_skills.turn_identity import turn_headers
 from aria_skills.request_origin import tool_headers
 from aria_skills.latency import log_latency
@@ -30,6 +31,11 @@ try:
     HAS_HTTPX = True
 except ImportError:
     HAS_HTTPX = False
+
+
+def _actor_uuid_segment(value: str) -> str:
+    """Keep model-provided actor identifiers inside one canonical UUID path segment."""
+    return str(uuid.UUID(str(value)))
 
 
 @SkillRegistry.register
@@ -696,16 +702,23 @@ class AriaAPIClient(BaseSkill):
     async def get_entities(
         self, 
         limit: int = 100, 
-        entity_type: str | None = None
+        entity_type: str | None = None,
+        relation_type: str | None = None,
     ) -> SkillResult:
         """Get knowledge entities."""
         try:
             url = f"/knowledge-graph/entities?limit={limit}"
             if entity_type:
                 url += f"&type={entity_type}"
-            resp = await self._request_with_retry("GET", url)
+            params = {"relation_type": relation_type} if relation_type else None
+            resp = await self._request_with_retry("GET", url, **({"params": params} if params else {}))
             data = resp.json()
-            return SkillResult.ok(data.get("entities", data))
+            if isinstance(data, dict) and data.get("error"):
+                return SkillResult.fail(f"Failed to get entities: {data['error']}")
+            entities = data.get("entities") if isinstance(data, dict) else data
+            if not isinstance(entities, list):
+                return SkillResult.fail("Failed to get entities: malformed response")
+            return SkillResult.ok(entities)
         except Exception as e:
             return SkillResult.fail(f"Failed to get entities: {e}")
     
@@ -769,15 +782,21 @@ class AriaAPIClient(BaseSkill):
         relation_type: str | None = None,
         max_depth: int = 3,
         direction: str = "outgoing",
+        refresh: bool = False,
     ) -> SkillResult:
         """BFS traversal from a starting entity. Token-efficient graph exploration."""
         try:
             from aria_skills.api_client.cache import get_shared_cache
             cache = get_shared_cache()
-            cached = cache.get_traversal(start, max_depth, relation_type)
+            generation = cache._traversals.begin_refresh() if refresh else cache._traversals.generation
+            cached = None if refresh else cache.get_traversal(
+                start, max_depth, relation_type, namespace="skill", direction=direction,
+                representation="api", with_metadata=True)
             if cached is not None:
                 return SkillResult.ok(cached)
         except Exception as e:
+            if refresh:
+                return SkillResult.fail(f"Failed to refresh graph cache: {e}")
             self.logger.debug(f"Cache read skipped (graph_traverse): {e}")
             cache = None
         try:
@@ -786,8 +805,16 @@ class AriaAPIClient(BaseSkill):
                 params["relation_type"] = relation_type
             resp = await self._request_with_retry("GET", "/knowledge-graph/traverse", params=params)
             data = resp.json()
+            if data.get("error"):
+                return SkillResult.fail(f"Failed to traverse graph: {data['error']}")
+            if not isinstance(data.get("nodes"), list) or not isinstance(data.get("edges"), list):
+                return SkillResult.fail("Failed to traverse graph: malformed response")
             if cache and not data.get("error"):
-                cache.put_traversal(start, max_depth, data, relation_type)
+                from aria_skills.api_client.cache import cache_metadata
+                data = cache_metadata(data, cache._traversals.ttl_seconds, cached=False)
+                cache.put_traversal(start, max_depth, data, relation_type,
+                                    namespace="skill", direction=direction, representation="api",
+                                    expected_generation=generation, refresh=refresh)
             return SkillResult.ok(data)
         except Exception as e:
             return SkillResult.fail(f"Failed to traverse graph: {e}")
@@ -797,27 +824,42 @@ class AriaAPIClient(BaseSkill):
         query: str,
         entity_type: str | None = None,
         limit: int = 25,
+        refresh: bool = False,
     ) -> SkillResult:
         """ILIKE text search for entities matching a query string."""
         try:
-            from aria_skills.api_client.cache import get_shared_cache
+            from aria_skills.api_client.cache import get_shared_cache, query_key
             cache = get_shared_cache()
-            cache_key = f"gsearch:{query}:{entity_type}:{limit}"
-            cached = cache._entities.get(cache_key)
+            generation = cache._entities.begin_refresh() if refresh else cache._entities.generation
+            cache_key = query_key("skill-search", query, entity_type, limit)
+            cached = None if refresh else cache._entities.get_with_metadata(cache_key)
             if cached is not None:
                 return SkillResult.ok(cached)
         except Exception as e:
+            if refresh:
+                return SkillResult.fail(f"Failed to refresh graph search cache: {e}")
             self.logger.debug(f"Cache read skipped (graph_search): {e}")
             cache = None
             cache_key = None
         try:
             params: dict[str, Any] = {"q": query, "limit": limit}
+            if refresh:
+                params["refresh"] = True
             if entity_type:
                 params["entity_type"] = entity_type
             resp = await self._request_with_retry("GET", "/knowledge-graph/search", params=params)
             data = resp.json()
+            if data.get("error"):
+                return SkillResult.fail(f"Failed to search graph: {data['error']}")
+            if not isinstance(data.get("results"), list):
+                return SkillResult.fail("Failed to search graph: malformed response")
             if cache and cache_key:
-                cache._entities.put(cache_key, data)
+                from aria_skills.api_client.cache import cache_metadata
+                data = cache_metadata(data, cache._entities.ttl_seconds, cached=data.get("_cache", {}).get("cached", False))
+                if refresh:
+                    cache._entities.put_after_refresh(generation, {cache_key: data})
+                else:
+                    cache._entities.put(cache_key, data, expected_generation=generation)
             return SkillResult.ok(data)
         except Exception as e:
             return SkillResult.fail(f"Failed to search graph: {e}")
@@ -828,25 +870,41 @@ class AriaAPIClient(BaseSkill):
         relation_type: str | None = None,
         max_depth: int = 2,
         direction: str = "both",
+        refresh: bool = False,
     ) -> SkillResult:
         """BFS traversal on the organic knowledge graph (not skill graph)."""
         try:
             from aria_skills.api_client.cache import get_shared_cache
             cache = get_shared_cache()
-            cached = cache.get_traversal(start, max_depth, relation_type)
+            generation = cache._traversals.begin_refresh() if refresh else cache._traversals.generation
+            cached = None if refresh else cache.get_traversal(
+                start, max_depth, relation_type, namespace="organic", direction=direction,
+                representation="api", with_metadata=True)
             if cached is not None:
                 return SkillResult.ok(cached)
         except Exception as e:
+            if refresh:
+                return SkillResult.fail(f"Failed to refresh KG cache: {e}")
             self.logger.debug(f"Cache read skipped (kg_traverse): {e}")
             cache = None
         try:
             params: dict[str, Any] = {"start": start, "max_depth": max_depth, "direction": direction}
+            if refresh:
+                params["refresh"] = True
             if relation_type:
                 params["relation_type"] = relation_type
             resp = await self._request_with_retry("GET", "/knowledge-graph/kg-traverse", params=params)
             data = resp.json()
+            if data.get("error"):
+                return SkillResult.fail(f"Failed to traverse KG: {data['error']}")
+            if not isinstance(data.get("nodes"), list) or not isinstance(data.get("edges"), list):
+                return SkillResult.fail("Failed to traverse KG: malformed response")
             if cache and not data.get("error"):
-                cache.put_traversal(start, max_depth, data, relation_type)
+                from aria_skills.api_client.cache import cache_metadata
+                data = cache_metadata(data, cache._traversals.ttl_seconds, cached=data.get("_cache", {}).get("cached", False))
+                cache.put_traversal(start, max_depth, data, relation_type,
+                                    namespace="organic", direction=direction, representation="api",
+                                    expected_generation=generation, refresh=refresh)
             return SkillResult.ok(data)
         except Exception as e:
             return SkillResult.fail(f"Failed to traverse KG: {e}")
@@ -856,52 +914,75 @@ class AriaAPIClient(BaseSkill):
         query: str,
         entity_type: str | None = None,
         limit: int = 25,
+        refresh: bool = False,
     ) -> SkillResult:
         """ILIKE text search on the organic knowledge graph."""
         try:
-            from aria_skills.api_client.cache import get_shared_cache
+            from aria_skills.api_client.cache import get_shared_cache, query_key
             cache = get_shared_cache()
-            cache_key = f"search:{query}:{entity_type}:{limit}"
-            cached = cache._entities.get(cache_key)
+            generation = cache._entities.begin_refresh() if refresh else cache._entities.generation
+            cache_key = query_key("organic-search", query, entity_type, limit)
+            cached = None if refresh else cache._entities.get_with_metadata(cache_key)
             if cached is not None:
                 return SkillResult.ok(cached)
         except Exception as e:
+            if refresh:
+                return SkillResult.fail(f"Failed to refresh KG search cache: {e}")
             self.logger.debug(f"Cache read skipped (kg_search): {e}")
             cache = None
             cache_key = None
         try:
             params: dict[str, Any] = {"q": query, "limit": limit}
+            if refresh:
+                params["refresh"] = True
             if entity_type:
                 params["entity_type"] = entity_type
             resp = await self._request_with_retry("GET", "/knowledge-graph/kg-search", params=params)
             data = resp.json()
+            if data.get("error"):
+                return SkillResult.fail(f"Failed to search KG: {data['error']}")
+            if not isinstance(data.get("results"), list):
+                return SkillResult.fail("Failed to search KG: malformed response")
             if cache and cache_key:
-                cache._entities.put(cache_key, data)
+                from aria_skills.api_client.cache import cache_metadata
+                data = cache_metadata(data, cache._entities.ttl_seconds, cached=data.get("_cache", {}).get("cached", False))
+                if refresh:
+                    cache._entities.put_after_refresh(generation, {cache_key: data})
+                else:
+                    cache._entities.put(cache_key, data, expected_generation=generation)
             return SkillResult.ok(data)
         except Exception as e:
             return SkillResult.fail(f"Failed to search KG: {e}")
 
-    async def find_skill_for_task(self, task: str, limit: int = 5) -> SkillResult:
+    async def find_skill_for_task(self, task: str, limit: int = 5, refresh: bool = False) -> SkillResult:
         """Find the best skill for a given task description. ~100-200 tokens."""
         try:
-            from aria_skills.api_client.cache import get_shared_cache
+            from aria_skills.api_client.cache import get_shared_cache, query_key
             cache = get_shared_cache()
-            cache_key = f"sft:{task[:120]}:{limit}"
-            cached = cache._entities.get(cache_key)
+            generation = cache._entities.begin_refresh() if refresh else cache._entities.generation
+            cache_key = query_key("skill-for-task", task, limit)
+            cached = None if refresh else cache._entities.get_with_metadata(cache_key)
             if cached is not None:
                 return SkillResult.ok(cached)
         except Exception as e:
+            if refresh:
+                return SkillResult.fail(f"Failed to refresh skill search cache: {e}")
             self.logger.debug(f"Cache read skipped (find_skill_for_task): {e}")
             cache = None
             cache_key = None
         try:
             resp = await self._request_with_retry("GET", 
                 "/knowledge-graph/skill-for-task",
-                params={"task": task, "limit": limit},
+                params={"task": task, "limit": limit, **({"refresh": True} if refresh else {})},
             )
             data = resp.json()
             if cache and cache_key:
-                cache._entities.put(cache_key, data)
+                from aria_skills.api_client.cache import cache_metadata
+                data = cache_metadata(data, cache._entities.ttl_seconds, cached=data.get("_cache", {}).get("cached", False))
+                if refresh:
+                    cache._entities.put_after_refresh(generation, {cache_key: data})
+                else:
+                    cache._entities.put(cache_key, data, expected_generation=generation)
             return SkillResult.ok(data)
         except Exception as e:
             return SkillResult.fail(f"Failed to find skill for task: {e}")
@@ -910,6 +991,8 @@ class AriaAPIClient(BaseSkill):
         """Delete all auto-generated knowledge graph entities + relations."""
         try:
             resp = await self._request_with_retry("DELETE", "/knowledge-graph/auto-generated")
+            from aria_skills.api_client.cache import get_shared_cache
+            get_shared_cache().clear()
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to delete auto-generated graph: {e}")
@@ -918,6 +1001,8 @@ class AriaAPIClient(BaseSkill):
         """Trigger skill graph sync (idempotent regeneration)."""
         try:
             resp = await self._request_with_retry("POST", "/knowledge-graph/sync-skills")
+            from aria_skills.api_client.cache import get_shared_cache
+            get_shared_cache().clear()
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(f"Failed to sync skill graph: {e}")
@@ -1139,6 +1224,75 @@ class AriaAPIClient(BaseSkill):
     # ========================================
     # Tasks
     # ========================================
+    async def list_external_actors(self) -> SkillResult:
+        """List owner-scoped external peers Aria may choose to collaborate with."""
+        try:
+            response = await self._request_with_retry("GET", "/engine/actors/principals")
+            return SkillResult.ok(response.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to list external actors: {e}")
+
+    async def create_external_actor_task(
+        self,
+        principal_id: str,
+        request: str,
+        context: dict | None = None,
+        allow_aria_request: bool = False,
+    ) -> SkillResult:
+        """Create a task for one selected peer using only the supplied context snapshot."""
+        try:
+            data = {
+                "principal_id": _actor_uuid_segment(principal_id),
+                "request": request,
+                "allow_aria_request": allow_aria_request,
+            }
+            if context is not None:
+                data["context"] = context
+            response = await self._request_with_retry("POST", "/engine/actors/tasks", json=data)
+            return SkillResult.ok(response.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to create external actor task: {e}")
+
+    async def get_external_actor_task(self, task_id: str) -> SkillResult:
+        """Read one peer task started by the current verified session."""
+        try:
+            task_segment = _actor_uuid_segment(task_id)
+            response = await self._request_with_retry("GET", f"/engine/actors/tasks/{task_segment}")
+            return SkillResult.ok(response.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to get external actor task: {e}")
+
+    async def get_external_actor_events(
+        self,
+        task_id: str,
+        after_sequence: int = 0,
+        limit: int = 100,
+    ) -> SkillResult:
+        """Reconnect to a task's ordered actor events after the last seen sequence."""
+        try:
+            task_segment = _actor_uuid_segment(task_id)
+            response = await self._request_with_retry(
+                "GET",
+                f"/engine/actors/tasks/{task_segment}/events",
+                params={"after_sequence": after_sequence, "limit": limit},
+            )
+            return SkillResult.ok(response.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to get external actor events: {e}")
+
+    async def cancel_external_actor_task(self, task_id: str, event_id: str) -> SkillResult:
+        """Cancel only the selected peer task; this does not cancel its parent run."""
+        try:
+            task_segment = _actor_uuid_segment(task_id)
+            response = await self._request_with_retry(
+                "POST",
+                f"/engine/actors/tasks/{task_segment}/cancel",
+                json={"event_id": _actor_uuid_segment(event_id)},
+            )
+            return SkillResult.ok(response.json())
+        except Exception as e:
+            return SkillResult.fail(f"Failed to cancel external actor task: {e}")
+
     async def get_tasks(self, status: str | None = None) -> SkillResult:
         """Get pending complex tasks."""
         try:
@@ -1534,6 +1688,11 @@ class AriaAPIClient(BaseSkill):
                 self._consecutive_failures,
             )
 
+    @staticmethod
+    def _is_allowance_refusal(response) -> bool:
+        return (response.status_code == 429
+                and response.headers.get(ERROR_CODE_HEADER) == ALLOWANCE_REFUSED)
+
     async def _request_with_retry(self, method: str, path: str, **kwargs):
         if not self._client:
             raise RuntimeError("API client is not initialized")
@@ -1559,6 +1718,8 @@ class AriaAPIClient(BaseSkill):
         for attempt in range(attempts):
             try:
                 resp = await self._client.request(method, path, **kwargs)
+                if self._is_allowance_refusal(resp):
+                    resp.raise_for_status()
                 if (resp.status_code >= 500 or resp.status_code == 429) and attempt < attempts - 1:
                     delay = self._base_backoff_seconds * (2 ** attempt)
                     await asyncio.sleep(delay)
@@ -1574,6 +1735,8 @@ class AriaAPIClient(BaseSkill):
                 # connectivity circuit breaker.
                 if HAS_HTTPX and isinstance(exc, httpx.HTTPStatusError):
                     status = exc.response.status_code
+                    if self._is_allowance_refusal(exc.response):
+                        raise
                     if 400 <= status < 500 and status != 429:
                         raise
 
@@ -1613,6 +1776,14 @@ class AriaAPIClient(BaseSkill):
             )
             return SkillResult.ok(resp.json())
         except Exception as e:
+            if HAS_HTTPX and isinstance(e, httpx.HTTPStatusError) and self._is_allowance_refusal(e.response):
+                try:
+                    detail = e.response.json().get("detail")
+                except (ValueError, AttributeError):
+                    detail = None
+                if not isinstance(detail, str):
+                    detail = "Allowance refused"
+                return SkillResult(success=False, data={"error_code": ALLOWANCE_REFUSED}, error=detail)
             return SkillResult.fail(f"POST {path} failed: {self._failure_reason(e)}")
     
     async def patch(self, path: str, data: dict | None = None) -> SkillResult:
@@ -2595,6 +2766,7 @@ class AriaAPIClient(BaseSkill):
         entity_type: str | None = None,
         relation_type: str | None = None,
         depth: int = 2,
+        refresh: bool = False,
     ) -> SkillResult:
         """Query the knowledge graph.
 
@@ -2606,24 +2778,33 @@ class AriaAPIClient(BaseSkill):
                 start=entity_name,
                 relation_type=relation_type,
                 max_depth=depth,
+                refresh=refresh,
             )
-        return await self.get_entities(entity_type=entity_type)
+        return await self.get_entities(entity_type=entity_type, relation_type=relation_type)
 
     async def kg_get_entity(
         self,
         name: str,
         entity_type: str | None = None,
+        refresh: bool = False,
     ) -> SkillResult:
         """Get a single knowledge-graph entity by name."""
         try:
             params: dict[str, Any] = {"q": name, "limit": 1}
             if entity_type:
                 params["entity_type"] = entity_type
+            if refresh:
+                params["refresh"] = True
             resp = await self._request_with_retry("GET", "/knowledge-graph/kg-search", params=params)
             data = resp.json()
-            results = data.get("results", [])
+            if data.get("error"):
+                return SkillResult.fail(f"Failed to get KG entity: {data['error']}")
+            results = data["results"]
             if results:
-                return SkillResult.ok(results[0])
+                entity = dict(results[0])
+                if "_cache" in data:
+                    entity["_cache"] = data["_cache"]
+                return SkillResult.ok(entity)
             return SkillResult.fail(f"Entity not found: {name}")
         except Exception as e:
             return SkillResult.fail(f"Failed to get KG entity: {e}")

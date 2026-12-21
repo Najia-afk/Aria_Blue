@@ -13,8 +13,9 @@
         <button class="btn btn-secondary" type="button" id="tickets-refresh">Refresh</button>
     </div>
 </div>
-<p class="status-source">The one view of the work: goals, proposals and every other kind of ticket. From <code>GET /tickets</code>,
-    in the holder's order (rank), then by priority, then newest first. The states and the kinds are the ones of the catalog at
+<p class="status-source">The one view of the work: goals, proposals and every other kind of ticket. By default, tickets are
+    ordered by rank, then priority, then newest first. Choose Newest created to find recent tickets across all priorities.
+    The states and the kinds are the ones of the catalog at
     <code>GET /tickets/metadata</code>. The page changes no ticket itself: the one thing it sends is a decision on a proposal,
     in the Proposals view, to the proposal routes, as the Proposals page does.</p>
 
@@ -38,6 +39,11 @@
     <select id="tickets-state"><option value="">All states</option></select>
     <label for="tickets-kind">Kind</label>
     <select id="tickets-kind"><option value="">All kinds</option></select>
+    <label for="tickets-sort">Order</label>
+    <select id="tickets-sort">
+        <option value="priority">Rank and priority</option>
+        <option value="newest">Newest created</option>
+    </select>
     <div class="tickets-views" role="group" aria-label="View">
         <button class="btn btn-secondary" type="button" id="tickets-view-list" aria-pressed="true">List</button>
         <button class="btn btn-secondary" type="button" id="tickets-view-board" aria-pressed="false">Board by state</button>
@@ -66,7 +72,7 @@
     <h2 id="tickets-list-heading">List</h2>
     <div class="status-table-wrap">
         <table class="status-table tickets-table">
-            <thead><tr><th>State</th><th>Kind</th><th>Title</th><th>Owner</th><th>Rank</th><th>Priority</th><th>Updated (your local time)</th></tr></thead>
+            <thead><tr><th>State</th><th>Kind</th><th>Title</th><th>Owner</th><th>Rank</th><th>Priority</th><th id="tickets-date-heading">Updated (your local time)</th></tr></thead>
             <tbody id="tickets-rows"></tbody>
         </table>
     </div>
@@ -79,7 +85,7 @@
 
 <section id="tickets-board-view" aria-labelledby="tickets-board-heading" hidden>
     <h2 id="tickets-board-heading">Board by state</h2>
-    <p class="status-source">Each column is one <code>GET /tickets?state=</code>; its count is the total the API answers.</p>
+    <p class="status-source">Each column shows its total and up to one page of tickets. Open its list to see the rest.</p>
     <div class="ticket-board" id="tickets-board"></div>
 </section>
 {% endblock %}
@@ -91,7 +97,7 @@
 <script data-page-script>
     const VIEWS = ['list', 'board'];
     const FILTERS = { state: 'states', kind: 'kinds' };
-    const shown = { state: '', kind: '', view: VIEWS[0], offset: 0 };
+    const shown = { state: '', kind: '', sort: 'priority', view: VIEWS[0], offset: 0 };
     let catalog = null;
     let pageSize = 0;
     let loads = 0;
@@ -100,6 +106,7 @@
         const query = new URLSearchParams(location.search);
         shown.state = query.get('state') || '';
         shown.kind = query.get('kind') || '';
+        shown.sort = query.get('sort') === 'newest' ? 'newest' : 'priority';
         shown.view = VIEWS.includes(query.get('view')) ? query.get('view') : VIEWS[0];
         shown.offset = Math.max(parseInt(query.get('offset'), 10) || 0, 0);
     }
@@ -107,6 +114,7 @@
     function writeAddress() {
         const query = new URLSearchParams();
         Object.keys(FILTERS).forEach(name => { if (shown[name]) query.set(name, shown[name]); });
+        if (shown.sort !== 'priority') query.set('sort', shown.sort);
         if (shown.view !== VIEWS[0]) query.set('view', shown.view);
         if (shown.offset) query.set('offset', shown.offset);
         const text = query.toString();
@@ -154,6 +162,8 @@
         document.querySelectorAll('#tickets-kind-views button').forEach(button =>
             button.setAttribute('aria-pressed', String(button.dataset.kind === shown.kind)));
         document.getElementById('tickets-proposals').hidden = shown.kind !== PROPOSAL_KIND;
+        document.getElementById('tickets-date-heading').textContent =
+            `${shown.sort === 'newest' ? 'Created' : 'Updated'} (your local time)`;
         VIEWS.forEach(view => document.getElementById(`tickets-view-${view}`).setAttribute('aria-pressed', String(view === shown.view)));
         document.getElementById('tickets-list').hidden = shown.view !== 'list';
         document.getElementById('tickets-board-view').hidden = shown.view !== 'board';
@@ -165,7 +175,7 @@
             ticketField(ticket, 'kind', kind => catalogLabel(catalog, 'kinds', kind)),
             withCopiedFrom(catalog, ticket, ticketTitle(ticket)),
             ticketField(ticket, 'assigned_to'), ticketField(ticket, 'rank'), ticketField(ticket, 'priority'),
-            ticketField(ticket, 'updated_at', formatDateTime),
+            ticketField(ticket, shown.sort === 'newest' ? 'created_at' : 'updated_at', formatDateTime),
         ];
     }
 
@@ -184,6 +194,7 @@
             `owner ${apiValueText(ticketField(ticket, 'assigned_to'))}`,
             `rank ${apiValueText(ticketField(ticket, 'rank'))}`,
             `priority ${apiValueText(ticketField(ticket, 'priority'))}`,
+            `created ${apiValueText(ticketField(ticket, 'created_at', formatDateTime))}`,
         ];
         return ticketElement('article', 'ticket-card',
             ticketElement('div', '', ticketTitle(ticket)),
@@ -196,10 +207,12 @@
             ticketElement('h2', '', stateBadge(catalog, state), ticketElement('span', 'ticket-count', answer && answer.total)));
         if (!tickets) column.append(ticketElement('p', 'ticket-note', null));
         else if (!tickets.length) column.append(ticketElement('p', 'ticket-note', 'No ticket.'));
-        else column.append(...tickets.map(boardCard));
         if (tickets && Number.isFinite(answer.total) && tickets.length < answer.total) {
-            column.append(ticketElement('p', 'ticket-note', `The first ${tickets.length} are shown; the list holds them all.`));
+            const link = ticketElement('a', '', 'View all in list');
+            link.href = ticketsPath({ state, kind: shown.kind, sort: shown.sort === 'priority' ? '' : shown.sort });
+            column.append(ticketElement('p', 'ticket-note', `Showing ${tickets.length} of ${answer.total}. `, link));
         }
+        if (tickets) column.append(...tickets.map(boardCard));
         return column;
     }
 
@@ -213,10 +226,11 @@
         const turn = ++loads;
         showProposals(afterDecision === true);
         const states = shown.view !== 'board' ? [] : shown.state ? [shown.state] : catalogKeys(catalog, 'states');
+        const sort = shown.sort === 'priority' ? '' : shown.sort;
         const [stored, matching, ...columns] = await Promise.all([
             readApi(ticketsPath({ limit: 1 })),
-            readApi(ticketsPath({ state: shown.state, kind: shown.kind, offset: shown.offset })),
-            ...states.map(state => readApi(ticketsPath({ state, kind: shown.kind }))),
+            readApi(ticketsPath({ state: shown.state, kind: shown.kind, sort, offset: shown.offset })),
+            ...states.map(state => readApi(ticketsPath({ state, kind: shown.kind, sort }))),
         ]);
         if (turn !== loads) return;
         const tickets = matching && Array.isArray(matching.tickets) ? matching.tickets : null;
@@ -249,12 +263,14 @@
 
     Object.keys(FILTERS).forEach(name => document.getElementById(`tickets-${name}`)
         .addEventListener('change', event => show({ [name]: event.target.value, offset: 0 })));
+    document.getElementById('tickets-sort').addEventListener('change', event => show({ sort: event.target.value, offset: 0 }));
     VIEWS.forEach(view => document.getElementById(`tickets-view-${view}`).addEventListener('click', () => show({ view })));
     document.getElementById('tickets-previous').addEventListener('click', () => show({ offset: Math.max(shown.offset - pageSize, 0) }));
     document.getElementById('tickets-next').addEventListener('click', () => show({ offset: shown.offset + pageSize }));
     document.getElementById('tickets-refresh').addEventListener('click', loadPage);
     fillKindViews();
     readAddress();
+    document.getElementById('tickets-sort').value = shown.sort;
     showView();
     loadPage();
     pollWhenVisible(loadPage, TICKET_REFRESH_MS);

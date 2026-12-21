@@ -29,6 +29,7 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [docs/operations/services.md](operations/services.md) | Which services run, from which images, on which ports? |
 | [docs/operations/host-services.md](operations/host-services.md) | Which model servers run on the host, how do they start at login, and how are their launchd or systemd units rendered? |
 | [docs/operations/runbook.md](operations/runbook.md) | Which command checks health, restarts a service, finds an error, exports an instance or uninstalls it? |
+| [docs/operations/ticket-agent-access.md](operations/ticket-agent-access.md) | What must be verified before propagating ticket skill access to existing agents? |
 | [DEPLOYMENT.md](../DEPLOYMENT.md) | Where did the deployment guide go? A pointer to the pages above. |
 | [deploy/README.md](../deploy/README.md) | Which host files are in the `deploy/` folder? |
 | [deploy/mac/MLX_SETUP.md](../deploy/mac/MLX_SETUP.md) | How do I run the local MLX model server on an Apple Silicon host? |
@@ -48,6 +49,7 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [aria_models/README.md](../aria_models/README.md) | How does code load the model catalog? |
 | [docs/ANALYSIS_SYSTEM.md](ANALYSIS_SYSTEM.md) | How do sentiment analysis and memory compression work? Its part on pattern recognition is superseded: the note at its top says by what. |
 | [docs/RPG_SYSTEM.md](RPG_SYSTEM.md) | How does the role-play engine work? |
+| [docs/external-actor-contract.md](external-actor-contract.md) | How do independently authenticated peers discover scoped tasks, exchange/replay events, request Aria explicitly and retain attributable records without gaining operator authority? |
 
 ## Reference, generated
 

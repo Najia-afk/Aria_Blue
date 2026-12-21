@@ -46,6 +46,12 @@ def test_every_text_colour_of_the_light_theme_reads_at_4_5_to_1_on_each_light_su
     assert contrast("#ffffff", solid) >= 4.5 and contrast("#ffffff", theme["--accent-primary"]) >= 4.5
 
 
+def test_light_surfaces_reduce_glare_without_sacrificing_contrast():
+    theme = light_theme()
+    for surface in ("--bg-primary", "--bg-secondary", "--bg-tertiary", "--bg-elevated"):
+        assert 0.75 <= luminance(theme[surface]) <= 0.92, surface
+
+
 @pytest.mark.parametrize("name", RECOLOURED)
 def test_a_text_colour_drawn_for_the_dark_theme_has_its_counterpart_for_the_light_one(name):
     page = (TEMPLATES / name).read_text()

@@ -17,6 +17,7 @@ import hmac
 import secrets
 import time
 from urllib.parse import quote as url_quote, urlsplit
+from werkzeug.exceptions import RequestEntityTooLarge
 
 _logger = logging.getLogger("aria.web")
 
@@ -406,6 +407,17 @@ def create_app():
                 "detail": "The path holds an empty, '.' or '..' segment, or a backslash.",
             }), 400
         first_segment = segments[0] if segments else ''
+        attachment_upload = (request.method == 'POST' and len(segments) == 5
+                             and segments[:3] == ['engine', 'chat', 'sessions']
+                             and segments[-1] == 'attachments')
+        timeout = 10
+        if attachment_upload:
+            from aria_models.workspace import value
+            policy = value("chat_attachments")
+            request.max_content_length = policy["max_file_bytes"]
+            if request.content_length is not None and request.content_length > policy["max_file_bytes"]:
+                return jsonify({"detail": "File exceeds the per-file size limit."}), 413
+            timeout = policy["parse_timeout_seconds"] + 10
         url = f"{_api_internal_url}/" + '/'.join(url_quote(segment, safe='') for segment in segments)
         if trailing_slash:
             url += '/'
@@ -443,12 +455,14 @@ def create_app():
                 params=request.args,
                 headers=upstream_headers,
                 data=request.get_data(),
-                timeout=10,
+                timeout=timeout,
             )
             # Build Flask response from upstream
             excluded_headers = {'content-encoding', 'transfer-encoding', 'connection', 'content-length'}
             headers = {k: v for k, v in resp.headers.items() if k.lower() not in excluded_headers}
             return Response(resp.content, status=resp.status_code, headers=headers)
+        except RequestEntityTooLarge:
+            return jsonify({"detail": "File exceeds the per-file size limit."}), 413
         except http_requests.exceptions.ConnectionError:
             _logger.error("API proxy connection error: cannot reach %s", url)
             return jsonify({
@@ -459,7 +473,7 @@ def create_app():
             _logger.error("API proxy timeout: %s", url)
             return jsonify({
                 "error": "API request timed out",
-                "detail": "The API backend did not respond within 30 seconds.",
+                "detail": f"The API backend did not respond within {timeout} seconds.",
             }), 504
         except Exception as e:
             _logger.error("API proxy unexpected error: %s — %s", url, e)

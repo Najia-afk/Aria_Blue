@@ -94,12 +94,15 @@ def test_the_end_of_a_private_session_deletes_its_messages_and_keeps_fact_and_ti
     db = _Db({PRIVATE_IDS: [(SID,)]}, deleted=7)
     assert asyncio.run(private_session.forget_messages(db, EngineChatSession.id == SID)) == (1, 7)
 
-    find, remove, keep = db.sql
+    find, remove_actor_content, remove, keep = db.sql
     assert find.startswith(PRIVATE_IDS) and find.endswith("FOR UPDATE")
+    assert remove_actor_content.startswith(
+        "DELETE FROM aria_engine.external_actor_tasks WHERE aria_engine.external_actor_tasks.session_id IN"
+    )
     assert remove.startswith("DELETE FROM aria_engine.chat_messages WHERE aria_engine.chat_messages.session_id IN")
     assert keep.startswith("UPDATE aria_engine.chat_sessions SET ")
     assert "ended_at=coalesce(aria_engine.chat_sessions.ended_at, now())" in keep
-    kept = db.values[2]
+    kept = db.values[3]
     assert (kept["status"], kept["title"], kept["system_prompt"]) == ("ended", private_session.TITLE, None)
     assert kept["metadata"] == {"ended": True, "messages_deleted": True}
     assert not any("archive" in sql for sql in db.sql)
@@ -166,7 +169,12 @@ def test_removing_a_private_session_never_archives_it(private_session, monkeypat
     db = _Db({"aria_engine.chat_sessions.privacy_mode = ": [(SID,)]})
     assert asyncio.run(_manager(db, monkeypatch).delete_session(str(SID))) is True
     assert not db.said("INSERT")
+    assert len(db.said("DELETE FROM aria_engine.external_actor_tasks")) == 1
     assert len(db.said("DELETE FROM aria_engine.chat_messages")) == 1
+    assert len(db.said("UPDATE aria_engine.chat_sessions SET")) == 1
+    assert db.sql.index(db.said("UPDATE aria_engine.chat_sessions SET")[0]) < db.sql.index(
+        db.said("DELETE FROM aria_engine.chat_sessions WHERE")[0]
+    )
 
 
 def test_removing_a_missing_session_does_not_delete_anything(private_session, monkeypatch):
@@ -280,4 +288,5 @@ def test_the_end_answer_and_the_page_say_what_remains(api):
     assert all(word in said for word in ("Log", "backup", "provider"))
     page = (ROOT / "src" / "web" / "templates" / "engine_chat.html").read_text(encoding="utf-8")
     assert 'id="privateNext"' in page and "/api/engine/chat/private-session" in page
-    assert "private: document.getElementById('privateNext')?.checked" in page
+    assert "const requestedPrivate = document.getElementById('privateNext')?.checked" in page
+    assert "private: requestedPrivate" in page

@@ -9,10 +9,15 @@ allowed:
   - Apache-2.0
   - BSD-2-Clause
   - BSD-3-Clause
+  - CC-BY-4.0
   - BSL-1.0
   - CC0-1.0
   - CNRI-Python
   - ISC
+  - FTL
+  - IJG
+  - libpng-2.0
+  - libtiff
   - MIT
   - MIT-0
   - MIT-CMU
@@ -21,6 +26,7 @@ allowed:
   - PSF-2.0
   - Python-2.0
   - Unlicense
+  - Unicode-3.0
   - Zlib
   - ZPL-2.1
 
@@ -60,6 +66,9 @@ names:
   GNU Lesser General Public License v3 (LGPLv3): LGPL-3.0-only
   GNU Library or Lesser General Public License (LGPL): LGPL-3.0-or-later
   LGPL with exceptions: LGPL-3.0-or-later
+  # pypdfium2's wheel includes wrapper/doc licences plus PDFium's bundled notices.
+  # Reviewed from its installed LICENSES/ and BUILD_LICENSES/; keep those notices.
+  "BSD-3-Clause, Apache-2.0, dependency licenses": "BSD-3-Clause AND Apache-2.0 AND CC-BY-4.0 AND BSD-2-Clause AND MIT AND MIT-CMU AND BSL-1.0 AND FTL AND IJG AND libpng-2.0 AND libtiff AND Unicode-3.0 AND Zlib AND (Apache-2.0 WITH LLVM-exception)"
 
 # A licence the repository states for a component that carries none a script can read offline
 # (an image, a model). An entry names where it was read and on which day. Empty: such a

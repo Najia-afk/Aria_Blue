@@ -3,10 +3,10 @@
 
 Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-69 tables in 2 schemas (`aria_data`, `aria_engine`).
+72 tables in 2 schemas (`aria_data`, `aria_engine`).
 
 - **Written by** is found by reading the code under `src`, `aria_engine`, `aria_agents`, `aria_mind`, `aria_skills`, `scripts`: a model that is constructed (insert), a model named in an insert, update or delete statement, a row that is loaded and then changed or deleted, a table named in an SQL string. A write the reading cannot follow is not listed.
-- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 58 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pattern_findings`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_data.working_memory_checkpoints`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.request_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
+- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 61 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pattern_findings`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_data.working_memory_checkpoints`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.external_actor_events`, `aria_engine.external_actor_principals`, `aria_engine.external_actor_tasks`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.request_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
 
 ## aria_data
 
@@ -676,7 +676,7 @@ Model `EngineChatSession`.
 
 Model `EngineChatMessage`.
 
-- Columns: `id` UUID, `session_id` UUID, `agent_id` String(100), `role` String(20), `content` Text, `thinking` Text, `tool_calls` JSONB, `tool_results` JSONB, `client_message_id` String(128), `model` String(200), `tokens_input` Integer, `tokens_output` Integer, `cost` Numeric(10, 6), `latency_ms` Integer, `metadata` JSONB, `created_at` DateTime
+- Columns: `id` UUID, `session_id` UUID, `participant_kind` String(30), `actor_principal_id` UUID, `agent_id` String(100), `role` String(20), `content` Text, `thinking` Text, `tool_calls` JSONB, `tool_results` JSONB, `client_message_id` String(128), `model` String(200), `tokens_input` Integer, `tokens_output` Integer, `cost` Numeric(10, 6), `latency_ms` Integer, `metadata` JSONB, `created_at` DateTime
 - Primary key: `id`
 - Foreign keys: `session_id` → `aria_engine.chat_sessions.id` (on delete CASCADE)
 - Unique: none
@@ -700,7 +700,7 @@ Model `EngineChatSessionArchive`. Archived copy of engine chat sessions (interna
 
 Model `EngineChatMessageArchive`. Archived copy of engine chat messages (internal, non-public).
 
-- Columns: `id` UUID, `session_id` UUID, `agent_id` String(100), `role` String(20), `content` Text, `thinking` Text, `tool_calls` JSONB, `tool_results` JSONB, `client_message_id` String(128), `model` String(200), `tokens_input` Integer, `tokens_output` Integer, `cost` Numeric(10, 6), `latency_ms` Integer, `metadata` JSONB, `created_at` DateTime, `archived_at` DateTime
+- Columns: `id` UUID, `session_id` UUID, `participant_kind` String(30), `actor_principal_id` UUID, `agent_id` String(100), `role` String(20), `content` Text, `thinking` Text, `tool_calls` JSONB, `tool_results` JSONB, `client_message_id` String(128), `model` String(200), `tokens_input` Integer, `tokens_output` Integer, `cost` Numeric(10, 6), `latency_ms` Integer, `metadata` JSONB, `created_at` DateTime, `archived_at` DateTime
 - Primary key: `id`
 - Foreign keys: `session_id` → `aria_engine.chat_sessions_archive.id` (on delete CASCADE)
 - Unique: none
@@ -731,6 +731,42 @@ Model `EngineRun`. One run: an attempt of a scheduled job, or a turn of a delega
 - Indexes: `idx_runs_session` (session_id), `idx_runs_job_started` (job_id, started_at), `idx_runs_started` (started_at)
 - Written by: `aria_engine/runs.py` (insert, update)
 - Clean-up: none. A run row is never removed, also not when its session is purged.
+
+### aria_engine.external_actor_principals
+
+Model `ExternalActorPrincipal`. A separately authenticated peer, never a local agent or operator.
+
+- Columns: `id` UUID, `label` String(200), `owner_id` String(100), `credential_hash` String(64), `created_by_agent_id` String(100), `created_by_session_id` UUID, `status` String(20), `created_at` DateTime, `revoked_at` DateTime
+- Primary key: `id`
+- Foreign keys: none
+- Unique: (`credential_hash`)
+- Indexes: `idx_external_actor_principals_owner` (owner_id), `idx_external_actor_principals_status` (status)
+- Written by: `src/api/routers/actors.py` (insert, update)
+- Clean-up: not stated in the model
+
+### aria_engine.external_actor_tasks
+
+Model `ExternalActorTask`. A peer contribution linked to an existing Aria session and run lineage.
+
+- Columns: `id` UUID, `principal_id` UUID, `owner_id` String(100), `initiated_by_agent_id` String(100), `initiated_by_session_id` UUID, `session_id` UUID, `run_id` UUID, `parent_run_id` UUID, `request_text` Text, `context_snapshot` JSONB, `allow_aria_request` Boolean, `status` String(20), `result` JSONB, `next_sequence` BigInteger, `created_at` DateTime, `updated_at` DateTime, `completed_at` DateTime, `cancelled_at` DateTime
+- Primary key: `id`
+- Foreign keys: `principal_id` → `aria_engine.external_actor_principals.id` (on delete CASCADE)
+- Unique: none
+- Indexes: `idx_external_actor_tasks_principal` (principal_id, created_at), `idx_external_actor_tasks_session` (session_id), `idx_external_actor_tasks_run` (run_id)
+- Written by: `aria_engine/private_session.py` (delete); `aria_engine/session_manager.py` (delete); `src/api/routers/actors.py` (insert)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/session_manager.py`
+
+### aria_engine.external_actor_events
+
+Model `ExternalActorEvent`. Durable, replayable peer activity for one explicitly granted task.
+
+- Columns: `id` UUID, `task_id` UUID, `schema_version` Integer, `event_id` UUID, `sequence` BigInteger, `principal_id` UUID, `source` String(30), `kind` String(30), `status` String(30), `payload` JSONB, `partial` Boolean, `turn_status` String(20), `turn_result` JSONB, `session_id` UUID, `run_id` UUID, `created_at` DateTime
+- Primary key: `id`
+- Foreign keys: `task_id` → `aria_engine.external_actor_tasks.id` (on delete CASCADE)
+- Unique: (`task_id`, `event_id`), (`task_id`, `sequence`)
+- Indexes: `idx_external_actor_events_task_sequence` (task_id, sequence)
+- Written by: `src/api/routers/actors.py` (insert)
+- Clean-up: not stated in the model
 
 ### aria_engine.agent_state
 

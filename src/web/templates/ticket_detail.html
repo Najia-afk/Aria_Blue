@@ -71,6 +71,21 @@
     <p class="ticket-text" id="ticket-description">-</p>
 </section>
 
+<section class="status-card tickets-card" aria-labelledby="children-heading">
+    <h2 id="children-heading">Sub-tickets</h2>
+    <p class="status-source" id="children-status" role="status">Loading sub-tickets...</p>
+    <div class="status-table-wrap" tabindex="0" role="region" aria-label="Sub-tickets table">
+        <table class="status-table">
+            <thead><tr><th scope="col">Ticket</th><th scope="col">Title</th><th scope="col">State</th><th scope="col">Owner</th></tr></thead>
+            <tbody id="ticket-children"></tbody>
+        </table>
+    </div>
+    <nav class="tickets-pager" aria-label="Sub-ticket pages">
+        <button class="btn btn-secondary" type="button" id="children-previous" aria-disabled="true">Previous</button>
+        <button class="btn btn-secondary" type="button" id="children-next" aria-disabled="true">Next</button>
+    </nav>
+</section>
+
 <section class="status-card tickets-card" aria-labelledby="criteria-heading">
     <h2 id="criteria-heading">Criteria</h2>
     <p class="status-source">Two marks on each criterion: what an agent says, and what a check of the server found. Neither
@@ -129,6 +144,12 @@
     const TICKET = document.getElementById('ticket').dataset.ticket;
     let catalog = null;
     let loads = 0;
+    let childrenTurn = 0;
+    let childrenParent = null;
+    let childrenOffset = 0;
+    let childrenSize = 0;
+    let childrenTotal = 0;
+    let childrenBusy = true;
 
     const yesNo = value => value ? 'yes' : 'no';
     const listOf = value => Array.isArray(value) ? value : null;
@@ -241,15 +262,62 @@
         return `${ticketPath(TICKET)}/events${most ? `?limit=${encodeURIComponent(most)}` : ''}`;
     }
 
+    function childrenButtons(previous, next) {
+        document.getElementById('children-previous').setAttribute('aria-disabled', String(!previous));
+        document.getElementById('children-next').setAttribute('aria-disabled', String(!next));
+    }
+
+    function childrenLoading() {
+        childrenBusy = true;
+        document.getElementById('children-status').textContent = 'Loading sub-tickets...';
+        childrenButtons(false, false);
+    }
+
+    function childCells(child) {
+        const id = child.id || child.ticket_id;
+        return [id ? ticketLink(id, child.ticket_id || id) : null, ticketField(child, 'title'),
+                stateBadge(catalog, child.state, child.block_kind), ticketField(child, 'assigned_to')];
+    }
+
+    async function loadChildren(parent, offset) {
+        const turn = ++childrenTurn;
+        childrenLoading();
+        const params = new URLSearchParams({parent_id: parent, offset: String(offset)});
+        const answer = await readApi(`/tickets?${params}`);
+        if (turn !== childrenTurn) return;
+        childrenBusy = false;
+        if (!answer || !Array.isArray(answer.tickets) ||
+            !Number.isSafeInteger(answer.total) || answer.total < 0 ||
+            !Number.isSafeInteger(answer.limit) || answer.limit < 1 ||
+            !Number.isSafeInteger(answer.offset) || answer.offset !== offset) {
+            document.getElementById('children-status').textContent = 'Sub-tickets could not be read.';
+            showRows('ticket-children', null, childCells, '');
+            return;
+        }
+        childrenParent = parent;
+        childrenOffset = answer.offset;
+        childrenSize = answer.limit;
+        childrenTotal = answer.total;
+        showRows('ticket-children', answer.tickets, childCells,
+            answer.total ? 'No sub-tickets on this page.' : 'No sub-tickets.');
+        document.getElementById('children-status').textContent = !answer.total ? 'No sub-tickets.'
+            : !answer.tickets.length ? `No sub-tickets on this page; ${answer.total} in total.`
+            : `Showing ${answer.offset + 1} to ${answer.offset + answer.tickets.length} of ${answer.total} sub-tickets.`;
+        childrenButtons(answer.offset > 0, answer.offset + answer.limit < answer.total);
+    }
+
     // A ticket the API does not know (404) is said to be not stored; with no ticket at all, why.
-    async function showNotStored(missing) {
+    async function showNotStored(missing, turn) {
         const stored = missing ? await readApi('/tickets?limit=1') : null;
+        if (turn !== loads) return;
         document.getElementById('ticket-none').hidden = !missing;
         document.getElementById('ticket-none-switch').hidden = !(stored && stored.total === 0);
     }
 
     async function loadTicket() {
         const turn = ++loads;
+        ++childrenTurn;
+        childrenLoading();
         if (!catalog) catalog = await readTicketCatalog();
         const [answer, history] = await Promise.all([readTicketAnswer(ticketPath(TICKET)), readApi(eventsPath())]);
         if (turn !== loads) return;
@@ -261,10 +329,28 @@
             'This ticket has no link to another ticket.');
         showRuns(ticket && ticket.runs);
         showEvents(history);
-        await showNotStored(answer.status === 404);
+        if (ticket) {
+            loadChildren(ticket.id, ticket.id === childrenParent ? childrenOffset : 0);
+        } else {
+            childrenParent = null;
+            document.getElementById('children-status').textContent = 'Sub-tickets could not be read.';
+            showRows('ticket-children', null, childCells, '');
+        }
+        await showNotStored(answer.status === 404, turn);
+        if (turn !== loads) return;
         document.getElementById('ticket-read-at').textContent = new Date().toLocaleString();
     }
 
+    document.getElementById('children-previous').addEventListener('click', () => {
+        if (!childrenBusy && childrenParent && childrenOffset > 0 &&
+            document.getElementById('children-previous').getAttribute('aria-disabled') === 'false')
+            loadChildren(childrenParent, Math.max(0, childrenOffset - childrenSize));
+    });
+    document.getElementById('children-next').addEventListener('click', () => {
+        if (!childrenBusy && childrenParent && childrenOffset + childrenSize < childrenTotal &&
+            document.getElementById('children-next').getAttribute('aria-disabled') === 'false')
+            loadChildren(childrenParent, childrenOffset + childrenSize);
+    });
     document.getElementById('ticket-refresh').addEventListener('click', loadTicket);
     loadTicket();
     pollWhenVisible(loadTicket, TICKET_REFRESH_MS);

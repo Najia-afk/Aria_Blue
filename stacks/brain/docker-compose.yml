@@ -53,6 +53,8 @@ services:
     restart: unless-stopped
     command: ["python", "-m", "aria_engine"]
     environment:
+      KG_ENTITY_CACHE_TTL_SECONDS:
+      KG_TRAVERSAL_CACHE_TTL_SECONDS:
       DATABASE_URL: postgresql+asyncpg://${DB_USER:-admin}:${DB_PASSWORD:-admin}@aria-db:${DB_INTERNAL_PORT:-5432}/${DB_NAME:-aria_warehouse}
       LITELLM_BASE_URL: http://litellm:${LITELLM_INTERNAL_PORT:-4000}/v1
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-change-me}
@@ -402,6 +404,8 @@ services:
     container_name: aria-brain
     restart: unless-stopped
     environment:
+      KG_ENTITY_CACHE_TTL_SECONDS:
+      KG_TRAVERSAL_CACHE_TTL_SECONDS:
       # Ensure bind-mounted /app/<pkg> always shadows pip-installed site-packages
       PYTHONPATH: /app
       ARIA_API_URL: http://aria-api:${API_INTERNAL_PORT:-8000}/api
@@ -569,6 +573,8 @@ services:
     container_name: aria-api
     restart: unless-stopped
     environment:
+      KG_ENTITY_CACHE_TTL_SECONDS:
+      KG_TRAVERSAL_CACHE_TTL_SECONDS:
       # /aria_skills is bind-mounted; PYTHONPATH=/ makes it importable
       PYTHONPATH: /
       API_INTERNAL_PORT: ${API_INTERNAL_PORT:-8000}

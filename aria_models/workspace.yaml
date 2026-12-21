@@ -11,6 +11,9 @@ schema_version: 1
 # Each value is read by the background loops and by cleanup commands; no retention number
 # is duplicated in API or engine code.
 retention:
+  chat_attachments:
+    orphan_seconds: 3600
+    sweep_seconds: 900
   sessions:
     interactive_days: 30
     cron_days: 1
@@ -33,6 +36,19 @@ retention:
   backups:
     local_keep_days: 7
     destination_keep_days: 30
+
+chat_attachments:
+  max_file_bytes: 10485760
+  max_send_bytes: 20971520
+  max_files: 5
+  max_image_pixels: 20000000
+  max_pdf_pages: 50
+  max_text_chars: 100000
+  ocr_page_timeout_seconds: 30
+  parse_timeout_seconds: 180
+  parse_cpu_seconds: 150
+  parse_memory_bytes: 536870912
+  max_parsers: 1
 
 # Semantic recall ranks relevant candidates mostly by similarity. Importance is never
 # overwritten by the automatic decay; an explicit, reversible override lives with the memory.

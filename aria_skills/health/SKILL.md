@@ -6,76 +6,49 @@ metadata: {"aria": {"emoji": "💚", "always": true}}
 
 # aria-health
 
-System health monitoring for Aria services. Check connectivity to database, LLM, and external APIs.
+Use `health__<function>(<json_args>)` to call the registered tools:
 
-## Usage
+- `check_system`: checks the skill process's Python, memory, disk, network and
+  environment; the network check contacts `https://httpbin.org/ip`. This is not
+  a check of every Aria service.
+- `get_last_check`: returns the last `check_system` result, or fails if none exists.
+- `check_service`: reads API `/status` and reports the requested service's
+  entry. The manifest offers `database`, `ollama`, `litellm`, and `moltbook`;
+  `database` maps to `postgres`. **Moltbook currently maps to `aria-web`**, not
+  a Moltbook probe; do not treat that result as Moltbook health. Its intended
+  mapping needs a separate design decision. A missing service entry is
+  currently reported as `unhealthy`, not as unknown.
+- `get_metrics`: the inherited `BaseSkill.get_metrics` reports this skill's
+  usage count, errors, last use, status and average latency, not system
+  resource metrics.
+- `get_full_status`: combines API service status, scheduler counts, agent
+  status counts, skill health and heartbeat text. `sources` reports `ok`,
+  `partial` or `error` for each input; `completeness` is `sources_complete`
+  or `sources_incomplete` and concerns those inputs only, not overall system
+  health. If any source fails or is partial, the tool returns failure with
+  retained partial `data` and sanitized source reasons in `error` and
+  `source_errors`. Unknown counts and values are `null`; `cron.jobs_healthy` is the
+  scheduler's `jobs_successful` (last-run success) count, not total minus
+  failures. Heartbeat signals search the latest 20 records, with no freshness
+  guarantee. They are historical text matches, not current quota or breaker
+  state; the retained `llm_quota_exhausted` and
+  `llm_circuit_breaker_open` fields are `null` and `llm_current_status` is
+  `unknown` because current state is not established by this tool, even if
+  sources are complete. Advice is informational, not an execution veto.
 
-```tool
-health__<function>(<json_args>)
-```
+## API and service endpoints
 
-## Functions
+The API client uses the configured API base (normally ending in `/api`).
+`check_service` uses `GET /status`; `get_full_status` also uses
+`GET /schedule`, `/engine/agents`, `/skills/health/dashboard?hours=24`, and
+`/heartbeat?limit=20`. API routes `GET /health` and `GET /status/{service_id}`
+also exist, but these tools do not call them.
 
-### check_all
-Run health checks on all services and return summary.
+`/status` probes the service URLs configured in `src/api/config.py` and checks
+PostgreSQL separately. HTTP responses, including error responses, are marked
+`up` by that route, so `check_service`'s `healthy` label indicates a response,
+not necessarily application health. Generic HTTP status semantics require a
+separate design decision. URL overrides and deployment configuration can
+change endpoints; consult that configuration rather than assuming fixed URLs.
 
-```tool
-# (no registered tool "health__check_all" - callable names are in `tools` returned by skill_guide__read)
-```
-
-**Returns:**
-```json
-{
-  "status": "healthy",
-  "services": {
-    "database": {"status": "up", "latency_ms": 5},
-    "litellm": {"status": "up"},
-    "moltbook": {"status": "up"}
-  }
-}
-```
-
-### check_service
-Check a specific service.
-
-```tool
-health__check_service({"service": "database"})
-```
-
-**Available services:**
-- `database` (aria-db) - PostgreSQL connection
-- `litellm` - LLM proxy/router
-- `grafana` - Metrics dashboard
-- `prometheus` - Metrics collection
-- `traefik` - Reverse proxy
-- `aria-api` - FastAPI backend
-- `aria-web` - Flask frontend
-- `aria-brain` - Core brain service
-- `aria-browser` - Browserless Chrome
-- `pgadmin` - Database admin
-- `tor-proxy` - Tor anonymization
-
-### get_metrics
-Get system resource usage.
-
-```tool
-health__get_metrics({})
-```
-
-## API Endpoints
-
-- `GET /health` - Overall health with uptime
-- `GET /services` - All service statuses
-- `GET /services/{name}` - Specific service status
-
-## Service Endpoints
-
-| Service | Internal URL |
-|---------|--------------|
-| Database | `postgres://aria_warehouse:5432` |
-| LiteLLM | `http://litellm:4000` |
-| Moltbook | `https://www.moltbook.com/api/v1` |
-
-## Python Module
-
-This skill wraps `/app/skills/aria_skills/health.py`
+The implementation is `aria_skills/health/__init__.py`.

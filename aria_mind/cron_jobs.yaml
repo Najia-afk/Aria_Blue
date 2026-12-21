@@ -44,7 +44,12 @@ jobs:
       3. Resolve goal, stopping at the first hit: (a) active_goal_reference if that goal is neither
       completed nor on_hold; (b) api_client__get_goals(status="in_progress", limit=5); (c)
       api_client__get_goals(status="pending", limit=5): take the first and set it status="active" with
-      api_client__update_goal; (d) only if (c) is empty, create one from sprint tickets or exploration.
+      api_client__update_goal. If (c) succeeds and is empty, (d) consider api_client__get_goals(status="todo",
+      limit=5) for rows whose actual status is todo, not the todo board column. If you choose a returned
+      eligible goal that is not on_hold, set it status="active" with api_client__update_goal. A failed lookup
+      or a first page without an eligible goal is not proof the backlog is empty. You can record what you
+      found and choose whether to continue, defer, or create a goal from sprint tickets or exploration using
+      the evidence available.
       A new goal must not continue the experiment ID or subject of an on_hold goal. Never pick or resume
       an on_hold goal; only the operator does. If no goal: write {"status":"idle","reason":"no_goals"}
       artifact and STOP.
@@ -65,8 +70,15 @@ jobs:
       "task": "<self-contained: the goal title, the criterion, exactly what to produce, and: save it
       with api_client__write_artifact and answer with the returned path and the evidence>"}).
       You may instead queue the goal's ticket with tickets__queue_ticket({"ticket_id": "<goal_id>", "agent":
-      "<agent>", "move_to": "done", "paths": ["<files>"]}): the agent gets the whole ticket, and the result
-      returns as one executor_result event (tickets__ticket_events) with its session id and artifact paths.
+      "<agent>", "paths": ["<files>"], "note": "<question and requested evidence>"}). The specialist gets
+      the ticket text and criteria, and the result returns as one executor_result event
+      (tickets__ticket_events) with its session id and artifact paths. Omitting move_to uses the existing
+      review handoff for a successful turn. You may still choose move_to="done" when you judge it appropriate.
+      Inspect the answer and its evidence. A supported finding and a well-supported finding of no issue are
+      both possible outcomes; a missing answer or evidence is inconclusive, not proof of no issue. Record
+      what was checked, the result and evidence. If further work is useful, you may create a sub-ticket or
+      queue another entry with the context and specific question. For blocked or failed runs, report the
+      returned state and reason rather than reporting success.
       You are the orchestrator: you choose the goal, check each result and record progress. How many
       steps and delegations this cycle holds is your choice within the allowance line of your system
       prompt: every model request of yours and of an agent you delegate to counts against "Yours now",

@@ -20,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
+from aria_skills.api_client import AriaAPIClient
 from aria_skills.base import SkillConfig, SkillResult
 from aria_skills.goals import GoalSchedulerSkill
 
@@ -123,6 +124,51 @@ def test_the_tool_description_names_the_statuses_the_route_knows(goals):
     named = re.search(r"\(([^)]*)\)", described).group(1).split(", ")
 
     assert sorted(named) == sorted(goals.router.STATUS_FILTER_NAMES) and "status_filter" in described
+
+
+@pytest.mark.asyncio
+async def test_legacy_todo_list_response_is_distinct_from_pending_and_board_column(goals):
+    """Exercise the route and tool with mock DB rows, not a model's choice of work."""
+    row = {"goal_id": "legacy", "status": "todo", "board_column": "backlog"}
+    counted_empty, no_rows, counted_todo, todo_rows = (MagicMock() for _ in range(4))
+    counted_empty.scalar.return_value = 0
+    no_rows.scalars.return_value.all.return_value = []
+    counted_todo.scalar.return_value = 1
+    todo_rows.scalars.return_value.all.return_value = [SimpleNamespace(to_dict=lambda: row)]
+    goals.db.execute = AsyncMock(side_effect=[counted_empty, no_rows, counted_todo, todo_rows])
+    skill = AriaAPIClient(SkillConfig(name="api_client"))
+    skill._request_with_retry = AsyncMock(side_effect=lambda method, path: goals.http.get(path))
+
+    pending = await skill.get_goals(status="pending", limit=5)
+    todo = await skill.get_goals(status="todo", limit=5)
+
+    assert pending.success and pending.data == {"items": [], "total": 0, "page": 1, "limit": 5, "pages": 0}
+    assert todo.success and todo.data == {"items": [row], "total": 1, "page": 1, "limit": 5, "pages": 1}
+    filters = [call.args[0].compile(dialect=postgresql.dialect()).params
+               for call in goals.db.execute.await_args_list[1::2]]
+    assert ["pending"] in filters[0].values() and ["todo"] in filters[1].values()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failed_status", ["pending", "todo"])
+async def test_nonempty_first_page_and_lookup_failure_are_not_empty_successes(goals, failed_status):
+    rows = [{"goal_id": f"held-{i}", "status": "todo", "board_column": "on_hold"} for i in range(5)]
+    counted, result = MagicMock(), MagicMock()
+    counted.scalar.return_value = 6
+    result.scalars.return_value.all.return_value = [SimpleNamespace(to_dict=lambda row=row: row) for row in rows]
+    goals.db.execute = AsyncMock(side_effect=[counted, result])
+    skill = AriaAPIClient(SkillConfig(name="api_client"))
+    skill._request_with_retry = AsyncMock(side_effect=[goals.http.get("/goals?status=todo&limit=5"),
+                                                       RuntimeError("offline fixture failure")])
+
+    first_page = await skill.get_goals(status="todo", limit=5)
+    failed = await skill.get_goals(status=failed_status, limit=5)
+
+    assert first_page.success and first_page.data == {
+        "items": rows, "total": 6, "page": 1, "limit": 5, "pages": 2}
+    assert not failed.success and "offline fixture failure" in failed.error
+    assert skill._request_with_retry.await_args_list[1].args == (
+        "GET", f"/goals?limit=5&page=1&status={failed_status}")
 
 
 # ── goals__list_goals reads the same route ────────────────────────────────────

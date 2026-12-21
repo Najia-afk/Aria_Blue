@@ -117,19 +117,19 @@
    colors, chart palette, spacing/radius/typography/z-index stay the same
    in both themes. */
 [data-theme="light"] {
-    --bg-primary: #f8fafc;
-    --bg-secondary: #ffffff;
-    --bg-tertiary: #f1f5f9;
-    --bg-elevated: #ffffff;
-    --bg-hover: #e2e8f0;
+    --bg-primary: #e9edf3;
+    --bg-secondary: #f1f3f7;
+    --bg-tertiary: #e1e6ee;
+    --bg-elevated: #f3f5f8;
+    --bg-hover: #d7dfe9;
 
     --text-primary: #0f172a;
     --text-secondary: #475569;
     --text-muted: #556377;
-    --text-dim: #5f6c80;
+    --text-dim: #566277;
     /* S-191: on light surfaces the accent and the status colours are text too: 4.5:1 or more on each surface */
-    --accent-primary: #585bec;
-    --accent-cyan: #0e7490;
+    --accent-primary: #4649cc;
+    --accent-cyan: #0b6177;
     --success: #046c4e;
     --warning: #92400e;
     --danger: #b91c1c;
@@ -158,5 +158,5 @@
     --shadow-lg: 0 8px 30px rgba(15, 23, 42, 0.12);
     --shadow-glow: 0 0 40px rgba(99, 102, 241, 0.1);
 
-    --header-bg: rgba(255, 255, 255, 0.8);
+    --header-bg: rgba(241, 243, 247, 0.94);
 }

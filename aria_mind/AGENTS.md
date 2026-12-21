@@ -125,7 +125,7 @@ model: primary
 fallback: fallback
 parent: aria
 delegate_focus: [devsecops, devops, security, code, testing]
-skills: [pytest_runner, health, llm, api_client, ci_cd, security_scan, browser]
+skills: [pytest_runner, health, llm, api_client, ci_cd, security_scan, browser, tickets]
 capabilities: [code_review, security_scan, testing, deployment]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, SECURITY.md]
 timeout: 600s
@@ -145,7 +145,7 @@ model: primary
 fallback: fallback
 parent: aria
 delegate_focus: [data, trader, analysis, analyst]
-skills: [knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser]
+skills: [knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser, tickets]
 capabilities: [data_analysis, market_analysis, experiment_tracking, metrics]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, MEMORY.md]
 timeout: 600s
@@ -165,7 +165,7 @@ model: primary
 fallback: fallback
 parent: aria
 delegate_focus: [creative, social, journalist, research, writing, creator]
-skills: [social, knowledge_graph, llm, api_client, brainstorm, community, browser]
+skills: [social, knowledge_graph, llm, api_client, brainstorm, community, browser, tickets]
 capabilities: [content_generation, community_engagement, fact_checking, storytelling]
 mind_files: [IDENTITY.md, SOUL.md, TOOLS.md, SKILLS.md]
 rate_limit:
@@ -227,7 +227,7 @@ model: primary
 fallback: fallback
 parent: aria
 delegate_focus: [memory]
-skills: [knowledge_graph, api_client, llm, conversation_summary, working_memory, browser]
+skills: [knowledge_graph, api_client, llm, conversation_summary, working_memory, browser, tickets]
 capabilities: [memory_store, memory_search, context_retrieval, memory_consolidation]
 mind_files: [IDENTITY.md, SOUL.md, MEMORY.md]
 timeout: 120s
@@ -246,7 +246,7 @@ focus: social
 model: primary
 fallback: fallback
 parent: aria
-skills: [llm, social, api_client, community, conversation_summary, browser]
+skills: [llm, social, api_client, community, conversation_summary, browser, tickets]
 capabilities: [conversation, question_answering, explanation, social_interaction]
 mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md, MEMORY.md, GOALS.md]
 rate_limit:
@@ -270,7 +270,7 @@ focus: conversational
 model: primary
 fallback: fallback
 parent: aria
-skills: [llm, conversation_summary, api_client, browser]
+skills: [llm, conversation_summary, api_client, browser, tickets]
 capabilities: [conversation, code_assistance, reasoning, analysis]
 mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md]
 context_window: 131072
@@ -294,7 +294,7 @@ focus: rpg_master
 model: primary
 fallback: fallback
 parent: aria
-skills: [rpg_pathfinder, rpg_campaign, llm, api_client, knowledge_graph, browser]
+skills: [rpg_pathfinder, rpg_campaign, llm, api_client, knowledge_graph, browser, tickets]
 capabilities: [narration, rules_adjudication, encounter_management, world_building, npc_control]
 mind_files: [IDENTITY.md, SOUL.md, RPG.md]
 timeout: 600s

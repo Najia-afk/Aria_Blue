@@ -465,7 +465,8 @@ def _characters(model, messages):
 def test_the_hard_limit_counts_the_schemas_and_leaves_the_messages_what_is_left(loop, tools):
     schemas, shrunk = len(json.dumps(tools)), {}
 
-    async def _shrink(db, session, messages, hard_limit, token_count):
+    async def _shrink(db, session, messages, hard_limit, token_count, allow_session_compression=True):
+        assert allow_session_compression is True
         shrunk.update(hard_limit=hard_limit, token_count=token_count)
         return messages, 1
 

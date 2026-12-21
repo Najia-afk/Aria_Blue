@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-373 routes. Every path is below the root path `/api` of the app.
+391 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -34,6 +34,24 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/activities/visualization` | `activity_visualization` | api |
 | DELETE | `/activities/{activity_id}` | `delete_activity` | api |
 | PATCH | `/activities/{activity_id}` | `update_activity` | api |
+
+## src/api/routers/actors.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| POST | `/engine/actors/principals` | `create_principal` | none + require_admin_key |
+| POST | `/engine/actors/principals/{principal_id}/revoke` | `revoke_principal` | none + require_admin_key |
+| GET | `/engine/actors/principals` | `list_principals` | none + require_api_key |
+| POST | `/engine/actors/tasks` | `create_task` | none + require_api_key |
+| GET | `/engine/actors/tasks/{task_id}` | `get_local_task` | none + require_api_key |
+| GET | `/engine/actors/tasks/{task_id}/events` | `get_local_events` | none + require_api_key |
+| POST | `/engine/actors/tasks/{task_id}/cancel` | `cancel_local_task` | none + require_api_key |
+| GET | `/engine/actors/peer/tasks/{task_id}` | `get_peer_task` | none |
+| GET | `/engine/actors/peer/tasks` | `list_peer_tasks` | none |
+| GET | `/engine/actors/peer/tasks/{task_id}/events` | `get_peer_events` | none |
+| POST | `/engine/actors/peer/tasks/{task_id}/events` | `append_peer_event` | none |
+| POST | `/engine/actors/peer/tasks/{task_id}/messages` | `append_peer_message` | none |
+| POST | `/engine/actors/peer/tasks/{task_id}/cancel` | `cancel_peer_task` | none |
 
 ## src/api/routers/admin.py
 
@@ -117,6 +135,16 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/artifacts/{category}/{filename:path}` | `read_artifact` | api |
 | GET | `/artifacts` | `list_artifacts` | api |
 | DELETE | `/artifacts/{category}/{filename:path}` | `delete_artifact` | api |
+
+## src/api/routers/chat_attachments.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/engine/chat/attachments/capabilities` | `capabilities` | api |
+| POST | `/engine/chat/sessions/{session_id}/attachments` | `upload` | api |
+| POST | `/engine/chat/sessions/{session_id}/attachments/validate` | `validate` | api |
+| GET | `/engine/chat/sessions/{session_id}/attachments/{attachment_id}` | `download` | api |
+| DELETE | `/engine/chat/sessions/{session_id}/attachments/{attachment_id}` | `remove` | api |
 
 ## src/api/routers/creative.py
 

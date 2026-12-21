@@ -320,6 +320,30 @@ def _close(queue, db, entry, **body):
     return _client(queue, db).post(f"/tickets/queue/{entry.id}/result", json=sent)
 
 
+@pytest.mark.parametrize("requested, expected", [({}, "review"), ({"move_to": "done"}, "done")])
+def test_queued_handoff_defaults_to_catalog_review_but_explicit_done_remains_available(queue, requested, expected):
+    ticket = _ticket(queue)
+    criteria = _criteria(queue, ticket, 1)
+    queued_db = _Db(tickets=[ticket], ticket_criteria=criteria)
+    answer = _client(queue, queued_db).post("/tickets/goal-1/queue", json={"agent": "creator", **requested})
+
+    assert answer.status_code == 200, answer.text
+    queued, = _added(queued_db, queue.models.TicketQueueEntry)
+    catalog = queue.catalog.load_catalog()
+    assert catalog["run_outcomes"][catalog["executor"]["outcome_of_turn"]["done"]]["state"] == "review"
+    assert queued.move_to == expected
+
+    ticket.state = "running"
+    entry, run = _claimed(queue, ticket, move_to=queued.move_to)
+    db = _Db(tickets=[ticket], ticket_criteria=criteria, ticket_queue=[entry], ticket_runs=[run])
+    result = _close(queue, db, entry, content="No issue found after checking the relevant records.", artifacts=[])
+
+    assert result.status_code == 200, result.text
+    event, = _added(db, queue.models.TicketEvent)
+    assert ticket.state == expected and event.details["moved_as_asked"] is True
+    assert not criteria[0].met_by_agent and event.details["artifacts"] == []
+
+
 def test_the_closing_call_is_one_event_with_the_session_the_artifacts_and_the_move_she_asked_for(queue):
     ticket = _ticket(queue, state="running")
     entry, run = _claimed(queue, ticket)

@@ -89,6 +89,10 @@
           "relation": {
             "type": "string",
             "description": "Filter by relation type"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Bypass all caches for this read"
           }
         },
         "required": []
@@ -107,6 +111,10 @@
           "limit": {
             "type": "integer",
             "description": "Maximum number of entities to return (default: 50)"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Bypass caches for this read"
           }
         },
         "required": []
@@ -125,11 +133,17 @@
           "type": {
             "type": "string",
             "description": "Filter by entity type"
+          },
+          "entity_id": {
+            "type": "string",
+            "description": "Exact stored UUID, instead of a name query"
+          },
+          "refresh": {
+            "type": "boolean",
+            "description": "Bypass caches for this read"
           }
         },
-        "required": [
-          "query"
-        ]
+        "required": []
       }
     }
   ],

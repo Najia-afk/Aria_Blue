@@ -744,6 +744,7 @@ class LLMGateway:
         tools: list[dict[str, Any]] | None = None,
         enable_thinking: bool = False,
         call_kind: str | None = None,
+        strict_model: bool = False,
     ) -> LLMResponse:
         """
         Send a completion request to the LLM.
@@ -757,6 +758,7 @@ class LLMGateway:
             enable_thinking: Request thinking/reasoning tokens
             call_kind: Kind of the usage row when the caller knows it ("summary");
                 otherwise the answer decides (tool_iteration or final)
+            strict_model: Do not silently rotate to another catalog model.
 
         Returns:
             LLMResponse with content, thinking, tool_calls, usage stats
@@ -764,7 +766,10 @@ class LLMGateway:
         if self._is_circuit_open():
             raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
-        candidates = await self._filter_candidates_by_budget(self._build_model_candidates(model))
+        candidates = self._build_model_candidates(model)
+        if strict_model:
+            candidates = candidates[:1]
+        candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
             raise self._refused(model, "All configured LLM candidates are in quota cooldown")
@@ -930,6 +935,7 @@ class LLMGateway:
         tools: list[dict[str, Any]] | None = None,
         enable_thinking: bool = False,
         call_kind: str | None = None,
+        strict_model: bool = False,
     ) -> AsyncIterator[StreamChunk]:
         """
         Stream a completion response chunk by chunk.
@@ -939,7 +945,10 @@ class LLMGateway:
         if self._is_circuit_open():
             raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
-        candidates = await self._filter_candidates_by_budget(self._build_model_candidates(model))
+        candidates = self._build_model_candidates(model)
+        if strict_model:
+            candidates = candidates[:1]
+        candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
             raise self._refused(model, "All configured LLM candidates are in quota cooldown")

@@ -425,6 +425,56 @@ def test_a_sprint_with_its_dates_and_a_sub_ticket_with_its_parent_are_stored(api
     assert _client(api, _Db()).post("/tickets", json={"title": "t"}).json()["parent_id"] is None  # the link is optional
 
 
+def test_a_discovery_link_points_from_followup_to_source_and_duplicate_is_returned(api):
+    followup, source = _ticket(api, ticket_id="follow-up"), _ticket(api, ticket_id="source")
+
+    class LinkDb(_Db):
+        async def execute(self, statement):
+            compiled = statement.compile(dialect=postgresql.dialect())
+            if "FROM aria_data.tickets " in str(compiled):
+                requested = next(iter(compiled.params.values()))
+                return _Result([ticket for ticket in (followup, source) if ticket.ticket_id == requested])
+            return await super().execute(statement)
+
+    db = LinkDb()
+    http = _client(api, db)
+    body = {"kind": "discovered_from", "target": "source"}
+    first = http.post("/tickets/follow-up/links", json=body)
+    assert first.status_code == 200
+    link, event = db.added
+    assert isinstance(link, api.models.TicketLink)
+    assert (link.ticket_id, link.kind, link.target_id) == (followup.id, "discovered_from", source.id)
+    assert (event.ticket_id, event.event, event.details) == (
+        followup.id, "link_added", {"kind": "discovered_from", "target": "source"})
+
+    db.tables["ticket_links"] = [link]
+    again = http.post("/tickets/follow-up/links", json=body)
+    assert again.status_code == 200 and again.json() == first.json()
+    assert db.added == [link, event] and db.commits == 1
+
+
+def test_link_route_refuses_unknown_kind_self_link_and_private_target(api, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    followup, source = _ticket(api, ticket_id="follow-up"), _ticket(api, ticket_id="source", private=True)
+
+    class LinkDb(_Db):
+        async def execute(self, statement):
+            compiled = statement.compile(dialect=postgresql.dialect())
+            if "FROM aria_data.tickets " in str(compiled):
+                requested = next(iter(compiled.params.values()))
+                return _Result([ticket for ticket in (followup, source) if ticket.ticket_id == requested])
+            return await super().execute(statement)
+
+    monkeypatch.setattr(api.routes, "_private_kept_from", AsyncMock(return_value=True))
+    db = LinkDb()
+    http = _client(api, db)
+    assert http.post("/tickets/follow-up/links", json={"kind": "unknown", "target": "source"}).status_code == 422
+    assert http.post("/tickets/follow-up/links", json={"kind": "discovered_from", "target": "follow-up"}).status_code == 422
+    assert http.post("/tickets/follow-up/links", json={"kind": "discovered_from", "target": "source"}).status_code == 404
+    assert db.added == [] and db.commits == 0
+
+
 def test_a_run_names_its_model_by_an_id_of_the_model_catalog_only(api):
     from fastapi import HTTPException
     from aria_models.loader import load_catalog
@@ -459,6 +509,68 @@ def test_a_private_ticket_is_kept_from_a_turn_of_an_isolated_agent_and_read_by_e
     assert all("private IS false" in sql for sql in db.sql[-2:])
     http.get("/tickets")
     assert not any("private IS false" in sql for sql in db.sql[-2:])
+
+
+def test_parent_filter_accepts_visible_human_ids_without_changing_uuid_privacy(api, monkeypatch):
+    parent = _ticket(api, ticket_id="goal-parent")
+    hidden = _ticket(api, ticket_id="goal-hidden", private=True)
+    public_child = _ticket(api, ticket_id="T-public", parent_id=parent.id)
+    private_child = _ticket(api, ticket_id="T-private", parent_id=parent.id, private=True)
+    hidden_child = _ticket(api, ticket_id="T-hidden-parent", parent_id=hidden.id)
+    grandchild = _ticket(api, ticket_id="T-grandchild", parent_id=public_child.id)
+    rows = [parent, hidden, public_child, private_child, hidden_child, grandchild]
+
+    class FilteredDb(_Db):
+        async def execute(self, statement):
+            compiled = statement.compile(dialect=postgresql.dialect())
+            sql, params = str(compiled), compiled.params
+            self.sql.append(sql)
+            if "parent_id_1" not in params:
+                return _Result([row for row in rows if row.ticket_id == params.get("ticket_id_1")])
+            matching = [row for row in rows if row.parent_id == params["parent_id_1"]]
+            if "private IS false" in sql:
+                matching = [row for row in matching if not row.private]
+            if sql.startswith("SELECT count("):
+                return _Result([(len(matching),)])
+            offset, limit = params["param_2"], params["param_1"]
+            return _Result(matching[offset:offset + limit])
+
+    async def isolated(request, db):
+        return request.headers.get("X-Isolated") == "yes"
+
+    monkeypatch.setattr(api.routes, "_private_kept_from", isolated)
+    db, headers = FilteredDb(), {"X-Isolated": "yes"}
+    http = _client(api, db)
+    by_name = http.get("/tickets", params={"parent_id": parent.ticket_id}, headers=headers)
+    by_uuid = http.get("/tickets", params={"parent_id": str(parent.id)}, headers=headers)
+    assert by_name.status_code == by_uuid.status_code == 200
+    assert by_name.json() == by_uuid.json()
+    assert [row["ticket_id"] for row in by_name.json()["tickets"]] == ["T-public"]
+    assert http.get("/tickets", params={"parent_id": "missing"}, headers=headers).status_code == 422
+    assert http.get("/tickets", params={"parent_id": hidden.ticket_id}, headers=headers).json() == \
+        http.get("/tickets", params={"parent_id": "missing"}, headers=headers).json()
+    visible_by_uuid = http.get("/tickets", params={"parent_id": str(hidden.id)}, headers=headers).json()
+    assert [row["ticket_id"] for row in visible_by_uuid["tickets"]] == ["T-hidden-parent"]
+    assert http.get("/tickets", params={"parent_id": hidden.ticket_id}).json() == visible_by_uuid
+    assert http.get("/tickets", params={"parent_id": str(uuid.uuid4())}, headers=headers).json()["total"] == 0
+    all_children = http.get("/tickets", params={"parent_id": parent.ticket_id}).json()
+    assert [row["ticket_id"] for row in all_children["tickets"]] == ["T-public", "T-private"]
+    page = http.get("/tickets", params={"parent_id": parent.ticket_id, "limit": 1, "offset": 1}).json()
+    assert (page["total"], page["limit"], page["offset"], page["tickets"][0]["ticket_id"]) == (2, 1, 1, "T-private")
+    assert page == http.get("/tickets", params={"parent_id": str(parent.id), "limit": 1, "offset": 1}).json()
+    assert db.commits == 0 and db.added == []
+
+
+def test_ticket_list_orders_newest_before_priority_only_when_requested(api):
+    db = _Db(tickets=[_ticket(api)])
+    http = _client(api, db)
+
+    assert http.get("/tickets").status_code == 200
+    assert "ORDER BY aria_data.tickets.rank ASC NULLS LAST, aria_data.tickets.priority ASC, aria_data.tickets.created_at DESC" in db.sql[-1]
+    assert http.get("/tickets?sort=newest&state=ready&limit=1&offset=1").status_code == 200
+    assert "ORDER BY aria_data.tickets.created_at DESC, aria_data.tickets.id DESC" in db.sql[-1]
+    assert "tickets.state =" in db.sql[-1] and "LIMIT" in db.sql[-1] and "OFFSET" in db.sql[-1]
+    assert http.get("/tickets?sort=unknown").status_code == 422
 
 
 # ── Evidence, checks, the register and proposals (S-222, S-224) ──────────────

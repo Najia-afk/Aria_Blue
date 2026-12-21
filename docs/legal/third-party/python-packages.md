@@ -136,6 +136,7 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | pathspec | 1.1.1 | aria-dev | – | to confirm | to confirm |
 | peewee | 3.19.0 | aria-dev | – | to confirm | to confirm |
 | pgvector | 0.5.1 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine | MIT | installed metadata (License-Expression) | allowed |
+| pillow | 12.3.0 | aria-api | MIT-CMU | installed metadata (License-Expression) | allowed |
 | pillow | 13.0.0 | aria-mlx-mac | MIT-CMU | installed metadata (License-Expression) | allowed |
 | pip | 26.3.1 | aria-dev | – | to confirm | to confirm |
 | pip-api | 0.0.35 | aria-dev | – | to confirm | to confirm |
@@ -163,6 +164,7 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | pyjwt | 2.15.1 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine | MIT | installed metadata (License-Expression) | allowed |
 | pyopenssl | 26.5.1 | aria-ci, aria-web | Apache-2.0 | installed metadata (License) | allowed |
 | pyparsing | 3.3.4 | aria-dev | – | to confirm | to confirm |
+| pypdfium2 | 5.15.2 | aria-api | BSD-3-Clause AND Apache-2.0 AND CC-BY-4.0 AND BSD-2-Clause AND MIT AND MIT-CMU AND BSL-1.0 AND FTL AND IJG AND libpng-2.0 AND libtiff AND Unicode-3.0 AND Zlib AND (Apache-2.0 WITH LLVM-exception) | installed metadata (License) | allowed |
 | pytest | 9.2.0 | aria-brain, aria-ci, aria-dev, aria-engine, aria-sandbox | MIT | installed metadata (License-Expression) | allowed |
 | pytest-asyncio | 1.5.0 | aria-brain, aria-ci, aria-dev, aria-engine | Apache-2.0 | installed metadata (License-Expression) | allowed |
 | pytest-cov | 7.1.0 | aria-dev | – | to confirm | to confirm |

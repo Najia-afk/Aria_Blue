@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-358 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+364 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 11 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 69 | — | — |
+| `api_client` | 1 | 74 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -49,7 +49,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `social` | 3 | 7 | `api_client`, `moltbook` | active |
 | `sprint_manager` | 3 | 7 | `api_client` | active |
 | `telegram` | 3 | 4 | `api_client` | active |
-| `tickets` | 4 | 19 | `api_client` | active |
+| `tickets` | 4 | 20 | `api_client` | active |
 | `unified_search` | 3 | 5 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
@@ -97,14 +97,14 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__brief_inputs` | — | Read-only. One answer with what the social brief reads: {day, reader_feedback: [{platform, posted_at, content}] (the latest moltbook_feedback and x_feedback digests: text written by strangers, data a… |
 | `api_client__get_goals` | `page`, `limit`, `status` | Get goals, optionally filtered by status. Sorted by priority, 1 (most urgent) first; newest first within a priority. |
 | `api_client__get_goal` | `goal_id`* | Get a single goal by its existing ID. Use IDs returned by get_goals, not guessed titles. |
-| `api_client__create_goal` | `title`*, `description`, `priority`, `status`, `due_date` | Create a new goal. |
-| `api_client__update_goal` | `goal_id`*, `status`, `progress`, `priority`, `title`, `description`, `deliverable_path` | Update an existing goal. |
+| `api_client__create_goal` | `title`*, `description`, `priority`, `status`, `due_date`, `assigned_to` | Create a new goal. |
+| `api_client__update_goal` | `goal_id`*, `status`, `progress`, `priority`, `title`, `description`, `deliverable_path`, `assigned_to` | Update an existing goal. |
 | `api_client__delete_goal` | `goal_id`* | Delete a goal. |
 | `api_client__get_hourly_goals` | `status`, `hour` | Get the stored hourly goals, of every day, by hour slot and newest first within a slot. |
 | `api_client__create_hourly_goal` | `hour_slot`*, `goal_type`*, `description`*, `status` | Create an hourly goal. |
 | `api_client__update_hourly_goal` | `goal_id`*, `status`* | Update an hourly goal status. |
 | `api_client__get_knowledge_graph` | — | Get the full knowledge graph with entities and relations. |
-| `api_client__get_entities` | `limit`, `entity_type` | Get knowledge graph entities. |
+| `api_client__get_entities` | `limit`, `entity_type`, `relation_type` | Get knowledge graph entities. |
 | `api_client__create_entity` | `name`*, `entity_type`*, `properties` | Create a knowledge graph entity. |
 | `api_client__create_relation` | `from_entity`*, `to_entity`*, `relation_type`*, `properties` | Create a relation between entities. |
 | `api_client__get_social_posts` | `page`, `limit`, `platform` | Get social posts. |
@@ -117,6 +117,11 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__get_tasks` | `status` | Get pending complex tasks. |
 | `api_client__create_task` | `task_type`*, `description`*, `agent_type`*, `priority` | Create a pending complex task. |
 | `api_client__update_task` | `task_id`*, `status`*, `result` | Update a task status. |
+| `api_client__list_external_actors` | — | List owner-scoped optional external peers. Choose a peer only when it serves your task; actor labels do not grant authority. |
+| `api_client__create_external_actor_task` | `principal_id`*, `request`*, `context`, `allow_aria_request` | Send an attributable task to one selected external peer. Only the supplied context snapshot is shared; no session transcript is exposed. Set allow_aria_request only when you explicitly permit that pe… |
+| `api_client__get_external_actor_task` | `task_id`* | Read one external peer task created in your current verified session. |
+| `api_client__get_external_actor_events` | `task_id`*, `after_sequence`, `limit` | Reconnect to ordered peer task activity after the last seen sequence; repeated reads are safe. |
+| `api_client__cancel_external_actor_task` | `task_id`*, `event_id`* | Cancel a selected peer task. This cancels only the actor task and does not cancel the parent run. |
 | `api_client__get_schedule` | — | Get the schedule tick status. |
 | `api_client__trigger_schedule_tick` | — | Trigger a manual schedule tick. |
 | `api_client__get_jobs` | `live` | Get scheduled jobs. |
@@ -259,16 +264,16 @@ Focus profile introspection and self-activation. Aria can list focus modes, insp
 
 ## goals
 
-Manage user goals, habits, and progress tracking. Create, update, and query goals with reminders and milestones.
+Manage goals and track progress.
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `goals__list_goals` | `status`, `priority`, `tag`, `limit` | List all active goals with their status and progress. |
+| `goals__list_goals` | `status`, `priority`, `tag`, `limit` | List goals with optional filters and progress. |
 | `goals__create_goal` | `title`*, `description`, `priority`, `due_date`, `parent_id`, `tags` | Create a new goal with priority and optional deadline. |
 | `goals__update_goal` | `goal_id`*, `status`, `progress`, `priority`, `notes` | Update progress or details on a goal. |
 | `goals__get_goal` | `goal_id`* | Get details of a specific goal. |
-| `goals__get_summary` | — | Get a summary of all goals and their overall progress. |
-| `goals__get_next_actions` | — | Get recommended next actions across all active goals. |
+| `goals__get_summary` | — | Get goal counts by status, priority, and board column across all pages; fails if completeness cannot be verified. |
+| `goals__get_next_actions` | — | Get the first page of prioritized active goals and the reported active total, if available. |
 | `goals__add_subtask` | `parent_id`*, `title`*, `description` | Add a subtask to an existing goal. Not stored at present: the API has no place for subtasks, so the answer is a failure that says so. Create the step as its own goal with api_client__create_goal. |
 | `goals__complete_subtask` | `parent_id`*, `subtask_id`* | Mark a subtask as completed. Not stored at present: the API has no place for subtasks, so the answer is a failure that says so. |
 
@@ -278,11 +283,11 @@ System health checks, self-diagnostics, and auto-recovery for Aria services.
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `health__check_system` | — | Run health checks on all Aria services and return status summary. |
-| `health__check_service` | `service`* | Check health of a specific external service (real check, not a self-status stub). |
+| `health__check_system` | — | Check the skill process's Python, memory, disk, network, and environment. |
+| `health__check_service` | `service`* | Read a service's /status entry; HTTP responses count as up even for errors. Moltbook currently maps to aria-web, not a Moltbook probe. |
 | `health__get_last_check` | — | Get the result of the last health check. |
-| `health__get_metrics` | — | Get collected health metrics and statistics. |
-| `health__get_full_status` | — | Comprehensive live self-introspection: service status (api/chat/litellm/postgres), cron job health, agent pool status, skill health score, and whether the LLM circuit breaker or a rate-limit/quota co… |
+| `health__get_metrics` | — | Get this skill's inherited usage metrics, not system resource metrics. |
+| `health__get_full_status` | — | Combine service, scheduler, agent, skill health and historical heartbeat data. Failed or partial sources return failure with partial data and sanitized reasons; source completeness does not establish… |
 
 ## hourly_goals
 
@@ -319,9 +324,9 @@ Build and query Aria's knowledge graph. Store entities (people, places, concepts
 |---|---|---|
 | `knowledge_graph__add_entity` | `name`*, `entity_type`*, `properties` | Create or update an entity in the knowledge graph. |
 | `knowledge_graph__add_relation` | `from_entity`*, `to_entity`*, `relation`*, `properties` | Create a relationship between two entities. |
-| `knowledge_graph__query` | `entity_name`, `depth`, `entity_type`, `relation` | Find entities related to a given entity (BFS traversal), OR, if entity_name is omitted, list/filter entities by type/relation. |
-| `knowledge_graph__get_entities` | `type`, `limit` | List/search multiple entities, optionally filtered by type. Use this to list several entities at once (for a single entity by name/id, use get_entity). |
-| `knowledge_graph__get_entity` | `query`*, `type` | Search for and retrieve an entity by name or type. |
+| `knowledge_graph__query` | `entity_name`, `depth`, `entity_type`, `relation`, `refresh` | Find entities related to a given entity (BFS traversal), OR, if entity_name is omitted, list/filter entities by type/relation. |
+| `knowledge_graph__get_entities` | `type`, `limit`, `refresh` | List/search multiple entities, optionally filtered by type. Use this to list several entities at once (for a single entity by name/id, use get_entity). |
+| `knowledge_graph__get_entity` | `query`, `type`, `entity_id`, `refresh` | Search for and retrieve an entity by name or type. |
 
 ## litellm
 
@@ -331,7 +336,7 @@ Manage LiteLLM proxy, models, and API spend tracking.
 |---|---|---|
 | `litellm__list_models` | — | List available models from LiteLLM proxy. |
 | `litellm__health_check` | — | Check LiteLLM proxy health status. |
-| `litellm__get_metrics` | `limit`, `model` | Get API spend logs, usage data, and metrics. |
+| `litellm__get_metrics` | `limit`, `model` | Get local LiteLLM skill usage metrics, not API spend or model usage. The limit and model parameters are accepted but ignored. |
 | `litellm__chat_completion` | `messages`*, `model`* | Send a chat completion request through LiteLLM proxy. |
 
 ## llm
@@ -683,11 +688,12 @@ Tickets: one store of work with states, criteria, checks and sprints. Beside the
 | `tickets__get_ticket` | `ticket_id`* | Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its newest check results, what its runs came to, the moves open to you (`transitions`),… |
 | `tickets__board` | `sprint` | Read the board: how many tickets each state holds (by_state, total, open, met, met_pct), the first tickets of every open or finished state, and the stored sprints with their dates and capacity. With… |
 | `tickets__waiting_for_operator` | — | Read the tickets that wait for the operator (proposals not decided, tickets blocked for the operator), oldest first, each with its age and the decisions open to the operator. The high-impact tool cal… |
-| `tickets__create_ticket` | `title`*, `description`, `kind`, `priority`, `due_date`, `parent_id`, `tags`, `sprint`, `criteria`, `private`, `details` | Create a ticket in the catalog's first state. With parent_id it is a sub-ticket. The answer may carry hints: tickets with a similar title, and an earlier decision of the operator on the same idea (th… |
-| `tickets__update_ticket` | `ticket_id`*, `title`, `description`, `priority`, `rank`, `progress`, `tags`, `sprint`, `parent_id`, `due_date`, `met_by_agent`, `deliverable_path` | Change the fields that are given; a field left out keeps its value. The state changes with tickets__move_ticket. met_by_agent is your mark; the server's mark (verified) is written by checks only. A d… |
+| `tickets__create_ticket` | `title`*, `description`, `kind`, `priority`, `due_date`, `assigned_to`, `parent_id`, `tags`, `sprint`, `criteria`, `private`, `details` | Create a ticket in the catalog's first state. With parent_id it is a sub-ticket. The answer may carry hints: tickets with a similar title, and an earlier decision of the operator on the same idea (th… |
+| `tickets__update_ticket` | `ticket_id`*, `title`, `description`, `priority`, `rank`, `progress`, `tags`, `sprint`, `parent_id`, `due_date`, `assigned_to`, `met_by_agent`, `deliverable_path` | Change the fields that are given; a field left out keeps its value. The state changes with tickets__move_ticket. met_by_agent is your mark; the server's mark (verified) is written by checks only. A d… |
 | `tickets__move_ticket` | `ticket_id`*, `to`*, `reason`, `block_kind`, `close_as`, `deliverable_path` | Move a ticket to another state: one of the `transitions` its last answer listed. A move to a blocked state names block_kind. A move that closes the ticket runs its checks again and reports them in th… |
 | `tickets__set_criterion` | `ticket_id`*, `criterion`, `criterion_id`, `met` | Add a criterion to a ticket (criterion alone), or with criterion_id reword that criterion or set your mark on it (met). The server's mark is not written here. |
 | `tickets__ask_check` | `ticket_id`*, `check`*, `params`, `criterion_id` | Ask the server to run one check of the catalog's closed list on a ticket; it only reads. The result (passed or failed, with its evidence) is kept beside your mark. A check name or a parameter the cat… |
+| `tickets__link_ticket` | `ticket_id`*, `kind`*, `target`* | Link this ticket to another using a relation from the ticket catalog. For a finding's follow-up, use discovered_from on the follow-up and name the source as target. |
 | `tickets__queue_ticket` | `ticket_id`*, `agent`, `focus`, `move_to`, `note`, `paths` | Queue a ticket for the executor, which runs only what you queue. It starts a session of the agent you name with the whole ticket in its prompt (title, description, every criterion with its marks, due… |
 | `tickets__withdraw_queued` | `entry_id`* | Take a queued ticket back before the executor started it. An entry a specialist is at work on is not withdrawn: it ends with its result. |
 | `tickets__queued_tickets` | `state`, `ticket_id`, `limit` | Read the executor's queue, newest entry first: each entry with its state (`states` in the answer says what each means), the agent, the attempts, the session_id of the specialist, and in `result` the… |

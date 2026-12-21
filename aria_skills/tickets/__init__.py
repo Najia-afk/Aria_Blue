@@ -126,11 +126,12 @@ class TicketsSkill(BaseSkill):
         self, title: str, description: str | None = None, kind: str | None = None, priority: int | None = None,
         due_date: str | None = None, parent_id: str | None = None, tags: list[str] | None = None,
         sprint: str | None = None, criteria: list[str] | None = None, private: bool | None = None,
-        details: dict | None = None,
+        details: dict | None = None, assigned_to: str | None = None,
     ) -> SkillResult:
         """A new ticket in the catalog's first state; with parent_id, a sub-ticket of that ticket."""
         body = _sent(title=title, description=description, kind=kind, priority=priority, due_date=due_date,
-                     parent_id=parent_id, tags=tags, sprint=sprint, criteria=criteria, private=private, details=details)
+                     parent_id=parent_id, tags=tags, sprint=sprint, criteria=criteria, private=private, details=details,
+                     assigned_to=assigned_to)
         return await self._stored(f"Ticket '{title}'", self._api.post("/tickets", data=body))
 
     @logged_method()
@@ -139,11 +140,12 @@ class TicketsSkill(BaseSkill):
         priority: int | None = None, rank: int | None = None, progress: float | None = None,
         tags: list[str] | None = None, sprint: str | None = None, parent_id: str | None = None,
         due_date: str | None = None, met_by_agent: bool | None = None, deliverable_path: str | None = None,
+        assigned_to: str | None = None,
     ) -> SkillResult:
         """Change the fields that are given. The state changes with move_ticket, never here."""
         body = _sent(title=title, description=description, priority=priority, rank=rank, progress=progress,
                      tags=tags, sprint=sprint, parent_id=parent_id, due_date=due_date, met_by_agent=met_by_agent,
-                     deliverable_path=deliverable_path)
+                     deliverable_path=deliverable_path, assigned_to=assigned_to)
         if not body:
             move = AriaAPIClient._use_instead("tickets__move_ticket", ticket_id=str(ticket_id), to="<state>")
             return SkillResult.fail(AriaAPIClient._not_run(
@@ -194,6 +196,14 @@ class TicketsSkill(BaseSkill):
         body = _sent(check=check, params=params or {}, criterion_id=criterion_id)
         return await self._stored(
             f"The check '{check}' of ticket {ticket_id}", self._api.post(f"/tickets/{ticket_id}/checks", data=body),
+        )
+
+    @logged_method()
+    async def link_ticket(self, ticket_id: str, kind: str, target: str) -> SkillResult:
+        """Relate a ticket to another using one of the catalog's relation kinds."""
+        body = {"kind": kind, "target": target}
+        return await self._stored(
+            f"The link from ticket {ticket_id}", self._api.post(f"/tickets/{ticket_id}/links", data=body),
         )
 
     # ── The executor's queue (S-226) ─────────────────────────────────────────

@@ -59,7 +59,8 @@ async def export_session_jsonl(
     """
     import uuid
     from sqlalchemy import select
-    from db.models import EngineChatSession, EngineChatMessage
+    from db.models import (EngineChatSession, EngineChatMessage,
+                           EngineChatSessionArchive, EngineChatMessageArchive)
 
     sid = uuid.UUID(session_id)
 
@@ -69,14 +70,20 @@ async def export_session_jsonl(
             select(EngineChatSession).where(EngineChatSession.id == sid)
         )
         session = sess_result.scalar_one_or_none()
+        message_model = EngineChatMessage
         if session is None:
-            raise SessionError(f"Session {session_id} not found")
+            session = (await db.execute(
+                select(EngineChatSessionArchive).where(EngineChatSessionArchive.id == sid)
+            )).scalar_one_or_none()
+            message_model = EngineChatMessageArchive
+            if session is None:
+                raise SessionError(f"Session {session_id} not found")
 
         # Load all messages ordered by time
         msg_result = await db.execute(
-            select(EngineChatMessage)
-            .where(EngineChatMessage.session_id == sid)
-            .order_by(EngineChatMessage.created_at.asc())
+            select(message_model)
+            .where(message_model.session_id == sid)
+            .order_by(message_model.created_at.asc())
         )
         messages = msg_result.scalars().all()
 
@@ -110,6 +117,7 @@ async def export_session_jsonl(
             "tokens": None,
             "tool_calls": msg.tool_calls,
             "tool_results": msg.tool_results,
+            "attachments": (getattr(msg, "metadata_json", None) or {}).get("attachments", []),
         }
 
         if msg.tokens_input is not None or msg.tokens_output is not None:
@@ -129,7 +137,9 @@ async def export_session_jsonl(
     jsonl_content = "\n".join(lines) + "\n"
 
     # Save to disk if requested
-    if save_to_disk:
+    if save_to_disk and getattr(session, "privacy_mode", None) != "private" and not any(
+        (getattr(msg, "metadata_json", None) or {}).get("attachments") for msg in messages
+    ):
         agent_id = session.agent_id or "main"
         export_dir = Path(config.memories_path) / "exports" / agent_id
         export_dir.mkdir(parents=True, exist_ok=True)
@@ -165,7 +175,8 @@ async def export_session_markdown(
     """
     import uuid
     from sqlalchemy import select
-    from db.models import EngineChatSession, EngineChatMessage
+    from db.models import (EngineChatSession, EngineChatMessage,
+                           EngineChatSessionArchive, EngineChatMessageArchive)
 
     sid = uuid.UUID(session_id)
 
@@ -174,13 +185,19 @@ async def export_session_markdown(
             select(EngineChatSession).where(EngineChatSession.id == sid)
         )
         session = sess_result.scalar_one_or_none()
+        message_model = EngineChatMessage
         if session is None:
-            raise SessionError(f"Session {session_id} not found")
+            session = (await db.execute(
+                select(EngineChatSessionArchive).where(EngineChatSessionArchive.id == sid)
+            )).scalar_one_or_none()
+            message_model = EngineChatMessageArchive
+            if session is None:
+                raise SessionError(f"Session {session_id} not found")
 
         msg_result = await db.execute(
-            select(EngineChatMessage)
-            .where(EngineChatMessage.session_id == sid)
-            .order_by(EngineChatMessage.created_at.asc())
+            select(message_model)
+            .where(message_model.session_id == sid)
+            .order_by(message_model.created_at.asc())
         )
         messages = msg_result.scalars().all()
 
@@ -219,6 +236,12 @@ async def export_session_markdown(
         # Content
         if msg.content:
             parts.append(msg.content)
+            parts.append("")
+        attachments = (getattr(msg, "metadata_json", None) or {}).get("attachments", [])
+        if attachments:
+            parts.append("**Attachments (metadata only):**")
+            for item in attachments:
+                parts.append("- " + json.dumps(item, ensure_ascii=False))
             parts.append("")
 
         # Thinking (collapsible)
@@ -277,7 +300,9 @@ async def export_session_markdown(
     md_content = "\n".join(parts)
 
     # Save to disk if requested
-    if save_to_disk:
+    if save_to_disk and getattr(session, "privacy_mode", None) != "private" and not any(
+        (getattr(msg, "metadata_json", None) or {}).get("attachments") for msg in messages
+    ):
         agent_id = session.agent_id or "main"
         export_dir = Path(config.memories_path) / "exports" / agent_id
         export_dir.mkdir(parents=True, exist_ok=True)

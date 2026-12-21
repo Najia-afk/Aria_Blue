@@ -286,7 +286,14 @@ class SwarmOrchestrator:
         )
 
         # Persist consensus
-        consensus_meta = {"agent_id": "swarm"}
+        consensus_meta = {
+            "agent_id": "swarm",
+            "consensus_score": consensus_score,
+            "converged": converged,
+            "iterations": iterations_completed,
+            "vote_count": len(all_votes),
+            "total_duration_ms": total_ms,
+        }
         if consensus_chunk_meta:
             consensus_meta.update(
                 {
@@ -440,6 +447,12 @@ class SwarmOrchestrator:
 
         await self._persist_message(
             session_id, agent_id, content, f"swarm-{iteration}",
+            metadata={
+                "iteration": iteration,
+                "vote": vote_type,
+                "confidence": confidence,
+                "duration_ms": duration_ms,
+            },
         )
 
         return vote

@@ -79,16 +79,19 @@ def idle_for(hours: int) -> tuple:
 
 
 async def forget_messages(db, *where) -> tuple[int, int]:
-    """End the private sessions that match and delete their messages, in the caller's transaction.
+    """End private sessions and delete messages plus attributable actor content.
 
     Returns (sessions, messages deleted). A session that is not private is never touched here.
     """
-    from db.models import EngineChatMessage, EngineChatSession
+    from db.models import EngineChatMessage, EngineChatSession, ExternalActorTask
 
     found = await db.execute(private_session_ids().where(*where).with_for_update())
     ids = [row[0] for row in found.all()]
     if not ids:
         return 0, 0
+    # Actor task requests, context snapshots, messages, and results share the
+    # owning session's retention. Event rows cascade from each task.
+    await db.execute(delete(ExternalActorTask).where(ExternalActorTask.session_id.in_(ids)))
     gone = await db.execute(delete(EngineChatMessage).where(EngineChatMessage.session_id.in_(ids)))
     await db.execute(
         update(EngineChatSession).where(EngineChatSession.id.in_(ids)).values(
@@ -100,4 +103,6 @@ async def forget_messages(db, *where) -> tuple[int, int]:
             metadata_json={"ended": True, "messages_deleted": True},
         )
     )
+    from aria_engine.chat_attachments import remove_private_after_commit
+    remove_private_after_commit(db, ids)
     return len(ids), max(gone.rowcount or 0, 0)

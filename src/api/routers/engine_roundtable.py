@@ -12,6 +12,7 @@ Wires aria_engine/roundtable.py (Roundtable class) into the REST layer.
 """
 import json
 import logging
+import math
 from typing import Any
 from uuid import UUID
 
@@ -1115,9 +1116,25 @@ async def get_swarm_status(key: str):
     raise HTTPException(status_code=404, detail=f"No swarm tracking for key: {key}")
 
 
+def _swarm_count(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value >= 0
+
+
+def _swarm_fraction(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and 0 <= value <= 1 and math.isfinite(value)
+
+
 @router.get("/swarm/{session_id}")
 async def get_swarm(session_id: str):
-    """Get swarm detail from cache or DB."""
+    """Get swarm detail from cache or DB.
+
+    On stored results, ``outcome_available`` marks whether the summary and
+    each vote have recorded outcome fields. Legacy compatibility defaults
+    are not measurements. A missing or invalid recorded vote count falls back
+    to the row count with ``vote_count_available`` false. The stored role is
+    authoritative for iteration when metadata is missing or disagrees.
+    Cached live results predate this optional marker.
+    """
     if session_id in _swarm_completed:
         return _swarm_completed[session_id].to_dict()
 
@@ -1148,8 +1165,8 @@ async def get_swarm(session_id: str):
                 if isinstance(meta, str):
                     try:
                         meta = json.loads(meta)
-                    except Exception as e:
-                        logger.warning("Metadata JSON parse error: %s", e)
+                    except json.JSONDecodeError:
+                        logger.warning("Swarm message metadata is not valid JSON")
                         meta = {}
 
                 if msg.role == "consensus":
@@ -1157,34 +1174,77 @@ async def get_swarm(session_id: str):
                     if isinstance(meta, dict):
                         consensus_meta = meta
                 elif (msg.role or "").startswith("swarm-"):
+                    role_iteration = msg.role[len("swarm-"):]
                     try:
-                        iteration = int(msg.role.split("-")[1])
-                    except (IndexError, ValueError):
+                        if not role_iteration.isascii() or not role_iteration.isdecimal():
+                            raise ValueError
+                        iteration = int(role_iteration)
+                        role_valid = True
+                    except ValueError:
                         iteration = 0
-                    votes.append({
-                        "agent_id": meta.get("agent_id", "unknown"),
+                        role_valid = False
+                        logger.warning("Stored swarm vote role has an invalid iteration")
+                    vote_metadata = meta if isinstance(meta, dict) else {}
+                    stored_iteration = vote_metadata.get("iteration")
+                    iteration_valid = role_valid and ("iteration" not in vote_metadata or (
+                        _swarm_count(stored_iteration) and stored_iteration == iteration
+                    ))
+                    if role_valid and not iteration_valid:
+                        logger.warning("Stored swarm vote iteration does not match its role")
+                    vote_type = vote_metadata.get("vote")
+                    confidence = vote_metadata.get("confidence")
+                    duration = vote_metadata.get("duration_ms")
+                    valid_vote = vote_type in ("agree", "disagree", "extend", "pivot")
+                    valid_confidence = _swarm_fraction(confidence)
+                    valid_duration = _swarm_count(duration)
+                    if any(key in vote_metadata for key in ("vote", "confidence", "duration_ms")) and not (
+                        valid_vote and valid_confidence and valid_duration
+                    ):
+                        logger.warning("Stored swarm vote metadata is incomplete or invalid")
+                    vote = {
+                        "agent_id": vote_metadata.get("agent_id", "unknown"),
                         "iteration": iteration,
                         "content": msg.content,
-                        "vote": "extend",
-                        "confidence": 0.5,
-                        "duration_ms": 0,
-                    })
+                        "vote": vote_type if valid_vote else "extend",
+                        "confidence": float(confidence) if valid_confidence else 0.5,
+                        "duration_ms": duration if valid_duration else 0,
+                        "outcome_available": valid_vote and valid_confidence and valid_duration and iteration_valid,
+                    }
+                    if not role_valid:
+                        vote["iteration_available"] = False
+                    votes.append(vote)
 
             try:
                 chunk_count = int(consensus_meta.get("chunk_count", 0) or 0)
             except (TypeError, ValueError):
                 chunk_count = 0
 
+            iterations = consensus_meta.get("iterations")
+            score = consensus_meta.get("consensus_score")
+            converged = consensus_meta.get("converged")
+            duration = consensus_meta.get("total_duration_ms")
+            vote_count = consensus_meta.get("vote_count")
+            valid_vote_count = _swarm_count(vote_count)
+            if "vote_count" in consensus_meta and not valid_vote_count:
+                logger.warning("Stored swarm vote count is invalid")
+            valid_outcome = (
+                _swarm_count(iterations) and _swarm_fraction(score)
+                and isinstance(converged, bool) and _swarm_count(duration)
+            )
+            if consensus_meta and not valid_outcome:
+                logger.warning("Stored swarm consensus metadata is incomplete or invalid")
             return {
                 "session_id": str(row.id),
                 "topic": (row.title or "").replace("Swarm: ", ""),
                 "participants": participants,
-                "iterations": max((v["iteration"] for v in votes), default=0),
-                "vote_count": len(votes),
+                "iterations": iterations if _swarm_count(iterations) else max((v["iteration"] for v in votes), default=0),
+                "vote_count": vote_count if valid_vote_count else len(votes),
+                "vote_count_available": valid_vote_count,
                 "consensus": consensus,
-                "consensus_score": 0.0,
-                "converged": False,
-                "total_duration_ms": 0,
+                "consensus_score": float(score) if _swarm_fraction(score) else 0.0,
+                "converged": converged if isinstance(converged, bool) else False,
+                "total_duration_ms": duration if _swarm_count(duration) else 0,
+                "outcome_available": valid_outcome,
                 "chunked_mode": bool(consensus_meta.get("chunked_mode", False)),
                 "chunk_count": chunk_count,
                 "chunk_notice": consensus_meta.get("chunk_notice"),

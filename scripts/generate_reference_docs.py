@@ -538,24 +538,29 @@ def mind_files_page(root: Path) -> str:
     agents, jobs = _agents(root), _jobs(root)
     default = _names_in(root / "aria_engine/prompts.py", "MIND_FILE_SECTIONS")
     boot = _names_in(mind / "startup.py", "docs_in_order")
-    sizes = {path.name: len(path.read_bytes()) for path in sorted(mind.glob("*.md")) if path.name != "README.md"}
+    sizes = {path.name: path.stat().st_size for path in sorted(mind.glob("*.md")) if path.name != "README.md"}
     rows = [[f"`{name}`", _size(size), _code(agent for agent, files in agents.items() if name in files) or "no agent",
              "yes" if name in boot else "no", _code(job["name"] for job in jobs if name in job.get("text", ""))]
             for name, size in sizes.items()]
     loads = [[f"`{agent}`", _code(files), _size(sum(sizes.get(name, 0) for name in files))] for agent, files in agents.items()]
     body = [
-        "What the agents are told. These files are run-time input: a change here changes what a model reads.", "",
-        "- An agent's system prompt carries the files of its `mind_files` list in `AGENTS.md`, whole, in that order. "
-        f"An agent that names none gets {_code(default)}.",
-        "- A file in no list reaches a prompt only when a job text names it or a tool reads it.",
+        "Mind files are runtime inputs. The tables describe the lists declared in `AGENTS.md` and the sizes "
+        "of files in this checkout, not necessarily a running agent's prompt.", "",
+        "- For a session, the assembler reads an agent's nonempty `mind_files` selection from its database "
+        "metadata; absent a selection it uses the defaults below. Sections are ordered by priority. "
+        "When deferred loading is enabled for a non-isolated agent, reference sections may be moved out "
+        "of the prompt. An instance overlay can replace a product file. "
+        f"The default selection is {_code(default)}.",
+        "- Jobs may instruct agents to read additional files; tools can also return file content. "
+        "See `aria_engine/prompts.py` for assembly.",
         "- `SOUL.md`, `IDENTITY.md` and the folder `soul/` never change.",
         "- `CHANGES.md` is written for Aria by the development session after a deploy.",
         "- A file written in Aria's first person stays in her first person when it is corrected.", "",
-        "## Which file is loaded where", "",
+        "## Declared mind files", "",
         "Boot check: `startup.py` refuses to start without the file.", "",
-        *_table(["File", "Size", "In the system prompt of", "Boot check", "Named by the text of the job"], rows), "",
-        "## What each agent carries", "",
-        *_table(["Agent", "Mind files", "Size on every turn"], loads),
+        *_table(["File", "Size", "Declared in AGENTS.md for", "Boot check", "Named by the text of the job"], rows), "",
+        "## What each agent declares", "",
+        *_table(["Agent", "Declared mind files", "Listed checkout file sizes"], loads),
     ]
     return _page("Mind files", "`aria_mind/AGENTS.md`, `aria_mind/cron_jobs.yaml`, `aria_mind/startup.py` and "
                  "`aria_engine/prompts.py`", "../docs/index.md", body)

@@ -16,11 +16,13 @@ from aria_engine.tool_registry import ToolRegistry
 from aria_skills.base import SkillConfig, SkillResult
 from aria_skills.tickets import TicketsSkill
 from tests.unit.test_tickets_core import _Db, _ticket, api  # noqa: F401  the stand-ins of the ticket routes
+from tests.unit.test_ticket_queue import _client as _queue_client, queue  # noqa: F401
 
 SKILL = ROOT / "aria_skills" / "tickets"
 MANIFEST = json.loads((SKILL / "skill.json").read_text(encoding="utf-8"))
 DECLARED = {tool["name"]: tool["parameters"] for tool in MANIFEST["tools"]}
 CALL = re.compile(r"\btickets__([a-z_]+)\((\{.*?\})\)")
+TICKET_AGENTS = {"analyst", "aria-local", "aria_talk", "creator", "devops", "memory", "rpg_master"}
 
 
 def _registry() -> ToolRegistry:
@@ -70,7 +72,8 @@ def test_the_table_of_the_skill_guide_is_the_table_of_the_manifest_and_its_calls
 
 WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/tickets/goal-1/transitions": "MoveTicket",
           "/tickets/goal-1/criteria": "CreateCriterion", "/tickets/goal-1/criteria/c-1": "UpdateCriterion",
-          "/tickets/goal-1/checks": "AskCheck", "/tickets/sprints": "CreateSprint",
+          "/tickets/goal-1/checks": "AskCheck", "/tickets/goal-1/links": "CreateTicketLink",
+          "/tickets/sprints": "CreateSprint",
           "/tickets/goal-1/queue": "QueueTicket",
           "/tickets/goal-1/schedule": "ScheduleTicket", "/tickets/schedules/s-1/end": "_TicketBody"}
 
@@ -84,8 +87,12 @@ WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/ticke
     ("waiting_for_operator", {}, call.get("/tickets/triage", params=None)),
     ("create_ticket", {"title": "Write the note", "parent_id": "p-1", "criteria": ["The note is there"], "priority": 1},
      call.post("/tickets", data={"title": "Write the note", "priority": 1, "parent_id": "p-1", "criteria": ["The note is there"]})),
+    ("create_ticket", {"title": "Write the note", "assigned_to": "analyst"},
+     call.post("/tickets", data={"title": "Write the note", "assigned_to": "analyst"})),
     ("update_ticket", {"ticket_id": "goal-1", "progress": 60, "met_by_agent": False},
      call.patch("/tickets/goal-1", data={"progress": 60, "met_by_agent": False})),
+    ("update_ticket", {"ticket_id": "goal-1", "assigned_to": "analyst"},
+     call.patch("/tickets/goal-1", data={"assigned_to": "analyst"})),
     ("move_ticket", {"ticket_id": "goal-1", "to": "blocked", "block_kind": "depends_on", "reason": "waits"},
      call.post("/tickets/goal-1/transitions", data={"to": "blocked", "reason": "waits", "block_kind": "depends_on"})),
     ("set_criterion", {"ticket_id": "goal-1", "criterion": "The note is there"},
@@ -94,6 +101,8 @@ WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/ticke
      call.patch("/tickets/goal-1/criteria/c-1", data={"met_by_agent": True})),
     ("ask_check", {"ticket_id": "goal-1", "check": "artifact_exists", "params": {"path": "aria_memories/notes/n.md"}},
      call.post("/tickets/goal-1/checks", data={"check": "artifact_exists", "params": {"path": "aria_memories/notes/n.md"}})),
+    ("link_ticket", {"ticket_id": "goal-1", "kind": "discovered_from", "target": "source-1"},
+     call.post("/tickets/goal-1/links", data={"kind": "discovered_from", "target": "source-1"})),
     ("create_sprint", {"name": "sprint-9", "starts_on": "2026-12-21", "capacity": 8},
      call.post("/tickets/sprints", data={"name": "sprint-9", "starts_on": "2026-12-21", "capacity": 8})),
     # S-226: the executor's queue and the event log
@@ -121,6 +130,67 @@ async def test_a_tool_is_one_request_with_the_fields_that_were_given(api, method
     path, body = sent.args[0], sent.kwargs.get("data")
     if body is not None:  # the route's own request model takes the body as it is
         getattr(requests, WRITES[path])(**body)
+
+
+def test_ticket_manifests_offer_optional_owner():
+    for name, required in (("create_ticket", ["title"]), ("update_ticket", ["ticket_id"])):
+        assert DECLARED[name]["properties"]["assigned_to"]["type"] == "string"
+        assert DECLARED[name]["required"] == required
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method, arguments", [
+    ("create_ticket", {"title": "Write the note", "assigned_to": "analyst"}),
+    ("update_ticket", {"ticket_id": "goal-1", "assigned_to": "analyst"}),
+])
+async def test_owner_write_refusal_remains_a_failure(method, arguments):
+    skill, recorder = _skill(SkillResult.fail("HTTP 422: owner refused"))
+    result = await getattr(skill, method)(**arguments)
+    assert not result.success and "HTTP 422: owner refused" in result.error
+    assert recorder.mock_calls[0].kwargs["data"]["assigned_to"] == "analyst"
+
+
+@pytest.mark.parametrize("owner", [None, "analyst"])
+def test_queue_specialist_does_not_change_the_optional_owner(queue, owner):
+    ticket = _ticket(queue, assigned_to=owner)
+    db = _Db(tickets=[ticket])
+    answer = _queue_client(queue, db).post("/tickets/goal-1/queue", json={"agent": "creator"})
+    assert answer.status_code == 200, answer.text
+    entry, = [row for row in db.added if isinstance(row, queue.models.TicketQueueEntry)]
+    assert entry.agent_id == "creator" and ticket.assigned_to == owner
+
+
+def test_ticket_only_owner_change_does_not_update_legacy_goal(api):
+    from tests.unit.test_tickets_core import _client
+    from tests.unit.test_ticket_write_through import _goal
+
+    goal = _goal(assigned_to="aria")
+    ticket = _ticket(api, id=goal["id"], assigned_to=goal["assigned_to"])
+    db = _Db(tickets=[ticket], goals=[goal])
+    answer = _client(api, db).patch("/tickets/goal-1", json={"assigned_to": "analyst"})
+    assert answer.status_code == 200, answer.text
+    assert ticket.assigned_to == "analyst" and goal["assigned_to"] == "aria"
+    assert not any("aria_data.goals" in sql for sql in db.sql)
+
+
+def test_link_tool_is_registered_with_required_arguments():
+    tool = _registry()._tools["tickets__link_ticket"]
+    assert tool.function_name == "link_ticket"
+    assert DECLARED["link_ticket"]["required"] == ["ticket_id", "kind", "target"]
+    assert all(DECLARED["link_ticket"]["properties"][name]["type"] == "string"
+               for name in DECLARED["link_ticket"]["required"])
+
+
+@pytest.mark.asyncio
+async def test_link_refusal_is_reported_without_claiming_it_was_stored():
+    skill, recorder = _skill(SkillResult.fail("HTTP 404: Ticket not found"))
+
+    answer = await skill.link_ticket(ticket_id="follow-up", kind="discovered_from", target="source")
+
+    assert not answer.success
+    assert "NOT stored" in answer.error and "HTTP 404: Ticket not found" in answer.error
+    assert recorder.mock_calls == [
+        call.post("/tickets/follow-up/links", data={"kind": "discovered_from", "target": "source"})]
 
 
 @pytest.mark.asyncio
@@ -158,25 +228,73 @@ async def test_a_batch_writes_every_ticket_and_fails_when_one_was_not_changed():
 
 # ── Who holds the skill ──────────────────────────────────────────────────────
 
-def test_the_skill_joins_the_agents_that_hold_the_goal_tools_and_takes_no_skill_from_anyone():
+def test_tickets_are_added_only_to_the_chosen_agents_without_losing_skills():
     from agents_sync import _parse_agents_md
 
     agents = [
         {"agent_id": a["agent_id"], "focus_type": a["focus_type"], "skills": a["skills"], "isolated": a["isolated"]}
         for a in _parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
     ]
+    before_agents = [
+        {**agent, "skills": [s for s in agent["skills"] if s != "tickets"]}
+        if agent["agent_id"] in TICKET_AGENTS else agent
+        for agent in agents
+    ]
+    assert TICKET_AGENTS <= {a["agent_id"] for a in agents}
+    assert all("tickets" in a["skills"] for a in agents if a["agent_id"] in TICKET_AGENTS)
     now, before = _registry(), _registry()
     del before._manifests["tickets"]
-    held, held_before = now.build_agent_skill_map(agents), before.build_agent_skill_map(agents)
+    held, held_before = now.build_agent_skill_map(agents), before.build_agent_skill_map(before_agents)
 
     for agent in agents:
         name = agent["agent_id"]
         assert set(held[name]) - {"tickets"} == set(held_before[name]), name
-        assert ("tickets" in held[name]) == ("goals" in held[name]), name
-        if agent["isolated"]:
-            assert "tickets" not in held[name]
-    assert any("tickets" in skills for skills in held.values())
-    assert not all("tickets" in skills for skills in held.values())  # in no set that every agent carries
+        assert ("tickets" in held[name]) == (name in TICKET_AGENTS or name == "aria"), name
+        offered = now.get_tools_for_llm(filter_skills=held[name])
+        assert any(t["function"]["name"].startswith("tickets__") for t in offered) == (
+            name in TICKET_AGENTS or name == "aria"
+        )
+
+
+def test_additive_row_update_survives_wiring_without_losing_stored_skills():
+    from agents_sync import _parse_agents_md
+
+    registry = _registry()
+    agents = [
+        {"agent_id": a["agent_id"], "focus_type": a["focus_type"],
+         "skills": [s for s in a["skills"] if s != "tickets"],
+         "isolated": a["isolated"], "exclude_skills": ["browser"] if a["agent_id"] == "analyst" else []}
+        for a in _parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
+    ]
+    stored = registry.build_agent_skill_map(agents)
+    rows = [
+        {**a, "skills": [*stored[a["agent_id"]], *(["tickets"] if a["agent_id"] in TICKET_AGENTS else [])]}
+        for a in agents
+    ]
+    rewired = registry.build_agent_skill_map(rows)
+
+    for row in rows:
+        name = row["agent_id"]
+        assert set(row["skills"]) <= set(rewired[name]), name
+        assert ("tickets" in rewired[name]) == (name in TICKET_AGENTS or name == "aria"), name
+    assert "browser" not in rewired["analyst"]
+    assert rewired["publisher"] == stored["publisher"]
+
+
+def test_a_full_cap_can_drop_tickets_despite_an_additive_update(monkeypatch):
+    from agents_sync import _parse_agents_md
+
+    registry = _registry()
+    agent = next(a for a in _parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
+                 if a["agent_id"] == "aria-local")
+    row = {"agent_id": agent["agent_id"], "focus_type": agent["focus_type"],
+           "skills": [s for s in agent["skills"] if s != "tickets"], "isolated": False}
+    before = registry.build_agent_skill_map([row])["aria-local"]
+    monkeypatch.setattr(registry, "MAX_SKILLS_PER_AGENT", len(before))
+    after = registry.build_agent_skill_map([{**row, "skills": [*before, "tickets"]}])["aria-local"]
+
+    assert after == before
+    assert "tickets" not in after
 
 
 # ── Z-39: a name retired later ───────────────────────────────────────────────

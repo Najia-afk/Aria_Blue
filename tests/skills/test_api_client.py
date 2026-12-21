@@ -136,6 +136,46 @@ async def test_post_success(api_client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("error_code", [None, "other_error"])
+async def test_ordinary_429_post_still_retries(api_client, error_code):
+    api_client._max_retries = 3
+    throttled = _make_response(429, {"detail": "Allowance refused"})
+    throttled.headers = {"X-Aria-Error-Code": error_code} if error_code else {}
+    api_client._client.request.side_effect = [throttled, throttled, _make_response(200, {"ok": True})]
+    with patch("aria_skills.api_client.asyncio.sleep", new_callable=AsyncMock) as sleep:
+        result = await api_client.post("/engine/chat/sessions/id/messages")
+    assert result.success and result.data == {"ok": True}
+    assert api_client._client.request.await_count == 3
+    assert sleep.await_count == 2
+    assert not api_client._is_circuit_open()
+
+
+@pytest.mark.asyncio
+async def test_non_429_with_refusal_header_is_still_server_failure(api_client):
+    api_client._max_retries = 2
+    failed = _make_response(503, {"detail": "unavailable"})
+    failed.headers = {"X-Aria-Error-Code": "allowance_refused"}
+    api_client._client.request.return_value = failed
+    result = await api_client.post("/engine/chat/sessions/id/messages")
+    assert not result.success and "HTTP 503" in result.error
+    assert api_client._client.request.await_count == 2
+    assert api_client._consecutive_failures == 1
+
+
+@pytest.mark.asyncio
+async def test_exhausted_throttling_still_records_failure(api_client):
+    api_client._max_retries = 3
+    api_client._circuit_failure_threshold = 1
+    throttled = _make_response(429, {"detail": "slow down"})
+    throttled.headers = {}
+    api_client._client.request.return_value = throttled
+    result = await api_client.post("/engine/chat/sessions/id/messages")
+    assert not result.success and "HTTP 429" in result.error
+    assert api_client._client.request.await_count == 3
+    assert api_client._is_circuit_open()
+
+
+@pytest.mark.asyncio
 async def test_patch_success(api_client):
     """Generic PATCH returns SkillResult.ok on 200."""
     api_client._client.request = AsyncMock(
@@ -188,6 +228,47 @@ async def test_create_goal(api_client):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("method, arguments", [
+    ("create_goal", {"title": "Ship v2"}),
+    ("update_goal", {"goal_id": "goal-1", "title": "Ship v2"}),
+])
+@pytest.mark.parametrize("owner", [None, "analyst"])
+async def test_goal_owner_is_optional_and_forwarded(api_client, method, arguments, owner):
+    api_client._client.request = AsyncMock(return_value=_make_response(200, {"updated": True}))
+    result = await getattr(api_client, method)(**arguments, **({"assigned_to": owner} if owner else {}))
+    assert result.success
+    body = api_client._client.request.call_args.kwargs["json"]
+    assert body.get("assigned_to") == owner
+    assert ("assigned_to" in body) == (owner is not None)
+
+
+def test_goal_manifests_offer_optional_owner():
+    import json
+    from pathlib import Path
+
+    manifest = json.loads((Path(__file__).resolve().parents[2] / "aria_skills/api_client/skill.json").read_text())
+    tools = {tool["name"]: tool["parameters"] for tool in manifest["tools"]}
+    for name, required in (("create_goal", ["title"]), ("update_goal", ["goal_id"])):
+        assert tools[name]["properties"]["assigned_to"]["type"] == "string"
+        assert tools[name]["required"] == required
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method, arguments", [
+    ("create_goal", {"title": "Ship v2", "assigned_to": "analyst"}),
+    ("update_goal", {"goal_id": "goal-1", "assigned_to": "analyst"}),
+])
+async def test_goal_owner_write_refusal_remains_a_failure(api_client, method, arguments):
+    request = httpx.Request("POST", "http://test-api:8000/api/goals")
+    api_client._client.request = AsyncMock(return_value=httpx.Response(
+        422, json={"detail": "owner refused"}, request=request
+    ))
+    result = await getattr(api_client, method)(**arguments)
+    assert not result.success and "owner refused" in result.error
+    assert api_client._client.request.call_args.kwargs["json"]["assigned_to"] == "analyst"
+
+
+@pytest.mark.asyncio
 async def test_set_memory(api_client):
     """set_memory delegates to POST /memories."""
     api_client._client.request = AsyncMock(
@@ -213,6 +294,48 @@ async def test_delete_goal(api_client):
     method, path = api_client._client.request.call_args[0][:2]
     assert method == "DELETE"
     assert "/goals/goal-99" in path
+
+
+@pytest.mark.asyncio
+async def test_external_actor_client_methods_use_open_api_contract_and_uuid_paths(api_client):
+    api_client._client.request = AsyncMock(return_value=_make_response(200, {"ok": True}))
+
+    principal_id = "33333333-0000-4000-8000-00000000a306"
+    task_id = "55555555-0000-4000-8000-00000000a306"
+    event_id = "77777777-0000-4000-8000-00000000a306"
+
+    listed = await api_client.list_external_actors()
+    created = await api_client.create_external_actor_task(
+        principal_id,
+        "Review public release notes",
+        context={"excerpt": "public"},
+        allow_aria_request=True,
+    )
+    task = await api_client.get_external_actor_task(task_id)
+    events = await api_client.get_external_actor_events(task_id, after_sequence=7, limit=25)
+    cancelled = await api_client.cancel_external_actor_task(task_id, event_id)
+
+    assert all(result.success for result in (listed, created, task, events, cancelled))
+    calls = api_client._client.request.await_args_list
+    assert [(call.args[0], call.args[1]) for call in calls] == [
+        ("GET", "/engine/actors/principals"),
+        ("POST", "/engine/actors/tasks"),
+        ("GET", f"/engine/actors/tasks/{task_id}"),
+        ("GET", f"/engine/actors/tasks/{task_id}/events"),
+        ("POST", f"/engine/actors/tasks/{task_id}/cancel"),
+    ]
+    assert calls[1].kwargs["json"] == {
+        "principal_id": principal_id,
+        "request": "Review public release notes",
+        "context": {"excerpt": "public"},
+        "allow_aria_request": True,
+    }
+    assert calls[3].kwargs["params"] == {"after_sequence": 7, "limit": 25}
+    assert calls[4].kwargs["json"] == {"event_id": event_id}
+
+    rejected = await api_client.get_external_actor_task("../../principals")
+    assert not rejected.success
+    assert api_client._client.request.await_count == 5
 
 
 # ---------------------------------------------------------------------------

@@ -2001,6 +2001,17 @@
    "licence": "MIT-CMU",
    "licence_source": "installed metadata (License-Expression)",
    "name": "pillow",
+   "version": "12.3.0",
+   "where": [
+    "aria-api"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "MIT-CMU",
+   "licence_source": "installed metadata (License-Expression)",
+   "name": "pillow",
    "version": "13.0.0",
    "where": [
     "aria-mlx-mac"
@@ -2349,6 +2360,17 @@
    "version": "3.3.4",
    "where": [
     "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": "BSD-3-Clause AND Apache-2.0 AND CC-BY-4.0 AND BSD-2-Clause AND MIT AND MIT-CMU AND BSL-1.0 AND FTL AND IJG AND libpng-2.0 AND libtiff AND Unicode-3.0 AND Zlib AND (Apache-2.0 WITH LLVM-exception)",
+   "licence_source": "installed metadata (License)",
+   "name": "pypdfium2",
+   "version": "5.15.2",
+   "where": [
+    "aria-api"
    ]
   },
   {

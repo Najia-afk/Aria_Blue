@@ -30,17 +30,17 @@
     },
     {
       "name": "get_metrics",
-      "description": "Get API spend logs, usage data, and metrics.",
+      "description": "Get local LiteLLM skill usage metrics, not API spend or model usage. The limit and model parameters are accepted but ignored.",
       "parameters": {
         "type": "object",
         "properties": {
           "limit": {
             "type": "integer",
-            "description": "Maximum log entries (default: 50)"
+            "description": "Accepted for compatibility but ignored; does not limit results."
           },
           "model": {
             "type": "string",
-            "description": "Filter by model name"
+            "description": "Accepted for compatibility but ignored; does not filter results."
           }
         }
       }

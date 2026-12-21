@@ -959,8 +959,19 @@ async def get_memory_by_key(key: str, scope: Any = Depends(caller_scope), db: As
 
 
 @router.delete("/memories/{key}")
-async def delete_memory(key: str, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(delete(Memory).where(Memory.key == key))
+async def delete_memory(
+    key: str, scope: Any = Depends(caller_scope), db: AsyncSession = Depends(get_db),
+):
+    reader = memory_scope.as_scope(scope).reader
+    result = await db.execute(select(Memory).where(Memory.key == key).with_for_update())
+    row = result.scalar_one_or_none()
+    if not row:
+        raise HTTPException(status_code=404, detail="No memory has this key")
+    if memory_scope.is_withheld(row, reader):
+        guard_events.record("memory_scope", "write_withheld", "A delete of one memory was withheld from its reader.",
+                            source="memories")
+        raise HTTPException(status_code=404, detail=memory_scope.withheld_row(row))
+    result = await db.execute(delete(Memory).where(Memory.id == row.id))
     if not result.rowcount:
         raise HTTPException(status_code=404, detail="No memory has this key")
     await db.commit()
@@ -968,11 +979,18 @@ async def delete_memory(key: str, db: AsyncSession = Depends(get_db)):
 
 
 @router.patch("/memories/{key}")
-async def update_memory(key: str, body: UpdateMemory, db: AsyncSession = Depends(get_db)):
-    result = await db.execute(select(Memory).where(Memory.key == key))
+async def update_memory(
+    key: str, body: UpdateMemory, scope: Any = Depends(caller_scope), db: AsyncSession = Depends(get_db),
+):
+    reader = memory_scope.as_scope(scope).reader
+    result = await db.execute(select(Memory).where(Memory.key == key).with_for_update())
     row = result.scalar_one_or_none()
     if not row:
         raise HTTPException(status_code=404, detail="Memory not found")
+    if memory_scope.is_withheld(row, reader):
+        guard_events.record("memory_scope", "write_withheld", "An update of one memory was withheld from its reader.",
+                            source="memories")
+        raise HTTPException(status_code=404, detail=memory_scope.withheld_row(row))
     updates = body.model_dump(exclude_unset=True)
     for k, value in updates.items():
         setattr(row, k, value)
@@ -1455,10 +1473,17 @@ async def read_memory_item(
     if item_type not in readers:
         raise HTTPException(status_code=400, detail=f"Unknown item type; known: {', '.join(readers)}")
     model, shown = readers[item_type]
-    rows = (await db.execute(select(model).where(model.id == item_id).limit(1))).scalars().all()
+    reader = memory_scope.as_scope(scope).reader
+    stmt = select(model).where(model.id == item_id)
+    if item_type == "archived_conversation":
+        stmt = stmt.join(
+            EngineChatSessionArchive,
+            model.session_id == EngineChatSessionArchive.id,
+        ).where(memory_scope.readable(EngineChatSessionArchive, reader))
+    rows = (await db.execute(stmt.limit(1))).scalars().all()
     if not rows:
         raise HTTPException(status_code=404, detail="Item not found")
-    if memory_scope.is_withheld(rows[0], memory_scope.as_scope(scope).reader):
+    if item_type != "archived_conversation" and memory_scope.is_withheld(rows[0], reader):
         raise HTTPException(status_code=404, detail=memory_scope.withheld_row(rows[0]))
     fields = shown(rows[0])
     item = {key: fields.get(key) for key in _ITEM_FIELDS}

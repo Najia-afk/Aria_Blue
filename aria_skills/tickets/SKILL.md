@@ -12,6 +12,10 @@ goal keeps its goal_id as `ticket_id`). The goal, sprint and hourly tools stay a
 nothing is retired. Use the ticket tools when you want what goals do not have: criteria, your
 mark beside the server's check, sub-tickets, stored sprints, your own order.
 
+An owner (`assigned_to`) is optional on creation and updates; leaving it out of an update
+keeps the current owner. The owner is separate from the specialist selected for a queued run.
+Changes made only to a ticket do not update its legacy goal row.
+
 ## Usage
 
 ```tool
@@ -43,9 +47,16 @@ tickets__<tool>(<json_args>)
 | `move_ticket` | Change the state |
 | `set_criterion` | Add a criterion, reword it, or mark it met |
 | `ask_check` | Have the server run a check and keep its result |
+| `link_ticket` | Relate a ticket to another using a catalog relation |
 | `create_sprint` | Store a sprint with dates and capacity |
 | `plan_sprint` | Put tickets into a sprint |
 | `order_tickets` | Set your order (rank) |
+
+Optionally link a finding's follow-up to its source; this is separate from a parent link:
+
+```tool
+tickets__link_ticket({"ticket_id": "<follow-up>", "kind": "discovered_from", "target": "<source>"})
+```
 
 ## What each goal and sprint tool becomes
 
@@ -82,8 +93,9 @@ counterpart and stay as they are.
 
 The executor runs only what you queue; it chooses no work.
 
-- `tickets__queue_ticket({"ticket_id": "...", "agent": "devops", "move_to": "done", "paths": ["..."], "note": "..."})`:
-  a specialist gets the whole ticket in its prompt; the answer shows the exact packet.
+- `tickets__queue_ticket({"ticket_id": "...", "agent": "devops", "paths": ["..."], "note": "..."})`:
+  a specialist gets the ticket text and criteria; the answer shows the exact packet. Omit `move_to` to
+  use the existing review handoff on a successful turn, or choose `move_to: "done"` when appropriate.
 - `tickets__queued_tickets({"ticket_id": "..."})`: the state of each entry and, in `result`, the event of its result.
 - `tickets__ticket_events({"ticket_id": "...", "newest_first": true})`: the history; an `executor_result` event names
   the specialist's `session_id`, the artifact paths and the move that was made.

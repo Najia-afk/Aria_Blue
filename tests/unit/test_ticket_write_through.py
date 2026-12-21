@@ -195,6 +195,20 @@ def test_a_goal_she_creates_is_a_ticket_in_the_same_transaction(api):
     assert [(event.event, event.to_state, event.details["through"]) for event in db.events] == [("created", "ready", "aria_data.goals")]
 
 
+def test_named_goal_owner_is_mirrored_on_create_and_update(api):
+    db = _Session(api)
+    answer = _client(api.goals.router, db).post(
+        "/goals", json={"title": "Write the note", "goal_id": "goal-7", "assigned_to": "aria"}
+    )
+    assert answer.status_code == 200 and db.old[0]["assigned_to"] == "aria"
+    ticket, = db.tickets.values()
+    assert ticket.assigned_to == "aria"
+
+    db.old[0]["assigned_to"] = "analyst"
+    _run(api.mirror.follow(db, "legacy_goal", "goal-7", {"assigned_to": "analyst"}))
+    assert ticket.assigned_to == "analyst"
+
+
 def test_a_changed_goal_gives_its_ticket_the_mapping_of_the_copy(api):
     goal = _goal()
     ticket = _copied(api, goal)

@@ -6,13 +6,15 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 
 | Service | Image | Port (host) | Profile | Description |
 |---------|-------|-------------|---------|-------------|
-| **aria-db** | pgvector/pgvector:1.0.0-pg17 | — (internal) | default | PostgreSQL 17 + pgvector (dual database) |
+| **aria-db** | pgvector/pgvector:1.0.0-pg17 | — (internal) | default | PostgreSQL 17 + pgvector; application and LiteLLM use separate schemas |
 | **aria-browser** | ghcr.io/browserless/chromium:v2.66.0 | — (internal) | default | Headless browser automation |
 | **aria-engine** | Custom (Python) | — (internal) | default | Aria Engine AI gateway (health on :8081 inside the container) |
 | **tor-proxy** | dperson/torproxy:latest | 9050, 9051 | tor | Privacy proxy |
 | **certs-init** | alpine:3.20.6 | — | default | TLS certificate generation (oneshot) |
 | **traefik** | traefik:v3.8.3 | 8080, 8443, 8081 | default | HTTPS reverse proxy + dashboard |
 | **litellm** | ghcr.io/berriai/litellm:v1.114.2 | — (internal) | default | LLM model router |
+| **aria-ollama** | ollama/ollama:0.17.7 | — (internal) | local-models | Optional containerized Ollama server |
+| **aria-ollama-models** | ollama/ollama:0.17.7 | — | local-models | One-shot pull job for selected Ollama models |
 | **aria-brain** | Custom (Python) | — | default | Agent runtime |
 | **aria-web** | Custom (Flask) | 5050 | default | Dashboard UI |
 | **aria-api** | Custom (FastAPI) | 8000 | default | REST API backend |
@@ -24,11 +26,11 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 | **sandbox-egress** | Custom (Python) | — (internal) | default | Filtering proxy, the sandbox's only route to the internet |
 | **jaeger** | jaegertracing/all-in-one:1.76.0 | 16686, 4317 | tracing | Distributed tracing |
 
-> **17 services**: 12 without a profile (`certs-init` runs once and exits) + 1 tor profile + 3 monitoring profile + 1 tracing profile. The source of this table is `stacks/brain/docker-compose.yml`; other pages point here.
+> **19 services defined**: 12 without a profile (`certs-init` runs once and exits) + 1 tor + 3 monitoring + 1 tracing + 2 local-models. Optional profiles need not be active; see [host-services.md](host-services.md) for local-model choices.
 > Traefik ports use env vars: `TRAEFIK_HTTP_PORT` (default 8080), `TRAEFIK_HTTPS_PORT` (default 8443), `TRAEFIK_DASH_PORT` (default 8081).
 > aria-web port uses `ARIA_WEB_PORT` (default 5050; macOS reserves 5000).
 
-**Volumes:** `aria_pg_data` · `prometheus_data` · `grafana_data` · `aria_data` · `aria_logs`
+**Volumes:** `aria_pg_data` · `aria_ollama_models` · `prometheus_data` · `grafana_data` · `aria_data` · `aria_logs`
 
 **Networks:** `frontend` · `backend` · `data` · `monitoring` · `sandbox-net` · `sandbox-egress` · `docker-api` (all bridge; `sandbox-net` and `docker-api` are internal)
 
@@ -38,5 +40,5 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 certs-init (completed) ──► traefik
 aria-db (healthy) ──► aria-api (healthy) ──► aria-brain
 litellm ──► aria-engine, aria-brain, aria-api, aria-web
-MLX-VLM Server (host:8080) ◄── LiteLLM (selected sentiment and embedding tasks)
+MLX-VLM Server (host:8080 by default) ◄── LiteLLM (default sentiment and embedding selections)
 ```

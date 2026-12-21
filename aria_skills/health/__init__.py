@@ -7,6 +7,7 @@ Includes self-diagnostic & auto-recovery (TICKET-36).
 """
 import asyncio
 import os
+import re
 import sys
 from datetime import datetime, timezone
 from enum import Enum
@@ -265,59 +266,161 @@ class HealthMonitorSkill(BaseSkill):
     @log_latency
     @logged_method()
     async def get_full_status(self, **kwargs) -> SkillResult:
-        """Comprehensive live self-introspection — the same signals behind the
-        human-facing Architecture Overview dashboard (/operations), but as a
-        tool call Aria can make herself: service status, cron health, agent
-        pool status, skill health score, and whether the LLM circuit
-        breaker / a rate-limit quota is currently blocking calls.
-        """
+        """Return available status data and historical heartbeat signals."""
         if not self._api:
             return SkillResult.fail("api_client not initialized")
 
-        import asyncio as _asyncio
+        def failure_reason(error: Any) -> str:
+            if not isinstance(error, str):
+                return "request failed"
+            lower = error.lower()
+            if "timeout" in lower or "timed out" in lower:
+                return "request timeout"
+            match = re.search(
+                r"\bhttp(?:/\d(?:\.\d)?)?\s+([1-5]\d{2})\b"
+                r"|\b(?:client|server) error ['\"]([1-5]\d{2})\b",
+                lower,
+            )
+            if match:
+                return f"HTTP {match.group(1) or match.group(2)}"
+            if "connect" in lower:
+                return "connection failure"
+            return "request failed (details withheld)"
 
-        async def _safe_get(path: str) -> dict[str, Any]:
+        async def _safe_get(name: str, path: str) -> tuple[dict[str, Any], str, str | None]:
             try:
                 r = await self._api.get(path)
-                return r.data if r and isinstance(r.data, dict) else {}
-            except Exception as e:
-                return {"error": str(e)}
+                if not r:
+                    return {}, "error", failure_reason(getattr(r, "error", None))
+                if not isinstance(r.data, dict):
+                    return {}, "error", "invalid response format"
+                if "error" in r.data:
+                    return {}, "error", "API returned an error"
+                return r.data, "ok", None
+            except Exception as exc:
+                exception_type = next(
+                    (kind.__name__ for kind in (TimeoutError, ConnectionError, RuntimeError, TypeError, ValueError)
+                     if type(exc) is kind),
+                    "other",
+                )
+                self.logger.warning("Health source %s raised an unexpected exception (%s)", name, exception_type)
+                return {}, "error", f"unexpected exception ({exception_type})"
 
-        status, schedule, agents, skills, heartbeats = await _asyncio.gather(
-            _safe_get("/status"),
-            _safe_get("/schedule"),
-            _safe_get("/engine/agents"),
-            _safe_get("/skills/health/dashboard?hours=24"),
-            _safe_get("/heartbeat?limit=20"),
+        results = await asyncio.gather(
+            _safe_get("status", "/status"),
+            _safe_get("schedule", "/schedule"),
+            _safe_get("agents", "/engine/agents"),
+            _safe_get("skills", "/skills/health/dashboard?hours=24"),
+            _safe_get("heartbeat", "/heartbeat?limit=20"),
         )
+        names = ("status", "schedule", "agents", "skills", "heartbeat")
+        sources = {name: result[1] for name, result in zip(names, results)}
+        source_errors = {name: result[2] for name, result in zip(names, results) if result[2]}
+        status, schedule, agents, skills, heartbeats = (result[0] for result in results)
 
-        entries = heartbeats.get("heartbeats", []) if isinstance(heartbeats, dict) else []
-        raw_text = " ".join(str(h.get("details", "")) for h in entries)
-        quota_exhausted = "daily limit" in raw_text or "RateLimitError" in raw_text
-        breaker_open = "Circuit breaker open" in raw_text
+        def partial(name: str) -> None:
+            if sources[name] == "ok":
+                sources[name] = "partial"
+                source_errors[name] = "partial: missing, invalid, or unknown data"
 
-        overall = skills.get("overall", {}) if isinstance(skills, dict) else {}
-        jobs_total = schedule.get("jobs_total", 0) if isinstance(schedule, dict) else 0
-        jobs_failed = schedule.get("jobs_failed", 0) if isinstance(schedule, dict) else 0
+        if not status or any(
+            not isinstance(info, dict) or info.get("status") not in ("up", "down")
+            for info in status.values()
+        ):
+            partial("status")
 
-        return SkillResult.ok({
+        def count(key: str) -> int | None:
+            value = schedule.get(key)
+            if type(value) is not int or value < 0:
+                partial("schedule")
+                return None
+            return value
+
+        jobs_total = count("jobs_total")
+        jobs_failed = count("jobs_failed")
+        jobs_healthy = count("jobs_successful")
+        if jobs_total is not None:
+            if jobs_failed is not None and jobs_failed > jobs_total:
+                jobs_failed = None
+                partial("schedule")
+            if jobs_healthy is not None and (
+                jobs_healthy > jobs_total
+                or (jobs_failed is not None and jobs_healthy + jobs_failed > jobs_total)
+            ):
+                jobs_healthy = None
+                partial("schedule")
+
+        agent_counts = agents.get("status_counts")
+        if not isinstance(agent_counts, dict) or any(
+            type(value) is not int or value < 0 for value in agent_counts.values()
+        ):
+            agent_counts = None
+            partial("agents")
+
+        overall = skills.get("overall")
+        if not isinstance(overall, dict):
+            overall = {}
+        score = overall.get("health_score")
+        skill_status = overall.get("status")
+        if not isinstance(score, (int, float)) or isinstance(score, bool):
+            score = None
+            partial("skills")
+        if not isinstance(skill_status, str) or not skill_status:
+            skill_status = None
+            partial("skills")
+        elif skill_status.lower() == "unknown":
+            partial("skills")
+
+        entries = heartbeats.get("heartbeats")
+        valid_entries = isinstance(entries, list)
+        if not valid_entries:
+            entries = []
+        texts = []
+        for entry in entries:
+            if not isinstance(entry, dict) or not isinstance(entry.get("details"), (str, dict, list)):
+                valid_entries = False
+                continue
+            texts.append(str(entry["details"]))
+        if not valid_entries:
+            partial("heartbeat")
+        raw_text = " ".join(texts)
+        quota_seen = "daily limit" in raw_text or "RateLimitError" in raw_text
+        breaker_seen = "Circuit breaker open" in raw_text
+        quota_signal = quota_seen if valid_entries or quota_seen else None
+        breaker_signal = breaker_seen if valid_entries or breaker_seen else None
+
+        data = {
             "services": status,
             "cron": {
                 "jobs_total": jobs_total,
                 "jobs_failed": jobs_failed,
-                "jobs_healthy": max(jobs_total - jobs_failed, 0),
+                "jobs_healthy": jobs_healthy,
             },
-            "agents": agents.get("status_counts", {}) if isinstance(agents, dict) else {},
-            "skill_health_score": overall.get("health_score"),
-            "skill_health_status": overall.get("status"),
-            "llm_quota_exhausted": quota_exhausted,
-            "llm_circuit_breaker_open": breaker_open,
+            "agents": agent_counts,
+            "skill_health_score": score,
+            "skill_health_status": skill_status,
+            "llm_quota_exhausted": None,
+            "llm_circuit_breaker_open": None,
+            "heartbeat_signals": {
+                "quota_exhausted": quota_signal,
+                "circuit_breaker_open": breaker_signal,
+                "scope": "text in the latest 20 heartbeat records; not current state",
+            },
+            "sources": sources,
+            "source_errors": source_errors,
+            "completeness": "sources_incomplete" if source_errors else "sources_complete",
+            "llm_current_status": "unknown",
             "advice": (
-                "Free daily LLM quota appears exhausted or the circuit breaker is open — "
-                "skip non-critical LLM-dependent work this cycle rather than retrying immediately."
-                if (quota_exhausted or breaker_open) else "No LLM quota/circuit-breaker issue detected."
+                "Historical heartbeat text contains a quota or circuit-breaker signal; "
+                "current LLM quota and circuit-breaker state are unknown."
+                if quota_seen or breaker_seen else
+                "Current LLM quota and circuit-breaker state are unknown; heartbeat text is historical."
             ),
-        })
+        }
+        if source_errors:
+            error = "; ".join(f"{name}: {source_errors[name]}" for name in names if name in source_errors)
+            return SkillResult(success=False, data=data, error=f"Health sources incomplete: {error}")
+        return SkillResult.ok(data)
 
     # ─────────────────────────────────────────────────────────────────────────
     # S-45 Phase 4 — Degradation level detection & enforcement

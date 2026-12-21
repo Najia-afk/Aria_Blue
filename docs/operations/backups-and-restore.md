@@ -20,6 +20,46 @@ Two independent launchd agents, one script (`scripts/aria_backup.sh`):
 - Any NAS failure (mount, copy, checksum, unmount) exits 1 and keeps every local run.
 - Not covered: Git history, `.env`, Docker volumes other than the database.
 
+The local job uses `DB_NAME` for the application database, matching Compose's
+`DB_NAME` setting; the default is `aria_warehouse`. Set the same value in
+`stacks/brain/.env` or in the job's environment. A value present in the job's
+environment takes precedence over the file (an empty value selects the default).
+The script's file parser accepts unquoted `KEY=VALUE` lines without spaces; it
+does not interpret shell quoting or Compose interpolation. Ensure the job sees
+the name actually used by the running database; changing configuration alone
+does not rename an existing PostgreSQL database.
+
+The application dump is still named `aria_warehouse.sql.gz`, even for a
+nondefault database. Restore it into the intended database name, not necessarily
+the filename; the schema dumps and JSON export also target `DB_NAME`. The
+all-databases and globals dumps remain cluster-wide. Record the configured
+database name separately, as the snapshot filename does not identify it.
+
+The script captures the database dumps and `aria_memories` sequentially. A
+shared timestamp is not proof of a consistent cross-store checkpoint while
+writers are active. Gzip and tar checks, and a NAS verification marker, do not
+prove that a database restores, that artifacts remain intact at time of use,
+or that database references match managed files.
+
+### Matched recovery preflight
+
+Before a schema deployment, the operator must establish and document a fresh
+matched database and managed-files capture using controlled quiescence of all
+relevant writers or another proven consistent snapshot protocol. Record the
+actual application database name and capture scope. Generate and retain hashes
+for the captured artifacts and verify them again against the artifacts used for
+the rehearsal; resolve any mismatch before proceeding.
+
+Rehearse the database restore in an isolated environment with no production
+mounts or network access. Inspect the memory archive for unsafe paths and links,
+then extract it safely into a separate isolated directory. Check database
+attachment references against the restored managed files, including missing and
+unexpected files, and verify private, orphan and final-session cleanup behavior
+on disposable restored copies. Record the results and unresolved discrepancies.
+Never restore over production. A database-only drill or a restore plan alone
+does not satisfy this gate; this description is not evidence that a capture or
+rehearsal has occurred.
+
 Check:
 
 ```bash
@@ -32,8 +72,9 @@ cat ~/aria_vault/backups/nas.err.log         # empty
 Install the NAS agent on a new host: copy the plist to `~/Library/LaunchAgents/`, replace
 `REPLACE_WITH_LOGIN_KEY` with the key file name, then
 `launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aria.nas-backup.plist`.
-Restore drill: load `aria_warehouse.sql.gz` into a throwaway `pgvector` container with
-`--network none`; never restore over production.
+For the database part of a restore drill, load `aria_warehouse.sql.gz` into a
+throwaway `pgvector` container with `--network none`, using the actual application
+database name. Complete the matched recovery preflight above as well.
 
 ## Semantic memory and index maintenance
 
@@ -58,8 +99,17 @@ selected. It checks the archive column's dimension against the catalog and verif
 gateway's configured model is local. It then sends text directly to that local endpoint, without
 environment proxies or the gateway credential; a gateway route change cannot redirect the batch.
 The default is a dry run. Existing vectors and messages changed during processing are left alone.
+Separately, in source-review candidate `88df1eb`, archive semantic-search queries also discover
+the local endpoint through LiteLLM metadata and send inference directly to it. Neither path
+satisfies the all-model-calls-through-LiteLLM rule; their proposed routing changes are held
+pending review and compatibility checks. This is not a claim about a deployed revision.
 
-After a verified backup and a dry run, run batches with a **new private audit file for each batch**:
+**Hold:** Archive backfill and its proposed routing change are not authorized
+by this runbook. The commands below document the existing procedure for a
+separately reviewed and explicitly authorized future operation; do not run
+them while the hold applies. A verified backup and dry run are prerequisites,
+not approval. If the hold is lifted, use a **new private audit file for each
+batch**:
 
 ```bash
 docker exec -i aria-api python - --apply \

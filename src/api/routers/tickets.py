@@ -12,6 +12,7 @@ import logging
 import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import func, or_, select
@@ -314,20 +315,31 @@ async def list_tickets(
     parent_id: str | None = None,
     limit: int | None = None,
     offset: int = 0,
+    sort: Literal["priority", "newest"] = "priority",
     db: AsyncSession = Depends(get_db),
 ):
-    """Tickets in the holder's order (rank), then by priority (1 first), then newest first."""
+    """Tickets in the holder's order by default, or newest created first."""
     named = ((Ticket.status, status), (Ticket.state, state), (Ticket.kind, kind), (Ticket.origin, origin),
              (Ticket.assigned_to, assigned_to), (Ticket.sprint, sprint))
     filters = [column == value for column, value in named if value is not None]
     if parent_id is not None:
-        filters.append(Ticket.parent_id == _uuid(parent_id, "parent_id"))
+        try:
+            parent_uuid = uuid.UUID(parent_id)
+        except ValueError:
+            try:
+                parent_uuid = (await _ticket(db, parent_id, request)).id
+            except HTTPException as exc:
+                if exc.status_code != 404:
+                    raise
+                raise HTTPException(422, f"parent_id is not a UUID. {NOTHING_STORED}") from exc
+        filters.append(Ticket.parent_id == parent_uuid)
     if await _private_kept_from(request, db):
         filters.append(Ticket.private.is_(False))
     size = min(max(limit or catalog.limit("list_page"), 1), catalog.limit("list_page_max"))
     offset = max(offset, 0)
     total = (await db.execute(select(func.count()).select_from(Ticket).where(*filters))).scalar() or 0
-    order = (Ticket.rank.asc().nulls_last(), Ticket.priority.asc(), Ticket.created_at.desc())
+    order = ((Ticket.created_at.desc(), Ticket.id.desc()) if sort == "newest"
+             else (Ticket.rank.asc().nulls_last(), Ticket.priority.asc(), Ticket.created_at.desc()))
     rows = (await db.execute(select(Ticket).where(*filters).order_by(*order).limit(size).offset(offset))).scalars().all()
     actor = await _actor(request)
     return {"tickets": [_shown(ticket, actor) for ticket in rows], "total": total, "limit": size, "offset": offset}

@@ -102,7 +102,9 @@ const RecallSources = (() => {
         const body = messageEl && messageEl.querySelector('.message-body');
         if (!body) return;
         const old = body.querySelector('.msg-sources');
-        if (old) old.replaceWith(drawer(rows, keptDays)); else body.append(drawer(rows, keptDays));
+        const next = drawer(rows, keptDays);
+        next.open = old?.open || false;
+        if (old) old.replaceWith(next); else body.append(next);
     }
 
     async function read(sessionId) {

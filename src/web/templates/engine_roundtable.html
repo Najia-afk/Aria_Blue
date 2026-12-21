@@ -705,6 +705,7 @@ function isSwarmResult(rt) {
 
 // A turn is drawn in the round the API gives it. One without a round number is drawn too, under round 0.
 function turnRound(turn) {
+    if (turn?.iteration_available === false) return -1;
     const n = Number.parseInt(turn?.round, 10);
     return Number.isFinite(n) && n > 0 ? n : 0;
 }
@@ -714,7 +715,7 @@ function turnAgent(turn) {
 }
 
 function roundLabel(rt, r) {
-    if (isSwarmResult(rt)) return `Iteration ${r}`;
+    if (isSwarmResult(rt)) return r === -1 ? 'Iteration unknown' : `Iteration ${r}`;
     return r > 0 ? `Round ${r}` : 'No round recorded';
 }
 
@@ -735,6 +736,7 @@ function participantsOf(rt, turns) {
 }
 
 function apiTurnCount(rt) {
+    if (isSwarmResult(rt) && rt?.vote_count_available === false) return null;
     const value = rt?.turn_count ?? rt?.vote_count;
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
 }
@@ -749,7 +751,7 @@ function renderDetailHead(rt, turns, participants) {
     const kind = swarm ? 'swarm' : 'roundtable';
     const noun = swarm ? 'vote' : 'turn';
     const counted = apiTurnCount(rt);
-    const rounds = Math.round(safeNumber(swarm ? rt.iterations : rt.rounds, 0));
+    const rounds = swarm && rt.outcome_available === false ? 0 : Math.round(safeNumber(swarm ? rt.iterations : rt.rounds, 0));
     const figure = counted == null
         ? `${noun} count not available`
         : plural(counted, noun) + (rounds > 0 ? ` in ${plural(rounds, swarm ? 'iteration' : 'round')}` : '');
@@ -760,9 +762,13 @@ function renderDetailHead(rt, turns, participants) {
 
     let text = '';
     if (!turns.length) {
-        text = counted > 0
-            ? `The ${noun}s of this ${kind} were not kept: it ran ${figure}, and none of them is stored.`
-            : `The ${noun}s of this ${kind} were not kept.`;
+        if (swarm && counted === 0) text = 'No votes were recorded.';
+        else if (swarm && counted == null) text = 'No vote rows are available; the recorded total is unknown.';
+        else text = counted > 0
+                ? `The ${noun}s of this ${kind} were not kept: it ran ${figure}, and none of them is stored.`
+                : `The ${noun}s of this ${kind} were not kept.`;
+    } else if (swarm && counted != null && turns.length !== counted) {
+        text = `The summary recorded ${plural(counted, noun)}; shown: ${plural(turns.length, noun)}.`;
     } else if (counted != null && turns.length < counted) {
         text = `${turns.length} of the ${plural(counted, noun)} of this ${kind} are stored; the others were not kept.`;
     }
@@ -980,16 +986,23 @@ function renderRoundtableDetail(rt) {
     // Swarm consensus gauge
     const isSwarm = isSwarmResult(rt);
     const consensusBox = document.getElementById('swarm-consensus-box');
-    if (isSwarm && rt.consensus_score != null) {
+    if (isSwarm && rt.outcome_available !== false && rt.consensus_score != null) {
         consensusBox.style.display = 'block';
         const pct = Math.round(rt.consensus_score * 100);
         document.getElementById('consensus-bar').style.width = pct + '%';
         document.getElementById('consensus-score').textContent = pct + '%';
         document.getElementById('consensus-score').style.color =
             pct >= 70 ? '#22c55e' : pct >= 50 ? '#f59e0b' : '#ef4444';
-        document.getElementById('swarm-iters').textContent = rt.iterations || '—';
+        document.getElementById('swarm-iters').textContent = rt.iterations ?? '—';
         document.getElementById('swarm-converged').textContent = rt.converged ? 'Yes ✓' : 'No';
         document.getElementById('swarm-dominant').textContent = rt.dominant_vote || '—';
+    } else if (isSwarm) {
+        consensusBox.style.display = 'block';
+        document.getElementById('consensus-bar').style.width = '0%';
+        document.getElementById('consensus-score').textContent = 'Unknown';
+        document.getElementById('swarm-iters').textContent = 'Unknown';
+        document.getElementById('swarm-converged').textContent = 'Unknown';
+        document.getElementById('swarm-dominant').textContent = 'Unknown';
     } else {
         consensusBox.style.display = 'none';
     }
@@ -1204,6 +1217,7 @@ function renderDurationChart(rt) {
         label: a,
         data: roundNumbers.map(roundNumber => {
             const t = turns.find(t => turnAgent(t) === a && turnRound(t) === roundNumber);
+            if (isSwarmResult(rt) && (!t || t.outcome_available === false)) return null;
             return t ? Math.max(0, Math.round(safeNumber(t.duration_ms, 0))) : 0;
         }),
         borderColor: agentColor(a),
@@ -1230,7 +1244,7 @@ function renderTimeline(rt) {
     // ── Swarm vote timeline ──────────────────────────────────────
     if (isSwarm && rt.votes && rt.votes.length > 0) {
         const votes = rt.votes;
-        const iterations = [...new Set(votes.map(v => v.iteration))].sort((a, b) => a - b);
+        const iterations = [...new Set(votes.map(v => v.iteration_available === false ? -1 : v.iteration))].sort((a, b) => a - b);
 
         const voteBadge = (type) => {
             const map = {
@@ -1245,8 +1259,8 @@ function renderTimeline(rt) {
 
         let html = '';
         for (const iter of iterations) {
-            html += `<div class="round-divider">Iteration ${iter}</div>`;
-            const iterVotes = votes.filter(v => v.iteration === iter);
+            html += `<div class="round-divider">${roundLabel(rt, iter)}</div>`;
+            const iterVotes = votes.filter(v => (v.iteration_available === false ? -1 : v.iteration) === iter);
             for (const v of iterVotes) {
                 const color = agentColor(v.agent_id);
                 const confPct = Math.round((v.confidence || 0) * 100);
@@ -1256,9 +1270,9 @@ function renderTimeline(rt) {
                         <div class="turn-header">
                             <span class="turn-agent" style="color: ${color};">${esc(v.agent_id)}</span>
                             <div class="turn-meta">
-                                ${voteBadge(v.vote)}
-                                <span title="Confidence" style="color:${confColor};font-weight:600;">${confPct}%</span>
-                                ${safeNumber(v.duration_ms, 0) > 0 ? `<span>${Math.round(safeNumber(v.duration_ms, 0))}ms</span>` : ''}
+                                ${voteBadge(v.outcome_available === false ? 'unknown' : v.vote)}
+                                <span title="Confidence" style="color:${confColor};font-weight:600;">${v.outcome_available === false ? '—' : confPct + '%'}</span>
+                                ${v.outcome_available !== false && v.duration_ms != null ? `<span>${Math.round(safeNumber(v.duration_ms, 0))}ms</span>` : ''}
                             </div>
                         </div>
                         <div class="turn-content">${esc(v.content)}</div>
@@ -1275,8 +1289,8 @@ function renderTimeline(rt) {
                     <div class="turn-header">
                         <span class="turn-agent" style="color: var(--on-light-green, #22c55e);">🐝 Swarm Consensus</span>
                         <div class="turn-meta">
-                            <span>Score: ${Math.round((rt.consensus_score || 0) * 100)}%</span>
-                            <span>${rt.converged ? 'Converged ✓' : 'Not converged'}</span>
+                            <span>${rt.outcome_available === false ? 'Score: Unknown' : 'Score: ' + Math.round((rt.consensus_score || 0) * 100) + '%'}</span>
+                            <span>${rt.outcome_available === false ? 'Outcome: Unknown' : (rt.converged ? 'Converged ✓' : 'Not converged')}</span>
                         </div>
                     </div>
                     <div class="turn-content">${esc(rt.consensus)}</div>

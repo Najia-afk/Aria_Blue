@@ -16,6 +16,7 @@ from sqlalchemy.orm import aliased
 from db.models import KnowledgeEntity, KnowledgeRelation, KnowledgeQueryLog, SkillGraphEntity, SkillGraphRelation
 from deps import get_db, refuse_test_write
 from word_search import search_words, word_match
+from aria_skills.api_client.cache import cache_metadata, get_shared_cache, query_key
 
 router = APIRouter(tags=["Knowledge Graph"])
 logger = logging.getLogger("aria.api.knowledge")
@@ -216,6 +217,7 @@ async def sync_skills():
     except Exception as exc:
         logger.warning("Knowledge sync failed: %s", exc)
         raise HTTPException(status_code=500, detail=f"Sync failed: {exc}")
+    get_shared_cache().clear()
     return {"status": "ok", "stats": stats}
 
 
@@ -279,11 +281,22 @@ async def get_knowledge_entities(
     limit: int = Query(100, ge=1, le=500),
     offset: int = Query(0, ge=0),
     type: str = None,
+    entity_id: str | None = None,
+    relation_type: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     stmt = select(KnowledgeEntity).order_by(KnowledgeEntity.created_at.desc()).limit(limit).offset(offset)
     if type:
         stmt = stmt.where(KnowledgeEntity.type == type)
+    if entity_id is not None:
+        try:
+            stmt = stmt.where(KnowledgeEntity.id == uuid.UUID(entity_id))
+        except ValueError as exc:
+            raise HTTPException(status_code=422, detail="entity_id must be a valid UUID") from exc
+    if relation_type:
+        related_from = select(KnowledgeRelation.from_entity).where(KnowledgeRelation.relation_type == relation_type)
+        related_to = select(KnowledgeRelation.to_entity).where(KnowledgeRelation.relation_type == relation_type)
+        stmt = stmt.where(or_(KnowledgeEntity.id.in_(related_from), KnowledgeEntity.id.in_(related_to)))
     result = await db.execute(stmt)
     return {"entities": [e.to_dict() for e in result.scalars().all()]}
 
@@ -291,12 +304,14 @@ async def get_knowledge_entities(
 @router.get("/knowledge-graph/relations")
 async def get_knowledge_relations(
     limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+    relation_type: str | None = None,
     db: AsyncSession = Depends(get_db),
 ):
     from sqlalchemy.orm import aliased
     E1 = aliased(KnowledgeEntity)
     E2 = aliased(KnowledgeEntity)
-    result = await db.execute(
+    stmt = (
         select(
             KnowledgeRelation,
             E1.name.label("from_name"), E1.type.label("from_type"),
@@ -305,8 +320,11 @@ async def get_knowledge_relations(
         .join(E1, KnowledgeRelation.from_entity == E1.id)
         .join(E2, KnowledgeRelation.to_entity == E2.id)
         .order_by(KnowledgeRelation.created_at.desc())
-        .limit(limit)
+        .limit(limit).offset(offset)
     )
+    if relation_type:
+        stmt = stmt.where(KnowledgeRelation.relation_type == relation_type)
+    result = await db.execute(stmt)
     return {
         "relations": [
             {
@@ -336,11 +354,7 @@ async def create_knowledge_entity(body: EntityCreate, request: Request, db: Asyn
         logger.warning("Entity merge conflict: %s", exc)
         await db.rollback()
         raise HTTPException(status_code=409, detail=f"Entity creation failed: {exc}")
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        get_shared_cache().invalidate(body.name)
-    except Exception:
-        pass
+    get_shared_cache().invalidate(body.name)
     return {"id": str(entity.id), "created": True}
 
 
@@ -365,13 +379,9 @@ async def create_knowledge_relation(body: RelationCreate, request: Request, db: 
         logger.warning("Relation merge conflict: %s", exc)
         await db.rollback()
         raise HTTPException(status_code=409, detail=f"Relation creation failed: {exc}")
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        cache = get_shared_cache()
-        cache.invalidate(body.from_entity)
-        cache.invalidate(body.to_entity)
-    except Exception:
-        pass
+    cache = get_shared_cache()
+    cache.invalidate(body.from_entity)
+    cache.invalidate(body.to_entity)
     return {"id": str(relation.id), "created": True}
 
 
@@ -383,6 +393,7 @@ async def delete_auto_generated(db: AsyncSession = Depends(get_db)):
     rel_result = await db.execute(delete(SkillGraphRelation))
     ent_result = await db.execute(delete(SkillGraphEntity))
     await db.commit()
+    get_shared_cache().clear()
     return {"deleted_entities": ent_result.rowcount, "deleted_relations": rel_result.rowcount, "status": "ok"}
 
 
@@ -479,19 +490,16 @@ async def graph_search(
     q: str = Query(..., min_length=1, description="Search query"),
     entity_type: str | None = Query(None, description="Filter by entity type"),
     limit: int = Query(25, ge=1, le=200),
+    refresh: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
     """Search the skill graph by words (S-160; the rule is word_search.word_match)."""
-    # ── Server-side cache check ──
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        _gs_cache = get_shared_cache()
-        _gs_key = f"gsearch:{q}:{entity_type}:{limit}"
-        _gs_cached = _gs_cache._entities.get(_gs_key)
-        if _gs_cached is not None:
-            return _gs_cached
-    except Exception:
-        _gs_cache = _gs_key = None
+    _gs_cache = get_shared_cache()
+    _gs_generation = _gs_cache._entities.begin_refresh() if refresh else _gs_cache._entities.generation
+    _gs_key = query_key("skill-search", q, entity_type, limit)
+    _gs_cached = None if refresh else _gs_cache._entities.get_with_metadata(_gs_key)
+    if _gs_cached is not None:
+        return _gs_cached
 
     words = search_words(q)
     matches, score = word_match(SkillGraphEntity.name, SkillGraphEntity.properties["description"].astext, words)
@@ -505,8 +513,11 @@ async def graph_search(
 
     await _log_query(db, "search", {"q": q, "entity_type": entity_type}, len(entities), request=request)
     response = {"results": entities, "query": q, "words": words, "count": len(entities)}
-    if _gs_cache and _gs_key:
-        _gs_cache._entities.put(_gs_key, response)
+    response = cache_metadata(response, _gs_cache._entities.ttl_seconds, cached=False)
+    if refresh:
+        _gs_cache._entities.put_after_refresh(_gs_generation, {_gs_key: response})
+    else:
+        _gs_cache._entities.put(_gs_key, response, expected_generation=_gs_generation)
     return response
 
 
@@ -517,19 +528,16 @@ async def find_skill_for_task(
     request: Request,
     task: str = Query(..., min_length=1, description="Task description"),
     limit: int = Query(5, ge=1, le=20),
+    refresh: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
     """Find the best skill for a given task from the skill graph."""
-    # ── Server-side cache check ──
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        _sft_cache = get_shared_cache()
-        _sft_key = f"sft:{task[:120]}:{limit}"
-        _sft_cached = _sft_cache._entities.get(_sft_key)
-        if _sft_cached is not None:
-            return _sft_cached
-    except Exception:
-        pass
+    _sft_cache = get_shared_cache()
+    _sft_generation = _sft_cache._entities.begin_refresh() if refresh else _sft_cache._entities.generation
+    _sft_key = query_key("skill-for-task", task, limit)
+    _sft_cached = None if refresh else _sft_cache._entities.get_with_metadata(_sft_key)
+    if _sft_cached is not None:
+        return _sft_cached
 
     # S-160: by words, the entity that holds more of the task first (word_search.word_match)
     matches, score = word_match(
@@ -600,14 +608,11 @@ async def find_skill_for_task(
         "tools_searched": len(tool_matches),
     }
     await _log_query(db, "skill_for_task", {"task": task}, len(candidates[:limit]), request=request)
-    # ── Server-side cache store ──
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        _sft_cache = get_shared_cache()
-        _sft_key = f"sft:{task[:120]}:{limit}"
-        _sft_cache._entities.put(_sft_key, result_data)
-    except Exception:
-        pass
+    result_data = cache_metadata(result_data, _sft_cache._entities.ttl_seconds, cached=False)
+    if refresh:
+        _sft_cache._entities.put_after_refresh(_sft_generation, {_sft_key: result_data})
+    else:
+        _sft_cache._entities.put(_sft_key, result_data, expected_generation=_sft_generation)
     return result_data
 
 
@@ -637,18 +642,17 @@ async def kg_traverse(
     relation_type: str | None = Query(None, description="Filter by relation type"),
     max_depth: int = Query(2, ge=1, le=5),
     direction: str = Query("both", pattern="^(outgoing|incoming|both)$"),
+    refresh: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
     """BFS traversal on the organic knowledge graph (knowledge_entities / knowledge_relations)."""
-    # ── Server-side cache check ──
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        _trav_cache = get_shared_cache()
-        _cached_trav = _trav_cache.get_traversal(start, max_depth, relation_type)
-        if _cached_trav is not None:
-            return _cached_trav
-    except Exception:
-        _trav_cache = None
+    _trav_cache = get_shared_cache()
+    _trav_generation = _trav_cache._traversals.begin_refresh() if refresh else _trav_cache._traversals.generation
+    _cached_trav = None if refresh else _trav_cache.get_traversal(
+        start, max_depth, relation_type, namespace="organic", direction=direction,
+        representation="api", with_metadata=True)
+    if _cached_trav is not None:
+        return _cached_trav
 
     # Resolve start entity
     start_entity = None
@@ -667,6 +671,8 @@ async def kg_traverse(
         )
         start_entity = result.scalar_one_or_none()
     if not start_entity:
+        if refresh:
+            _trav_cache._traversals.finish_refresh(_trav_generation)
         return {"error": f"Entity not found: {start}", "nodes": [], "edges": []}
 
     # BFS – batch by level to avoid N+1 queries (S-163)
@@ -747,12 +753,10 @@ async def kg_traverse(
         "total_nodes": len(nodes),
         "total_edges": len(edges),
     }
-    # ── Server-side cache store ──
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        get_shared_cache().put_traversal(start, max_depth, response, relation_type)
-    except Exception:
-        pass
+    response = cache_metadata(response, _trav_cache._traversals.ttl_seconds, cached=False)
+    _trav_cache.put_traversal(start, max_depth, response, relation_type,
+                              namespace="organic", direction=direction, representation="api",
+                              expected_generation=_trav_generation, refresh=refresh)
     return response
 
 
@@ -764,19 +768,16 @@ async def kg_search(
     q: str = Query(..., min_length=1, description="Search query: one or several words"),
     entity_type: str | None = Query(None, description="Filter by entity type"),
     limit: int = Query(25, ge=1, le=200),
+    refresh: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
     """Search the organic knowledge graph by words (S-160; the rule is word_search.word_match)."""
-    # ── Server-side cache check ──
-    try:
-        from aria_skills.api_client.cache import get_shared_cache
-        _cache = get_shared_cache()
-        _cache_key = f"kgsearch:{q}:{entity_type}:{limit}"
-        _cached = _cache._entities.get(_cache_key)
-        if _cached is not None:
-            return _cached
-    except Exception:
-        _cache = _cache_key = None
+    _cache = get_shared_cache()
+    _generation = _cache._entities.begin_refresh() if refresh else _cache._entities.generation
+    _cache_key = query_key("organic-search", q, entity_type, limit)
+    _cached = None if refresh else _cache._entities.get_with_metadata(_cache_key)
+    if _cached is not None:
+        return _cached
 
     words = search_words(q)
     matches, score = word_match(KnowledgeEntity.name, KnowledgeEntity.properties["description"].astext, words)
@@ -790,8 +791,11 @@ async def kg_search(
 
     await _log_query(db, "kg_search", {"q": q, "entity_type": entity_type}, len(entities), request=request)
     response = {"results": entities, "query": q, "words": words, "count": len(entities)}
-    if _cache and _cache_key:
-        _cache._entities.put(_cache_key, response)
+    response = cache_metadata(response, _cache._entities.ttl_seconds, cached=False)
+    if refresh:
+        _cache._entities.put_after_refresh(_generation, {_cache_key: response})
+    else:
+        _cache._entities.put(_cache_key, response, expected_generation=_generation)
     return response
 
 

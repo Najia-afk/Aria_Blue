@@ -165,3 +165,30 @@ def test_every_mind_file_an_agent_names_exists_and_the_page_lists_every_mind_fil
     assert {name for listed in agents.values() for name in listed} <= files, "an agent names a mind file that is not there"
     page = pages["aria_mind/README.md"]
     assert [name for name in sorted(files) if f"| `{name}` |" not in page] == []
+
+
+def test_mind_file_reference_describes_declarations_and_session_assembly(pages):
+    page = pages["aria_mind/README.md"]
+    for claim in (
+        "lists declared in `AGENTS.md` and the sizes of files in this checkout",
+        "not necessarily a running agent's prompt",
+        "nonempty `mind_files` selection from its database metadata",
+        "absent a selection it uses the defaults",
+        "Sections are ordered by priority",
+        "deferred loading is enabled for a non-isolated agent",
+        "reference sections may be moved out of the prompt",
+        "An instance overlay can replace a product file",
+        "Jobs may instruct agents to read additional files; tools can also return file content",
+        "## Declared mind files",
+        "| File | Size | Declared in AGENTS.md for | Boot check | Named by the text of the job |",
+        "## What each agent declares",
+        "| Agent | Declared mind files | Listed checkout file sizes |",
+    ):
+        assert claim in page
+    for obsolete in (
+        "whole, in that order",
+        "only when a job text names it",
+        "Size on every turn",
+        "In the system prompt of",
+    ):
+        assert obsolete not in page

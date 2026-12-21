@@ -16,6 +16,31 @@ knowledge_graph__<function>(<json_args>)
 
 ## Functions
 
+Reads fail explicitly when the API is unavailable; an empty successful result
+means the authoritative read completed. `query` and `get_entity` accept
+`refresh: true` to bypass all caches for that read. `get_entity` accepts an
+exact `entity_id` UUID; name searches page through the entity list.
+Relation-only `query` returns matching edges and their endpoint entities
+(an entity type filter applies to the entities). If a traversal start is not
+found, name-search results are marked `_partial` because they include no edges.
+
+Entity and traversal/search caches are process-local, bounded LRU caches, not a
+replica. The entity/search cache holds at most 1,000 keys and the traversal cache
+at most 500 keys per process. Defaults are 86,400 seconds for both, configurable centrally with
+`KG_ENTITY_CACHE_TTL_SECONDS` and `KG_TRAVERSAL_CACHE_TTL_SECONDS`. Expiry is
+checked on access and capacity evicts least-recently-used entries.
+TTLs must be non-negative integers; zero disables that cache. Set them in each
+process's environment. Compose forwards set values to `aria-api`, `aria-engine`,
+and `aria-brain`; unset values use the Python defaults. Refresh clears the relevant process-local cache and
+prevents older or overlapping fills from overwriting the refreshed value.
+Local confirmed writes clear the process's graph caches, including intermediate-node
+dependencies and aliases. Another process can retain an old answer until its
+TTL expires or that process reads with `refresh: true`. Cached answers expose
+`_cache` with `cached`, `source_time` (Unix seconds), `age_seconds`, and
+`ttl_seconds`; age is measured from the authoritative read across cache layers.
+An in-flight read can finish after a write but cannot repopulate the invalidated
+local cache.
+
 ### add_entity
 Create or update an entity in the knowledge graph.
 
