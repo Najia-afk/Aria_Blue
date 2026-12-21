@@ -7,7 +7,7 @@
 - **[DATA_GRAPH_REVIEW_211226.md](DATA_GRAPH_REVIEW_211226.md)** — independent data-architect review of ORM/API, KG, RPG and skill/architecture graph contracts.
 - **[CONVERSATION_HARNESS_REVIEW_211226.md](CONVERSATION_HARNESS_REVIEW_211226.md)** — independent swarm, roundtable, conversation/run and future-actor review.
 - **[SKILL_AUTONOMY_REVIEW_211226.md](SKILL_AUTONOMY_REVIEW_211226.md)** — skill and autonomy perspective inferred from authored identity and source, not direct Aria testimony.
-- **[SOUVENIR_211226.md](SOUVENIR_211226.md)** — historical overview, review limitations and coordination retrospective.
+- **[SOUVENIR_211226.md](SOUVENIR_211226.md)** — historical overview and [consortium timeline, decisions and lessons](SOUVENIR_211226.md#coordination-retrospective).
 - **[COMMIT_LEDGER_211226.md](COMMIT_LEDGER_211226.md)** — summary of the reviewed history window.
 - **[SPRINT_FOLLOWUP_211226.md](SPRINT_FOLLOWUP_211226.md)** — high-level follow-up proposals.
 - **[DOCUMENTATION_CONFIG_REVIEW_211226.md](DOCUMENTATION_CONFIG_REVIEW_211226.md)** — first documentation/configuration review loop and its limitations.

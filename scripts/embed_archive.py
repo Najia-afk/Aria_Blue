@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Embed unembedded user and assistant archive messages using a local gateway route."""
+"""Inspect archive embedding candidates; applying requires approved gateway dispatch."""
 from __future__ import annotations
 
 import argparse
@@ -183,7 +183,7 @@ async def _rollback(*, audit_path: Path, limit: int, offset: int) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--apply", action="store_true", help="write vectors; default is a dry run")
+    mode.add_argument("--apply", action="store_true", help="held pending approved archive inference; default is a dry run")
     mode.add_argument("--rollback", action="store_true", help="undo unchanged writes from the audit")
     parser.add_argument("--audit", type=Path, help="private JSONL of previous metadata")
     parser.add_argument("--limit", type=int, default=100, help="maximum messages per run (1-1000)")
@@ -198,6 +198,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--offset must be nonnegative and is only supported with --rollback")
     if (args.apply or args.rollback) and args.audit is None:
         parser.error("--audit is required with --apply or --rollback")
+    if args.apply:
+        parser.error("archive backfill is held pending approved LiteLLM accounting, privacy and embedding-space compatibility")
     if args.rollback:
         result = asyncio.run(_rollback(audit_path=args.audit, limit=args.limit, offset=args.offset))
     else:

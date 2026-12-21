@@ -319,6 +319,10 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
         exit 1
     fi
     echo "[$(date -Iseconds)] NAS delivery verified for ${#verified_runs[@]} run(s); latest=${RUN_DIR##*/}"
+    if [ "${ARIA_BACKUP_RETAIN_ALL:-false}" = "true" ]; then
+        echo "[$(date -Iseconds)] Retention disabled by ARIA_BACKUP_RETAIN_ALL; all local runs retained."
+        exit 0
+    fi
     # Operator releases the hold only after an unattended delivery and restore drill.
     if [ ! -f "${BACKUP_ROOT}/.restore-approved" ]; then
         echo "[$(date -Iseconds)] Retention on hold pending restore approval."

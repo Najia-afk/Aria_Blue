@@ -46,10 +46,57 @@ window; it should not be used as evidence of the current deployment state.
 ## Coordination retrospective
 
 The day's consortium brought product, technical, documentation, chat and
-memory perspectives together. The discussion became excessively long and
-repeated as scope and candidate revisions changed. It corrected assumptions
-about test evidence carrying between commits, direct archive inference,
-recovery readiness and preserving concurrent work.
+memory perspectives together. The discussion became excessively long:
+repeated permission and gate recaps, and multiple notice-wording iterations,
+delayed delivery without proving the missing notice channel. Scope and candidate
+revisions changed as independent reviews found real problems.
+
+### Timeline and decisions
+
+1. A historical review led to isolated documentation, ticket, chat and memory
+   work. The consortium compared the 28 preserved local files with the combined
+   source rather than treating uncommitted work as disposable. Five ticket
+   implementation/test files and 23 documentation files were accounted for;
+   this record does not claim their later production landing.
+2. The exact source-review candidate
+   `773badb02b01b0ded8e5a48a249506812309f688` was reported with 3,689 passed,
+   3 skipped, 61 warnings and 6 subtests in each named host and service-lock
+   suite; the proxy selection passed separately, 24 each. Architecture reported
+   0 errors and 63 warnings, and generator checks passed. Those results are
+   specific to that source revision and do not establish runtime acceptance.
+3. That candidate was briefly published as a **review-only** snapshot. Its
+   review refs were subsequently withdrawn after a privacy concern; at the
+   recorded check, a previously accessible commit page remained accessible.
+   Removing refs is not proof of erasure. Further publication needs a reviewed
+   clean-base history and its own validation. This is not a deployed release.
+4. On actual reconciliation conflicts, owners voted to keep E13-S300's
+   autonomy-preserving treatment of uncertain lookup results, recording the
+   older mandatory-stop proposal only as superseded history. They retained the
+   newer isolated E15-S297–S299 evidence and S298 contrast caveats, marked
+   Compose acceptance pending, and chose sanitized summaries while preserving
+   detailed originals privately. Votes settled intent, not technical proof.
+5. Najia accepted the scoped withheld-404 class/count disclosure as a product
+   decision, not privacy or PostgreSQL proof. For E18-S309, the owners favored
+   an additive archive-only gateway design for investigation; implementation
+   and backfill remained held. Source review found both archive-query and
+   backfill inference bypassed LiteLLM, and a synthetic redirect test showed a
+   pre-dispatch check alone was insufficient.
+
+### Corrected assumptions and pending work
+
+An earlier statement that no evidence of a prior restore could be found was
+corrected: a historical successful drill was documented. It did not prove the
+current database/files pair or justify repeating its isolation pattern.
+An unmounted NAS did not mean its backup contents were unavailable: a later
+read-only, on-demand inventory succeeded. Inventory, archive checks and a
+verification marker still did not prove a fresh, consistent, restorable pair.
+Sequential database and file capture requires a reviewed consistency protocol.
+
+Actual final-image licensing, PostgreSQL/OCR/Compose behavior, matched recovery,
+safe landing and rollback, and an authenticated pre-stop notice remained open
+in the recorded review. Deployment and the proposed archive backfill had not
+been performed at this point; a post-release bug check remains future work, not
+a claimed result. Standing authorization is distinct from completing checks.
 
 On-demand NAS inventory and documented prior restore history corrected earlier
 assumptions, but did not validate a fresh matched recovery pair. Repeated
@@ -57,10 +104,32 @@ notice-format checks did not establish delivery and were not a substitute for
 the real operational prerequisites.
 
 Next time, name one coordinator and an exact candidate earlier, assign bounded
-ownership, record decisions and evidence once, and separate source validation
-from runtime and recovery proof. Review publication safety before sharing
-history, and keep Aria's judgment and tools intact. These are lessons for
-future work, not a claim that Aria read or learned this souvenir.
+parallel ownership, record decisions and evidence once, and separate real
+prerequisites from repeated discussion. Review publication safety before
+sharing history, preserve current work, and keep Aria's judgment and tools
+intact. These are lessons for future work, not a claim that Aria read, learned
+or consented to this souvenir.
 
 See the [history summary](COMMIT_LEDGER_211226.md) and
 [follow-up summary](SPRINT_FOLLOWUP_211226.md).
+
+## Coordinator execution checkpoint
+
+- The sanitized clean-base source review `369ab29d870dc5138682b77e05cbb2be4ff875ff`
+  was published with its own branch and annotated tag. Its parent is the existing
+  main revision, not the private 773 review history. The replacement documentation
+  delta from `3d0ab642` was subsequently merged as content only.
+- The existing local backup script completed on December 21 at 13:31, exit 0,
+  including its gzip and memory-tar integrity checks. The existing SSH/NAS
+  delivery completed at 13:40, exit 0, verifying delivery for eleven runs.
+  The fresh run received SHA-256 verification; already-marked older runs use
+  the script's size check. Two older incomplete runs were retained.
+- `ARIA_BACKUP_RETAIN_ALL=true` was added and tested so this NAS verification
+  retained every local recovery asset without deleting the approval marker.
+  These are warm backup creation, integrity and delivery results, not proof
+  of a restored, matched database/files pair or a production release.
+- A native PostgreSQL test detour was stopped following the operator's
+  objection; no Aria backup was restored into that test directory.
+- Provider-direct embedding dispatch and archive `--apply` are explicitly
+  blocked in the prepared source. The approved protected accounting and
+  embedding-space contract remains unimplemented; no backfill result is claimed.

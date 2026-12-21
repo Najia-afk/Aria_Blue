@@ -35,8 +35,15 @@ establishes deployment or runtime acceptance.
 ## Retrospective for the next coordination
 
 The multi-perspective review surfaced meaningful risks, but repeated discussion
-across changing candidate scopes made the process longer than needed. Next
-time, record one coordinator, explicit conflict votes, exact-revision evidence
-and outstanding gates in one place. Preserve private material and concurrent
-work, and request at most the process-approved batched question to Aria. This
-is a future-process lesson, not evidence that any agent has read it.
+across changing candidate scopes made the process longer than needed. Repeated
+permission/gate recaps and notice-wording iterations did not themselves
+establish delivery, backup integrity or runtime readiness.
+
+The [daily retrospective](SOUVENIR_211226.md#coordination-retrospective)
+records the source-review timeline, actual conflict votes, privacy publication
+hold, corrected recovery and NAS assumptions, and pending work. Next time,
+record one coordinator, bounded parallel ownership, explicit conflict votes,
+exact-revision evidence and outstanding gates in one place. Preserve private
+material and concurrent work, and request at most the process-approved batched
+question to Aria. This is a future-process lesson, not evidence that any agent
+has read or consented to it.

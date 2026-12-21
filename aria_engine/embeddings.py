@@ -132,17 +132,20 @@ async def _request(
     *, direct_endpoint: tuple[str, str] | None = None,
 ) -> list[float]:
     """One request through the gateway. Raises on a transport error and on a vector that cannot be used."""
+    if direct_endpoint is not None:
+        reason = "Provider-direct embeddings are disabled pending approved LiteLLM accounting and privacy."
+        logger.warning(reason)
+        raise ValueError(reason)
     context_window = get_embedding_context_window()
     prompt = get_embedding_prompt(purpose)
     # Character count is an approximation, not a tokenizer; one character per
     # worst-case token gives the smallest bounded input for future Unicode text.
     max_chars = max(1, context_window - len(prompt))
     bounded_text = text if len(text) <= max_chars else text[:max_chars]
-    client_options = {"trust_env": False} if direct_endpoint else {}
-    url = f"{direct_endpoint[0].rstrip('/')}/embeddings" if direct_endpoint else f"{LITELLM_URL}/v1/embeddings"
-    model = direct_endpoint[1] if direct_endpoint else get_embedding_model()
-    headers = {} if direct_endpoint else {"Authorization": f"Bearer {LITELLM_KEY}"}
-    async with httpx.AsyncClient(**client_options) as client:
+    url = f"{LITELLM_URL}/v1/embeddings"
+    model = get_embedding_model()
+    headers = {"Authorization": f"Bearer {LITELLM_KEY}"}
+    async with httpx.AsyncClient() as client:
         response = await client.post(
             url,
             json={"model": model, "input": prompt + bounded_text},

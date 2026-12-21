@@ -17,6 +17,9 @@ Two independent launchd agents, one script (`scripts/aria_backup.sh`):
 - A run verified on the NAS gets a `.nas-verified` marker; later runs only re-check file sizes.
 - Rotation runs only while `~/aria_vault/backups/postgres_daily/.restore-approved` exists.
   Delete that file to pause all local deletion.
+- For NAS verification without deleting recovery assets, run `--nas-only` with
+  `ARIA_BACKUP_RETAIN_ALL=true`. Copying, SHA-256 verification and unmounting still
+  run; retention is skipped and `.restore-approved` is left unchanged.
 - Any NAS failure (mount, copy, checksum, unmount) exits 1 and keeps every local run.
 - Not covered: Git history, `.env`, Docker volumes other than the database.
 
@@ -93,23 +96,28 @@ conversations remain stored but are not given vectors by this operation.
 
 ### Archived conversation embeddings
 
-`scripts/embed_archive.py` is a separate, bounded backfill for nonempty user and assistant
+`scripts/embed_archive.py` preserves a bounded backfill worker for nonempty user and assistant
 messages in archived sessions. Tool output and sessions in a refused sensitivity class are not
-selected. It checks the archive column's dimension against the catalog and verifies that the
-gateway's configured model is local. It then sends text directly to that local endpoint, without
-environment proxies or the gateway credential; a gateway route change cannot redirect the batch.
-The default is a dry run. Existing vectors and messages changed during processing are left alone.
+selected. The worker checks the archive column's dimension against the catalog and the
+gateway's reported local model configuration. Those checks do not prove transport locality,
+trusted model identity or embedding-space compatibility. Its provider-direct dispatch
+bypasses the required LiteLLM accounting path and is therefore blocked.
+The default is a dry run. Provider-direct embedding requests are now refused
+before creating a transport, so archive semantic queries return unavailable.
+The `--apply` command is also refused before database or audit access. These
+runtime holds do not implement protected, accounted archive inference.
+Existing vectors and messages changed during processing are left alone.
 Separately, in source-review candidate `88df1eb`, archive semantic-search queries also discover
 the local endpoint through LiteLLM metadata and send inference directly to it. Neither path
 satisfies the all-model-calls-through-LiteLLM rule; their proposed routing changes are held
 pending review and compatibility checks. This is not a claim about a deployed revision.
 
-**Hold:** Archive backfill and its proposed routing change are not authorized
-by this runbook. The commands below document the existing procedure for a
-separately reviewed and explicitly authorized future operation; do not run
-them while the hold applies. A verified backup and dry run are prerequisites,
-not approval. If the hold is lifted, use a **new private audit file for each
-batch**:
+**Technical hold:** Standing operator authorization does not resolve the missing
+approved LiteLLM accounting, privacy and embedding-space contract. The commands
+below preserve the historical procedure; `--apply` cannot run while that
+implementation is missing. A verified backup or dry run does not establish
+the contract. If a reviewed implementation lifts the hold, use a **new private
+audit file for each batch**:
 
 ```bash
 docker exec -i aria-api python - --apply \

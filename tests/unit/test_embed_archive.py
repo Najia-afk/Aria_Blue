@@ -49,6 +49,18 @@ def test_archive_job_rejects_unsafe_arguments(args):
         main(args)
 
 
+def test_archive_apply_is_held_before_database_or_audit_access(tmp_path, monkeypatch, capsys):
+    apply = AsyncMock()
+    monkeypatch.setattr(embed_archive, "_embed", apply)
+    audit = tmp_path / "audit.jsonl"
+    with pytest.raises(SystemExit) as error:
+        main(["--apply", "--audit", str(audit)])
+    assert error.value.code == 2
+    assert "approved LiteLLM accounting" in capsys.readouterr().err
+    apply.assert_not_called()
+    assert not audit.exists()
+
+
 @pytest.mark.asyncio
 async def test_archive_job_rejects_incompatible_vector_column():
     from aria_models.loader import get_embedding_dimensions
