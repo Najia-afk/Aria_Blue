@@ -33,10 +33,12 @@ jobs:
           python-version: "3.14"
       - name: Install
         run: python -m pip install -r stacks/brain/locks/aria-engine.txt
+      - name: Create CI environment
+        run: python scripts/aria_doctor.py init --env-file "$RUNNER_TEMP/aria-ci.env"
       - name: Compose base and local-model profile
         run: |
-          docker compose -f stacks/brain/docker-compose.yml config >/dev/null
-          docker compose -f stacks/brain/docker-compose.yml --profile local-models config >/dev/null
+          docker compose --env-file "$RUNNER_TEMP/aria-ci.env" -f stacks/brain/docker-compose.yml config >/dev/null
+          docker compose --env-file "$RUNNER_TEMP/aria-ci.env" -f stacks/brain/docker-compose.yml --profile local-models config >/dev/null
       - name: Generated LiteLLM config
         run: python scripts/generate_litellm_config.py --check
       - name: Third-party inventory
