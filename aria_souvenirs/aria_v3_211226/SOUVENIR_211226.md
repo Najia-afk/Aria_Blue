@@ -195,3 +195,16 @@ See the [history summary](COMMIT_LEDGER_211226.md) and
   running, with their server, entrypoint and proxy file hashes matching the
   reviewed source; they have no Docker healthcheck. The archive inference
   technical hold remains unchanged.
+
+### Public release and backup follow-up
+
+- The sanitized release snapshot `8a5830a9a22fe3f4bca80924efabd252a71641c2`
+  was fast-forwarded to public main without changing the live checkout or
+  recreating containers. The core services remained healthy after publication.
+- One incomplete local backup run was removed after explicit selection; the
+  other incomplete run and the latest verified backup were retained. No
+  restore rehearsal was performed.
+- Archive search remains held with HTTP 503 and archive backfill remains
+  disabled. The query path may perform a gateway metadata lookup before
+  refusing provider-direct inference; this is not a claim of zero network
+  activity or verified embedding-space compatibility.
