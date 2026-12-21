@@ -60,8 +60,8 @@ revisions changed as independent reviews found real problems.
    this record does not claim their later production landing.
 2. The exact source-review candidate
    `773badb02b01b0ded8e5a48a249506812309f688` was reported with 3,689 passed,
-   3 skipped, 61 warnings and 6 subtests in each named host and service-lock
-   suite; the proxy selection passed separately, 24 each. Architecture reported
+   3 skipped and 61 warnings in each named host and service-lock suite; the
+   proxy selection passed separately, 24 each. Architecture reported
    0 errors and 63 warnings, and generator checks passed. Those results are
    specific to that source revision and do not establish runtime acceptance.
 3. That candidate was briefly published as a **review-only** snapshot. Its

@@ -81,7 +81,7 @@ docker exec "${DB_CONTAINER}" pg_dumpall \
     --globals-only \
     --clean \
     --if-exists \
-    2>/dev/null | gzip > "${GLOBAL_OBJECTS_FILE}"
+    | gzip > "${GLOBAL_OBJECTS_FILE}"
 
 GLOBAL_SIZE=$(ls -lh "${GLOBAL_OBJECTS_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] globals backup: ${GLOBAL_OBJECTS_FILE} (${GLOBAL_SIZE})"
@@ -91,7 +91,7 @@ docker exec "${DB_CONTAINER}" pg_dumpall \
     -U "${DB_USER}" \
     --clean \
     --if-exists \
-    2>/dev/null | gzip > "${ALL_DB_BACKUP_FILE}"
+    | gzip > "${ALL_DB_BACKUP_FILE}"
 
 ALL_DB_SIZE=$(ls -lh "${ALL_DB_BACKUP_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] all-databases backup: ${ALL_DB_BACKUP_FILE} (${ALL_DB_SIZE})"
@@ -104,7 +104,7 @@ docker exec "${DB_CONTAINER}" pg_dump \
     --no-acl \
     --clean \
     --if-exists \
-    2>/dev/null | gzip > "${BACKUP_FILE}"
+    | gzip > "${BACKUP_FILE}"
 
 BACKUP_SIZE=$(ls -lh "${BACKUP_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] ${DB_NAME} backup: ${BACKUP_FILE} (${BACKUP_SIZE})"
@@ -118,7 +118,7 @@ docker exec "${DB_CONTAINER}" pg_dump \
     --no-acl \
     --clean \
     --if-exists \
-    2>/dev/null | gzip > "${ARIA_DATA_SCHEMA_FILE}"
+    | gzip > "${ARIA_DATA_SCHEMA_FILE}"
 
 ARIA_DATA_SIZE=$(ls -lh "${ARIA_DATA_SCHEMA_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] aria_data schema backup: ${ARIA_DATA_SCHEMA_FILE} (${ARIA_DATA_SIZE})"
@@ -131,7 +131,7 @@ docker exec "${DB_CONTAINER}" pg_dump \
     --no-acl \
     --clean \
     --if-exists \
-    2>/dev/null | gzip > "${ARIA_ENGINE_SCHEMA_FILE}"
+    | gzip > "${ARIA_ENGINE_SCHEMA_FILE}"
 
 ARIA_ENGINE_SIZE=$(ls -lh "${ARIA_ENGINE_SCHEMA_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] aria_engine schema backup: ${ARIA_ENGINE_SCHEMA_FILE} (${ARIA_ENGINE_SIZE})"
@@ -144,7 +144,7 @@ docker exec "${DB_CONTAINER}" pg_dump \
     --no-acl \
     --clean \
     --if-exists \
-    2>/dev/null | gzip > "${LITELLM_SCHEMA_FILE}"
+    | gzip > "${LITELLM_SCHEMA_FILE}"
 
 LITELLM_SCHEMA_SIZE=$(ls -lh "${LITELLM_SCHEMA_FILE}" | awk '{print $5}')
 echo "[$(date -Iseconds)] litellm schema backup: ${LITELLM_SCHEMA_FILE} (${LITELLM_SCHEMA_SIZE})"
