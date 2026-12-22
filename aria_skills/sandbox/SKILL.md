@@ -1,14 +1,19 @@
 # aria-sandbox
 
-Isolated execution environment for controlled code operations.
+A small computer of your own, apart from everything else: try code, test an idea, read a feed, make a chart.
 
-## Purpose
-- Run code and tests in a contained sandbox.
-- Read/write temporary files safely for experimentation.
+- Your files are in `/workspace`, the folder every call starts in. They stay between calls and restarts.
+- Python 3.14 with numpy, pandas, scikit-learn, matplotlib, httpx, beautifulsoup4, lxml, feedparser and pytest.
+- More packages: `run_code` with `import subprocess, sys; subprocess.run([sys.executable, "-m", "pip", "install", "<name>"])`.
+- The internet is reachable for public addresses on ports 80 and 443. The house network, the database and the other
+  services are not, and code that names a key or a password is refused.
+- 512 MB of memory, one processor, 120 seconds a call.
 
-## Main Tools
-- `run_code`
-- `write_file`
-- `read_file`
-- `run_tests`
-- `reset`
+## Tools
+- `run_code`: run Python. `exit_code` 0 means it ran to its end; read `stderr` when it is not.
+- `write_file`, `read_file`: a file of `/workspace`. A file that was not written answers a failure.
+- `run_tests`: pytest on a file or folder.
+
+## Good use
+Write the idea, then the smallest test that could prove it wrong, run it, and keep the output as evidence. A result
+worth keeping goes to `api_client__write_artifact`; the sandbox is a workbench, not an archive.

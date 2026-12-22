@@ -24,10 +24,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Job changes made on a page reach the engine within 30 seconds.
 - Sentiment history, cache analytics and pattern detection leave out what the reader may not see.
 - A model that does not answer within 90 seconds is asked once more.
+- `browser__snapshot` answers in seconds, with the headlines and the text, and calls a refusal a failure.
+- A sandbox file that was not written is a failure. Until now the tool answered success.
+- A roundtable is refused while its topic still holds a placeholder.
+- The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
 
 ### Added
+- Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
+- The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
+- The RPG page reads the party, the sessions and what was said; its graph stops at the story.
 - Background delegation: an agent hands a task on and continues; the chat page shows the task as a card.
 - Memory v2: semantic memory as short linked snippets (`scripts/memory_v2.py`). The rows they replace are deleted; test chats, work papers and near-copies are not kept.
 - Knowledge graph counted from the records every three hours, and a memory graph of recorded links instead of shared categories.

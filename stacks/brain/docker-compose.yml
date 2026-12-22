@@ -774,6 +774,14 @@ services:
       https_proxy: http://sandbox-egress:3128
       NO_PROXY: localhost,127.0.0.1,aria-api,aria-engine,aria-brain
       no_proxy: localhost,127.0.0.1,aria-api,aria-engine,aria-brain
+      # What she installs with pip goes into her workspace and stays there.
+      HOME: /workspace
+      PYTHONUSERBASE: /workspace/.python
+      PIP_USER: "1"
+      PIP_NO_CACHE_DIR: "1"
+      MPLCONFIGDIR: /tmp
+    volumes:
+      - sandbox_workspace:/workspace
     depends_on:
       sandbox-egress:
         condition: service_healthy
@@ -831,6 +839,7 @@ services:
     cpus: 0.25
 
 volumes:
+  sandbox_workspace:
   aria_pg_data:
   aria_ollama_models:
   prometheus_data:

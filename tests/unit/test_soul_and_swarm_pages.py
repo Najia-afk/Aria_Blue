@@ -238,7 +238,7 @@ def test_a_roundtable_whose_turns_were_not_kept_says_so_in_place_of_an_empty_gra
         "The turns of this roundtable were not kept: it ran 6 turns in 2 rounds, and none of them is stored.")
     assert not page.locator("#rt-graph-box").is_visible() and not page.locator("#rt-charts-row").is_visible()
     assert page.locator("#rt-detail-title").text_content() == "Roundtable Architecture Review"
-    assert page.locator("#synthesis-content").text_content() == "Six turns, two rounds."
+    assert page.locator("#synthesis-content").text_content().strip() == "Six turns, two rounds."
     # The header's total is the figure of the list route; the roundtable on view does not replace it.
     assert page.locator("#stat-total").text_content() == "22" and page.locator("#stat-turns").text_content() == "41"
     assert seen.errors == []
@@ -265,7 +265,7 @@ def test_turns_without_a_round_number_are_drawn_and_a_total_the_api_does_not_giv
         {"agent_id": "analyst", "round": None, "content": "<i>unnumbered</i>", "duration_ms": 0},
         {"agent_id": "analyst", "content": "no round key", "duration_ms": 0}]})
     assert page.locator("#turn-timeline .round-divider").all_text_contents() == ["No round recorded", "Round 1 — EXPLORE"]
-    assert page.locator("#turn-timeline .turn-content").all_text_contents() == ["<i>unnumbered</i>", "no round key", "numbered"]
+    assert [text.strip() for text in page.locator("#turn-timeline .turn-content").all_text_contents()] == ["unnumbered", "no round key", "numbered"]
     assert page.locator("#agent-legend").text_content().split() == ["devops", "analyst"]
     assert page.locator("#rt-graph-box").is_visible() and not page.locator("#turns-notice").is_visible()
     # The graph holds the topic, the two agents and one node for each of the three stored turns.

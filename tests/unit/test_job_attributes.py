@@ -23,7 +23,7 @@ from aria_engine.scheduler import EngineScheduler
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = yaml.safe_load((ROOT / "aria_mind" / "cron_jobs.yaml").read_text(encoding="utf-8"))["jobs"]
 
-THOUGHT_JOBS_BEFORE = {"work_cycle", "social_post", "browser_research", "six_hour_review",
+THOUGHT_JOBS_BEFORE = {"work_cycle", "social_post", "browser_research", "world_watch", "six_hour_review",
                        "morning_checkin", "daily_reflection", "weekly_summary"}
 CRON_ACTIONS_BEFORE = {"session_cleanup", "memory_consolidation", "db_maintenance", "memory_bridge"}
 HEAVY_BEFORE = {"weekly_summary", "six_hour_review", "daily_reflection", "morning_checkin", "memory_consolidation"}

@@ -15,6 +15,8 @@ import re
 
 MAX_TIMEOUT = 120
 MAX_CODE_LENGTH = 50_000
+# Her files stay here between calls and restarts; the rest of the disk is read-only.
+WORKSPACE = "/workspace" if os.access("/workspace", os.W_OK) else tempfile.gettempdir()
 
 
 KEY_REFERENCE_RE = re.compile(
@@ -89,7 +91,7 @@ class ExecHandler(BaseHTTPRequestHandler):
                 capture_output=True,
                 text=True,
                 timeout=timeout,
-                cwd="/sandbox",
+                cwd=WORKSPACE,
                 env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1"},
             )
             self._respond(200, {

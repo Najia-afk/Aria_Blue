@@ -219,7 +219,7 @@
         font-size: 0.85rem;
         line-height: 1.6;
         color: var(--text-secondary);
-        white-space: pre-wrap;
+        overflow-wrap: anywhere;
     }
     .turn-card.synthesis {
         border-color: #22c55e40;
@@ -356,7 +356,7 @@
         font-size: 0.9rem;
         line-height: 1.7;
         color: var(--text-secondary);
-        white-space: pre-wrap;
+        overflow-wrap: anywhere;
     }
 
     .chunk-notice {
@@ -635,6 +635,7 @@
 {% block extra_js %}
 <script src="/static/vendor/js/chart.umd.min.js"></script>
 <script src="/static/js/chart-helpers.js"></script>
+<script src="/static/vendor/js/marked.min.js"></script>
 <script src="/static/js/vis-network.min.js"></script>
 <script>
 const API_BASE = API_BASE_URL;
@@ -739,6 +740,11 @@ function apiTurnCount(rt) {
     if (isSwarmResult(rt) && rt?.vote_count_available === false) return null;
     const value = rt?.turn_count ?? rt?.vote_count;
     return typeof value === 'number' && Number.isFinite(value) ? value : null;
+}
+
+// What an agent wrote, with its headings and lists.
+function written(text) {
+    return sanitizeHtml(marked.parse(String(text || '')));
 }
 
 function plural(n, noun) {
@@ -1019,7 +1025,7 @@ function renderRoundtableDetail(rt) {
     // Synthesis
     if (rt.synthesis) {
         document.getElementById('synthesis-box').style.display = 'block';
-        document.getElementById('synthesis-content').textContent = rt.synthesis;
+        document.getElementById('synthesis-content').innerHTML = written(rt.synthesis);
     } else {
         document.getElementById('synthesis-box').style.display = 'none';
     }
@@ -1275,7 +1281,7 @@ function renderTimeline(rt) {
                                 ${v.outcome_available !== false && v.duration_ms != null ? `<span>${Math.round(safeNumber(v.duration_ms, 0))}ms</span>` : ''}
                             </div>
                         </div>
-                        <div class="turn-content">${esc(v.content)}</div>
+                        <div class="turn-content">${written(v.content)}</div>
                     </div>
                 `;
             }
@@ -1293,7 +1299,7 @@ function renderTimeline(rt) {
                             <span>${rt.outcome_available === false ? 'Outcome: Unknown' : (rt.converged ? 'Converged ✓' : 'Not converged')}</span>
                         </div>
                     </div>
-                    <div class="turn-content">${esc(rt.consensus)}</div>
+                    <div class="turn-content">${written(rt.consensus)}</div>
                 </div>
             `;
         }
@@ -1325,14 +1331,14 @@ function renderTimeline(rt) {
                             ${safeNumber(t.duration_ms, 0) > 0 ? `<span>${Math.round(safeNumber(t.duration_ms, 0))}ms</span>` : ''}
                         </div>
                     </div>
-                    <div class="turn-content">${esc(t.content)}</div>
+                    <div class="turn-content">${written(t.content)}</div>
                 </div>
             `;
         }
     }
 
-    // Synthesis at the end
-    if (rt.synthesis) {
+    // Synthesis at the end; without stored turns it stands above already.
+    if (rt.synthesis && turns.length) {
         html += `<div class="round-divider">Synthesis</div>`;
         html += `
             <div class="turn-card synthesis">
@@ -1340,12 +1346,12 @@ function renderTimeline(rt) {
                     <span class="turn-agent" style="color: var(--on-light-green, #22c55e);">🧬 ${esc(rt.synthesizer_id || 'main')}</span>
                     <div class="turn-meta"><span>Final Synthesis</span></div>
                 </div>
-                <div class="turn-content">${esc(rt.synthesis)}</div>
+                <div class="turn-content">${written(rt.synthesis)}</div>
             </div>
         `;
     }
 
-    container.innerHTML = html || '<div class="empty-state">No turns recorded</div>';
+    container.innerHTML = html || '<div class="empty-state">No turn is stored.</div>';
 }
 
 // ── History ──────────────────────────────────────────────────────────────

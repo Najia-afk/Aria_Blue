@@ -109,6 +109,12 @@ async def test_without_an_answer_nothing_is_started_and_she_is_told_why(skill):
 
 
 @pytest.mark.asyncio
+async def test_a_roundtable_is_not_started_on_a_topic_whose_facts_were_never_filled_in(skill):
+    table = await skill.start_roundtable(topic="FACTS observed this week: <facts block>. QUESTION: what first?", agent_ids=["devops", "analyst"])
+    assert not table.success and "<facts block>" in table.error
+
+
+@pytest.mark.asyncio
 async def test_an_agent_that_is_no_delegate_is_refused_with_the_served_list(skill):
     refused = await skill.spawn_focused_agent(task="Post it.", focus="social", agent="publisher")
     assert refused.error == f"Cannot delegate to 'publisher'. Choose one of: {', '.join(DELEGATES_BEFORE)}."

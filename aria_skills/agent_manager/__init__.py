@@ -8,6 +8,7 @@ All data access through aria-api (httpx HTTP client).
 """
 import json
 import logging
+import re
 import uuid
 from datetime import datetime, timezone, timedelta
 from typing import Any
@@ -733,6 +734,11 @@ class AgentManagerSkill(BaseSkill):
                 + (f" (not allowed: {', '.join(refused)})" if refused else "")
             )
         rounds = max(1, min(int(rounds or 2), 3))
+        # The participants see only the topic: a placeholder left in it gives them nothing to talk about.
+        if blank := re.search(r"<[a-z][a-z _-]*>", topic or "", re.I):
+            return SkillResult.fail(
+                f"The topic still holds the placeholder {blank.group(0)}. Put the facts themselves in its place and call again; "
+                "the participants see nothing but the topic.")
         if len(topic or "") > self.ROUNDTABLE_TOPIC_MAX:
             return SkillResult.fail(
                 f"Topic is {len(topic)} characters; the limit is {self.ROUNDTABLE_TOPIC_MAX}. Shorten the facts."

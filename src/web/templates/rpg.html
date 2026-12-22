@@ -106,7 +106,7 @@
 {% block content %}
 <div class="page-header">
     <h1>🔮 RPG Dashboard</h1>
-    <p>Campaign management, knowledge graph visualization, and session transcripts</p>
+    <p>The campaigns Aria played: who took part, who and what they met, and what was said.</p>
 </div>
 
 <div class="rpg-toolbar">
@@ -176,7 +176,7 @@
         <div class="session-select-row">
             <select id="sessionSelect"><option value="">Select a session...</option></select>
         </div>
-        <div id="transcriptContent"><div class="rpg-loading">Select a session to view</div></div>
+        <div id="transcriptContent"><p style="color:var(--text-muted)">Choose a session to read what was said.</p></div>
     </div>
 </section>
 
@@ -211,6 +211,7 @@
 
 {% block extra_js %}
 <script src="/static/js/vis-network.min.js"></script>
+<script src="/static/vendor/js/marked.min.js"></script>
 <script>
 /* Aria RPG Dashboard — AA+ compliant: ZERO hardcoded IPs/ports/URLs */
 const API_BASE = API_BASE_URL;
@@ -318,6 +319,8 @@ function populateSessionSelector(detail) {
         opt.textContent = s.title || s.file || ('Session ' + (i + 1));
         sel.appendChild(opt);
     });
+    $('#transcriptContent').innerHTML = '<p style="color:var(--text-muted)">' +
+        (sel.options.length > 1 ? 'Choose a session to read what was said.' : 'No session of this campaign was written down.') + '</p>';
 }
 
 $('#sessionSelect').addEventListener('change', function(e) { if (e.target.value) loadTranscript(e.target.value); });
@@ -327,7 +330,7 @@ async function loadTranscript(sessionId) {
     const container = $('#transcriptContent');
     container.innerHTML = '<div class="rpg-loading">Loading transcript\u2026</div>';
     try {
-        const data = await apiFetch('/rpg/session/' + sessionId + '/transcript');
+        const data = await apiFetch('/rpg/session/' + encodeURIComponent(sessionId) + '/transcript');
         if (!data.messages || data.messages.length === 0) {
             container.innerHTML = '<div style="color:var(--text-muted);padding:var(--space-md)">No messages in this session</div>';
             return;
@@ -335,7 +338,7 @@ async function loadTranscript(sessionId) {
         container.innerHTML = data.messages.map(function(msg) {
             const rc = msg.role === 'user' ? 'msg-user' : 'msg-assistant';
             const rl = msg.role === 'user' ? '🎮 Player' : '🎲 Aria DM';
-            const content = esc(msg.content).replace(/\n/g, '<br>');
+            const content = sanitizeHtml(marked.parse(msg.content || ''));
             const time = msg.timestamp ? '<div class="msg-time">' + timeAgo(msg.timestamp) + '</div>' : '';
             return '<div class="msg ' + rc + '"><div class="msg-role">' + rl + '</div><div class="msg-content">' + content + '</div>' + time + '</div>';
         }).join('');
@@ -460,7 +463,7 @@ async function loadPreviouslyOn(campaignId) {
     try {
         const data = await apiFetch('/rpg/campaign/' + campaignId + '/kg?max_depth=2');
         if (!data.nodes || data.nodes.length === 0) return;
-        const scenes = data.nodes.filter(function(n) { return ['session','divine_event','dungeon_room'].indexOf(n.group) >= 0; });
+        const scenes = data.nodes.filter(function(n) { return ['session'].indexOf(n.group) >= 0; });
         if (scenes.length > 0) {
             $('#previouslyOnCard').style.display = 'block';
             $('#previouslyOn').innerHTML = scenes.map(function(s) {

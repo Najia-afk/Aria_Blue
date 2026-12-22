@@ -179,7 +179,15 @@ class SandboxSkill(BaseSkill):
             f"p.write_text(base64.b64decode('{encoded_content}').decode())"
         )
 
-        return await self.run_code(code, timeout=10)
+        return self._done(await self.run_code(code, timeout=10), f"{safe_path} was not written")
+
+    @staticmethod
+    def _done(result: SkillResult, otherwise: str) -> SkillResult:
+        """A file that was not written or read is a failure, whatever the sandbox answered."""
+        if result.success and (result.data or {}).get("exit_code") != 0:
+            lines = str((result.data or {}).get("stderr") or "").strip().splitlines()
+            return SkillResult.fail(f"{otherwise}: {lines[-1] if lines else 'the sandbox gave no reason'}")
+        return result
 
     @logged_method()
     async def read_file(self, path: str = "", *, file_path: str = "") -> SkillResult:
@@ -194,7 +202,7 @@ class SandboxSkill(BaseSkill):
         # S-104: Sanitize path to prevent injection
         safe_path = self._sanitize_path(path)
         code = f"import pathlib; print(pathlib.Path('{safe_path}').read_text())"
-        result = await self.run_code(code, timeout=10)
+        result = self._done(await self.run_code(code, timeout=10), f"{safe_path} was not read")
 
         if result.success and result.data:
             result.data["content"] = result.data.get("stdout", "")
@@ -226,8 +234,8 @@ class SandboxSkill(BaseSkill):
         # Send a cleanup code
         code = (
             "import shutil, os; "
-            "[shutil.rmtree(d) for d in ['/sandbox/tmp', '/tmp'] "
-            "if os.path.isdir(d) and d != '/tmp']; "
+            "[shutil.rmtree(p) if os.path.isdir(p) else os.unlink(p) "
+            "for p in (os.path.join('/workspace', n) for n in os.listdir('/workspace'))]; "
             "print('sandbox reset')"
         )
         return await self.run_code(code, timeout=10)

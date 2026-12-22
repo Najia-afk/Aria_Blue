@@ -22,7 +22,8 @@ import logging
 import re
 import socket
 from typing import Any
-from urllib.parse import urlparse
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlparse
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_engine.env import env
@@ -93,6 +94,80 @@ except ImportError:
     HAS_HTTPX = False
 
 logger = logging.getLogger("aria.skills.browser")
+
+
+TEXT_CHARS = 6000
+STORIES = 40
+STORY_CHARS = 20  # a shorter link is a menu entry
+# What a page says when it does not serve an automated reader.
+REFUSALS = re.compile(
+    r"(?i)just a moment|attention required|access denied|blocked by network security|verify you are (a )?human|"
+    r"are you a robot|prove your humanity|enable javascript and cookies|request blocked|captcha")
+
+
+class _Page(HTMLParser):
+    """The readable part of a page: title, headings, text and the links that carry a sentence."""
+
+    SKIPPED = {"script", "style", "noscript", "svg", "nav", "footer", "template", "form"}
+    BLOCKS = {"p", "li", "h1", "h2", "h3", "h4", "div", "article", "section", "tr", "br", "item", "entry"}
+    HEADINGS = {"h1", "h2", "h3"}
+
+    def __init__(self, base: str):
+        super().__init__(convert_charrefs=True)
+        self.base, self.title, self.words, self.headings, self.links = base, "", [], [], []
+        self._skip, self._in_title, self._heading, self._href, self._anchor = 0, False, None, None, []
+
+    def handle_starttag(self, tag, attrs):
+        if tag in self.SKIPPED:
+            self._skip += 1
+        elif tag == "title" and not self.title:
+            self._in_title = True
+        elif tag == "a":
+            self._href, self._anchor = dict(attrs).get("href"), []
+        if tag in self.HEADINGS:
+            self._heading = []
+        if tag in self.BLOCKS:
+            self.words.append("\n")
+
+    def handle_endtag(self, tag):
+        if tag in self.SKIPPED:
+            self._skip = max(0, self._skip - 1)
+        elif tag == "title":
+            self._in_title = False
+        elif tag == "a" and self._href:
+            text = _squeezed(" ".join(self._anchor))
+            if len(text) >= STORY_CHARS and self._href.lower().startswith(("http", "/")):
+                self.links.append({"text": text[:200], "url": urljoin(self.base, self._href)})
+            self._href = None
+        if tag in self.HEADINGS and self._heading is not None:
+            if text := _squeezed(" ".join(self._heading)):
+                self.headings.append(text[:200])
+            self._heading = None
+
+    def handle_data(self, data):
+        if self._in_title:
+            self.title += data
+        elif not self._skip:
+            self.words.append(data)
+            if self._href is not None:
+                self._anchor.append(data)
+            if self._heading is not None:
+                self._heading.append(data)
+
+
+def _squeezed(text: str) -> str:
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def read_page(html: str, url: str) -> dict[str, Any]:
+    """What a reader sees of a page, without its menus and scripts."""
+    page = _Page(url)
+    page.feed(html or "")
+    lines = [line for part in "".join(page.words).split("\n") if (line := _squeezed(part))]
+    stories = list({link["url"]: link for link in page.links}.values())
+    text = "\n".join(lines)
+    return {"title": _squeezed(page.title), "headings": list(dict.fromkeys(page.headings))[:STORIES], "stories": stories[:STORIES],
+            "text": text[:TEXT_CHARS], "text_length": len(text)}
 
 
 @SkillRegistry.register
@@ -298,22 +373,45 @@ class BrowserSkill(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"Navigation failed: {e}")
 
+    async def _read(self, url: str) -> SkillResult:
+        try:
+            # The page as it stands once its document is there: waiting for the last tracker costs half a minute.
+            resp = await self._client.post("/content", json={
+                "url": url, "gotoOptions": {"waitUntil": "domcontentloaded", "timeout": 20000},
+                "waitForTimeout": 1500, "bestAttempt": True,
+            })
+        except httpx.TimeoutException:
+            return SkillResult.fail(f"Timeout reading {url}")
+        except httpx.ConnectError as e:
+            return SkillResult.fail(f"Cannot reach browser service: {e}")
+        if resp.status_code != 200:
+            return SkillResult.fail(f"The browser answered HTTP {resp.status_code} for {url}: {resp.text[:300]}")
+        served = resp.headers.get("X-Response-Code", "")
+        page = read_page(resp.text, url)
+        if served.isdigit() and int(served) >= 400:
+            return SkillResult.fail(f"{url} answered HTTP {served}: {page['title'] or page['text'][:120]}")
+        if page["text_length"] < 1500 and REFUSALS.search(f"{page['title']} {page['text']}"):
+            return SkillResult.fail(f"{url} does not serve automated readers: {page['title'] or page['text'][:120]}")
+        if not page["text"] and not page["stories"]:
+            return SkillResult.fail(f"{url} gave no readable text")
+        return SkillResult.ok({"url": url, **page})
+
     @logged_method()
     async def snapshot(self, url: str, selectors: list[str] | None = None) -> SkillResult:
         """
         Take a structured snapshot of a web page.
 
-        Extracts title, headings, links, meta, and visible text using the
-        browserless /scrape endpoint with default selectors.
+        Without ``selectors``: title, headings, the links that carry a sentence (``stories``) and the
+        readable text. A page that refuses automated readers is a failure that says so. With
+        ``selectors``, the elements of those selectors, from the browserless /scrape endpoint.
         """
         if blocked := await internal_url_reason(url):
             return SkillResult.fail(blocked)
         if not self._client:
             return SkillResult.fail("Browser skill not initialized")
 
-        # Default selectors for a comprehensive page snapshot
         if not selectors:
-            selectors = ["title", "h1", "h2", "h3", "p", "a[href]", "meta[name]", "meta[property]", "img[alt]"]
+            return await self._read(url)
 
         elements = [{"selector": s} for s in selectors]
 

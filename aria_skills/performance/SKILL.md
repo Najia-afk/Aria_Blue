@@ -16,25 +16,32 @@ performance__<function>(<json_args>)
 
 ## Functions
 
-### perf_log
-Log a performance review entry.
+### log_review
+Store a review: what went well, what failed, what to improve. The weekly summary job calls it once a week.
 
 ```tool
-# (no registered tool "performance__perf_log" - callable names are in `tools` returned by skill_guide__read)
+performance__log_review({"period": "2026-12-21", "successes": ["..."], "failures": ["..."], "improvements": ["..."]})
 ```
 
-### perf_list
-Get performance history.
+### get_reviews
+The newest reviews.
 
 ```tool
-# (no registered tool "performance__perf_list" - callable names are in `tools` returned by skill_guide__read)
+performance__get_reviews({"limit": 1})
 ```
 
-### perf_stats
-Get performance trends and statistics.
+### get_improvement_summary
+The improvements named most often across the reviews.
 
 ```tool
-# (no registered tool "performance__perf_stats" - callable names are in `tools` returned by skill_guide__read)
+performance__get_improvement_summary({})
+```
+
+### get_metrics
+Calls, failures and times of this skill itself.
+
+```tool
+performance__get_metrics({})
 ```
 
 ## API Endpoint
@@ -44,14 +51,5 @@ Get performance trends and statistics.
 
 ## Database Schema
 
-**performance_log:**
-| Column | Type | Description |
-|--------|------|-------------|
-| id | SERIAL | Primary key |
-| period | TEXT | Review period |
-| score | NUMERIC | Performance score |
-| summary | TEXT | Summary text |
-| strengths | JSONB | Strengths array |
-| improvements | JSONB | Improvements array |
-| metadata | JSONB | Additional data |
-| created_at | TIMESTAMP | Creation time |
+Table `aria_data.performance_log`: `review_period`, `successes`, `failures`, `improvements` (text, one item per line), `created_at`.
+The page is Operations ▸ Health ▸ Self-reviews.

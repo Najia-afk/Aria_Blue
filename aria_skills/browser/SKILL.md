@@ -18,7 +18,7 @@ Headless browser access via the `aria-browser` (browserless/chromium) service. N
 | Tool | Description |
 |------|-------------|
 | `navigate(url, wait_for?, timeout?)` | Fetch full page HTML, title, and HTTP status |
-| `snapshot(url, selectors?)` | Structured page extract: title, headings, links, meta, text |
+| `snapshot(url, selectors?)` | What a reader sees: title, headings, `stories` (links that carry a sentence, with their address) and text. A site that refuses automated readers answers a failure |
 | `screenshot(url, full_page?)` | Capture PNG as base64 |
 | `scrape(url, elements[])` | Extract specific elements by CSS selector |
 

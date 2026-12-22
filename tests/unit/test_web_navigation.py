@@ -34,7 +34,7 @@ ORPHANS = ["/operations", "/operations/cron/", "/operations/health/", "/operatio
 # Pages that became a tab of the Models page (PKG 14-Y): the old address leads to the tab.
 TABS = {"/model-manager": "/models#manage", "/models/manager": "/models#manage", "/model-usage": "/models#usage"}
 # 14-W: pages folded into another one. Each leads to the page that took it in and has no link of its own.
-FOLDED = {"/operations": "/", "/operations/": "/", "/services": "/architecture"}
+FOLDED = {"/operations": "/", "/operations/": "/", "/services": "/architecture", "/task-queue": "/tickets"}
 
 # Addresses that one link replaced (14-X): each redirects to a tab of the page that link opens.
 MERGED = {"/agent-manager": "/agents", "/operations/agents/": "/agents?tab=loaded"}
@@ -170,7 +170,10 @@ def test_one_entry_is_marked_in_the_header_with_its_group_and_one_tab_in_the_fam
 def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_registry(dashboard):
     [browse] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Browse")]
     assert [page["href"] for page in browse["pages"]] == [
-        "/memories", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records"]
+        "/memories", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records",
+        "/activities", "/thoughts"]
+    [graphs] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Graphs")]
+    assert [page["href"] for page in graphs["pages"]] == ["/knowledge", "/memory-graph", "/embedding-explorer", "/memory-timeline"]
     strip = _strip(dashboard.client.get("/memory-explorer").get_data(as_text=True))
     assert f'class="family-tabs" role="navigation" aria-label="Memory: {browse["label"]}"' in strip
     assert re.findall(r'<a href="([^"]+)" class="family-tab"[^>]*>([^<]+)</a>', strip) == [

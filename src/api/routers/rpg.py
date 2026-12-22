@@ -14,6 +14,8 @@ Endpoints:
 import logging
 import os
 from collections import deque
+import re
+import uuid
 from pathlib import Path
 from typing import Optional
 
@@ -30,6 +32,7 @@ try:
         KnowledgeRelation,
         EngineChatSession,
         EngineChatMessage,
+        EngineChatMessageArchive,
     )
 except ImportError:
     from ..db.models import (
@@ -37,6 +40,7 @@ except ImportError:
         KnowledgeRelation,
         EngineChatSession,
         EngineChatMessage,
+        EngineChatMessageArchive,
     )
 
 router = APIRouter(tags=["RPG Dashboard"])
@@ -118,12 +122,46 @@ def _list_sessions_for_campaign(campaign_id: str) -> list[dict]:
     sessions = []
     for f in sorted(sessions_dir.glob("*.yaml")):
         d = _load_yaml_safe(f)
+        number = d.get("number") or d.get("session") or 0
         sessions.append({
             "file": f.name,
-            "number": d.get("number", 0),
-            "title": d.get("title", f.stem),
+            "session_id": f"{campaign_id}:{f.stem}",
+            "number": number,
+            "title": f"Session {number}: {d['title']}" if d.get("title") else f"Session {number}" if number else f.stem,
         })
     return sessions
+
+
+def _party(refs: list) -> list[dict]:
+    """The members a campaign names: a character file as the rpg_campaign skill stores it, or the member itself."""
+    members = []
+    for ref in refs or []:
+        if isinstance(ref, dict):
+            members.append(ref)
+            continue
+        name = Path(str(ref)).name
+        sheet = _load_yaml_safe(_RPG_DIR / "characters" / (name if name.endswith(".yaml") else f"{name}.yaml"))
+        members.append({"name": name.removesuffix(".yaml"), "player": sheet.get("player"), **sheet.get("character", {})})
+    return members
+
+
+_FILED_SESSION = re.compile(r"([\w-]+):([\w-]+)")
+
+
+async def _filed_session(db: AsyncSession, campaign_id: str, name: str, limit: int) -> list[dict]:
+    """What is kept of a played session: the chats its file names, from the archive too, then its logged events."""
+    filed = _load_yaml_safe(_RPG_DIR / "campaigns" / campaign_id / "sessions" / f"{name}.yaml")
+    chats = [uuid.UUID(str(chat)) for chat in filed.get("chats") or []]
+    said = []
+    for model in (EngineChatMessageArchive, EngineChatMessage) if chats else ():
+        found = await db.execute(
+            select(model).where(model.session_id.in_(chats), model.role.in_(("user", "assistant")), model.content != "")
+            .order_by(model.created_at).limit(limit))
+        said.extend(found.scalars().all())
+    said.sort(key=lambda message: message.created_at)
+    return [{"role": m.role, "content": m.content, "timestamp": str(m.created_at), "tool_calls": None} for m in said[:limit]] + [
+        {"role": "assistant", "content": str(event.get("event", "")), "timestamp": event.get("timestamp"), "tool_calls": None}
+        for event in filed.get("events") or []]
 
 
 # ── Entity type → vis-network color mapping ──────────────────────────────────
@@ -150,6 +188,11 @@ _TYPE_COLORS = {
 }
 
 _DEFAULT_COLOR = "#BDC3C7"
+
+# Aria plays in the campaign, so her node joins the story to everything else she knows. The story ends at these.
+_OUTSIDE_THE_STORY = frozenset({
+    "agent", "skill", "job", "model", "platform", "theme", "experiment", "project", "resource", "topic", "bug_bounty",
+})
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -262,7 +305,7 @@ async def get_campaign_detail(campaign_id: str, db: AsyncSession = Depends(get_d
         setting=data.get("setting", "Unknown"),
         status=data.get("status", "active"),
         description=data.get("description", ""),
-        party=data.get("party", []),
+        party=_party(data.get("party", [])),
         world_state=world,
         sessions=sessions,
         kg_entity_count=kg_count,
@@ -272,10 +315,19 @@ async def get_campaign_detail(campaign_id: str, db: AsyncSession = Depends(get_d
 @router.get("/rpg/session/{session_id}/transcript")
 async def get_session_transcript(
     session_id: str,
-    limit: int = Query(default=100, ge=1, le=500),
+    limit: int = Query(default=200, ge=1, le=500),
     db: AsyncSession = Depends(get_db),
 ):
-    """Retrieve session message history for dashboard display."""
+    """What was said in a session: a chat by its id, or a session file as ``campaign:session``."""
+    if filed := _FILED_SESSION.fullmatch(session_id):
+        messages = await _filed_session(db, *filed.groups(), limit)
+        if not messages:
+            raise HTTPException(status_code=404, detail="Nothing was written down of this session")
+        return {"session_id": session_id, "message_count": len(messages), "messages": messages}
+    try:
+        uuid.UUID(session_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail="No session has this id") from exc
     stmt = (
         select(EngineChatMessage)
         .where(EngineChatMessage.session_id == session_id)
@@ -395,7 +447,7 @@ async def get_campaign_kg(
                 e_stmt = select(KnowledgeEntity).where(KnowledgeEntity.id == rel.to_entity)
                 e_result = await db.execute(e_stmt)
                 target = e_result.scalars().first()
-                if target:
+                if target and target.type not in _OUTSIDE_THE_STORY:
                     _add_entity_node(target)
                     queue.append((to_id, depth + 1))
 
@@ -418,7 +470,7 @@ async def get_campaign_kg(
                 e_stmt = select(KnowledgeEntity).where(KnowledgeEntity.id == rel.from_entity)
                 e_result = await db.execute(e_stmt)
                 source = e_result.scalars().first()
-                if source:
+                if source and source.type not in _OUTSIDE_THE_STORY:
                     _add_entity_node(source)
                     queue.append((from_id, depth + 1))
 
@@ -427,7 +479,7 @@ async def get_campaign_kg(
     unique_edges: list[dict] = []
     for edge in edges:
         key = f"{edge['from']}→{edge['to']}:{edge['label']}"
-        if key not in seen_edges:
+        if key not in seen_edges and edge["from"] in visited_ids and edge["to"] in visited_ids:
             seen_edges.add(key)
             unique_edges.append(edge)
 

@@ -59,18 +59,15 @@ NAVIGATION = (
             _link('🗂️ By class', '/memory-browse'),
             _link('📚 Library', '/memory-library'),
             _link('📋 Records', '/records'),
-        ),
-        _family(
-            '📓 Journal',
             _link('⚡ Activities', '/activities'),
             _link('💭 Thoughts', '/thoughts'),
-            _link('🕒 Timeline', '/memory-timeline'),
         ),
         _family(
             '🕸️ Graphs',
             _link('🕸️ Knowledge graph', '/knowledge'),
             _link('🔗 Memory graph', '/memory-graph'),
             _link('🌌 Embedding clusters', '/embedding-explorer'),
+            _link('🕒 Timeline', '/memory-timeline'),
         ),
         _family(
             '🩺 Health',
@@ -123,14 +120,13 @@ NAVIGATION = (
         _family(
             '⏰ Schedule',
             _link('⏰ Cron jobs', '/operations/cron/'),
-            _link('📥 Queue manager', '/task-queue', '/queue-manager'),
             _link('🎟️ Allowance and failed jobs', '/operations/allowance/'),
         ),
         _family(
             '🩺 Health',
             _link('🩺 System health', '/operations/health/'),
             _link('💓 Heartbeat', '/heartbeat'),
-            _link('📈 Performance', '/performance'),
+            _link('📝 Self-reviews', '/performance'),
         ),
         _link('📖 API docs', '/api/docs', target='_blank'),
     ),
@@ -817,7 +813,8 @@ def create_app():
     @app.route('/task-queue')
     @app.route('/queue-manager')
     def task_queue_manager():
-        return render_template('task_queue_manager.html')
+        # The list it showed is one nothing has written to for months; work waits on the Tickets page.
+        return redirect('/tickets', code=301)
 
     @app.route('/security')
     def security():

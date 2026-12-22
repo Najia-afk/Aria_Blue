@@ -118,22 +118,12 @@
    "licence": null,
    "licence_source": "to confirm",
    "name": "python",
-   "version": "3.14-alpine",
-   "where": [
-    "stacks/sandbox/Dockerfile"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "image",
-   "licence": null,
-   "licence_source": "to confirm",
-   "name": "python",
    "version": "3.14-slim",
    "where": [
     "Dockerfile",
     "src/api/Dockerfile",
-    "src/web/Dockerfile"
+    "src/web/Dockerfile",
+    "stacks/sandbox/Dockerfile"
    ]
   },
   {
@@ -421,12 +411,23 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License)",
    "name": "bandit",
    "version": "1.9.4",
    "where": [
     "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "beautifulsoup4",
+   "version": "4.15.0",
+   "where": [
+    "aria-sandbox"
    ]
   },
   {
@@ -663,7 +664,8 @@
    "version": "3.1.3",
    "where": [
     "aria-api",
-    "aria-ci"
+    "aria-ci",
+    "aria-sandbox"
    ]
   },
   {
@@ -691,6 +693,17 @@
    "version": "1.10.2",
    "where": [
     "aria-dev"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "contourpy",
+   "version": "1.4.0",
+   "where": [
+    "aria-sandbox"
    ]
   },
   {
@@ -734,6 +747,17 @@
     "aria-engine",
     "aria-mlx-mac",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "cycler",
+   "version": "0.12.1",
+   "where": [
+    "aria-sandbox"
    ]
   },
   {
@@ -847,6 +871,28 @@
   {
    "digest": "",
    "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "feedparser",
+   "version": "6.0.14",
+   "where": [
+    "aria-sandbox"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "feedparser-sgmllib",
+   "version": "2.2.0",
+   "where": [
+    "aria-sandbox"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "filelock",
@@ -907,6 +953,17 @@
    "where": [
     "aria-ci",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "fonttools",
+   "version": "4.69.1",
+   "where": [
+    "aria-sandbox"
    ]
   },
   {
@@ -1362,7 +1419,8 @@
    "version": "1.6.0",
    "where": [
     "aria-api",
-    "aria-ci"
+    "aria-ci",
+    "aria-sandbox"
    ]
   },
   {
@@ -1414,6 +1472,17 @@
    "version": "0.19.3",
    "where": [
     "aria-mlx-mac"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "kiwisolver",
+   "version": "1.5.1",
+   "where": [
+    "aria-sandbox"
    ]
   },
   {
@@ -1489,6 +1558,17 @@
   {
    "digest": "",
    "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "lxml",
+   "version": "6.2.1",
+   "where": [
+    "aria-sandbox"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
    "licence": "MIT",
    "licence_source": "installed metadata (classifier)",
    "name": "markdown-it-py",
@@ -1513,6 +1593,17 @@
     "aria-engine",
     "aria-mlx-mac",
     "aria-web"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "matplotlib",
+   "version": "3.11.2",
+   "where": [
+    "aria-sandbox"
    ]
   },
   {
@@ -1708,7 +1799,8 @@
    "version": "2.31.0",
    "where": [
     "aria-api",
-    "aria-ci"
+    "aria-ci",
+    "aria-sandbox"
    ]
   },
   {
@@ -1732,7 +1824,8 @@
    "where": [
     "aria-api",
     "aria-ci",
-    "aria-mlx-mac"
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -1955,7 +2048,8 @@
    "name": "pandas",
    "version": "3.1.2",
    "where": [
-    "aria-mlx-mac"
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -2015,7 +2109,8 @@
    "name": "pillow",
    "version": "13.0.0",
    "where": [
-    "aria-mlx-mac"
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -2360,7 +2455,8 @@
    "name": "pyparsing",
    "version": "3.3.4",
    "where": [
-    "aria-dev"
+    "aria-dev",
+    "aria-sandbox"
    ]
   },
   {
@@ -2428,7 +2524,8 @@
     "aria-ci",
     "aria-dev",
     "aria-engine",
-    "aria-mlx-mac"
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -2681,7 +2778,8 @@
    "version": "1.10.0",
    "where": [
     "aria-api",
-    "aria-ci"
+    "aria-ci",
+    "aria-sandbox"
    ]
   },
   {
@@ -2694,7 +2792,8 @@
    "where": [
     "aria-api",
     "aria-ci",
-    "aria-mlx-mac"
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
@@ -2803,6 +2902,17 @@
   {
    "digest": "",
    "kind": "pypi",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "soupsieve",
+   "version": "4.1.6",
+   "where": [
+    "aria-sandbox"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "pypi",
    "licence": "MIT",
    "licence_source": "installed metadata (License-Expression)",
    "name": "sqlalchemy",
@@ -2849,8 +2959,8 @@
   {
    "digest": "",
    "kind": "pypi",
-   "licence": null,
-   "licence_source": "to confirm",
+   "licence": "Apache-2.0",
+   "licence_source": "installed metadata (License-Expression)",
    "name": "stevedore",
    "version": "5.10.0",
    "where": [
@@ -2930,7 +3040,8 @@
    "version": "3.8.0",
    "where": [
     "aria-api",
-    "aria-ci"
+    "aria-ci",
+    "aria-sandbox"
    ]
   },
   {
@@ -3130,7 +3241,8 @@
     "aria-ci",
     "aria-dev",
     "aria-engine",
-    "aria-mlx-mac"
+    "aria-mlx-mac",
+    "aria-sandbox"
    ]
   },
   {
