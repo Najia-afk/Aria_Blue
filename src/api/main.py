@@ -437,6 +437,8 @@ async def lifespan(app: FastAPI):
         swarm_days = int(policy.get("swarm_days", 1))
         subagent_hours = int(policy.get("subagent_hours", 1))
         interval = int(policy.get("cron_interval_seconds", 3600))
+        from db.models import KnowledgeQueryLog
+        from sqlalchemy import delete, func
         mgr = NativeSessionManager(async_engine)
         # Run once immediately on startup to clear any existing backlog
         try:
@@ -472,6 +474,11 @@ async def lifespan(app: FastAPI):
                 if closed["closed_count"] > 0:
                     _logger.info("Sub-agent stale cleanup: closed %d sessions", closed["closed_count"])
                 await mgr.end_idle_private_sessions(PRIVATE_SESSION_IDLE_HOURS)
+                # What was searched for is kept for a time, not for ever.
+                query_days = int((retention().get("knowledge_query_log") or {}).get("days", 90))
+                async with async_engine.begin() as conn:
+                    await conn.execute(delete(KnowledgeQueryLog).where(
+                        KnowledgeQueryLog.created_at < func.now() - func.make_interval(0, 0, 0, query_days)))
             except asyncio.CancelledError:
                 break
             except Exception as exc:

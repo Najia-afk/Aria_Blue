@@ -576,6 +576,8 @@ async def append_peer_event(
     db: AsyncSession = Depends(get_db),
 ):
     _payload_size(body.payload)
+    if body.kind == "result" and body.status in {"pending", "running"}:
+        raise HTTPException(422, "A result is final; send kind 'status' for work that goes on.")
     task = await _peer_task(db, task_id, principal, lock=True)
     if await _existing_event(db, task.id, body.event_id):
         event, replay = await _append_event(
@@ -593,11 +595,15 @@ async def append_peer_event(
         if body.kind == "result":
             is_partial = body.partial or body.status == "partial"
             task.status = "running" if is_partial else (
-                "failed" if body.status in {"failed", "unavailable"} else "completed"
+                "failed" if body.status in {"failed", "unavailable"} else
+                "cancelled" if body.status == "cancelled" else "completed"
             )
             if not is_partial:
                 task.result = body.payload
-                task.completed_at = datetime.now(UTC)
+                if task.status == "cancelled":
+                    task.cancelled_at = datetime.now(UTC)
+                else:
+                    task.completed_at = datetime.now(UTC)
         elif body.kind == "status" and body.status in TASK_STATES:
             task.status = body.status
             if body.status in {"completed", "failed"}:
@@ -641,7 +647,7 @@ async def append_peer_message(
     if not body.to_aria:
         return {"event": _event_view(event), "replayed": False}
 
-    from aria_engine.exceptions import AllowanceRefusal, LLMError, SessionError
+    from aria_engine.exceptions import AllowanceRefusal, LLMError, SessionBusy
     from routers.engine_chat import _get_engine, send_actor_message
 
     try:
@@ -656,8 +662,8 @@ async def append_peer_message(
                 "context": task.context_snapshot,
             },
         )
-    except (AllowanceRefusal, LLMError, SessionError) as exc:
-        model_error = exc if isinstance(exc, LLMError) else exc.__cause__
+    except Exception as exc:
+        model_error = exc if isinstance(exc, (AllowanceRefusal, LLMError)) else exc.__cause__
         if isinstance(model_error, AllowanceRefusal):
             turn_status = "refused"
             turn_result = {"status": "refused", "reason": "existing_allowance"}
@@ -666,8 +672,11 @@ async def append_peer_message(
             turn_status = "unavailable"
             turn_result = {"status": "unavailable", "reason": "model_call_failed"}
             logger.exception("External actor turn failed at the model gateway")
+        elif isinstance(exc, SessionBusy):
+            turn_status, turn_result = "unavailable", {"status": "unavailable", "reason": "session_busy"}
         else:
-            raise
+            turn_status, turn_result = "failed", {"status": "failed", "reason": "turn_failed"}
+            logger.exception("External actor turn failed")
 
         result_event = await _finalize_peer_turn(
             db, task.id, principal, body.event_id,

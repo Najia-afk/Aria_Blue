@@ -1,7 +1,8 @@
 # Aria Cron Jobs Definition
 # NOTE: All times are UTC.
 #
-# CRON FORMAT: 6-field (node-cron): sec min hour dom month dow
+# CRON FORMAT: 6-field (node-cron): sec min hour dom month dow (0 and 7 are Sunday)
+# catch_up: true runs a job once after a start when its time went by while nothing ran.
 #   Example: "0 0 6 * * *" = daily at 06:00:00 UTC
 #   WARNING: 5-field cron shifts fields left (sec=first value!) → wrong schedule
 #
@@ -326,6 +327,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     best_effort_deliver: true
 
   - name: daily_reflection
+    catch_up: true
     max_duration_seconds: 600
     thought_category: reflection
     icon: "🌙"
@@ -340,6 +342,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Weekly (main, deep work) ────────────────────────────────────
 
   - name: weekly_summary
+    catch_up: true
     max_duration_seconds: 600
     thought_category: reflection
     icon: "📈"
@@ -395,6 +398,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Security (weekly scan) ──────────────────────────────────────
 
   - name: weekly_security_scan
+    catch_up: true
     cron: "0 0 4 * * 0"
     max_duration_seconds: 600
     text: "WEEKLY_SECURITY_SCAN CONTRACT: 1. Scan the code that runs in production, one call per directory: security_scan__scan_directory({\"directory\": \"/aria_skills\"}), then {\"directory\": \"/aria_engine\"}, then {\"directory\": \"/app\"}. 2. Save the numbers the tool returned: api_client__write_artifact({\"category\": \"logs\", \"filename\": \"security_scan_<YYYY-MM-DD>.json\", \"content\": \"<json: for each directory files_scanned, findings_total, by_severity and the 10 files with most findings>\"}). 3. api_client__create_activity({\"action\": \"security_scan\", \"details\": {\"files_scanned\": 0, \"findings_total\": 0, \"artifact\": \"<path returned by the write>\"}}) with the real totals. A finding is a pattern match to review, not a confirmed vulnerability: report counts, do not fix anything, and if a scan call fails say so instead of summarising. Max 6 tool calls."
@@ -420,6 +424,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Nightly Tests ───────────────────────────────────────────────
 
   - name: nightly_tests
+    catch_up: true
     cron: "0 0 3 * * *"
     payload_type: skill
     text: 'pytest_runner.run_tests_isolated {"path":"tests/unit"}'
@@ -434,6 +439,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── DB Maintenance (weekly, off-peak) ───────────────────────────
 
   - name: session_cleanup
+    catch_up: true
     max_duration_seconds: 300
     activity_origin: cron
     cron: "0 0 5 * * *"
@@ -455,6 +461,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     best_effort_deliver: true
 
   - name: memory_consolidation
+    catch_up: true
     max_duration_seconds: 600
     activity_origin: cron
     cron: "0 0 5 * * 0"

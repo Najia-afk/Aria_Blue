@@ -116,7 +116,9 @@ const AriaDelegationCards = (() => {
 
     function snapshotView(host) {
         const guard = requestGuard();
+        let shown = '';
         function clear() {
+            shown = '';
             host.replaceChildren();
             host.hidden = true;
         }
@@ -124,13 +126,15 @@ const AriaDelegationCards = (() => {
             if (!guard.current(request)) return false;
             const notice = document.createElement('p');
             notice.textContent = 'Delegated work unavailable.';
+            shown = '';
             host.replaceChildren(notice);
             host.hidden = false;
             return true;
         }
         return {
             begin(parent) {
-                clear();
+                // The cards of the same chat stay until the answer is there: a poll does not move the page.
+                if (parent !== shown) clear();
                 return guard.begin(parent);
             },
             fail,
@@ -168,8 +172,11 @@ const AriaDelegationCards = (() => {
                     groups.get(card.agent_id).append(render(request.session, card));
                 }
                 nodes.push(...groups.values());
+                const scrolled = host.scrollTop;
                 host.replaceChildren(...nodes);
+                host.scrollTop = scrolled;
                 host.hidden = nodes.length === 0;
+                shown = request.session;
                 return true;
             },
             invalidate() {

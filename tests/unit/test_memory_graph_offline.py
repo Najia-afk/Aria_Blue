@@ -126,6 +126,7 @@ class MemoryGraphOfflineTest(unittest.TestCase):
             "Thought": Thought, "LessonLearned": Lesson,
             "memory_scope": types.SimpleNamespace(as_scope=lambda scope: scope,
                                                   readable=lambda model, reader: Expression(True)),
+            "in_use": lambda model: Expression(True),
             "_dt_iso_utc": lambda value: value.isoformat() if value else None,
         }
         graph = function_from_source(ROOT / "src/api/routers/memories.py", "get_memory_graph", namespace)

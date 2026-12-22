@@ -151,8 +151,8 @@ Model `KnowledgeQueryLog`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_kql_query_type` (query_type), `idx_kql_created` (created_at), `idx_kql_source` (source)
-- Written by: `src/api/routers/knowledge.py` (insert)
-- Clean-up: not stated in the model
+- Written by: `src/api/main.py` (delete); `src/api/routers/knowledge.py` (insert)
+- Clean-up: not stated in the model; rows are deleted by `src/api/main.py`
 
 ### aria_data.performance_log
 

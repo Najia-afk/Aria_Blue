@@ -423,6 +423,31 @@ def _tg_save_sessions(sessions: dict) -> None:
         logger.warning(f"[telegram] could not save sessions: {exc}")
 
 
+def _tg_api_headers() -> dict:
+    """The key of the API, for calls to the API only."""
+    key = os.environ.get("ARIA_API_KEY", "")
+    return {"X-API-Key": key} if key else {}
+
+
+async def _tg_ask(chat_id: str, text: str, session_map: dict, engine_base: str, client: "_httpx.AsyncClient") -> str:
+    """The answer to one message. A session that was archived or ended since is replaced once."""
+    for _ in range(2):
+        sid = await _tg_get_or_create_session(chat_id, session_map, engine_base, client)
+        answer = await client.post(
+            f"{engine_base}/api/engine/chat/sessions/{sid}/messages",
+            json={"content": text, "enable_tools": True, "enable_thinking": False},
+            headers=_tg_api_headers(),
+            timeout=300,
+        )
+        if answer.status_code == 409:
+            return "I am still working on your previous message. Try again in a moment."
+        if answer.status_code != 404:
+            answer.raise_for_status()
+            return answer.json().get("content", "")
+        session_map.pop(chat_id, None)
+    raise RuntimeError("no session of the chat takes a message")
+
+
 async def _tg_get_or_create_session(
     chat_id: str, session_map: dict, engine_base: str, client: "_httpx.AsyncClient"
 ) -> str:
@@ -432,7 +457,8 @@ async def _tg_get_or_create_session(
     try:
         r = await client.post(
             f"{engine_base}/api/engine/chat/sessions",
-            json={"persona": "aria"},
+            json={"agent_id": "aria", "title": "Telegram"},
+            headers=_tg_api_headers(),
             timeout=15,
         )
         r.raise_for_status()
@@ -442,7 +468,7 @@ async def _tg_get_or_create_session(
         raise
     session_map[chat_id] = sid
     _tg_save_sessions(session_map)
-    logger.info(f"[telegram] new session {sid} for chat {chat_id}")
+    logger.info(f"[telegram] new session {sid}")
     return sid
 
 
@@ -458,6 +484,9 @@ async def telegram_poll_loop() -> None:
 
     allowed_id = str(os.environ.get("TELEGRAM_ALLOWED_USER_ID", "") or
                      os.environ.get("TELEGRAM_CHAT_ID", ""))
+    if not allowed_id:
+        logger.error("[telegram] TELEGRAM_CHAT_ID not set — polling disabled: anyone could write to the bot")
+        return
     engine_base = os.environ.get("ENGINE_API_BASE_URL", "http://aria-api:8000")
     tg_base = f"{_TG_API}{token}"
 
@@ -517,11 +546,11 @@ async def telegram_poll_loop() -> None:
 
                     if not text:
                         continue
-                    if allowed_id and chat_id != allowed_id:
+                    if chat_id != allowed_id:
                         logger.warning(f"[telegram] blocked message from {chat_id}")
                         continue
 
-                    logger.info(f"[telegram] message from {chat_id}: {text[:80]}")
+                    logger.info(f"[telegram] message received ({len(text)} characters)")
 
                     # /reset — start a fresh session
                     if text.lower() in ("/reset", "/new", "/start"):
@@ -543,19 +572,9 @@ async def telegram_poll_loop() -> None:
                             timeout=5,
                         )
 
-                        sid = await _tg_get_or_create_session(
-                            chat_id, session_map, engine_base, client
-                        )
-
-                        chat_resp = await client.post(
-                            f"{engine_base}/api/engine/chat/sessions/{sid}/messages",
-                            json={"content": text, "enable_tools": True, "enable_thinking": False},
-                            timeout=120,
-                        )
-                        chat_resp.raise_for_status()
-                        reply = chat_resp.json().get("content", "")
+                        reply = await _tg_ask(chat_id, text, session_map, engine_base, client)
                     except Exception as exc:
-                        logger.error(f"[telegram] chat error: {exc}")
+                        logger.error(f"[telegram] chat error: {type(exc).__name__}: {exc}")
                         reply = "Sorry, I hit an error — try again in a moment."
 
                     # Split reply into ≤4096-char chunks (Telegram limit)
@@ -575,7 +594,7 @@ async def telegram_poll_loop() -> None:
             logger.info("[telegram] poll loop cancelled")
             return
         except Exception as exc:
-            logger.error(f"[telegram] poll error: {exc} — retrying in 5s")
+            logger.warning(f"[telegram] poll error: {type(exc).__name__} — retrying in 5s")
             await asyncio.sleep(5)
 
 

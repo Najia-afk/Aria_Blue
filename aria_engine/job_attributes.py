@@ -12,7 +12,10 @@ THOUGHT_KEY = "thought_category"
 ORIGIN_KEY = "activity_origin"
 # The sign of the job on the dashboard.
 ICON_KEY = "icon"
-ATTRIBUTE_KEYS = (THOUGHT_KEY, ORIGIN_KEY, ICON_KEY)
+# A job that is run once after a start when its time went by while nothing ran. For work that is as
+# good later in the day; a post or a morning message is not.
+CATCH_UP_KEY = "catch_up"
+ATTRIBUTE_KEYS = (THOUGHT_KEY, ORIGIN_KEY, ICON_KEY, CATCH_UP_KEY)
 
 
 def job_attributes(job: dict[str, Any] | None) -> dict[str, str]:

@@ -576,13 +576,17 @@ async def _post_activity(action, skill, details, success, error_message=None):
         import os
         if _activity_client is None:
             api_url = os.environ.get("ARIA_API_URL", "http://aria-api:8000")
-            _activity_client = httpx.AsyncClient(base_url=api_url, timeout=5.0)
-        await _activity_client.post("/activities", json={
+            key = os.environ.get("ARIA_API_KEY", "")
+            _activity_client = httpx.AsyncClient(
+                base_url=api_url, timeout=5.0, headers={"X-API-Key": key} if key else None)
+        answer = await _activity_client.post("/activities", json={
             "action": action,
             "skill": skill,
             "details": details,
             "success": success,
             "error_message": error_message,
         })
+        if answer.status_code >= 400:
+            logger.warning("Activity %s of %s not stored: HTTP %s", action, skill, answer.status_code)
     except Exception as e:
         logger.debug("Activity POST failed: %s", e)

@@ -3150,8 +3150,8 @@ main:has(.chat-container) > .container {
         const idle = hours ? ` or after ${hours} hours without a message` : '';
         const title = { next: '🔒 The next chat is private. ', live: '🔒 Private session. ', ended: '🔒 This private session has ended. ' }[state];
         const text = state === 'ended'
-            ? 'Deletion of all related data is not verified. These may remain:'
-            : `The service is intended to delete messages when the session ends${idle}. Deletion of all related data is not verified. These may remain:`;
+            ? 'Its messages and the work it handed to other agents are deleted. What remains:'
+            : `Its messages and the work it hands to other agents are deleted when it ends${idle}. What remains then:`;
         document.getElementById('privateBannerTitle').textContent = title;
         document.getElementById('privateBannerText').textContent = text;
         document.getElementById('privateBannerRemains').innerHTML =

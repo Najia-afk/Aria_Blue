@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from db.models import KnowledgeEntity, KnowledgeRelation, KnowledgeQueryLog, SkillGraphEntity, SkillGraphRelation
-from deps import get_db, refuse_test_write
+from deps import get_db, names_a_turn, refuse_test_write
 from word_search import search_words, word_match
 from aria_skills.api_client.cache import cache_metadata, get_shared_cache, query_key
 
@@ -626,14 +626,17 @@ async def find_skill_for_task(
 async def get_query_log(
     limit: int = Query(50, ge=1, le=200),
     query_type: str | None = Query(None),
+    request: Request = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Get recent knowledge graph query log entries."""
+    """Get recent knowledge graph query log entries. On an agent's turn without what was asked: that may be the owner's."""
     stmt = select(KnowledgeQueryLog).order_by(KnowledgeQueryLog.created_at.desc()).limit(limit)
     if query_type:
         stmt = stmt.where(KnowledgeQueryLog.query_type == query_type)
     result = await db.execute(stmt)
     logs = [log.to_dict() for log in result.scalars().all()]
+    if request is not None and names_a_turn(request):
+        logs = [{key: value for key, value in log.items() if key != "params"} for log in logs]
     return {"logs": logs, "count": len(logs)}
 
 

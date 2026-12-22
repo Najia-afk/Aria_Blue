@@ -26,6 +26,7 @@ from schemas.requests import CreateMemory, CreateSemanticMemory, SearchByVector,
 from aria_engine import guard_events, memory_scope
 from aria_engine.embeddings import EmbeddingError, embed_text, embedding_metadata
 from aria_engine.env import env
+from aria_engine.memory_v2 import in_use
 from aria_engine.memory_weight import WEIGHT_KEY, effective_weight
 from caller_scope import caller_scope
 
@@ -341,7 +342,7 @@ async def list_semantic_memories(
 ):
     """List semantic memories with optional category/source/origin filter. No embedding query needed."""
     reader = memory_scope.as_scope(scope).reader
-    base = select(SemanticMemory).where(memory_scope.readable(SemanticMemory, reader)).order_by(
+    base = select(SemanticMemory).where(memory_scope.readable(SemanticMemory, reader), in_use(SemanticMemory)).order_by(
         SemanticMemory.created_at.desc())
     if category:
         base = base.where(SemanticMemory.category == category)
@@ -1050,7 +1051,7 @@ async def get_memory_graph(
     if "semantic" in types:
         stmt = (
             select(SemanticMemory)
-            .where(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader))
+            .where(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader), in_use(SemanticMemory))
             .order_by(SemanticMemory.importance.desc())
             .limit(limit + 1)
         )

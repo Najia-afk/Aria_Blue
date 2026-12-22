@@ -36,9 +36,9 @@ BACKUP_ROOT="${VAULT_DIR:-${HOME}/aria_vault}/backups/postgres_daily"
 echo "Export plan:"
 echo "  1. bash ${SCRIPT_DIR}/aria_backup.sh"
 echo "       dumps every database of the aria-db container and archives ${ARIA_DIR}/aria_memories"
-echo "       into a new folder under ${BACKUP_ROOT}"
+echo "       into a new folder under ${BACKUP_ROOT} (with your keys, in private_config.tar.gz)"
 echo "  2. tar -cf ${OUT} -C ${BACKUP_ROOT} <that folder>"
-echo "Not in the archive: ${ENV_FILE} (your keys). Copy it yourself and keep it apart."
+echo "Not in the archive: your keys (${ENV_FILE} and private_config.tar.gz). Keep them apart."
 if [ "${YES}" != "true" ]; then
     echo "Nothing was done. Run it again with --yes to do it."
     exit 0
@@ -58,6 +58,7 @@ if [ ! -d "${RUN_DIR}" ] || [ "${RUN_DIR%/*}" != "${BACKUP_ROOT}" ]; then
     exit 1
 fi
 # COPYFILE_DISABLE: macOS tar then adds no ._ entries, so the archive unpacks the same everywhere.
-COPYFILE_DISABLE=1 tar -cf "${OUT}" -C "${BACKUP_ROOT}" "${RUN_DIR##*/}"
+# private_config.tar.gz holds the keys and stays in the snapshot: an export may be handed on.
+COPYFILE_DISABLE=1 tar -cf "${OUT}" --exclude private_config.tar.gz -C "${BACKUP_ROOT}" "${RUN_DIR##*/}"
 tar -tf "${OUT}" >/dev/null
 echo "Exported: ${OUT}"

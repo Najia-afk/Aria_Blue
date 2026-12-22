@@ -1,10 +1,14 @@
 import asyncio
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from aria_engine.exceptions import SchedulerError
-from aria_engine.scheduler import EngineScheduler, AsyncScheduler, _render_memory_block, parse_schedule
+from aria_engine.scheduler import (
+    AsyncScheduler, EngineScheduler, _first_interval_run, _missed_run, _render_memory_block, _weekdays, parse_schedule,
+)
 from aria_engine.tool_registry import ToolResult
 from aria_skills.base import SkillResult
 
@@ -611,3 +615,93 @@ async def test_refused_hand_off_is_logged(caplog):
         await _run_work_cycle(refused)
 
     assert "Job work_cycle: working-memory write-back refused: HTTP 422 value: Input should be a valid string" in caplog.text
+
+
+NOW = datetime(2026, 12, 22, 21, 0, tzinfo=timezone.utc)  # a Tuesday
+
+
+@pytest.mark.parametrize("field, names", [
+    ("*", "*"), ("0", "sun"), ("7", "sun"), ("1", "mon"), ("1-5", "mon,tue,wed,thu,fri"), ("0,3", "sun,wed"),
+    ("0-6/2", "sun,tue,thu,sat"), ("*/2", "*/2"), ("mon-fri", "mon-fri"),
+])
+def test_a_weekday_number_is_read_as_cron_reads_it(field, names):
+    assert _weekdays(field) == names
+
+
+def test_a_job_for_monday_runs_on_monday():
+    due = parse_schedule("0 0 2 * * 1").get_next_fire_time(None, NOW)
+    assert due.weekday() == 0
+    with pytest.raises(SchedulerError):
+        parse_schedule("0 0 2 * * 9")
+
+
+@pytest.mark.parametrize("schedule, last, first", [
+    ("12h", NOW - timedelta(hours=3), NOW + timedelta(hours=9)),   # its period goes on over a restart
+    ("12h", NOW - timedelta(days=2), NOW + timedelta(seconds=60)),  # overdue: soon
+    ("12h", None, NOW + timedelta(seconds=60)),
+    ("0 0 2 * * 1", NOW, None),
+])
+def test_an_interval_counts_from_the_last_run_not_from_the_start(schedule, last, first):
+    assert _first_interval_run(schedule, last, NOW) == first
+    if first:
+        assert parse_schedule(schedule, first_run=first).get_next_fire_time(None, NOW) == first
+
+
+@pytest.mark.parametrize("schedule, last, missed", [
+    ("0 0 3 * * *", NOW - timedelta(days=1, hours=18), True),
+    ("0 0 3 * * *", NOW - timedelta(hours=18), False),
+    ("15m", NOW - timedelta(days=1), False),  # an interval is overdue, not missed
+    ("0 0 3 * * *", None, False),
+])
+def test_what_counts_as_missed(schedule, last, missed):
+    assert _missed_run(schedule, last, NOW) is missed
+
+
+@pytest.mark.asyncio
+async def test_only_missed_jobs_that_ask_for_it_are_caught_up(monkeypatch):
+    from aria_engine import scheduler as module
+
+    monkeypatch.setattr(module, "select", MagicMock())
+    def job(name, metadata, last):
+        return {"id": name, "name": name, "agent_id": "aria", "payload_type": "prompt", "payload": "", "retry_count": 0,
+                "session_mode": "isolated", "max_duration_seconds": 1, "schedule": "0 0 3 * * *", "last_run_at": last,
+                "metadata": metadata}
+    long_ago = datetime.now(timezone.utc) - timedelta(days=3)
+    rows = [job("asks", {"catch_up": "True"}, long_ago), job("does_not", {}, long_ago),
+            job("ran", {"catch_up": "True"}, datetime.now(timezone.utc))]
+    conn = MagicMock()
+    conn.execute = AsyncMock(return_value=SimpleNamespace(mappings=lambda: SimpleNamespace(all=lambda: rows)))
+    begin = MagicMock()
+    begin.__aenter__, begin.__aexit__ = AsyncMock(return_value=conn), AsyncMock(return_value=False)
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._db_engine = SimpleNamespace(begin=lambda: begin)
+    scheduler._execute_job = AsyncMock()
+    await scheduler._catch_up()
+    assert [call.kwargs["job_id"] for call in scheduler._execute_job.await_args_list] == ["asks"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("manual, runs", [(True, 1), (False, 0)])
+async def test_run_now_runs_a_disabled_job_and_its_schedule_does_not(manual, runs):
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._cron_job_is_enabled = AsyncMock(return_value=False)
+    scheduler._job_semaphore = asyncio.Semaphore(1)
+    scheduler._allowance_skip = AsyncMock(return_value="")
+    scheduler._update_job_state = AsyncMock()
+    scheduler._dispatch_to_agent = AsyncMock(return_value={"content": "ok"})
+    scheduler._session_factory = None
+    await scheduler._execute_job(
+        job_id="off", agent_id="aria", payload_type="prompt", payload="x", session_mode="isolated",
+        max_duration=5, retry_count=0, manual=manual)
+    assert scheduler._dispatch_to_agent.await_count == runs
+
+
+@pytest.mark.asyncio
+async def test_run_now_says_that_somebody_asked():
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler.get_job = AsyncMock(return_value={
+        "agent_id": "aria", "payload_type": "prompt", "payload": "x", "session_mode": "isolated", "max_duration_seconds": 5})
+    scheduler._execute_job, scheduler._active_executions = AsyncMock(), {}
+    assert await scheduler.trigger_job("off") is True
+    await asyncio.sleep(0)
+    assert scheduler._execute_job.call_args.kwargs["manual"] is True

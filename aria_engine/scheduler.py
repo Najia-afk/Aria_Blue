@@ -13,6 +13,7 @@ Features:
 import asyncio
 import json
 import logging
+import re
 import os
 import time
 from datetime import datetime, timezone, timedelta
@@ -85,7 +86,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine, async_sessi
 
 from aria_engine import runs
 from aria_engine.allowance import AGENT, CLASS_KEY, REFUSAL_MARK, SKIP_MARK, job_class
-from aria_engine.job_attributes import THOUGHT_KEY
+from aria_engine.job_attributes import CATCH_UP_KEY, THOUGHT_KEY
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SchedulerError
 from aria_engine.metrics import METRICS
@@ -212,7 +213,57 @@ async def _scheduler_dispatch(
         )
 
 
-def parse_schedule(schedule_str: str) -> CronTrigger | IntervalTrigger:
+_WEEKDAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
+
+
+def _weekdays(field: str) -> str:
+    """The day-of-week field with names: in cron 0 and 7 are Sunday, in APScheduler 0 is Monday."""
+    def named(part: str) -> str:
+        span, _, step = part.partition("/")
+        first, _, last = span.partition("-")
+        if not first.isdigit() or (last and not last.isdigit()):
+            return part
+        begin, end = int(first), int(last or first)
+        if step and not last:
+            end = 6
+        if not 0 <= begin <= end <= 7:
+            raise SchedulerError(f"Cannot parse day of week: {field!r}")
+        return ",".join(_WEEKDAYS[day % 7] for day in range(begin, end + 1, int(step or 1)))
+
+    return ",".join(named(part) for part in field.split(","))
+
+
+def _first_interval_run(schedule: str, last_run_at: datetime | None, now: datetime | None = None) -> datetime | None:
+    """When an interval job runs first after a start: its period after its last run, soon when that has passed.
+
+    None for a cron schedule. Counted from the start of the process, a period of 12 hours never
+    ended while the process was restarted more often than that.
+    """
+    match = re.fullmatch(r"(\d+)([smh])", schedule.strip())
+    if not match:
+        return None
+    now = now or datetime.now(timezone.utc)
+    soon = now + timedelta(seconds=60)
+    if last_run_at is None:
+        return soon
+    if last_run_at.tzinfo is None:
+        last_run_at = last_run_at.replace(tzinfo=timezone.utc)
+    return max(soon, last_run_at + int(match[1]) * {"s": timedelta(seconds=1), "m": timedelta(minutes=1),
+                                                   "h": timedelta(hours=1)}[match[2]])
+
+
+def _missed_run(schedule: str, last_run_at: datetime | None, now: datetime | None = None) -> bool:
+    """Whether a cron schedule was due since its last run and that time went by."""
+    if last_run_at is None or _first_interval_run(schedule, None) is not None:
+        return False
+    now = now or datetime.now(timezone.utc)
+    if last_run_at.tzinfo is None:
+        last_run_at = last_run_at.replace(tzinfo=timezone.utc)
+    due = parse_schedule(schedule).get_next_fire_time(None, last_run_at + timedelta(seconds=1))
+    return due is not None and due < now - timedelta(seconds=60)
+
+
+def parse_schedule(schedule_str: str, *, first_run: datetime | None = None) -> CronTrigger | IntervalTrigger:
     """
     Parse a schedule string into an APScheduler trigger.
 
@@ -222,7 +273,8 @@ def parse_schedule(schedule_str: str) -> CronTrigger | IntervalTrigger:
     - Interval shorthand: "15m", "60m", "1h", "30s"
 
     Args:
-        schedule_str: Cron expression or interval shorthand.
+        schedule_str: Cron expression (0 and 7 are Sunday) or interval shorthand.
+        first_run: First run of an interval; one interval from now when it is None.
 
     Returns:
         APScheduler trigger instance.
@@ -231,17 +283,18 @@ def parse_schedule(schedule_str: str) -> CronTrigger | IntervalTrigger:
         SchedulerError: If the schedule string cannot be parsed.
     """
     schedule_str = schedule_str.strip()
+    starts = {"start_date": first_run} if first_run is not None else {}
 
     # Interval shorthand: "15m", "60m", "1h", "30s"
     if schedule_str.endswith("m") and schedule_str[:-1].isdigit():
         minutes = int(schedule_str[:-1])
-        return IntervalTrigger(minutes=minutes)
+        return IntervalTrigger(minutes=minutes, **starts)
     if schedule_str.endswith("h") and schedule_str[:-1].isdigit():
         hours = int(schedule_str[:-1])
-        return IntervalTrigger(hours=hours)
+        return IntervalTrigger(hours=hours, **starts)
     if schedule_str.endswith("s") and schedule_str[:-1].isdigit():
         seconds = int(schedule_str[:-1])
-        return IntervalTrigger(seconds=seconds)
+        return IntervalTrigger(seconds=seconds, **starts)
 
     # Cron expression
     parts = schedule_str.split()
@@ -254,7 +307,8 @@ def parse_schedule(schedule_str: str) -> CronTrigger | IntervalTrigger:
             hour=hour,
             day=day,
             month=month,
-            day_of_week=day_of_week,
+            day_of_week=_weekdays(day_of_week),
+            timezone=timezone.utc,
         )
     elif len(parts) == 5:
         # 5-field standard cron: min hour dom month dow
@@ -264,7 +318,8 @@ def parse_schedule(schedule_str: str) -> CronTrigger | IntervalTrigger:
             hour=hour,
             day=day,
             month=month,
-            day_of_week=day_of_week,
+            day_of_week=_weekdays(day_of_week),
+            timezone=timezone.utc,
         )
     else:
         raise SchedulerError(f"Cannot parse schedule: {schedule_str!r}")
@@ -360,8 +415,29 @@ class EngineScheduler:
         # IntervalTrigger jobs fire immediately, so without this check
         # they fail with "Cannot connect to host aria-api:8000" on cold start.
         await self._wait_for_api()
+        self._catch_up_task = asyncio.create_task(self._catch_up(), name="cron-catch-up")
 
         logger.info("EngineScheduler started — jobs loaded and processing")
+
+    async def _catch_up(self) -> None:
+        """Run once, one after the other, the jobs that ask for it and were due while nothing ran."""
+        try:
+            async with self._db_engine.begin() as conn:
+                rows = (await conn.execute(select(EngineCronJob).where(EngineCronJob.enabled))).mappings().all()
+            missed = [row for row in rows if (row.get("metadata_json") or row.get("metadata") or {}).get(CATCH_UP_KEY)
+                      and _missed_run(row["schedule"], row["last_run_at"])]
+            for row in missed:
+                logger.info("Job %s was due while the scheduler was down: running it once now", row["id"])
+                await self._execute_job(
+                    job_id=row["id"], agent_id=row["agent_id"], payload_type=row["payload_type"],
+                    payload=row["payload"], session_mode=row["session_mode"],
+                    max_duration=row["max_duration_seconds"], retry_count=row["retry_count"],
+                    model=row.get("model", "") or "", job_name=row["name"],
+                )
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Missed jobs not caught up: %s", exc)
 
     async def _recover_stale_running_jobs(self) -> None:
         """Convert stale `running` cron statuses into failed state on startup."""
@@ -642,7 +718,8 @@ class EngineScheduler:
             if job_id in retry_remove_ids:
                 continue
             try:
-                trigger = parse_schedule(row["schedule"])
+                trigger = parse_schedule(
+                    row["schedule"], first_run=_first_interval_run(row["schedule"], row.get("last_run_at")))
                 await self._scheduler.add_schedule(
                     _scheduler_dispatch,
                     trigger=trigger,
@@ -721,12 +798,15 @@ class EngineScheduler:
         retry_count: int,
         model: str = "",
         job_name: str = "",
+        manual: bool = False,
     ) -> None:
         """
         Execute a single cron job with concurrency control, timeout,
         and retry with exponential backoff.
+
+        ``manual``: somebody asked for this run, so the job's switch is not looked at.
         """
-        if not await self._cron_job_is_enabled(job_id):
+        if not manual and not await self._cron_job_is_enabled(job_id):
             logger.info("Skipping scheduled cron job %s because it is disabled or no longer present", job_id)
             return
         async with self._job_semaphore:
@@ -742,7 +822,7 @@ class EngineScheduler:
             dispatch_result: dict = {}
 
             while attempt < max_attempts:
-                if not await self._cron_job_is_enabled(job_id):
+                if not manual and not await self._cron_job_is_enabled(job_id):
                     logger.info("Skipping scheduled cron job %s because it became disabled", job_id)
                     return
                 start_time = time.monotonic()
@@ -1462,6 +1542,7 @@ class EngineScheduler:
                 session_mode=job["session_mode"],
                 max_duration=job["max_duration_seconds"],
                 retry_count=0,  # No retry for manual triggers
+                manual=True,
                 job_name=job.get("name", job_id),
             )
         )

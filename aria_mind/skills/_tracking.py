@@ -79,7 +79,8 @@ async def _api_post(endpoint: str, payload: dict) -> bool:
         return False
 
     last_exc = None
-    async with httpx.AsyncClient(timeout=5) as client:
+    key = os.environ.get("ARIA_API_KEY", "")
+    async with httpx.AsyncClient(timeout=5, headers={"X-API-Key": key} if key else None) as client:
         for base in bases:
             try:
                 resp = await client.post(f"{base}{endpoint}", json=payload)

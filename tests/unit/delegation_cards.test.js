@@ -95,15 +95,15 @@ function snapshot(entries, complete = true, scope_available = true) {
     return {parent_session_id: parent, scope_available, complete, entries};
 }
 
-test('partial snapshots hide old results without treating unseen entries as deleted', () => {
+test('a partial snapshot replaces old results without treating unseen entries as deleted', () => {
     const host = new Element('section');
     const view = cards.snapshotView(host);
     let request = view.begin(parent);
     assert.ok(view.apply(request, snapshot([row()])));
     assert.match(text(host), /answer/);
     request = view.begin(parent);
-    assert.ok(host.hidden);
-    assert.ok(!text(host).includes('answer'));
+    assert.ok(!host.hidden);
+    assert.match(text(host), /answer/);
     assert.ok(view.apply(request, snapshot([], false)));
     assert.match(text(host), /Partial snapshot/);
     assert.ok(!text(host).includes('answer'));

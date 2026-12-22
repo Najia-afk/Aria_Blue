@@ -29,6 +29,8 @@ retention:
     working_memory_checkpoint_hours: 24
   request_log:
     days: 14
+  knowledge_query_log:
+    days: 90
   runs:
     lifetime: forever
   tickets:

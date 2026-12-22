@@ -160,7 +160,8 @@ test('503 and network errors clear old results, show unavailable, and retry seri
     await flush();
     assert.match(text(h.host), /In progress/);
     h.fire();
-    assert.equal(h.host.hidden, true);
+    assert.equal(h.host.hidden, false); // the cards stay while the next answer is on its way
+    assert.match(text(h.host), /In progress/);
     h.calls[1].resolve({ ok: false, status: 503 });
     await flush();
     assert.match(text(h.host), /Delegated work unavailable/);

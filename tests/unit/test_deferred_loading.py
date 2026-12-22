@@ -482,3 +482,21 @@ def test_the_context_notice_counts_the_schemas(loop, tools):
     notice = sent[0][2][-1]
     assert notice["role"] == "system" and "[CONTEXT MONITOR]" in notice["content"]
     assert f"({schemas + 4:,} / {10 * schemas:,} tokens)" in notice["content"]
+
+
+def test_a_peers_turn_carries_no_tool_and_no_command(loop, tools, monkeypatch):
+    """What a peer is answered goes to the peer: its text can neither call a tool nor start a discussion."""
+    commands = AsyncMock(return_value=None)
+    monkeypatch.setattr(ChatEngine, "_handle_slash_command", commands)
+    monkeypatch.setattr(ChatEngine, "_build_actor_context", AsyncMock(return_value=[{"role": "user", "content": "x"}]))
+    send = ChatEngine.send_message
+
+    async def as_peer(self, session_id, content, **kwargs):
+        return await send(self, session_id, "/swarm " + content, enable_tools=True, actor_principal_id=uuid.uuid4(),
+                          external_actor_context={"request": "Review"})
+
+    monkeypatch.setattr(ChatEngine, "send_message", as_peer)
+    monkeypatch.setattr(sys.modules[__name__], "_names", lambda sent: sent)
+    response, sent, ran = loop([LLMResponse(content="Done.", finish_reason="stop")], OFF, tools)
+    assert response.content == "Done." and ran == [] and not sent[0][0]
+    commands.assert_not_awaited()

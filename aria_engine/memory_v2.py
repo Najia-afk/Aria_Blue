@@ -338,6 +338,20 @@ REPLACED_SOURCES = (
 # Every vector search asks for the current embedding space, so a row in this one is never recalled.
 # Its text, vector and former space stay with it: ``rollback`` puts it back.
 RETIRED_SPACE = "retired-v1"
+# A retired row holds the words its snippet was made from: it is never of a lower class than the snippet.
+RAISE_RETIRED = """
+    UPDATE aria_data.semantic_memories old SET sensitivity = new.sensitivity
+    FROM aria_data.semantic_memories new
+    WHERE old.superseded_by = new.id AND old.metadata->>'embedding_space' = :retired
+      AND array_position(CAST(:classes AS text[]), old.sensitivity) < array_position(CAST(:classes AS text[]), new.sensitivity)
+"""
+
+
+def in_use(model):
+    """The clause of the lists: rows that Memory v2 did not retire."""
+    return model.metadata_json["embedding_space"].astext.is_distinct_from(RETIRED_SPACE)
+
+
 GRAPH_JUNK = """
     SELECT e.id FROM aria_data.knowledge_entities e
     WHERE e.name IN ('not-a-uuid', 'also-not-a-uuid')
@@ -366,11 +380,14 @@ class _Plan(NamedTuple):
 async def _plan(db) -> _Plan:
     snippets, replaced = await build(db)
     stored = {row["id"]: row for row in await _rows(
-        db, "SELECT id, content, category, sensitivity FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
+        db, "SELECT id, content, category, sensitivity, metadata->>'embedding_space' AS space "
+            "FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
     changed = [snippet for snippet in snippets
-               if snippet.id not in stored or stored[snippet.id]["content"] != snippet.text]
+               if snippet.id not in stored or stored[snippet.id]["content"] != snippet.text
+               or stored[snippet.id].get("space") == RETIRED_SPACE]
     classes = memory_scope.classes()
     wanted = {snippet.id: snippet.sensitivity for snippet in snippets}
+    wanted_now = set(wanted)
     # A missing source may have become private or been deleted; never leave its old class agent-readable.
     wanted.update({row_id: "personal" for row_id, row in stored.items()
                    if row_id not in wanted and row["category"] in ("ticket", "day", "conversation", "delegation")})
@@ -382,7 +399,11 @@ async def _plan(db) -> _Plan:
     retire = {row["id"] for row in await _rows(
         db, "SELECT id FROM aria_data.semantic_memories WHERE source = ANY(:sources) "
             "AND metadata->>'embedding_space' IS DISTINCT FROM :retired", sources=list(REPLACED_SOURCES), retired=RETIRED_SPACE)}
-    return _Plan(snippets, replaced, set(stored), changed, reclassified, retire & set(replaced))
+    # A ticket that a newer one of the same title stands for, or that is gone: its snippet leaves the search too.
+    outdated = {row_id for row_id, row in stored.items()
+                if row_id not in wanted_now and row["category"] == "ticket" and row.get("space") != RETIRED_SPACE}
+    replaced = {**replaced, **{row_id: (None, "no longer the newest of its ticket") for row_id in outdated}}
+    return _Plan(snippets, replaced, set(stored), changed, reclassified, (retire & set(replaced)) | outdated)
 
 
 async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> dict[str, Any]:
@@ -424,6 +445,7 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
             "CAST(:vector AS vector), CAST(:meta AS jsonb), :importance, :source, :at, :sensitivity, 'server', :session) "
             "ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, summary = EXCLUDED.summary, embedding = EXCLUDED.embedding, "
             "metadata = semantic_memories.metadata || EXCLUDED.metadata, "
+            "created_at = EXCLUDED.created_at, importance = EXCLUDED.importance, "
             "sensitivity = CASE WHEN array_position(CAST(:classes AS text[]), semantic_memories.sensitivity) < "
             "array_position(CAST(:classes AS text[]), EXCLUDED.sensitivity) THEN EXCLUDED.sensitivity "
             "ELSE semantic_memories.sensitivity END WHERE semantic_memories.source = EXCLUDED.source"),
@@ -445,6 +467,7 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
             "metadata = metadata || jsonb_build_object('retired_space', metadata->'embedding_space', 'retired_at', now(), "
             "'retired_why', CAST(:why AS text), 'embedding_space', CAST(:retired AS text)) WHERE id = :id"),
             [{"id": row, "target": replaced[row][0], "why": replaced[row][1], "retired": RETIRED_SPACE} for row in retire])
+        await db.execute(sql(RAISE_RETIRED), {"retired": RETIRED_SPACE, "classes": list(classes)})
     await db.commit()
     return report
 

@@ -707,11 +707,9 @@ class AriaAPIClient(BaseSkill):
     ) -> SkillResult:
         """Get knowledge entities."""
         try:
-            url = f"/knowledge-graph/entities?limit={limit}"
-            if entity_type:
-                url += f"&type={entity_type}"
-            params = {"relation_type": relation_type} if relation_type else None
-            resp = await self._request_with_retry("GET", url, **({"params": params} if params else {}))
+            params = {"limit": limit, "type": entity_type, "relation_type": relation_type}
+            resp = await self._request_with_retry("GET", "/knowledge-graph/entities", params={
+                name: value for name, value in params.items() if value})
             data = resp.json()
             if isinstance(data, dict) and data.get("error"):
                 return SkillResult.fail(f"Failed to get entities: {data['error']}")

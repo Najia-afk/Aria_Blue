@@ -399,6 +399,8 @@ class ChatEngine:
 
         sid = uuid.UUID(str(session_id)) if not isinstance(session_id, uuid.UUID) else session_id
         external_actor_id = uuid.UUID(str(actor_principal_id)) if actor_principal_id else None
+        if external_actor_id is not None:
+            enable_tools = False  # the answer goes to the peer: it cannot ask her to read or do anything for it
         overall_start = time.monotonic()
 
         async with self._db_factory() as db:
@@ -503,7 +505,7 @@ class ChatEngine:
             # ── 2b. Slash command: /roundtable or /swarm ──────────────────
             slash_result = await self._handle_slash_command(
                 db, session, sid, content, overall_start
-            ) if not attachments else None
+            ) if not attachments and external_actor_id is None else None
             if slash_result is not None:
                 assistant_msg = EngineChatMessage(
                     id=uuid.UUID(slash_result.message_id),

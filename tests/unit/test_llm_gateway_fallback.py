@@ -543,3 +543,58 @@ async def test_usage_row_that_cannot_be_written_never_fails_the_call(usage, monk
         record.levelname == "WARNING" and "was not written (non-fatal): database is gone" in record.getMessage()
         for record in caplog.records
     )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_model_that_did_not_answer_in_time_is_asked_once_more(monkeypatch, streaming):
+    import asyncio
+
+    gateway = LLMGateway(EngineConfig())
+    gateway.LLM_TIMEOUT = 0.05
+    monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: [])
+    asked = []
+
+    async def answers(**kwargs):
+        asked.append(kwargs["model"])
+        if len(asked) == 1:
+            await asyncio.sleep(1)
+        if not streaming:
+            return _fake_response("second")
+
+        async def chunks():
+            delta = SimpleNamespace(content="second", tool_calls=None, reasoning_content=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason="stop")])
+        return chunks()
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=answers):
+        if streaming:
+            said = "".join([chunk.content async for chunk in gateway.stream(
+                messages=[{"role": "user", "content": "hi"}], model="selected", strict_model=True)])
+        else:
+            said = (await gateway.complete(
+                messages=[{"role": "user", "content": "hi"}], model="selected", strict_model=True)).content
+    assert said == "second" and len(asked) == 2 and len(set(asked)) == 1
+
+
+@pytest.mark.asyncio
+async def test_a_stream_that_falls_silent_ends_with_an_error(monkeypatch):
+    import asyncio
+
+    from aria_engine.exceptions import LLMError
+
+    gateway = LLMGateway(EngineConfig())
+    gateway.LLM_TIMEOUT = 0.05
+
+    async def answers(**_kwargs):
+        async def chunks():
+            delta = SimpleNamespace(content="begun", tool_calls=None, reasoning_content=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason=None)])
+            await asyncio.sleep(5)
+        return chunks()
+
+    seen = []
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=answers), pytest.raises(LLMError, match="timed out"):
+        async for chunk in gateway.stream(messages=[{"role": "user", "content": "hi"}], model="selected", strict_model=True):
+            seen.append(chunk.content)
+    assert seen == ["begun"]

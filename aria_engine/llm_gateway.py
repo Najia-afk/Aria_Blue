@@ -732,8 +732,9 @@ class LLMGateway:
         except Exception:
             return max(1, int(len(text.split()) * 1.35))
 
-    # Default timeout for LLM calls (seconds). Override via config.
-    LLM_TIMEOUT: float = 120.0
+    # Seconds one attempt may take. The free router answers 98 of 100 requests within this time, and
+    # the last candidate is asked a second time when it did not: another provider often answers.
+    LLM_TIMEOUT: float = 90.0
 
     async def complete(
         self,
@@ -887,6 +888,8 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
+                if isinstance(e, asyncio.TimeoutError) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
+                    candidates.append(candidate)
                 has_next = idx < len(candidates) - 1
                 quota_exhausted = self._is_quota_error(e, candidate)
                 if quota_exhausted:
@@ -993,7 +996,12 @@ class LLMGateway:
                     timeout=self.LLM_TIMEOUT,
                 )
 
-                async for chunk in response:
+                chunks = response.__aiter__()
+                while True:  # the limit is for each chunk: a provider that falls silent does not hold the turn
+                    try:
+                        chunk = await asyncio.wait_for(anext(chunks), timeout=self.LLM_TIMEOUT)
+                    except StopAsyncIteration:
+                        break
                     streamed_any_chunk = True
                     delta = chunk.choices[0].delta if chunk.choices else None
                     if not delta:
@@ -1050,7 +1058,9 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
-
+                if (isinstance(e, asyncio.TimeoutError) and not streamed_any_chunk
+                        and idx == len(candidates) - 1 and candidates.count(candidate) < 2):
+                    candidates.append(candidate)
                 has_next = idx < len(candidates) - 1
 
                 # If we've already emitted any chunk, we cannot safely switch

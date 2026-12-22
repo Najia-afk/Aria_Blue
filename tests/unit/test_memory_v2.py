@@ -115,7 +115,11 @@ def test_refresh_preserves_stricter_class_and_quarantines_missing_sources(monkey
     db.execute, db.commit, db.rollback = AsyncMock(), AsyncMock(), AsyncMock()
     embed = AsyncMock(return_value=[[0.1, 0.2]])
     report = asyncio.run(memory_v2.refresh(db, embed, {"embedding_dimensions": 2}))
-    upsert, updates = db.execute.await_args_list
+    upsert, updates, retired, raised = db.execute.await_args_list
+    assert "created_at = EXCLUDED.created_at, importance = EXCLUDED.importance" in str(upsert.args[0])
+    # The ticket that is gone leaves the search; a retired row is never of a lower class than its snippet.
+    assert [row["id"] for row in retired.args[1]] == [missing.id] and report["retired"] == 1
+    assert "old.superseded_by = new.id" in str(raised.args[0])
     assert "array_position" in str(upsert.args[0]) and "ELSE semantic_memories.sensitivity" in str(upsert.args[0])
     assert updates.args[1][0]["id"] == missing.id
     assert updates.args[1][0]["sensitivity"] == "personal"
@@ -219,3 +223,11 @@ def test_the_second_reading_decides_what_an_older_row_is_replaced_by(monkeypatch
         ([one], {"kept now": (None, "tool-call log"), "log": (None, "tool-call log")}),
         ([one], {"log": (None, "tool-call log")}), legacy=("kept now", "log"))
     assert writes == {"inserted": [one.id], "retired": ["log"]} and report["without_replacement"] == 1
+
+
+def test_a_retired_snippet_comes_back_when_its_ticket_is_the_newest_again(monkeypatch):
+    snippet = memory_v2._snippet("ticket", "one", "The same text.", 0.6, AT)
+    report, _ = _refresh(monkeypatch, ([snippet], {}), ([snippet], {}), stored=[
+        {"id": snippet.id, "content": snippet.text, "category": "ticket", "sensitivity": "internal",
+         "space": memory_v2.RETIRED_SPACE}])
+    assert report["stored"] == 1 and report["retired"] == 0

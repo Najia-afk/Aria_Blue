@@ -258,7 +258,7 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
         echo "[$(date -Iseconds)] NAS push skipped because a stale SMB mount could not be cleared."
     else
         NAS_MOUNT_DIR=$(mktemp -d /tmp/aria_nas_backup.XXXXXX)
-        NAS_PASS_ENC=$(python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1], safe=''))" "${NAS_PASS}")
+        NAS_PASS_ENC=$(printf '%s' "${NAS_PASS}" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
         if mount_smbfs "//${NAS_BACKUP_USER}:${NAS_PASS_ENC}@${NAS_BACKUP_HOST}/${NAS_BACKUP_SHARE}" "${NAS_MOUNT_DIR}" 2>&1; then
             NAS_SYNC_FAILED=false
             for local_run in "${BACKUP_ROOT}"/20??????_??????; do
@@ -359,6 +359,7 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
             if [ -f "${local_run}/private_config.tar.gz" ]; then
                 rm "${local_run}/private_config.tar.gz"
             fi
+            rm -f "${local_run}/SHA256SUMS"
             rm "${local_run}/.nas-verified"
             rmdir "${local_run}"
         fi

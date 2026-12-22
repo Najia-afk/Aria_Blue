@@ -774,3 +774,27 @@ def test_actor_session_lineage_survives_live_session_archival():
     assert not ExternalActorTask.__table__.c.session_id.foreign_keys
     assert not ExternalActorEvent.__table__.c.session_id.foreign_keys
     assert next(iter(ExternalActorEvent.__table__.c.task_id.foreign_keys)).ondelete == "CASCADE"
+
+
+@pytest.mark.parametrize("error, status", [("busy", "unavailable"), ("crash", "failed")])
+def test_no_failed_turn_leaves_the_message_running(api, monkeypatch, error, status):
+    import routers.engine_chat as engine_chat
+    from aria_engine.exceptions import SessionBusy
+
+    async def fails(*_args, **_kwargs):
+        raise SessionBusy("busy") if error == "busy" else RuntimeError("synthetic")
+
+    monkeypatch.setattr(engine_chat, "_get_engine", lambda: object())
+    monkeypatch.setattr(engine_chat, "send_actor_message", fails)
+    answer = api.client.post(f"/engine/actors/peer/tasks/{TASK_ID}/messages", headers=_peer_headers(),
+                             json={"event_id": _new_event(), "content": "Please review", "to_aria": True})
+    assert answer.status_code == 200 and answer.json()["event"]["turn_status"] == status
+
+
+@pytest.mark.parametrize("said, code, stored", [("cancelled", 200, "cancelled"), ("running", 422, "pending")])
+def test_a_result_is_stored_as_what_it_says(api, said, code, stored):
+    answer = api.client.post(f"/engine/actors/peer/tasks/{TASK_ID}/events", headers=_peer_headers(),
+                             json={"event_id": _new_event(), "kind": "result", "status": said, "payload": {}})
+    assert answer.status_code == code, answer.text
+    task = next(task for task in api.db.tasks if task.id == TASK_ID)
+    assert task.status == stored and (getattr(task, "cancelled_at", None) is not None) is (said == "cancelled")
