@@ -110,7 +110,7 @@ async def _start_background_delegation(chat_engine, prompt_assembler):
     from routers import engine_chat
 
     engine_chat._BACKGROUND_DELEGATION_ENABLED = False
-    if os.getenv("ARIA_BACKGROUND_DELEGATION_ENABLED", "").strip().lower() != "true":
+    if os.getenv("ARIA_BACKGROUND_DELEGATION_ENABLED", "true").strip().lower() != "true":
         return None
     worker = None
     try:

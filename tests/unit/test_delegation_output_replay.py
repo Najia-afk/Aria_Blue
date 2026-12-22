@@ -162,14 +162,11 @@ def _delegation_statuses(api):
     ]
 
 
-@pytest.mark.parametrize("setting", [None, "", "false", "1", "yes"])
-def test_background_delegation_is_off_without_explicit_true(api, monkeypatch, setting):
+@pytest.mark.parametrize("setting", ["", "false", "1", "yes"])
+def test_background_delegation_is_off_for_any_value_but_true(api, monkeypatch, setting):
     import main
 
-    if setting is None:
-        monkeypatch.delenv("ARIA_BACKGROUND_DELEGATION_ENABLED", raising=False)
-    else:
-        monkeypatch.setenv("ARIA_BACKGROUND_DELEGATION_ENABLED", setting)
+    monkeypatch.setenv("ARIA_BACKGROUND_DELEGATION_ENABLED", setting)
     constructor = MagicMock()
     monkeypatch.setitem(sys.modules, "background_delegation", SimpleNamespace(BackgroundDelegationWorker=constructor))
     monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
@@ -236,6 +233,7 @@ def test_background_worker_construction_failure_leaves_routes_unavailable(api, m
 
 
 @pytest.mark.parametrize("setting,worker_fails,engine_fails,context_fails,stop_fails,start_cancelled,start_aborted", [
+    ("false", False, False, False, False, False, False),
     (None, False, False, False, False, False, False),
     ("true", False, False, False, False, False, False),
     ("true", True, False, False, False, False, False),
@@ -337,7 +335,7 @@ def test_background_delegation_actual_api_lifespan(
         try:
             async with main.lifespan(FastAPI()):
                 assert not start_cancelled and not start_aborted
-                assert _delegation_statuses(api) == ([403, 403, 403] if setting and not worker_fails and not engine_fails
+                assert _delegation_statuses(api) == ([403, 403, 403] if setting != "false" and not worker_fails and not engine_fails
                                                     else [503, 503, 503])
                 if context_fails:
                     raise ValueError("lifespan body failed")
@@ -367,7 +365,7 @@ def test_background_delegation_actual_api_lifespan(
         assert _delegation_statuses(api) == [503, 503, 503]
 
     asyncio.run(scenario())
-    if setting and not engine_fails:
+    if setting != "false" and not engine_fails:
         constructor.assert_called_once()
         worker.start.assert_awaited_once()
         if start_aborted:

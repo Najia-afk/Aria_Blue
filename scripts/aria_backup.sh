@@ -156,6 +156,16 @@ echo "[$(date -Iseconds)] litellm schema backup: ${LITELLM_SCHEMA_FILE} (${LITEL
 tar -czf "${RUN_DIR}/aria_memories.tar.gz" -C "${ARIA_DIR}" aria_memories
 tar -tzf "${RUN_DIR}/aria_memories.tar.gz" >/dev/null
 
+# Settings and login tokens, which Git does not hold (the X login was lost for want of this copy).
+private=()
+for name in stacks/brain/.env stacks/brain/secrets; do
+    [ -e "${ARIA_DIR}/${name}" ] && private+=("${name}")
+done
+if [ "${#private[@]}" -gt 0 ]; then
+    (umask 077 && tar -czf "${RUN_DIR}/private_config.tar.gz" --exclude '*.tmp' -C "${ARIA_DIR}" "${private[@]}")
+    tar -tzf "${RUN_DIR}/private_config.tar.gz" >/dev/null
+fi
+
 # Also create a lightweight JSON export for quick inspection.
 # Keep this schema-safe across table/column changes to avoid backup failures.
 if ! docker exec "${DB_CONTAINER}" psql -U "${DB_USER}" -d "${DB_NAME}" -t -A -c "
@@ -277,6 +287,9 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
                 if [ -f "${local_run}/aria_memories.tar.gz" ]; then
                     files+=(./aria_memories.tar.gz)
                 fi
+                if [ -f "${local_run}/private_config.tar.gz" ]; then
+                    files+=(./private_config.tar.gz)
+                fi
                 if [ ! -L "${remote_run}" ] &&
                     rsync -rt --ignore-existing "${local_run}/" "${remote_run}/" &&
                     (cd "${local_run}" && shasum -a 256 ./*.sql.gz "${files[@]}") |
@@ -342,6 +355,9 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
             fi
             if [ -f "${local_run}/aria_memories.tar.gz" ]; then
                 rm "${local_run}/aria_memories.tar.gz"
+            fi
+            if [ -f "${local_run}/private_config.tar.gz" ]; then
+                rm "${local_run}/private_config.tar.gz"
             fi
             rm "${local_run}/.nas-verified"
             rmdir "${local_run}"

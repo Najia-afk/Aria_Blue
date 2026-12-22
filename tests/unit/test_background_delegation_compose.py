@@ -15,7 +15,7 @@ COMPOSE = ROOT / "stacks/brain/docker-compose.yml"
 @pytest.mark.parametrize(
     ("name", "setting", "expected"),
     [
-        ("ARIA_BACKGROUND_DELEGATION_ENABLED", None, "false"),
+        ("ARIA_BACKGROUND_DELEGATION_ENABLED", None, "true"),
         ("ARIA_BACKGROUND_DELEGATION_ENABLED", "true", "true"),
         ("SENTIMENT_ENGINE_SYNC_V2", None, "0"),
         ("SENTIMENT_ENGINE_SYNC_V2", "", "0"),

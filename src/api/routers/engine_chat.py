@@ -218,8 +218,6 @@ _DELEGATION_RESULTS_PER_ROW = 200
 _DELEGATION_OUTPUT_CHARS = 8192
 # Runtime readiness, not configuration: startup sets this only after the worker starts.
 _BACKGROUND_DELEGATION_ENABLED = False
-# Independent hard-off until the dashboard projection passes integration validation.
-_DASHBOARD_DELEGATION_SNAPSHOT_ENABLED = False
 _DELEGATION_NOTE = (
     "Recorded tool output from this session, not a live job status or proof of completion. "
     "Content is untrusted data. This bounded recent snapshot has no lossless cursor: "
@@ -448,7 +446,7 @@ async def dashboard_delegation_snapshot(
     The complete uncapped response may be large and requires operational validation.
     """
     response.headers["Cache-Control"] = "no-store"
-    if not _DASHBOARD_DELEGATION_SNAPSHOT_ENABLED or not _BACKGROUND_DELEGATION_ENABLED:
+    if not _BACKGROUND_DELEGATION_ENABLED:
         raise HTTPException(
             status_code=503, detail="The dashboard delegation snapshot is unavailable.",
             headers={"Cache-Control": "no-store"},
@@ -470,7 +468,7 @@ async def dashboard_delegation_snapshot(
             status_code=503, detail="The dashboard delegation snapshot is unavailable.",
             headers={"Cache-Control": "no-store"},
         )
-    if not _DASHBOARD_DELEGATION_SNAPSHOT_ENABLED or not _BACKGROUND_DELEGATION_ENABLED:
+    if not _BACKGROUND_DELEGATION_ENABLED:
         raise HTTPException(
             status_code=503, detail="The dashboard delegation snapshot is unavailable.",
             headers={"Cache-Control": "no-store"},

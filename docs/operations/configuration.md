@@ -11,23 +11,16 @@ What the stack is told from outside the code. The first start is the [quick star
 
 ### Background delegation
 
-The API process can opt in with `ARIA_BACKGROUND_DELEGATION_ENABLED=true` (case-insensitive,
-surrounding whitespace ignored). It is off for all other values and when unset. Set it in
-`stacks/brain/.env` for Compose or in the API process environment for a direct start; Compose
-passes it to `aria-api` and defaults it to `false`.
-The delegation endpoints remain unavailable (HTTP 503) unless the worker starts successfully.
-If startup checks fail, the API continues without background delegation and logs the failure;
-restart after correcting it. The ticket executor's `enabled` setting in
-`aria_engine/tickets/tickets.yaml` also controls whether the worker processes queued work.
+An agent can hand a task to another agent and go on; the result comes back to its chat, and the chat
+page shows the task as a card. This is on. `ARIA_BACKGROUND_DELEGATION_ENABLED=false` in
+`stacks/brain/.env` turns it off after `aria-api` is recreated.
+The delegation endpoints answer 503 until the worker has started. If its startup checks fail, the API
+runs without it and logs the failure; restart after correcting it. The ticket executor's `enabled`
+setting in `aria_engine/tickets/tickets.yaml` also controls whether the worker processes queued work.
 
-The experimental chat cards have an independently hard-off UI gate as well as a per-browser
-opt-in; browser storage alone cannot enable them. The server feed also remains hard-off pending
-private-history erasure, PostgreSQL concurrency, payload-size and end-to-end validation.
-The existing dashboard has no login: anyone who can reach it may see results if the feed is
-enabled. The gates are not access control. Erasure cannot revoke bytes already delivered or stop
-external work, and existing session records and logs may persist.
-After a private-session deletion is requested, this tab hides the session even if the request
-fails or its outcome is uncertain; a reload does not establish that deletion succeeded.
+Ending a private session deletes the work it handed on, with its messages and results
+(`aria_engine/private_session.py`). It cannot stop a model provider that is already answering.
+The dashboard has no login: whoever can reach it sees these cards, as they see the chats.
 
 ## Retention
 

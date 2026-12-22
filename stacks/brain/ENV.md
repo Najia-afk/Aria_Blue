@@ -151,7 +151,7 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `ARIA_BACKGROUND_DELEGATION_ENABLED` | `false` | — | Opt in to API background delegation; the worker's startup checks must pass. See [configuration](../../docs/operations/configuration.md#background-delegation) |
+| `ARIA_BACKGROUND_DELEGATION_ENABLED` | `true` | — | Agents work in the background on tasks they hand each other; the worker's startup checks must pass. See [configuration](../../docs/operations/configuration.md#background-delegation) |
 | `ENGINE_DEBUG` | `false` | — | Enable verbose engine debug logging |
 | `ENGINE_MEM_LIMIT` | `512m` | — | Docker memory limit for aria-engine container |
 | `ENGINE_CPU_LIMIT` | `1.0` | — | Docker CPU limit for aria-engine container |

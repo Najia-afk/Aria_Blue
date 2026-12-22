@@ -317,7 +317,7 @@ def test_latest_terminal_uses_end_time_and_includes_unknown_time(store):
     assert next(row for row in rows if row["entry_id"] == str(unknown_time))["terminal_time_known"] is False
 
 
-def test_route_requires_both_flags_and_never_queries_while_disabled(monkeypatch):
+def test_route_never_queries_while_the_worker_is_not_running(monkeypatch):
     from routers import engine_chat
 
     factory = Mock(side_effect=AssertionError("disabled route accessed database"))
@@ -326,11 +326,9 @@ def test_route_requires_both_flags_and_never_queries_while_disabled(monkeypatch)
     app.dependency_overrides[engine_chat._get_engine] = lambda: SimpleNamespace(_db_factory=factory)
     client = TestClient(app)
     path = f"/engine/chat/delegation-snapshot/{uuid.uuid4()}"
-    for feed, worker in ((False, False), (False, True), (True, False)):
-        monkeypatch.setattr(engine_chat, "_DASHBOARD_DELEGATION_SNAPSHOT_ENABLED", feed)
-        monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", worker)
-        response = client.get(path)
-        assert response.status_code == 503 and response.headers["cache-control"] == "no-store"
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", False)
+    response = client.get(path)
+    assert response.status_code == 503 and response.headers["cache-control"] == "no-store"
     factory.assert_not_called()
 
 
@@ -355,7 +353,6 @@ def test_enabled_route_reads_once_and_disables_cache(monkeypatch):
     })
     monkeypatch.setattr(delegation_projection, "dashboard_delegation_snapshot", read)
     monkeypatch.setattr(delegation_projection, "binding_schema_available", AsyncMock(return_value=True))
-    monkeypatch.setattr(engine_chat, "_DASHBOARD_DELEGATION_SNAPSHOT_ENABLED", True)
     monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
     app = FastAPI()
     app.include_router(engine_chat.router)
@@ -382,7 +379,6 @@ def test_route_rejects_missing_binding_schema(monkeypatch):
     read = AsyncMock()
     monkeypatch.setattr(delegation_projection, "dashboard_delegation_snapshot", read)
     monkeypatch.setattr(delegation_projection, "binding_schema_available", AsyncMock(return_value=False))
-    monkeypatch.setattr(engine_chat, "_DASHBOARD_DELEGATION_SNAPSHOT_ENABLED", True)
     monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
     app = FastAPI()
     app.include_router(engine_chat.router)
@@ -411,7 +407,6 @@ def test_route_discards_snapshot_if_worker_stops_during_read(monkeypatch):
 
     monkeypatch.setattr(delegation_projection, "dashboard_delegation_snapshot", read)
     monkeypatch.setattr(delegation_projection, "binding_schema_available", AsyncMock(return_value=True))
-    monkeypatch.setattr(engine_chat, "_DASHBOARD_DELEGATION_SNAPSHOT_ENABLED", True)
     monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
     app = FastAPI()
     app.include_router(engine_chat.router)

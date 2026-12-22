@@ -19,13 +19,15 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import delete, func, select
+from sqlalchemy import String, cast, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from caller_scope import caller_scope
 from config import ARIA_AGENTS_ROOT
 from db.models import (
     AgentSession,
+    EngineChatSession,
+    EngineChatSessionArchive,
     SemanticMemory,
     SentimentEvent,
     SessionMessage,
@@ -1023,6 +1025,14 @@ async def get_sentiment_history(category: str = "sentiment",
             .order_by(SentimentEvent.created_at.desc())
             .limit(fetch_limit)
         )
+        reader = memory_scope.as_scope(scope).reader
+        if memory_scope.narrows(reader):
+            # The copy of a message holds no class: its session does, and one that is gone proves nothing.
+            readable = [
+                select(cast(session.id, String)).where(memory_scope.readable(session, reader))
+                for session in (EngineChatSession, EngineChatSessionArchive)
+            ]
+            event_stmt = event_stmt.where(or_(*(SentimentEvent.external_session_id.in_(ids) for ids in readable)))
         # Apply optional speaker / agent_id filters
         if speaker:
             event_stmt = event_stmt.where(SentimentEvent.speaker == speaker)

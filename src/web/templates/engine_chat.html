@@ -2049,27 +2049,17 @@ main:has(.chat-container) > .container {
     const userDisplayName = '{{ user_display_name | default("User") }}';
     let currentAgentId = 'aria';  // updated when session loads
 
-    const delegationVerified = false;
-    let delegationEnabled = false;
-    try { delegationEnabled = delegationVerified && localStorage.getItem('aria_delegation_cards_enabled') === 'true'; }
-    catch (_) { /* Storage may be disabled; leave the UI off. */ }
     let delegationPoll = { setSession() {}, stop() {}, erase() {} };
-    if (delegationEnabled) {
-        try {
-            delegationPoll = AriaDelegationPoll.create({
-                enabled: true,
-                host: document.getElementById('delegationSnapshot'),
-                cards: AriaDelegationCards,
-                fetchSnapshot: (sid, signal) => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store', signal}),
-                setTimer: (fn, delay) => setTimeout(fn, delay),
-                clearTimer: id => clearTimeout(id),
-            });
-        } catch (_) {
-            const host = document.getElementById('delegationSnapshot');
-            host.textContent = 'Delegated work unavailable.';
-            host.hidden = false;
-        }
-    }
+    try {
+        delegationPoll = AriaDelegationPoll.create({
+            enabled: true,
+            host: document.getElementById('delegationSnapshot'),
+            cards: AriaDelegationCards,
+            fetchSnapshot: (sid, signal) => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store', signal}),
+            setTimer: (fn, delay) => setTimeout(fn, delay),
+            clearTimer: id => clearTimeout(id),
+        });
+    } catch (_) { /* a browser without AbortController: the chat works, the cards stay hidden */ }
     function composerSnapshot() {
         const input = document.getElementById('chatInput');
         return {

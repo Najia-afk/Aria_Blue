@@ -188,9 +188,8 @@ test('partial and missing scopes do not revive stale content or disturb chat sta
     assert.deepEqual(chat, { draft: 'in progress', stream: 'streaming', scrollTop: 321 });
 });
 
-test('template wires the default-off gate, session changes and erase before network deletion', () => {
+test('template wires the cards, session changes and erase before network deletion', () => {
     const template = fs.readFileSync(path.join(__dirname, '../../src/web/templates/engine_chat.html'), 'utf8');
-    assert.match(template, /localStorage\.getItem\('aria_delegation_cards_enabled'\) === 'true'/);
     assert.match(template, /\/api\/engine\/chat\/delegation-snapshot\/\$\{encodeURIComponent\(sid\)\}/);
     assert.match(template, /async function switchSession\(sid\)[\s\S]*?delegationPoll\.setSession\(sid\)/);
     assert.match(template, /async function createNewSession\(\)[\s\S]*?delegationPoll\.stop\(\)/);
@@ -202,20 +201,13 @@ test('template wires the default-off gate, session changes and erase before netw
     assert.doesNotThrow(() => new vm.Script(main[1].replace(/\{\{[^]*?\}\}/g, '')));
 });
 
-test('hard-off UI ignores browser opt-in; missing scripts do not break chat', () => {
+test('missing scripts do not break chat and leave the cards hidden', () => {
     const template = fs.readFileSync(path.join(__dirname, '../../src/web/templates/engine_chat.html'), 'utf8');
-    const setup = template.match(/    const delegationVerified = false;[^]*?(?=    function composerSnapshot)/);
+    const setup = template.match(/    let delegationPoll = [^]*?(?=    function composerSnapshot)/);
     assert.ok(setup);
-    for (const verified of [false, true]) {
-        const host = new Element('section');
-        host.hidden = true;
-        const context = {
-            localStorage: {getItem: () => 'true'},
-            document: {getElementById: () => host},
-        };
-        const source = setup[0].replace('const delegationVerified = false;', `const delegationVerified = ${verified};`);
-        assert.doesNotThrow(() => vm.runInNewContext(source + '\ndelegationPoll.setSession("x");', context));
-        assert.equal(host.hidden, !verified);
-        assert.equal(host.textContent, verified ? 'Delegated work unavailable.' : '');
-    }
+    const host = new Element('section');
+    host.hidden = true;
+    const context = { document: {getElementById: () => host} };
+    assert.doesNotThrow(() => vm.runInNewContext(setup[0] + '\ndelegationPoll.setSession("x");', context));
+    assert.equal(host.hidden, true);
 });

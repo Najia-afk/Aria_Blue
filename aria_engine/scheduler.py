@@ -126,7 +126,7 @@ logger = logging.getLogger("aria.engine.scheduler")
 
 # Maximum concurrent job executions
 MAX_CONCURRENT_JOBS = 5
-SCHEDULER_RECONCILE_SECONDS = 5.0
+SCHEDULER_RECONCILE_SECONDS = 30.0
 
 # S-158: the hand-off of a job's last answer to its next run, a working-memory row
 # cron_output/last_<job>. Its TTL must outlive the job's interval; the longest is weekly.

@@ -337,7 +337,8 @@ async def _forget_private_callers(db, batch: list) -> None:
         ids = set(named.values())
         for statement in (
             select(EngineChatSession.id).where(EngineChatSession.id.in_(ids), private_session.kept_sessions()),
-            select(EngineChatSessionArchive.id).where(EngineChatSessionArchive.id.in_(ids)),
+            select(EngineChatSessionArchive.id).where(EngineChatSessionArchive.id.in_(ids),
+                                               EngineChatSessionArchive.id.notin_(private_session.private_session_ids())),
         ):
             kept.update((await db.execute(statement)).scalars())
     for row in batch:
