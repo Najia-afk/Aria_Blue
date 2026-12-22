@@ -184,7 +184,8 @@ def _seedable():
 
 
 @pytest.mark.asyncio
-async def test_seeding_stores_each_text_once_whatever_skip_existing_says(routes):
+async def test_seeding_stores_each_text_once_whatever_skip_existing_says(routes, monkeypatch):
+    monkeypatch.setattr("aria_engine.memory_v2.active", AsyncMock(return_value=False))
     store = _Store(**_seedable())
     read = {"errors": 0, "sources": {"thoughts": 3, "activities": 1, "archived_sessions": 2}}
 
@@ -197,3 +198,16 @@ async def test_seeding_stores_each_text_once_whatever_skip_existing_says(routes)
     assert await seed(skip_existing=True) == {"seeded": 0, "skipped": 6, **read}
     assert len(store.rows) == 4 and routes.embed.await_count == 4   # nothing inserted, nothing embedded again
     assert _asked_as_the_index_is_built(store)
+
+
+@pytest.mark.asyncio
+async def test_once_memory_v2_is_in_use_seeding_copies_no_raw_log(routes, monkeypatch):
+    store = _Store(**_seedable())
+    refresh = AsyncMock(return_value={"stored": 2, "snippets": 5, "retired": 0})
+    monkeypatch.setattr("aria_engine.memory_v2.active", AsyncMock(return_value=True))
+    monkeypatch.setattr("aria_engine.memory_v2.refresh", refresh)
+
+    answer = await routes.analysis.seed_semantic_memories(limit=10, db=store)
+
+    assert (answer["seeded"], answer["skipped"], answer["memory_version"]) == (2, 3, "v2")
+    assert store.rows == []

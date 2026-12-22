@@ -310,7 +310,7 @@ def _in_step(rows: list, file_hash: str, chunk_count: int) -> bool:
     space = get_embedding_space()
     return len(rows) == chunk_count and all(
         (row.metadata_json or {}).get("file_hash", (row.metadata_json or {}).get("content_hash")) == file_hash
-        and (row.metadata_json or {}).get("embedding_space") == space
+        and (row.metadata_json or {}).get("retired_space", (row.metadata_json or {}).get("embedding_space")) == space
         for row in rows
     )
 

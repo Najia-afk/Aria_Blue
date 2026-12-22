@@ -342,6 +342,21 @@ async def _already_stored(db: AsyncSession, source: str, content: str) -> bool:
     return found.scalar_one_or_none() is not None
 
 
+async def _refresh_memory_v2(db: AsyncSession) -> dict:
+    """Memory v2 is in use: raw logs are not copied; new tickets, chats and days become snippets."""
+    from aria_engine import memory_v2
+
+    async def embed(texts: list[str]) -> list[list[float]]:
+        return [await _generate_embedding(text) for text in texts]
+
+    report = await memory_v2.refresh(db, embed, embedding_metadata())
+    from aria_engine.memory_cache import get_memory_cache
+
+    get_memory_cache().invalidate_semantic()
+    return {"seeded": report["stored"], "skipped": report["snippets"] - report["stored"], "errors": 0,
+            "retired": report["retired"], "memory_version": memory_v2.VERSION}
+
+
 @router.post("/seed-memories")
 async def seed_semantic_memories(
     limit: int = 200,
@@ -363,6 +378,11 @@ async def seed_semantic_memories(
     ``not_stored``, what it did not store.
     """
     import logging
+
+    from aria_engine import memory_v2
+
+    if await memory_v2.active(db):
+        return await _refresh_memory_v2(db)
 
     logger = logging.getLogger("aria.analysis.seed")
     seeded = 0

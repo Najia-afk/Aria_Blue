@@ -304,6 +304,7 @@ async def test_seeding_stores_outcomes_and_counts_what_it_does_not_store(monkeyp
     result.scalar_one_or_none.return_value = None
     database = SimpleNamespace(execute=AsyncMock(return_value=result), add=MagicMock(), commit=AsyncMock())
     monkeypatch.setattr(analysis, "_generate_embedding", AsyncMock(return_value=[0.1] * get_embedding_dimensions()))
+    monkeypatch.setattr("aria_engine.memory_v2.active", AsyncMock(return_value=False))
 
     answer = await analysis.seed_semantic_memories(limit=5, skip_existing=True, db=database)
 

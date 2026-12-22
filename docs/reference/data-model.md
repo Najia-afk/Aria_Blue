@@ -103,8 +103,8 @@ Model `KnowledgeEntity`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_kg_entity_name` (name), `idx_kg_entity_type` (type), `idx_kg_entity_created` (created_at), `idx_kg_properties_gin` (properties)
-- Written by: `src/api/routers/knowledge.py` (insert)
-- Clean-up: not stated in the model
+- Written by: `aria_engine/memory_v2.py` (update, delete); `src/api/routers/knowledge.py` (insert)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/memory_v2.py`
 
 ### aria_data.knowledge_relations
 
@@ -343,8 +343,8 @@ Model `SemanticMemory`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_semantic_category` (category), `idx_semantic_importance` (importance), `idx_semantic_created` (created_at), `idx_semantic_source` (source), `idx_semantic_source_content_md5` (source, text('md5(content)')), `idx_semantic_cat_importance` (category, importance), `idx_semantic_accessed` (accessed_at)
-- Written by: `aria_engine/memory_file_ingest.py` (insert, update, delete); `src/api/cleanup_commands.py` (update); `src/api/routers/analysis.py` (insert); `src/api/routers/memories.py` (insert, update); `src/api/routers/sentiment.py` (insert, delete)
-- Clean-up: not stated in the model; rows are deleted by `aria_engine/memory_file_ingest.py`, `src/api/routers/sentiment.py`
+- Written by: `aria_engine/memory_file_ingest.py` (insert, update, delete); `aria_engine/memory_v2.py` (insert, update, delete); `src/api/cleanup_commands.py` (update); `src/api/routers/analysis.py` (insert); `src/api/routers/memories.py` (insert, update); `src/api/routers/sentiment.py` (insert, delete)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/memory_file_ingest.py`, `aria_engine/memory_v2.py`, `src/api/routers/sentiment.py`
 
 ### aria_data.pattern_findings
 
@@ -741,7 +741,7 @@ Model `EngineChatMessageArchive`. Archived copy of engine chat messages (interna
 - Foreign keys: `session_id` → `aria_engine.chat_sessions_archive.id` (on delete CASCADE)
 - Unique: none
 - Indexes: `idx_ecma_session` (session_id), `idx_ecma_role` (role), `idx_ecma_created` (created_at), `idx_ecma_archived` (archived_at), `idx_ecma_session_created` (session_id, created_at), `idx_ecma_content_trgm` (content)
-- Written by: `aria_engine/session_manager.py` (insert); `scripts/embed_archive.py` (update); `src/api/routers/engine_roundtable.py` (insert)
+- Written by: `aria_engine/memory_v2.py` (update); `aria_engine/session_manager.py` (insert); `scripts/embed_archive.py` (update); `src/api/routers/engine_roundtable.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_engine.cron_jobs

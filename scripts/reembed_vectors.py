@@ -71,7 +71,7 @@ def _replacement_metadata(
 
 
 async def _reembed(*, apply: bool, audit_path: Path | None, limit: int) -> dict[str, Any]:
-    from sqlalchemy import func, select, update
+    from sqlalchemy import and_, func, select, update
     from db.models import EngineChatMessage, EngineChatMessageArchive, SemanticMemory, SessionMessage
     from db.session import AsyncSessionLocal, async_engine, litellm_engine
 
@@ -139,7 +139,10 @@ async def _reembed(*, apply: bool, audit_path: Path | None, limit: int) -> dict[
                         raise ValueError(f"sentiment row {row.id}: {exc}") from exc
             for table in tables:
                 name = f"{table.__table__.schema}.{table.__tablename__}"
-                stale_space = table.metadata_json["embedding_space"].astext.is_distinct_from(space)
+                stale_space = and_(
+                    table.metadata_json["embedding_space"].astext.is_distinct_from(space),
+                    table.metadata_json["embedding_space"].astext.is_distinct_from("retired-v1"),  # memory v2
+                )
                 candidates = (
                     table.embedding.is_not(None),
                     table.content != "",
