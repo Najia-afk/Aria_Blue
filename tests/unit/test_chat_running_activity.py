@@ -100,6 +100,18 @@ def test_manual_scheduled_disclosure_starts_visible_and_supports_keyboard(page):
     assert errors == []
 
 
+def test_scheduled_disclosure_threshold_counts_unicode_code_points(page):
+    open_running_chat(page, history=[
+        {"id": "ascii-short", "role": "user", "content": "a" * 999},
+        {"id": "ascii-long", "role": "user", "content": "a" * 1000},
+        {"id": "emoji-short", "role": "user", "content": "🧡" * 999},
+        {"id": "emoji-long", "role": "user", "content": "🧡" * 1000},
+    ])
+    messages = page.locator(".message.user")
+    assert messages.count() == 4
+    assert [messages.nth(i).locator(".scheduled-message-toggle").count() for i in range(4)] == [0, 1, 0, 1]
+
+
 def test_manual_scheduled_disclosure_retains_choice_across_refresh_and_switch(page):
     state, errors = open_running_chat(page, history=[
         {"id": "long-user", "role": "user", "content": "fixture " * 160},

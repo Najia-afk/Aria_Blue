@@ -4114,7 +4114,7 @@ main:has(.chat-container) > .container {
                         sessionId: sid,
                         messageId: m.messageId,
                         scheduledMessageLabel: stype === 'cron' && m.role === 'user'
-                            && m._participant?.participant_kind !== 'external_actor' && m._content.length >= 1000
+                            && m._participant?.participant_kind !== 'external_actor' && Array.from(m._content).length >= 1000
                             ? scheduledMessageLabel : null,
                     };
                     const key = JSON.stringify([m.role, m._content, options, m._execTrace]);
