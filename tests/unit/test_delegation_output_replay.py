@@ -593,6 +593,129 @@ def test_background_enqueue_is_parent_bound_idempotent_and_does_not_run_provider
     assert api.client.post("/engine/chat/delegations", json=body).status_code == 403
 
 
+@pytest.mark.parametrize(
+    ("enabled", "stored_privacy", "claimed_privacy", "expected"),
+    [(False, "private", "normal", None),
+     (True, "private", "normal", "private-delegation"),
+     (True, "normal", "private", "unknown")],
+)
+def test_new_delegation_privacy_uses_verified_server_session(
+    api, monkeypatch, enabled, stored_privacy, claimed_privacy, expected,
+):
+    from aria_engine import tool_registry
+    from routers import ticket_queue
+
+    observations, completions = [], []
+    log = SimpleNamespace(
+        PRIVATE_DELEGATION="private-delegation", OTHER="other", UNKNOWN="unknown",
+        observe_delegation_privacy=lambda scope, value, ids: observations.append((scope, value, ids)),
+        complete_delegation_privacy=lambda scope: completions.append(scope),
+    )
+    monkeypatch.setitem(sys.modules, "request_log", log)
+    store = _QueueStore()
+    store.sessions[PARENT].privacy_mode = stored_privacy
+    api.client.app.dependency_overrides[engine_chat._get_engine] = lambda: SimpleNamespace(_db_factory=lambda: store)
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
+    monkeypatch.setattr(engine_chat, "_DELEGATION_PRIVACY_PRODUCER_ENABLED", enabled)
+    monkeypatch.setattr(ticket_queue, "_agent_of_focus", lambda: {"research": "creator"})
+    monkeypatch.setattr(tool_registry, "is_agent_isolated", AsyncMock(return_value=False))
+    monkeypatch.setattr(deps, "calling_session_class", AsyncMock(return_value="agent"))
+    body = {"request_id": str(uuid.uuid4()), "task": "Check facts.", "focus": "research"}
+    headers = {**_headers(), "X-Aria-Privacy": claimed_privacy}
+    assert api.client.post("/engine/chat/delegations", json=body, headers=headers).status_code == 202
+    if expected is None:
+        assert observations == [] and completions == []
+    else:
+        assert len(observations) == 1 and completions == []
+        assert observations[0][1:] == (expected, (PARENT,))
+    assert api.client.post("/engine/chat/delegations", json=body).status_code == 403
+    assert len(observations) == (expected is not None)
+    assert api.client.post("/engine/chat/delegations", json=body, headers=_headers()).json()["repeated"]
+    assert len(observations) == (expected is not None)
+
+
+def test_delegation_commit_failure_does_not_seal_privacy(api, monkeypatch):
+    from sqlalchemy.exc import DBAPIError
+    from aria_engine import tool_registry
+    from routers import ticket_queue
+
+    observations = []
+    monkeypatch.setitem(sys.modules, "request_log", SimpleNamespace(
+        PRIVATE_DELEGATION="private-delegation", OTHER="other", UNKNOWN="unknown",
+        observe_delegation_privacy=lambda *args: observations.append(args),
+        complete_delegation_privacy=lambda *args: observations.append(args),
+    ))
+    store = _QueueStore()
+    store.commit = AsyncMock(side_effect=DBAPIError("commit", {}, Exception("failed")))
+    api.client.app.dependency_overrides[engine_chat._get_engine] = lambda: SimpleNamespace(_db_factory=lambda: store)
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
+    monkeypatch.setattr(engine_chat, "_DELEGATION_PRIVACY_PRODUCER_ENABLED", True)
+    monkeypatch.setattr(ticket_queue, "_agent_of_focus", lambda: {"research": "creator"})
+    monkeypatch.setattr(tool_registry, "is_agent_isolated", AsyncMock(return_value=False))
+    monkeypatch.setattr(deps, "calling_session_class", AsyncMock(return_value="agent"))
+    body = {"request_id": str(uuid.uuid4()), "task": "Check facts.", "focus": "research"}
+    assert api.client.post("/engine/chat/delegations", json=body, headers=_headers()).status_code == 503
+    assert observations == []
+
+
+@pytest.mark.parametrize("failure", ["capture", "observation"])
+def test_privacy_producer_failure_does_not_change_enqueue(api, monkeypatch, failure):
+    from aria_engine import tool_registry
+    from routers import ticket_queue
+
+    def fail(*_args):
+        raise RuntimeError("privacy producer failure")
+
+    module = SimpleNamespace(
+        capture_session_facts=fail if failure == "capture" else lambda *_: ((PARENT, "private"),),
+        observe_new_delegation=fail,
+    )
+    monkeypatch.setitem(sys.modules, "delegation_privacy_producer", module)
+    store = _QueueStore()
+    store.commit = AsyncMock()
+    api.client.app.dependency_overrides[engine_chat._get_engine] = lambda: SimpleNamespace(_db_factory=lambda: store)
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
+    monkeypatch.setattr(engine_chat, "_DELEGATION_PRIVACY_PRODUCER_ENABLED", True)
+    monkeypatch.setattr(ticket_queue, "_agent_of_focus", lambda: {"research": "creator"})
+    monkeypatch.setattr(tool_registry, "is_agent_isolated", AsyncMock(return_value=False))
+    monkeypatch.setattr(deps, "calling_session_class", AsyncMock(return_value="agent"))
+    body = {"request_id": str(uuid.uuid4()), "task": "Check facts.", "focus": "research"}
+    assert api.client.post("/engine/chat/delegations", json=body, headers=_headers()).status_code == 202
+    store.commit.assert_awaited_once()
+
+
+@pytest.mark.parametrize(("privacy", "expected"), [("normal", "unknown"), ("private", "private-delegation")])
+def test_reused_child_delegation_privacy_is_not_sealed(monkeypatch, privacy, expected):
+    from delegation_privacy_producer import capture_session_facts, observe_new_delegation
+
+    observations, completions = [], []
+    monkeypatch.setitem(sys.modules, "request_log", SimpleNamespace(
+        PRIVATE_DELEGATION="private-delegation", OTHER="other", UNKNOWN="unknown",
+        observe_delegation_privacy=lambda scope, value, ids: observations.append((value, ids)),
+        complete_delegation_privacy=lambda scope: completions.append(scope),
+    ))
+    parent = SimpleNamespace(id=PARENT, privacy_mode=privacy)
+    child = SimpleNamespace(id=OTHER, privacy_mode=privacy)
+    observe_new_delegation({}, capture_session_facts(parent, child))
+    assert observations == [(expected, (PARENT, OTHER))]
+    assert completions == []
+
+
+def test_delegation_privacy_fact_survives_later_session_changes(monkeypatch):
+    from delegation_privacy_producer import capture_session_facts, observe_new_delegation
+
+    observations = []
+    monkeypatch.setitem(sys.modules, "request_log", SimpleNamespace(
+        PRIVATE_DELEGATION="private-delegation", UNKNOWN="unknown",
+        observe_delegation_privacy=lambda scope, value, ids: observations.append((value, ids)),
+    ))
+    parent = SimpleNamespace(id=PARENT, privacy_mode="private")
+    facts = capture_session_facts(parent)
+    parent.id, parent.privacy_mode = OTHER, "normal"
+    observe_new_delegation({}, facts)
+    assert observations == [("private-delegation", (PARENT,))]
+
+
 def test_background_enqueue_is_disabled_by_default(api):
     response = api.client.post("/engine/chat/delegations", json={
         "request_id": str(uuid.uuid4()), "task": "task", "focus": "research",
