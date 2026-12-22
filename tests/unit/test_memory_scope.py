@@ -103,6 +103,7 @@ def api(scope, monkeypatch):
     app = FastAPI()
     app.include_router(memories.router)
     app.include_router(operator.router)
+    app.include_router(importlib.import_module("routers.sentiment").router)
     app.get("/who")(lambda who=Depends(caller_scope): {"reader": who.reader, "class": who.sensitivity})
     box = SimpleNamespace(http=TestClient(app), db=_Db(), scope=scope)
 
@@ -326,7 +327,10 @@ def test_memory_graph_reports_per_store_truncation_and_excludes_expired_working_
     assert api.db.commits == 0
 
 
-@pytest.mark.parametrize("path", ["/memories/semantic/stats", "/memory-timeline", "/memory-consolidation"])
+@pytest.mark.parametrize("path", [
+    "/memories/semantic/stats", "/memory-timeline", "/memory-consolidation", "/memory-cache/analytics",
+    "/analysis/sentiment/history?category=conversation",
+])
 def test_memory_dashboard_semantic_queries_respect_reader_visibility(api, path, monkeypatch, tmp_path):
     monkeypatch.setenv("ARIA_MEMORIES_PATH", str(tmp_path))
     response = api.read_as(api.scope.AGENT_WORK).http.get(path)

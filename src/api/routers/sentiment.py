@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from caller_scope import caller_scope
 from config import ARIA_AGENTS_ROOT
 from db.models import (
     AgentSession,
@@ -33,6 +34,7 @@ from deps import get_db
 from schemas.requests import SentimentFeedback
 
 # S-164: the one embedding function. A failure raises; nothing is stored in place of a vector.
+from aria_engine import memory_scope
 from aria_engine.embeddings import embed_text as _generate_embedding, embedding_metadata
 from sentiment_scoring import reference_lookup, status as _scoring_status
 
@@ -1005,6 +1007,7 @@ async def get_sentiment_history(category: str = "sentiment",
                                  exclude_noise: bool = True,
                                  speaker: str | None = None,
                                  agent_id: str | None = None,
+                                 scope: Any = Depends(caller_scope),
                                  db: AsyncSession = Depends(get_db)):
     """Get stored sentiment events, preferring structured sentiment_events table.
 
@@ -1075,6 +1078,7 @@ async def get_sentiment_history(category: str = "sentiment",
     stmt = (
         select(SemanticMemory)
         .where(SemanticMemory.category == category)
+        .where(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader))
         .order_by(SemanticMemory.created_at.desc())
         .limit(fetch_limit)
     )

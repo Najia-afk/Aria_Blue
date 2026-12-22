@@ -1962,6 +1962,7 @@ async def _newest_snapshot(db: AsyncSession, process: str):
 @router.get("/memory-cache/analytics")
 async def memory_cache_analytics(
     hours: int = Query(24, ge=1, le=720),
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
     """
@@ -1971,6 +1972,7 @@ async def memory_cache_analytics(
     """
     from datetime import timedelta
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
+    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
     # ── 1. Live cache stats (in-process) ─────────────────────────────────
     cache_stats = None
     access_log = []
@@ -2040,7 +2042,7 @@ async def memory_cache_analytics(
 
     # ── 2. Memory store totals (within time window) ──────────────────────
     semantic_count = (await db.execute(
-        select(func.count()).select_from(SemanticMemory).where(SemanticMemory.created_at >= since)
+        select(func.count()).select_from(SemanticMemory).where(readable, SemanticMemory.created_at >= since)
     )).scalar() or 0
     working_count = (await db.execute(
         select(func.count()).select_from(WorkingMemory).where(WorkingMemory.created_at >= since)
@@ -2059,7 +2061,7 @@ async def memory_cache_analytics(
     bucket = func.date_trunc("hour", SemanticMemory.created_at)
     timeline_stmt = (
         select(bucket.label("bucket"), func.count().label("count"))
-        .where(SemanticMemory.created_at >= since)
+        .where(readable, SemanticMemory.created_at >= since)
         .group_by(bucket)
         .order_by(bucket)
     )
@@ -2072,6 +2074,7 @@ async def memory_cache_analytics(
     # ── 3. Semantic memory category breakdown (within time window) ───────
     cat_stmt = (
         select(SemanticMemory.category, func.count().label("count"))
+        .where(readable)
         .where(SemanticMemory.created_at >= since)
         .group_by(SemanticMemory.category)
         .order_by(func.count().desc())
@@ -2082,6 +2085,7 @@ async def memory_cache_analytics(
     # ── 4. Source distribution (within time window) ──────────────────────
     src_stmt = (
         select(SemanticMemory.source, func.count().label("count"))
+        .where(readable)
         .where(SemanticMemory.created_at >= since)
         .group_by(SemanticMemory.source)
         .order_by(func.count().desc())
@@ -2099,6 +2103,7 @@ async def memory_cache_analytics(
             SemanticMemory.access_count,
             SemanticMemory.accessed_at,
         )
+        .where(readable)
         .where(SemanticMemory.access_count > 0)
         .where(SemanticMemory.created_at >= since)
         .order_by(SemanticMemory.access_count.desc())
@@ -2119,6 +2124,7 @@ async def memory_cache_analytics(
     # ── 6. Recent memories (last 20) ────────────────────────────────────
     recent_stmt = (
         select(SemanticMemory.id, SemanticMemory.summary, SemanticMemory.category, SemanticMemory.created_at)
+        .where(readable)
         .where(SemanticMemory.created_at >= since)
         .order_by(SemanticMemory.created_at.desc())
         .limit(20)
