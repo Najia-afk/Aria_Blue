@@ -93,7 +93,7 @@ def test_check_names_a_placeholder_an_empty_secret_and_a_name_no_container_gets_
         ["FAIL", "FAIL", "WARN"]
     assert ("WARN", "unknown: not in .env.example, and the compose file passes it to no container") in found["OPENROUTER_KEY"]
     assert found["NAS_BACKUP_HOST"][0][0] == "NOTE" and "scripts/aria_backup.sh" in found["NAS_BACKUP_HOST"][0][1]
-    assert found["LOG_LEVEL"][0][0] == "NOTE" and "passes it to no container" in found["LOG_LEVEL"][0][1]
+    assert found["RECALL_POLICY"][0][0] == "NOTE" and "passes it to no container" in found["RECALL_POLICY"][0][1]
     assert "ARIA_API_KEY" not in found and "DB_USER" not in found
     secret = [value for name, value in _values(env).items() if value and _module().is_secret(name)]
     assert len(secret) >= 9 and not [value for value in secret + [NAS_ADDRESS, "sk-change-me"] if value in said]

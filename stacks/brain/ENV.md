@@ -189,8 +189,6 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `LOG_FORMAT` | `json` | — | Log output format. `json` = structured (recommended for prod). Values: `json` \| `text` |
-| `LOG_LEVEL` | `info` | — | Minimum log level. Values: `debug` \| `info` \| `warning` \| `error` \| `critical` |
 | `API_WORKERS` | `1` | — | Uvicorn worker count. Keep at `1` — WebSocket sessions use per-process locks that don't share across workers |
 | `API_INTERNAL_PORT` | `8000` | — | Internal port uvicorn binds to inside the container |
 | `WEB_INTERNAL_PORT` | `5000` | — | Internal port the web container binds to |
@@ -245,10 +243,6 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 | `X_CLIENT_ID` | *(empty)* | — | X app OAuth 2.0 client id (console.x.com) |
 | `X_CLIENT_SECRET` | *(empty)* | — | X app OAuth 2.0 client secret |
 | `X_MONTHLY_BUDGET_USD` | `5` | — | Monthly X spending paced by the `x` skill |
-| `ARIA_LOGIN` | *(empty)* | — | Aria's X login email (legacy browser-auth flow) |
-| `ARIA_X_PASSWORD` | *(empty)* | — | Aria's X password (legacy browser-auth flow) |
-| `ARIA_X_HANDLE` | *(empty)* | — | Aria's X handle without @ (legacy browser-auth flow) |
-| `X_CT0_TOKEN` | *(empty)* | — | X `ct0` CSRF cookie token (legacy browser-auth flow) |
 ---
 
 ## Email
@@ -257,11 +251,6 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 |---|---|:---:|---|
 | `ARIA_EMAIL` | *(empty)* | — | Aria's outgoing email address |
 | `ARIA_EMAIL_PASSWORD` | *(empty)* | — | Email account password |
-| `ARIA_SMTP_HOST` | `smtp.protonmail.ch` | — | SMTP server hostname |
-| `ARIA_SMTP_PORT` | `587` | — | SMTP server port |
-| `ARIA_SMTP_USERNAME` | *(empty = `ARIA_EMAIL`)* | — | SMTP login username (defaults to `ARIA_EMAIL` if empty) |
-| `ARIA_SMTP_SECURITY` | `starttls` | — | SMTP security mode. Values: `starttls` \| `ssl` \| `none` |
-| `ARIA_SMTP_TIMEOUT` | `20` | — | SMTP connection timeout in seconds |
 
 ---
 
@@ -327,7 +316,6 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `TOR_PROXY` | `socks5://tor-proxy:9050` | — | SOCKS5 proxy URL used by skills that route through Tor |
 | `TOR_SOCKS_PORT` | `9050` | — | Host-exposed Tor SOCKS port |
 | `TOR_CONTROL_PORT` | `9051` | — | Host-exposed Tor control port |
 | `TOR_SOCKS_INTERNAL_PORT` | `9050` | — | Internal Tor SOCKS port |
@@ -450,9 +438,6 @@ Three names of this table open no host port: the compose file does not read `DB_
 | `MAC_HOST` | *(empty)* | — | Mac Mini hostname or IP for SSH access |
 | `MAC_USER` | *(empty)* | — | SSH username on the Mac |
 | `SSH_KEY_PATH` | *(empty)* | — | Path to SSH private key |
-| `NUC_HOST` | *(empty)* | — | Intel NUC hostname or IP |
-| `NUC_USER` | *(empty)* | — | SSH username on the NUC |
-| `NUC_PASSWORD` | *(empty)* | — | SSH password for the NUC |
 
 ---
 

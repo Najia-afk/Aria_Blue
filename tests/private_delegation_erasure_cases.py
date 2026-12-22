@@ -11,7 +11,7 @@ from sqlalchemy import Column, MetaData, Table, delete, select, update
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.exc import OperationalError
 
-from aria_engine import durable_turns, private_session
+from aria_engine import durable_turns, private_session, recall_policy
 from aria_engine.exceptions import SessionError
 from db.models import (
     EngineChatDelegationBinding,
@@ -20,6 +20,7 @@ from db.models import (
     EngineChatSession,
     EngineChatSessionArchive,
     ExternalActorTask,
+    RecallLog,
     TicketQueueEntry,
 )
 from tests.dashboard_delegation_snapshot_cases import _read, store  # noqa: F401
@@ -27,7 +28,7 @@ from tests.dashboard_delegation_snapshot_cases import _read, store  # noqa: F401
 
 @pytest.fixture
 def erasure_store(store):
-    for model in (ExternalActorTask, EngineChatSessionArchive, EngineChatMessageArchive):
+    for model in (ExternalActorTask, EngineChatSessionArchive, EngineChatMessageArchive, RecallLog):
         original = model.__table__
         table = Table(
             original.name, MetaData(),
@@ -109,6 +110,35 @@ def test_erasure_removes_only_private_session_sentiment_queue_rows(erasure_store
     store.db.session.commit()
     remaining = set(store.connection.execute(select(queue.c.session_id)).scalars())
     assert remaining == ({other} if enabled else {store.parent, store.child, other})
+
+
+@pytest.mark.parametrize("enabled", [False, True])
+def test_erasure_removes_only_private_session_recall_rows(erasure_store, monkeypatch, enabled):
+    store = erasure_store
+    other = uuid.uuid4()
+    _insert(store, RecallLog, [
+        {"id": uuid.uuid4(), "session_id": sid, "kind": "semantic", "outcome": "sent", "items": []}
+        for sid in (store.parent, store.child, other)
+    ])
+    _erase(store, monkeypatch, enabled=enabled)
+    store.db.session.commit()
+    remaining = set(store.connection.execute(select(store.tables[RecallLog].c.session_id)).scalars())
+    assert remaining == ({other} if enabled else {store.parent, store.child, other})
+
+
+@pytest.mark.parametrize("has_id", [False, True])
+def test_recall_guard_fails_closed_when_privacy_lookup_fails(monkeypatch, has_id):
+    monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", True)
+    lookup = AsyncMock(return_value=None)
+    cleanup = AsyncMock()
+    monkeypatch.setattr(recall_policy, "in_savepoint", lookup)
+    monkeypatch.setattr(recall_policy, "_clean_up", cleanup)
+    actor = SimpleNamespace(id=uuid.uuid4() if has_id else None, session_type="interactive", agent_id="aria")
+    asyncio.run(recall_policy.log_recall(None, actor, "semantic", "sent"))
+    assert lookup.await_count == int(has_id)
+    if has_id:
+        assert lookup.await_args.args[1] == "recall_session_privacy"
+    cleanup.assert_not_awaited()
 
 
 @pytest.mark.parametrize("enabled", [False, True])

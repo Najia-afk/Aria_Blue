@@ -111,6 +111,23 @@ async def log_recall(db, session, kind: str, outcome: str, query_from: str | Non
         from db.models import RecallLog
         from sqlalchemy import insert
 
+        from aria_engine import private_session
+
+        if private_session._DELETE_PRIVATE_DELEGATION_HISTORY:
+            from db.models import EngineChatSession
+            from sqlalchemy import select
+
+            # Session privacy is immutable through the application. Missing or
+            # unclassified sessions are not safe to log after private deletion.
+            session_id = getattr(session, "id", None)
+            if session_id is None:
+                return
+            result = await in_savepoint(db, "recall_session_privacy", (
+                select(EngineChatSession.privacy_mode).where(EngineChatSession.id == session_id)
+            ))
+            if result is None or result.scalar_one_or_none() != private_session.NORMAL:
+                return
+
         await in_savepoint(db, "recall_log_row", insert(RecallLog).values(
             session_id=getattr(session, "id", None), session_type=getattr(session, "session_type", None),
             agent_id=getattr(session, "agent_id", None), kind=kind, outcome=outcome,

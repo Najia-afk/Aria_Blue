@@ -10,8 +10,8 @@ UNKNOWN does not mean that an external worker or provider was stopped.
 What removes the row that stays: DELETE /engine/sessions/{id}.
 
 The hard-off experimental cleanup also deletes verified related queue/child,
-archive and sentiment-queue rows. It is not complete erasure: legacy,
-telemetry and mixed-writer cleanup remain unresolved.
+archive, sentiment-queue and directly associated recall rows. It is not complete
+erasure: legacy data, request telemetry and mixed writers remain unresolved.
 """
 from __future__ import annotations
 
@@ -157,6 +157,7 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
         EngineChatSession,
         EngineChatSessionArchive,
         ExternalActorTask,
+        RecallLog,
         TicketQueueEntry,
     )
     from aria_engine.durable_turns import _active_turns, ensure_read_committed
@@ -372,6 +373,7 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
                 EngineChatSessionArchive.id.in_(archived_ids)))
         # The v2 worker skips locked sessions while holding a queue row; old writers still need a drain.
         await db.execute(delete(_SENTIMENT_SYNC_QUEUE).where(_SENTIMENT_SYNC_QUEUE.c.session_id.in_(ids)))
+        await db.execute(delete(RecallLog).where(RecallLog.session_id.in_(ids)))
     await db.execute(delete(ExternalActorTask).where(ExternalActorTask.session_id.in_(ids)))
     gone = await db.execute(delete(EngineChatMessage).where(EngineChatMessage.session_id.in_(ids)))
     if deleted_children:

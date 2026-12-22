@@ -240,6 +240,9 @@ def test_restored_copy_existing_private_telemetry_is_erased(socket_path, monkeyp
                 await session.execute(insert(RecallLog), [{
                     "id": uuid.uuid4(), "session_id": ids["child"], "kind": "semantic",
                     "outcome": "sent", "items": [],
+                }, {
+                    "id": uuid.uuid4(), "session_id": ids["unrelated"], "kind": "semantic",
+                    "outcome": "sent", "items": [],
                 }])
                 await session.execute(insert(RequestLog), [{
                     "session_id": str(ids["parent"]), "method": "POST", "route": "/synthetic",
@@ -250,11 +253,14 @@ def test_restored_copy_existing_private_telemetry_is_erased(socket_path, monkeyp
                 await session.commit()
                 if kind == "recall":
                     remaining = await session.scalar(select(RecallLog.id).where(RecallLog.session_id == ids["child"]))
+                    assert await session.scalar(select(RecallLog.id).where(
+                        RecallLog.session_id == ids["unrelated"])) is not None
+                    assert remaining is None
                 else:
                     remaining = await session.scalar(select(RequestLog.id).where(
                         RequestLog.session_id == str(ids["parent"])))
-                if remaining is not None:
-                    pytest.xfail(f"existing private {kind} rows are not erased by this prototype")
+                    if remaining is not None:
+                        pytest.xfail("existing private request rows lack trusted deletion provenance")
         finally:
             if ids is not None:
                 await _cleanup(factory, ids)
@@ -278,17 +284,162 @@ def test_restored_copy_late_recall_writer_cannot_recreate_private_history(socket
             async with factory() as session:
                 ids = await _seed(session)
                 actor = SimpleNamespace(id=ids["child"], session_type="interactive", agent_id="creator")
+                normal_actor = SimpleNamespace(id=ids["unrelated"], session_type="interactive", agent_id="aria")
+                await session.execute(insert(EngineChatSession), [{
+                    "id": ids["unrelated"], "agent_id": "aria", "privacy_mode": "normal",
+                    "owner_id": "unrelated", "sensitivity": "personal", "metadata_json": {}, "active_turns": {},
+                }])
+                await recall_policy.log_recall(session, normal_actor, "semantic", "sent", items=[])
+                assert await session.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["unrelated"])) is not None
                 await recall_policy.log_recall(session, actor, "semantic", "sent", items=[])
-                control = await session.scalar(select(RecallLog.id).where(RecallLog.session_id == ids["child"]))
-                assert control is not None
-                await session.execute(delete(RecallLog).where(RecallLog.id == control))
+                assert await session.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["child"])) is None
                 await session.commit()
                 await private_session.forget_messages(session, EngineChatSession.id == ids["parent"])
                 await session.commit()
                 await recall_policy.log_recall(session, actor, "semantic", "sent", items=[])
+                ended = SimpleNamespace(id=ids["parent"], session_type="interactive", agent_id="aria")
+                await recall_policy.log_recall(session, ended, "semantic", "sent", items=[])
                 await session.commit()
-                if await session.scalar(select(RecallLog.id).where(RecallLog.session_id == ids["child"])) is not None:
-                    pytest.xfail("the recall writer is not fenced after private deletion")
+                assert await session.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id.in_([ids["child"], ids["parent"]]))) is None
+                assert await session.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["unrelated"])) is not None
+        finally:
+            if ids is not None:
+                await _cleanup(factory, ids)
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_restored_copy_recall_cleanup_rolls_back_with_erasure(socket_path, monkeypatch):
+    monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", True)
+    monkeypatch.setattr(chat_attachments, "remove_private_after_commit", lambda *args: None)
+
+    async def scenario():
+        engine = await _verified_engine(socket_path)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        ids = None
+        try:
+            async with factory() as session:
+                ids = await _seed(session)
+                await session.execute(insert(RecallLog), [{
+                    "id": uuid.uuid4(), "session_id": ids["child"], "kind": "semantic",
+                    "outcome": "sent", "items": [],
+                }])
+                await session.commit()
+                await private_session.forget_messages(session, EngineChatSession.id == ids["parent"])
+                assert await session.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["child"])) is None
+                await session.rollback()
+                assert await session.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["child"])) is not None
+                assert await session.get(TicketQueueEntry, ids["entry"]) is not None
+        finally:
+            if ids is not None:
+                await _cleanup(factory, ids)
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_restored_copy_inflight_recall_during_erasure_is_not_written(socket_path, monkeypatch):
+    from aria_engine import recall_policy
+
+    monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", True)
+    monkeypatch.setattr(chat_attachments, "remove_private_after_commit", lambda *args: None)
+    monkeypatch.setattr(recall_policy, "_clean_up", AsyncMock())
+
+    async def scenario():
+        engine = await _verified_engine(socket_path)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        ids = None
+        try:
+            async with factory() as session:
+                ids = await _seed(session)
+            async with factory() as eraser:
+                await private_session.forget_messages(eraser, EngineChatSession.id == ids["parent"])
+                async with factory() as late:
+                    actor = SimpleNamespace(id=ids["child"], session_type="interactive", agent_id="creator")
+                    await asyncio.wait_for(
+                        recall_policy.log_recall(late, actor, "semantic", "sent", items=[]), timeout=3
+                    )
+                    await late.commit()
+                await eraser.commit()
+            async with factory() as check:
+                assert await check.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["child"])) is None
+        finally:
+            if ids is not None:
+                await _cleanup(factory, ids)
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_restored_copy_buffered_request_can_reappear_after_erasure(socket_path, monkeypatch):
+    import request_log
+
+    monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", True)
+    monkeypatch.setattr(chat_attachments, "remove_private_after_commit", lambda *args: None)
+    monkeypatch.setattr(request_log, "settings", lambda: {"queue": 100, "batch": 10})
+
+    async def scenario():
+        engine = await _verified_engine(socket_path)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        ids = None
+        try:
+            async with factory() as session:
+                ids = await _seed(session)
+                recorder = request_log.Recorder()
+                recorder.put({
+                    "session_id": str(ids["child"]), "method": "POST", "route": "/synthetic",
+                    "status": 200, "duration_ms": 1, "caller": "other",
+                })
+                await private_session.forget_messages(session, EngineChatSession.id == ids["parent"])
+                await session.commit()
+                assert await recorder.flush(factory) == 1
+                if await session.scalar(select(RequestLog.id).where(
+                    RequestLog.session_id == str(ids["child"]))) is not None:
+                    pytest.xfail("a request buffered before erasure can be flushed afterward")
+        finally:
+            if ids is not None:
+                await _cleanup(factory, ids)
+            await engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_restored_copy_old_uncommitted_recall_can_reappear_after_erasure(socket_path, monkeypatch):
+    from aria_engine import recall_policy
+
+    monkeypatch.setattr(chat_attachments, "remove_private_after_commit", lambda *args: None)
+    monkeypatch.setattr(recall_policy, "_clean_up", AsyncMock())
+
+    async def scenario():
+        engine = await _verified_engine(socket_path)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        ids = None
+        try:
+            async with factory() as session:
+                ids = await _seed(session)
+            async with factory() as old_writer:
+                monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", False)
+                actor = SimpleNamespace(id=ids["child"], session_type="interactive", agent_id="creator")
+                await recall_policy.log_recall(old_writer, actor, "semantic", "sent", items=[])
+                assert await old_writer.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["child"])) is not None
+                monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", True)
+                async with factory() as eraser:
+                    await private_session.forget_messages(eraser, EngineChatSession.id == ids["parent"])
+                    await eraser.commit()
+                await old_writer.commit()
+            async with factory() as check:
+                if await check.scalar(select(RecallLog.id).where(
+                    RecallLog.session_id == ids["child"])) is not None:
+                    pytest.xfail("an old uncommitted recall writer can commit after erasure")
         finally:
             if ids is not None:
                 await _cleanup(factory, ids)
