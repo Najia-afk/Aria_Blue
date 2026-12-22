@@ -167,7 +167,7 @@ def test_the_end_of_a_private_session_deletes_its_messages_and_keeps_fact_and_ti
     kept = db.locked_sessions[0]
     assert (kept.status, kept.title, kept.system_prompt) == ("ended", private_session.TITLE, None)
     assert kept.metadata_json == {"ended": True, "messages_deleted": True}
-    assert not any("archive" in sql for sql in db.sql)
+    assert not any(sql.startswith("INSERT") for sql in db.sql)   # nothing of it is archived
 
 
 def test_a_session_that_is_kept_loses_nothing_at_its_end(private_session, monkeypatch):
@@ -180,45 +180,6 @@ def test_a_session_that_is_kept_loses_nothing_at_its_end(private_session, monkey
     db = _Db({KEPT_ONLY: [(SID,)], "RETURNING": [(SID,)]})
     assert asyncio.run(_manager(db, monkeypatch).end_session(str(SID))) is True
     assert not db.said("DELETE")
-
-
-@pytest.mark.parametrize(
-    ("state", "generation", "expected_state", "expected_context", "expected_end"),
-    [
-        ("queued", None, "withdrawn", None, "timestamp"),
-        ("claimed", uuid.uuid4(), "unknown", {}, None),
-        ("unknown", uuid.uuid4(), "unknown", {}, None),
-        ("abandoned", uuid.uuid4(), "unknown", {}, None),
-        ("completed", uuid.uuid4(), "completed", {}, None),
-    ],
-)
-def test_private_queue_tombstone_scrubs_text_and_preserves_uncertainty(
-    private_session, state, generation, expected_state, expected_context, expected_end,
-):
-    entry = SimpleNamespace(
-        state=state,
-        work_payload={"prompt": "private"},
-        work_result={"answer": "private"},
-        claim_key=uuid.uuid4(),
-        claim_generation=generation,
-        reserved_turn_id=uuid.uuid4(),
-        claim_context={"snapshot": "private"} if generation else None,
-        ended_at=None,
-    )
-    timestamp = object()
-    reserved_turn_id = entry.reserved_turn_id
-
-    uncertain = private_session._tombstone_chat_entry(entry, timestamp)
-
-    assert entry.work_payload == {}
-    assert entry.work_result is None
-    assert entry.claim_key is None
-    assert entry.claim_generation is generation
-    assert entry.reserved_turn_id is reserved_turn_id
-    assert entry.claim_context == expected_context
-    assert entry.state == expected_state
-    assert entry.ended_at is (timestamp if expected_end == "timestamp" else None)
-    assert uncertain is (state in {"claimed", "unknown", "abandoned"})
 
 
 def test_private_erasure_discovers_all_descendant_generations(private_session, monkeypatch):

@@ -34,13 +34,6 @@ writer and the removal of old rows run outside any request, and its read route i
 Settings: section ``request_log`` of aria_models/workspace.yaml. The writer reads the section
 again when the file changed, at most ``flush_seconds`` later, so ``enabled: false`` stops the
 recording without a restart.
-
-The private-delegation guard below is experimental and hard-disabled: no production producer
-currently reports all server-loaded sessions. When enabled it redacts unclassified delegation
-routes, requests naming a caller session and session-targeted signed/tool requests, which may
-include unrelated ambiguous requests. It cannot cover delegation traffic with no recognized
-signal, already buffered or dequeued rows, or writes from other/older processes; it is not a
-privacy or erasure guarantee.
 """
 from __future__ import annotations
 
@@ -73,12 +66,6 @@ _AFTER_A_FAILURE_SECONDS = 5
 _NOBODY = {"caller": OTHER, "agent_id": None, "session_id": None, "signed": False, "skill": None, "tool": None}
 _NAME_CHARS, _METHOD_CHARS, _ROUTE_CHARS = 100, 10, 300   # the widths of the columns
 _said_once: set[str] = set()
-
-# Incomplete until every delegation producer supplies server-derived lineage and all writers are coordinated.
-_PRIVATE_DELEGATION_LOG_GUARD_ENABLED = False
-_PRIVACY_SCOPE_KEY = object()
-PRIVATE_ROUTE = "(redacted)"
-PRIVATE_DELEGATION, UNKNOWN = "private_delegation", "unknown"
 
 
 def _once(what: str, exc: BaseException) -> None:
@@ -242,67 +229,6 @@ def caller_of(headers, *, verified=None, verify=True) -> dict:
 
 # ── One request ──────────────────────────────────────────────────────────────
 
-def observe_delegation_privacy(scope, classification, session_ids=()) -> None:
-    """Capture trusted server-derived delegation facts before the response is queued.
-
-    Internal producers must derive classification and IDs from authoritative server data, report
-    every associated session, and mark missing/ambiguous evidence UNKNOWN. Headers, claimed
-    identity and signatures do not establish privacy. The independently gated enqueue producer
-    covers only some successful requests and cannot prove complete lineage.
-    """
-    served = scope.get(_PRIVACY_SCOPE_KEY)
-    if served is None or served.ended or not served.privacy_guard:
-        return
-    served.privacy_complete = False
-    served.privacy_observed = True
-    try:
-        if isinstance(session_ids, (str, bytes)):
-            raise ValueError("session_ids must be an iterable of IDs")
-        ids = {str(UUID(str(session_id))) for session_id in session_ids}
-    except Exception:
-        served.privacy_unknown = True
-        return
-    served.privacy_ids.update(ids)
-    if classification == PRIVATE_DELEGATION:
-        served.privacy_private = True
-    elif classification != OTHER:
-        served.privacy_unknown = True
-
-
-def complete_delegation_privacy(scope) -> None:
-    """The trusted producer has reported all lineage facts associated with this request."""
-    served = scope.get(_PRIVACY_SCOPE_KEY)
-    if served is not None and not served.ended and served.privacy_guard:
-        served.privacy_complete = True
-
-
-def _redact_unproven_private_row(scope, served, row):
-    """Redact private or specifically identified ambiguous delegation requests before enqueue."""
-    params = scope.get("path_params") or {}
-    ids = set()
-    for value in (row["session_id"], params.get("session_id"), params.get("parent_session_id")):
-        if value:
-            try:
-                ids.add(str(UUID(str(value))))
-            except ValueError:
-                ids.add(str(value))
-    path, root = scope.get("path") or "", scope.get("root_path") or ""
-    if root and path.startswith(root + "/"):
-        path = path[len(root):]
-    routes = ("/engine/chat/delegations", "/engine/chat/delegation-snapshot", "/engine/chat/delegation-events")
-    delegation_route = any(
-        candidate == route or candidate.startswith(route + "/")
-        for candidate in (path, row["route"]) for route in routes
-    )
-    signed_or_tool = bool(_said(scope).get(turn_identity.SIGNATURE_HEADER) or row["skill"] or row["tool"])
-    associated = served.privacy_observed or delegation_route or bool(row["session_id"]) or bool(ids and signed_or_tool)
-    unknown = (served.privacy_unknown or not served.privacy_observed or not served.privacy_complete or not served.privacy_ids
-               or not ids.issubset(served.privacy_ids))
-    if served.privacy_private or (unknown and associated):
-        row.update(caller=OTHER, agent_id=None, session_id=None, signed=False, skill=None, tool=None,
-                   route=PRIVATE_ROUTE, tables_read=[], tables_written=[], raw_statements=0)
-
-
 def left_out(scope) -> bool:
     """Whether the path, without the API's root path, is one of ``left_out`` or lies under one."""
     path, root = scope.get("path") or "", scope.get("root_path") or ""
@@ -314,18 +240,12 @@ def left_out(scope) -> bool:
 class _Served:
     """One request while it is served; ``end`` queues its row once, when the response ends."""
 
-    __slots__ = ("at", "clock", "who", "tables", "status", "ended", "privacy_guard", "privacy_private",
-                 "privacy_unknown", "privacy_observed", "privacy_complete", "privacy_ids")
+    __slots__ = ("at", "clock", "who", "tables", "status", "ended")
 
     def __init__(self, scope):
         self.at, self.clock = datetime.now(timezone.utc), time.perf_counter()
         self.who, self.status, self.ended = caller_of(_said(scope), verify=False), None, False
         self.tables = Collector()
-        self.privacy_guard = _PRIVATE_DELEGATION_LOG_GUARD_ENABLED
-        self.privacy_private = self.privacy_unknown = self.privacy_observed = self.privacy_complete = False
-        self.privacy_ids = set()
-        if self.privacy_guard:
-            scope[_PRIVACY_SCOPE_KEY] = self
         _tables.set(self.tables)
 
     def end(self, scope) -> None:
@@ -336,10 +256,7 @@ class _Served:
             self.tables.open = False
             verified = scope.get("state", {}).get("_aria_verified_turn")
             self.who = caller_of(_said(scope), verified=verified[:2] if verified else None, verify=False)
-            row = row_of(scope, self)
-            if self.privacy_guard:
-                _redact_unproven_private_row(scope, self, row)
-            recorder.put(row)
+            recorder.put(row_of(scope, self))
         except Exception as exc:
             _once("the row of a request", exc)
 
@@ -396,10 +313,37 @@ class RequestLogMiddleware:
             await self.app(scope, receive, send_and_see)
         finally:
             served.end(scope)
-            scope.pop(_PRIVACY_SCOPE_KEY, None)
 
 
 # ── The queue and its writer ─────────────────────────────────────────────────
+
+async def _forget_private_callers(db, batch: list) -> None:
+    """A row keeps the session and agent it names only when that session is one that is kept (S-176).
+
+    Asked when the row is written, not when the request was served: a private session, one that is
+    gone, and a name that is no session are not written, so none can appear after an erasure.
+    """
+    from aria_engine import private_session
+    from db.models import EngineChatSession, EngineChatSessionArchive
+
+    named: dict[str, UUID] = {}
+    for row in batch:
+        try:
+            named[row["session_id"]] = UUID(str(row["session_id"]))
+        except (KeyError, ValueError):
+            pass
+    kept: set = set()
+    if named:
+        ids = set(named.values())
+        for statement in (
+            select(EngineChatSession.id).where(EngineChatSession.id.in_(ids), private_session.kept_sessions()),
+            select(EngineChatSessionArchive.id).where(EngineChatSessionArchive.id.in_(ids)),
+        ):
+            kept.update((await db.execute(statement)).scalars())
+    for row in batch:
+        if row.get("session_id") and named.get(row["session_id"]) not in kept:
+            row.update(session_id=None, agent_id=None)
+
 
 class Recorder:
     """The rows not yet written, and what became of the others."""
@@ -424,6 +368,7 @@ class Recorder:
         from db.models import RequestLog
 
         async with sessions() as db:
+            await _forget_private_callers(db, batch)
             await db.execute(insert(RequestLog), batch)
             await db.commit()
 

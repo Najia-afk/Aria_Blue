@@ -21,6 +21,7 @@ from db.models import (
     EngineChatSessionArchive,
     ExternalActorTask,
     RecallLog,
+    RequestLog,
     TicketQueueEntry,
 )
 from tests.dashboard_delegation_snapshot_cases import _read, store  # noqa: F401
@@ -28,7 +29,7 @@ from tests.dashboard_delegation_snapshot_cases import _read, store  # noqa: F401
 
 @pytest.fixture
 def erasure_store(store):
-    for model in (ExternalActorTask, EngineChatSessionArchive, EngineChatMessageArchive, RecallLog):
+    for model in (ExternalActorTask, EngineChatSessionArchive, EngineChatMessageArchive, RecallLog, RequestLog):
         original = model.__table__
         table = Table(
             original.name, MetaData(),
@@ -47,8 +48,7 @@ def erasure_store(store):
     return store
 
 
-def _erase(store, monkeypatch, *, enabled=True, root=None, preserve_roots=False):
-    monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", enabled)
+def _erase(store, monkeypatch, *, root=None, preserve_roots=False):
     monkeypatch.setattr(durable_turns, "ensure_read_committed", AsyncMock())
     return asyncio.run(private_session.forget_messages(
         store.db, EngineChatSession.id == (root or store.parent), preserve_roots=preserve_roots,
@@ -61,8 +61,7 @@ def _insert(store, model, values):
     store.db.session.expire_all()
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_archived_private_parent_and_child_are_removed_only_when_enabled(erasure_store, monkeypatch, enabled):
+def test_archived_private_parent_and_child_are_removed(erasure_store, monkeypatch):
     store = erasure_store
     other = uuid.uuid4()
     _insert(store, EngineChatSessionArchive, [
@@ -75,13 +74,13 @@ def test_archived_private_parent_and_child_are_removed_only_when_enabled(erasure
         {"id": uuid.uuid4(), "session_id": sid, "content": "synthetic"}
         for sid in (store.parent, store.child, other)
     ])
-    _erase(store, monkeypatch, enabled=enabled)
+    _erase(store, monkeypatch)
     store.db.session.commit()
     remaining = set(store.connection.execute(select(store.tables[EngineChatSessionArchive].c.id)).scalars())
     message_sessions = set(
         store.connection.execute(select(store.tables[EngineChatMessageArchive].c.session_id)).scalars()
     )
-    assert remaining == message_sessions == ({other} if enabled else {store.parent, store.child, other})
+    assert remaining == message_sessions == {other}
 
 
 def test_mismatched_archived_scope_rolls_back_erasure(erasure_store, monkeypatch):
@@ -97,8 +96,7 @@ def test_mismatched_archived_scope_rolls_back_erasure(erasure_store, monkeypatch
     assert store.db.session.get(EngineChatSessionArchive, store.child) is not None
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_erasure_removes_only_private_session_sentiment_queue_rows(erasure_store, monkeypatch, enabled):
+def test_erasure_removes_only_private_session_sentiment_queue_rows(erasure_store, monkeypatch):
     store = erasure_store
     other = uuid.uuid4()
     queue = store.tables["sentiment_sync_queue"]
@@ -106,29 +104,27 @@ def test_erasure_removes_only_private_session_sentiment_queue_rows(erasure_store
         {"session_id": sid} for sid in (store.parent, store.child, other)
     ])
     store.connection.commit()
-    _erase(store, monkeypatch, enabled=enabled)
+    _erase(store, monkeypatch)
     store.db.session.commit()
     remaining = set(store.connection.execute(select(queue.c.session_id)).scalars())
-    assert remaining == ({other} if enabled else {store.parent, store.child, other})
+    assert remaining == {other}
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_erasure_removes_only_private_session_recall_rows(erasure_store, monkeypatch, enabled):
+def test_erasure_removes_only_private_session_recall_rows(erasure_store, monkeypatch):
     store = erasure_store
     other = uuid.uuid4()
     _insert(store, RecallLog, [
         {"id": uuid.uuid4(), "session_id": sid, "kind": "semantic", "outcome": "sent", "items": []}
         for sid in (store.parent, store.child, other)
     ])
-    _erase(store, monkeypatch, enabled=enabled)
+    _erase(store, monkeypatch)
     store.db.session.commit()
     remaining = set(store.connection.execute(select(store.tables[RecallLog].c.session_id)).scalars())
-    assert remaining == ({other} if enabled else {store.parent, store.child, other})
+    assert remaining == {other}
 
 
 @pytest.mark.parametrize("has_id", [False, True])
 def test_recall_guard_fails_closed_when_privacy_lookup_fails(monkeypatch, has_id):
-    monkeypatch.setattr(private_session, "_DELETE_PRIVATE_DELEGATION_HISTORY", True)
     lookup = AsyncMock(return_value=None)
     cleanup = AsyncMock()
     monkeypatch.setattr(recall_policy, "in_savepoint", lookup)
@@ -141,8 +137,7 @@ def test_recall_guard_fails_closed_when_privacy_lookup_fails(monkeypatch, has_id
     cleanup.assert_not_awaited()
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_parent_erasure_is_gated_and_does_not_remove_unrelated_entries(erasure_store, monkeypatch, enabled):
+def test_parent_erasure_does_not_remove_unrelated_entries(erasure_store, monkeypatch):
     store = erasure_store
     other_parent, other_entry = uuid.uuid4(), uuid.uuid4()
     _insert(store, EngineChatSession, {
@@ -155,7 +150,7 @@ def test_parent_erasure_is_gated_and_does_not_remove_unrelated_entries(erasure_s
         "work_payload": {"parent_owner": "other", "parent_sensitivity": "personal", "task": "unrelated"},
         "state": "queued", "created_at": store.now,
     })
-    _erase(store, monkeypatch, enabled=enabled)
+    _erase(store, monkeypatch)
     store.db.session.commit()
     store.db.session.expire_all()
     parent = store.db.session.get(EngineChatSession, store.parent)
@@ -165,11 +160,7 @@ def test_parent_erasure_is_gated_and_does_not_remove_unrelated_entries(erasure_s
     assert store.db.session.get(TicketQueueEntry, other_entry).work_payload["task"] == "unrelated"
     assert store.db.session.get(EngineChatMessage, store.input_id) is None
     assert _read(store)["scope_available"] is False
-    if enabled:
-        assert queue is None and child is None
-    else:
-        assert queue.work_payload == {} and queue.work_result is None
-        assert child.status == "ended"
+    assert queue is None and child is None
 
 
 @pytest.mark.parametrize(
@@ -335,21 +326,3 @@ def test_actual_late_turn_and_queue_completion_are_fenced(erasure_store, monkeyp
         ))
     assert exc.value.status_code == 404
     assert store.db.session.get(EngineChatMessage, store.answer_id) is None
-
-
-def test_pre_erase_private_observation_survives_deleted_child(erasure_store, monkeypatch):
-    from delegation_privacy_producer import capture_session_facts, observe_new_delegation
-
-    store = erasure_store
-    parent = store.db.session.get(EngineChatSession, store.parent)
-    child = store.db.session.get(EngineChatSession, store.child)
-    facts = capture_session_facts(parent, child)
-    observed = []
-    monkeypatch.setitem(sys.modules, "request_log", SimpleNamespace(
-        PRIVATE_DELEGATION="private-delegation", UNKNOWN="unknown",
-        observe_delegation_privacy=lambda scope, value, ids: observed.append((value, ids)),
-    ))
-    _erase(store, monkeypatch)
-    store.db.session.commit()
-    observe_new_delegation({}, facts)
-    assert observed == [("private-delegation", (store.parent, store.child))]

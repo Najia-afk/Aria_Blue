@@ -463,7 +463,7 @@ Model `TicketQueueEntry`. One ticket an agent queued for the executor (S-226): w
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`; `run_id` → `aria_data.ticket_runs.id`
 - Unique: none
 - Indexes: `uq_ticket_queue_open_ticket` (ticket_id), `idx_ticket_queue_state` (state, created_at), `uq_ticket_queue_chat_request` (queued_by_session, work_request_id)
-- Written by: `aria_engine/durable_turns.py` (update); `src/api/routers/engine_chat.py` (insert, update); `src/api/routers/ticket_queue.py` (insert, update); `src/api/routers/ticket_schedule.py` (insert)
+- Written by: `aria_engine/durable_turns.py` (update); `aria_engine/private_session.py` (delete); `src/api/routers/engine_chat.py` (insert, update); `src/api/routers/ticket_queue.py` (insert, update); `src/api/routers/ticket_schedule.py` (insert)
 - Clean-up: none. An entry ends (the states: the catalog's executor.entry_states) and is kept with its ticket; an expired lease returns it to the queue or ends it as expired. Nothing removes a row.
 
 ### aria_data.ticket_schedules
@@ -645,8 +645,8 @@ Model `RecallLog`. What recall did for a turn (S-156, B-53): one row per recall,
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_recall_log_created` (created_at), `idx_recall_log_session` (session_id)
-- Written by: `aria_engine/recall_policy.py` (insert, delete)
-- Clean-up: not stated in the model; rows are deleted by `aria_engine/recall_policy.py`
+- Written by: `aria_engine/private_session.py` (delete); `aria_engine/recall_policy.py` (insert, delete)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/recall_policy.py`
 
 ### aria_engine.request_log
 
@@ -657,7 +657,7 @@ Model `RequestLog`. One request the API served (16-R): route template, status, d
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_request_log_at` (at), `idx_request_log_tool` (tool, at), `idx_request_log_route` (route, at), `idx_request_log_session` (session_id, at)
-- Written by: `src/api/request_log.py` (insert, delete)
+- Written by: `aria_engine/private_session.py` (update); `src/api/request_log.py` (insert, delete)
 - Clean-up: not stated in the model; rows are deleted by `src/api/request_log.py`
 
 ### aria_engine.chat_delegation_bindings
@@ -681,8 +681,8 @@ Model `EngineChatSession`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_ecs_agent` (agent_id), `idx_ecs_status` (status), `idx_ecs_created` (created_at), `idx_ecs_updated_desc` (updated_at), `idx_ecs_session_type` (session_type), `idx_ecs_status_updated` (status, updated_at)
-- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/private_session.py` (update); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert); `src/api/routers/engine_chat.py` (update); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (insert, update)
-- Clean-up: not stated in the model; rows are deleted by `aria_engine/session_isolation.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
+- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/private_session.py` (update, delete); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert); `src/api/routers/engine_chat.py` (update); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (insert, update)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/session_isolation.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
 
 ### aria_engine.chat_turn_origins
 
@@ -729,8 +729,8 @@ Model `EngineChatSessionArchive`. Archived copy of engine chat sessions (interna
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_ecsa_archived` (archived_at), `idx_ecsa_session_type` (session_type), `idx_ecsa_status` (status), `idx_ecsa_updated` (updated_at)
-- Written by: `aria_engine/session_manager.py` (insert); `src/api/routers/engine_roundtable.py` (insert)
-- Clean-up: not stated in the model
+- Written by: `aria_engine/private_session.py` (delete); `aria_engine/session_manager.py` (insert); `src/api/routers/engine_roundtable.py` (insert)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`
 
 ### aria_engine.chat_messages_archive
 
@@ -741,8 +741,8 @@ Model `EngineChatMessageArchive`. Archived copy of engine chat messages (interna
 - Foreign keys: `session_id` → `aria_engine.chat_sessions_archive.id` (on delete CASCADE)
 - Unique: none
 - Indexes: `idx_ecma_session` (session_id), `idx_ecma_role` (role), `idx_ecma_created` (created_at), `idx_ecma_archived` (archived_at), `idx_ecma_session_created` (session_id, created_at), `idx_ecma_content_trgm` (content)
-- Written by: `aria_engine/memory_v2.py` (update); `aria_engine/session_manager.py` (insert); `scripts/embed_archive.py` (update); `src/api/routers/engine_roundtable.py` (insert)
-- Clean-up: not stated in the model
+- Written by: `aria_engine/memory_v2.py` (update); `aria_engine/private_session.py` (delete); `aria_engine/session_manager.py` (insert); `scripts/embed_archive.py` (update); `src/api/routers/engine_roundtable.py` (insert)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`
 
 ### aria_engine.cron_jobs
 

@@ -5,17 +5,15 @@ never changed. Archival, the sentiment sync and seeding leave such a session out
 its messages are deleted and the row stays with the fact and the time: agent, type, model,
 counters, when it began and when it ended. No title, no prompt, no metadata of the turns.
 
-Reserved background work is withdrawn or left UNKNOWN, with its prompt and result scrubbed;
-UNKNOWN does not mean that an external worker or provider was stopped.
+Work it handed to other agents goes with it: the queue entries, the sessions they opened with their
+messages, archived copies, sentiment and recall rows. The request log and the recall log never name
+a private session. Work whose origin is not clear is not guessed at: the erasure stops and says so.
+Ending a session does not prove that a model provider stopped.
 What removes the row that stays: DELETE /engine/sessions/{id}.
-
-The hard-off experimental cleanup also deletes verified related queue/child,
-archive, sentiment-queue and directly associated recall rows. It is not complete
-erasure: legacy data, request telemetry and mixed writers remain unresolved.
 """
 from __future__ import annotations
 
-from sqlalchemy import column, delete, func, or_, select, table
+from sqlalchemy import column, delete, func, or_, select, table, update
 from sqlalchemy.dialects.postgresql import UUID
 
 from aria_engine.exceptions import SessionError
@@ -30,15 +28,12 @@ OVER = "This private session has ended and its messages are deleted. Start a new
 NOT_ARCHIVED = "A private session is not archived. End it: its messages are deleted."
 ONLY_INTERACTIVE = f"Only a session of type '{SESSION_TYPE}' can be private."
 NOT_ON_A_TURN = "A private session is opened by the owner, not from a turn."
-# Experimental only: telemetry, old rows, mixed writers and PostgreSQL races are unresolved.
-_DELETE_PRIVATE_DELEGATION_HISTORY = False
 _SENTIMENT_SYNC_QUEUE = table(
     "sentiment_sync_queue", column("session_id", UUID(as_uuid=True)), schema="aria_engine",
 )
 # What a private session leaves behind. The chat page and the API answer say these lines.
 REMAINS = (
     "The fact and the time of the session: agent, model, counters, start and end. No message, no title.",
-    "Non-sensitive identifiers and UNKNOWN/withdrawn state for reserved background work; no queued prompt or result.",
     "Log lines written while the session ran.",
     "That night's backup, when the session is still open while the backup runs.",
     "What the model provider received.",
@@ -49,8 +44,7 @@ NOTICE = (
     "## Private session\n"
     "The owner opened this session as private. It is not kept: when it ends its messages are "
     "deleted, it is not archived, not scored for sentiment and not seeded into your memory. Only "
-    "the fact and the time of the session stay, along with non-sensitive UNKNOWN/withdrawn markers "
-    "for reserved work. Ending the session does not prove an external worker or provider stopped. "
+    "the fact and the time of the session stay. Work you hand to other agents from here is deleted with it. "
     "You will not find this conversation later.\n"
     "Your tools work as always. What you write to memory or to a file from here is kept like "
     "any other write: write only what the owner asks you to keep."
@@ -100,22 +94,6 @@ def idle_for(hours: int) -> tuple:
     )
 
 
-def _tombstone_chat_entry(entry, now):
-    """Clear private queued text while retaining the schema-required uncertainty fence."""
-    previous_state = entry.state
-    entry.work_payload = {}
-    entry.work_result = None
-    entry.claim_key = None
-    entry.claim_context = {} if entry.claim_generation is not None else None
-    if previous_state == "queued":
-        entry.state = "withdrawn"
-        entry.ended_at = now
-    elif previous_state in {"claimed", "unknown", "abandoned"}:
-        entry.state = "unknown"
-        entry.ended_at = None
-    return previous_state in {"claimed", "unknown", "abandoned"}
-
-
 async def _private_descendants(db, roots) -> set:
     from db.models import EngineChatSession, TicketQueueEntry
 
@@ -148,8 +126,8 @@ async def _private_descendants(db, roots) -> set:
 async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int, int]:
     """Fence, scrub and end private sessions and their private queued children.
 
-    Session rows are locked in UUID order before queue rows. By default, queue
-    tombstones preserve uncertainty without prompt, result, or claim-context text.
+    Session rows are locked in UUID order before queue rows. The work a private session handed on is
+    deleted with it; with ``preserve_roots`` the selected sessions themselves keep their row.
     """
     from db.models import (
         EngineChatMessage,
@@ -158,6 +136,7 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
         EngineChatSessionArchive,
         ExternalActorTask,
         RecallLog,
+        RequestLog,
         TicketQueueEntry,
     )
     from aria_engine.durable_turns import _active_turns, ensure_read_committed
@@ -240,7 +219,7 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
     )
     queue_entries = related_entries.scalars().all()
     deleted_children = set()
-    if _DELETE_PRIVATE_DELEGATION_HISTORY and queue_entries:
+    if queue_entries:
         from db.models import EngineChatDelegationBinding
 
         sessions_by_id = {session.id: session for session in locked_sessions}
@@ -338,42 +317,33 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
             raise SessionError("Private actor task; erasure requires review.")
         if entry_ids:
             await db.execute(delete(TicketQueueEntry).where(TicketQueueEntry.id.in_(entry_ids)))
-    else:
-        now = func.now()
-        for entry in queue_entries:
-            was_uncertain = _tombstone_chat_entry(entry, now)
-            if was_uncertain:
-                child = next((row for row in locked_sessions if row.id == entry.session_id), None)
-                if child is not None:
-                    active = _active_turns(child)
-                    if not active and entry.reserved_turn_id is not None:
-                        child.active_turns = {str(entry.reserved_turn_id): "unknown"}
 
     ids = list(locked_ids)
-    if _DELETE_PRIVATE_DELEGATION_HISTORY:
-        archived = (await db.execute(
-            select(EngineChatSessionArchive)
-            .where(EngineChatSessionArchive.id.in_(ids))
-            .order_by(EngineChatSessionArchive.id)
-            .with_for_update()
-        )).scalars().all()
-        sessions_by_id = {session.id: session for session in locked_sessions}
-        if any(
-            (row.agent_id, row.owner_id, row.sensitivity)
-            != (sessions_by_id[row.id].agent_id, sessions_by_id[row.id].owner_id,
-                sessions_by_id[row.id].sensitivity)
-            for row in archived
-        ):
-            raise SessionError("Archived session scope changed; erasure requires review.")
-        if archived:
-            archived_ids = [row.id for row in archived]
-            await db.execute(delete(EngineChatMessageArchive).where(
-                EngineChatMessageArchive.session_id.in_(archived_ids)))
-            await db.execute(delete(EngineChatSessionArchive).where(
-                EngineChatSessionArchive.id.in_(archived_ids)))
-        # The v2 worker skips locked sessions while holding a queue row; old writers still need a drain.
-        await db.execute(delete(_SENTIMENT_SYNC_QUEUE).where(_SENTIMENT_SYNC_QUEUE.c.session_id.in_(ids)))
-        await db.execute(delete(RecallLog).where(RecallLog.session_id.in_(ids)))
+    archived = (await db.execute(
+        select(EngineChatSessionArchive)
+        .where(EngineChatSessionArchive.id.in_(ids))
+        .order_by(EngineChatSessionArchive.id)
+        .with_for_update()
+    )).scalars().all()
+    sessions_by_id = {session.id: session for session in locked_sessions}
+    if any(
+        (row.agent_id, row.owner_id, row.sensitivity)
+        != (sessions_by_id[row.id].agent_id, sessions_by_id[row.id].owner_id,
+            sessions_by_id[row.id].sensitivity)
+        for row in archived
+    ):
+        raise SessionError("Archived session scope changed; erasure requires review.")
+    if archived:
+        archived_ids = [row.id for row in archived]
+        await db.execute(delete(EngineChatMessageArchive).where(
+            EngineChatMessageArchive.session_id.in_(archived_ids)))
+        await db.execute(delete(EngineChatSessionArchive).where(
+            EngineChatSessionArchive.id.in_(archived_ids)))
+    await db.execute(delete(_SENTIMENT_SYNC_QUEUE).where(_SENTIMENT_SYNC_QUEUE.c.session_id.in_(ids)))
+    await db.execute(delete(RecallLog).where(RecallLog.session_id.in_(ids)))
+    # Rows written before a private session's requests stopped being named (src/api/request_log.py).
+    await db.execute(update(RequestLog).where(RequestLog.session_id.in_([str(session_id) for session_id in ids]))
+                     .values(session_id=None, agent_id=None))
     await db.execute(delete(ExternalActorTask).where(ExternalActorTask.session_id.in_(ids)))
     gone = await db.execute(delete(EngineChatMessage).where(EngineChatMessage.session_id.in_(ids)))
     if deleted_children:
