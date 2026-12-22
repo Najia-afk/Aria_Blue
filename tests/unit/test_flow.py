@@ -155,14 +155,28 @@ def test_every_edge_carries_the_count_of_its_rows_and_says_what_it_counts(api):
     assert edges["provider", "models", "model"]["parts"] == [{"label": "p1", "count": 11}, {"label": "p2", "count": 1}]
     # 16-Z: every model call passes the model service, as the catalog of models routes it: no line goes round it.
     assert count("gateway", "model_service", "model") == count("model_service", "provider", "model") == 12 and ("gateway", "provider", "model") not in edges
-    # A recall that was off by policy searched nothing and is not counted.
-    assert count("chat_engine", "model_service", "embedding") == count("chat_engine", "store:memory", "recall") == 4
+    # Recall outcomes are counted; they do not prove an embedding request was made.
+    embedding = edges["chat_engine", "model_service", "embedding"]
+    assert embedding["basis"] == "declared" and embedding["count"] is None
+    assert count("chat_engine", "store:memory", "recall") == 4
+    assert "retrieval failure" in edges["chat_engine", "store:memory", "recall"]["what"]
     assert count("chat_engine", "store:sessions", "recall") == 2
     assert [count("orm", f"store:{key}", "write") for key in ("memory", "tickets_goals", "sessions", "usage", "social")] == [7, 1, 40, 12, 3]
     assert count("api", "orm", "write") == 63 and count("skills", "endpoint:moltbook", "post") == 1
     assert count("agent:aria", "store:tickets_goals", "ticket") == 2 and count("agent:analyst", "store:tickets_goals", "result") == 1
     assert all(edge["what"] and (edge["count"] is None or isinstance(edge["count"], int)) for edge in body["edges"])
     assert body["unavailable"] == []
+
+
+def test_missing_recall_log_is_not_reported_as_zero_embedding_requests(api):
+    client, session, _, _ = api
+    session.broken.add("aria_engine.recall_log")
+    body = client.get("/flow").json()
+    edges = _edges(body)
+    assert "recalls" in body["unavailable"]
+    assert edges["chat_engine", "store:memory", "recall"]["count"] is None
+    route = edges["chat_engine", "model_service", "embedding"]
+    assert route["basis"] == "declared" and route["count"] is None
 
 
 def test_the_route_only_reads_and_the_period_is_bounded_by_the_catalog(api):
@@ -407,7 +421,8 @@ def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_thr
     assert edges["engine", "store:sessions", "write"]["count"] == 7
     # What the code declares and nothing counts says so: no count, no parts.
     stated = {key: edge for key, edge in edges.items() if edge.get("basis") == "declared"}
-    assert set(stated) == {("operator", "api", "dashboard"), ("engine", "skills", "job"), ("model_service", "provider", "embedding"),
+    assert set(stated) == {("operator", "api", "dashboard"), ("engine", "skills", "job"),
+                           ("chat_engine", "model_service", "embedding"), ("model_service", "provider", "embedding"),
                            *((f"endpoint:{end['key']}", "guards", "webhook") for end in FLOW["endpoints"] if end.get("receives"))}
     assert all(edge["count"] is None and edge["parts"] == [] and edge["what"] for edge in stated.values())
     # A tool call is a request and its answer, in the layers and in a trace, which enters the API through the guards.
@@ -455,8 +470,9 @@ def test_the_models_row_is_her_gateway_the_providers_and_the_models_and_an_embed
     way = (("chat_engine", "gateway", "model"), ("gateway", "model_service", "model"), ("model_service", "provider", "model"),
            ("provider", "models", "model"))
     assert [edges[key]["count"] for key in way] == [12, 12, 12, 12] and ("gateway", "provider", "model") not in edges
-    # An embedding enters at the service, counted as today; from there on it is declared.
-    assert edges["chat_engine", "model_service", "embedding"]["count"] == 4
+    # The embedding route is declared; recall rows cannot count outbound requests.
+    query = edges["chat_engine", "model_service", "embedding"]
+    assert query["basis"] == "declared" and query["count"] is None and "not a count" in query["what"]
     onward = edges["model_service", "provider", "embedding"]
     assert onward["basis"] == "declared" and onward["count"] is None and "not in the usage rows" in onward["what"]
     # Her gateway opens on what kept a call back, by the kind of usage row the catalog names, and on the requests by class.

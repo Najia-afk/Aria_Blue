@@ -242,9 +242,9 @@ flow:
     - {key: model, label: Model call, heading: Model calls, colour: violet,
        what: "Every model row of the period: the calls that entered her gateway, those it handed to the LiteLLM service, what else enters at the service, and what the service sent on to the providers and their models."}
     - {key: embedding, label: Embedding, heading: Embeddings, colour: teal,
-       what: "Queries of semantic recalls: each is posted to the LiteLLM service, which has the embedding model embed it, or is answered from the cache. From the service on: declared, embedding requests are not in the usage rows."}
+       what: "The query-embedding route is declared, not counted. Semantic recall can use a cached vector or make no request; its logged outcomes are not embedding-request counts. The model service and provider route is also declared."}
     - {key: recall, label: Recall, heading: Recalls, colour: green,
-       what: "Recalls that searched. One that was off by policy is not counted."}
+       what: "Logged recall outcomes of sent or nothing found. Nothing found may include a short query or a retrieval failure; policy-off and isolated-agent outcomes are not counted."}
     - {key: write, label: Rows written, heading: Rows written, colour: blue,
        what: "Rows created in the period, by the creation time of each table."}
     - {key: post, label: Post sent, heading: Posts, colour: orange,

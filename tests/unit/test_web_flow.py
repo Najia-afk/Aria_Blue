@@ -642,6 +642,16 @@ def test_hide_idle_hides_the_agents_without_traffic_behind_one_line():
     assert not any("sleeper" in edge["id"] for edge in hidden["edges"])
 
 
+def test_declared_embedding_route_remains_visible_with_idle_hidden():
+    answer = {
+        "nodes": [_node("chat_engine", "turn", "Chat engine"), _node("model_service", "models", "Model service")],
+        "edges": [{**_edge("chat_engine", "model_service", "embedding", None), "basis": "declared"}],
+    }
+    drawing = _pure("flow.graph(args[0], new Map(), new Set(), true)", answer)
+    assert len(drawing["edges"]) == 1
+    assert drawing["edges"][0]["basis"] == "declared" and drawing["edges"][0]["count"] is None
+
+
 def test_the_chat_header_has_one_link_to_the_open_conversation_on_the_diagram():
     chat = (WEB / "templates/engine_chat.html").read_text(encoding="utf-8")
     assert chat.count('id="chatOnDiagram"') == 1 and chat.count("On the architecture diagram") == 1

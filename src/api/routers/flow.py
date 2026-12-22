@@ -428,17 +428,17 @@ async def _recall_edges(source: _Source, since: datetime) -> list[dict]:
     rows = await source.rows("recalls", _grouped((RecallLog.kind, RecallLog.outcome), RecallLog.created_at >= since))
     searched = None if rows is None else [row for row in rows if row[1] in _SEARCHED]
     of_kind = lambda kind: None if searched is None else _by([row for row in searched if row[0] == kind], 1)  # noqa: E731
-    counted = (f"{_t(RecallLog)}, outcome {' or '.join(_SEARCHED)}; a recall that was off by policy or "
-               "kept from an isolated agent did not search and is not counted")
+    counted = (f"{_t(RecallLog)}, outcome {' or '.join(_SEARCHED)}; off-by-policy and isolated-agent rows are excluded. "
+               "Nothing found can include a short query or a retrieval failure, not just an empty search")
     return [
-        _edge(TURN, MODEL_SERVICE, "embedding", of_kind(recall_policy.SEMANTIC),
-              f"Queries of semantic recalls: each is posted to the model service, which has the embedding model embed it, or is "
-              f"answered from the cache ({counted}). Embeddings made when a memory is stored are not here."),
+        _stated(TURN, MODEL_SERVICE, "embedding",
+                "Semantic recall may request a query embedding through the model service or use a cached vector. "
+                "This path is declared, not a count of embedding requests; short queries and failures may make no request."),
         _stated(MODEL_SERVICE, "provider", "embedding", _served_embedding()),
         _edge(TURN, _store_with(SemanticMemory), "recall", of_kind(recall_policy.SEMANTIC),
-              f"Semantic recalls that searched her memories, by outcome ({counted})."),
+              f"Logged semantic recall outcomes, by outcome ({counted}). These are not counts of embedding requests or database reads."),
         _edge(TURN, _store_with(EngineChatSession), "recall", of_kind(recall_policy.ARCHIVE),
-              f"Recalls that searched the archived conversations, by outcome ({counted})."),
+              f"Logged archive recall outcomes, by outcome ({counted})."),
     ]
 
 
