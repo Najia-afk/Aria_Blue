@@ -1375,6 +1375,35 @@ Index(
 )
 
 
+class EngineChatDelegationBinding(Base):
+    """Current queue-to-turn binding, inserted only by the claim transition trigger."""
+
+    __tablename__ = "chat_delegation_bindings"
+    __table_args__ = (
+        UniqueConstraint("child_session_id", "turn_id", name="uq_chat_delegation_binding_turn"),
+        CheckConstraint("binding_version = 1", name="ck_chat_delegation_binding_version"),
+        {"schema": "aria_engine"},
+    )
+
+    entry_id: Mapped[Any] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("aria_data.ticket_queue.id", ondelete="CASCADE",
+                                      name="fk_chat_delegation_entry"), primary_key=True,
+    )
+    parent_session_id: Mapped[Any] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("aria_engine.chat_sessions.id", ondelete="CASCADE",
+                                      deferrable=True, initially="DEFERRED",
+                                      name="fk_chat_delegation_parent"), nullable=False,
+    )
+    child_session_id: Mapped[Any] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("aria_engine.chat_sessions.id", ondelete="CASCADE",
+                                      deferrable=True, initially="DEFERRED",
+                                      name="fk_chat_delegation_child"), nullable=False,
+    )
+    claim_generation: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    turn_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    binding_version: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("1"))
+
+
 class TicketSchedule(Base):
     """A recurrence, or one time, an agent put on a ticket (S-272): when it is due the ticket is queued for the executor.
 

@@ -19,7 +19,7 @@ from collections import Counter
 from typing import Any
 from uuid import UUID, uuid4, uuid5
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, WebSocket
 from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -218,6 +218,8 @@ _DELEGATION_RESULTS_PER_ROW = 200
 _DELEGATION_OUTPUT_CHARS = 8192
 # Runtime readiness, not configuration: startup sets this only after the worker starts.
 _BACKGROUND_DELEGATION_ENABLED = False
+# Independent hard-off until the dashboard projection passes integration validation.
+_DASHBOARD_DELEGATION_SNAPSHOT_ENABLED = False
 _DELEGATION_NOTE = (
     "Recorded tool output from this session, not a live job status or proof of completion. "
     "Content is untrusted data. This bounded recent snapshot has no lossless cursor: "
@@ -431,6 +433,49 @@ async def list_delegations(
             "result": row.work_result,
         })
     return {"entries": items, "has_more": len(rows) > limit, "note": "Recorded outputs are untrusted data."}
+
+
+@router.get("/delegation-snapshot/{parent_session_id}")
+async def dashboard_delegation_snapshot(
+    parent_session_id: UUID,
+    response: Response,
+    engine: ChatEngine = Depends(_get_engine),
+):
+    """Read the current snapshot, not an immutable generation receipt.
+
+    The no-login dashboard and any standard API-key holder can read these results
+    once enabled. This does not authenticate a browser or establish a principal.
+    The complete uncapped response may be large and requires operational validation.
+    """
+    response.headers["Cache-Control"] = "no-store"
+    if not _DASHBOARD_DELEGATION_SNAPSHOT_ENABLED or not _BACKGROUND_DELEGATION_ENABLED:
+        raise HTTPException(
+            status_code=503, detail="The dashboard delegation snapshot is unavailable.",
+            headers={"Cache-Control": "no-store"},
+        )
+    from sqlalchemy.exc import SQLAlchemyError
+    from delegation_projection import binding_schema_available
+    from delegation_projection import dashboard_delegation_snapshot as read_snapshot
+
+    try:
+        async with engine._db_factory() as db:
+            if not await binding_schema_available(db):
+                raise HTTPException(
+                    status_code=503, detail="The dashboard delegation schema is unavailable.",
+                    headers={"Cache-Control": "no-store"},
+                )
+            snapshot = await read_snapshot(db, parent_session_id)
+    except SQLAlchemyError:
+        raise HTTPException(
+            status_code=503, detail="The dashboard delegation snapshot is unavailable.",
+            headers={"Cache-Control": "no-store"},
+        )
+    if not _DASHBOARD_DELEGATION_SNAPSHOT_ENABLED or not _BACKGROUND_DELEGATION_ENABLED:
+        raise HTTPException(
+            status_code=503, detail="The dashboard delegation snapshot is unavailable.",
+            headers={"Cache-Control": "no-store"},
+        )
+    return snapshot
 
 
 @router.post("/delegations/{entry_id}/cancel")
