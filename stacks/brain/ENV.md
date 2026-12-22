@@ -108,6 +108,8 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 | `SENTIMENT_MODEL` | *(empty = models.yaml default)* | — | Override the LLM used for sentiment scoring. Empty = use `profiles.sentiment` from `models.yaml` |
 | `SENTIMENT_ENGINE_SYNC_V2` | `0` | — | Experimental queue-based engine sync; keep disabled. `1` requires an approved, complete schema cutover and fails if its readiness checks do not pass. Invalid values stop the scorer at import. |
 
+Compose passes `SENTIMENT_ENGINE_SYNC_V2` to `aria-api`; an unset or empty value defaults to `0`.
+
 The v2 readiness checks are not a rollout approval. Before enabling it, resolve ticket-hold
 coordination, all chat/streaming writers and archive/delete retention semantics, private-data
 handling and provenance, database role and isolation requirements, recovery and rollback, and

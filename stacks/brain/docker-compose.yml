@@ -647,6 +647,7 @@ services:
       SENTIMENT_METHOD: ${SENTIMENT_METHOD:-auto}
       # SENTIMENT_MODEL: override LLM model (default: profiles.sentiment from models.yaml)
       SENTIMENT_MODEL: ${SENTIMENT_MODEL:-}
+      SENTIMENT_ENGINE_SYNC_V2: ${SENTIMENT_ENGINE_SYNC_V2:-0}
       # Cron job YAML path inside container (auto-synced on startup)
       CRON_JOBS_YAML: /aria_mind/cron_jobs.yaml
       CRON_JOBS_START_DISABLED: ${CRON_JOBS_START_DISABLED:-true}
