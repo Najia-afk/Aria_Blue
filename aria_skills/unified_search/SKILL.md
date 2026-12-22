@@ -73,11 +73,13 @@ was returned more than once, `source_references` lists distinct available
 `source`/`id` pairs in backend order. A missing ID is omitted, not invented.
 These are source identifiers, not verified links, revisions or excerpt spans;
 the existing `id`, `source`, `metadata` and score remain in the result.
-For archive rows with a returned canonical UUID, `source_items` contains the
-typed item ID, a Memory Search `href`, and any returned excerpt, session ID,
-role and timestamp. Distinct archive IDs remain listed when results merge.
-The excerpt is the prefix returned by archive search, not necessarily the
-matching passage; no revision, exact offset or archive coverage is implied.
+For semantic, key-value and archive rows with a returned canonical UUID,
+`source_items` contains the typed item ID, a Memory Search `href`, and any
+available returned excerpt and timestamp; archive entries can also hold the
+returned session ID and role. Distinct typed IDs remain listed when results
+merge. Memory excerpts are the first 300 characters returned for the item;
+archive excerpts are the prefix returned by archive search. An excerpt is not
+necessarily the matching passage; no revision, exact offset or coverage is implied.
 Opening the link uses the existing item route and checks the current reader's
 access again, so a previously returned item may no longer be readable.
 

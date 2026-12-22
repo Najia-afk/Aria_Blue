@@ -131,6 +131,82 @@ async def test_semantic_backend_reads_the_memories_the_search_route_answers(monk
 
 
 @pytest.mark.asyncio
+async def test_semantic_and_kv_items_flow_from_scoped_routes_to_fusion_and_recheck(monkeypatch):
+    from aria_engine import memory_scope
+
+    semantic_id = UUID("11111111-1111-4111-8111-111111111111")
+    kv_id = UUID("22222222-2222-4222-8222-222222222222")
+    scope = memory_scope.Scope(memory_scope.AGENT_WORK, "owner", "internal")
+    semantic = SimpleNamespace(
+        id=semantic_id, content="tea: remember", summary="tea", category="general",
+        source="conversation", sensitivity="internal", importance=0.6, metadata_json={},
+        created_at=NOW, accessed_at=NOW, access_count=0,
+        to_dict=lambda: {
+            "id": str(semantic_id), "content": "tea: remember", "category": "general",
+            "importance": 0.6, "metadata": {}, "created_at": NOW.isoformat(),
+        },
+    )
+    kv = SimpleNamespace(
+        id=kv_id, key="tea", value="remember", category="general",
+        sensitivity="internal", created_at=NOW, updated_at=NOW,
+    )
+    selected = []
+
+    async def vector_rows(db, stmt, wanted, filtered, what):
+        selected.append(stmt)
+        return [(semantic, 0.2)]
+
+    monkeypatch.setattr(memories, "_vector_rows", vector_rows)
+    monkeypatch.setattr(memories, "generate_embedding", AsyncMock(return_value=[0.1] * get_embedding_dimensions()))
+    monkeypatch.setattr(memory_scope, "withheld", AsyncMock(return_value={}))
+    semantic_answer = await memories.search_memories(
+        query="tea", limit=5, category=None, source=None, origin=None, min_importance=0,
+        touch_access=False, background_tasks=None, scope=scope, db=_database([]),
+    )
+    kv_db = _database([(kv, 1)])
+    kv_answer = await memories.unified_memory_search(
+        query="tea", limit=5, types="kv", category=None, scope=scope, db=kv_db,
+    )
+    for statement, table in ((selected[0], "semantic_memories"), (kv_db.execute.await_args.args[0], "memories")):
+        compiled = statement.compile(dialect=postgresql.dialect())
+        assert f"{table}.sensitivity" in str(compiled)
+        assert ["public", "internal"] in compiled.params.values()
+
+    semantic_client = _client("search_memories_semantic", semantic_answer)
+    kv_client = _client("search_memories_text", kv_answer)
+    semantic_hits = await SemanticBackend(semantic_client).search("tea", limit=5)
+    kv_hits = await MemoryBackend(kv_client).search("tea", limit=5)
+    [fused] = RRFMerger().merge({"semantic": semantic_hits, "memory": kv_hits})
+    assert fused.score == pytest.approx(1 / 61 + 0.6 / 61)
+    references = fused.to_dict()["source_items"]
+    assert [(ref["type"], ref["id"], ref["excerpt"]) for ref in references] == [
+        ("semantic_memory", str(semantic_id), "tea: remember"),
+        ("kv_memory", str(kv_id), "remember"),
+    ]
+
+    for reference, row in zip(references, (semantic, kv), strict=True):
+        link = urlsplit(reference["href"])
+        assert link.path == "/memory-search"
+        assert parse_qs(link.query) == {"type": [reference["type"]], "id": [reference["id"]]}
+        item_db = _database([])
+        item_db.execute.return_value.scalars.return_value.all.return_value = [row]
+        item = await memories.read_memory_item(
+            item_type=reference["type"], item_id=UUID(reference["id"]), scope=scope, db=item_db,
+        )
+        assert item["id"] == reference["id"]
+        item_db.add.assert_not_called()
+        item_db.commit.assert_not_awaited()
+
+        withheld_db = _database([])
+        withheld_db.execute.return_value.scalars.return_value.all.return_value = [SimpleNamespace(sensitivity="personal")]
+        with pytest.raises(HTTPException) as withheld:
+            await memories.read_memory_item(
+                item_type=reference["type"], item_id=UUID(reference["id"]), scope=scope, db=withheld_db,
+            )
+        assert withheld.value.status_code == 404
+
+
+@pytest.mark.asyncio
 async def test_archive_backend_reads_the_messages_archive_search_answers():
     message = SimpleNamespace(id="a-1", session_id="sess-1", role="user", content="keep the include list", created_at=NOW)
     answer = await memories.search_archived_conversations(

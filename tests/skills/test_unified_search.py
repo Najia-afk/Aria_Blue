@@ -154,6 +154,117 @@ def test_archive_single_reference_omits_unknown_context():
     assert "source_references" not in result
 
 
+@pytest.mark.parametrize(("backend", "item_type"), [
+    (SemanticBackend, "semantic_memory"), (MemoryBackend, "kv_memory"),
+])
+def test_memory_source_item_uses_only_returned_identity_and_prefix(backend, item_type):
+    source_id = "11111111-1111-4111-8111-111111111111"
+    text = "🫖" * 301
+    result = backend(None)._result({
+        "id": source_id, "title": "tea", "content": text, "created_at": "2026-01-02T03:04:05+00:00",
+    }).to_dict()
+
+    assert result["source_items"] == [{
+        "type": item_type, "id": source_id,
+        "href": f"/memory-search?type={item_type}&id={source_id}",
+        "excerpt": text[:300], "created_at": "2026-01-02T03:04:05+00:00",
+    }]
+    assert "source_references" not in result
+
+
+@pytest.mark.parametrize(("backend", "item_type"), [
+    (SemanticBackend, "semantic_memory"), (MemoryBackend, "kv_memory"),
+])
+def test_memory_source_item_omits_missing_or_nonstring_context(backend, item_type):
+    source_id = "11111111-1111-4111-8111-111111111111"
+    result = backend(None)._result({"id": source_id, "created_at": {"not": "a timestamp"}}).to_dict()
+    assert result["source_items"] == [{
+        "type": item_type, "id": source_id,
+        "href": f"/memory-search?type={item_type}&id={source_id}",
+    }]
+
+
+@pytest.mark.parametrize("backend", [SemanticBackend, MemoryBackend])
+@pytest.mark.parametrize("source_id", [
+    None, "", "not-an-id", 1, {"id": "bad"}, "11111111-1111-4111-8111-111111111111&x=1",
+    "{11111111-1111-4111-8111-111111111111}", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+])
+def test_memory_source_item_omits_invalid_ids_without_changing_legacy_id(backend, source_id):
+    item = {"id": source_id, "title": "tea", "content": "remember"}
+    result = backend(None)._result(item).to_dict()
+    assert "source_items" not in result
+    assert result["id"] == (str(source_id) if isinstance(source_id, (str, int)) else "")
+
+
+def test_memory_and_archive_source_items_survive_equal_text_fusion():
+    shared = "11111111-1111-4111-8111-111111111111"
+    second = "22222222-2222-4222-8222-222222222222"
+    archive_id = "33333333-3333-4333-8333-333333333333"
+    semantic = SemanticBackend(None)
+    memory = MemoryBackend(None)
+    archive = ArchiveBackend(None)
+    ranked = {
+        "semantic": [
+            semantic._result({"id": shared, "content": "tea: remember", "similarity": 0.9}),
+            semantic._result({"id": second, "content": "tea: remember", "similarity": 0.8}),
+            semantic._result({"id": shared, "content": "tea: remember", "similarity": 0.7}),
+        ],
+        "memory": [memory._result({"id": shared, "title": "tea", "content": "remember"})],
+        "archive": [archive._result({"id": archive_id, "content": "tea: remember"})],
+    }
+
+    [result] = RRFMerger().merge(ranked)
+    answer = result.to_dict()
+    assert result.score == pytest.approx(1 / 61 + 1 / 62 + 1 / 63 + 0.6 / 61 + 0.7 / 61)
+    assert answer["id"] == shared and answer["source"] == "semantic+memory+archive"
+    assert answer["source_references"] == [
+        {"source": "semantic", "id": shared}, {"source": "semantic", "id": second},
+        {"source": "memory", "id": shared}, {"source": "archive", "id": archive_id},
+    ]
+    assert [(item["type"], item["id"], item["excerpt"]) for item in answer["source_items"]] == [
+        ("semantic_memory", shared, "tea: remember"), ("semantic_memory", second, "tea: remember"),
+        ("kv_memory", shared, "remember"), ("archived_conversation", archive_id, "tea: remember"),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_memory_sources_disclose_failed_store_without_extra_requests(monkeypatch):
+    monkeypatch.setattr("aria_skills.base._post_activity", AsyncMock())
+    source_id = "11111111-1111-4111-8111-111111111111"
+    api = AsyncMock()
+    api.search_memories_semantic.return_value = SkillResult.ok({
+        "memories": [{"id": source_id, "content": "kept memory"}],
+    })
+    api.search_memories_text.return_value = SkillResult.fail("key-value store unavailable")
+    skill = UnifiedSearchSkill()
+    skill._semantic, skill._memory, skill._merger = SemanticBackend(api), MemoryBackend(api), RRFMerger()
+
+    answer = (await skill.search("memory", backends=["semantic", "memory"])).data
+
+    assert answer["not_searched"] == {"memory": "key-value store unavailable"}
+    assert answer["results"][0]["source_items"][0]["type"] == "semantic_memory"
+    assert [call[0] for call in api.method_calls] == ["search_memories_semantic", "search_memories_text"]
+
+
+@pytest.mark.asyncio
+async def test_kv_source_survives_semantic_unavailability_without_extra_requests(monkeypatch):
+    monkeypatch.setattr("aria_skills.base._post_activity", AsyncMock())
+    source_id = "11111111-1111-4111-8111-111111111111"
+    api = AsyncMock()
+    api.search_memories_semantic.return_value = SkillResult.fail("embedding unavailable")
+    api.search_memories_text.return_value = SkillResult.ok({
+        "results": [{"id": source_id, "title": "tea", "content": "remember"}],
+    })
+    skill = UnifiedSearchSkill()
+    skill._semantic, skill._memory, skill._merger = SemanticBackend(api), MemoryBackend(api), RRFMerger()
+
+    answer = (await skill.search("tea", backends=["semantic", "memory"])).data
+
+    assert answer["not_searched"] == {"semantic": "embedding unavailable"}
+    assert answer["results"][0]["source_items"][0]["type"] == "kv_memory"
+    assert [call[0] for call in api.method_calls] == ["search_memories_semantic", "search_memories_text"]
+
+
 @pytest.mark.asyncio
 async def test_archive_citation_is_returned_even_when_semantic_backend_is_unavailable(monkeypatch):
     monkeypatch.setattr("aria_skills.base._post_activity", AsyncMock())

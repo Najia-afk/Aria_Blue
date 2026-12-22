@@ -83,6 +83,7 @@ class MergedSearchResult:
 
 # Backends in the order they are asked, each with its share in the merge (skill config: weight_<name>).
 BACKEND_WEIGHTS = {"semantic": 1.0, "graph": 0.8, "knowledge": 0.8, "memory": 0.6, "archive": 0.7}
+SOURCE_ITEM_TYPES = {"semantic": "semantic_memory", "memory": "kv_memory", "archive": "archived_conversation"}
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -142,10 +143,13 @@ class RRFMerger:
                     if reference not in matches:
                         matches.append(reference)
 
-                if backend == "archive":
+                item_type = SOURCE_ITEM_TYPES.get(backend)
+                if item_type:
                     matches = source_items.setdefault(h, [])
                     for item in result.source_items:
-                        if not any((old["type"], old["id"]) == (item["type"], item["id"]) for old in matches):
+                        if item.get("type") == item_type and not any(
+                            (old["type"], old["id"]) == (item["type"], item["id"]) for old in matches
+                        ):
                             matches.append(item)
 
         # Build final results sorted by RRF score
@@ -171,21 +175,40 @@ def _source_id(item: dict) -> str:
     return ""
 
 
-def _archive_source_items(item: dict) -> list[dict[str, str]]:
-    """Make an item link only from a canonical UUID returned by archive search."""
+def _source_item_link(item: dict, item_type: str) -> dict[str, str] | None:
+    """Make an item link only from a canonical UUID returned by the source."""
     source_id = item.get("id")
     if not isinstance(source_id, str):
-        return []
+        return None
     try:
         if str(UUID(source_id)) != source_id:
-            return []
+            return None
     except ValueError:
-        return []
-    reference = {
-        "type": "archived_conversation",
+        return None
+    return {
+        "type": item_type,
         "id": source_id,
-        "href": f"/memory-search?type=archived_conversation&id={source_id}",
+        "href": f"/memory-search?type={item_type}&id={source_id}",
     }
+
+
+def _memory_source_items(item: dict, item_type: str) -> list[dict[str, str]]:
+    reference = _source_item_link(item, item_type)
+    if reference is None:
+        return []
+    content = item.get("content")
+    if isinstance(content, str):
+        reference["excerpt"] = content[:300]
+    created_at = item.get("created_at")
+    if isinstance(created_at, str) and created_at:
+        reference["created_at"] = created_at
+    return [reference]
+
+
+def _archive_source_items(item: dict) -> list[dict[str, str]]:
+    reference = _source_item_link(item, SOURCE_ITEM_TYPES["archive"])
+    if reference is None:
+        return []
     for source, target in (("content", "excerpt"), ("session_id", "session_id"),
                            ("role", "role"), ("created_at", "created_at")):
         value = item.get(source)
@@ -265,6 +288,7 @@ class SemanticBackend(SearchBackend):
             importance=float(item.get("importance") or 0),
             metadata=metadata,
             original_id=_source_id(item),
+            source_items=_memory_source_items(item, SOURCE_ITEM_TYPES["semantic"]),
         )
 
 
@@ -316,6 +340,7 @@ class MemoryBackend(SearchBackend):
             category=item.get("category") or "",
             metadata={"key": item.get("title", "")},
             original_id=_source_id(item),
+            source_items=_memory_source_items(item, SOURCE_ITEM_TYPES["memory"]),
         )
 
 
