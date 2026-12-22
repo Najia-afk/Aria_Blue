@@ -342,6 +342,24 @@ def test_memory_dashboard_semantic_queries_respect_reader_visibility(api, path, 
                for sql, values in reads)
 
 
+@pytest.mark.parametrize("path", ["/memory-cache/analytics", "/analysis/sentiment/history?category=conversation"])
+def test_the_dashboard_reads_owner_memories_and_a_named_turn_without_a_signature_does_not(api, path):
+    from aria_skills.turn_identity import AGENT_HEADER
+    from caller_scope import caller_scope
+
+    def classes(headers):
+        api.read_as(api.scope.OPERATOR)
+        del api.http.app.dependency_overrides[caller_scope]   # the real rule, from the request itself
+        assert api.http.get(path, headers=headers).status_code == 200
+        return [next(v for v in values.values() if isinstance(v, list) and "public" in v)
+                for sql, values in zip(api.db.sql, api.db.values) if "FROM aria_data.semantic_memories" in sql]
+
+    # The dashboard sends the standard key and names no turn: it is the owner's own view.
+    owner, agent = classes({}), classes({AGENT_HEADER: "aria"})
+    assert owner and all("personal" in found for found in owner)
+    assert agent and all(found == ["public", "internal"] for found in agent)
+
+
 def test_every_listing_and_text_search_of_her_tools_goes_through_the_filter(api):
     for path, params in (("/memories", {}), ("/memories/semantic", {}), ("/archive-search", {"query": "tea"}),
                          ("/memory-search", {"query": "tea", "types": "kv,archive"})):
