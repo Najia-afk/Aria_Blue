@@ -14,13 +14,14 @@ from tests.test_chat_activity_dom import page as page
 OTHER = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
 
 
-def open_running_chat(page, *, kind="cron", history=None):
+def open_running_chat(page, *, kind="cron", history=None, metadata=None, archived=False):
     state = {
         "running": False,
         "history": list(history or []),
         "reads": 0,
         "sessions": [
-            {"id": SESSION, "session_type": kind, "message_count": 1, "turn_running": False},
+            {"id": SESSION, "session_type": kind, "message_count": 1, "turn_running": False,
+             "metadata": metadata or {}, "status": "archived" if archived else "active"},
             {"id": OTHER, "session_type": "cron", "message_count": 1, "turn_running": False},
         ],
     }
@@ -67,6 +68,101 @@ def open_running_chat(page, *, kind="cron", history=None):
 
 def poll(page):
     page.evaluate("() => window.__chatPoll()")
+
+
+def test_manual_scheduled_disclosure_starts_visible_and_supports_keyboard(page):
+    text = "WORK_CYCLE CONTRACT (synthetic fixture)\n" + "ordinary user text " * 80
+    text += "\nPrevious result: fixture\nWorking memory: fixture"
+    state, errors = open_running_chat(page, history=[
+        {"id": "long-user", "role": "user", "content": text},
+        {"id": "short-user", "role": "user", "content": "WORK_CYCLE CONTRACT"},
+    ], metadata={"job_name": "Fixture Job"})
+    toggle = page.locator(".scheduled-message-toggle")
+    assert toggle.count() == 1
+    assert toggle.text_content() == "▶Fixture Job"
+    body = page.locator("#" + toggle.get_attribute("aria-controls"))
+    assert body.is_visible()
+    assert "Previous result: fixture" in body.text_content()
+    assert "Working memory: fixture" in body.text_content()
+    original_html = body.inner_html()
+    assert toggle.get_attribute("aria-expanded") == "true"
+    toggle.focus()
+    toggle.press("Enter")
+    assert body.is_hidden()
+    assert toggle.get_attribute("aria-expanded") == "false"
+    assert toggle.get_attribute("aria-label").startswith("Expand message")
+    toggle.press("Space")
+    assert body.is_visible()
+    assert body.inner_html() == original_html
+    assert state["history"][0]["content"] == text
+    assert ("ordinary user text " * 80).strip() in body.text_content()
+    assert page.locator(".message.user").nth(1).locator(".message-content").is_visible()
+    assert errors == []
+
+
+def test_manual_scheduled_disclosure_retains_choice_across_refresh_and_switch(page):
+    state, errors = open_running_chat(page, history=[
+        {"id": "long-user", "role": "user", "content": "fixture " * 160},
+        {"role": "assistant", "content": "first answer"},
+    ], metadata={"job_name": "Fixture Job"})
+    toggle = page.locator(".scheduled-message-toggle")
+    assert toggle.get_attribute("aria-expanded") == "true"
+    toggle.click()
+    state["running"] = True
+    poll(page)
+    state["history"].append({"role": "assistant", "content": "next answer"})
+    state["running"] = False
+    poll(page)
+    page.wait_for_function("document.querySelectorAll('.message.assistant').length === 1 && document.querySelector('.message.assistant').textContent.includes('next answer')")
+    assert toggle.get_attribute("aria-expanded") == "false"
+    state["history"][0]["content"] += " changed"
+    page.evaluate("sid => switchSession(sid)", OTHER)
+    page.evaluate("sid => switchSession(sid)", SESSION)
+    toggle = page.locator(".scheduled-message-toggle")
+    assert toggle.get_attribute("aria-expanded") == "false"
+    toggle.click()
+    assert " changed" in page.locator(".scheduled-message-panel .message-content").text_content()
+    assert errors == []
+
+
+def test_manual_disclosure_archive_fallback_and_escaping(page):
+    name = '<img src=x onerror="window.__injected=true"> & "job"'
+    text = '<script>window.__injected=true</script>\n' + "fixture " * 160
+    state, errors = open_running_chat(page, history=[
+        {"id": "long-user", "role": "user", "content": text},
+    ], metadata={"job_name": name}, archived=True)
+    toggle = page.locator(".scheduled-message-toggle")
+    assert toggle.text_content() == "▶" + name
+    assert toggle.get_attribute("aria-expanded") == "true"
+    assert page.locator(".scheduled-message-panel img, .scheduled-message-panel script").count() == 0
+    assert page.evaluate("window.__injected === undefined")
+    for theme in ("light", "dark"):
+        page.evaluate("theme => document.documentElement.dataset.theme = theme", theme)
+        assert toggle.is_visible()
+        toggle.click()
+        assert page.locator(".scheduled-message-panel .message-content").is_hidden()
+        toggle.click()
+        assert page.locator(".scheduled-message-panel .message-content").is_visible()
+    state["sessions"][0]["metadata"] = {"job_name": {"not": "a name"}}
+    page.evaluate("sid => switchSession(sid)", OTHER)
+    page.evaluate("async sid => { await loadSessions(); await switchSession(sid); }", SESSION)
+    assert page.locator(".scheduled-message-toggle").text_content() == "▶Scheduled message"
+    assert errors == []
+
+
+def test_interactive_contract_text_and_external_scheduled_messages_stay_unfolded(page):
+    history = [{"id": "ordinary", "role": "user", "content": "WORK_CYCLE CONTRACT " * 80}]
+    state, errors = open_running_chat(page, kind="interactive", history=history,
+                                      metadata={"job_name": "Not a scheduled session"})
+    assert page.locator(".scheduled-message-toggle").count() == 0
+    assert page.locator(".message-content").is_visible()
+    state["sessions"][0]["session_type"] = "cron"
+    state["history"][0]["participant_kind"] = "external_actor"
+    page.evaluate("sid => switchSession(sid)", OTHER)
+    page.evaluate("async sid => { await loadSessions(); await switchSession(sid); }", SESSION)
+    assert page.locator(".scheduled-message-toggle").count() == 0
+    assert page.locator(".message-content").is_visible()
+    assert errors == []
 
 
 def test_discovers_running_and_refreshes_once_on_completion(page):

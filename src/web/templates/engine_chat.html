@@ -391,6 +391,22 @@ main:has(.chat-container) > .container {
 
 .thinking-toggle.expanded + .thinking-content { display: block; }
 
+.scheduled-message-toggle:focus-visible {
+    outline: 2px solid var(--accent-primary, #667eea);
+    outline-offset: -2px;
+}
+
+.scheduled-message-toggle .scheduled-message-label {
+    overflow-wrap: anywhere;
+    min-width: 0;
+}
+
+.scheduled-message-panel .message-content {
+    padding: 8px 12px;
+}
+
+.scheduled-message-panel .message-content[hidden] { display: none !important; }
+
 /* During streaming, show animated label */
 .message.streaming .thinking-label {
     animation: thinkingPulse 1.5s ease-in-out infinite;
@@ -3556,6 +3572,10 @@ main:has(.chat-container) > .container {
         return msgEl;
     }
 
+    // View state only: never infer job-message provenance or change stored content.
+    const scheduledMessageStates = new Map();
+    let scheduledMessagePanelId = 0;
+
     function createMessageElement(role, content, opts = {}) {
         const msg = document.createElement('div');
         msg.className = `message ${role}`;
@@ -3681,6 +3701,45 @@ main:has(.chat-container) > .container {
         });
         if (opts.attachments?.length) {
             window.AriaChatAttachments.renderHistory(msg.querySelector('.message-body'), opts.attachments, opts.sessionId || sessionId);
+        }
+
+        if (opts.scheduledMessageLabel) {
+            const body = msg.querySelector('.message-content');
+            const panel = document.createElement('div');
+            panel.className = 'thinking-panel scheduled-message-panel';
+            const toggle = document.createElement('button');
+            toggle.type = 'button';
+            toggle.className = 'thinking-toggle scheduled-message-toggle';
+            const chevron = document.createElement('span');
+            chevron.className = 'chevron';
+            chevron.textContent = '▶';
+            chevron.setAttribute('aria-hidden', 'true');
+            const label = document.createElement('span');
+            label.className = 'scheduled-message-label';
+            label.textContent = opts.scheduledMessageLabel;
+            toggle.append(chevron, label);
+            body.id = `scheduled-message-${++scheduledMessagePanelId}`;
+            toggle.setAttribute('aria-controls', body.id);
+            const key = opts.messageId ? JSON.stringify([opts.sessionId, opts.messageId]) : null;
+            let expanded = key ? scheduledMessageStates.get(key) !== false : true;
+            const update = () => {
+                body.hidden = !expanded;
+                toggle.classList.toggle('expanded', expanded);
+                toggle.setAttribute('aria-expanded', String(expanded));
+                toggle.setAttribute('aria-label', `${expanded ? 'Collapse' : 'Expand'} message in scheduled session: ${opts.scheduledMessageLabel}`);
+            };
+            update();
+            toggle.addEventListener('click', () => {
+                expanded = !expanded;
+                if (key) {
+                    scheduledMessageStates.delete(key);
+                    scheduledMessageStates.set(key, expanded);
+                    if (scheduledMessageStates.size > 512) scheduledMessageStates.delete(scheduledMessageStates.keys().next().value);
+                }
+                update();
+            });
+            body.replaceWith(panel);
+            panel.append(toggle, body);
         }
 
         if (!externalParticipant) labelStarterMessage(msg, role);
@@ -3881,6 +3940,8 @@ main:has(.chat-container) > .container {
         // Determine session type from allSessions cache (avoid extra fetch)
         const sessMeta = allSessions.find(s => s.id === sid) || knownSubSession(sid);
         const stype = sessMeta?.session_type || 'interactive';
+        const recordedJobName = stype === 'cron' ? AriaSessionChildren.jobName(sessMeta) : '';
+        const scheduledMessageLabel = (typeof recordedJobName === 'string' && recordedJobName.trim()) || 'Scheduled message';
         const isAgentSession = AGENT_SESSION_TYPES.has(stype);
         const isArchivedSession = (sessMeta?.status === 'archived' || sessMeta?.source_table === 'archive');
         const isReadOnlySession = isAgentSession || isArchivedSession;
@@ -4027,6 +4088,7 @@ main:has(.chat-container) > .container {
                         const content = contentText(m.content);
                         mergedMessages.push({ role: m.role, _participant: participant, _participantKey: participantKey,
                                               _content: content, model: m.model, created_at: m.created_at,
+                                              messageId: m.id,
                                               attachments: m.metadata?.attachments });
                     }
                 }
@@ -4050,6 +4112,10 @@ main:has(.chat-container) > .container {
                         created_at: m.created_at,
                         attachments: m.attachments,
                         sessionId: sid,
+                        messageId: m.messageId,
+                        scheduledMessageLabel: stype === 'cron' && m.role === 'user'
+                            && m._participant?.participant_kind !== 'external_actor' && m._content.length >= 1000
+                            ? scheduledMessageLabel : null,
                     };
                     const key = JSON.stringify([m.role, m._content, options, m._execTrace]);
                     const existing = existingMessages[index];
