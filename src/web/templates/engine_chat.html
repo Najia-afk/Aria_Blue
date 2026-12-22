@@ -1275,7 +1275,7 @@ main:has(.chat-container) > .container {
             <span id="privateBannerText"></span>
             <ul id="privateBannerRemains" style="margin:4px 0 0 18px;padding:0;"></ul>
             <button id="privateEndBtn" class="page-btn" style="display:none;margin-top:6px;"
-                    onclick="endPrivateSession()">End now and delete the messages</button>
+                    onclick="endPrivateSession()">End now and request message deletion</button>
         </div>
 
         <section id="delegationSnapshot" class="delegation-snapshot" aria-label="Delegated work" hidden></section>
@@ -1906,7 +1906,8 @@ main:has(.chat-container) > .container {
 
         _saveSnapshot(nodes, edges, iterations, tools, latencyMs) {
             const sid = window.location.pathname.split('/chat/')[1];
-            if (!sid) return;
+            const composer = window.AriaChatComposer?.snapshot();
+            if (!sid || composer?.sessionId !== sid || composer.persistentGraphAllowed !== true) return;
             const key = `execGraphs_${sid}`;
             try {
                 // Strip non-serializable fields from vis.js node/edge objects
@@ -2011,6 +2012,8 @@ main:has(.chat-container) > .container {
     let isStreaming = false;
     let sessionEpoch = 0;
     let chatRevision = 0;
+    let graphPersistAllowed = false;
+    const privateEndBlocked = new Set();
     let historyRequest = 0;
     let historySnapshot = null;
     let initialHistoryRequest = 0;
@@ -2046,8 +2049,9 @@ main:has(.chat-container) > .container {
     const userDisplayName = '{{ user_display_name | default("User") }}';
     let currentAgentId = 'aria';  // updated when session loads
 
+    const delegationVerified = false;
     let delegationEnabled = false;
-    try { delegationEnabled = localStorage.getItem('aria_delegation_cards_enabled') === 'true'; }
+    try { delegationEnabled = delegationVerified && localStorage.getItem('aria_delegation_cards_enabled') === 'true'; }
     catch (_) { /* Storage may be disabled; leave the UI off. */ }
     let delegationPoll = { setSession() {}, stop() {}, erase() {} };
     if (delegationEnabled) {
@@ -2056,7 +2060,7 @@ main:has(.chat-container) > .container {
                 enabled: true,
                 host: document.getElementById('delegationSnapshot'),
                 cards: AriaDelegationCards,
-                fetchSnapshot: sid => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store'}),
+                fetchSnapshot: (sid, signal) => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store', signal}),
                 setTimer: (fn, delay) => setTimeout(fn, delay),
                 clearTimer: id => clearTimeout(id),
             });
@@ -2070,6 +2074,7 @@ main:has(.chat-container) > .container {
         const input = document.getElementById('chatInput');
         return {
             sessionId, epoch: chatRevision, model: currentModel, private: sessionPrivate,
+            persistentGraphAllowed: graphPersistAllowed,
             editable: !input.disabled && !input.readOnly && !isStreaming,
             sending: isStreaming,
         };
@@ -2101,7 +2106,7 @@ main:has(.chat-container) > .container {
 
         _save() {
             const key = this._storageKey();
-            if (!key) return;
+            if (!key || !graphPersistAllowed) return;
             try {
                 localStorage.setItem(key, JSON.stringify({
                     entities: this.entities,
@@ -2113,7 +2118,7 @@ main:has(.chat-container) > .container {
 
         _load() {
             const key = this._storageKey();
-            if (!key) return;
+            if (!key || !graphPersistAllowed) return;
             try {
                 const raw = localStorage.getItem(key);
                 if (!raw) return;
@@ -2130,6 +2135,19 @@ main:has(.chat-container) > .container {
             this.topics = [];
             this.skills = [];
             this._render();
+        },
+
+        forget() {
+            const key = this._storageKey();
+            if (key) {
+                for (const storageKey of [key, `execGraphs_${sessionId}`]) {
+                    try { localStorage.removeItem(storageKey); } catch (_) { /* storage unavailable */ }
+                }
+            }
+            this.entities = [];
+            this.topics = [];
+            this.skills = [];
+            this._render(true);
         },
 
         addFromToolCall(toolName) {
@@ -2473,6 +2491,8 @@ main:has(.chat-container) > .container {
             subSessionsAsked.clear();
             filterSessions();
             const selected = allSessions.find(s => s.id === sessionId);
+            if (selected?.privacy_mode === 'private' && selected.status === 'ended'
+                && !privateEndBlocked.has(sessionId)) markEndedPrivateSession(sessionId);
             if (selected?.turn_running === true) {
                 if (observedRunningSession !== sessionId) runRevision++;
                 observedRunningSession = sessionId;
@@ -2966,6 +2986,10 @@ main:has(.chat-container) > .container {
 
     async function switchSession(sid) {
         if (sid === sessionId) return;
+        if (privateEndBlocked.has(sid)) {
+            showError('This private session is unavailable while deletion is unconfirmed.');
+            return;
+        }
 
         delegationPoll.setSession(sid);
         closeWsIntentional();
@@ -2982,6 +3006,7 @@ main:has(.chat-container) > .container {
         historySnapshot = null;
         initialHistoryRequest = 0;
         pendingTranscriptRefresh = '';
+        graphPersistAllowed = false;
         sessionId = sid;
         signalComposerChange('switch');
         observedRunningSession = allSessions.some(s => s.id === sid && s.turn_running === true) ? sid : '';
@@ -3046,6 +3071,7 @@ main:has(.chat-container) > .container {
         pendingMessage = null;
         attachmentSend = null;
         observedRunningSession = '';
+        graphPersistAllowed = false;
         sessionId = '';
         signalComposerChange('reset');
         showRunningNotice();
@@ -3106,6 +3132,7 @@ main:has(.chat-container) > .container {
     // What it is and what it leaves behind is said by the API, once: GET /engine/chat/private-session.
     var privateTerms = null;
     var sessionPrivate = false;
+    let privateBannerRevision = 0;
 
     async function loadPrivateTerms() {
         if (privateTerms) return privateTerms;
@@ -3120,40 +3147,89 @@ main:has(.chat-container) > .container {
     async function showPrivateBanner(state) {
         const banner = document.getElementById('privateBanner');
         if (!banner) return;
+        const revision = ++privateBannerRevision;
+        const target = sessionId;
+        const epoch = sessionEpoch;
         sessionPrivate = state === 'live' || state === 'ended';
         banner.style.display = state ? 'block' : 'none';
         document.getElementById('privateEndBtn').style.display = state === 'live' ? 'inline-block' : 'none';
         if (!state) return;
         const terms = await loadPrivateTerms();
+        if (revision !== privateBannerRevision || target !== sessionId || epoch !== sessionEpoch) return;
         const hours = terms?.idle_hours;
         const idle = hours ? ` or after ${hours} hours without a message` : '';
         const title = { next: '🔒 The next chat is private. ', live: '🔒 Private session. ', ended: '🔒 This private session has ended. ' }[state];
         const text = state === 'ended'
-            ? 'Its messages are deleted. This remains:'
-            : `It is not kept: no archive, no sentiment, no memory of it. Its messages are deleted when it ends${idle}. This remains:`;
+            ? 'Deletion of all related data is not verified. These may remain:'
+            : `The service is intended to delete messages when the session ends${idle}. Deletion of all related data is not verified. These may remain:`;
         document.getElementById('privateBannerTitle').textContent = title;
         document.getElementById('privateBannerText').textContent = text;
         document.getElementById('privateBannerRemains').innerHTML =
             (terms?.remains || ['Logs, that night\'s backup, what the provider received.']).map(line => `<li>${escapeHtml(line)}</li>`).join('');
     }
 
+    function hidePrivateSession(sid) {
+        privateEndBlocked.add(sid);
+        delegationPoll.erase(sid);
+        if (sid !== sessionId) return null;
+        sessionEpoch++;
+        chatRevision++;
+        historyRequest++;
+        initialHistoryRequest = 0;
+        historySnapshot = null;
+        pendingTranscriptRefresh = '';
+        pendingMessage = null;
+        attachmentSend = null;
+        closeWsIntentional();
+        isStreaming = false;
+        streamingMessageEl = null;
+        streamingMessageId = '';
+        streamContent = '';
+        streamThinking = '';
+        graphPersistAllowed = false;
+        graphPath.forget();
+        try { window._execGraph?.reset(); } catch (_) { /* visualization unavailable */ }
+        try { window._toolVisualizer?.activeTools?.clear(); } catch (_) { /* visualization unavailable */ }
+        try { window._thinkingDisplay?.toggleStates?.clear(); } catch (_) { /* visualization unavailable */ }
+        try { window._thinkingDisplay?.tokenCounts?.clear(); } catch (_) { /* visualization unavailable */ }
+        document.getElementById('chatMessages').querySelectorAll('.message').forEach(el => el.remove());
+        const input = document.getElementById('chatInput');
+        input.value = '';
+        input.disabled = true;
+        input.placeholder = 'Deletion not yet confirmed.';
+        updateComposerControls();
+        signalComposerChange('reset');
+        return input;
+    }
+
+    function markEndedPrivateSession(sid) {
+        const input = hidePrivateSession(sid);
+        if (!input) return;
+        input.placeholder = 'This private session has ended.';
+        showPrivateBanner('ended');
+    }
+
     async function endPrivateSession() {
         if (!sessionId || !sessionPrivate) return;
-        if (!confirm('End this private session? Its messages are deleted now.')) return;
+        if (!confirm('End this private session and request deletion of its messages?')) return;
         const erasingSession = sessionId;
-        delegationPoll.erase(erasingSession);
+        const input = hidePrivateSession(erasingSession);
+        const erasingEpoch = sessionEpoch;
+        const erasingRevision = chatRevision;
         try {
             const resp = await fetch(`/api/engine/chat/sessions/${erasingSession}`, { method: 'DELETE' });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
-            if (sessionId !== erasingSession) { loadSessions(); return; }
-            closeWsIntentional();
-            document.getElementById('chatMessages').querySelectorAll('.message').forEach(el => el.remove());
-            document.getElementById('chatInput').disabled = true;
-            document.getElementById('chatInput').placeholder = 'This private session has ended.';
+            if (sessionId !== erasingSession || sessionEpoch !== erasingEpoch || chatRevision !== erasingRevision) {
+                loadSessions();
+                return;
+            }
+            input.placeholder = 'This private session has ended.';
             showPrivateBanner('ended');
             loadSessions();
         } catch(e) {
-            showError('Failed to end the private session: ' + e.message);
+            if (sessionId === erasingSession && sessionEpoch === erasingEpoch && chatRevision === erasingRevision) {
+                showError('Private session deletion was not confirmed: ' + e.message);
+            }
         }
     }
 
@@ -3260,7 +3336,7 @@ main:has(.chat-container) > .container {
 
     async function connectWS() {
         if (ws && ws.readyState <= 1) return;
-        if (!sessionId) return;
+        if (!sessionId || privateEndBlocked.has(sessionId)) return;
         const targetSession = sessionId;
         const epoch = sessionEpoch;
         if (wsReconnectTimer) {
@@ -3946,6 +4022,8 @@ main:has(.chat-container) > .container {
                 return null;
             }
             sessionId = createdId;
+            graphPersistAllowed = data.privacy_mode === 'normal';
+            if (data.privacy_mode === 'private') graphPath.forget();
             delegationPoll.setSession(createdId);
             currentAgentId = selectedAgent;
             // One private session per tick of the box: the next chat is kept again.
@@ -3974,6 +4052,7 @@ main:has(.chat-container) > .container {
     const HISTORY_ROWS = 200;
 
     async function loadSession(sid, { refresh = false } = {}) {
+        if (privateEndBlocked.has(sid)) return false;
         const request = ++historyRequest;
         const revision = chatRevision;
         const run = runRevision;
@@ -3982,6 +4061,12 @@ main:has(.chat-container) > .container {
         showRunningNotice();
         // Determine session type from allSessions cache (avoid extra fetch)
         const sessMeta = allSessions.find(s => s.id === sid) || knownSubSession(sid);
+        if (sessMeta?.privacy_mode === 'private' && sessMeta.status === 'ended') {
+            markEndedPrivateSession(sid);
+            return false;
+        }
+        graphPersistAllowed = sessMeta?.privacy_mode === 'normal';
+        if (sessMeta?.privacy_mode === 'private') graphPath.forget();
         const stype = sessMeta?.session_type || 'interactive';
         const recordedJobName = stype === 'cron' ? AriaSessionChildren.jobName(sessMeta) : '';
         const scheduledMessageLabel = (typeof recordedJobName === 'string' && recordedJobName.trim()) || 'Scheduled message';
@@ -4228,7 +4313,10 @@ main:has(.chat-container) > .container {
                 RecallSources.ofHistory(sid, answers, messages.length >= HISTORY_ROWS ? messages[0].created_at : null);
 
                 // Rebuild graphPath from loaded history if no meaningful data stored
-                const _gpRaw = localStorage.getItem(graphPath._storageKey());
+                let _gpRaw = null;
+                if (graphPersistAllowed) {
+                    try { _gpRaw = localStorage.getItem(graphPath._storageKey()); } catch (_) { /* storage unavailable */ }
+                }
                 const _gpHasData = (() => {
                     if (!_gpRaw) return false;
                     try { const d = JSON.parse(_gpRaw); return (d.skills?.length || d.topics?.length || d.entities?.length); } catch(e) { return false; }
@@ -4248,7 +4336,7 @@ main:has(.chat-container) > .container {
                 }
 
                 // Restore execution graphs from localStorage
-                if (window._ExecGraphClass) {
+                if (graphPersistAllowed && window._ExecGraphClass) {
                     window._ExecGraphClass.restoreGraphsForSession(sid);
                 }
             } else {

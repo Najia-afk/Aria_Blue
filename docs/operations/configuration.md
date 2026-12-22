@@ -20,13 +20,14 @@ If startup checks fail, the API continues without background delegation and logs
 restart after correcting it. The ticket executor's `enabled` setting in
 `aria_engine/tickets/tickets.yaml` also controls whether the worker processes queued work.
 
-The experimental chat cards have a separate, per-browser UI gate, off by default. For isolated
-testing only, set browser local storage `aria_delegation_cards_enabled` to the exact string
-`true` and reload; remove it and reload to turn the UI off. This does not enable the server feed.
-The feed remains independently hard-off pending private-history erasure, PostgreSQL concurrency,
-payload-size and end-to-end validation. The existing dashboard has no login: anyone who can reach
-it may see results if the feed is enabled. The UI gate is not access control. Erasure cannot revoke
-bytes already delivered or stop external work, and existing session records and logs may persist.
+The experimental chat cards have an independently hard-off UI gate as well as a per-browser
+opt-in; browser storage alone cannot enable them. The server feed also remains hard-off pending
+private-history erasure, PostgreSQL concurrency, payload-size and end-to-end validation.
+The existing dashboard has no login: anyone who can reach it may see results if the feed is
+enabled. The gates are not access control. Erasure cannot revoke bytes already delivered or stop
+external work, and existing session records and logs may persist.
+After a private-session deletion is requested, this tab hides the session even if the request
+fails or its outcome is uncertain; a reload does not establish that deletion succeeded.
 
 ## Retention
 

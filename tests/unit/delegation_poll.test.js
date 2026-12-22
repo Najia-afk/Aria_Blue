@@ -22,22 +22,26 @@ const row = state => ({ entry_id: entry, agent_id: 'analyst', state });
 const ok = value => ({ ok: true, json: async () => value });
 const flush = () => new Promise(resolve => setImmediate(resolve));
 
-function harness(enabled) {
+function harness(enabled, honorAbort = false) {
     const host = new Element('section');
     const calls = [];
     const timers = new Map();
     let id = 0;
     const controller = polling.create({
         enabled, host, cards,
-        fetchSnapshot(parent) {
-            return new Promise((resolve, reject) => calls.push({ parent, resolve, reject }));
+        fetchSnapshot(parent, signal) {
+            return new Promise((resolve, reject) => {
+                calls.push({ parent, resolve, reject, signal });
+                if (honorAbort) signal.addEventListener('abort', () => reject(new Error('aborted')), {once: true});
+            });
         },
-        setTimer(fn) { timers.set(++id, fn); return id; },
+        setTimer(fn, delay) { timers.set(++id, {fn, delay}); return id; },
         clearTimer(key) { timers.delete(key); },
     });
-    const fire = () => {
-        assert.equal(timers.size, 1);
-        const [key, fn] = timers.entries().next().value;
+    const fire = (delay = 5000) => {
+        const matches = [...timers.entries()].filter(([, timer]) => timer.delay === delay);
+        assert.equal(matches.length, 1);
+        const [key, {fn}] = matches[0];
         timers.delete(key);
         fn();
     };
@@ -61,7 +65,7 @@ test('switches serialize polls and discard delayed responses', async () => {
     assert.equal(h.calls.length, 1);
     h.controller.setSession(second);
     assert.equal(h.calls.length, 1);
-    assert.equal(h.host.hidden, true);
+    assert.match(text(h.host), /Delegated work unavailable/);
     h.calls[0].resolve(ok(snapshot(first, [row('unknown')])));
     await flush();
     assert.equal(h.calls.length, 2);
@@ -71,6 +75,20 @@ test('switches serialize polls and discard delayed responses', async () => {
     await flush();
     assert.match(text(h.host), /Abandoned — work may still be running/);
     assert.equal(h.timers.size, 1);
+});
+
+test('switch aborts the old fetch before polling the new session', async () => {
+    const h = harness(true, true);
+    h.controller.setSession(first);
+    h.controller.setSession(second);
+    assert.equal(h.calls[0].signal.aborted, true);
+    assert.equal(h.calls.length, 1);
+    await flush();
+    assert.equal(h.calls.length, 2);
+    assert.equal(h.calls[1].parent, second);
+    h.calls[1].resolve(ok(snapshot(second, [row('claimed')])));
+    await flush();
+    assert.match(text(h.host), /In progress/);
 });
 
 test('erase fences pending replies and prevents refetch on a return to the session', async () => {
@@ -102,6 +120,37 @@ test('erase while a response body is pending cannot restore its contents', async
     assert.equal(h.host.hidden, true);
     assert.equal(h.timers.size, 0);
     assert.ok(!text(h.host).includes('Status unknown'));
+});
+
+test('a timed-out fetch aborts and retries without overlapping requests', async () => {
+    const h = harness(true, true);
+    h.controller.setSession(first);
+    h.fire(15000);
+    assert.equal(h.calls[0].signal.aborted, true);
+    assert.match(text(h.host), /Delegated work unavailable/);
+    await flush();
+    assert.equal(h.calls.length, 1);
+    h.fire();
+    assert.equal(h.calls.length, 2);
+    h.calls[1].resolve(ok(snapshot(first, [row('claimed')])));
+    await flush();
+    assert.match(text(h.host), /In progress/);
+});
+
+test('an uncooperative timed-out body stays unavailable without overlapping and cannot revive old data', async () => {
+    const h = harness(true);
+    let finishBody;
+    h.controller.setSession(first);
+    h.calls[0].resolve({ok: true, json: () => new Promise(resolve => { finishBody = resolve; })});
+    await flush();
+    h.fire(15000);
+    assert.match(text(h.host), /Delegated work unavailable/);
+    assert.equal(h.timers.size, 0);
+    assert.equal(h.calls.length, 1);
+    finishBody(snapshot(first, [row('unknown')]));
+    await flush();
+    assert.ok(!text(h.host).includes('Status unknown'));
+    assert.equal(h.timers.size, 1);
 });
 
 test('503 and network errors clear old results, show unavailable, and retry serially', async () => {
@@ -145,26 +194,28 @@ test('template wires the default-off gate, session changes and erase before netw
     assert.match(template, /\/api\/engine\/chat\/delegation-snapshot\/\$\{encodeURIComponent\(sid\)\}/);
     assert.match(template, /async function switchSession\(sid\)[\s\S]*?delegationPoll\.setSession\(sid\)/);
     assert.match(template, /async function createNewSession\(\)[\s\S]*?delegationPoll\.stop\(\)/);
-    assert.match(template, /delegationPoll\.erase\(erasingSession\);[\s\S]*?fetch\(`\/api\/engine\/chat\/sessions\/\$\{erasingSession\}`/);
+    assert.match(template, /function hidePrivateSession\(sid\)[\s\S]*?delegationPoll\.erase\(sid\)/);
+    assert.match(template, /hidePrivateSession\(erasingSession\);[\s\S]*?fetch\(`\/api\/engine\/chat\/sessions\/\$\{erasingSession\}`/);
     assert.match(template, /delegationPoll\.erase\(sid\);[\s\S]*?fetch\(`\/api\/engine\/sessions\/\$\{sid\}`/);
     const main = template.match(/<!-- Main Chat Engine Script[^]*?<script>([^]*?)<\/script>/);
     assert.ok(main);
     assert.doesNotThrow(() => new vm.Script(main[1].replace(/\{\{[^]*?\}\}/g, '')));
 });
 
-test('missing card scripts cannot break chat when off and report unavailable when enabled', () => {
+test('hard-off UI ignores browser opt-in; missing scripts do not break chat', () => {
     const template = fs.readFileSync(path.join(__dirname, '../../src/web/templates/engine_chat.html'), 'utf8');
-    const setup = template.match(/    let delegationEnabled = false;[^]*?(?=    function composerSnapshot)/);
+    const setup = template.match(/    const delegationVerified = false;[^]*?(?=    function composerSnapshot)/);
     assert.ok(setup);
-    for (const enabled of [false, true]) {
+    for (const verified of [false, true]) {
         const host = new Element('section');
         host.hidden = true;
         const context = {
-            localStorage: {getItem: () => enabled ? 'true' : null},
+            localStorage: {getItem: () => 'true'},
             document: {getElementById: () => host},
         };
-        assert.doesNotThrow(() => vm.runInNewContext(setup[0] + '\ndelegationPoll.setSession("x");', context));
-        assert.equal(host.hidden, !enabled);
-        assert.equal(host.textContent, enabled ? 'Delegated work unavailable.' : '');
+        const source = setup[0].replace('const delegationVerified = false;', `const delegationVerified = ${verified};`);
+        assert.doesNotThrow(() => vm.runInNewContext(source + '\ndelegationPoll.setSession("x");', context));
+        assert.equal(host.hidden, !verified);
+        assert.equal(host.textContent, verified ? 'Delegated work unavailable.' : '');
     }
 });
