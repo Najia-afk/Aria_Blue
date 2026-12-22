@@ -119,7 +119,7 @@ async def test_memory_backend_reads_the_key_value_rows_memory_search_answers():
 
 @pytest.mark.asyncio
 async def test_semantic_backend_reads_the_memories_the_search_route_answers(monkeypatch):
-    row = SimpleNamespace(accessed_at=NOW, created_at=NOW, importance=0.6, access_count=0, to_dict=lambda: {
+    row = SimpleNamespace(accessed_at=NOW, created_at=NOW, importance=0.6, access_count=0, metadata_json={}, to_dict=lambda: {
         "id": "s-1", "content": "a decision", "category": "decision", "importance": 0.6, "metadata": {}})
     monkeypatch.setattr(memories, "generate_embedding", AsyncMock(return_value=[0.1] * get_embedding_dimensions()))
     answer = await memories.search_memories(
