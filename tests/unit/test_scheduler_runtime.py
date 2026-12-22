@@ -1,9 +1,10 @@
+import asyncio
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
 from aria_engine.exceptions import SchedulerError
-from aria_engine.scheduler import EngineScheduler, _render_memory_block
+from aria_engine.scheduler import EngineScheduler, AsyncScheduler, _render_memory_block, parse_schedule
 from aria_engine.tool_registry import ToolResult
 from aria_skills.base import SkillResult
 
@@ -101,6 +102,389 @@ def test_yaml_rejects_unknown_payload_type():
 
     with pytest.raises(ValueError, match="Unsupported payload_type"):
         _transform_job({"name": "checks", "every": "1h", "payload_type": "shell"})
+
+
+def _job_row(job_id="social_x", schedule="1h", enabled=True, model=""):
+    return {
+        "id": job_id,
+        "name": job_id,
+        "schedule": schedule,
+        "agent_id": "main",
+        "payload_type": "prompt",
+        "payload": "post",
+        "session_mode": "isolated",
+        "max_duration_seconds": 300,
+        "retry_count": 0,
+        "model": model,
+        "enabled": enabled,
+    }
+
+
+@pytest.mark.asyncio
+async def test_db_reconcile_replaces_cross_process_schedule_update(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {
+        "social_x": ("30m", "main", "prompt", "post", "isolated", 300, 0, "social_x", ""),
+    }
+    scheduler._scheduler = MagicMock()
+    scheduler._scheduler.remove_schedule = AsyncMock()
+    scheduler._scheduler.add_schedule = AsyncMock()
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = [_job_row(schedule="15m")]
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    await scheduler._load_jobs_from_db()
+
+    scheduler._scheduler.remove_schedule.assert_awaited_once_with("social_x")
+    scheduler._scheduler.add_schedule.assert_awaited_once()
+    assert scheduler._scheduler.add_schedule.await_args.kwargs["id"] == "social_x"
+    assert scheduler._registered_job_signatures["social_x"][0] == "15m"
+
+
+@pytest.mark.asyncio
+async def test_db_reconcile_removes_disabled_or_deleted_jobs(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {
+        "social_x": ("1h", "main", "prompt", "post", "isolated", 300, 0, "social_x", ""),
+    }
+    scheduler._scheduler = MagicMock()
+    scheduler._scheduler.remove_schedule = AsyncMock()
+    scheduler._scheduler.add_schedule = AsyncMock()
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = []
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    await scheduler._load_jobs_from_db()
+
+    scheduler._scheduler.remove_schedule.assert_awaited_once_with("social_x")
+    scheduler._scheduler.add_schedule.assert_not_awaited()
+    assert "social_x" not in scheduler._registered_job_signatures
+
+
+@pytest.mark.asyncio
+async def test_startup_reconciles_persisted_disabled_schedule_with_real_apscheduler(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+
+    aps = AsyncScheduler()
+    await aps.__aenter__()
+    await aps.add_schedule(
+        lambda: None,
+        trigger=parse_schedule("1h"),
+        id="social_x",
+        kwargs={},
+        conflict_policy=None,
+    )
+    assert aps._scheduler.get_job("social_x") is not None
+
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {}
+    scheduler._retry_remove_ids = set()
+    scheduler._scheduler = aps
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = [_job_row(enabled=False)]
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    await scheduler._load_jobs_from_db()
+
+    assert aps._scheduler.get_job("social_x") is None
+    assert "social_x" not in scheduler._retry_remove_ids
+    await aps.__aexit__(None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_cross_process_update_replaces_real_apscheduler_job(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+
+    aps = AsyncScheduler()
+    await aps.__aenter__()
+    await aps.add_schedule(
+        lambda: None,
+        trigger=parse_schedule("30m"),
+        id="social_x",
+        kwargs={},
+        conflict_policy=None,
+    )
+
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {
+        "social_x": ("30m", "main", "prompt", "post", "isolated", 300, 0, "social_x", ""),
+    }
+    scheduler._retry_remove_ids = set()
+    scheduler._scheduler = aps
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = [_job_row(schedule="15m")]
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    await scheduler._load_jobs_from_db()
+
+    job = aps._scheduler.get_job("social_x")
+    assert job is not None
+    assert str(job.trigger) == str(parse_schedule("15m"))
+    assert scheduler._registered_job_signatures["social_x"][0] == "15m"
+    await aps.__aexit__(None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_cross_process_model_update_replaces_real_apscheduler_job(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+
+    aps = AsyncScheduler()
+    await aps.__aenter__()
+    def job(**_kwargs):
+        return None
+    await aps.add_schedule(
+        job,
+        trigger=parse_schedule("1h"),
+        id="social_x",
+        kwargs={"model": "old-model"},
+        conflict_policy=None,
+    )
+
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {
+        "social_x": ("1h", "main", "prompt", "post", "isolated", 300, 0, "social_x", "old-model"),
+    }
+    scheduler._retry_remove_ids = set()
+    scheduler._removed_job_ids = set()
+    scheduler._scheduler = aps
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = [_job_row(model="new-model")]
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    await scheduler._load_jobs_from_db()
+
+    job = aps._scheduler.get_job("social_x")
+    assert job is not None
+    assert job.kwargs["model"] == "new-model"
+    assert scheduler._registered_job_signatures["social_x"][-1] == "new-model"
+    await aps.__aexit__(None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_disabled_job_removal_is_not_repeated_after_success(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {}
+    scheduler._retry_remove_ids = set()
+    scheduler._removed_job_ids = set()
+    scheduler._scheduler = MagicMock()
+    scheduler._scheduler.remove_schedule = AsyncMock()
+    scheduler._scheduler.add_schedule = AsyncMock()
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = [_job_row(enabled=False)]
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    await scheduler._load_jobs_from_db()
+    await scheduler._load_jobs_from_db()
+
+    scheduler._scheduler.remove_schedule.assert_awaited_once_with("social_x")
+
+
+@pytest.mark.asyncio
+async def test_reconcile_logs_changes_once_and_reports_enabled_count(monkeypatch):
+    statement = MagicMock()
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {}
+    scheduler._retry_remove_ids = set()
+    scheduler._removed_job_ids = set()
+    scheduler._last_reconcile_state = None
+    scheduler._scheduler = MagicMock()
+    scheduler._scheduler.remove_schedule = AsyncMock()
+    scheduler._scheduler.add_schedule = AsyncMock()
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = [
+        _job_row(job_id="enabled_job", enabled=True),
+        _job_row(job_id="disabled_job", enabled=False),
+    ]
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    with patch("aria_engine.scheduler.logger") as logger:
+        await scheduler._load_jobs_from_db()
+        await scheduler._load_jobs_from_db()
+
+    reconcile_messages = [
+        call for call in logger.info.call_args_list
+        if call.args and str(call.args[0]) == "Reconciled %d/%d enabled cron jobs"
+    ]
+    assert len(reconcile_messages) == 1
+    assert reconcile_messages[0].args == ("Reconciled %d/%d enabled cron jobs", 1, 1)
+
+
+@pytest.mark.asyncio
+async def test_remove_and_add_failures_remain_retryable(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._registered_job_signatures = {
+        "social_x": ("30m", "main", "prompt", "post", "isolated", 300, 0, "social_x", ""),
+    }
+    scheduler._retry_remove_ids = set()
+    scheduler._scheduler = MagicMock()
+    scheduler._scheduler.remove_schedule = AsyncMock(side_effect=RuntimeError("remove failed"))
+    scheduler._scheduler.add_schedule = AsyncMock()
+    scheduler._db_engine = MagicMock()
+    snapshot = MagicMock()
+    snapshot.mappings.return_value.all.return_value = [_job_row(schedule="15m")]
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=snapshot)
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    await scheduler._load_jobs_from_db()
+
+    scheduler._scheduler.add_schedule.assert_not_awaited()
+    assert scheduler._registered_job_signatures["social_x"][0] == "30m"
+    assert "social_x" in scheduler._retry_remove_ids
+
+    scheduler._scheduler.remove_schedule = AsyncMock()
+    await scheduler._load_jobs_from_db()
+
+    scheduler._scheduler.add_schedule.assert_awaited_once()
+    assert "social_x" not in scheduler._retry_remove_ids
+    assert scheduler._registered_job_signatures["social_x"][0] == "15m"
+
+    scheduler._registered_job_signatures = {}
+    scheduler._retry_remove_ids = set()
+    scheduler._scheduler.add_schedule = AsyncMock(side_effect=RuntimeError("add failed"))
+    await scheduler._load_jobs_from_db()
+    assert "social_x" not in scheduler._registered_job_signatures
+
+
+@pytest.mark.asyncio
+async def test_dispatch_rechecks_enabled_and_skips_disabled_job(monkeypatch):
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._job_semaphore = asyncio.Semaphore(1)
+    scheduler._cron_job_is_enabled = AsyncMock(return_value=False)
+    scheduler._dispatch_to_agent = AsyncMock()
+
+    await scheduler._execute_job(
+        job_id="social_x",
+        agent_id="main",
+        payload_type="prompt",
+        payload="post",
+        session_mode="isolated",
+        max_duration=300,
+        retry_count=0,
+    )
+
+    scheduler._cron_job_is_enabled.assert_awaited_once_with("social_x")
+    scheduler._dispatch_to_agent.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_db_enabled_check_distinguishes_disabled_and_missing(monkeypatch):
+    statement = MagicMock()
+    statement.where.return_value = statement
+    monkeypatch.setattr("aria_engine.scheduler.select", MagicMock(return_value=statement))
+
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    result = MagicMock()
+    result.scalar_one_or_none.return_value = False
+    connection = MagicMock()
+    connection.execute = AsyncMock(return_value=result)
+    scheduler._db_engine = MagicMock()
+    scheduler._db_engine.begin.return_value.__aenter__ = AsyncMock(return_value=connection)
+    scheduler._db_engine.begin.return_value.__aexit__ = AsyncMock(return_value=False)
+
+    assert await scheduler._cron_job_is_enabled("social_x") is False
+    result.scalar_one_or_none.return_value = None
+    assert await scheduler._cron_job_is_enabled("social_x") is False
+    result.scalar_one_or_none.return_value = True
+    assert await scheduler._cron_job_is_enabled("social_x") is True
+
+
+@pytest.mark.asyncio
+async def test_stop_cancels_real_reconciliation_task():
+    aps = AsyncScheduler()
+    await aps.__aenter__()
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._running = True
+    scheduler._active_scheduler = None
+    scheduler._active_executions = {}
+    scheduler._scheduler = aps
+    scheduler._reconcile_task = asyncio.create_task(
+        asyncio.sleep(60),
+        name="cron-scheduler-db-reconcile-test",
+    )
+
+    await scheduler.stop()
+
+    assert scheduler._reconcile_task is None
+    assert scheduler._running is False
+    await aps.__aexit__(None, None, None)
+
+
+@pytest.mark.asyncio
+async def test_scheduler_reconcile_loop_calls_db_reload():
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._running = True
+    scheduler._load_jobs_from_db = AsyncMock()
+
+    async def stop_after_one_sleep(_seconds):
+        if scheduler._load_jobs_from_db.await_count == 0:
+            return
+        raise asyncio.CancelledError()
+
+    with patch("aria_engine.scheduler.asyncio.sleep", side_effect=stop_after_one_sleep):
+        with pytest.raises(asyncio.CancelledError):
+            await scheduler._reconcile_jobs_loop()
+
+    scheduler._load_jobs_from_db.assert_awaited_once()
 
 
 @pytest.mark.asyncio

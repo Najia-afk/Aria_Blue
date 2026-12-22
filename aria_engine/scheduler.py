@@ -126,6 +126,7 @@ logger = logging.getLogger("aria.engine.scheduler")
 
 # Maximum concurrent job executions
 MAX_CONCURRENT_JOBS = 5
+SCHEDULER_RECONCILE_SECONDS = 5.0
 
 # S-158: the hand-off of a job's last answer to its next run, a working-memory row
 # cron_output/last_<job>. Its TTL must outlive the job's interval; the longest is weekly.
@@ -310,6 +311,11 @@ class EngineScheduler:
             self._db_engine, expire_on_commit=False,
         )
         self._active_executions: dict[str, asyncio.Task] = {}
+        self._registered_job_signatures: dict[str, tuple[Any, ...]] = {}
+        self._retry_remove_ids: set[str] = set()
+        self._removed_job_ids: set[str] = set()
+        self._last_reconcile_state: tuple[Any, ...] | None = None
+        self._reconcile_task: asyncio.Task | None = None
 
     async def start(self) -> None:
         """
@@ -345,6 +351,10 @@ class EngineScheduler:
         # Without this, APScheduler 4.x registers schedules but never
         # processes them — __aenter__ alone only sets up the data store.
         await self._scheduler.start_in_background()
+        self._reconcile_task = asyncio.create_task(
+            self._reconcile_jobs_loop(),
+            name="cron-scheduler-db-reconcile",
+        )
 
         # Wait for aria-api to be reachable before jobs start dispatching.
         # IntervalTrigger jobs fire immediately, so without this check
@@ -512,6 +522,14 @@ class EngineScheduler:
         self._running = False
         _active_scheduler = None
 
+        if self._reconcile_task is not None:
+            self._reconcile_task.cancel()
+            try:
+                await self._reconcile_task
+            except asyncio.CancelledError:
+                pass
+            self._reconcile_task = None
+
         # Cancel active executions
         for job_id, task in list(self._active_executions.items()):
             if not task.done():
@@ -535,44 +553,102 @@ class EngineScheduler:
 
         logger.info("EngineScheduler stopped")
 
+    async def _remove_schedule_without_silent_failure(self, job_id: str) -> bool:
+        """Remove one schedule and report the outcome; callers retain retry state on failure."""
+        try:
+            await self._scheduler.remove_schedule(job_id)
+            logger.info("Reconciled removal of cron schedule: %s", job_id)
+            return True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Failed to reconcile removal of cron schedule %s: %s", job_id, exc)
+            return False
+
     async def _load_jobs_from_db(self) -> None:
-        """Load all enabled cron jobs from aria_engine.cron_jobs and register them."""
+        """Reconcile APScheduler with cron rows changed by another process."""
+        signatures = getattr(self, "_registered_job_signatures", None)
+        if signatures is None:
+            signatures = {}
+            self._registered_job_signatures = signatures
+        retry_remove_ids = getattr(self, "_retry_remove_ids", None)
+        if retry_remove_ids is None:
+            retry_remove_ids = set()
+            self._retry_remove_ids = retry_remove_ids
+        removed_job_ids = getattr(self, "_removed_job_ids", None)
+        if removed_job_ids is None:
+            removed_job_ids = set()
+            self._removed_job_ids = removed_job_ids
         async with self._db_engine.begin() as conn:
             stmt = (
                 select(EngineCronJob)
-                .where(EngineCronJob.enabled == True)
                 .order_by(EngineCronJob.name)
             )
             result = await conn.execute(stmt)
             rows = result.mappings().all()
+        all_rows = {row["id"]: dict(row) for row in rows}
+        disabled_ids = {
+            job_id for job_id, row in all_rows.items()
+            if not row["enabled"]
+        }
+        desired = {
+            job_id: row for job_id, row in all_rows.items()
+            if row["enabled"]
+        }
+        desired_ids = set(desired)
 
-            # Also load disabled jobs so we can purge them from APScheduler's data store
-            stmt_disabled = (
-                select(EngineCronJob)
-                .where(EngineCronJob.enabled == False)
+        desired_signatures: dict[str, tuple[Any, ...]] = {}
+        for job_id, row in desired.items():
+            desired_signatures[job_id] = (
+                row["schedule"],
+                row["agent_id"],
+                row["payload_type"],
+                row["payload"],
+                row["session_mode"],
+                row["max_duration_seconds"],
+                row["retry_count"],
+                row["name"],
+                row.get("model", "") or "",
             )
-            result_disabled = await conn.execute(stmt_disabled)
-            disabled_rows = result_disabled.mappings().all()
 
-        # Remove disabled jobs from APScheduler's persistent data store
-        # (APScheduler stores schedules in PG and replays them on restart)
-        for row in disabled_rows:
-            try:
-                await self._scheduler.remove_schedule(row["id"])
-                logger.info("Removed disabled job from APScheduler: %s", row["id"])
-            except Exception:
-                pass  # Already absent — that's fine
+        changed_ids = {
+            job_id for job_id, signature in desired_signatures.items()
+            if job_id in signatures and signatures[job_id] != signature
+        }
+        remove_ids = (
+            set(retry_remove_ids)
+            | {job_id for job_id in disabled_ids if job_id not in removed_job_ids}
+            | (set(signatures) - desired_ids)
+            | changed_ids
+        )
+        for job_id in remove_ids:
+            removed = await self._remove_schedule_without_silent_failure(job_id)
+            if removed:
+                retry_remove_ids.discard(job_id)
+                signatures.pop(job_id, None)
+                if job_id in disabled_ids:
+                    removed_job_ids.add(job_id)
+                else:
+                    removed_job_ids.discard(job_id)
+            else:
+                retry_remove_ids.add(job_id)
 
         registered = 0
-        for row in rows:
+        for job_id, row in desired.items():
+            signature = desired_signatures[job_id]
+            if signatures.get(job_id) == signature and job_id not in retry_remove_ids:
+                registered += 1
+                continue
+            if job_id in retry_remove_ids:
+                continue
             try:
                 trigger = parse_schedule(row["schedule"])
                 await self._scheduler.add_schedule(
                     _scheduler_dispatch,
                     trigger=trigger,
-                    id=row["id"],
+                    id=job_id,
                     kwargs={
-                        "job_id": row["id"],
+                        "job_id": job_id,
                         "agent_id": row["agent_id"],
                         "payload_type": row["payload_type"],
                         "payload": row["payload"],
@@ -585,16 +661,54 @@ class EngineScheduler:
                     conflict_policy=ConflictPolicy.replace,
                     misfire_grace_time=60,  # skip if >60s late (prevents backfill storm on restart)
                 )
+                signatures[job_id] = signature
+                removed_job_ids.discard(job_id)
                 registered += 1
                 logger.debug("Registered job: %s (%s)", row["name"], row["schedule"])
             except Exception as e:
-                logger.error("Failed to register job %s: %s", row["id"], e, exc_info=True)
+                logger.error("Failed to register job %s: %s", job_id, e, exc_info=True)
 
-        logger.info("Loaded %d/%d enabled cron jobs", registered, len(rows))
+        reconcile_state = (
+            tuple(sorted(signatures.items())),
+            tuple(sorted(retry_remove_ids)),
+            tuple(sorted(removed_job_ids)),
+        )
+        if getattr(self, "_last_reconcile_state", None) != reconcile_state:
+            logger.info("Reconciled %d/%d enabled cron jobs", registered, len(desired))
+            self._last_reconcile_state = reconcile_state
+
+    async def _reconcile_jobs_loop(self) -> None:
+        """Pick up cross-process cron changes made through the DB-only API."""
+        while self._running:
+            await asyncio.sleep(SCHEDULER_RECONCILE_SECONDS)
+            if not self._running:
+                break
+            try:
+                await self._load_jobs_from_db()
+            except Exception as exc:
+                logger.warning("Cron scheduler reconciliation failed: %s", exc)
 
     def _run_store(self):
         """The session factory that aria_engine/runs.py writes with; None when this scheduler has none."""
         return getattr(self, "_session_factory", None)
+
+    async def _cron_job_is_enabled(self, job_id: str) -> bool:
+        """Fail closed if a just-fired schedule was disabled or could not be verified."""
+        db_engine = getattr(self, "_db_engine", None)
+        if db_engine is None:
+            return True
+        try:
+            async with db_engine.begin() as conn:
+                result = await conn.execute(
+                    select(EngineCronJob.enabled).where(EngineCronJob.id == job_id)
+                )
+                enabled = result.scalar_one_or_none()
+            return enabled is True
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Could not verify cron job %s enabled state; skipping execution: %s", job_id, exc)
+            return False
 
     async def _execute_job(
         self,
@@ -612,6 +726,9 @@ class EngineScheduler:
         Execute a single cron job with concurrency control, timeout,
         and retry with exponential backoff.
         """
+        if not await self._cron_job_is_enabled(job_id):
+            logger.info("Skipping scheduled cron job %s because it is disabled or no longer present", job_id)
+            return
         async with self._job_semaphore:
             skip_reason = await self._allowance_skip(job_id, payload_type)
             if skip_reason:
@@ -625,6 +742,9 @@ class EngineScheduler:
             dispatch_result: dict = {}
 
             while attempt < max_attempts:
+                if not await self._cron_job_is_enabled(job_id):
+                    logger.info("Skipping scheduled cron job %s because it became disabled", job_id)
+                    return
                 start_time = time.monotonic()
                 # DA-4: each attempt is a run; the usage rows of its turn carry its id.
                 await runs.open_run(self._run_store(), kind=runs.CRON, job_id=job_id, agent_id=agent_id)
