@@ -219,6 +219,8 @@ pgvector==0.5.1
     # via
     #   -r src/api/requirements.txt
     #   aria-blue
+pillow==12.3.0
+    # via -r src/api/requirements.txt
 pluggy==1.7.0
     # via pytest
 prometheus-client==0.27.0
@@ -269,6 +271,8 @@ pyjwt==2.15.1
     # via mcp
 pyopenssl==26.5.1
     # via -r src/web/requirements.txt
+pypdfium2==5.15.2
+    # via -r src/api/requirements.txt
 pytest==9.2.0
     # via
     #   aria-blue
