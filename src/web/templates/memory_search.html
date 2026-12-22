@@ -151,11 +151,16 @@ async function searchStore(type, q) {
     return res.json();
 }
 
-// Results that read the same (store, title and text) are shown once, with the number of copies.
+function hasSourceId(result) {
+    return typeof result.type === 'string' && !!result.type.trim()
+        && typeof result.id === 'string' && !!result.id.trim();
+}
+
+// Only identical representations of the same identified item are shown once.
 function mergeResults(answers) {
     const shown = new Map();
     for (const r of answers.flatMap(answer => answer.results || [])) {
-        const key = [r.type, r.title, r.content].join('\u0000');
+        const key = hasSourceId(r) ? JSON.stringify(r) : Symbol();
         if (shown.has(key)) shown.get(key).copies += 1;
         else shown.set(key, { ...r, copies: 1 });
     }
@@ -184,7 +189,7 @@ function renderResults(results, returned, q, notSearched) {
     results.forEach(r => { byType[r.type] = (byType[r.type] || 0) + 1; });
     const same = returned - results.length;
     document.getElementById('resultCount').textContent =
-        `${results.length} result${results.length !== 1 ? 's' : ''}` + (same ? ` (${same} more read the same)` : '');
+        `${results.length} result${results.length !== 1 ? 's' : ''}` + (same ? ` (${same} repeated item${same !== 1 ? 's' : ''})` : '');
     document.getElementById('typeSummary').textContent =
         Object.entries(byType).map(([t, n]) => `${TYPE_LABELS[t] || t}: ${n}`).join(' · ');
     document.getElementById('notSearched').textContent = notSearched.length ? `Not searched: ${notSearched.join(', ')}` : '';
@@ -205,11 +210,12 @@ function resultCard(r, q) {
     header.append(node('span', `type-badge ${TYPE_LABELS[r.type] ? 'badge-' + r.type : ''}`, TYPE_LABELS[r.type] || r.type));
     const open = node('button', 'result-title');
     open.type = 'button';
-    open.title = 'Open this item';
+    open.disabled = !hasSourceId(r);
+    open.title = open.disabled ? 'This result has no source ID' : 'Open this item';
     open.append(highlighted(r.title, q));
-    open.addEventListener('click', () => openItem(r, open));
+    if (!open.disabled) open.addEventListener('click', () => openItem(r, open));
     header.append(open);
-    if (r.copies > 1) header.append(node('span', 'result-copies', `×${r.copies} the same`));
+    if (r.copies > 1) header.append(node('span', 'result-copies', `×${r.copies} same item`));
 
     const content = node('div', 'result-content');
     content.append(highlighted(r.content, q));

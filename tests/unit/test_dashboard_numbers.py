@@ -1010,12 +1010,12 @@ def test_memory_search_opens_an_item_whole_by_keyboard_and_asks_for_no_access_to
     seen = open_page(viewer, dashboard, "/memory-search", theme)
     viewer.fill("#searchInput", "nas")
     viewer.press("#searchInput", "Enter")
-    # Six stores answer the same two results: they read the same and are shown once.
-    settle(viewer, "document.querySelectorAll('.result-card').length === 1")
-    assert viewer.locator(".result-title").text_content() == "NAS backup <b>plan</b>"
-    assert viewer.locator(".result-copies").text_content() == "×12 the same"
+    # Six stores answer the same two IDs: each distinct item remains openable.
+    settle(viewer, "document.querySelectorAll('.result-card').length === 2")
+    assert viewer.locator(".result-title").first.text_content() == "NAS backup <b>plan</b>"
+    assert viewer.locator(".result-copies").all_text_contents() == ["×6 same item", "×6 same item"]
 
-    viewer.press(".result-title", "Enter")
+    viewer.locator(".result-title").nth(1).press("Enter")
     settle(viewer, "document.getElementById('itemNote').textContent.startsWith('Read-only')")
     assert viewer.locator("#itemText").text_content().endswith("The part the search cut.")
     fields = dict(zip(viewer.locator("#itemFields dt").all_text_contents(), viewer.locator("#itemFields dd").all_text_contents()))
@@ -1024,6 +1024,7 @@ def test_memory_search_opens_an_item_whole_by_keyboard_and_asks_for_no_access_to
 
     asked = [request for request in seen.requests if request.startswith("/api/memory-search")]
     assert len(asked) == 7 and sum("/item?" in request for request in asked) == 1
+    assert "id=22222222-2222-2222-2222-222222222222" in asked[-1]
     assert not any("touch_access" in request for request in seen.requests)
     assert {call["method"] for call in dashboard.sent} == {"GET"}
     for selector in (".result-content", ".result-footer", ".item-fields dt", ".chip.active", ".type-badge", ".search-btn"):
