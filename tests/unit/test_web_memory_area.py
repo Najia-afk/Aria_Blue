@@ -12,7 +12,7 @@ pytest.importorskip("flask")
 pytest.importorskip("flask_wtf")
 pytest.importorskip("requests")
 
-from tests.unit.test_soul_and_swarm_pages import ADMIN, dashboard  # noqa: E402, F401
+from tests.unit.test_soul_and_swarm_pages import ADMIN, browser, dashboard, open_page  # noqa: E402, F401
 from tests.unit.test_web_chat_sources import NODE, WEB  # noqa: E402
 from tests.unit.test_web_navigation import _web_module  # noqa: E402
 
@@ -75,6 +75,30 @@ def test_a_figure_is_the_apis_or_not_available():
                               ["aria_data.semantic_memories", "120", "118"]]
     assert _node("[A.counted({personal: 3, internal: 1}), A.counted({}), A.counted(undefined)]") == [
         "3 personal, 1 internal", "none", "none"]
+
+
+def test_the_charts_run_from_the_oldest_day_and_leave_a_gap_where_nothing_was_measured():
+    charts = _node("A.healthCharts(H)")
+    assert charts["days"] == ["2026-12-18", "2026-12-19"]
+    assert charts["found"] == [75, None] and charts["memories"] == [118, 120]
+    assert next(store["rows"] for store in charts["small"] if store["name"] == "Saved notes") == [None, None]
+    assert charts["changes"] == [["semantic memories", 2]] and charts["largest"] == [["semantic memories", 120]]
+    assert _node("A.healthCharts({rows: []}).days") == []
+
+
+def test_the_health_page_draws_its_charts_and_keeps_its_tables(browser, dashboard):
+    dashboard.api["/data-health"] = HEALTH
+    page = browser.new_page(viewport={"width": 390, "height": 900})
+    try:
+        seen = open_page(page, dashboard, "/memory-health", "light")
+        page.locator("#chartLargest").wait_for()
+        assert page.evaluate("Object.values(Chart.instances).map(c => c.canvas.id).sort()") == [
+            "chartChanges", "chartFound", "chartLargest", "chartMemories", "chartSmall"]
+        assert page.locator(".area-table").count() == 2
+        assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+        assert seen.errors == []
+    finally:
+        page.close()
 
 
 def test_a_browse_asks_only_for_what_was_chosen_and_the_change_of_a_class_is_shown_not_sent():

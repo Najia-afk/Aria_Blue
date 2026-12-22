@@ -54,9 +54,19 @@
 .area-table a { color: var(--accent-primary); }
 .area-table code { font-size: 0.78rem; }
 .area-list { margin: 0; padding-left: 1.1rem; }
+.area-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; margin-bottom: 1.5rem; }
+.area-charts .area-section { margin-bottom: 0; min-width: 0; }
+.area-chart-wide { grid-column: 1 / -1; }
+.area-chart { position: relative; height: 280px; }
+.area-chart-wide .area-chart { height: 200px; }
+@media (max-width: 768px) { .area-charts { grid-template-columns: minmax(0, 1fr); } }
 .area-pager { display: flex; gap: 0.5rem; margin-top: 0.75rem; }
 </style>
 
+{% if view == 'health' %}
+<script src="/static/vendor/js/chart.umd.min.js"></script>
+<script src="/static/js/chart-helpers.js"></script>
+{% endif %}
 <script src="/static/js/memory-area.js?v={{ build_ts }}"></script>
 <script>
 MemoryArea.open(document.getElementById('memoryArea'));

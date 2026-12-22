@@ -4,7 +4,15 @@
 const MemoryArea = (() => {
     const NOT_AVAILABLE = 'not available';
     const PAGE_ROWS = 25;
-    const HEALTH_DAYS = 14;
+    const HEALTH_DAYS = 90;
+    const HEALTH_TABLE_DAYS = 14;
+    const CHART_BARS = 10;
+    const MEMORY_STORE = 'aria_data.semantic_memories';
+    // The smaller stores, drawn together: their figures are of one size.
+    const SMALL_STORES = {
+        'aria_data.knowledge_relations': 'Graph links', 'aria_data.knowledge_entities': 'Graph items',
+        'aria_data.memories': 'Saved notes', 'aria_data.working_memory': 'Working notes', 'aria_data.lessons_learned': 'Lessons',
+    };
 
     // ── What a view shows, worked out from an answer ─────────────────────────────────────────────
 
@@ -51,11 +59,35 @@ const MemoryArea = (() => {
             measured: canary.measured === true,
             reason: canary.reason || '',
             missed: Array.isArray(canary.missed) ? canary.missed : [],
-            days: rows.map(row => {
+            days: rows.slice(0, HEALTH_TABLE_DAYS).map(row => {
                 const of = row.canary || {};
                 return [row.day, figure(of.recall_at_k), figure(of.k), figure(of.queries), figure(of.answered), figure(of.not_run)];
             }),
             stores: Object.keys(counts).sort().map(name => [name, figure(counts[name]), figure(earlier[name])]),
+        };
+    }
+
+    // What the charts draw, oldest day first. A day without a figure is a gap, never a zero.
+    function healthCharts(answer) {
+        const rows = (answer && Array.isArray(answer.rows) ? answer.rows : []).slice().reverse();
+        const number = value => (typeof value === 'number' && isFinite(value) ? value : null);
+        const history = store => rows.map(row => number((row.counts || {})[store]));
+        const newest = (rows[rows.length - 1] || {}).counts || {};
+        const earlier = (rows[rows.length - 2] || {}).counts || {};
+        const short = store => store.replace(/^aria_(data|engine)\./, '').replace(/_/g, ' ');
+        const known = Object.keys(newest).filter(store => number(newest[store]) !== null);
+        return {
+            days: rows.map(row => row.day),
+            found: rows.map(row => {
+                const share = number((row.canary || {}).recall_at_k);
+                return share === null ? null : Math.round(share * 100);
+            }),
+            memories: history(MEMORY_STORE),
+            small: Object.entries(SMALL_STORES).map(([store, name]) => ({ name, rows: history(store) })),
+            largest: known.map(store => [short(store), newest[store]]).sort((a, b) => b[1] - a[1]).slice(0, CHART_BARS),
+            changes: known.filter(store => number(earlier[store]) !== null && newest[store] !== earlier[store])
+                .map(store => [short(store), newest[store] - earlier[store]])
+                .sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, CHART_BARS),
         };
     }
 
@@ -256,6 +288,52 @@ const MemoryArea = (() => {
 
     // ── Health ───────────────────────────────────────────────────────────────────────────────────
 
+    function chartBox(id, title, note, wide) {
+        const box = section(title, node('p', 'area-note', note));
+        if (wide) box.classList.add('area-chart-wide');
+        const frame = node('div', 'area-chart');
+        const canvas = node('canvas');
+        canvas.id = id;
+        canvas.setAttribute('role', 'img');
+        canvas.setAttribute('aria-label', `${title}. The figures are in the tables below.`);
+        frame.append(canvas);
+        box.append(frame);
+        return box;
+    }
+
+    function chartGrid(view) {
+        const grid = node('div', 'area-charts');
+        grid.append(
+            chartBox('chartFound', 'Search test: answers found', 'Share of the test questions whose memory is among the first results. A gap is a day without a measurement.', true),
+            chartBox('chartMemories', 'Memories stored', 'Rows of the memory table, day by day.'),
+            chartBox('chartSmall', 'Graph, notes and lessons', 'Rows of the smaller stores, day by day.'),
+            chartBox('chartChanges', 'What changed most', view.beforeDay ? `Rows on ${view.day} against ${view.beforeDay}.` : 'No earlier day to compare with.'),
+            chartBox('chartLargest', 'Largest stores', `Rows on ${view.day}.`),
+        );
+        return grid;
+    }
+
+    function drawHealth(data) {
+        if (typeof Chart === 'undefined' || typeof ARIAChartHelpers === 'undefined') return;
+        const colours = ARIAChartHelpers.palette();
+        const charts = {};
+        const line = (label, rows, colour) => ({
+            label, data: rows, borderColor: colour, backgroundColor: colour, borderWidth: 2, pointRadius: 3, tension: 0.2, spanGaps: false,
+        });
+        const draw = (id, type, labels, datasets, extra) =>
+            ARIAChartHelpers.renderChart(charts, id, type, { labels, datasets }, { maxTicksLimit: 10, ...extra });
+        const found = draw('chartFound', 'line', data.days, [line('Found (%)', data.found, colours[1])]);
+        Object.assign(found.options.scales.y, { min: 0, max: 100 });
+        found.update('none');
+        draw('chartMemories', 'line', data.days, [line('Memories', data.memories, colours[0])]);
+        draw('chartSmall', 'line', data.days,
+            data.small.map((store, i) => line(store.name, store.rows, colours[i % colours.length])), { legendDisplay: true });
+        const bars = (id, pairs, colour) => draw(id, 'bar', pairs.map(pair => pair[0]),
+            [{ label: 'Rows', data: pairs.map(pair => pair[1]), backgroundColor: colour, borderRadius: 4 }], { indexAxis: 'y' });
+        bars('chartChanges', data.changes, data.changes.map(pair => (pair[1] > 0 ? colours[1] : colours[2])));
+        bars('chartLargest', data.largest, colours[0]);
+    }
+
     async function showHealth(body, status) {
         status.textContent = 'Reading the daily rows…';
         try {
@@ -270,6 +348,7 @@ const MemoryArea = (() => {
                 ? `Measured on ${view.day} with the evaluation set ${answer.evaluation_set || NOT_AVAILABLE}.`
                 : `Not measured on ${view.day}: recall is ${NOT_AVAILABLE}.`;
             body.replaceChildren(
+                chartGrid(view),
                 section('Retrieval canary',
                     node('p', 'area-note', canary + (view.reason ? ` ${view.reason}.` : '')),
                     view.missed.length ? node('p', 'area-note', `Questions that did not get all their rows: ${view.missed.join(', ')}.`) : null,
@@ -277,6 +356,7 @@ const MemoryArea = (() => {
                 section('Rows per store',
                     table(['Store', `Rows on ${view.day}`, `Rows on ${view.beforeDay || 'the day before (no row)'}`], view.stores)),
             );
+            drawHealth(healthCharts(answer));
         } catch (error) {
             status.textContent = `The daily rows could not be read (${error.message}): every figure is ${NOT_AVAILABLE}.`;
         }
@@ -288,7 +368,7 @@ const MemoryArea = (() => {
         VIEWS[area.dataset.view](area.querySelector('.area-body'), area.querySelector('.area-status'));
     }
 
-    return { open, counted, browseQuery, changeCommand, healthView };
+    return { open, counted, browseQuery, changeCommand, healthView, healthCharts };
 })();
 
 if (typeof module !== 'undefined') module.exports = MemoryArea;
