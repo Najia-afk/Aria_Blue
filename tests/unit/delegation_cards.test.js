@@ -28,7 +28,7 @@ const text = el => [el.textContent, ...el.children.map(text)].join(' ');
 
 test('completed card renders result as literal text with a matching identity shape', () => {
     const content = '<img src=x onerror=alert(1)> [link](javascript:alert(1))';
-    const card = cards.render(parent, {entry_id: entry, state: 'done', identity, content, content_truncated: true});
+    const card = cards.render(parent, {entry_id: entry, agent_id: 'analyst', state: 'done', identity, content, content_truncated: true});
     assert.equal(card.tag, 'article');
     assert.equal(card.children[1].textContent, 'Completed');
     assert.equal(card.children[2].textContent, content);
@@ -38,7 +38,7 @@ test('completed card renders result as literal text with a matching identity sha
 
 test('uncertain or non-final states never display supplied result content', () => {
     for (const state of ['queued', 'claimed', 'withdrawn', 'unknown', 'abandoned']) {
-        const card = cards.render(parent, {entry_id: entry, state, identity, content: 'must not appear'});
+        const card = cards.render(parent, {entry_id: entry, agent_id: 'analyst', state, identity, content: 'must not appear'});
         assert.ok(!text(card).includes('must not appear'));
         if (state === 'unknown' || state === 'abandoned') {
             assert.match(text(card), /work may still be running/);
@@ -50,17 +50,17 @@ test('final states without a matching complete identity never display a result',
     for (const changed of [null, {...identity, parent_session_id: identity.child_session_id},
         {...identity, entry_id: identity.child_session_id}, {...identity, turn_id: 'bad'},
         {...identity, child_session_id: parent}]) {
-        const card = cards.render(parent, {entry_id: entry, state: 'done', identity: changed, content: 'must not appear'});
+        const card = cards.render(parent, {entry_id: entry, agent_id: 'analyst', state: 'done', identity: changed, content: 'must not appear'});
         assert.match(text(card), /Result unavailable/);
         assert.ok(!text(card).includes('must not appear'));
     }
-    assert.equal(cards.render(parent, {entry_id: entry, state: 'invented'}), null);
+    assert.equal(cards.render(parent, {entry_id: entry, agent_id: 'analyst', state: 'invented'}), null);
 });
 
 test('distinct final outcomes retain their labels', () => {
     for (const [state, label] of [['done', 'Completed'], ['cut', 'Cut short'],
         ['failed', 'Failed'], ['blocked', 'Blocked']]) {
-        const card = cards.render(parent, {entry_id: entry, state, identity, content: ''});
+        const card = cards.render(parent, {entry_id: entry, agent_id: 'analyst', state, identity, content: ''});
         assert.equal(card.children[1].textContent, label);
     }
 });
@@ -83,7 +83,7 @@ test('new requests, session switches and invalidation fence late responses', () 
 
 function row(state = 'closed') {
     return {
-        entry_id: entry, state, claim_generation: identity.claim_generation,
+        entry_id: entry, agent_id: 'analyst', state, claim_generation: identity.claim_generation,
         reserved_turn_id: identity.turn_id, child_session_id: identity.child_session_id, adopted: true,
         completion: {session_id: identity.child_session_id, turn_id: identity.turn_id,
             assistant_message_id: identity.answer_message_id, outcome: 'done',
@@ -149,4 +149,48 @@ test('late responses after a new generation or erasure cannot revive results', (
     assert.equal(view.apply(pending, snapshot([row()])), false);
     assert.ok(host.hidden);
     assert.ok(!text(host).includes('answer'));
+});
+
+test('more than 50 agents and simultaneous tasks remain visible while chat is untouched', () => {
+    const host = new Element('section');
+    const view = cards.snapshotView(host);
+    const chat = {scrollTop: 123, stream: 'ongoing stream', draft: 'unfinished draft'};
+    const makeEntry = i => {
+        const item = row('claimed');
+        item.entry_id = `aaaaaaaa-aaaa-4aaa-8aaa-${i.toString(16).padStart(12, '0')}`;
+        item.agent_id = `agent-${i}`;
+        return item;
+    };
+    const entries = Array.from({length: 60}, (_, i) => makeEntry(i));
+    for (let i = 60; i < 120; i++) {
+        const item = makeEntry(i);
+        item.agent_id = 'agent-0';
+        entries.push(item);
+    }
+    const request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot(entries)));
+    assert.equal(host.children.length, 60);
+    assert.equal(host.children[0].children.length, 62);
+    assert.deepEqual(chat, {scrollTop: 123, stream: 'ongoing stream', draft: 'unfinished draft'});
+});
+
+test('one agent can show multiple active tasks and a terminal result without markup', () => {
+    const host = new Element('section');
+    const view = cards.snapshotView(host);
+    const agent = '<img src=x onerror=alert(1)>';
+    const entries = [row('claimed'), row('unknown'), row()];
+    entries.forEach((item, index) => {
+        item.agent_id = agent;
+        item.entry_id = `bbbbbbbb-bbbb-4bbb-8bbb-${index.toString(16).padStart(12, '0')}`;
+    });
+    const request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot(entries)));
+    assert.equal(host.children.length, 1);
+    const group = host.children[0];
+    assert.equal(group.children[0].textContent, agent);
+    assert.equal(group.children[0].children.length, 0);
+    assert.equal(group.children.length, 4);
+    assert.match(text(group), /In progress/);
+    assert.match(text(group), /Status unknown/);
+    assert.match(text(group), /Completed/);
 });

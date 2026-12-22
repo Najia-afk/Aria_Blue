@@ -28,10 +28,11 @@ const AriaDelegationCards = (() => {
     function render(parent, card) {
         if (typeof parent !== 'string' || !UUID.test(parent) || !card
             || typeof card.entry_id !== 'string' || !UUID.test(card.entry_id)
+            || typeof card.agent_id !== 'string' || !card.agent_id.trim() || card.agent_id.length > 100
             || !Object.hasOwn(LABELS, card.state)) return null;
         const article = document.createElement('article');
         article.className = 'delegation-card';
-        const heading = document.createElement('h3');
+        const heading = document.createElement('h4');
         heading.textContent = 'Delegated work';
         const status = document.createElement('p');
         const final = FINAL.has(card.state);
@@ -77,13 +78,14 @@ const AriaDelegationCards = (() => {
     }
 
     function cardFromEntry(parent, entry) {
-        if (!entry || typeof entry.entry_id !== 'string' || !UUID.test(entry.entry_id)) return null;
+        if (!entry || typeof entry.entry_id !== 'string' || !UUID.test(entry.entry_id)
+            || typeof entry.agent_id !== 'string' || !entry.agent_id.trim() || entry.agent_id.length > 100) return null;
         if (entry.state !== 'closed') {
             return Object.hasOwn(LABELS, entry.state) && !FINAL.has(entry.state)
-                ? { entry_id: entry.entry_id, state: entry.state }
+                ? { entry_id: entry.entry_id, agent_id: entry.agent_id, state: entry.state }
                 : null;
         }
-        const unavailable = { entry_id: entry.entry_id, state: 'unavailable' };
+        const unavailable = { entry_id: entry.entry_id, agent_id: entry.agent_id, state: 'unavailable' };
         const completion = entry.completion;
         if (!completion || !FINAL.has(completion.outcome) || entry.adopted !== true
             || completion.session_id !== entry.child_session_id || completion.turn_id !== entry.reserved_turn_id
@@ -91,6 +93,7 @@ const AriaDelegationCards = (() => {
             || typeof completion.answer.content_truncated !== 'boolean') return unavailable;
         const card = {
             entry_id: entry.entry_id,
+            agent_id: entry.agent_id,
             state: completion.outcome,
             content: completion.answer.content,
             content_truncated: completion.answer.content_truncated,
@@ -127,7 +130,7 @@ const AriaDelegationCards = (() => {
                 if (!guard.current(request)) return false;
                 if (!snapshot || snapshot.parent_session_id !== request.session
                     || typeof snapshot.scope_available !== 'boolean' || typeof snapshot.complete !== 'boolean'
-                    || !Array.isArray(snapshot.entries) || snapshot.entries.length > 50
+                    || !Array.isArray(snapshot.entries)
                     || (!snapshot.scope_available && snapshot.entries.length)) return fail(request);
                 if (!snapshot.scope_available) {
                     guard.invalidate();
@@ -135,6 +138,7 @@ const AriaDelegationCards = (() => {
                     return true;
                 }
                 const seen = new Set();
+                const groups = new Map();
                 const nodes = [];
                 if (!snapshot.complete) {
                     const notice = document.createElement('p');
@@ -145,8 +149,17 @@ const AriaDelegationCards = (() => {
                     const card = cardFromEntry(request.session, entry);
                     if (!card || seen.has(card.entry_id)) return fail(request);
                     seen.add(card.entry_id);
-                    nodes.push(render(request.session, card));
+                    if (!groups.has(card.agent_id)) {
+                        const group = document.createElement('section');
+                        group.className = 'delegation-agent';
+                        const heading = document.createElement('h3');
+                        heading.textContent = card.agent_id;
+                        group.append(heading);
+                        groups.set(card.agent_id, group);
+                    }
+                    groups.get(card.agent_id).append(render(request.session, card));
                 }
+                nodes.push(...groups.values());
                 host.replaceChildren(...nodes);
                 host.hidden = nodes.length === 0;
                 return true;
