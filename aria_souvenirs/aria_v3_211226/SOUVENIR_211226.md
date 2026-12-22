@@ -225,6 +225,11 @@ the recorded review, not necessarily the current runtime.
   103 documentation tests and 14 Node tests passed separately. The candidate
   was published on a review-only branch, not deployed; GitHub CI remained
   unverified at this checkpoint.
+- **Full release — IN PROGRESS:** the review branch is an incomplete first
+  slice, not a substitute for the requested sentiment and memory work.
+  Sentiment v2 remains off while lifecycle and concurrency fixes are verified;
+  the complete memory engine and interface and the production rebuild are
+  unfinished. None of those complete outcomes is claimed as shipped.
 - **Security and interface:** the candidate clarifies security events and
   advisory information and adds manual collapse for scheduled chat messages.
   A CVE or GHSA identifies a reported vulnerability or advisory, not proof
