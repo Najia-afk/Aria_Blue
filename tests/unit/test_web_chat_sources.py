@@ -52,36 +52,39 @@ def _node(expression):
     return json.loads(done.stdout)
 
 
-def test_an_answer_takes_the_rows_written_after_the_answer_before_it_and_not_after_itself():
+def test_time_windows_select_rows_without_proving_turn_attribution():
     kinds = "rows => rows.map(row => row.kind + ':' + row.outcome)"
     first, second, live, cut = _node(f"""[
         S.turnRows(E, null, '2026-12-19T10:00:00Z', true), S.turnRows(E, '2026-12-19T10:00:00Z', '2026-12-19T10:06:00Z', false),
         S.turnRows(E, '2026-12-19T10:06:00Z', null, false), S.turnRows(E, '2026-12-19T10:00:00Z', '2026-12-19T10:06:00Z', true),
     ].map({kinds})""")
-    assert first == ["archive:sent", "semantic:off_by_policy"]          # oldest first; a row of the answer's own moment is its own
-    assert second == ["semantic:sent", "archive:nothing_found"]         # the row of 10:00:00 belongs to the answer before
+    assert first == ["archive:sent", "semantic:off_by_policy"]
+    assert second == ["semantic:sent", "archive:nothing_found"]
     assert live == []
     assert cut == ["semantic:off_by_policy", "semantic:sent", "archive:nothing_found"]  # the first row shown is included
 
 
 def test_the_drawer_counts_the_items_and_links_each_to_the_item_panel_as_text():
     drawer = _node("described(S.drawer(S.turnRows(E, '2026-12-19T10:00:00Z', null, false), 30))")
-    assert drawer["tag"] == "details" and drawer["summary"] == "Sources (2)"
+    assert drawer["tag"] == "details" and drawer["summary"] == "Recall matches (time-based, unverified): 2"
     assert drawer["links"] == [
         ["aaaa", "/memory-search?type=semantic_memory&id=aaaa", "_blank"],
         ["bbbb", "/memory-search?type=semantic_memory&id=bbbb", "_blank"],
         ["<img src=x onerror=alert(1)>", "/memory-search?type=semantic_memory&id=%3Cimg%20src%3Dx%20onerror%3Dalert(1)%3E", "_blank"],
     ]
     assert "Semantic memories: sent, asked with the message" in drawer["text"]
+    assert "Matched by time, not verified as sources for this answer." in drawer["text"]
     assert "similarity 0.813 · replaces bbbb" in drawer["text"] and "similarity not available" in drawer["text"]
     assert "Archived conversations: nothing found" in drawer["text"] and "A row is kept 30 days." in drawer["text"]
     assert _node("S.itemHref('archive', 'cccc')") == "/memory-search?type=archived_conversation&id=cccc"
 
 
-def test_a_turn_without_rows_and_a_log_that_was_not_read_say_so_instead_of_a_count():
+def test_no_time_matches_and_unread_log_are_not_claimed_as_turn_attribution():
     unread, unlogged = _node("[described(S.drawer(null)), described(S.drawer([], 30))]")
-    assert unread["summary"] == "Sources: not available" and "could not be read" in unread["text"]
-    assert unlogged["summary"] == "Sources: not logged" and "A row is kept 30 days." in unlogged["text"]
+    assert unread["summary"] == "Recall matches (time-based, unverified): not available" and "could not be read" in unread["text"]
+    assert unlogged["summary"] == "Recall matches (time-based, unverified): none found"
+    assert "No loaded recall log rows matched this time window." in unlogged["text"]
+    assert "A row is kept 30 days." in unlogged["text"]
 
 
 def test_the_chat_page_asks_the_drawer_for_stored_and_streamed_answers_and_the_script_parses_no_markup():

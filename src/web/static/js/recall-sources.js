@@ -1,7 +1,5 @@
-// S-190: the "Sources" drawer of a chat answer: what recall put into the turn of that answer, read
-// from the recall log (GET /recall-log). The log holds ids and similarities, never text: an item
-// links to the item panel of /memory-search. Elements are built here and filled as text; nothing
-// the API answers is parsed as markup.
+// S-190: time-matched recall log entries, not verified sources for an answer.
+// The log holds ids and similarities, never text. Elements are filled as text.
 const RecallSources = (() => {
     const LOG_ROWS = 500;   // the most rows the route answers in one call
     const NOT_AVAILABLE = 'not available';
@@ -17,8 +15,7 @@ const RecallSources = (() => {
 
     const time = iso => (iso ? Date.parse(iso) : NaN);
 
-    // The rows of one turn, oldest first: written after `after` (from it on when `fromIncluded`) and
-    // not after `until`. A bound that is missing does not narrow.
+    // Time matching does not establish which turn retrieved or used an item.
     function turnRows(entries, after, until, fromIncluded) {
         const from = time(after), to = time(until);
         return entries
@@ -81,19 +78,21 @@ const RecallSources = (() => {
         return block;
     }
 
-    // `rows` is null when the log could not be read, and empty when it holds no row of the turn.
+    // `rows` is null when the log could not be read.
     function drawer(rows, keptDays) {
         const box = node('details', 'msg-sources');
         const kept = Number.isFinite(keptDays) ? ` A row is kept ${keptDays} days.` : '';
         if (!rows) {
-            box.append(node('summary', '', `Sources: ${NOT_AVAILABLE}`),
+            box.append(node('summary', '', `Recall matches (time-based, unverified): ${NOT_AVAILABLE}`),
                 node('p', 'msg-sources-note', 'The recall log could not be read.'));
         } else if (!rows.length) {
-            box.append(node('summary', '', 'Sources: not logged'),
-                node('p', 'msg-sources-note', `The recall log holds no row for this turn.${kept}`));
+            box.append(node('summary', '', 'Recall matches (time-based, unverified): none found'),
+                node('p', 'msg-sources-note', `No loaded recall log rows matched this time window.${kept}`));
         } else {
-            box.append(node('summary', '', `Sources (${itemCount(rows)})`), ...rows.map(rowBlock),
-                node('p', 'msg-sources-note', `From the recall log: ids and similarities, no text.${kept}`));
+            box.append(node('summary', '', `Recall matches (time-based, unverified): ${itemCount(rows)}`),
+                ...rows.map(rowBlock),
+                node('p', 'msg-sources-note', `Matched by time, not verified as sources for this answer. `
+                    + `The recall log holds ids and similarities, no text.${kept}`));
         }
         return box;
     }
@@ -118,7 +117,7 @@ const RecallSources = (() => {
     }
 
     // The stored answers of a session, oldest first: `answers` is [{ el, at }], `at` the time the row
-    // of the answer was stored. An answer takes the rows written after the answer before it.
+    // of the answer was stored. Rows are grouped by timestamps, not verified turn identity.
     // `firstRowAt` is the time of the first row shown when older rows of the session are not shown.
     async function ofHistory(sessionId, answers, firstRowAt) {
         shown.session = sessionId;
@@ -135,7 +134,7 @@ const RecallSources = (() => {
         shown.until = answers.length ? after : null;
     }
 
-    // An answer that was just streamed: it takes the rows written since the last answer shown.
+    // A streamed answer uses the rows written since the last timestamp shown.
     async function ofAnswer(sessionId, messageEl) {
         if (shown.session !== sessionId) {
             shown.session = sessionId;
