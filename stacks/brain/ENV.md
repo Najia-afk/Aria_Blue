@@ -249,9 +249,6 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 | `ARIA_X_PASSWORD` | *(empty)* | — | Aria's X password (legacy browser-auth flow) |
 | `ARIA_X_HANDLE` | *(empty)* | — | Aria's X handle without @ (legacy browser-auth flow) |
 | `X_CT0_TOKEN` | *(empty)* | — | X `ct0` CSRF cookie token (legacy browser-auth flow) |
-| `X_AUTH_TOKEN` | *(empty)* | — | X `auth_token` cookie (legacy browser-auth flow) |
-| `X_WEB_BEARER` | *(empty)* | — | X web Bearer token (legacy browser-auth flow) |
-
 ---
 
 ## Email
