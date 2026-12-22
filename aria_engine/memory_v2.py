@@ -352,13 +352,18 @@ async def active(db) -> bool:
     return bool((await db.execute(sql("SELECT 1 FROM aria_data.semantic_memories WHERE source = :s LIMIT 1"), {"s": SOURCE})).first())
 
 
-async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> dict[str, Any]:
-    """Store new and changed snippets and retire the older rows they replace, in one transaction.
+class _Plan(NamedTuple):
+    """What one reading of the sources asks for."""
 
-    ``embed`` turns a list of texts into their vectors; all are made before anything is written.
-    ``embedding`` is the metadata that names their model and space. Nothing is deleted. The sources
-    are read again after the vectors are made: what changed meanwhile waits for the next refresh.
-    """
+    snippets: list[Snippet]
+    replaced: dict[Any, tuple[uuid.UUID | None, str]]
+    stored: set
+    changed: list[Snippet]
+    reclassified: dict[Any, str]
+    retire: set
+
+
+async def _plan(db) -> _Plan:
     snippets, replaced = await build(db)
     stored = {row["id"]: row for row in await _rows(
         db, "SELECT id, content, category, sensitivity FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
@@ -377,29 +382,41 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
     retire = {row["id"] for row in await _rows(
         db, "SELECT id FROM aria_data.semantic_memories WHERE source = ANY(:sources) "
             "AND metadata->>'embedding_space' IS DISTINCT FROM :retired", sources=list(REPLACED_SOURCES), retired=RETIRED_SPACE)}
-    retire &= set(replaced)
+    return _Plan(snippets, replaced, set(stored), changed, reclassified, retire & set(replaced))
+
+
+async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> dict[str, Any]:
+    """Store new and changed snippets and retire the older rows they replace, in one transaction.
+
+    ``embed`` turns a list of texts into their vectors; all are made before anything is written.
+    ``embedding`` is the metadata that names their model and space. Nothing is deleted. The sources
+    are read again after the vectors are made and only that second plan is applied: a snippet that has
+    no vector yet waits for the next refresh, and so does every older row it would replace.
+    """
+    plan = await _plan(db)
+    vector_of: dict[str, Any] = {}
+    waiting: set = set()
+    await db.rollback()
+    if act and plan.changed:
+        texts = [snippet.text for snippet in plan.changed]
+        vectors = await embed(texts)
+        if len(vectors) != len(texts) or any(len(vector) != embedding["embedding_dimensions"] for vector in vectors):
+            raise RuntimeError("the vectors are not those of the snippets: nothing was stored")
+        vector_of = dict(zip(texts, vectors))
+        plan = await _plan(db)
+        waiting = {snippet.id for snippet in plan.changed if snippet.text not in vector_of}
+    replaced, reclassified, classes = plan.replaced, plan.reclassified, memory_scope.classes()
+    changed = [snippet for snippet in plan.changed if snippet.id not in waiting]
+    retire = {row for row in plan.retire if replaced[row][0] not in waiting}
     report = {
-        "applied": act, "snippets": len(snippets), "kinds": dict(Counter(s.kind for s in snippets)), "stored": len(changed),
-        "reclassified": len(reclassified),
+        "applied": act, "snippets": len(plan.snippets), "kinds": dict(Counter(s.kind for s in plan.snippets)), "stored": len(changed),
+        "reclassified": len(reclassified), "changed_meanwhile": len(waiting),
         "retired": len(retire), "why": dict(Counter(replaced[row][1] for row in retire)),
         "without_replacement": sum(replaced[row][0] is None for row in retire),
     }
-    await db.rollback()
     if not act or not (changed or retire or reclassified):
+        await db.rollback()
         return report
-    vectors = await embed([snippet.text for snippet in changed]) if changed else []
-    if len(vectors) != len(changed) or any(len(vector) != embedding["embedding_dimensions"] for vector in vectors):
-        raise RuntimeError("the vectors are not those of the snippets: nothing was stored")
-    if changed:
-        now, _ = await build(db)
-        same = {(snippet.id, snippet.text, snippet.sensitivity) for snippet in now}
-        pairs = [(s, v) for s, v in zip(changed, vectors) if (s.id, s.text, s.sensitivity) in same]
-        report["changed_meanwhile"] = len(changed) - len(pairs)
-        report["stored"] = len(pairs)
-        gone = {s.id for s in changed} - {s.id for s, _ in pairs} - set(stored)
-        retire = {row for row in retire if replaced[row][0] not in gone}
-        report["retired"] = len(retire)
-        changed, vectors = [s for s, _ in pairs], [v for _, v in pairs]
     if changed:
         await db.execute(sql(
             "INSERT INTO aria_data.semantic_memories (id, content, summary, category, embedding, metadata, importance, source, "
@@ -413,7 +430,7 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
             [{"id": s.id, "content": s.text, "summary": s.text[:100], "category": s.kind, "vector": json.dumps(list(map(float, v))),
               "meta": json.dumps({**embedding, **s.meta, "memory_version": VERSION}), "importance": s.importance, "source": SOURCE,
               "at": s.created_at, "sensitivity": s.sensitivity, "session": s.session_id, "classes": list(classes)}
-             for s, v in zip(changed, vectors)])
+             for s, v in ((s, vector_of[s.text]) for s in changed)])
     if reclassified:
         await db.execute(sql(
             "UPDATE aria_data.semantic_memories SET sensitivity = CASE "

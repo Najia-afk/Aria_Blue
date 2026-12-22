@@ -167,20 +167,55 @@ def test_duplicate_legacy_sources_keep_the_strictest_class(monkeypatch, source, 
     assert replaced["work"][0] == replaced["owner"][0] == snippets[0].id
 
 
-def test_a_source_that_changed_while_the_vectors_were_made_is_not_stored(monkeypatch):
-    kept = memory_v2._snippet("ticket", "kept", "Same text.", 0.6, AT)
-    erased = memory_v2._snippet("conversation", "erased", "Erased meanwhile.", 0.6, AT)
-    replaced = {"old": (erased.id, "its conversation"), "log": (None, "tool-call log")}
-    monkeypatch.setattr(memory_v2, "build", AsyncMock(side_effect=[([kept, erased], replaced), ([kept], replaced)]))
+def _refresh(monkeypatch, *builds, stored=(), legacy=()):
+    """Run a refresh whose sources read as ``builds`` in turn; returns the report and the rows of each write."""
+    monkeypatch.setattr(memory_v2, "build", AsyncMock(side_effect=builds))
 
     async def rows(db, statement, **values):
-        return [{"id": "old"}, {"id": "log"}] if "ANY(:sources)" in statement else []
+        if "ANY(:sources)" in statement:
+            return [{"id": row} for row in legacy]
+        return list(stored) if "SELECT id, content" in statement else []
+
+    async def embed(texts):
+        return [[0.5] for _ in texts]
 
     monkeypatch.setattr(memory_v2, "_rows", rows)
     db = type("DB", (), {})()
     db.execute, db.commit, db.rollback = AsyncMock(), AsyncMock(), AsyncMock()
-    report = asyncio.run(memory_v2.refresh(db, AsyncMock(return_value=[[0.1], [0.2]]), {"embedding_dimensions": 1}))
+    report = asyncio.run(memory_v2.refresh(db, embed, {"embedding_dimensions": 1}))
+    writes = {"inserted": [], "retired": []}
+    for call in db.execute.await_args_list:
+        name = "inserted" if "INSERT INTO" in str(call.args[0]) else "retired" if "retired_space" in str(call.args[0]) else None
+        if name:
+            writes[name] = [row["id"] for row in call.args[1]]
+    return report, writes
 
-    inserted, retired = (call.args[1] for call in db.execute.await_args_list)
-    assert [row["id"] for row in inserted] == [kept.id] and report["changed_meanwhile"] == 1
-    assert [row["id"] for row in retired] == ["log"]   # the older row stays in search until it has its replacement
+
+def test_a_source_erased_while_the_vectors_were_made_is_not_stored(monkeypatch):
+    kept = memory_v2._snippet("ticket", "kept", "Same text.", 0.6, AT)
+    erased = memory_v2._snippet("conversation", "erased", "Erased meanwhile.", 0.6, AT)
+    report, writes = _refresh(
+        monkeypatch,
+        ([kept, erased], {"old": (erased.id, "its conversation"), "log": (None, "tool-call log")}),
+        ([kept], {"log": (None, "tool-call log")}), legacy=("old", "log"))
+    assert writes == {"inserted": [kept.id], "retired": ["log"]} and report["stored"] == 1
+
+
+@pytest.mark.parametrize("already_stored", [True, False])
+def test_an_older_row_stays_in_search_until_its_changed_replacement_has_a_vector(monkeypatch, already_stored):
+    first = memory_v2._snippet("ticket", "one", "Text A.", 0.6, AT)
+    second = memory_v2._snippet("ticket", "one", "Text B.", 0.6, AT)
+    stored = [{"id": first.id, "content": "Older text.", "category": "ticket", "sensitivity": "internal"}] if already_stored else []
+    report, writes = _refresh(monkeypatch, ([first], {"old": (first.id, "its ticket")}), ([second], {"old": (second.id, "its ticket")}),
+                              stored=stored, legacy=("old",))
+    assert writes == {"inserted": [], "retired": []}
+    assert (report["changed_meanwhile"], report["stored"], report["retired"]) == (1, 0, 0)
+
+
+def test_the_second_reading_decides_what_an_older_row_is_replaced_by(monkeypatch):
+    one = memory_v2._snippet("ticket", "one", "Text one.", 0.6, AT)
+    report, writes = _refresh(
+        monkeypatch,
+        ([one], {"kept now": (None, "tool-call log"), "log": (None, "tool-call log")}),
+        ([one], {"log": (None, "tool-call log")}), legacy=("kept now", "log"))
+    assert writes == {"inserted": [one.id], "retired": ["log"]} and report["without_replacement"] == 1
