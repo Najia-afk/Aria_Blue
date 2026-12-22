@@ -1,5 +1,4 @@
-// Presentation prototype only: no feed is connected. Receipt shape is not proof of lineage;
-// a future server projection must verify the durable receipt before supplying a final result.
+// Disconnected presentation prototype. Identity shape is not proof of durable lineage.
 const AriaDelegationCards = (() => {
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     const LABELS = {
@@ -8,6 +7,7 @@ const AriaDelegationCards = (() => {
         withdrawn: 'Withdrawn',
         abandoned: 'Abandoned — work may still be running.',
         unknown: 'Status unknown — work may still be running.',
+        unavailable: 'Result unavailable — lineage not established.',
         done: 'Completed',
         cut: 'Cut short',
         failed: 'Failed',
@@ -15,14 +15,14 @@ const AriaDelegationCards = (() => {
     };
     const FINAL = new Set(['done', 'cut', 'failed', 'blocked']);
 
-    function hasReceipt(parent, card) {
-        const receipt = card.receipt;
-        if (!receipt || typeof receipt !== 'object') return false;
+    function hasIdentity(parent, card) {
+        const identity = card.identity;
+        if (!identity || typeof identity !== 'object') return false;
         const fields = ['parent_session_id', 'entry_id', 'claim_generation', 'turn_id',
             'child_session_id', 'answer_message_id'];
-        return fields.every(key => typeof receipt[key] === 'string' && UUID.test(receipt[key]))
-            && receipt.parent_session_id === parent && receipt.entry_id === card.entry_id
-            && receipt.child_session_id !== parent;
+        return fields.every(key => typeof identity[key] === 'string' && UUID.test(identity[key]))
+            && identity.parent_session_id === parent && identity.entry_id === card.entry_id
+            && identity.child_session_id !== parent;
     }
 
     function render(parent, card) {
@@ -35,7 +35,7 @@ const AriaDelegationCards = (() => {
         heading.textContent = 'Delegated work';
         const status = document.createElement('p');
         const final = FINAL.has(card.state);
-        const showResult = final && hasReceipt(parent, card) && typeof card.content === 'string';
+        const showResult = final && hasIdentity(parent, card) && typeof card.content === 'string';
         status.textContent = final && !showResult ? 'Result unavailable — lineage not established.' : LABELS[card.state];
         article.append(heading, status);
         if (showResult) {
@@ -76,7 +76,89 @@ const AriaDelegationCards = (() => {
         };
     }
 
-    return { render, requestGuard };
+    function cardFromEntry(parent, entry) {
+        if (!entry || typeof entry.entry_id !== 'string' || !UUID.test(entry.entry_id)) return null;
+        if (entry.state !== 'closed') {
+            return Object.hasOwn(LABELS, entry.state) && !FINAL.has(entry.state)
+                ? { entry_id: entry.entry_id, state: entry.state }
+                : null;
+        }
+        const unavailable = { entry_id: entry.entry_id, state: 'unavailable' };
+        const completion = entry.completion;
+        if (!completion || !FINAL.has(completion.outcome) || entry.adopted !== true
+            || completion.session_id !== entry.child_session_id || completion.turn_id !== entry.reserved_turn_id
+            || !completion.answer || typeof completion.answer.content !== 'string'
+            || typeof completion.answer.content_truncated !== 'boolean') return unavailable;
+        const card = {
+            entry_id: entry.entry_id,
+            state: completion.outcome,
+            content: completion.answer.content,
+            content_truncated: completion.answer.content_truncated,
+            identity: {
+                parent_session_id: parent, entry_id: entry.entry_id, claim_generation: entry.claim_generation,
+                turn_id: entry.reserved_turn_id, child_session_id: entry.child_session_id,
+                answer_message_id: completion.assistant_message_id,
+            },
+        };
+        return hasIdentity(parent, card) ? card : unavailable;
+    }
+
+    function snapshotView(host) {
+        const guard = requestGuard();
+        function clear() {
+            host.replaceChildren();
+            host.hidden = true;
+        }
+        function fail(request) {
+            if (!guard.current(request)) return false;
+            const notice = document.createElement('p');
+            notice.textContent = 'Delegated work unavailable.';
+            host.replaceChildren(notice);
+            host.hidden = false;
+            return true;
+        }
+        return {
+            begin(parent) {
+                clear();
+                return guard.begin(parent);
+            },
+            fail,
+            apply(request, snapshot) {
+                if (!guard.current(request)) return false;
+                if (!snapshot || snapshot.parent_session_id !== request.session
+                    || typeof snapshot.scope_available !== 'boolean' || typeof snapshot.complete !== 'boolean'
+                    || !Array.isArray(snapshot.entries) || snapshot.entries.length > 50
+                    || (!snapshot.scope_available && snapshot.entries.length)) return fail(request);
+                if (!snapshot.scope_available) {
+                    guard.invalidate();
+                    clear();
+                    return true;
+                }
+                const seen = new Set();
+                const nodes = [];
+                if (!snapshot.complete) {
+                    const notice = document.createElement('p');
+                    notice.textContent = 'Partial snapshot — more work may exist.';
+                    nodes.push(notice);
+                }
+                for (const entry of snapshot.entries) {
+                    const card = cardFromEntry(request.session, entry);
+                    if (!card || seen.has(card.entry_id)) return fail(request);
+                    seen.add(card.entry_id);
+                    nodes.push(render(request.session, card));
+                }
+                host.replaceChildren(...nodes);
+                host.hidden = nodes.length === 0;
+                return true;
+            },
+            invalidate() {
+                guard.invalidate();
+                clear();
+            },
+        };
+    }
+
+    return { render, requestGuard, snapshotView };
 })();
 
 if (typeof module !== 'undefined') module.exports = AriaDelegationCards;

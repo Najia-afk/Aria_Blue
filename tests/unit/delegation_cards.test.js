@@ -10,12 +10,13 @@ class Element {
         this.textContent = '';
     }
     append(...children) { this.children.push(...children); }
+    replaceChildren(...children) { this.children = children; }
 }
 global.document = { createElement: tag => new Element(tag) };
 
 const parent = '11111111-1111-4111-8111-111111111111';
 const entry = '22222222-2222-4222-8222-222222222222';
-const receipt = {
+const identity = {
     parent_session_id: parent,
     entry_id: entry,
     claim_generation: '33333333-3333-4333-8333-333333333333',
@@ -25,9 +26,9 @@ const receipt = {
 };
 const text = el => [el.textContent, ...el.children.map(text)].join(' ');
 
-test('completed card renders result as literal text with a matching receipt shape', () => {
+test('completed card renders result as literal text with a matching identity shape', () => {
     const content = '<img src=x onerror=alert(1)> [link](javascript:alert(1))';
-    const card = cards.render(parent, {entry_id: entry, state: 'done', receipt, content, content_truncated: true});
+    const card = cards.render(parent, {entry_id: entry, state: 'done', identity, content, content_truncated: true});
     assert.equal(card.tag, 'article');
     assert.equal(card.children[1].textContent, 'Completed');
     assert.equal(card.children[2].textContent, content);
@@ -37,7 +38,7 @@ test('completed card renders result as literal text with a matching receipt shap
 
 test('uncertain or non-final states never display supplied result content', () => {
     for (const state of ['queued', 'claimed', 'withdrawn', 'unknown', 'abandoned']) {
-        const card = cards.render(parent, {entry_id: entry, state, receipt, content: 'must not appear'});
+        const card = cards.render(parent, {entry_id: entry, state, identity, content: 'must not appear'});
         assert.ok(!text(card).includes('must not appear'));
         if (state === 'unknown' || state === 'abandoned') {
             assert.match(text(card), /work may still be running/);
@@ -45,11 +46,11 @@ test('uncertain or non-final states never display supplied result content', () =
     }
 });
 
-test('final states without a matching complete receipt never display a result', () => {
-    for (const changed of [null, {...receipt, parent_session_id: receipt.child_session_id},
-        {...receipt, entry_id: receipt.child_session_id}, {...receipt, turn_id: 'bad'},
-        {...receipt, child_session_id: parent}]) {
-        const card = cards.render(parent, {entry_id: entry, state: 'done', receipt: changed, content: 'must not appear'});
+test('final states without a matching complete identity never display a result', () => {
+    for (const changed of [null, {...identity, parent_session_id: identity.child_session_id},
+        {...identity, entry_id: identity.child_session_id}, {...identity, turn_id: 'bad'},
+        {...identity, child_session_id: parent}]) {
+        const card = cards.render(parent, {entry_id: entry, state: 'done', identity: changed, content: 'must not appear'});
         assert.match(text(card), /Result unavailable/);
         assert.ok(!text(card).includes('must not appear'));
     }
@@ -59,7 +60,7 @@ test('final states without a matching complete receipt never display a result', 
 test('distinct final outcomes retain their labels', () => {
     for (const [state, label] of [['done', 'Completed'], ['cut', 'Cut short'],
         ['failed', 'Failed'], ['blocked', 'Blocked']]) {
-        const card = cards.render(parent, {entry_id: entry, state, receipt, content: ''});
+        const card = cards.render(parent, {entry_id: entry, state, identity, content: ''});
         assert.equal(card.children[1].textContent, label);
     }
 });
@@ -70,7 +71,7 @@ test('new requests, session switches and invalidation fence late responses', () 
     const second = guard.begin(parent);
     assert.equal(guard.current(first), false);
     assert.equal(guard.current(second), true);
-    const other = guard.begin(receipt.child_session_id);
+    const other = guard.begin(identity.child_session_id);
     assert.equal(guard.current(second), false);
     assert.equal(guard.current(other), true);
     assert.equal(guard.begin('not-a-session'), null);
@@ -78,4 +79,74 @@ test('new requests, session switches and invalidation fence late responses', () 
     const latest = guard.begin(parent);
     guard.invalidate();
     assert.equal(guard.current(latest), false);
+});
+
+function row(state = 'closed') {
+    return {
+        entry_id: entry, state, claim_generation: identity.claim_generation,
+        reserved_turn_id: identity.turn_id, child_session_id: identity.child_session_id, adopted: true,
+        completion: {session_id: identity.child_session_id, turn_id: identity.turn_id,
+            assistant_message_id: identity.answer_message_id, outcome: 'done',
+            answer: {content: 'answer', content_truncated: false}},
+    };
+}
+
+function snapshot(entries, complete = true, scope_available = true) {
+    return {parent_session_id: parent, scope_available, complete, entries};
+}
+
+test('partial snapshots hide old results without treating unseen entries as deleted', () => {
+    const host = new Element('section');
+    const view = cards.snapshotView(host);
+    let request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot([row()])));
+    assert.match(text(host), /answer/);
+    request = view.begin(parent);
+    assert.ok(host.hidden);
+    assert.ok(!text(host).includes('answer'));
+    assert.ok(view.apply(request, snapshot([], false)));
+    assert.match(text(host), /Partial snapshot/);
+    assert.ok(!text(host).includes('answer'));
+});
+
+test('unknown, mismatched and unavailable snapshots do not show results', () => {
+    const host = new Element('section');
+    const view = cards.snapshotView(host);
+    let request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot([row('unknown')])));
+    assert.match(text(host), /Status unknown/);
+    assert.ok(!text(host).includes('answer'));
+    request = view.begin(parent);
+    const bad = row();
+    bad.completion.turn_id = '77777777-7777-4777-8777-777777777777';
+    assert.ok(view.apply(request, snapshot([bad])));
+    assert.match(text(host), /Result unavailable/);
+    assert.ok(!text(host).includes('answer'));
+    request = view.begin(parent);
+    assert.ok(view.fail(request));
+    assert.match(text(host), /Delegated work unavailable/);
+    request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot([], true, false)));
+    assert.ok(host.hidden);
+    assert.equal(view.apply(request, snapshot([row()])), false);
+});
+
+test('late responses after a new generation or erasure cannot revive results', () => {
+    const host = new Element('section');
+    const view = cards.snapshotView(host);
+    const old = view.begin(parent);
+    const current = view.begin(parent);
+    assert.equal(view.apply(old, snapshot([row()])), false);
+    const changed = row();
+    changed.claim_generation = '88888888-8888-4888-8888-888888888888';
+    changed.completion.answer.content = 'new generation';
+    assert.ok(view.apply(current, snapshot([changed])));
+    assert.match(text(host), /new generation/);
+    assert.equal(view.apply(old, snapshot([row()])), false);
+    assert.ok(!text(host).includes('answer'));
+    const pending = view.begin(parent);
+    view.invalidate();
+    assert.equal(view.apply(pending, snapshot([row()])), false);
+    assert.ok(host.hidden);
+    assert.ok(!text(host).includes('answer'));
 });
