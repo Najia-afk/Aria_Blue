@@ -16,6 +16,11 @@ from aria_engine.exceptions import SessionError
 
 logger = logging.getLogger("aria.engine.durable_turns")
 
+# Version 1 writes a linked input origin and a linked final completion in the
+# respective turn transactions, including reserved background turns.
+DURABLE_TURN_ORIGIN_VERSION = 1
+DURABLE_TURN_COMPLETION_VERSION = 1
+
 _REQUEST_CLASSES = frozenset({"agent", "operator_chat", "operator_jobs"})
 _lifecycle: ContextVar["_TurnLifecycle | None"] = ContextVar(
     "aria_durable_turn_lifecycle", default=None,

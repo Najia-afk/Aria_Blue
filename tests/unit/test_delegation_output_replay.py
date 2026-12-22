@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import importlib
 import json
 import sys
 import uuid
@@ -149,6 +150,237 @@ def _headers(agent="aria", session=PARENT):
         return turn_identity.turn_headers()
 
     return contextvars.copy_context().run(signed)
+
+
+def _delegation_statuses(api):
+    return [
+        api.client.post("/engine/chat/delegations", json={
+            "request_id": str(EVENT), "task": "test", "focus": "test",
+        }).status_code,
+        api.client.get("/engine/chat/delegations").status_code,
+        api.client.post(f"/engine/chat/delegations/{EVENT}/cancel", json={}).status_code,
+    ]
+
+
+@pytest.mark.parametrize("setting", [None, "", "false", "1", "yes"])
+def test_background_delegation_is_off_without_explicit_true(api, monkeypatch, setting):
+    import main
+
+    if setting is None:
+        monkeypatch.delenv("ARIA_BACKGROUND_DELEGATION_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("ARIA_BACKGROUND_DELEGATION_ENABLED", setting)
+    constructor = MagicMock()
+    monkeypatch.setitem(sys.modules, "background_delegation", SimpleNamespace(BackgroundDelegationWorker=constructor))
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
+
+    assert asyncio.run(main._start_background_delegation(None, None)) is None
+    constructor.assert_not_called()
+    assert _delegation_statuses(api) == [503, 503, 503]
+
+
+def test_background_delegation_enabled_only_after_start_and_disabled_before_stop(api, monkeypatch):
+    import main
+
+    monkeypatch.setenv("ARIA_BACKGROUND_DELEGATION_ENABLED", " TrUe ")
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", False)
+    engine, assembler = object(), object()
+    worker = SimpleNamespace()
+
+    async def start():
+        assert _delegation_statuses(api) == [503, 503, 503]
+
+    async def stop():
+        assert _delegation_statuses(api) == [503, 503, 503]
+
+    worker.start, worker.stop = AsyncMock(side_effect=start), AsyncMock(side_effect=stop)
+    constructor = MagicMock(return_value=worker)
+    monkeypatch.setitem(sys.modules, "background_delegation", SimpleNamespace(BackgroundDelegationWorker=constructor))
+
+    async def lifecycle():
+        started = await main._start_background_delegation(engine, assembler)
+        assert started is worker
+        assert _delegation_statuses(api) == [403, 403, 403]
+        await main._stop_background_delegation(started)
+
+    asyncio.run(lifecycle())
+    constructor.assert_called_once_with(engine, assembler)
+    worker.start.assert_awaited_once()
+    worker.stop.assert_awaited_once()
+    assert _delegation_statuses(api) == [503, 503, 503]
+
+
+@pytest.mark.parametrize("stop_fails", [False, True])
+def test_background_worker_start_failure_leaves_routes_unavailable_and_cleans_up(api, monkeypatch, stop_fails):
+    import main
+
+    monkeypatch.setenv("ARIA_BACKGROUND_DELEGATION_ENABLED", "true")
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
+    worker = SimpleNamespace(start=AsyncMock(side_effect=RuntimeError("startup failure")),
+                             stop=AsyncMock(side_effect=RuntimeError("cleanup failure") if stop_fails else None))
+    monkeypatch.setitem(sys.modules, "background_delegation", SimpleNamespace(BackgroundDelegationWorker=lambda *args: worker))
+    assert asyncio.run(main._start_background_delegation(None, None)) is None
+    worker.stop.assert_awaited_once()
+    assert _delegation_statuses(api) == [503, 503, 503]
+
+
+def test_background_worker_construction_failure_leaves_routes_unavailable(api, monkeypatch):
+    import main
+
+    monkeypatch.setenv("ARIA_BACKGROUND_DELEGATION_ENABLED", "true")
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
+    constructor = MagicMock(side_effect=RuntimeError("construction failure"))
+    monkeypatch.setitem(sys.modules, "background_delegation", SimpleNamespace(BackgroundDelegationWorker=constructor))
+    assert asyncio.run(main._start_background_delegation(None, None)) is None
+    assert _delegation_statuses(api) == [503, 503, 503]
+
+
+@pytest.mark.parametrize("setting,worker_fails,engine_fails,context_fails,stop_fails,start_cancelled,start_aborted", [
+    (None, False, False, False, False, False, False),
+    ("true", False, False, False, False, False, False),
+    ("true", True, False, False, False, False, False),
+    ("true", False, True, False, False, False, False),
+    ("true", False, False, True, False, False, False),
+    ("true", False, False, False, True, False, False),
+    ("true", False, False, False, False, True, False),
+    ("true", False, False, False, True, True, False),
+    ("true", False, False, False, False, False, True),
+])
+def test_background_delegation_actual_api_lifespan(
+    api, monkeypatch, setting, worker_fails, engine_fails, context_fails, stop_fails, start_cancelled, start_aborted,
+):
+    import main
+    from aria_engine import turn_signing
+    from aria_models import workspace
+
+    if setting is None:
+        monkeypatch.delenv("ARIA_BACKGROUND_DELEGATION_ENABLED", raising=False)
+    else:
+        monkeypatch.setenv("ARIA_BACKGROUND_DELEGATION_ENABLED", setting)
+    monkeypatch.setattr(engine_chat, "_BACKGROUND_DELEGATION_ENABLED", True)
+    monkeypatch.setattr(main, "ensure_schema", AsyncMock())
+    monkeypatch.setattr(main, "async_engine", SimpleNamespace(dispose=AsyncMock()))
+    monkeypatch.setattr(turn_signing, "load_signing_key", AsyncMock())
+    monkeypatch.setattr(main, "_ensure_runtime_heartbeat_artifact", MagicMock())
+    monkeypatch.setattr(main, "SKILL_BACKFILL_ON_STARTUP", False)
+    for module, name, result in (
+        ("models_sync", "sync_models_from_yaml", {"inserted": 0, "updated": 0, "total": 0}),
+        ("agents_sync", "sync_agents_from_markdown", {}),
+        ("graph_sync", "sync_skill_graph", {"entities": 0, "relations": 0}),
+        ("cron_sync", "sync_cron_jobs_from_yaml", {}),
+    ):
+        monkeypatch.setitem(sys.modules, module, SimpleNamespace(**{name: AsyncMock(return_value=result)}))
+
+    class Task:
+        cancelled = False
+        awaited = False
+
+        def cancel(self):
+            self.cancelled = True
+
+        def __await__(self):
+            self.awaited = True
+            async def done():
+                pass
+            return done().__await__()
+
+    tasks = []
+
+    def create_task(coro):
+        coro.close()
+        task = Task()
+        tasks.append(task)
+        return task
+
+    monkeypatch.setattr(main, "asyncio", SimpleNamespace(create_task=create_task, CancelledError=asyncio.CancelledError))
+    monkeypatch.setitem(sys.modules, "sentiment_autoscorer", SimpleNamespace(run_autoscorer_loop=AsyncMock()))
+    monkeypatch.setattr(workspace, "retention", lambda: {})
+    monkeypatch.setattr(main, "request_log", SimpleNamespace(start=lambda sessions: Task(), stop=AsyncMock()))
+    monkeypatch.setattr(main, "persist_memory_cache_snapshot", AsyncMock())
+    monkeypatch.setattr(main, "configure_allowance", MagicMock())
+    monkeypatch.setattr(main, "configure_engine", MagicMock())
+    monkeypatch.setattr(importlib.import_module("config"), "SKILL_AUTO_WIRE", False)
+    for module, name in (
+        ("aria_engine.config", "EngineConfig"),
+        ("aria_engine.tool_registry", "ToolRegistry"),
+        ("aria_engine.chat_engine", "ChatEngine"),
+        ("aria_engine.streaming", "StreamManager"),
+        ("aria_engine.context_manager", "ContextManager"),
+        ("aria_engine.prompts", "PromptAssembler"),
+    ):
+        monkeypatch.setattr(importlib.import_module(module), name, MagicMock())
+    gateway = SimpleNamespace(initialize=AsyncMock())
+    monkeypatch.setattr(importlib.import_module("aria_engine.llm_gateway"), "LLMGateway",
+                        MagicMock(side_effect=RuntimeError("engine failed") if engine_fails else None,
+                                  return_value=gateway))
+    monkeypatch.setattr(importlib.import_module("aria_engine.session_protection"), "SessionProtection",
+                        MagicMock(side_effect=RuntimeError("not used")))
+    monkeypatch.setattr(importlib.import_module("aria_engine.agent_pool"), "AgentPool",
+                        MagicMock(side_effect=RuntimeError("not used")))
+    starting = asyncio.Event()
+
+    async def blocked_start():
+        starting.set()
+        await asyncio.Event().wait()
+
+    class StartupAbort(BaseException):
+        pass
+
+    start_effect = (blocked_start if start_cancelled else StartupAbort() if start_aborted
+                    else RuntimeError("worker failed") if worker_fails else None)
+    worker = SimpleNamespace(start=AsyncMock(side_effect=start_effect),
+                             stop=AsyncMock(side_effect=RuntimeError("stop failed") if stop_fails else None))
+    constructor = MagicMock(return_value=worker)
+    monkeypatch.setitem(sys.modules, "background_delegation", SimpleNamespace(BackgroundDelegationWorker=constructor))
+
+    async def run_lifespan():
+        try:
+            async with main.lifespan(FastAPI()):
+                assert not start_cancelled and not start_aborted
+                assert _delegation_statuses(api) == ([403, 403, 403] if setting and not worker_fails and not engine_fails
+                                                    else [503, 503, 503])
+                if context_fails:
+                    raise ValueError("lifespan body failed")
+        except ValueError:
+            assert context_fails
+        except RuntimeError as exc:
+            assert stop_fails and str(exc) == "stop failed"
+        else:
+            assert not stop_fails
+        assert _delegation_statuses(api) == [503, 503, 503]
+
+    async def scenario():
+        if start_aborted:
+            with pytest.raises(StartupAbort):
+                await run_lifespan()
+            assert _delegation_statuses(api) == [503, 503, 503]
+            return
+        if not start_cancelled:
+            await run_lifespan()
+            return
+        lifespan_task = asyncio.create_task(run_lifespan())
+        await starting.wait()
+        assert _delegation_statuses(api) == [503, 503, 503]
+        lifespan_task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await lifespan_task
+        assert _delegation_statuses(api) == [503, 503, 503]
+
+    asyncio.run(scenario())
+    if setting and not engine_fails:
+        constructor.assert_called_once()
+        worker.start.assert_awaited_once()
+        if start_aborted:
+            worker.stop.assert_not_awaited()
+        else:
+            worker.stop.assert_awaited_once()
+    else:
+        constructor.assert_not_called()
+        worker.stop.assert_not_awaited()
+    assert all(task.cancelled for task in tasks)
+    assert sum(task.awaited for task in tasks) == 7
+    main.request_log.stop.assert_awaited_once()
+    main.async_engine.dispose.assert_awaited_once()
 
 
 def test_unsigned_and_forged_browser_or_operator_headers_cannot_read(api):

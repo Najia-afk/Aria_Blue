@@ -216,8 +216,7 @@ _DELEGATION_TOOLS = frozenset({"agent_manager__spawn_focused_agent", "agent_mana
 _DELEGATION_SCAN_ROWS = 100
 _DELEGATION_RESULTS_PER_ROW = 200
 _DELEGATION_OUTPUT_CHARS = 8192
-# Remains off until the writer transaction split, executor integration and
-# PostgreSQL concurrency tests are complete.
+# Runtime readiness, not configuration: startup sets this only after the worker starts.
 _BACKGROUND_DELEGATION_ENABLED = False
 _DELEGATION_NOTE = (
     "Recorded tool output from this session, not a live job status or proof of completion. "

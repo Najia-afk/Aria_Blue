@@ -106,10 +106,47 @@ def _ensure_runtime_heartbeat_artifact() -> None:
 
 # ── Lifespan ─────────────────────────────────────────────────────────────────
 
+async def _start_background_delegation(chat_engine, prompt_assembler):
+    from routers import engine_chat
+
+    engine_chat._BACKGROUND_DELEGATION_ENABLED = False
+    if os.getenv("ARIA_BACKGROUND_DELEGATION_ENABLED", "").strip().lower() != "true":
+        return None
+    worker = None
+    try:
+        from background_delegation import BackgroundDelegationWorker
+
+        worker = BackgroundDelegationWorker(chat_engine, prompt_assembler)
+        await worker.start()
+    except (Exception, asyncio.CancelledError) as exc:
+        if worker is not None:
+            try:
+                await worker.stop()
+            except Exception:
+                _logger.exception("Could not stop background delegation after startup failure")
+        if isinstance(exc, asyncio.CancelledError):
+            raise
+        print(f"⚠️ Background delegation unavailable: {type(exc).__name__}")
+        return None
+    engine_chat._BACKGROUND_DELEGATION_ENABLED = True
+    return worker
+
+
+async def _stop_background_delegation(worker):
+    from routers import engine_chat
+
+    engine_chat._BACKGROUND_DELEGATION_ENABLED = False
+    if worker is not None:
+        await worker.stop()
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print(f"🧠 Aria Brain API v{API_VERSION} starting up…")
+    from routers import engine_chat as _engine_chat
+    _engine_chat._BACKGROUND_DELEGATION_ENABLED = False
     background_delegation_worker = None
+    background_delegation_engine = None
     try:
         await ensure_schema()
         print("✅ Database schema ensured (SQLAlchemy 2 + psycopg3)")
@@ -279,17 +316,7 @@ async def lifespan(app: FastAPI):
         except Exception as rte:
             print(f"⚠️  Roundtable/Swarm init failed (non-fatal): {rte}")
 
-        from routers import engine_chat as _engine_chat
-        if _engine_chat._BACKGROUND_DELEGATION_ENABLED:
-            try:
-                from background_delegation import BackgroundDelegationWorker
-
-                background_delegation_worker = BackgroundDelegationWorker(chat_engine, prompt_assembler)
-                await background_delegation_worker.start()
-            except Exception as exc:
-                _engine_chat._BACKGROUND_DELEGATION_ENABLED = False
-                background_delegation_worker = None
-                print(f"⚠️ Background delegation unavailable: {type(exc).__name__}")
+        background_delegation_engine = (chat_engine, prompt_assembler)
 
         print("✅ Aria Engine initialized (chat + streaming + agents + roundtable + swarm)")
     except Exception as e:
@@ -494,36 +521,45 @@ async def lifespan(app: FastAPI):
     cache_snapshot_task = asyncio.create_task(memory_cache_snapshot_loop())
     print("🧹 Goals-board settling launched (first run one period after start)")
 
-    yield
-
-    data_health_task.cancel()  # DA-9: it holds nothing to finish
-    memory_guard_task.cancel()  # S-245: it holds nothing to finish
-    cache_snapshot_task.cancel()  # S-15K: the counters are written once more below
-
-    # Graceful shutdown
-    if background_delegation_worker is not None:
-        await background_delegation_worker.stop()
-    for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, attachment_cleanup_task,
-                 wm_cleanup_task, board_settle_task):
-        task.cancel()
-        try:
-            await task
-        except asyncio.CancelledError:
-            pass
-    print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up + goals-board settling)")
-
-    # 16-R: the writer stops and what is still queued is written, before the engine goes.
-    await request_log.stop(request_log_task, _request_log_sessions)
-
-    # S-181a: the memory-cache counters live in this process. They are kept here, a last time, for
-    # the dashboard of the next start; GET /memory-cache/analytics no longer writes them.
     try:
-        await persist_memory_cache_snapshot()
-    except Exception as exc:
-        _logger.warning("Memory-cache snapshot at shutdown not written: %s", type(exc).__name__)
+        if background_delegation_engine is not None:
+            background_delegation_worker = await _start_background_delegation(*background_delegation_engine)
+        yield
+    finally:
+        data_health_task.cancel()  # DA-9: it holds nothing to finish
+        memory_guard_task.cancel()  # S-245: it holds nothing to finish
+        cache_snapshot_task.cancel()  # S-15K: the counters are written once more below
 
-    await async_engine.dispose()
-    print("🔌 Database engine disposed")
+        # Graceful shutdown
+        stop_error = None
+        try:
+            await _stop_background_delegation(background_delegation_worker)
+        except Exception as exc:
+            _logger.exception("Could not stop background delegation")
+            stop_error = exc
+        for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, attachment_cleanup_task,
+                     wm_cleanup_task, board_settle_task):
+            task.cancel()
+            try:
+                await task
+            except asyncio.CancelledError:
+                pass
+        print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up + goals-board settling)")
+
+        # 16-R: the writer stops and what is still queued is written, before the engine goes.
+        await request_log.stop(request_log_task, _request_log_sessions)
+
+        # S-181a: the memory-cache counters live in this process. They are kept here, a last time, for
+        # the dashboard of the next start; GET /memory-cache/analytics no longer writes them.
+        try:
+            await persist_memory_cache_snapshot()
+        except Exception as exc:
+            _logger.warning("Memory-cache snapshot at shutdown not written: %s", type(exc).__name__)
+
+        await async_engine.dispose()
+        print("🔌 Database engine disposed")
+        if stop_error is not None:
+            raise stop_error
 
 
 # ── Application ──────────────────────────────────────────────────────────────
