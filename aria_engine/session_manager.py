@@ -13,6 +13,7 @@ Replaces aria_skills/session_manager with direct DB access:
 """
 import asyncio
 import logging
+import time
 from datetime import datetime, timezone, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -23,7 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from aria_engine.config import EngineConfig
-from aria_engine.exceptions import EngineError
+from aria_engine.exceptions import EngineError, SessionBusy
 from aria_engine import private_session
 from aria_engine.session_titles import resolve_session_title
 from aria_engine.tickets.kept import sessions_not_held
@@ -44,11 +45,21 @@ class _SessionHeld(Exception):
     pass
 
 
+LIFECYCLE_WAIT_SECONDS = 5.0
+
+
 async def _wait_for_lifecycle(attempt):
+    """Try until the session is free; SessionBusy when it is not in time, so the caller is told."""
+    deadline = time.monotonic() + LIFECYCLE_WAIT_SECONDS
     while True:
         try:
             return await attempt()
         except _SessionHeld:
+            if time.monotonic() >= deadline:
+                raise SessionBusy(
+                    "The session is still answering, or work it handed to another agent is not finished. "
+                    "Nothing was changed; try again when it is done."
+                ) from None
             await asyncio.sleep(0.5)
 
 
@@ -580,9 +591,18 @@ class NativeSessionManager:
         if hours <= 0:
             return {"sessions": 0, "messages": 0}
         async with self._async_session() as session:
-            async with session.begin():
-                sessions, messages = await private_session.forget_messages(
-                    session, *private_session.idle_for(hours))
+            idle = (await session.execute(
+                private_session.private_session_ids().where(*private_session.idle_for(hours)))).scalars().all()
+        sessions = messages = 0
+        for session_id in idle:  # each on its own: one that cannot be erased yet does not keep the others
+            try:
+                async with self._async_session() as session:
+                    async with session.begin():
+                        ended, gone = await private_session.forget_messages(
+                            session, EngineChatSession.id == session_id, *private_session.idle_for(hours))
+                sessions, messages = sessions + ended, messages + gone
+            except Exception as exc:
+                logger.error("Private session %s is idle and could not be erased: %s", session_id, exc)
         if sessions:
             logger.info("Private sessions ended after %dh idle: %d (%d messages deleted)", hours, sessions, messages)
         return {"sessions": sessions, "messages": messages}

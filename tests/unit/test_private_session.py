@@ -185,6 +185,7 @@ def test_a_session_that_is_kept_loses_nothing_at_its_end(private_session, monkey
 def test_private_erasure_discovers_all_descendant_generations(private_session, monkeypatch):
     from db import models
     from sqlalchemy import column
+    from sqlalchemy.dialects.postgresql import JSONB
 
     monkeypatch.setattr(
         models,
@@ -199,7 +200,7 @@ def test_private_erasure_discovers_all_descendant_generations(private_session, m
     monkeypatch.setattr(
         models,
         "EngineChatSession",
-        SimpleNamespace(id=column("id"), privacy_mode=column("privacy_mode")),
+        SimpleNamespace(id=column("id"), privacy_mode=column("privacy_mode"), metadata_json=column("metadata", JSONB)),
     )
     child_id, grandchild_id = uuid.uuid4(), uuid.uuid4()
 
@@ -210,6 +211,7 @@ def test_private_erasure_discovers_all_descendant_generations(private_session, m
                 [(child_id,)],
                 [(grandchild_id,)],
                 [(grandchild_id,)],
+                [],
                 [],
             ]
             self.calls = 0
@@ -223,7 +225,7 @@ def test_private_erasure_discovers_all_descendant_generations(private_session, m
     discovered = asyncio.run(private_session._private_descendants(db, {SID}))
 
     assert discovered == {SID, child_id, grandchild_id}
-    assert db.calls == 5
+    assert db.calls == 6
 
 
 def test_both_ways_to_end_a_private_session_delete_its_messages(private_session, monkeypatch):
@@ -301,6 +303,7 @@ def test_a_private_session_nobody_ended_is_ended_after_the_idle_hours(private_se
     assert asyncio.run(manager.end_idle_private_sessions(6)) == {"sessions": 1, "messages": 2}
     assert "aria_engine.chat_sessions.updated_at < now() - make_interval(" in db.sql[0]
     assert "aria_engine.chat_sessions.status != " in db.sql[0] and "EXISTS (SELECT" in db.sql[0]
+    assert "started_by_session" in db.sql[0] or "metadata ->>" in db.sql[0]  # never a helper on its own
 
     db = _Db()
     assert asyncio.run(_manager(db, monkeypatch).end_idle_private_sessions(0)) == {"sessions": 0, "messages": 0}

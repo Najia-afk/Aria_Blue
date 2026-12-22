@@ -137,8 +137,12 @@ async def _log_query(
     source: str = "api",
     request: Request | None = None,
 ):
-    """Log a knowledge graph query for analytics."""
+    """Log a knowledge graph query for analytics. What a private session searched for is not kept."""
+    from deps import called_from_private
+
     try:
+        if await called_from_private(request):
+            return
         merged_params = dict(params or {})
         trace_context = _extract_trace_context(request)
         if trace_context:
@@ -158,7 +162,7 @@ async def _log_query(
         db.add(log)
         await db.commit()
     except Exception as e:
-        logger.warning("Knowledge relation creation failed: %s", e)
+        logger.warning("Knowledge query not logged: %s", type(e).__name__)
         await db.rollback()  # Restore session to usable state
 
 

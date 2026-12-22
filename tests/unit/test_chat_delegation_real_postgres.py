@@ -52,14 +52,18 @@ def real_database(monkeypatch):
         from db.models import (EngineAgentState, EngineChatMessage, EngineChatMessageArchive,
                                EngineChatSession, EngineChatSessionArchive,
                                EngineRun, ExternalActorPrincipal, ExternalActorTask, FocusProfileEntry,
-                               ModelUsage, RecallLog, TicketQueueEntry)
+                               ModelUsage, RecallLog, RequestLog, TicketQueueEntry)
         for table in (EngineChatSession.__table__, EngineChatMessage.__table__,
                       EngineAgentState.__table__, ExternalActorPrincipal.__table__,
                       ExternalActorTask.__table__, TicketQueueEntry.__table__, EngineRun.__table__,
                       ModelUsage.__table__, FocusProfileEntry.__table__, RecallLog.__table__,
-                      EngineChatSessionArchive.__table__, EngineChatMessageArchive.__table__):
+                      EngineChatSessionArchive.__table__, EngineChatMessageArchive.__table__,
+                      RequestLog.__table__):
             table.create(conn)
-        conn.connection.driver_connection.execute((ROOT / "scripts/chat_turn_provenance.sql").read_text())
+        conn.execute(text("CREATE TABLE aria_engine.sentiment_sync_queue (message_id UUID PRIMARY KEY, "
+                          "session_id UUID NOT NULL, queued_at TIMESTAMPTZ NOT NULL DEFAULT now())"))
+        for script in ("chat_turn_provenance.sql", "chat_delegation_binding.sql"):
+            conn.connection.driver_connection.execute((ROOT / "scripts" / script).read_text())
     try:
         yield url
     finally:
@@ -279,12 +283,7 @@ def test_actual_claim_rejects_mixed_privacy_child(real_database, parent_privacy,
             assert await ticket_queue._claim_chat_entry(db, entry_id, engine, None) is None
         async with factory() as db:
             entry = await db.get(TicketQueueEntry, entry_id)
-            assert entry.state == "queued" and entry.attempts == 0 and entry.claim_key is None
-            child = await db.get(EngineChatSession, child_id)
-            child.privacy_mode = parent_privacy
-            await db.commit()
-        async with factory() as db:
-            assert await ticket_queue._claim_chat_entry(db, entry_id, engine, None) is not None
+            assert entry.state == "not_started" and entry.attempts == 0 and entry.claim_key is None and entry.reason
         await db_engine.dispose()
 
     asyncio.run(scenario())
@@ -389,15 +388,16 @@ def test_private_end_locks_lower_child_before_parent_and_fences_claim(real_datab
                 EngineChatMessage(id=uuid.uuid4(), session_id=parent, role="user", content="parent secret"),
                 EngineChatMessage(id=uuid.uuid4(), session_id=child, role="assistant", content="child secret"),
                 TicketQueueEntry(id=entry_id, entry_kind="chat", queued_by="aria", queued_by_session=parent,
-                                 session_id=child, state="claimed", request_class="operator_chat",
+                                 session_id=child, state="queued", request_class="operator_chat",
                                  agent_id="creator", focus="research", move_to="chat",
                                  work_request_id=uuid.uuid4(), paths=[], attempts=1,
-                                 work_payload={"task": "private secret"},
-                                 work_result={"content": "private result"},
-                                 claim_generation=uuid.uuid4(), reserved_turn_id=turn_id,
-                                 reservation_adopted_at=text("now()"), claim_key=uuid.uuid4(),
-                                 claim_context={"secret": "private context"}),
+                                 work_payload={"task": "private secret", "parent_owner": "owner",
+                                               "parent_sensitivity": "personal"}),
             ])
+            await db.commit()
+            await db.execute(update(TicketQueueEntry).where(TicketQueueEntry.id == entry_id).values(
+                state="claimed", work_result={"content": "private result"}, claim_generation=uuid.uuid4(),
+                reserved_turn_id=turn_id, claim_key=uuid.uuid4(), claim_context={"secret": "private context"}))
             await db.commit()
         manager = NativeSessionManager(db_engine)
         async with factory() as holder:
@@ -428,10 +428,7 @@ def test_private_end_locks_lower_child_before_parent_and_fences_claim(real_datab
         async with factory() as db:
             entry = await db.get(TicketQueueEntry, entry_id)
             child_row, parent_row = await db.get(EngineChatSession, child), await db.get(EngineChatSession, parent)
-            assert entry.state == "unknown" and entry.claim_key is None
-            assert entry.work_payload == {} and entry.claim_context == {} and entry.work_result is None
-            assert child_row.status == parent_row.status == "ended"
-            assert child_row.active_turns == {str(turn_id): "unknown"}
+            assert entry is None and child_row is None and parent_row.status == "ended"
             assert (await db.execute(select(EngineChatMessage).where(
                 EngineChatMessage.session_id.in_([parent, child])))).scalars().all() == []
         assert all(not (attachments / ".chat_attachments" / str(s)).exists() for s in (parent, child))
@@ -538,7 +535,7 @@ def test_actual_writer_adoption_and_finalization_or_erase_fence(real_database, m
             completion = await db.get(EngineChatTurnCompletion, (child_id, reservation.turn_id))
             entry = await db.get(TicketQueueEntry, entry_id)
             if erase_before_final:
-                assert completion is None and entry.state == "unknown" and entry.claim_key is None
+                assert completion is None and entry is None
                 assert (await db.execute(select(EngineChatMessage).where(
                     EngineChatMessage.session_id == child_id))).scalars().all() == []
             else:
@@ -549,9 +546,9 @@ def test_actual_writer_adoption_and_finalization_or_erase_fence(real_database, m
     asyncio.run(scenario())
 
 
-def test_actual_writer_constraint_failure_rolls_back_and_fences_unknown(real_database):
+def test_actual_writer_constraint_failure_rolls_back_and_frees_the_session(real_database):
     from sqlalchemy.exc import IntegrityError
-    from aria_engine.durable_turns import QueueReservation, TrackedTurn, mark_unknown, track_turn
+    from aria_engine.durable_turns import QueueReservation, settle_turn, track_turn
     from db.models import EngineChatMessage, EngineChatSession, EngineChatTurnOrigin, TicketQueueEntry
     from routers import ticket_queue
 
@@ -593,13 +590,11 @@ def test_actual_writer_constraint_failure_rolls_back_and_fences_unknown(real_dat
             child = await db.get(EngineChatSession, child_id)
             assert child.message_count == 0 and child.active_turns == {str(reservation.turn_id): "running"}
             assert (await db.get(EngineChatMessage, duplicate_id)).session_id == parent_id
-        await mark_unknown(factory, TrackedTurn(child_id, reservation.turn_id, duplicate_id,
-                                                "operator_chat", reservation))
+        assert await settle_turn(factory, child_id, reservation.turn_id)
         async with factory() as db:
             entry = await db.get(TicketQueueEntry, entry_id)
-            child = await db.get(EngineChatSession, child_id)
-            assert entry.state == "unknown" and entry.claim_key is None and entry.attempts == 1
-            assert child.active_turns == {str(reservation.turn_id): "unknown"}
+            assert entry.state == "not_started" and entry.attempts == 1
+            assert (await db.get(EngineChatSession, child_id)).active_turns == {}
         await db_engine.dispose()
 
     asyncio.run(scenario())
@@ -675,8 +670,7 @@ def test_actual_chat_fake_provider_cannot_restore_erased_private_turn(real_datab
         with pytest.raises(SessionError):
             await asyncio.wait_for(turn, timeout=10)
         async with factory() as db:
-            entry = await db.get(TicketQueueEntry, entry_id)
-            assert entry.state == "unknown" and entry.claim_key is None
+            assert await db.get(TicketQueueEntry, entry_id) is None
             assert await db.get(EngineChatTurnOrigin, (child_id, reservation.turn_id)) is None
             assert await db.get(EngineChatTurnCompletion, (child_id, reservation.turn_id)) is None
             assert (await db.execute(select(EngineChatMessage).where(
@@ -699,9 +693,10 @@ def test_actual_private_end_erases_nested_private_descendants(real_database, mon
         factory = async_sessionmaker(db_engine, expire_on_commit=False)
         root, child, grandchild = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
         async with factory() as db:
-            for sid, agent in ((root, "aria"), (child, "creator"), (grandchild, "researcher")):
+            for sid, agent, starter in ((root, "aria", None), (child, "creator", root), (grandchild, "researcher", child)):
                 db.add(EngineChatSession(id=sid, agent_id=agent, privacy_mode="private",
-                                         owner_id="owner", sensitivity="personal", status="active"))
+                                         owner_id="owner", sensitivity="personal", status="active",
+                                         metadata_json={"started_by_session": str(starter)} if starter else {}))
                 db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="user", content="synthetic secret"))
             for parent, target, owner, agent in ((root, child, "aria", "creator"),
                                                   (child, grandchild, "creator", "researcher")):
@@ -709,7 +704,8 @@ def test_actual_private_end_erases_nested_private_descendants(real_database, mon
                     id=uuid.uuid4(), entry_kind="chat", queued_by=owner, queued_by_session=parent,
                     session_id=target, state="queued", request_class="operator_chat", agent_id=agent,
                     focus="research", move_to="chat", work_request_id=uuid.uuid4(), paths=[], attempts=0,
-                    work_payload={"task": "nested synthetic secret"},
+                    work_payload={"task": "nested synthetic secret", "parent_owner": "owner",
+                                  "parent_sensitivity": "personal"},
                 ))
             await db.commit()
         assert await NativeSessionManager(db_engine).end_session(str(root))
@@ -718,8 +714,7 @@ def test_actual_private_end_erases_nested_private_descendants(real_database, mon
                 EngineChatSession.id.in_([root, child, grandchild])))).scalars().all()
             entries = (await db.execute(select(TicketQueueEntry).where(
                 TicketQueueEntry.queued_by_session.in_([root, child])))).scalars().all()
-            assert len(sessions) == 3 and all(row.status == "ended" for row in sessions)
-            assert len(entries) == 2 and all(row.state == "withdrawn" and row.work_payload == {} for row in entries)
+            assert [(row.id, row.status) for row in sessions] == [(root, "ended")] and entries == []
             assert (await db.execute(select(EngineChatMessage).where(
                 EngineChatMessage.session_id.in_([root, child, grandchild])))).scalars().all() == []
         await db_engine.dispose()
@@ -1360,9 +1355,8 @@ def test_actual_private_erase_retries_when_claim_adds_child_during_discovery(rea
             assert (await db.get(EngineChatSession, child)).status == "active"
         assert await manager.end_session(str(parent))
         async with factory() as db:
-            new_child = await db.get(EngineChatSession, uuid.UUID(claim["session_id"]))
-            assert new_child.status == "ended"
-            assert (await db.get(TicketQueueEntry, new_id)).state == "unknown"
+            assert await db.get(EngineChatSession, uuid.UUID(claim["session_id"])) is None
+            assert await db.get(TicketQueueEntry, new_id) is None
         await db_engine.dispose()
 
     asyncio.run(scenario())
@@ -1512,23 +1506,264 @@ def test_actual_stream_error_persists_partial_without_completing(real_database, 
         async with factory() as db:
             session = await db.get(EngineChatSession, session_id)
             if erase_on_error:
-                assert session.status == "ended" and list(session.active_turns.values()) == ["unknown"]
+                assert session.status == "ended" and session.active_turns == {}
                 assert (await db.execute(select(EngineChatTurnOrigin).where(
                     EngineChatTurnOrigin.session_id == session_id))).scalars().all() == []
                 assert (await db.execute(select(EngineChatMessage).where(
                     EngineChatMessage.session_id == session_id))).scalars().all() == []
             else:
-                assert list(session.active_turns.values()) == ["unknown"]
+                assert session.active_turns == {}
                 origin = (await db.execute(select(EngineChatTurnOrigin).where(
                     EngineChatTurnOrigin.session_id == session_id))).scalar_one()
-                assert await db.get(EngineChatTurnCompletion, (session_id, origin.turn_id)) is None
-                messages = (await db.execute(select(EngineChatMessage).where(
+                completion = await db.get(EngineChatTurnCompletion, (session_id, origin.turn_id))
+                rows = (await db.execute(select(EngineChatMessage).where(
                     EngineChatMessage.session_id == session_id, EngineChatMessage.role == "assistant"
                 ))).scalars().all()
-                assert len(messages) == 1
+                messages = [row for row in rows if row.id != completion.assistant_message_id]
+                assert len(messages) == 1 and len(rows) == 2  # what was shown, and that it was interrupted
                 assert messages[0].thinking == "Synthetic partial"
                 assert messages[0].metadata_json["turn_phase"] == "partial"
                 assert messages[0].tool_results is None
         await db_engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_an_interrupted_direct_turn_frees_its_chat(real_database):
+    """A provider failure, then a process that was stopped: the chat takes the next message both times."""
+    from aria_engine import durable_turns
+    from aria_engine.session_manager import NativeSessionManager
+    from aria_engine.turns_in_progress import turn_running
+    from db.models import EngineChatMessage, EngineChatSession, EngineChatTurnCompletion
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        sid = uuid.uuid4()
+        async with factory() as db:
+            db.add(EngineChatSession(id=sid, agent_id="aria", privacy_mode="normal", owner_id="owner",
+                                     sensitivity="personal", status="active"))
+            await db.commit()
+
+        async def start(content):
+            async with factory() as db:
+                return await durable_turns.track_turn(
+                    db, session_id=sid, request_class="operator_chat",
+                    user_message=EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="user", content=content))
+
+        class Engine:
+            _db_factory = staticmethod(factory)
+
+            @durable_turns.reset_identity_after_turn
+            async def turn(self):
+                await start("first")
+                raise TimeoutError("the provider did not answer")
+
+        with pytest.raises(TimeoutError):
+            await Engine().turn()
+        stopped = await start("second")  # accepted: the failed turn holds nothing
+
+        with turn_running(str(sid).upper()):
+            assert await durable_turns.settle_abandoned_turns(factory) == 0  # this process still runs it
+        assert await durable_turns.settle_abandoned_turns(factory, quiet_seconds=60) == 0
+        assert await durable_turns.settle_abandoned_turns(factory) == 1
+        assert await durable_turns.settle_turn(factory, sid, stopped.turn_id) is False  # once
+        with pytest.raises(Exception, match="ended, withdrawn, or fenced"):  # a late answer is not stored
+            async with factory() as db:
+                await durable_turns.complete_turn(db, stopped, EngineChatMessage(
+                    id=uuid.uuid4(), session_id=sid, role="assistant", content="late",
+                    metadata_json={"turn_id": str(stopped.turn_id), "turn_phase": "final"}))
+        await start("third")
+        assert await durable_turns.settle_abandoned_turns(factory) == 1
+
+        async with factory() as db:
+            answers = (await db.execute(select(EngineChatMessage).where(
+                EngineChatMessage.session_id == sid, EngineChatMessage.role == "assistant"))).scalars().all()
+            assert [row.content for row in answers] == [durable_turns.INTERRUPTED_ANSWER] * 3
+            assert {row.metadata_json["turn_resolution"] for row in answers} == {"interrupted"}
+            assert len((await db.execute(select(EngineChatTurnCompletion))).scalars().all()) == 3
+            assert (await db.get(EngineChatSession, sid)).active_turns == {}
+        assert await NativeSessionManager(db_engine).end_session(str(sid))
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("adopted", [True, False])
+def test_an_interrupted_specialist_turn_is_reported_as_failed_and_frees_both_chats(real_database, adopted):
+    from aria_engine.durable_turns import QueueReservation, settle_abandoned_turns, settle_turn, track_turn
+    from aria_engine.session_manager import NativeSessionManager
+    from db.models import EngineChatMessage, EngineChatSession, TicketQueueEntry
+    from routers import ticket_queue
+    from schemas.requests import ExecutorResult
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        parent_id, entry_id = uuid.uuid4(), uuid.uuid4()
+        async with factory() as db:
+            db.add(EngineChatSession(id=parent_id, agent_id="aria", privacy_mode="normal",
+                                     owner_id="owner", sensitivity="personal", status="active"))
+            db.add(TicketQueueEntry(
+                id=entry_id, entry_kind="chat", queued_by="aria", queued_by_session=parent_id,
+                state="queued", request_class="operator_chat", agent_id="creator",
+                focus="research", move_to="chat", work_request_id=uuid.uuid4(), paths=[], attempts=0,
+                work_payload={"task": "Synthetic task", "focus": "research", "tools": [], "model": None,
+                              "session_id": None, "parent_owner": "owner", "parent_sensitivity": "personal"},
+            ))
+            await db.commit()
+        engine = SimpleNamespace(config=SimpleNamespace(default_model="test", default_temperature=0.2,
+                                                        default_max_tokens=1000), _db_factory=factory)
+        async with factory() as db:
+            claim = await ticket_queue._claim_chat_entry(db, entry_id, engine, None)
+        child_id = uuid.UUID(claim["session_id"])
+        if adopted:
+            async with factory() as db:
+                await track_turn(db, session_id=child_id, request_class="operator_chat",
+                                 reservation=QueueReservation(
+                                     parent_session_id=parent_id, entry_id=entry_id,
+                                     claim_key=claim["idempotency_key"], claim_generation=claim["claim_generation"],
+                                     turn_id=claim["reserved_turn_id"]),
+                                 user_message=EngineChatMessage(id=uuid.uuid4(), session_id=child_id,
+                                                                role="user", content=claim["prompt"]))
+        assert await settle_abandoned_turns(factory) == 0  # a valid lease: the worker may still be at it
+        assert await settle_turn(factory, child_id, claim["reserved_turn_id"])
+        async with factory() as db:
+            entry = await db.get(TicketQueueEntry, entry_id)
+            assert entry.state == ("closed" if adopted else "not_started") and entry.ended_at is not None
+            assert entry.work_result["status"] == "failed" and entry.work_result["error"]
+            assert (await db.get(EngineChatSession, child_id)).active_turns == {}
+        if adopted:
+            async with factory() as db:  # the worker's own late report changes nothing
+                again = await ticket_queue._finish_chat_entry(db, entry_id, ExecutorResult(
+                    idempotency_key=claim["idempotency_key"], status="unknown", error="uncertain"))
+                assert again["repeated"] and again["result"]["status"] == "failed"
+        assert await NativeSessionManager(db_engine).end_session(str(parent_id))
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_a_busy_chat_answers_busy_instead_of_waiting_for_ever(real_database, monkeypatch):
+    from aria_engine import session_manager
+    from aria_engine.exceptions import SessionBusy
+    from db.models import EngineChatSession
+
+    monkeypatch.setattr(session_manager, "LIFECYCLE_WAIT_SECONDS", 0.1)
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        sid = uuid.uuid4()
+        async with factory() as db:
+            db.add(EngineChatSession(id=sid, agent_id="aria", privacy_mode="normal", owner_id="owner",
+                                     sensitivity="personal", status="active",
+                                     active_turns={str(uuid.uuid4()): "running"}))
+            await db.commit()
+        manager = session_manager.NativeSessionManager(db_engine)
+        for change in (manager.end_session, manager.delete_session, manager.archive_session):
+            with pytest.raises(SessionBusy):
+                await asyncio.wait_for(change(str(sid)), timeout=5)
+        async with factory() as db:
+            assert (await db.get(EngineChatSession, sid)).status == "active"
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_waiting_work_that_can_never_start_ends_with_its_reason(real_database):
+    from db.models import EngineChatSession, TicketQueueEntry
+    from routers import ticket_queue
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        parent_id, entry_id = uuid.uuid4(), uuid.uuid4()
+        async with factory() as db:
+            db.add(EngineChatSession(id=parent_id, agent_id="aria", privacy_mode="normal",
+                                     owner_id="owner", sensitivity="internal", status="active"))
+            db.add(TicketQueueEntry(
+                id=entry_id, entry_kind="chat", queued_by="aria", queued_by_session=parent_id,
+                state="queued", request_class="operator_chat", agent_id="creator",
+                focus="research", move_to="chat", work_request_id=uuid.uuid4(), paths=[], attempts=0,
+                work_payload={"task": "Synthetic task", "focus": "research", "tools": [], "model": None,
+                              "session_id": None, "parent_owner": "owner", "parent_sensitivity": "personal"},
+            ))
+            await db.commit()
+        engine = SimpleNamespace(config=SimpleNamespace(default_model="test", default_temperature=0.2,
+                                                        default_max_tokens=1000), _db_factory=factory)
+        async with factory() as db:
+            assert await ticket_queue._claim_chat_entry(db, entry_id, engine, None) is None
+        async with factory() as db:
+            entry = await db.get(TicketQueueEntry, entry_id)
+            assert entry.state == "not_started" and "class" in entry.reason and entry.ended_at is not None
+            assert entry.work_result["error"] == entry.reason
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("follow_up", [None, "queued", "withdrawn"])
+def test_ending_a_private_chat_deletes_a_helper_its_turn_opened_directly(real_database, private_files, follow_up):
+    """spawn_focused_agent leaves no queue entry; a follow-up that was only queued, or cancelled, no binding."""
+    from aria_engine.session_manager import NativeSessionManager
+    from db.models import EngineChatMessage, EngineChatSession, TicketQueueEntry
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        parent, helper, other = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        async with factory() as db:
+            for sid, agent, starter in ((parent, "aria", None), (helper, "creator", parent), (other, "creator", None)):
+                db.add(EngineChatSession(
+                    id=sid, agent_id=agent, privacy_mode="private", owner_id="owner", status="active",
+                    sensitivity="internal" if starter else "personal",
+                    metadata_json={"started_by_session": str(starter), "task": "synthetic secret"} if starter else {}))
+                db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="user", content="synthetic secret"))
+            if follow_up:
+                db.add(TicketQueueEntry(
+                    id=uuid.uuid4(), entry_kind="chat", queued_by="aria", queued_by_session=parent, session_id=helper,
+                    state=follow_up, request_class="operator_chat", agent_id="creator", focus="research",
+                    move_to="chat", work_request_id=uuid.uuid4(), paths=[], attempts=0,
+                    work_payload={"task": "synthetic secret", "parent_owner": "owner", "parent_sensitivity": "personal"}))
+            await db.commit()
+        assert await NativeSessionManager(db_engine).end_session(str(parent))
+        async with factory() as db:
+            assert await db.get(EngineChatSession, helper) is None
+            assert (await db.get(EngineChatSession, other)).status == "active"
+            left = (await db.execute(select(EngineChatMessage.session_id))).scalars().all()
+            assert left == [other]
+            assert (await db.execute(select(TicketQueueEntry))).scalars().all() == []
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_an_idle_helper_does_not_keep_other_idle_private_chats(real_database, private_files):
+    from aria_engine.session_manager import NativeSessionManager
+    from db.models import EngineChatMessage, EngineChatSession
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        in_use, helper, forgotten = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        async with factory() as db:
+            for sid, starter, age in ((in_use, None, "0"), (helper, in_use, "9 hours"), (forgotten, None, "9 hours")):
+                db.add(EngineChatSession(
+                    id=sid, agent_id="aria", privacy_mode="private", owner_id="owner", sensitivity="personal",
+                    status="active", updated_at=text(f"now() - interval '{age}'"),
+                    metadata_json={"started_by_session": str(starter)} if starter else {}))
+                db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="user", content="synthetic"))
+            await db.commit()
+        assert await NativeSessionManager(db_engine).end_idle_private_sessions(6) == {"sessions": 1, "messages": 1}
+        async with factory() as db:
+            states = {sid: (await db.get(EngineChatSession, sid)).status for sid in (in_use, helper, forgotten)}
+            assert states == {in_use: "active", helper: "active", forgotten: "ended"}
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.fixture
+def private_files(monkeypatch, tmp_path):
+    monkeypatch.setenv("ARIA_MEMORIES_PATH", str(tmp_path))

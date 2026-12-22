@@ -18,6 +18,7 @@ from sqlalchemy.dialects.postgresql import UUID
 
 from aria_engine.exceptions import SessionError
 
+STARTER_KEY = "started_by_session"
 NORMAL = "normal"
 PRIVATE = "private"
 # The only title such a session has: a title made from the first message would keep its words.
@@ -28,6 +29,10 @@ OVER = "This private session has ended and its messages are deleted. Start a new
 NOT_ARCHIVED = "A private session is not archived. End it: its messages are deleted."
 ONLY_INTERACTIVE = f"Only a session of type '{SESSION_TYPE}' can be private."
 NOT_ON_A_TURN = "A private session is opened by the owner, not from a turn."
+NOT_FROM_PRIVATE = (
+    "Refused: this chat is private and is deleted when it ends, but what this call writes would be kept. Hand the "
+    "work to one agent instead (agent_manager__spawn_focused_agent or start_background_delegation): that is deleted too."
+)
 _SENTIMENT_SYNC_QUEUE = table(
     "sentiment_sync_queue", column("session_id", UUID(as_uuid=True)), schema="aria_engine",
 )
@@ -84,14 +89,25 @@ def private_session_ids():
 
 
 def idle_for(hours: int) -> tuple:
-    """Clauses of a private session nobody ended: untouched for ``hours`` and still open or holding messages."""
+    """Clauses of a private chat nobody ended: untouched for ``hours`` and still open or holding messages.
+
+    A helper is never named on its own: it goes when the chat that started it does.
+    """
     from db.models import EngineChatMessage, EngineChatSession
 
     has_messages = select(EngineChatMessage.id).where(EngineChatMessage.session_id == EngineChatSession.id).exists()
     return (
         EngineChatSession.updated_at < func.now() - func.make_interval(0, 0, 0, 0, hours),
+        func.coalesce(EngineChatSession.metadata_json[STARTER_KEY].astext, "") == "",
         or_(EngineChatSession.status != "ended", has_messages),
     )
+
+
+def _started_by(session_ids):
+    """The sessions a turn of these sessions opened: the server records the starter (deps.metadata_with_starter)."""
+    from db.models import EngineChatSession
+
+    return EngineChatSession.metadata_json[STARTER_KEY].astext.in_([str(session_id) for session_id in session_ids])
 
 
 async def _private_descendants(db, roots) -> set:
@@ -110,11 +126,9 @@ async def _private_descendants(db, roots) -> set:
             )
         )
         child_ids = {row[0] for row in child_result.all()} - session_ids
-        if not child_ids:
-            break
         private_children = await db.execute(
             select(EngineChatSession.id).where(
-                EngineChatSession.id.in_(child_ids),
+                or_(EngineChatSession.id.in_(child_ids), _started_by(frontier)),
                 EngineChatSession.privacy_mode == PRIVATE,
             )
         )
@@ -270,6 +284,8 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
                 raise SessionError("Selected private session is a child; erasure requires review.")
             deleted_children.difference_update(roots)
         entry_ids = [entry.id for entry in queue_entries]
+        started = {session.id for session in locked_sessions
+                   if (session.metadata_json or {}).get(STARTER_KEY) in {str(session_id) for session_id in locked_ids}}
         if entry_ids:
             bindings_result = await db.execute(
                 select(EngineChatDelegationBinding).where(or_(
@@ -291,12 +307,13 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
                 ):
                     raise SessionError("Ambiguous delegation binding; erasure requires review.")
             bindings_by_id = {binding.entry_id: binding for binding in bindings}
+            # Work that was claimed left a binding. A follow-up that was only queued, and perhaps withdrawn, has
+            # none: its session is this chat's when the server recorded that a turn of this chat started it.
             if any(
-                (entry.claim_generation is not None or entry.reserved_turn_id is not None
-                 or (entry.session_id is not None and entry.state != "queued"))
+                (entry.claim_generation is not None or entry.reserved_turn_id is not None)
                 and entry.id not in bindings_by_id
                 for entry in queue_entries
-            ) or not deleted_children.issubset({binding.child_session_id for binding in bindings}):
+            ) or not deleted_children.issubset({binding.child_session_id for binding in bindings} | started):
                 raise SessionError("Unbound private delegation; erasure requires review.")
         if deleted_children:
             shared_queue = await db.execute(
@@ -317,6 +334,11 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
             raise SessionError("Private actor task; erasure requires review.")
         if entry_ids:
             await db.execute(delete(TicketQueueEntry).where(TicketQueueEntry.id.in_(entry_ids)))
+    # Helpers a turn opened directly have no queue entry; they go with the chat all the same.
+    deleted_children |= {
+        session.id for session in locked_sessions if session.id not in roots
+        and (session.metadata_json or {}).get(STARTER_KEY) in {str(session_id) for session_id in locked_ids}
+    }
 
     ids = list(locked_ids)
     archived = (await db.execute(

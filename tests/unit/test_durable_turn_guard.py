@@ -164,7 +164,7 @@ def test_exact_server_prompt_is_adopted_and_committed(monkeypatch):
     )
     reset = Mock(side_effect=lambda identity_token: events.append(("reset", identity_token)))
     monkeypatch.setattr(turn_identity, "reset_turn_id", reset, raising=False)
-    monkeypatch.setattr(durable_turns, "mark_unknown", AsyncMock())
+    monkeypatch.setattr(durable_turns, "settle_turn", AsyncMock())
     user_message = SimpleNamespace(
         id=uuid.uuid4(), session_id=child.id, role="user",
         content="server-authorized prompt", client_message_id=None, metadata_json={},
@@ -206,8 +206,8 @@ def test_failed_start_does_not_bind_or_reset_turn_identity(monkeypatch):
     reset = Mock()
     monkeypatch.setattr(turn_identity, "bind_turn_id", bind)
     monkeypatch.setattr(turn_identity, "reset_turn_id", reset, raising=False)
-    mark_unknown = AsyncMock()
-    monkeypatch.setattr(durable_turns, "mark_unknown", mark_unknown)
+    settle_turn = AsyncMock()
+    monkeypatch.setattr(durable_turns, "settle_turn", settle_turn)
     user_message = SimpleNamespace(
         id=uuid.uuid4(), session_id=child.id, role="user",
         content="worker prompt", client_message_id=None, metadata_json={},
@@ -230,7 +230,7 @@ def test_failed_start_does_not_bind_or_reset_turn_identity(monkeypatch):
     assert db.commits == 0
     bind.assert_not_called()
     reset.assert_not_called()
-    mark_unknown.assert_not_awaited()
+    settle_turn.assert_not_awaited()
 
 
 def test_duplicate_start_does_not_bind_or_fence_a_reservation(monkeypatch):
@@ -244,8 +244,8 @@ def test_duplicate_start_does_not_bind_or_fence_a_reservation(monkeypatch):
     reset = Mock()
     monkeypatch.setattr(turn_identity, "bind_turn_id", bind)
     monkeypatch.setattr(turn_identity, "reset_turn_id", reset, raising=False)
-    mark_unknown = AsyncMock()
-    monkeypatch.setattr(durable_turns, "mark_unknown", mark_unknown)
+    settle_turn = AsyncMock()
+    monkeypatch.setattr(durable_turns, "settle_turn", settle_turn)
     user_message = SimpleNamespace(
         id=uuid.uuid4(), session_id=child.id, role="user",
         content="server-authorized prompt", client_message_id="client-input-1", metadata_json={},
@@ -268,7 +268,7 @@ def test_duplicate_start_does_not_bind_or_fence_a_reservation(monkeypatch):
     validator.assert_not_awaited()
     bind.assert_not_called()
     reset.assert_not_called()
-    mark_unknown.assert_not_awaited()
+    settle_turn.assert_not_awaited()
 
 
 def test_adopted_claim_revalidates_current_context_and_prompt_not_lease(monkeypatch):

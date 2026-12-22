@@ -193,7 +193,15 @@ class BackgroundDelegationWorker:
                 task.cancel()
             raise
         except Exception as exc:
-            logger.warning("Background specialist turn uncertain: %s", type(exc).__name__)
+            logger.warning("Background specialist turn failed: %s", type(exc).__name__)
+            if task.done():
+                # The turn is over. One that was adopted closed itself; one refused before that is closed here.
+                from aria_engine.durable_turns import settle_turn
+                try:
+                    await settle_turn(self._sessions, child_id, reservation.turn_id)
+                    return
+                except Exception as failure:
+                    logger.warning("Failed turn not closed yet: %s", type(failure).__name__)
             report = {"status": "unknown", "error": "The outcome is uncertain; external work may still continue."}
 
         body = ExecutorResult(idempotency_key=claim["idempotency_key"], **report)

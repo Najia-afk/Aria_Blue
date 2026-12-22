@@ -76,6 +76,7 @@ def _row(role, content, tool_calls=None, tool_results=None):
 def no_isolated_agent(monkeypatch):
     """The chat routes ask whether a turn opens or drives an isolated agent's session (S-236): none here."""
     monkeypatch.setattr(deps, "_is_isolated_session", AsyncMock(return_value=False))
+    monkeypatch.setattr(deps, "called_from_private", AsyncMock(return_value=False))  # test_private_helpers.py
 
 
 def _stored_turn():

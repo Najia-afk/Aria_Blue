@@ -101,12 +101,14 @@ class _FakeDb:
         self.operations.append(("scalar", statement))
         if "SHOW transaction_isolation" in str(statement):
             return "read committed"
-        from db.models import EngineChatTurnCompletion
+        from db.models import EngineChatSession, EngineChatTurnCompletion
 
         descriptions = getattr(statement, "column_descriptions", ())
         if not descriptions:
             return None
         description = descriptions[0]
+        if description.get("entity") is EngineChatSession:
+            return self._session.id
         if description.get("entity") is EngineChatTurnCompletion:
             completion = next(iter(self._completions.values()), None)
             return completion.turn_id if completion is not None else None
@@ -375,6 +377,7 @@ def test_activity_steps_survive_a_stream_error_after_tools(streaming):
         dbs=stores,
     )
     db = stores[0]
+    partial_row = next(row for row in db._messages.values() if row.metadata_json.get("turn_phase") == "partial")
 
     assert [e["type"] for e in events if e["type"] == "error"] == ["error"]
     assert partial_row.thinking == "AB"
@@ -386,8 +389,10 @@ def test_activity_steps_survive_a_stream_error_after_tools(streaming):
     assert partial_row.metadata_json["turn_id"] == str(next(iter(db._origins.values())).turn_id)
     assert partial_row.tool_results is None
     assert "turn_completion" not in partial_row.metadata_json
-    assert db._session.active_turns == {partial_row.metadata_json["turn_id"]: "unknown"}
-    assert db._completions == {}
+    assert db._session.active_turns == {}  # the chat takes the next message
+    (completion,) = db._completions.values()
+    closing = db._messages[completion.assistant_message_id]
+    assert closing.metadata_json["turn_resolution"] == "interrupted" and closing is not partial_row
     partial_add = next(
         index for index, (operation, row) in enumerate(db.operations)
         if operation == "add" and row is partial_row

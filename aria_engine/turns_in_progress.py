@@ -15,7 +15,7 @@ _running: Counter = Counter()
 
 def is_running(session_id: Any) -> bool:
     """Whether a turn of this session is running in this process."""
-    return _running[str(session_id)] > 0
+    return _running[str(session_id).lower()] > 0
 
 
 def running_sessions() -> list[str]:
@@ -26,7 +26,7 @@ def running_sessions() -> list[str]:
 @contextmanager
 def turn_running(session_id: Any):
     """The session is running until the block ends, however it ends."""
-    key = str(session_id)
+    key = str(session_id).lower()
     _running[key] += 1
     try:
         yield

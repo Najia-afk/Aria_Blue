@@ -571,12 +571,22 @@ async def cleanup_sessions(
     return result
 
 
+async def _unless_busy(change):
+    """409 with the reason when a turn or handed-on work still holds the session."""
+    from aria_engine.exceptions import SessionBusy
+
+    try:
+        return await change
+    except SessionBusy as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @router.delete("/{session_id}")
 async def delete_session(session_id: str):
     """Remove a live session; archive normal sessions and delete private ones without archiving."""
     mgr = await _get_manager()
 
-    deleted = await mgr.delete_session(session_id)
+    deleted = await _unless_busy(mgr.delete_session(session_id))
     if not deleted:
         raise HTTPException(404, f"Session {session_id} not found")
 
@@ -592,7 +602,7 @@ async def end_session(session_id: str):
     """
     mgr = await _get_manager()
 
-    ended = await mgr.end_session(session_id)
+    ended = await _unless_busy(mgr.end_session(session_id))
     if not ended:
         raise HTTPException(404, f"Session {session_id} not found")
 
@@ -708,7 +718,7 @@ async def archive_session(session_id: str):
     Uses NativeSessionManager.archive_session() — ORM only, no raw SQL.
     """
     mgr = await _get_manager()
-    archived = await mgr.archive_session(session_id)
+    archived = await _unless_busy(mgr.archive_session(session_id))
     if not archived:
         from aria_engine import guard_events, private_session
 

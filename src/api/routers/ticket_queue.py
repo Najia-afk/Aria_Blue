@@ -472,6 +472,20 @@ def _not_started(db: AsyncSession, ticket: Ticket, entry: TicketQueueEntry, acto
     return {**told, "ticket_id": ticket.ticket_id}
 
 
+async def _refuse_chat_entry(db: AsyncSession, entry_id: uuid.UUID, reason: str) -> None:
+    """End waiting work that can never start, with the reason; it would hold its chat for ever otherwise."""
+    await db.rollback()
+    now = _now()
+    await db.execute(update(TicketQueueEntry).where(
+        TicketQueueEntry.id == entry_id, TicketQueueEntry.entry_kind == "chat", TicketQueueEntry.state == QUEUED,
+    ).values(state=NOT_STARTED, ended_at=now, reason=reason, work_result={
+        "status": "failed", "content": "", "content_truncated": False, "artifacts": [], "artifacts_truncated": False,
+        "error": reason, "error_truncated": False,
+    }))
+    await db.commit()
+    logger.warning("Background work %s not started: %s", entry_id, reason)
+
+
 async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assembler) -> dict | None:
     """Claim one chat entry after locking its parent and existing child, without starting inference."""
     from aria_engine import memory_scope, private_session
@@ -487,7 +501,7 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
     payload, target = dict(candidate.work_payload), candidate.agent_id
     request_class = candidate.request_class
     if parent_id is None or not isinstance(payload.get("task"), str) or not payload["task"].strip():
-        return None
+        return await _refuse_chat_entry(db, entry_id, "The request holds no task.")
     if await _allowance_waits(candidate):
         return None
 
@@ -506,8 +520,11 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         select(EngineChatSession).where(EngineChatSession.id.in_(ids))
         .order_by(EngineChatSession.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)
     )).scalars().all()
-    if len(sessions) != len(ids):
+    if len(sessions) != len(ids):  # busy: tried again; gone: never
         await db.rollback()
+        there = (await db.execute(select(EngineChatSession.id).where(EngineChatSession.id.in_(ids)))).scalars().all()
+        if len(there) != len(ids):
+            return await _refuse_chat_entry(db, entry_id, "A session this work needs no longer exists.")
         return None
     by_id = {session.id: session for session in sessions}
     entry = (await db.execute(
@@ -523,29 +540,28 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
     if (parent.status != "active" or parent.privacy_mode not in ("normal", "private")
             or parent.agent_id != entry.queued_by or entry.request_class not in CLASSES
             or await is_agent_isolated(db, parent.agent_id) or await is_agent_isolated(db, target)):
-        await db.rollback()
-        return None
+        return await _refuse_chat_entry(db, entry_id, "The chat that asked has ended, or one of the two agents may not do this.")
     sensitivity = parent.sensitivity
     if (sensitivity not in memory_scope.classes()
             or payload.get("parent_owner") != parent.owner_id
             or payload.get("parent_sensitivity") != sensitivity
             or sensitivity in workspace.value("memory_scope", "refused_at_write")
             or sensitivity not in memory_scope.classes_for(memory_scope.scope_of_session(parent).reader)):
-        await db.rollback()
-        return None
+        return await _refuse_chat_entry(db, entry_id, "The class of the chat that asked changed since.")
     if payload.get("model"):
         skill = _delegation().__new__(_delegation())
         _, refusal = skill._delegation_model(payload["model"])
         if refusal:
-            await db.rollback()
-            return None
+            return await _refuse_chat_entry(db, entry_id, f"The model is not allowed: {refusal}")
     now = _now()
     if child_id:
         child = by_id[child_id]
-        if (not _chat_child_matches(parent, child, entry) or child.active_turns != {}
-                or (payload.get("model") is not None and child.model != payload["model"])):
+        if child.active_turns != {}:  # still at work: tried again
             await db.rollback()
             return None
+        if (not _chat_child_matches(parent, child, entry)
+                or (payload.get("model") is not None and child.model != payload["model"])):
+            return await _refuse_chat_entry(db, entry_id, "The specialist's session cannot take this work any more.")
     else:
         child_id = uuid.uuid4()
         scope = memory_scope.scope_of_new_session(memory_scope.scope_of_session(parent), "scoped")
@@ -570,13 +586,11 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         )
         db.add(child)
     if not isinstance(child.model, str) or not child.model.strip():
-        await db.rollback()
-        return None
+        return await _refuse_chat_entry(db, entry_id, "No model is set for the specialist.")
     try:
         snapshot = _claim_context(child, payload)
     except (TypeError, ValueError):
-        await db.rollback()
-        return None
+        return await _refuse_chat_entry(db, entry_id, "The specialist's settings could not be recorded.")
     entry.state, entry.claim_key = CLAIMED, uuid.uuid4()
     entry.claim_generation, entry.reserved_turn_id = uuid.uuid4(), uuid.uuid4()
     entry.reservation_adopted_at = None
@@ -740,68 +754,6 @@ async def _recover_chat_entry(db: AsyncSession, entry_id: uuid.UUID) -> dict | N
     return await _finish_chat_entry(
         db, entry_id, report, expected_reservation=reservation, require_expired_for_claimed=True,
     )
-
-
-async def _abandon_adopted_chat_turn(
-    db: AsyncSession, *, parent_id: uuid.UUID, entry_id: uuid.UUID,
-    claim_generation: uuid.UUID, turn_id: uuid.UUID, acknowledge_effects: bool,
-    allow_running: bool = False,
-) -> None:
-    """Unexposed recovery for a fenced queue claim; this cannot cancel external effects."""
-    from db.models import EngineChatMessage
-
-    if acknowledge_effects is not True:
-        raise HTTPException(400, "Acknowledge that external effects may continue.")
-    candidate = (await db.execute(
-        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id, TicketQueueEntry.entry_kind == "chat")
-    )).scalar_one_or_none()
-    if candidate is None or candidate.queued_by_session != parent_id or candidate.session_id is None:
-        raise HTTPException(404, "Background work not found.")
-    child_id = candidate.session_id
-    ids = sorted({parent_id, child_id})
-    sessions = (await db.execute(
-        select(EngineChatSession).where(EngineChatSession.id.in_(ids))
-        .order_by(EngineChatSession.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)
-    )).scalars().all()
-    if len(sessions) != len(ids):
-        await db.rollback()
-        raise HTTPException(503, "A session is unavailable or busy; recovery was not recorded.")
-    by_id = {session.id: session for session in sessions}
-    entry = (await db.execute(
-        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id)
-        .with_for_update(skip_locked=True).execution_options(populate_existing=True)
-    )).scalar_one_or_none()
-    if entry is None:
-        await db.rollback()
-        raise HTTPException(503, "Background work is unavailable or busy; recovery was not recorded.")
-    child = by_id[child_id]
-    if (
-        entry.entry_kind != "chat" or entry.queued_by_session != parent_id or entry.session_id != child_id
-        or entry.state != "abandoned" or entry.ended_at is None or entry.claim_key is not None
-        or entry.reservation_adopted_at is None or entry.claim_generation != claim_generation
-        or entry.reserved_turn_id != turn_id or not _chat_child_matches(by_id[parent_id], child, entry)
-    ):
-        await db.rollback()
-        raise HTTPException(409, "The abandoned reservation no longer matches.")
-    finals = (await db.execute(
-        select(EngineChatMessage).where(
-            EngineChatMessage.session_id == child_id,
-            EngineChatMessage.role == "assistant",
-            EngineChatMessage.metadata_json["turn_id"].astext == str(turn_id),
-            EngineChatMessage.metadata_json["turn_phase"].astext == "final",
-        ).limit(1)
-    )).scalars().all()
-    if finals:
-        await db.rollback()
-        raise HTTPException(409, "The specialist turn already has a final answer.")
-    try:
-        from aria_engine.durable_turns import abandon_locked_turn
-
-        await abandon_locked_turn(db, child, turn_id, acknowledge_effects=True, allow_running=allow_running)
-        await db.commit()
-    except BaseException:
-        await db.rollback()
-        raise
 
 
 @router.post("/tickets/queue/claim")

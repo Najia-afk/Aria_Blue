@@ -16,7 +16,7 @@ import math
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks, Request, WebSocket
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select, delete, and_, or_
 from sqlalchemy.dialects.postgresql import insert as pg_insert
@@ -493,7 +493,14 @@ async def _run_roundtable_task(
 # ── REST Endpoints ───────────────────────────────────────────────────────────
 
 
-@router.post("", response_model=RoundtableResponse, status_code=201)
+async def _not_from_private(request: Request) -> None:
+    """A discussion is stored with its topic and every answer: a private session does not start one."""
+    from deps import refuse_from_private
+
+    await refuse_from_private(request)
+
+
+@router.post("", response_model=RoundtableResponse, status_code=201, dependencies=[Depends(_not_from_private)])
 async def start_roundtable(
     body: StartRoundtableRequest,
     roundtable: Roundtable = Depends(_get_roundtable),
@@ -546,7 +553,7 @@ async def start_roundtable(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/async", response_model=RoundtableStatusResponse, status_code=202)
+@router.post("/async", response_model=RoundtableStatusResponse, status_code=202, dependencies=[Depends(_not_from_private)])
 async def start_roundtable_async(
     body: StartRoundtableRequest,
     background_tasks: BackgroundTasks,
@@ -1045,7 +1052,7 @@ class SwarmResponse(BaseModel):
     votes: list[dict] = Field(default_factory=list)
 
 
-@router.post("/swarm", response_model=SwarmResponse, status_code=201)
+@router.post("/swarm", response_model=SwarmResponse, status_code=201, dependencies=[Depends(_not_from_private)])
 async def start_swarm(body: StartSwarmRequest):
     """Start a synchronous swarm decision process."""
     swarm = _get_swarm()
@@ -1067,7 +1074,7 @@ async def start_swarm(body: StartSwarmRequest):
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.post("/swarm/async", status_code=202)
+@router.post("/swarm/async", status_code=202, dependencies=[Depends(_not_from_private)])
 async def start_swarm_async(
     body: StartSwarmRequest,
     background_tasks: BackgroundTasks,

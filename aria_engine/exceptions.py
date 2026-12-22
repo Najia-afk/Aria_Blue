@@ -70,6 +70,10 @@ class SessionError(EngineError):
     pass
 
 
+class SessionBusy(SessionError):
+    """A turn, or work handed on by one, still holds the session."""
+
+
 class SchedulerError(EngineError):
     """Scheduler errors (job execution, scheduling)."""
     pass

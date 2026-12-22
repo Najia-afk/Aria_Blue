@@ -12,7 +12,7 @@ from typing import Any
 
 from sqlalchemy import and_, or_, select, text
 
-from aria_engine.exceptions import SessionError
+from aria_engine.exceptions import SessionBusy, SessionError
 
 logger = logging.getLogger("aria.engine.durable_turns")
 
@@ -20,6 +20,17 @@ logger = logging.getLogger("aria.engine.durable_turns")
 # respective turn transactions, including reserved background turns.
 DURABLE_TURN_ORIGIN_VERSION = 1
 DURABLE_TURN_COMPLETION_VERSION = 1
+
+INTERRUPTED = "interrupted"
+INTERRUPTED_ANSWER = (
+    "This answer was interrupted before it was finished. What it had already started may still have taken "
+    "effect. Send the message again if you still need it."
+)
+INTERRUPTED_WORK = (
+    "The specialist's turn was interrupted before its final answer. What it had already started may still "
+    "have taken effect; nothing was run again."
+)
+NOT_STARTED_WORK = "The specialist's turn did not start."
 
 _REQUEST_CLASSES = frozenset({"agent", "operator_chat", "operator_jobs"})
 _lifecycle: ContextVar["_TurnLifecycle | None"] = ContextVar(
@@ -75,11 +86,7 @@ async def ensure_read_committed(db) -> None:
         raise SessionError("Durable chat turns require READ COMMITTED isolation.")
 
 
-def _session_busy(message: str) -> Exception:
-    try:
-        from aria_engine.session_manager import SessionBusy
-    except (ImportError, AttributeError):
-        return SessionError(message)
+def _session_busy(message: str) -> SessionBusy:
     return SessionBusy(message)
 
 
@@ -602,63 +609,124 @@ async def complete_turn(
         lifecycle.completed = True
 
 
-async def mark_unknown(db_factory, turn: TrackedTurn) -> None:
-    """Fence unfinished work without asserting the provider stopped or replaying it."""
-    from db.models import EngineChatTurnCompletion
+async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> bool:
+    """Close a turn that no longer runs, so that its session takes the next message.
 
+    The turn gets a final message that says it was interrupted; the work an agent handed on is closed
+    as failed. Nothing is run again and nothing is said about what a provider or a tool still did.
+    False when the turn was already closed.
+    """
+    from db.models import (
+        EngineChatMessage,
+        EngineChatSession,
+        EngineChatTurnCompletion,
+        EngineChatTurnOrigin,
+    )
+
+    TicketQueueEntry = _require_queue_schema()
+    sid, tid = uuid.UUID(str(session_id)), uuid.UUID(str(turn_id))
     async with db_factory() as db:
         await ensure_read_committed(db)
-        ids = {turn.session_id}
-        if turn.reservation is not None:
-            ids.add(turn.reservation.parent_session_id)
-        locked = await _lock_sessions(db, ids)
-        session = locked[turn.session_id]
+        reserved = (
+            TicketQueueEntry.entry_kind == "chat",
+            TicketQueueEntry.session_id == sid,
+            TicketQueueEntry.reserved_turn_id == tid,
+        )
+        parent_id = await db.scalar(
+            select(EngineChatSession.id)
+            .join(TicketQueueEntry, TicketQueueEntry.queued_by_session == EngineChatSession.id)
+            .where(*reserved)
+        )
+        if await db.scalar(select(EngineChatSession.id).where(EngineChatSession.id == sid)) is None:
+            return False  # erased with its private chat
+        locked = await _lock_sessions(db, {sid, *([parent_id] if parent_id else [])})
+        session = locked[sid]
+        if str(tid) not in _active_turns(session):
+            await db.rollback()
+            return False
+        now = datetime.now(timezone.utc)
+        origin = (await db.execute(
+            select(EngineChatTurnOrigin).where(
+                EngineChatTurnOrigin.session_id == sid, EngineChatTurnOrigin.turn_id == tid,
+            )
+        )).scalar_one_or_none()
         completed = await db.scalar(
             select(EngineChatTurnCompletion.turn_id).where(
-                EngineChatTurnCompletion.session_id == turn.session_id,
-                EngineChatTurnCompletion.turn_id == turn.turn_id,
+                EngineChatTurnCompletion.session_id == sid, EngineChatTurnCompletion.turn_id == tid,
             )
         )
-        if completed is not None:
-            await db.rollback()
-            return
-        if _active_turns(session) not in (
-            {str(turn.turn_id): "running"},
-            {str(turn.turn_id): "unknown"},
-        ):
-            await db.rollback()
-            return
-        if turn.reservation is not None:
-            parent = locked[turn.reservation.parent_session_id]
-            TicketQueueEntry = _require_queue_schema()
-            entry = (await db.execute(
-                select(TicketQueueEntry)
-                .where(TicketQueueEntry.id == turn.reservation.entry_id)
-                .with_for_update()
-                .execution_options(populate_existing=True)
-            )).scalar_one_or_none()
-            if (
-                entry is None
-                or entry.entry_kind != "chat"
-                or entry.ticket_id is not None
-                or entry.queued_by_session != parent.id
-                or entry.session_id != session.id
-                or entry.claim_generation != turn.reservation.claim_generation
-                or entry.reserved_turn_id != turn.reservation.turn_id
-            ):
-                raise SessionError("The queue reservation changed before it could be fenced.")
-            if entry.state == "claimed" and entry.claim_key == turn.reservation.claim_key:
-                entry.state = "unknown"
-                entry.claim_key = None
-                entry.ended_at = None
-            elif entry.state != "unknown" or entry.claim_key is not None:
-                raise SessionError("The queue reservation is no longer eligible for UNKNOWN fencing.")
-        session.active_turns = {str(turn.turn_id): "unknown"}
+        if origin is not None and completed is None:
+            answer = EngineChatMessage(
+                id=uuid.uuid4(), session_id=sid, role="assistant", content=INTERRUPTED_ANSWER, created_at=now,
+                metadata_json={
+                    "turn_id": str(tid), "turn_phase": "final", "turn_resolution": INTERRUPTED,
+                    # what a client that sends the same message again is shown
+                    "turn_completion": {"finish_reason": INTERRUPTED, "user_message_id": str(origin.user_message_id)},
+                },
+            )
+            db.add(answer)
+            await db.flush()
+            db.add(EngineChatTurnCompletion(session_id=sid, turn_id=tid, assistant_message_id=answer.id))
+            session.message_count = (session.message_count or 0) + 1
+        entry = (await db.execute(
+            select(TicketQueueEntry).where(*reserved)
+            .with_for_update().execution_options(populate_existing=True)
+        )).scalar_one_or_none()
+        if entry is not None and completed is None and entry.state in ("claimed", "unknown"):
+            adopted = entry.reservation_adopted_at is not None
+            entry.state = "closed" if adopted else "not_started"
+            entry.reason = None if adopted else NOT_STARTED_WORK
+            entry.work_result = {
+                "status": "failed", "content": "", "content_truncated": False, "artifacts": [],
+                "artifacts_truncated": False, "error": INTERRUPTED_WORK if adopted else NOT_STARTED_WORK,
+                "error_truncated": False,
+            }
+            entry.ended_at = now
+        session.active_turns = {}
+        for row in locked.values():
+            row.updated_at = now
         await db.commit()
+        return True
+
+
+async def settle_abandoned_turns(db_factory, *, quiet_seconds: float = 0) -> int:
+    """Close the turns nobody runs any more: the process stopped, or closing them failed the first time.
+
+    Only for the process that runs the turns. Work a worker holds a valid lease on is left to it: its
+    turn may be about to start. ``quiet_seconds`` leaves sessions alone that changed since, for
+    a deployment with more than one such process.
+    """
+    from aria_engine.turns_in_progress import is_running
+    from db.models import EngineChatSession
+
+    TicketQueueEntry = _require_queue_schema()
+    now = datetime.now(timezone.utc)
+    leased = select(TicketQueueEntry.session_id).where(
+        TicketQueueEntry.entry_kind == "chat", TicketQueueEntry.state == "claimed",
+        TicketQueueEntry.session_id.is_not(None), TicketQueueEntry.lease_expires_at >= now,
+    )
+    async with db_factory() as db:
+        rows = (await db.execute(
+            select(EngineChatSession.id, EngineChatSession.active_turns).where(
+                EngineChatSession.active_turns != {},
+                EngineChatSession.id.not_in(leased),
+                EngineChatSession.updated_at <= now - timedelta(seconds=quiet_seconds),
+            )
+        )).all()
+    settled = 0
+    for session_id, turns in rows:
+        for turn_id in turns if isinstance(turns, dict) else ():
+            if is_running(session_id):
+                continue
+            try:
+                settled += await settle_turn(db_factory, session_id, turn_id)
+            except Exception:
+                logger.exception("Could not close the abandoned turn of session %s", session_id)
+    return settled
 
 
 def reset_identity_after_turn(function):
-    """Reset signed turn identity and fence unfinished work on all exits."""
+    """Reset signed turn identity and close an unfinished turn on all exits."""
     @functools.wraps(function)
     async def wrapped(self, *args, **kwargs):
         token = _lifecycle.set(None)
@@ -668,9 +736,11 @@ def reset_identity_after_turn(function):
             lifecycle = _lifecycle.get()
             try:
                 if lifecycle is not None and lifecycle.started and not lifecycle.completed:
-                    await asyncio.shield(mark_unknown(self._db_factory, lifecycle.turn))
+                    await asyncio.shield(settle_turn(
+                        self._db_factory, lifecycle.turn.session_id, lifecycle.turn.turn_id,
+                    ))
             except Exception:
-                logger.exception("Could not fence an unfinished turn")
+                logger.exception("Could not close an unfinished turn; settle_abandoned_turns tries again")
             finally:
                 from aria_skills.turn_identity import reset_turn_id
 

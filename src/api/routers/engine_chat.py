@@ -705,7 +705,8 @@ async def create_session(
     from aria_engine import guard_events, private_session
     from aria_engine.allowance import AGENT, CLASS_KEY, LINE_KEY
     from deps import (
-        metadata_with_request_class, metadata_with_starter, names_a_turn, refuse_isolated_session_on_a_turn,
+        called_from_private, metadata_with_request_class, metadata_with_starter, names_a_turn,
+        refuse_isolated_session_on_a_turn,
     )
 
     await refuse_isolated_session_on_a_turn(request, agent_id=body.agent_id)
@@ -713,6 +714,7 @@ async def create_session(
         guard_events.record("private_session", "opened_on_a_turn", private_session.NOT_ON_A_TURN,
                             source="engine_chat", request=request)
         raise HTTPException(status_code=403, detail=private_session.NOT_ON_A_TURN)
+    inherited = await called_from_private(request)  # a helper of a private chat is private and goes with it
     if body.private and body.session_type != private_session.SESSION_TYPE:
         raise HTTPException(status_code=422, detail=private_session.ONLY_INTERACTIVE)
     try:
@@ -756,7 +758,7 @@ async def create_session(
             from caller_scope import caller_scope
 
             private = {"scope": memory_scope.scope_of_new_session(await caller_scope(request), body.session_type)}
-        if body.private:
+        if body.private or inherited:
             system_prompt = private_session.with_notice(system_prompt)
             private["privacy_mode"] = private_session.PRIVATE
         session = await engine.create_session(
@@ -780,7 +782,7 @@ async def create_session(
             created_at=session.get("created_at"),
             privacy_mode=session.get("privacy_mode") or private_session.NORMAL,
             sensitivity=session.get("sensitivity"),
-            remains=list(private_session.REMAINS) if body.private else None,
+            remains=list(private_session.REMAINS) if body.private or inherited else None,
         )
     except HTTPException:
         raise
@@ -959,11 +961,12 @@ async def send_message(
     """
     from aria_engine.allowance import turn_started_from
     from aria_engine.chat_attachments import AttachmentError
-    from aria_engine.exceptions import ALLOWANCE_REFUSED, ERROR_CODE_HEADER, AllowanceRefusal, SessionError, LLMError
+    from aria_engine.exceptions import ALLOWANCE_REFUSED, ERROR_CODE_HEADER, AllowanceRefusal, LLMError, SessionBusy, SessionError
     from aria_engine.turns_in_progress import turn_running
-    from deps import calling_session_class, refuse_isolated_session_on_a_turn
+    from deps import calling_session_class, refuse_from_private, refuse_isolated_session_on_a_turn
 
     await refuse_isolated_session_on_a_turn(request, session_id=session_id)
+    await refuse_from_private(request, into_session=session_id)
     try:
         if body.attachment_ids:
             from routers.chat_attachments import _session as attachment_session
@@ -1007,7 +1010,7 @@ async def send_message(
                                 headers={ERROR_CODE_HEADER: ALLOWANCE_REFUSED})
         if isinstance(e.__cause__, LLMError):
             raise HTTPException(status_code=502, detail=str(e))
-        raise HTTPException(status_code=404, detail=str(e))
+        raise HTTPException(status_code=409 if isinstance(e, SessionBusy) else 404, detail=str(e))
     except AllowanceRefusal as e:
         raise HTTPException(status_code=429, detail=str(e),
                             headers={ERROR_CODE_HEADER: ALLOWANCE_REFUSED})
@@ -1055,8 +1058,8 @@ async def delete_session(
 
     A private session loses its messages here (S-176): the answer says how many and what remains.
     """
-    from aria_engine import private_session, session_manager
-    from aria_engine.exceptions import SessionError
+    from aria_engine import private_session
+    from aria_engine.exceptions import SessionBusy, SessionError
 
     try:
         session = await engine.end_session(session_id)
@@ -1064,7 +1067,7 @@ async def delete_session(
         if "messages_deleted" in session:
             answer.update(messages_deleted=session["messages_deleted"], remains=list(private_session.REMAINS))
         return answer
-    except getattr(session_manager, "SessionBusy", ()) as e:
+    except SessionBusy as e:
         raise HTTPException(status_code=409, detail=str(e))
     except SessionError as e:
         raise HTTPException(status_code=404, detail=str(e))

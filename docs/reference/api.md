@@ -242,16 +242,16 @@ Included without a route of its own in `src/api/routers/`:
 
 | Method | Path | Handler | Key |
 |---|---|---|---|
-| POST | `/engine/roundtable` | `start_roundtable` | api |
-| POST | `/engine/roundtable/async` | `start_roundtable_async` | api |
+| POST | `/engine/roundtable` | `start_roundtable` | api + _not_from_private |
+| POST | `/engine/roundtable/async` | `start_roundtable_async` | api + _not_from_private |
 | GET | `/engine/roundtable` | `list_roundtables` | api |
 | GET | `/engine/roundtable/agents/available` | `get_available_agents` | api |
 | GET | `/engine/roundtable/status/{key}` | `get_roundtable_status` | api |
 | GET | `/engine/roundtable/{session_id}` | `get_roundtable` | api |
 | GET | `/engine/roundtable/{session_id}/turns` | `get_roundtable_turns` | api |
 | DELETE | `/engine/roundtable/{session_id}` | `delete_roundtable` | api |
-| POST | `/engine/roundtable/swarm` | `start_swarm` | api |
-| POST | `/engine/roundtable/swarm/async` | `start_swarm_async` | api |
+| POST | `/engine/roundtable/swarm` | `start_swarm` | api + _not_from_private |
+| POST | `/engine/roundtable/swarm/async` | `start_swarm_async` | api + _not_from_private |
 | GET | `/engine/roundtable/swarm/status/{key}` | `get_swarm_status` | api |
 | GET | `/engine/roundtable/swarm/{session_id}` | `get_swarm` | api |
 | WS | `/ws/roundtable` | `roundtable_websocket` | none |

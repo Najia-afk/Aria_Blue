@@ -14,6 +14,7 @@ from sqlalchemy import and_, func, or_, select, text
 from sqlalchemy.orm import aliased
 
 from aria_engine import memory_scope
+from aria_engine.durable_turns import INTERRUPTED
 from aria_engine.tickets.delegation_guard import chat_child_matches
 from aria_engine.tool_registry import metadata_marks_isolated
 from aria_models import workspace
@@ -29,7 +30,7 @@ from db.models import (
 )
 
 _CONTENT_LIMIT = 100000
-_STATES = frozenset({"queued", "claimed", "unknown", "withdrawn", "abandoned"})
+_STATES = frozenset({"queued", "claimed", "unknown", "withdrawn", "abandoned", "not_started"})
 _ACTIVE_STATES = ("queued", "claimed", "unknown", "abandoned")
 _BINDING_TRIGGERS = text("""
     SELECT count(*)
@@ -165,9 +166,16 @@ def _completion(entry, child, origin, completion, answer, input_message):
         or not isinstance(metadata, dict)
         or metadata.get("turn_id") != str(entry.reserved_turn_id)
         or metadata.get("turn_phase") != "final"
-        or metadata.get("turn_resolution")
+        or metadata.get("turn_resolution") not in (None, INTERRUPTED)
     ):
         return None
+    if metadata.get("turn_resolution") == INTERRUPTED:
+        return {
+            "session_id": str(child.id), "turn_id": str(entry.reserved_turn_id),
+            "assistant_message_id": str(answer.id),
+            "completed_at": completion.completed_at.isoformat() if completion.completed_at else None,
+            "outcome": "failed", "answer": {"content": answer.content, "content_truncated": False},
+        }
     details = metadata.get("turn_completion")
     details = details if isinstance(details, dict) else {}
     if not isinstance(answer.tool_calls or [], list) or not isinstance(answer.tool_results or [], list):

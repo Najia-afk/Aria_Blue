@@ -521,6 +521,22 @@ async def lifespan(app: FastAPI):
     cache_snapshot_task = asyncio.create_task(memory_cache_snapshot_loop())
     print("🧹 Goals-board settling launched (first run one period after start)")
 
+    # A turn that nobody runs any more (the process was stopped, a closing write failed) is closed:
+    # until then its session refuses every message. The first pass is at once, for the last stop.
+    async def _abandoned_turns_loop():
+        from aria_engine.durable_turns import settle_abandoned_turns
+
+        # The turns run in this process; with more than one, a session of another one is left alone while it changes.
+        quiet = 0 if os.getenv("API_WORKERS", "1").strip() in ("", "1") else 1800
+        while True:
+            try:
+                if closed := await settle_abandoned_turns(AsyncSessionLocal, quiet_seconds=quiet):
+                    _logger.warning("Closed %d interrupted turns; their sessions take messages again", closed)
+            except Exception as exc:
+                _logger.warning("Interrupted turns not closed at this pass: %s", type(exc).__name__)
+            await asyncio.sleep(30)
+    abandoned_turns_task = asyncio.create_task(_abandoned_turns_loop())
+
     try:
         if background_delegation_engine is not None:
             background_delegation_worker = await _start_background_delegation(*background_delegation_engine)
@@ -529,6 +545,7 @@ async def lifespan(app: FastAPI):
         data_health_task.cancel()  # DA-9: it holds nothing to finish
         memory_guard_task.cancel()  # S-245: it holds nothing to finish
         cache_snapshot_task.cancel()  # S-15K: the counters are written once more below
+        abandoned_turns_task.cancel()  # what it leaves is closed at the next start
 
         # Graceful shutdown
         stop_error = None

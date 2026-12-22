@@ -59,6 +59,8 @@ from aria_engine.turns_in_progress import runs_a_turn
 
 logger = logging.getLogger("aria.engine.stream")
 STREAM_PROTOCOL_VERSION = "2.0"
+# How often a running stream checks that its turn was not ended meanwhile.
+STREAM_CHECK_SECONDS = 1.0
 _stream_trace_id_ctx: ContextVar[str] = ContextVar("stream_trace_id", default="")
 
 
@@ -989,6 +991,7 @@ class StreamManager:
                 try:
                     await db.commit()
                     await authorize_turn_work(self._db_factory, tracked_turn)
+                    check_at = 0.0  # the first output is always checked
                     async for chunk in self.gateway.stream(
                         messages=messages,
                         model=session.model,
@@ -1003,8 +1006,9 @@ class StreamManager:
                             logger.warning("Client disconnected during stream")
                             break
 
-                        if chunk.thinking or chunk.content or chunk.tool_call_delta:
+                        if (chunk.thinking or chunk.content or chunk.tool_call_delta) and time.monotonic() >= check_at:
                             await authorize_turn_work(self._db_factory, tracked_turn)
+                            check_at = time.monotonic() + STREAM_CHECK_SECONDS
 
                         # Stream thinking tokens
                         if chunk.thinking:

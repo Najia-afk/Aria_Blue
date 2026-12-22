@@ -305,6 +305,55 @@ async def refuse_isolated_session_on_a_turn(
         raise HTTPException(403, ISOLATED_SESSION_REFUSED)
 
 
+async def called_from_private(request: Request | None) -> bool:
+    """Whether the request was made on a turn of a private session (S-176). 503 when that cannot be read."""
+    from sqlalchemy import select
+
+    from aria_engine import private_session
+    from db.models import EngineChatSession
+
+    caller = calling_session_id(request) if request is not None else ""
+    if not caller:
+        return False
+    import uuid
+    try:
+        async with AsyncSessionLocal() as db:
+            row = (await db.execute(select(EngineChatSession.privacy_mode).where(
+                EngineChatSession.id == uuid.UUID(caller)))).first()
+    except Exception as exc:
+        logger.warning("Privacy of the calling session not read: %s", type(exc).__name__)
+        raise HTTPException(503, "Whether the calling session is private could not be read; nothing was done.")
+    return bool(row) and row[0] == private_session.PRIVATE
+
+
+async def refuse_from_private(request: Request, *, into_session: str | None = None) -> None:
+    """403 when a private session would leave text in a place that is kept.
+
+    ``into_session`` names a session to write to: another private one is allowed.
+    """
+    from aria_engine import private_session
+
+    if not await called_from_private(request):
+        return
+    if into_session is not None:
+        import uuid
+
+        from sqlalchemy import select
+
+        from db.models import EngineChatSession
+
+        try:
+            key = uuid.UUID(str(into_session))
+        except ValueError:
+            return  # no session has it: the engine answers 404
+        async with AsyncSessionLocal() as db:
+            row = (await db.execute(select(EngineChatSession.privacy_mode).where(EngineChatSession.id == key))).first()
+        if row is None or row[0] == private_session.PRIVATE:
+            return
+    _guard_refused("private_session", "kept_from_private", private_session.NOT_FROM_PRIVATE, request)
+    raise HTTPException(403, private_session.NOT_FROM_PRIVATE)
+
+
 # ── The class of a session's requests (S-147) ────────────────────────────────
 # Three classes, named by role (aria_engine/allowance.py). The class is set here, from what the
 # server knows of a session's origin: never from a body, a tool argument or text.

@@ -262,6 +262,8 @@ def test_unclaimed_queue_does_not_remove_unrelated_child(erasure_store, monkeypa
             state="queued", session_id=None, claim_generation=None, reserved_turn_id=None,
         )
     )
+    store.connection.execute(update(store.tables[EngineChatSession]).where(
+        store.tables[EngineChatSession].c.id == store.child).values(metadata={}))  # nobody recorded a starter
     store.connection.commit()
     store.db.session.expire_all()
     _erase(store, monkeypatch)
