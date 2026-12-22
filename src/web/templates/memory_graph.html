@@ -87,6 +87,8 @@
         font-size: 0.78rem;
         cursor: pointer;
         border: 1.5px solid transparent;
+        background: var(--bg-tertiary);
+        color: var(--text-primary);
         transition: all 0.15s;
         user-select: none;
     }
@@ -99,8 +101,9 @@
         opacity: 1;
     }
     .type-filter-chip.inactive {
-        opacity: 0.35;
+        opacity: 0.65;
     }
+    .type-filter-chip:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 2px; }
     .graph-layout {
         display: grid;
         grid-template-columns: 1fr 310px;
@@ -245,14 +248,18 @@
         <option value="">All categories</option>
     </select>
     <select id="limit-select" onchange="reloadGraph()">
-        <option value="100">100 nodes</option>
-        <option value="200" selected>200 nodes</option>
-        <option value="500">500 nodes</option>
-        <option value="1000">1000 nodes</option>
+        <option value="100">Up to 100 per store</option>
+        <option value="200" selected>Up to 200 per store</option>
+        <option value="500">Up to 500 per store</option>
+        <option value="1000">Up to 1000 per store</option>
     </select>
     <button onclick="toggleLayout()" class="secondary" id="layout-btn">⚡ Physics layout</button>
     <button onclick="reloadGraph()">↻ Refresh</button>
 </div>
+
+<p id="graph-sampling" role="status">Loading store limits…</p>
+<p>Lines are generated from matching categories (solid) or sources (dashed), not verified relationships.
+    Links are capped per group, so unconnected nodes may still share a category or source.</p>
 
 <div class="type-filters" id="type-filters">
     <!-- populated by JS -->
@@ -362,6 +369,7 @@ let nodesDS = null;
 let edgesDS = null;
 let currentLayout = 'physics';
 let activeTypes = new Set(Object.keys(TYPE_COLOR));
+let graphRequest = 0;
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 function esc(s) {
@@ -374,10 +382,12 @@ function esc(s) {
 // ── Graph loading ─────────────────────────────────────────────────────────────
 async function loadGraph(limit) {
     limit = limit || document.getElementById('limit-select').value || 200;
+    const request = ++graphRequest;
     try {
         const resp = await fetch(`${API_BASE}/memory-graph?limit=${limit}`);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
+        if (request !== graphRequest) return;
 
         allNodes = data.nodes || [];
         allEdges = data.edges || [];
@@ -390,13 +400,26 @@ async function loadGraph(limit) {
 
         // Populate category filter
         const catSel = document.getElementById('filter-category');
+        const selectedCategory = catSel.value;
         const cats = stats.categories || [];
+        if (selectedCategory && !cats.includes(selectedCategory)) cats.push(selectedCategory);
         catSel.innerHTML = '<option value="">All categories</option>' +
-            cats.sort().map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+            cats.sort().map(c => `<option value="${esc(c).replace(/"/g, '&quot;')}">${esc(c)}</option>`).join('');
+        catSel.value = selectedCategory;
+
+        const samples = stats.store_samples;
+        document.getElementById('graph-sampling').textContent = samples
+            ? 'Store selection: ' + Object.entries(samples).map(([name, s]) =>
+                `${name}: ${s.shown} selected of up to ${s.limit}${s.truncated ? ' (more available)' : ''}`
+            ).join('; ') + '. Working memory excludes rows expired when the graph was generated (cached up to 60 seconds).'
+            : 'Per-store truncation information unavailable.';
 
         buildTypeFilterChips();
-        drawGraph(allNodes, allEdges);
+        applyFilter();
     } catch (err) {
+        if (request === graphRequest) {
+            document.getElementById('graph-sampling').textContent = 'Graph refresh failed; displayed data may be stale.';
+        }
         console.error('Failed to load memory graph:', err);
     }
 }
@@ -411,9 +434,11 @@ function buildTypeFilterChips() {
     container.innerHTML = '';
     const types = [...new Set(allNodes.map(n => n.type))];
     types.forEach(t => {
-        const chip = document.createElement('div');
-        chip.className = 'type-filter-chip active';
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'type-filter-chip ' + (activeTypes.has(t) ? 'active' : 'inactive');
         chip.dataset.type = t;
+        chip.setAttribute('aria-pressed', String(activeTypes.has(t)));
         chip.innerHTML = `
             <div class="chip-dot" style="background:${TYPE_COLOR[t] || '#888'};"></div>
             ${esc(TYPE_LABELS[t] || t)}
@@ -432,6 +457,7 @@ function toggleTypeFilter(type) {
     }
     document.querySelectorAll('.type-filter-chip').forEach(chip => {
         chip.className = 'type-filter-chip ' + (activeTypes.has(chip.dataset.type) ? 'active' : 'inactive');
+        chip.setAttribute('aria-pressed', String(activeTypes.has(chip.dataset.type)));
     });
     applyFilter();
 }
@@ -440,7 +466,7 @@ function toggleTypeFilter(type) {
 function applyFilter() {
     const cat = document.getElementById('filter-category').value;
     let filtered = allNodes.filter(n => activeTypes.has(n.type));
-    if (cat) filtered = filtered.filter(n => n.category === cat);
+    if (cat) filtered = filtered.filter(n => (n.category || 'general') === cat);
     const ids = new Set(filtered.map(n => n.id));
     const filteredEdges = allEdges.filter(e => ids.has(e.from) && ids.has(e.to));
     drawGraph(filtered, filteredEdges);
@@ -448,6 +474,8 @@ function applyFilter() {
 
 function drawGraph(nodes, edges) {
     const container = document.getElementById('memory-network');
+    const graphText = getComputedStyle(document.documentElement).getPropertyValue('--text-primary').trim();
+    const edgeText = getComputedStyle(document.documentElement).getPropertyValue('--text-secondary').trim();
     const RECENT_MS = 5 * 60 * 1000; // nodes added in the last 5 minutes get a "live" highlight
     const now = Date.now();
 
@@ -468,7 +496,7 @@ function drawGraph(nodes, edges) {
                 hover:      { background: color + 'dd', border: '#fff' },
             },
             borderWidth: isRecent ? 3 : 1,
-            font: { color: '#e0e0e0', size: 11 },
+            font: { color: graphText, size: 11 },
             shape: TYPE_SHAPE[n.type] || 'dot',
             size: size,
             _data: n,
@@ -487,7 +515,7 @@ function drawGraph(nodes, edges) {
             highlight: '#a78bfa',
             hover: '#a78bfa',
         },
-        font: { color: '#666', size: 8, strokeWidth: 0 },
+        font: { color: edgeText, size: 8, strokeWidth: 0 },
         smooth: { type: 'curvedCW', roundness: 0.1 },
         width: e.type === 'shared_source' ? 1.5 : 1.0,
         _data: e,
@@ -635,6 +663,7 @@ function focusNode(nodeId) {
 }
 
 document.addEventListener('DOMContentLoaded', () => loadGraph());
+window.addEventListener('aria-theme-changed', () => applyFilter());
 // See Aria's memory update live: silently reload periodically so new
 // memories appear on their own (recent nodes get a bright green border —
 // see drawGraph). The backing endpoint has a 60s cache TTL, so this polls

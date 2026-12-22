@@ -60,8 +60,8 @@ unified_search__graph_search({"query": "moltbook"})
 # Memory-only search
 unified_search__memory_search({"query": "user preferences"})
 
-# Archived conversations by meaning (only indexed messages)
-unified_search__semantic_archive_search({"query": "what did we decide about backups?"})
+# Archived conversations by meaning: currently held (the endpoint returns 503).
+# Use the archive text backend in unified_search__search instead.
 ```
 
 ## Functions
@@ -84,8 +84,10 @@ Search key-value memories only, by words, in keys and values.
 Supports category filter.
 
 ### semantic_archive_search
-Search indexed archived user and assistant messages by meaning. The query is embedded locally;
-the reader's sensitivity filter still applies. Unembedded messages can only be found by text.
+Currently held: the archive semantic endpoint returns 503. Do not retry or
+backfill around the hold. Use the archive text backend in `search` instead;
+it remains subject to reader sensitivity filtering. Any future semantic
+inference must use the approved API and LiteLLM accounting and privacy path.
 
 ## Dependencies
 - `api_client` (all backend searches)

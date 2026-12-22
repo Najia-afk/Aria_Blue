@@ -36,6 +36,9 @@ _KNOWN_PATTERNS = [
      "resolution": "Fallback to keyword search instead of semantic search"},
 ]
 
+_UNRESOLVED_RESOLUTION = "unresolved — needs investigation"
+_DERIVED_UNRESOLVED_PREFIX = "no resolution recorded yet."
+
 
 @router.post("/lessons")
 async def record_lesson(body: CreateLesson, db: AsyncSession = Depends(get_db)):
@@ -75,12 +78,18 @@ async def check_known_errors(
     error_message: str = None,
     db: AsyncSession = Depends(get_db),
 ):
-    """Check if there's a known resolution for this error type."""
+    """Return up to five matching lessons that have a recorded resolution."""
     stmt = select(LessonLearned)
     if error_type:
         stmt = stmt.where(LessonLearned.error_type == error_type)
     if skill_name:
         stmt = stmt.where(LessonLearned.skill_name == skill_name)
+    normalized_resolution = func.lower(func.trim(LessonLearned.resolution))
+    stmt = stmt.where(
+        normalized_resolution != "",
+        normalized_resolution != _UNRESOLVED_RESOLUTION,
+        normalized_resolution.notlike(f"{_DERIVED_UNRESOLVED_PREFIX}%"),
+    )
     stmt = stmt.order_by(LessonLearned.effectiveness.desc()).limit(5)
 
     result = await db.execute(stmt)

@@ -1015,6 +1015,10 @@ async def get_memory_graph(
     Node types: semantic_memory, working_memory, kv_memory, thought, lesson
     Edge types: same_category (star topology), shared_source (star topology)
 
+    The limit is per store (thoughts and lessons are capped at 100). store_samples
+    records each selected count and whether more rows were available. Expired
+    working rows are excluded when the graph is generated.
+
     Results cached by MemoryCacheManager (Tier 3 — 60s TTL).
     """
     # ── Check memory graph cache ─────────────────────────────────────
@@ -1037,6 +1041,7 @@ async def get_memory_graph(
     edges: list[dict] = []
     category_index: dict[str, list[str]] = {}
     source_index: dict[str, list[str]] = {}
+    store_samples: dict[str, dict] = {}
     edge_id = 0
 
     # ── Semantic Memories ──────────────────────────────────────────
@@ -1045,9 +1050,11 @@ async def get_memory_graph(
             select(SemanticMemory)
             .where(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader))
             .order_by(SemanticMemory.importance.desc())
-            .limit(limit)
+            .limit(limit + 1)
         )
         rows = (await db.execute(stmt)).scalars().all()
+        store_samples["semantic"] = {"limit": limit, "shown": min(len(rows), limit), "truncated": len(rows) > limit}
+        rows = rows[:limit]
         for mem in rows:
             nid = f"sem_{mem.id}"
             nodes.append({
@@ -1066,12 +1073,17 @@ async def get_memory_graph(
 
     # ── Working Memory ─────────────────────────────────────────────
     if "working" in types:
+        from routers.working_memory import _not_expired_clause
+
         stmt = (
             select(WorkingMemory)
+            .where(_not_expired_clause())
             .order_by(WorkingMemory.importance.desc())
-            .limit(limit)
+            .limit(limit + 1)
         )
         rows = (await db.execute(stmt)).scalars().all()
+        store_samples["working"] = {"limit": limit, "shown": min(len(rows), limit), "truncated": len(rows) > limit}
+        rows = rows[:limit]
         for wm in rows:
             nid = f"wm_{wm.id}"
             nodes.append({
@@ -1092,8 +1104,10 @@ async def get_memory_graph(
     if "kv" in types:
         stmt = (select(Memory)
                 .where(memory_scope.readable(Memory, memory_scope.as_scope(scope).reader))
-                .order_by(Memory.updated_at.desc()).limit(limit))
+                .order_by(Memory.updated_at.desc()).limit(limit + 1))
         rows = (await db.execute(stmt)).scalars().all()
+        store_samples["kv"] = {"limit": limit, "shown": min(len(rows), limit), "truncated": len(rows) > limit}
+        rows = rows[:limit]
         for m in rows:
             nid = f"kv_{m.id}"
             nodes.append({
@@ -1107,12 +1121,15 @@ async def get_memory_graph(
 
     # ── Thoughts ───────────────────────────────────────────────────
     if "thought" in types:
+        cap = min(limit, 100)
         stmt = (
             select(Thought)
             .order_by(Thought.created_at.desc())
-            .limit(min(limit, 100))
+            .limit(cap + 1)
         )
         rows = (await db.execute(stmt)).scalars().all()
+        store_samples["thought"] = {"limit": cap, "shown": min(len(rows), cap), "truncated": len(rows) > cap}
+        rows = rows[:cap]
         for t in rows:
             nid = f"th_{t.id}"
             nodes.append({
@@ -1126,12 +1143,15 @@ async def get_memory_graph(
 
     # ── Lessons Learned ───────────────────────────────────────────
     if "lesson" in types:
+        cap = min(limit, 100)
         stmt = (
             select(LessonLearned)
             .order_by(LessonLearned.occurrences.desc())
-            .limit(min(limit, 100))
+            .limit(cap + 1)
         )
         rows = (await db.execute(stmt)).scalars().all()
+        store_samples["lesson"] = {"limit": cap, "shown": min(len(rows), cap), "truncated": len(rows) > cap}
+        rows = rows[:cap]
         for ll in rows:
             nid = f"ll_{ll.id}"
             nodes.append({
@@ -1189,6 +1209,7 @@ async def get_memory_graph(
             "total_edges": len(edges),
             "by_type": type_counts,
             "categories": list(category_index.keys()),
+            "store_samples": store_samples,
         },
     }
 

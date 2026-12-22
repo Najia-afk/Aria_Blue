@@ -322,7 +322,7 @@ Build and query Aria's knowledge graph. Store entities (people, places, concepts
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `knowledge_graph__add_entity` | `name`*, `entity_type`*, `properties` | Create or update an entity in the knowledge graph. |
+| `knowledge_graph__add_entity` | `name`*, `entity_type`*, `properties` | Create a new entity in the knowledge graph; look it up first to avoid duplicates. |
 | `knowledge_graph__add_relation` | `from_entity`*, `to_entity`*, `relation`*, `properties` | Create a relationship between two entities. |
 | `knowledge_graph__query` | `entity_name`, `depth`, `entity_type`, `relation`, `refresh` | Find entities related to a given entity (BFS traversal), OR, if entity_name is omitted, list/filter entities by type/relation. |
 | `knowledge_graph__get_entities` | `type`, `limit`, `refresh` | List/search multiple entities, optionally filtered by type. Use this to list several entities at once (for a single entity by name/id, use get_entity). |
@@ -714,7 +714,7 @@ Unified search across semantic memories, the skill graph, the knowledge graph, k
 | `unified_search__search` | `query`*, `limit`, `backends`, `category`, `min_importance` | Unified search across all backends (semantic, graph, knowledge, memory, archive) with RRF merge. Returns deduplicated, ranked results; backend_counts gives the rows of each backend and not_searched n… |
 | `unified_search__semantic_search` | `query`*, `limit`, `category` | Search semantic memories only (pgvector cosine similarity). |
 | `unified_search__graph_search` | `query`*, `limit` | Search the knowledge graph you write and the skill graph, by words: an entity matches when its name holds a word of the query, or its description holds at least half of the words. backend_counts give… |
-| `unified_search__semantic_archive_search` | `query`*, `limit`, `role` | Search indexed archived user and assistant messages by meaning with the local embedding model. This respects the current reader's sensitivity classes and does not search unembedded messages. |
+| `unified_search__semantic_archive_search` | `query`*, `limit`, `role` | Archive semantic search is currently held and returns 503. Use the archive text backend in unified search instead. |
 | `unified_search__memory_search` | `query`*, `limit`, `category` | Search key-value memories only, by words, in keys and values. A result reads '<key>: <value>'. |
 
 ## working_memory

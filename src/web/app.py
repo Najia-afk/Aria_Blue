@@ -107,6 +107,7 @@ NAVIGATION = (
     _group(
         'Agents',
         _link('🤖 Agents', '/agents', '/agent-manager', '/operations/agents'),
+        _link('🧮 Models', '/models'),
         _link('🗨️ Sessions', '/sessions'),
         _link('🎭 Focus profiles', '/operations/focus/'),
         _family(
@@ -135,7 +136,6 @@ NAVIGATION = (
     ),
     _group(
         'Settings',
-        _link('🧮 Models', '/models'),
         _link('🛡️ Security', '/security'),
         _link('✨ Soul & Identity', '/soul'),
     ),

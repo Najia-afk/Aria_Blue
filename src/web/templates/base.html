@@ -87,8 +87,8 @@
         height: 12px;
         transition: transform 0.2s;
     }
-    .nav-dropdown:hover .nav-dropdown-toggle svg.chevron,
-    .nav-dropdown:focus-within .nav-dropdown-toggle svg.chevron,
+    .nav-dropdown:hover:not(.dismissed) .nav-dropdown-toggle svg.chevron,
+    .nav-dropdown:focus-within:not(.dismissed) .nav-dropdown-toggle svg.chevron,
     .nav-dropdown.open .nav-dropdown-toggle svg.chevron {
         transform: rotate(180deg);
     }
@@ -111,8 +111,8 @@
         max-height: calc(100vh - 80px);
         overflow-y: auto;
     }
-    .nav-dropdown:hover .nav-dropdown-menu,
-    .nav-dropdown:focus-within .nav-dropdown-menu,
+    .nav-dropdown:hover:not(.dismissed) .nav-dropdown-menu,
+    .nav-dropdown:focus-within:not(.dismissed) .nav-dropdown-menu,
     .nav-dropdown.open .nav-dropdown-menu {
         opacity: 1;
         visibility: visible;
@@ -175,7 +175,7 @@
                     {% for entry in navigation %}
                     {% if entry.families %}
                     <div class="nav-dropdown">
-                        <button class="nav-dropdown-toggle {% if entry.label == nav_group %}active{% endif %}">
+                        <button class="nav-dropdown-toggle {% if entry.label == nav_group %}active{% endif %}" aria-haspopup="true" aria-expanded="false">
                             {{ entry.label }}
                             <svg class="chevron" aria-hidden="true" viewBox="0 0 16 16" fill="currentColor">
                                 <path d="M1.646 4.646a.5.5 0 0 1 .708 0L8 10.293l5.646-5.647a.5.5 0 0 1 .708.708l-6 6a.5.5 0 0 1-.708 0l-6-6a.5.5 0 0 1 0-.708z"/>
@@ -282,6 +282,10 @@
             if (isOpening) {
                 document.body.appendChild(navLinks);
             } else {
+                navLinks.querySelectorAll('.nav-dropdown').forEach(dropdown => {
+                    dropdown.classList.remove('open', 'dismissed');
+                    dropdown.querySelector('.nav-dropdown-toggle').setAttribute('aria-expanded', 'false');
+                });
                 document.querySelector('nav').insertBefore(navLinks, document.querySelector('.nav-tools'));
             }
         }
@@ -297,8 +301,30 @@
 
         // Keyboard-accessible dropdown toggles (works on all screen sizes)
         document.querySelectorAll('.nav-dropdown-toggle').forEach(btn => {
-            btn.setAttribute('aria-haspopup', 'true');
-            btn.setAttribute('aria-expanded', 'false');
+            const dropdown = btn.closest('.nav-dropdown');
+            dropdown.addEventListener('mouseenter', () => {
+                dropdown.classList.remove('dismissed');
+                if (getComputedStyle(dropdown.querySelector('.nav-dropdown-menu')).display !== 'none') {
+                    btn.setAttribute('aria-expanded', 'true');
+                }
+            });
+            dropdown.addEventListener('mouseleave', () => {
+                if (!dropdown.matches(':focus-within')) {
+                    dropdown.classList.remove('dismissed');
+                    if (!dropdown.classList.contains('open')) btn.setAttribute('aria-expanded', 'false');
+                }
+            });
+            dropdown.addEventListener('focusin', () => {
+                if (!dropdown.classList.contains('dismissed') && getComputedStyle(dropdown.querySelector('.nav-dropdown-menu')).display !== 'none') {
+                    btn.setAttribute('aria-expanded', 'true');
+                }
+            });
+            dropdown.addEventListener('focusout', e => {
+                if (!dropdown.contains(e.relatedTarget) && !dropdown.matches(':hover')) {
+                    dropdown.classList.remove('dismissed');
+                    if (!dropdown.classList.contains('open')) btn.setAttribute('aria-expanded', 'false');
+                }
+            });
 
             btn.addEventListener('click', function(e) {
                 e.preventDefault();
@@ -310,16 +336,22 @@
                     d.querySelector('.nav-dropdown-toggle').setAttribute('aria-expanded', 'false');
                 });
                 if (!isOpen) {
-                    dropdown.classList.toggle('open');
+                    dropdown.classList.remove('dismissed');
+                    dropdown.classList.add('open');
                     this.setAttribute('aria-expanded', 'true');
+                } else {
+                    dropdown.classList.add('dismissed');
                 }
             });
 
-            btn.addEventListener('keydown', function(e) {
-                if (e.key === 'Escape') {
-                    this.closest('.nav-dropdown').classList.remove('open');
-                    this.setAttribute('aria-expanded', 'false');
-                    this.focus();
+            dropdown.addEventListener('keydown', function(e) {
+                if (e.key === 'Escape' && btn.getAttribute('aria-expanded') === 'true') {
+                    e.preventDefault();
+                    e.stopPropagation();
+                    this.classList.remove('open');
+                    this.classList.add('dismissed');
+                    btn.setAttribute('aria-expanded', 'false');
+                    btn.focus();
                 }
             });
         });
@@ -336,7 +368,10 @@
 
         // Escape closes the open menu, as it closes an open group
         document.addEventListener('keydown', function(e) {
-            if (e.key === 'Escape' && document.getElementById('nav-links').classList.contains('active')) toggleMenu();
+            if (e.key === 'Escape' && document.getElementById('nav-links').classList.contains('active')) {
+                toggleMenu();
+                document.querySelector('.menu-toggle').focus();
+            }
         });
 
         // On mobile: close hamburger menu when a nav link is tapped
@@ -344,9 +379,7 @@
             link.addEventListener('click', function() {
                 const navLinks = document.getElementById('nav-links');
                 if (navLinks.classList.contains('active')) {
-                    navLinks.classList.remove('active');
-                    const btn = document.querySelector('.menu-toggle');
-                    if (btn) btn.setAttribute('aria-expanded', 'false');
+                    toggleMenu();
                 }
             });
         });

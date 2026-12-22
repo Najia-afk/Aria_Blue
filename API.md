@@ -96,6 +96,8 @@ The header shows Home, Chat and five menus. Pages that belong together form a fa
 
 Tickets is the one work page. Agents is one page with tabs, and so is Models. The Operations Hub and the Services page were folded in on 19 December 2026: `/operations` leads to Home and `/services` to the Architecture page.
 
+The memory graph selects up to the requested limit **per store**, with thoughts and lessons capped at 100 each. Its `stats.store_samples` gives the selected count, limit and whether more rows were available for each included store; counts are before page filters. Working memory excludes expired rows when the graph is generated, and the graph can be cached for 60 seconds. Lines are generated category/source associations with capped spokes, not verified relationships. The skill graph is separate.
+
 ---
 
 ## Related

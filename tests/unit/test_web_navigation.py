@@ -150,7 +150,8 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/operations/cron/", "/operations/cron/", "/operations/cron/", "Operations"),
     ("/performance", "/operations/health/", "/performance", "Operations"),
     ("/skill-stats", "/skill-health", "/skill-stats", "Agents"),
-    ("/models", "/models", "", "Settings"),
+    ("/models", "/models", "", "Agents"),
+    ("/sessions", "/sessions", "", "Agents"),
     ("/operations/agents/aria/prompt", "/agents", "", "Agents"),
     ("/swarm-recap", "", "", ""),
 ])
@@ -158,7 +159,7 @@ def test_one_entry_is_marked_in_the_header_with_its_group_and_one_tab_in_the_fam
     """`entry`: the entry of the header that is marked; `tab`: the tab of the strip, '' where no strip is drawn."""
     page = dashboard.client.get(path).get_data(as_text=True)
     marked = re.findall(r'<a href="([^"]+)" class="active" aria-current="(page|true)"', _header(page))
-    groups = [label.strip() for label in re.findall(r'nav-dropdown-toggle active">([^<]+)', _header(page))]
+    groups = [label.strip() for label in re.findall(r'nav-dropdown-toggle active"[^>]*>([^<]+)', _header(page))]
     # The entry is the page shown itself, or it stands for the family the page shown is in.
     assert marked == ([(entry, "page" if tab in ("", entry) else "true")] if entry else [])
     assert groups == ([group] if group else [])
@@ -181,6 +182,113 @@ def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_r
     # A family of one page, a link of the bar and a page no link leads to have no strip.
     for path in ("/memory-search", "/agents", "/models", "/", "/swarm-recap"):
         assert 'class="family-tabs"' not in dashboard.client.get(path).get_data(as_text=True), path
+
+
+def test_agents_models_and_sessions_share_one_group_without_changing_other_groups(dashboard):
+    agents = GROUPS["Agents"]
+    assert [family["pages"][0]["href"] for family in agents] == [
+        "/agents", "/models", "/sessions", "/operations/focus/", "/skill-health"]
+    assert [family["pages"][0]["href"] for family in GROUPS["Settings"]] == ["/security", "/soul"]
+    header = _header(dashboard.client.get("/models").get_data(as_text=True))
+    for path in ("/agents", "/models", "/sessions", "/chat/"):
+        assert header.count(f'href="{path}"') == 1
+        assert dashboard.client.get(path).status_code == 200
+    assert [link["href"] for link in BAR].count("/chat/") == 1
+
+
+@pytest.mark.parametrize("width,theme", [(1440, "dark"), (1440, "light"), (390, "dark"), (390, "light")])
+def test_agents_group_keyboard_and_active_state(browser, dashboard, width, theme):
+    page = browser.new_page(viewport={"width": width, "height": 900})
+    try:
+        open_page(page, dashboard, "/models", theme)
+        if width == 390:
+            page.locator(".menu-toggle").focus()
+            page.keyboard.press("Enter")
+            assert page.locator(".menu-toggle").get_attribute("aria-expanded") == "true"
+        toggle = page.locator(".nav-dropdown-toggle", has_text="Agents")
+        toggle.focus()
+        assert "active" in toggle.get_attribute("class").split()
+        page.keyboard.press("Enter")
+        assert toggle.get_attribute("aria-expanded") == "true"
+        items = toggle.locator("..").locator(".nav-dropdown-menu a")
+        assert items.count() == 5
+        assert [items.nth(i).get_attribute("href") for i in range(3)] == ["/agents", "/models", "/sessions"]
+        assert items.nth(1).get_attribute("aria-current") == "page"
+        items.first.wait_for(state="visible")
+        page.keyboard.press("Tab")
+        assert page.evaluate("document.activeElement.getAttribute('href')") == "/agents"
+        page.keyboard.press("Escape")
+        assert toggle.get_attribute("aria-expanded") == "false"
+        assert page.evaluate("document.activeElement.textContent.trim()") == "Agents"
+        items.first.wait_for(state="hidden")
+        if width == 390:
+            assert page.locator(".menu-toggle").get_attribute("aria-expanded") == "true"
+            page.keyboard.press("Escape")
+            assert page.locator(".menu-toggle").get_attribute("aria-expanded") == "false"
+    finally:
+        page.close()
+
+
+@pytest.mark.parametrize("width", [1440, 390])
+@pytest.mark.parametrize("target", ["/agents", "/models", "/sessions"])
+def test_agents_links_open_their_original_pages_by_keyboard(browser, dashboard, width, target):
+    page = browser.new_page(viewport={"width": width, "height": 900})
+    try:
+        open_page(page, dashboard, "/", "dark")
+        if width == 390:
+            page.locator(".menu-toggle").click()
+        toggle = page.locator(".nav-dropdown-toggle", has_text="Agents")
+        toggle.focus()
+        page.keyboard.press("Enter")
+        link = toggle.locator("..").locator(f'a[href="{target}"]')
+        link.wait_for(state="visible")
+        link.focus()
+        page.keyboard.press("Enter")
+        page.wait_for_url(f"{ORIGIN}{target}", wait_until="domcontentloaded")
+        assert page.locator(f'#nav-links a[href="{target}"]').get_attribute("aria-current") == "page"
+    finally:
+        page.close()
+
+
+def test_hovered_agents_group_reports_and_dismisses_its_state(browser, dashboard):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        open_page(page, dashboard, "/", "light")
+        toggle = page.locator(".nav-dropdown-toggle", has_text="Agents")
+        link = toggle.locator("..").locator('a[href="/agents"]')
+        toggle.hover()
+        link.wait_for(state="visible")
+        assert toggle.get_attribute("aria-expanded") == "true"
+        toggle.focus()
+        page.keyboard.press("Escape")
+        assert toggle.get_attribute("aria-expanded") == "false"
+        link.wait_for(state="hidden")
+        page.mouse.move(0, 0)
+        toggle.hover()
+        link.wait_for(state="visible")
+        assert toggle.get_attribute("aria-expanded") == "true"
+    finally:
+        page.close()
+
+
+def test_desktop_focus_still_opens_the_group_and_escape_dismisses_it(browser, dashboard):
+    page = browser.new_page(viewport={"width": 1440, "height": 900})
+    try:
+        open_page(page, dashboard, "/", "dark")
+        toggle = page.locator(".nav-dropdown-toggle", has_text="Agents")
+        link = toggle.locator("..").locator('a[href="/agents"]')
+        toggle.focus()
+        link.wait_for(state="visible")
+        assert toggle.get_attribute("aria-expanded") == "true"
+        page.keyboard.press("Escape")
+        link.wait_for(state="hidden")
+        assert toggle.get_attribute("aria-expanded") == "false"
+        page.locator('#nav-links a[href="/chat/"]').focus()
+        toggle.focus()
+        link.wait_for(state="visible")
+        assert toggle.get_attribute("aria-expanded") == "true"
+    finally:
+        page.close()
 
 
 def test_every_old_address_and_every_page_is_two_clicks_away_at_most(dashboard):

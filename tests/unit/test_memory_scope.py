@@ -292,6 +292,40 @@ def test_memory_graph_filters_semantic_and_key_value_nodes(api, monkeypatch):
                for sql, values in reads)
 
 
+def test_memory_graph_reports_per_store_truncation_and_excludes_expired_working_rows(api, monkeypatch):
+    from aria_engine import memory_cache
+
+    monkeypatch.setattr(memory_cache, "get_memory_cache", memory_cache.MemoryCacheManager)
+    semantic = lambda ident, summary, content: SimpleNamespace(
+        id=ident, summary=summary, content=content, category="user", importance=0.5,
+        source=None, access_count=0, created_at=None,
+    )
+    working = SimpleNamespace(
+        id="rpg", category="rpg", key="campaign", importance=0.5,
+        source=None, ttl_hours=3, created_at=None,
+    )
+    answers = {
+        "FROM aria_data.semantic_memories": [semantic("user", "User preference", "detail"),
+                                               semantic("empty", "", "")],
+        "FROM aria_data.working_memory": [working],
+    }
+    response = api.read_as(api.scope.AGENT_WORK, answers=answers).http.get(
+        "/memory-graph", params={"include_types": "semantic,working", "limit": 1}
+    )
+    assert response.status_code == 200
+    data = response.json()
+    assert [(n["id"], n["label"]) for n in data["nodes"]] == [
+        ("sem_user", "User preference"), ("wm_rpg", "rpg/campaign"),
+    ]
+    assert data["stats"]["store_samples"] == {
+        "semantic": {"limit": 1, "shown": 1, "truncated": True},
+        "working": {"limit": 1, "shown": 1, "truncated": False},
+    }
+    sql = next(s for s in api.db.sql if "FROM aria_data.working_memory" in s)
+    assert "ttl_hours IS NULL" in sql and "coalesce(" in sql and "make_interval(" in sql and "> now()" in sql
+    assert api.db.commits == 0
+
+
 @pytest.mark.parametrize("path", ["/memories/semantic/stats", "/memory-timeline", "/memory-consolidation"])
 def test_memory_dashboard_semantic_queries_respect_reader_visibility(api, path, monkeypatch, tmp_path):
     monkeypatch.setenv("ARIA_MEMORIES_PATH", str(tmp_path))

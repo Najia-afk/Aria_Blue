@@ -69,7 +69,7 @@
     },
     {
       "name": "semantic_archive_search",
-      "description": "Search indexed archived user and assistant messages by meaning with the local embedding model. This respects the current reader's sensitivity classes and does not search unembedded messages.",
+      "description": "Archive semantic search is currently held and returns 503. Use the archive text backend in unified search instead.",
       "input_schema": {
         "type": "object",
         "properties": {

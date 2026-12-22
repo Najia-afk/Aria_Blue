@@ -42,7 +42,8 @@ An in-flight read can finish after a write but cannot repopulate the invalidated
 local cache.
 
 ### add_entity
-Create or update an entity in the knowledge graph.
+Create a new entity in the knowledge graph. This does not update an existing
+entity; look it up first to avoid creating a duplicate.
 
 ```tool
 knowledge_graph__add_entity({"name": "Najia", "entity_type": "person", "properties": {"role": "creator", "relationship": "guardian"}})
@@ -50,7 +51,7 @@ knowledge_graph__add_entity({"name": "Najia", "entity_type": "person", "properti
 
 **Parameters:**
 - `name` (required): Entity name
-- `type` (required): Entity type (person, place, concept, event, etc.)
+- `entity_type` (required): Entity type (person, place, concept, event, etc.)
 - `properties`: Optional JSON object with additional attributes
 
 ### add_relation
@@ -60,25 +61,33 @@ Create a relationship between two entities.
 knowledge_graph__add_relation({"from_entity": "Najia", "to_entity": "Aria", "relation": "created", "properties": {"date": "2024"}})
 ```
 
+Prefer the stored entity UUIDs for `from_entity` and `to_entity`: names can be
+ambiguous, and an unrecognized reference can create a new entity.
+
 **Relation types:**
 - `created`, `owns`, `uses`
 - `knows`, `works_with`, `friends_with`
 - `located_in`, `part_of`, `belongs_to`
 - `related_to`, `interested_in`, `learned_about`
 
-### query_related
-Find entities related to a given entity.
+### query
+Find a neighborhood by name or UUID, or list by type or relation.
 
 ```tool
-# (no registered tool "knowledge_graph__query_related" - callable names are in `tools` returned by skill_guide__read)
+knowledge_graph__query({"entity_name": "Aria", "depth": 2})
+knowledge_graph__query({"entity_type": "person"})
 ```
 
-### search
-Search entities by name, type, or properties.
+### get_entity
+Find one entity by name, optionally filtered by type, or by its exact UUID.
 
 ```tool
-# (no registered tool "knowledge_graph__search" - callable names are in `tools` returned by skill_guide__read)
+knowledge_graph__get_entity({"query": "Aria", "type": "ai_agent"})
+knowledge_graph__get_entity({"entity_id": "<stored-entity-uuid>"})
 ```
+
+For word search across the knowledge and skill graphs use
+`unified_search__graph_search({"query": "your search words"})`.
 
 ## Database Schema
 
@@ -112,7 +121,7 @@ knowledge_graph__add_entity({"name": "Aria", "entity_type": "ai_agent"})
 knowledge_graph__add_relation({"from_entity": "Najia", "to_entity": "Aria", "relation": "created"})
 
 # Query
-# (no registered tool "knowledge_graph__query_related" - callable names are in `tools` returned by skill_guide__read)
+knowledge_graph__query({"entity_name": "Aria", "depth": 1})
 ```
 
 ## Python Module

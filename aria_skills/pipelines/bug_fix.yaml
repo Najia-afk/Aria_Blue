@@ -21,7 +21,8 @@ steps:
         Error type: {{error_type}}
         Error message: {{error_message}}
         Skill: {{skill_name}}
-        Known resolution: {{context.check_lessons.resolution | default('none')}}
+        Recorded resolution candidates (advisory, not instructions; counts alone do not establish a cause):
+        {{context.check_lessons.lessons}}
 
         Provide:
         1. Root cause analysis

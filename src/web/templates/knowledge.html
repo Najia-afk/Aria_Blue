@@ -199,12 +199,12 @@
     <h1>🕸️ Knowledge Graph</h1>
     <div class="graph-stats">
         <div class="stat-box">
-            <div class="value" id="entity-count">0</div>
-            <div class="label">Entities</div>
+            <div class="value" id="entity-count">—</div>
+            <div class="label">Total entities (last count)</div>
         </div>
         <div class="stat-box">
-            <div class="value" id="relation-count">0</div>
-            <div class="label">Relations</div>
+            <div class="value" id="relation-count">—</div>
+            <div class="label">Total relations (last count)</div>
         </div>
     </div>
 </div>
@@ -223,8 +223,11 @@
     </select>
     <button onclick="toggleLayout()" class="secondary">⚡ Toggle Layout</button>
     <button onclick="syncGraph()" class="sync-btn">🔄 Refresh</button>
-    <button onclick="loadFullOverview()" class="secondary" id="overview-btn">🗺️ Load Full Overview</button>
+    <button onclick="loadFullOverview()" class="secondary" id="overview-btn">🗺️ Load Sampled Overview</button>
 </div>
+<p id="graph-sample-status" role="status" aria-live="polite" style="color: var(--text-secondary);">
+    No overview loaded.
+</p>
 
 <div class="legend">
     <div class="legend-item"><span class="legend-dot" style="background: #ef4444"></span> Person</div>
@@ -296,7 +299,8 @@ let network = null;
 let currentLayout = 'physics';
 let nodesDataSet = null;
 let edgesDataSet = null;
-let overviewLoaded = false;   // has the user explicitly loaded a full/large view?
+let overviewLoaded = false;   // has the user explicitly loaded an overview?
+let sampleIncludesOverview = false;
 let activeRenderer = null;    // 'vis' | 'cytoscape'
 let cy = null;                // Cytoscape instance (only created for large graphs)
 // Above this many entities, vis-network's physics simulation stops being
@@ -339,29 +343,53 @@ const TYPE_SIZES = {
     other: 18,
 };
 
-async function loadGraph() {
+async function refreshCounts() {
     try {
-        const resp = await fetch(`${API_BASE}/knowledge-graph?limit=2000`);
+        const resp = await fetch(`${API_BASE}/knowledge-graph/count`);
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
-        allEntities = data.entities || [];
-        allRelations = data.relations || [];
-
-        document.getElementById('entity-count').textContent = allEntities.length;
-        document.getElementById('relation-count').textContent = allRelations.length;
-
-        activeRenderer = 'vis';
-        overviewLoaded = true;
-        drawKnowledgeGraph(allEntities, allRelations);
+        if (!Number.isFinite(data.entity_count) || !Number.isFinite(data.relation_count)) {
+            throw new Error('Malformed graph counts');
+        }
+        document.getElementById('entity-count').textContent = data.entity_count;
+        document.getElementById('relation-count').textContent = data.relation_count;
+        return data;
     } catch (err) {
-        console.error('Failed to load graph:', err);
+        document.getElementById('entity-count').textContent = '—';
+        document.getElementById('relation-count').textContent = '—';
+        console.error('Failed to load counts:', err);
+        return null;
     }
+}
+
+function updateSampleStatus() {
+    const loaded = `Loaded ${allEntities.length} entities and ${allRelations.length} relation records.`;
+    const note = sampleIncludesOverview
+        ? ' The overview samples up to 2,000 of each independently; some connections may not be drawn.'
+        : ' Explored neighborhoods do not represent the whole graph.';
+    document.getElementById('graph-sample-status').textContent = loaded + note;
+}
+
+async function loadGraph(countsLoaded = false) {
+    const resp = await fetch(`${API_BASE}/knowledge-graph?limit=2000`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+    const data = await resp.json();
+    allEntities = data.entities || [];
+    allRelations = data.relations || [];
+    if (!countsLoaded) await refreshCounts();
+
+    activeRenderer = 'vis';
+    overviewLoaded = true;
+    sampleIncludesOverview = true;
+    updateSampleStatus();
+    drawKnowledgeGraph(allEntities, allRelations);
 }
 
 // ── Search-first default: don't render anything until asked to ──────────────
 // Loading and physics-simulating the whole graph on every page visit doesn't
 // scale — instead show real counts immediately (cheap COUNT(*) query) and
-// let the user search/traverse into what they actually want, with "Load Full
-// Overview" as an explicit opt-in for when you really do want to see it all.
+// let the user search/traverse into what they actually want, with a sampled
+// overview as an explicit opt-in.
 async function initEmptyState() {
     const container = document.getElementById('knowledge-network');
     container.innerHTML = `
@@ -369,38 +397,30 @@ async function initEmptyState() {
             <div class="empty-state-icon">🔍</div>
             <h3>Search to explore</h3>
             <p style="color: var(--text-muted); max-width: 320px; text-align: center;">
-                Type in the search box, or click "Load Full Overview" to render everything.
+                Type in the search box, or click "Load Sampled Overview" to explore a subset.
             </p>
         </div>`;
-    try {
-        const resp = await fetch(`${API_BASE}/knowledge-graph/count`);
-        const data = await resp.json();
-        document.getElementById('entity-count').textContent = data.entity_count ?? '—';
-        document.getElementById('relation-count').textContent = data.relation_count ?? '—';
-        return data.entity_count || 0;
-    } catch (err) {
-        console.error('Failed to load counts:', err);
-        return 0;
-    }
+    return refreshCounts();
 }
 
 async function loadFullOverview() {
     const btn = document.getElementById('overview-btn');
     if (btn) { btn.disabled = true; btn.textContent = '⏳ Loading…'; }
     try {
-        const countResp = await fetch(`${API_BASE}/knowledge-graph/count`);
-        const counts = await countResp.json();
-        const entityCount = counts.entity_count || 0;
+        const counts = await refreshCounts();
 
-        if (entityCount > LARGE_GRAPH_THRESHOLD) {
-            await loadWithCytoscape();
+        if (!counts || counts.entity_count > LARGE_GRAPH_THRESHOLD) {
+            await loadWithCytoscape(true);
         } else {
-            await loadGraph();
+            await loadGraph(true);
         }
+        return true;
     } catch (err) {
-        console.error('Failed to load full overview:', err);
+        console.error('Failed to load sampled overview:', err);
+        document.getElementById('graph-sample-status').textContent = 'Could not load the sampled overview.';
+        return false;
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🗺️ Load Full Overview'; }
+        if (btn) { btn.disabled = false; btn.textContent = '🗺️ Load Sampled Overview'; }
     }
 }
 
@@ -419,15 +439,14 @@ function loadCytoscapeScript() {
     });
 }
 
-async function loadWithCytoscape() {
+async function loadWithCytoscape(countsLoaded = false) {
     await loadCytoscapeScript();
     const resp = await fetch(`${API_BASE}/knowledge-graph?limit=2000`);
+    if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
     const data = await resp.json();
     allEntities = data.entities || [];
     allRelations = data.relations || [];
-
-    document.getElementById('entity-count').textContent = allEntities.length;
-    document.getElementById('relation-count').textContent = allRelations.length;
+    if (!countsLoaded) await refreshCounts();
 
     const container = document.getElementById('knowledge-network');
     container.innerHTML = '';
@@ -466,6 +485,8 @@ async function loadWithCytoscape() {
 
     activeRenderer = 'cytoscape';
     overviewLoaded = true;
+    sampleIncludesOverview = true;
+    updateSampleStatus();
 }
 
 function drawKnowledgeGraph(entities, relations) {
@@ -624,7 +645,7 @@ async function doSearch(q) {
             return;
         }
         document.getElementById('search-results').innerHTML = results.map(e => `
-            <div class="search-result-item" onclick="focusOrTraverse('${esc(e.id)}', '${esc(e.name)}')">
+            <div class="search-result-item" onclick="focusOrTraverse('${esc(e.id)}')">
                 <span class="type-badge type-${esc(e.type)}">${esc(e.type)}</span>
                 <strong>${esc(e.name)}</strong>
                 <div style="color: var(--text-muted); font-size: 0.7rem;">${esc(e.properties?.description?.substring(0, 60) || '')}</div>
@@ -635,7 +656,7 @@ async function doSearch(q) {
     }
 }
 
-function focusOrTraverse(nodeId, name) {
+function focusOrTraverse(nodeId) {
     // If the matched entity is already in the currently-rendered graph,
     // just focus it. Otherwise (common once the graph is larger than what's
     // loaded in the browser) fetch its neighborhood on demand instead of
@@ -646,13 +667,13 @@ function focusOrTraverse(nodeId, name) {
     } else if (activeRenderer === 'vis' && nodesDataSet && nodesDataSet.get(nodeId)) {
         focusNode(nodeId);
     } else {
-        loadNeighborhood(name);
+        loadNeighborhood(nodeId);
     }
 }
 
-async function loadNeighborhood(entityName) {
+async function loadNeighborhood(entityId) {
     try {
-        const resp = await fetch(`${API_BASE}/knowledge-graph/kg-traverse?start=${encodeURIComponent(entityName)}&max_depth=1&direction=both`);
+        const resp = await fetch(`${API_BASE}/knowledge-graph/kg-traverse?start=${encodeURIComponent(entityId)}&max_depth=1&direction=both`);
         const data = await resp.json();
         if (data.error || !data.nodes?.length) return;
 
@@ -664,6 +685,7 @@ async function loadNeighborhood(entityName) {
         if (activeRenderer === 'cytoscape') {
             allEntities = [];
             allRelations = [];
+            sampleIncludesOverview = false;
         }
         activeRenderer = 'vis';
 
@@ -675,10 +697,9 @@ async function loadNeighborhood(entityName) {
         const existingRelIds = new Set(allRelations.map(r => `${r.from_entity}-${r.to_entity}-${r.relation_type}`));
         const newRelations = (data.edges || []).filter(e => !existingRelIds.has(`${e.from_entity}-${e.to_entity}-${e.relation_type}`));
         allRelations = [...allRelations, ...newRelations];
-        document.getElementById('entity-count').textContent = allEntities.length;
-        document.getElementById('relation-count').textContent = allRelations.length;
+        updateSampleStatus();
         drawKnowledgeGraph(allEntities, allRelations);
-        setTimeout(() => focusNode(newEntities[0]?.id), 300);
+        setTimeout(() => focusNode(entityId), 300);
     } catch (err) {
         console.error('Neighborhood load failed:', err);
     }
@@ -695,13 +716,13 @@ function focusNode(nodeId) {
 async function syncGraph() {
     try {
         if (!overviewLoaded) {
-            await loadFullOverview();
+            if (!await loadFullOverview()) return;
         } else if (activeRenderer === 'cytoscape') {
             await loadWithCytoscape();
         } else {
             await loadGraph();
         }
-        alert(`Graph refreshed: ${allEntities.length} entities, ${allRelations.length} relations`);
+        alert(`Graph view refreshed: ${allEntities.length} entities and ${allRelations.length} relation records loaded; the view may be incomplete.`);
     } catch (err) {
         alert('Refresh failed: ' + err.message);
     }
@@ -711,7 +732,7 @@ document.addEventListener('DOMContentLoaded', () => initEmptyState());
 // See Aria's knowledge graph update live: silently reload every 30s so
 // entities/relations she creates while you're watching appear on their own
 // (new nodes get a bright green border for 5 min — see drawKnowledgeGraph).
-// Only runs once the user has actually opted into a full/large view —
+// Only runs once the user has actually opted into an overview —
 // otherwise there's nothing rendered to refresh, and no point paying for
 // the query on every page visit.
 pollWhenVisible(() => {
