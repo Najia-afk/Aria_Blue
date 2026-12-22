@@ -356,7 +356,7 @@ async def trigger_cron_job(
     return TriggerResponse(
         triggered=True,
         job_id=job_id,
-        message=f"Job {job_id!r} triggered — running in background",
+        message=f"Job {job_id!r} handed to the engine — it starts within 30 seconds",
     )
 
 

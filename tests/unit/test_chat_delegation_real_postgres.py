@@ -1915,3 +1915,38 @@ def test_a_new_installation_can_hand_on_work_and_erase_a_private_chat(empty_data
         await db_engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_run_now_is_handed_from_the_api_to_the_engine_once(empty_database):
+    from aria_engine.scheduler import EngineScheduler
+    from db.models import EngineCronJob
+
+    async def scenario():
+        db_engine = create_async_engine(empty_database)
+        async with db_engine.begin() as conn:
+            await conn.execute(text("CREATE SCHEMA aria_engine"))
+            await conn.run_sync(EngineCronJob.__table__.create)
+            await conn.execute(EngineCronJob.__table__.insert().values(
+                id="job", name="Job", schedule="0 0 3 * * *", agent_id="aria", enabled=False, payload="x",
+                payload_type="skill", metadata={"icon": "i"}))
+        asked, started = EngineScheduler.__new__(EngineScheduler), []
+        asked._db_engine, asked._running, asked._session_factory = (
+            db_engine, False, async_sessionmaker(db_engine, expire_on_commit=False))
+        assert await asked.trigger_job("job") is True and await asked.trigger_job("unknown") is False
+        engine = EngineScheduler.__new__(EngineScheduler)
+        engine._db_engine, engine._running, engine._active_executions = db_engine, True, {}
+        engine._session_factory = asked._session_factory
+
+        async def execute(**job):
+            started.append((job["job_id"], job["manual"]))
+
+        engine._execute_job = execute
+        await engine._run_requested()
+        await engine._run_requested()
+        await asyncio.sleep(0)
+        assert started == [("job", True)]
+        async with db_engine.connect() as conn:
+            assert (await conn.execute(select(EngineCronJob.__table__.c.metadata))).scalar_one() == {"icon": "i"}
+        await db_engine.dispose()
+
+    asyncio.run(scenario())

@@ -701,7 +701,7 @@ async def test_run_now_says_that_somebody_asked():
     scheduler = EngineScheduler.__new__(EngineScheduler)
     scheduler.get_job = AsyncMock(return_value={
         "agent_id": "aria", "payload_type": "prompt", "payload": "x", "session_mode": "isolated", "max_duration_seconds": 5})
-    scheduler._execute_job, scheduler._active_executions = AsyncMock(), {}
+    scheduler._execute_job, scheduler._active_executions, scheduler._running = AsyncMock(), {}, True
     assert await scheduler.trigger_job("off") is True
     await asyncio.sleep(0)
     assert scheduler._execute_job.call_args.kwargs["manual"] is True

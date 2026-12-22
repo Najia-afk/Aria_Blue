@@ -110,6 +110,7 @@ services:
       - ../../tests:/app/tests:ro
       - ../../pyproject.toml:/app/pyproject.toml:ro
       - ../../src/api:/app/src/api:ro
+      - ../../src/web:/app/src/web:ro
       - ../../scripts:/app/scripts:ro
       - ../../deploy/templates:/app/deploy/templates:ro
       - ../../deploy/compose-safe-defaults.patch:/app/deploy/compose-safe-defaults.patch:ro

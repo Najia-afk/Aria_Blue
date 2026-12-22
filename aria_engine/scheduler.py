@@ -81,7 +81,8 @@ except ImportError:
 
 from apscheduler.triggers.cron import CronTrigger
 from apscheduler.triggers.interval import IntervalTrigger
-from sqlalchemy import select, insert, update, delete, func
+from sqlalchemy import cast, select, insert, update, delete, func
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine, async_sessionmaker
 
 from aria_engine import runs
@@ -213,6 +214,8 @@ async def _scheduler_dispatch(
         )
 
 
+# In the metadata of a job's row: somebody asked for a run; the engine takes it at its next look.
+RUN_REQUESTED_KEY = "run_requested"
 _WEEKDAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
 
@@ -754,6 +757,18 @@ class EngineScheduler:
             logger.info("Reconciled %d/%d enabled cron jobs", registered, len(desired))
             self._last_reconcile_state = reconcile_state
 
+    async def _run_requested(self) -> None:
+        """Start the jobs somebody asked for on a page. Taking the request back first makes it one run."""
+        async with self._db_engine.begin() as conn:
+            taken = (await conn.execute(
+                update(EngineCronJob).where(EngineCronJob.metadata_json.has_key(RUN_REQUESTED_KEY))
+                .values(metadata_json=EngineCronJob.metadata_json.op("-")(RUN_REQUESTED_KEY))
+                .returning(EngineCronJob.id)
+            )).scalars().all()
+        for job_id in taken:
+            logger.info("Job %s was asked for: running it now", job_id)
+            await self.trigger_job(job_id)
+
     async def _reconcile_jobs_loop(self) -> None:
         """Pick up cross-process cron changes made through the DB-only API."""
         while self._running:
@@ -762,6 +777,7 @@ class EngineScheduler:
                 break
             try:
                 await self._load_jobs_from_db()
+                await self._run_requested()
             except Exception as exc:
                 logger.warning("Cron scheduler reconciliation failed: %s", exc)
 
@@ -1531,6 +1547,13 @@ class EngineScheduler:
         job = await self.get_job(job_id)
         if not job:
             return False
+        if not getattr(self, "_running", False):
+            # The API's scheduler starts nothing: a job needs what only the engine has (its skills, its files).
+            async with self._db_engine.begin() as conn:
+                await conn.execute(update(EngineCronJob).where(EngineCronJob.id == job_id).values(
+                    metadata_json=func.coalesce(EngineCronJob.metadata_json, cast({}, JSONB)).op("||")(
+                        cast({RUN_REQUESTED_KEY: datetime.now(timezone.utc).isoformat()}, JSONB))))
+            return True
 
         # Run in background task
         task = asyncio.create_task(
