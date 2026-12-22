@@ -224,7 +224,7 @@ async def list_campaigns(db: AsyncSession = Depends(get_db)):
 
     existing_ids = {c.id for c in campaigns}
     for entity in kg_campaigns:
-        eid = entity.name.lower().replace(" ", "_")
+        eid = (entity.properties or {}).get("campaign_id") or entity.name.lower().replace(" ", "_")
         if eid not in existing_ids:
             existing_ids.add(eid)
             props = entity.properties or {}

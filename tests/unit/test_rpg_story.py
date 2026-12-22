@@ -99,3 +99,14 @@ def test_an_unknown_session_is_not_found(rpg, wanted):
     with pytest.raises(HTTPException) as refused:
         asyncio.run(rpg.get_session_transcript(wanted, limit=50, db=None))
     assert refused.value.status_code == 404
+
+
+def test_a_campaign_that_has_a_file_and_a_node_is_listed_once(rpg, tmp_path):
+    _write(tmp_path / "campaigns/goblin_warrens/campaign.yaml", "id: goblin_warrens\ntitle: The Goblin Warrens of Ashveil\n")
+    node = SimpleNamespace(name="The Goblin Warrens of Ashveil", type="campaign", properties={"campaign_id": "goblin_warrens"}, updated_at=None)
+
+    class Nodes:
+        async def execute(self, statement):
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: [node]))
+
+    assert [c.id for c in asyncio.run(rpg.list_campaigns(db=Nodes()))] == ["goblin_warrens"]
