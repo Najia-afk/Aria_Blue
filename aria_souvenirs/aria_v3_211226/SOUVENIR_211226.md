@@ -16,6 +16,9 @@ window; it should not be used as evidence of the current deployment state.
 - Removing runtime files from a later tree does not remove older Git objects.
   Publication and any possible history remediation are separate owner
   decisions; no rewrite is authorized here.
+- A historical cleanup review warned that indiscriminate removal could delete
+  live or bind-mounted runtime files. Verify paths and runtime ownership before
+  cleanup; this is not a claim of a current defect.
 - Embedding-space changes require compatibility checks and a verified recovery
   plan before any migration. Do not infer a current migration requirement from
   this historical review.
