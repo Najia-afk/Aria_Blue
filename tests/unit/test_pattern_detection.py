@@ -178,3 +178,12 @@ def test_given_memories_are_answered_and_not_kept_and_a_detection_that_does_not_
     answer = asyncio.run(detection.detect(silent, keep=False, limit=2, now=NOW))
     assert silent.written() == [] and silent.commits == 0 and answer["stored"] is None
     assert 2 in next(params for sql, params in silent.sent if "FROM aria_data.semantic_memories" in sql).values()
+
+
+def test_findings_are_made_only_of_memories_that_agent_work_may_read_and_that_are_in_use():
+    import pattern_detection
+
+    query = pattern_detection.memories_read(_ago(14), None, 10).compile(dialect=postgresql.dialect())
+    values = list(query.params.values())
+    assert "sensitivity IN" in str(query) and ["public", "internal"] in values
+    assert "embedding_space" in values and "retired-v1" in values and "IS DISTINCT FROM" in str(query)

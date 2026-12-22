@@ -15,7 +15,7 @@ that number and its trend from the two halves of the period. The findings go to 
   topic_recurrence       memories that name a subject; the words of the job names and of the
                          activity actions are left out, read from the stored jobs and activities
 
-A private ticket is not read. Run rows are only read here (aria_engine/runs.py writes them).
+A private ticket is not read, nor a memory that agent work does not receive. Run rows are only read here (aria_engine/runs.py writes them).
 """
 from __future__ import annotations
 
@@ -27,7 +27,8 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 
 import pattern_findings as store
-from aria_engine import runs as engine_runs
+from aria_engine import memory_scope, runs as engine_runs
+from aria_engine.memory_v2 import RETIRED_SPACE
 from aria_engine.tickets import catalog
 from db.models import ActivityLog, EngineCronJob, EngineRun, SemanticMemory, SkillInvocation, Ticket, TicketEvent
 from pattern_findings import (
@@ -232,7 +233,12 @@ def call_totals_read(since: datetime):
 
 
 def memories_read(since: datetime, category: str | None, limit: int):
-    where = [SemanticMemory.created_at >= since, SemanticMemory.category.is_distinct_from(FORMER_CATEGORY)]
+    where = [
+        SemanticMemory.created_at >= since, SemanticMemory.category.is_distinct_from(FORMER_CATEGORY),
+        # The findings are shared with every agent, so whoever asks, they are made of what agent work may read.
+        memory_scope.readable(SemanticMemory, memory_scope.AGENT_WORK),
+        SemanticMemory.metadata_json["embedding_space"].astext.is_distinct_from(RETIRED_SPACE),
+    ]
     if category:
         where.append(SemanticMemory.category == category)
     return (
