@@ -93,6 +93,17 @@ main:has(.chat-container) > .container {
 .chat-status .dot.connecting { background: #ffc107; animation: pulse 1s infinite; }
 .chat-status .dot.error { background: #ff4444; }
 
+.delegation-snapshot {
+    flex: 0 0 auto;
+    max-height: 24vh;
+    overflow-y: auto;
+    padding: 8px 14px;
+    border-bottom: 1px solid var(--border-color, #333);
+}
+.delegation-agent h3, .delegation-card h4, .delegation-card p { margin: 4px 0; }
+.delegation-agent + .delegation-agent { margin-top: 10px; }
+.delegation-card { padding-left: 12px; }
+
 @keyframes pulse {
     0%, 100% { opacity: 1; }
     50% { opacity: 0.4; }
@@ -1267,6 +1278,8 @@ main:has(.chat-container) > .container {
                     onclick="endPrivateSession()">End now and delete the messages</button>
         </div>
 
+        <section id="delegationSnapshot" class="delegation-snapshot" aria-label="Delegated work" hidden></section>
+
         <!-- Messages -->
         <div class="chat-messages" id="chatMessages" style="position:relative;">
             <!-- Graph Path — auto-collapsed context trail -->
@@ -1345,6 +1358,8 @@ main:has(.chat-container) > .container {
 <script src="/static/vendor/js/marked.min.js"></script>
 <script src="/static/vendor/js/highlight.min.js"></script>
 <script src="/static/js/recall-sources.js?v={{ build_ts }}"></script>
+<script src="/static/js/delegation-cards.js?v={{ build_ts }}"></script>
+<script src="/static/js/delegation-poll.js?v={{ build_ts }}"></script>
 <script src="/static/js/session-children.js?v={{ build_ts }}"></script>
 <script src="/static/js/chat-context.js?v={{ build_ts }}"></script>
 <script src="/static/js/chat-attachments.js?v={{ build_ts }}"></script>
@@ -2031,6 +2046,26 @@ main:has(.chat-container) > .container {
     const userDisplayName = '{{ user_display_name | default("User") }}';
     let currentAgentId = 'aria';  // updated when session loads
 
+    let delegationEnabled = false;
+    try { delegationEnabled = localStorage.getItem('aria_delegation_cards_enabled') === 'true'; }
+    catch (_) { /* Storage may be disabled; leave the UI off. */ }
+    let delegationPoll = { setSession() {}, stop() {}, erase() {} };
+    if (delegationEnabled) {
+        try {
+            delegationPoll = AriaDelegationPoll.create({
+                enabled: true,
+                host: document.getElementById('delegationSnapshot'),
+                cards: AriaDelegationCards,
+                fetchSnapshot: sid => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store'}),
+                setTimer: (fn, delay) => setTimeout(fn, delay),
+                clearTimer: id => clearTimeout(id),
+            });
+        } catch (_) {
+            const host = document.getElementById('delegationSnapshot');
+            host.textContent = 'Delegated work unavailable.';
+            host.hidden = false;
+        }
+    }
     function composerSnapshot() {
         const input = document.getElementById('chatInput');
         return {
@@ -2199,6 +2234,7 @@ main:has(.chat-container) > .container {
 
     // ── Init ────────────────────────────────────────────────────
     document.addEventListener('DOMContentLoaded', async () => {
+        delegationPoll.setSession(sessionId);
         loadModelsEnhanced();
         loadAgents();
         watchRunningSessions();
@@ -2931,6 +2967,7 @@ main:has(.chat-container) > .container {
     async function switchSession(sid) {
         if (sid === sessionId) return;
 
+        delegationPoll.setSession(sid);
         closeWsIntentional();
 
         sessionEpoch++;
@@ -2999,6 +3036,7 @@ main:has(.chat-container) > .container {
     }
 
     async function createNewSession() {
+        delegationPoll.stop();
         closeWsIntentional();
         sessionEpoch++;
         chatRevision++;
@@ -3102,9 +3140,12 @@ main:has(.chat-container) > .container {
     async function endPrivateSession() {
         if (!sessionId || !sessionPrivate) return;
         if (!confirm('End this private session? Its messages are deleted now.')) return;
+        const erasingSession = sessionId;
+        delegationPoll.erase(erasingSession);
         try {
-            const resp = await fetch(`/api/engine/chat/sessions/${sessionId}`, { method: 'DELETE' });
+            const resp = await fetch(`/api/engine/chat/sessions/${erasingSession}`, { method: 'DELETE' });
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            if (sessionId !== erasingSession) { loadSessions(); return; }
             closeWsIntentional();
             document.getElementById('chatMessages').querySelectorAll('.message').forEach(el => el.remove());
             document.getElementById('chatInput').disabled = true;
@@ -3119,6 +3160,7 @@ main:has(.chat-container) > .container {
     async function deleteSession(sid) {
         if (!confirm('Permanently delete this session? Use archive to keep the data.')) return;
 
+        delegationPoll.erase(sid);
         try {
             await fetch(`/api/engine/sessions/${sid}`, { method: 'DELETE' });
             allSessions = allSessions.filter(s => s.id !== sid);
@@ -3904,6 +3946,7 @@ main:has(.chat-container) > .container {
                 return null;
             }
             sessionId = createdId;
+            delegationPoll.setSession(createdId);
             currentAgentId = selectedAgent;
             // One private session per tick of the box: the next chat is kept again.
             if (document.getElementById('privateNext')) document.getElementById('privateNext').checked = false;

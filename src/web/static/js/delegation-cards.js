@@ -7,7 +7,7 @@ const AriaDelegationCards = (() => {
         withdrawn: 'Withdrawn',
         abandoned: 'Abandoned — work may still be running.',
         unknown: 'Status unknown — work may still be running.',
-        unavailable: 'Result unavailable — lineage not established.',
+        unavailable: 'Result unavailable — lineage not established; work may still be running.',
         done: 'Completed',
         cut: 'Cut short',
         failed: 'Failed',

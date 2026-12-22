@@ -138,6 +138,10 @@ test('unknown, mismatched and unavailable snapshots do not show results', () => 
     assert.ok(view.fail(request));
     assert.match(text(host), /Delegated work unavailable/);
     request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot([row('unavailable')])));
+    assert.match(text(host), /work may still be running/);
+    assert.ok(!text(host).includes('answer'));
+    request = view.begin(parent);
     assert.ok(view.apply(request, snapshot([], true, false)));
     assert.ok(host.hidden);
     assert.equal(view.apply(request, snapshot([row()])), false);
