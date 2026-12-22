@@ -73,6 +73,7 @@ async def test_trigger_job_passes_job_name_to_execute_job():
     scheduler.get_job = fake_get_job  # type: ignore[method-assign]
     scheduler._execute_job = fake_execute_job  # type: ignore[method-assign]
 
+    scheduler._running = True  # the engine's; the API's hands the request on
     assert await scheduler.trigger_job("work_cycle") is True
     await asyncio.wait_for(finished.wait(), timeout=1)
     assert captured["job_name"] == "Work Cycle"
