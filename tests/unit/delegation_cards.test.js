@@ -109,6 +109,18 @@ test('partial snapshots hide old results without treating unseen entries as dele
     assert.ok(!text(host).includes('answer'));
 });
 
+test('a filtered snapshot is labeled partial and only displays freshly supplied entries', () => {
+    const host = new Element('section');
+    const view = cards.snapshotView(host);
+    let request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot([row()])));
+    request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot([row('claimed')], false)));
+    assert.match(text(host), /Partial snapshot — more work may exist/);
+    assert.match(text(host), /In progress/);
+    assert.ok(!text(host).includes('answer'));
+});
+
 test('unknown, mismatched and unavailable snapshots do not show results', () => {
     const host = new Element('section');
     const view = cards.snapshotView(host);
