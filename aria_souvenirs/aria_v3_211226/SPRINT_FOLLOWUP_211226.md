@@ -47,3 +47,21 @@ exact-revision evidence and outstanding gates in one place. Preserve private
 material and concurrent work, and request at most the process-approved batched
 question to Aria. This is a future-process lesson, not evidence that any agent
 has read or consented to it.
+
+## Later coordination handoff
+
+See the [daily checkpoint](SOUVENIR_211226.md#later-coordination-checkpoint--2026-12-21)
+for exact candidate and evidence limits. The following are planning topics,
+not new tickets or permission to operate on production data:
+
+- Validate and integrate the exact release candidate separately from deployment;
+  verify the running revision and runtime state before drawing conclusions.
+- Extend source-linked recall in small, measured slices. Preserve source
+  provenance and access boundaries; evaluate synthetic results before any
+  live indexing, exposure, embedding migration or backfill. Reuse existing
+  memory-weight controls rather than duplicating them.
+- Complete background-work delivery only after the authentication, reliability,
+  lease and performance gaps in the daily checkpoint are addressed.
+- Check current code and backlog before assigning identifiers. Any new ticket
+  must meet the existing AA+ format and evaluate constraints 0–10; these
+  topics are not implementation-ready specifications.

@@ -211,3 +211,52 @@ See the [history summary](COMMIT_LEDGER_211226.md) and
   disabled. The query path may perform a gateway metadata lookup before
   refusing provider-direct inference; this is not a claim of zero network
   activity or verified embedding-space compatibility.
+
+## Later coordination checkpoint — 2026-12-21
+
+This checkpoint distinguishes the previously published source and observed
+deployment above from later isolated candidates. The status below describes
+the recorded review, not necessarily the current runtime.
+
+- **Release candidate:** `3a705eea6e2c7cc66647f4213e30f3d43b51e26b`
+  adds the historical cleanup caution to `79f6edbc`. The coordinator reported
+  3,754 offline tests passed, three skipped and 61 warnings on `79f6edbc`;
+  24 proxy tests passed separately. On `3a705eea`, 222 focused Python tests,
+  103 documentation tests and 14 Node tests passed separately. The candidate
+  was published on a review-only branch, not deployed; GitHub CI remained
+  unverified at this checkpoint.
+- **Security and interface:** the candidate clarifies security events and
+  advisory information and adds manual collapse for scheduled chat messages.
+  A CVE or GHSA identifies a reported vulnerability or advisory, not proof
+  of exploitation; the stored inventory may be stale, and affected versions
+  and impact require checking the official advisory. No blanket security
+  clearance or automatic upgrade is implied.
+- **Recall:** the candidate retains available source identifiers when
+  combining equal-text search results, improves opening distinct memory search
+  sources, and separates embedding topology from recall counts. Identifiers
+  are not verified links, revisions or evidence spans. Separate offline
+  synthetic fixtures exercise source/revision/span citations, duplicate
+  provenance and scope; they are not a live index or production recall.
+  Aria's existing memory-weight controls remain distinct from that experiment.
+- **Embeddings:** archive semantic search and backfill remain held. Gateway
+  accounting, embedding-space compatibility and recovery must be established
+  before a migration or backfill; metadata discovery may precede the
+  inference guard.
+- **Background ticket work — IN PROGRESS:** a separate, unpublished candidate
+  uses existing delegation or ticket queuing and adds scoped, paginated queue
+  snapshots and final-message metadata. A successor adds up to five seconds
+  for an orderly current executor tick before cancellation and lease recovery.
+  The author reported four focused synthetic Python 3.14
+  tests for that shutdown change; compatible-dependency validation remains
+  open. An earlier 134-test run borrowed a Python 3.13 pytest installation
+  and is not Python 3.14 environment validation. These candidates are not
+  deployed.
+  Automatic browser or original-chat notifications, receipt recovery,
+  durable replay/deduplication, active cancellation and lease fencing remain
+  unimplemented. Browser delivery also needs verified operator authentication
+  across every ingress; the queue query needs performance review. Lease retries
+  can repeat side effects.
+
+The [planning handoff](SPRINT_FOLLOWUP_211226.md#later-coordination-handoff)
+records the remaining decisions without treating them as ready-to-execute
+tickets. Preserve original data and Aria's existing tools and judgment.
