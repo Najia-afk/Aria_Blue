@@ -20,6 +20,11 @@ const loadSource = extract('    async function loadSession(sid, { refresh = fals
 const first = '11111111-1111-4111-8111-111111111111';
 const second = '22222222-2222-4222-8222-222222222222';
 
+test('private end button resolves its handler from the page', () => {
+    assert.match(template, /onclick="endPrivateSession\(\)"/);
+    assert.match(template, /window\.endPrivateSession = endPrivateSession;/);
+});
+
 function harness() {
     const input = {value: 'private draft', disabled: false, placeholder: ''};
     const message = {removed: false, remove() { this.removed = true; }};
