@@ -7,7 +7,7 @@ const vm = require('node:vm');
 const template = fs.readFileSync(path.join(__dirname, '../../src/web/templates/memory_search.html'), 'utf8');
 const script = template.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 
-function page() {
+function page(types = []) {
     const elements = new Map();
     function element(tag) {
         return {
@@ -21,10 +21,12 @@ function page() {
         };
     }
     const document = {
-        querySelectorAll: () => [],
+        querySelectorAll: selector => selector === '#typeChips .chip'
+            ? types.map(type => ({ dataset: { type } })) : [],
         addEventListener() {},
         createElement: element,
         createDocumentFragment: () => element('fragment'),
+        contains: () => true,
         getElementById(id) {
             if (!elements.has(id)) elements.set(id, element(id));
             return elements.get(id);
@@ -37,6 +39,90 @@ function page() {
     vm.runInContext(script, context);
     return context;
 }
+
+function chip(type) {
+    return { dataset: { type }, classList: { toggle() {} }, setAttribute() {} };
+}
+
+function answer(results, notSearched = {}) {
+    return { ok: true, json: async () => ({ results, not_searched: notSearched }) };
+}
+
+test('an older response cannot replace the loading state of a newer store selection', async () => {
+    const p = page(['semantic']);
+    const requests = [];
+    p.fetch = url => new Promise(resolve => requests.push({ url, resolve }));
+
+    p.document.getElementById('searchInput').value = 'old';
+    const old = p.doSearch();
+    p.toggleChip(chip('semantic'));
+    p.toggleChip(chip('kv'));
+    p.document.getElementById('searchInput').value = 'new';
+    const current = p.doSearch();
+    assert.match(requests[0].url, /query=old.*types=semantic/);
+    assert.match(requests[1].url, /query=new.*types=kv/);
+
+    requests[0].resolve(answer([{ type: 'semantic_memory', id: 'old', title: 'old' }]));
+    await old;
+    assert.equal(p.document.getElementById('resultsContainer').children[0].className, 'results-loading');
+    assert.equal(p.document.getElementById('searchMeta').style.display, 'none');
+
+    requests[1].resolve(answer([{ type: 'kv_memory', id: 'new', title: 'new' }]));
+    await current;
+    assert.equal(p.document.getElementById('resultCount').textContent, '1 result');
+    assert.equal(p.document.getElementById('searchMeta').style.display, 'flex');
+    assert.deepEqual(Array.from(vm.runInContext('[...activeTypes]', p)), ['kv']);
+});
+
+test('an older failure cannot replace current results, status, or the selected item', async () => {
+    const p = page(['semantic']);
+    const requests = [];
+    p.fetch = url => {
+        if (url.includes('/item?')) {
+            return Promise.resolve({
+                ok: true, json: async () => ({ type: 'semantic_memory', id: 'new', title: 'selected', text: 'full' }),
+            });
+        }
+        return new Promise(resolve => requests.push({ url, resolve }));
+    };
+
+    p.document.getElementById('searchInput').value = 'old';
+    const old = p.doSearch();
+    p.document.getElementById('searchInput').value = 'new';
+    const current = p.doSearch();
+    requests[1].resolve(answer(
+        [{ type: 'semantic_memory', id: 'new', title: 'new', content: 'snippet' }],
+        { working: 'unavailable' },
+    ));
+    await current;
+    const container = p.document.getElementById('resultsContainer');
+    const selected = container.children[0];
+    await selected.children[0].children[1].listeners.click();
+
+    requests[0].resolve({ ok: false, status: 503 });
+    await old;
+    assert.equal(container.children[0], selected);
+    assert.equal(p.document.getElementById('resultCount').textContent, '1 result');
+    assert.equal(p.document.getElementById('notSearched').textContent, 'Not searched: working (unavailable)');
+    assert.equal(p.document.getElementById('itemPanel').hidden, false);
+    assert.equal(p.document.getElementById('itemTitle').textContent, 'selected');
+    assert.equal(p.document.getElementById('itemText').textContent, 'full');
+});
+
+test('resubmitting the same query with no selected stores supersedes the earlier search', async () => {
+    const p = page(['semantic']);
+    let resolveOld;
+    p.fetch = () => new Promise(resolve => { resolveOld = resolve; });
+    p.document.getElementById('searchInput').value = 'same';
+    const old = p.doSearch();
+    p.toggleChip(chip('semantic'));
+    await p.doSearch();
+
+    resolveOld(answer([{ type: 'semantic_memory', id: 'old', title: 'old' }]));
+    await old;
+    assert.equal(p.document.getElementById('resultCount').textContent, '0 results');
+    assert.equal(p.document.getElementById('resultsContainer').children[0].className, 'no-results');
+});
 
 test('same-text sources remain individually openable; only the same item collapses', () => {
     const p = page();

@@ -105,6 +105,7 @@ const TYPE_LABELS = {
 };
 let activeTypes = new Set([...document.querySelectorAll('#typeChips .chip')].map(chip => chip.dataset.type));
 let itemOpener = null;
+let latestSearch = 0;
 
 document.addEventListener('keydown', e => {
     if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
@@ -170,6 +171,7 @@ function mergeResults(answers) {
 async function doSearch() {
     const q = document.getElementById('searchInput').value.trim();
     if (!q) return;
+    const search = ++latestSearch;
     closeItem();
     const container = document.getElementById('resultsContainer');
     container.replaceChildren(node('div', 'results-loading', 'Searching the selected stores…'));
@@ -178,6 +180,7 @@ async function doSearch() {
     const types = [...activeTypes];
     const answers = await Promise.all(types.map(type =>
         searchStore(type, q).catch(error => ({ results: [], not_searched: { [type]: error.message } }))));
+    if (search !== latestSearch) return;
     const notSearched = [...new Set(answers.flatMap(answer => Object.entries(answer.not_searched || {}))
         .map(([store, why]) => `${store} (${why})`))];
     renderResults(mergeResults(answers), answers.reduce((n, answer) => n + (answer.results || []).length, 0), q, notSearched);

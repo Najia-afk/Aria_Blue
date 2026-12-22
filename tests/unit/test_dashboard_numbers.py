@@ -1030,3 +1030,86 @@ def test_memory_search_opens_an_item_whole_by_keyboard_and_asks_for_no_access_to
     for selector in (".result-content", ".result-footer", ".item-fields dt", ".chip.active", ".type-badge", ".search-btn"):
         assert viewer.evaluate(CONTRAST, selector) >= 4.5, selector
     assert seen.errors == []
+
+
+def test_memory_search_keeps_latest_results_and_selection_when_older_answers_arrive(viewer, dashboard):  # noqa: F811
+    viewer.context.set_offline(True)
+    viewer.add_init_script("""(() => {
+        const nativeFetch = window.fetch.bind(window);
+        window.__searchRequests = [];
+        window.fetch = (input, options) => {
+            const url = new URL(input instanceof Request ? input.url : input, location.href);
+            if (url.pathname === '/api/memory-search') {
+                return new Promise(resolve => window.__searchRequests.push({
+                    query: url.searchParams.get('query'), store: url.searchParams.get('types'), resolve
+                }));
+            }
+            if (url.pathname === '/api/memory-search/item') {
+                return Promise.resolve(new Response(JSON.stringify({
+                    type: 'kv_memory', id: 'new-id', title: 'Selected current item', text: 'Complete current item'
+                }), {status: 200, headers: {'Content-Type': 'application/json'}}));
+            }
+            return nativeFetch(input, options);
+        };
+    })()""")
+    seen = open_page(viewer, dashboard, "/memory-search")
+    viewer.evaluate("""() => {
+        window.__finishedSearches = [];
+        const original = window.doSearch;
+        window.doSearch = () => {
+            const query = document.getElementById('searchInput').value;
+            const done = original();
+            done.then(() => window.__finishedSearches.push(query));
+            return done;
+        };
+    }""")
+
+    for store in ("kv", "working", "thought", "lesson", "archive"):
+        viewer.locator(f'[data-type="{store}"]').click()
+    for query in ("old-one", "old-two"):
+        viewer.fill("#searchInput", query)
+        viewer.press("#searchInput", "Enter")
+    viewer.locator('[data-type="semantic"]').click()
+    viewer.locator('[data-type="kv"]').click()
+    viewer.locator('[data-type="working"]').click()
+    viewer.fill("#searchInput", "new")
+    viewer.press("#searchInput", "Enter")
+    settle(viewer, "window.__searchRequests.length === 4")
+    assert viewer.locator('[data-type="semantic"]').get_attribute("aria-pressed") == "false"
+    assert viewer.locator('[data-type="kv"]').get_attribute("aria-pressed") == "true"
+    assert viewer.locator('[data-type="working"]').get_attribute("aria-pressed") == "true"
+
+    def answer(query, store, status, body):
+        viewer.evaluate("""([query, store, status, body]) => {
+            const request = window.__searchRequests.find(r => r.query === query && r.store === store);
+            request.resolve(new Response(JSON.stringify(body), {
+                status, headers: {'Content-Type': 'application/json'}
+            }));
+        }""", [query, store, status, body])
+
+    answer("old-one", "semantic", 200, {"results": [
+        {"type": "semantic_memory", "id": "old-id", "title": "Old result", "content": "old"},
+    ]})
+    settle(viewer, "window.__finishedSearches.includes('old-one')")
+    assert viewer.locator(".results-loading").is_visible()
+    assert viewer.locator("#searchMeta").is_hidden()
+
+    answer("new", "kv", 200, {"results": [
+        {"type": "kv_memory", "id": "new-id", "title": "New result", "content": "new snippet"},
+    ]})
+    answer("new", "working", 503, {})
+    settle(viewer, "window.__finishedSearches.includes('new')")
+    assert viewer.locator("#resultCount").text_content() == "1 result"
+    assert viewer.locator("#notSearched").text_content() == "Not searched: working (503)"
+    viewer.locator(".result-title").click()
+    settle(viewer, "document.getElementById('itemNote').textContent.startsWith('Read-only')")
+
+    answer("old-two", "semantic", 503, {})
+    settle(viewer, "window.__finishedSearches.includes('old-two')")
+    assert viewer.locator(".result-card.open .result-title").text_content() == "New result"
+    assert viewer.locator("#resultCount").text_content() == "1 result"
+    assert viewer.locator("#notSearched").text_content() == "Not searched: working (503)"
+    assert viewer.locator("#itemTitle").text_content() == "Selected current item"
+    assert viewer.locator("#itemText").text_content() == "Complete current item"
+    assert not [request for request in seen.requests if request.startswith("/api/memory-search")]
+    assert seen.errors == []
