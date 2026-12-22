@@ -56,11 +56,12 @@
         color: var(--text-secondary);
         font-size: 0.9rem;
     }
-    .stat-card.critical h3 { color: #ef4444; }
-    .stat-card.high h3 { color: #f97316; }
-    .stat-card.medium h3 { color: #eab308; }
-    .stat-card.low h3 { color: #22c55e; }
-    .stat-card.blocked h3 { color: #a855f7; }
+    .stat-card { border-top: 3px solid var(--accent-primary); }
+    .stat-card.critical { border-top-color: var(--security-red); }
+    .stat-card.high { border-top-color: var(--security-orange); }
+    .stat-card.medium { border-top-color: var(--security-amber); }
+    .stat-card.low { border-top-color: var(--security-green); }
+    .stat-card.blocked { border-top-color: var(--security-purple); }
     
     /* Table */
     .data-table {
@@ -98,11 +99,11 @@
         font-weight: 600;
         text-transform: uppercase;
     }
-    .threat-badge.CRITICAL { background: rgba(239,68,68,0.2); color: #ef4444; }
-    .threat-badge.HIGH { background: rgba(249,115,22,0.2); color: #f97316; }
-    .threat-badge.MEDIUM { background: rgba(234,179,8,0.2); color: #eab308; }
-    .threat-badge.LOW { background: rgba(34,197,94,0.2); color: #22c55e; }
-    .threat-badge.NONE { background: rgba(100,100,100,0.2); color: #888; }
+    .threat-badge.CRITICAL { background: rgba(239,68,68,0.15); color: var(--security-red); }
+    .threat-badge.HIGH { background: rgba(249,115,22,0.15); color: var(--security-orange); }
+    .threat-badge.MEDIUM, .threat-badge.MODERATE { background: rgba(234,179,8,0.15); color: var(--security-amber); }
+    .threat-badge.LOW { background: rgba(34,197,94,0.15); color: var(--security-green); }
+    .threat-badge.NONE, .threat-badge.UNKNOWN { background: var(--bg-tertiary); color: var(--text-primary); }
     
     /* Blocked Badge */
     .blocked-badge {
@@ -112,8 +113,8 @@
         font-size: 11px;
         font-weight: 500;
     }
-    .blocked-badge.yes { background: rgba(239,68,68,0.2); color: #ef4444; }
-    .blocked-badge.no { background: rgba(34,197,94,0.2); color: #22c55e; }
+    .blocked-badge.yes { background: rgba(239,68,68,0.15); color: var(--security-red); }
+    .blocked-badge.no { background: rgba(34,197,94,0.15); color: var(--security-green); }
     
     /* Pattern Tags */
     .pattern-tag {
@@ -121,13 +122,11 @@
         padding: 2px 8px;
         margin: 2px;
         background: rgba(124,58,237,0.2);
-        color: #a78bfa;
+        color: var(--security-purple);
         border-radius: 4px;
         font-size: 11px;
         font-family: monospace;
     }
-    
-    /* Input Preview */
     .input-preview {
         max-width: 300px;
         overflow: hidden;
@@ -149,10 +148,41 @@
         margin-bottom: 20px;
         opacity: 0.5;
     }
+    .security-page {
+        --security-red: #fecaca;
+        --security-orange: #fed7aa;
+        --security-amber: #fde68a;
+        --security-green: #a7f3d0;
+        --security-purple: #ddd6fe;
+    }
+    [data-theme="light"] .security-page {
+        --security-red: #991b1b;
+        --security-orange: #9a3412;
+        --security-amber: #78350f;
+        --security-green: #065f46;
+        --security-purple: #5b21b6;
+    }
+    .security-page a { color: var(--security-purple); }
+    .security-page :is(a, button, input, select):focus-visible {
+        outline: 3px solid var(--security-purple);
+        outline-offset: 3px;
+    }
+    .table-scroll { overflow-x: auto; max-width: 100%; margin-bottom: 24px; }
+    .table-scroll .data-table { min-width: 680px; }
+    .guard-name { border-left: 4px solid var(--accent-primary); }
+    .guard-action { background: var(--bg-tertiary); color: var(--text-primary); border: 1px solid var(--accent-primary); border-radius: 6px; padding: 8px 10px; cursor: pointer; }
+    .security-note { border-left: 4px solid var(--accent-primary); background: var(--bg-secondary); padding: 12px 16px; margin: 12px 0; color: var(--text-primary); }
+    .security-page .page-header h2 { color: var(--text-primary); }
+    .security-page .data-table th { background: var(--bg-tertiary); color: var(--text-primary); }
+    @media (max-width: 600px) {
+        .search-box { min-width: 0; width: 100%; }
+        .table-scroll .data-table { min-width: 680px; }
+    }
 </style>
 {% endblock %}
 
 {% block content %}
+<div class="security-page">
 <div class="page-header">
     <h1>🛡️ Security Events</h1>
     <p>Monitor security threats, prompt injection attempts, and blocked requests</p>
@@ -163,6 +193,7 @@
     <h2>Guards</h2>
     <p id="guards-state">Loading...</p>
 </div>
+<div class="table-scroll" role="region" aria-label="Guards" tabindex="0">
 <table class="data-table" id="guards-table">
     <thead>
         <tr>
@@ -170,16 +201,20 @@
             <th>Last refusal</th>
             <th>24 hours</th>
             <th>7 days</th>
+            <th>Event rows</th>
         </tr>
     </thead>
     <tbody id="guards-body"></tbody>
 </table>
+</div>
 
 <!-- Advisories held against what is installed (S-214) -->
 <div class="page-header">
     <h2>Advisories on what is installed</h2>
     <p id="advisory-state">Loading...</p>
 </div>
+<p class="security-note">GHSA identifiers name GitHub Security Advisories; CVE identifiers name publicly catalogued vulnerabilities. An advisory indicates a reported issue, not proof of exploitation. Components and versions come from the stored inventory and may be out of date. This watch stores no issue description or affected ranges: check the official advisory for impact, affected versions and remediation. Fixed versions are source-reported, not an automatic upgrade recommendation.</p>
+<div class="table-scroll" role="region" aria-label="Installed component advisories" tabindex="0">
 <table class="data-table" id="advisories-table">
     <thead>
         <tr>
@@ -190,12 +225,14 @@
             <th>Fixed in</th>
             <th>Where</th>
             <th>First seen</th>
+            <th>Next action</th>
         </tr>
     </thead>
     <tbody id="advisories-body">
-        <tr><td colspan="7" class="empty-state">Loading...</td></tr>
+        <tr><td colspan="8" class="empty-state">Loading...</td></tr>
     </tbody>
 </table>
+</div>
 
 <!-- Stats Cards -->
 <div class="stats-grid" id="stats-grid">
@@ -226,18 +263,18 @@
 </div>
 
 <div class="page-controls">
-    <input type="text" class="search-box" id="search-input" placeholder="Search patterns, types, sources...">
-    <select class="filter-select" id="guard-filter">
+    <input type="text" class="search-box" id="search-input" aria-label="Search current event page" placeholder="Search patterns, types, sources, previews...">
+    <select class="filter-select" id="guard-filter" aria-label="Filter by guard">
         <option value="">All Guards</option>
     </select>
-    <select class="filter-select" id="level-filter">
+    <select class="filter-select" id="level-filter" aria-label="Filter current page by threat level">
         <option value="">All Threat Levels</option>
         <option value="CRITICAL">Critical</option>
         <option value="HIGH">High</option>
         <option value="MEDIUM">Medium</option>
         <option value="LOW">Low</option>
     </select>
-    <select class="filter-select" id="blocked-filter">
+    <select class="filter-select" id="blocked-filter" aria-label="Filter current page by blocked status">
         <option value="">All Requests</option>
         <option value="blocked">Blocked Only</option>
         <option value="allowed">Allowed Only</option>
@@ -245,7 +282,8 @@
     <button class="btn btn-primary" onclick="loadSecurityEvents()">Refresh</button>
 </div>
 
-<div id="events-container" style="overflow-x:auto;max-width:100%;">
+<p id="events-scope" class="security-note" tabindex="-1">Events: all guards, all time. Search, level and status filters apply to the current page only. Stored input previews are shown and may be sensitive; a detailed event view is unavailable.</p>
+<div id="events-container" class="table-scroll" role="region" aria-label="Security event rows" tabindex="0">
     <table class="data-table" id="events-table">
         <thead>
             <tr>
@@ -264,11 +302,14 @@
     </table>
     <div id="events-pagination"></div>
 </div>
+</div>
 {% endblock %}
 
 {% block extra_js %}
 <script data-page-script>
     let allEvents = [];
+    let eventRequest = 0;
+    let eventState = 'loading';
 
     async function loadSecurityStats() {
         try {
@@ -286,22 +327,27 @@
     let eventsPager;
 
     async function loadSecurityEvents(page = 1, limit = 25) {
+        const request = ++eventRequest;
+        allEvents = [];
+        eventState = 'loading';
+        document.getElementById('events-pagination').innerHTML = '';
         document.getElementById('events-body').innerHTML = '<tr><td colspan="7" class="empty-state">Loading...</td></tr>';
 
         try {
             const guard = document.getElementById('guard-filter').value;
             const ofGuard = guard ? `&guard=${encodeURIComponent(guard)}` : '';
             const data = await fetchAriaData(`${window.ARIA_API_BASE_URL}/security-events?limit=${limit}&page=${page}${ofGuard}`);
+            if (request !== eventRequest) return;
             allEvents = data.items || data;
-            renderEvents(allEvents);
+            eventState = 'ready';
+            filterEvents();
             loadSecurityStats();
-            if (eventsPager && data.pages) eventsPager.update(data);
+            if (eventsPager && data.pages !== undefined) eventsPager.update(data);
         } catch (e) {
-            document.getElementById('events-body').innerHTML = `
-                <tr><td colspan="7" class="empty-state">
-                    <div>Could not load security events</div>
-                    <div style="font-size:12px;margin-top:10px">${e.message}</div>
-                </td></tr>`;
+            if (request !== eventRequest) return;
+            eventState = 'failed';
+            document.getElementById('events-body').innerHTML =
+                '<tr><td colspan="7" class="empty-state">Could not load security events. Try Refresh.</td></tr>';
         }
     }
 
@@ -312,8 +358,7 @@
                     <svg fill="currentColor" viewBox="0 0 16 16">
                         <path d="M8 16A8 8 0 1 0 8 0a8 8 0 0 0 0 16zm.93-9.412-1 4.705c-.07.34.029.533.304.533.194 0 .487-.07.686-.246l-.088.416c-.287.346-.92.598-1.465.598-.703 0-1.002-.422-.808-1.319l.738-3.468c.064-.293.006-.399-.287-.47l-.451-.081.082-.381 2.29-.287zM8 5.5a1 1 0 1 1 0-2 1 1 0 0 1 0 2z"/>
                     </svg>
-                    <div>No security events recorded</div>
-                    <div style="font-size:14px;margin-top:10px">Aria's defenses are monitoring for threats</div>
+                    <div>No matching event rows on this page.</div>
                 </td></tr>`;
             return;
         }
@@ -324,24 +369,27 @@
             const patterns = (e.threat_patterns || []).map(p => 
                 `<span class="pattern-tag">${escapeHtml(p)}</span>`
             ).join('');
-            const blockedClass = e.blocked ? 'yes' : 'no';
-            const blockedText = e.blocked ? '🚫 Blocked' : '✅ Allowed';
+            const blockedClass = e.blocked === true ? 'yes' : e.blocked === false ? 'no' : '';
+            const blockedText = e.blocked === true ? 'Blocked' : e.blocked === false ? 'Allowed' : 'Unknown';
+            const level = String(e.threat_level || 'UNKNOWN').toUpperCase();
+            const levelClass = ['CRITICAL', 'HIGH', 'MEDIUM', 'LOW', 'NONE'].includes(level) ? level : 'UNKNOWN';
             const preview = escapeHtml(e.input_preview || '');
             
             html += `<tr>
-                <td>${time}</td>
-                <td><span class="threat-badge ${e.threat_level}">${e.threat_level}</span></td>
+                <td>${escapeHtml(time)}</td>
+                <td><span class="threat-badge ${levelClass}">${escapeHtml(level)}</span></td>
                 <td>${escapeHtml(e.threat_type)}</td>
                 <td>${patterns || '-'}</td>
                 <td>${escapeHtml(e.source) || '-'}</td>
                 <td><span class="blocked-badge ${blockedClass}">${blockedText}</span></td>
-                <td><div class="input-preview" title="${escapeHtml(preview)}">${preview || '-'}</div></td>
+                <td><div class="input-preview" title="${preview}">${preview || '-'}</div></td>
             </tr>`;
         });
         document.getElementById('events-body').innerHTML = html;
     }
 
     function filterEvents() {
+        if (eventState !== 'ready') return;
         const search = document.getElementById('search-input').value.toLowerCase();
         const levelFilter = document.getElementById('level-filter').value;
         const blockedFilter = document.getElementById('blocked-filter').value;
@@ -364,7 +412,7 @@
         if (blockedFilter === 'blocked') {
             filtered = filtered.filter(e => e.blocked);
         } else if (blockedFilter === 'allowed') {
-            filtered = filtered.filter(e => !e.blocked);
+            filtered = filtered.filter(e => e.blocked === false);
         }
         
         renderEvents(filtered);
@@ -380,6 +428,27 @@
         return `${run} The last complete run is ${data.last_ok_age_hours} hours old.`;
     }
 
+    function advisoryLink(id) {
+        if (typeof id !== 'string') return '';
+        if (/^GHSA-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}-[23456789cfghjmpqrvwx]{4}$/.test(id))
+            return `https://github.com/advisories/${id}`;
+        if (/^CVE-[0-9]{4}-[0-9]{4,19}$/.test(id))
+            return `https://nvd.nist.gov/vuln/detail/${id}`;
+        return '';
+    }
+
+    function advisoryIdentifier(id) {
+        const label = escapeHtml(typeof id === 'string' && id ? id : 'Unknown advisory');
+        const url = advisoryLink(id);
+        return url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>` : label;
+    }
+
+    function advisorySeverity(value) {
+        const severity = typeof value === 'string' ? value.toUpperCase() : 'UNKNOWN';
+        const category = ['CRITICAL', 'HIGH', 'MODERATE', 'MEDIUM', 'LOW'].includes(severity) ? severity : 'UNKNOWN';
+        return `<span class="threat-badge ${category}">${escapeHtml(category === 'UNKNOWN' ? 'Unknown' : severity)}</span>`;
+    }
+
     async function loadAdvisories() {
         const state = document.getElementById('advisory-state');
         const body = document.getElementById('advisories-body');
@@ -389,17 +458,18 @@
             const none = data.state === 'current' ? 'No open advisory.' : 'No open advisory is stored, and no complete recent run says there is none.';
             body.innerHTML = data.advisories.length ? data.advisories.map(adv => `
                 <tr>
-                    <td><a href="${escapeHtml(adv.url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(adv.advisory_id)}</a></td>
-                    <td>${escapeHtml(adv.name)}</td>
-                    <td>${escapeHtml(adv.version)}</td>
-                    <td>${escapeHtml(adv.severity)}</td>
-                    <td>${escapeHtml((adv.fixed_versions || []).join(', ')) || '-'}</td>
-                    <td>${escapeHtml((adv.where || []).join(', '))}</td>
-                    <td>${escapeHtml(new Date(adv.first_seen).toLocaleDateString())}</td>
-                </tr>`).join('') : `<tr><td colspan="7" class="empty-state">${escapeHtml(none)}</td></tr>`;
+                    <td>${advisoryIdentifier(adv.advisory_id)}${(Array.isArray(adv.aliases) ? adv.aliases : []).map(id => `<br>${advisoryIdentifier(id)}`).join('')}</td>
+                    <td>${escapeHtml(adv.name || 'Unknown')}</td>
+                    <td>${escapeHtml(adv.version || 'Unknown')}</td>
+                    <td>${advisorySeverity(adv.severity)}</td>
+                    <td>${escapeHtml((adv.fixed_versions || []).join(', ')) || 'Unknown'}</td>
+                    <td>${escapeHtml((adv.where || []).join(', ')) || 'Unknown'}</td>
+                    <td>${escapeHtml(adv.first_seen ? new Date(adv.first_seen).toLocaleDateString() : 'Unknown')}</td>
+                    <td>Impact and affected ranges: unknown. Check the official advisory for a suitable fix; verify compatibility before updating.</td>
+                </tr>`).join('') : `<tr><td colspan="8" class="empty-state">${escapeHtml(none)}</td></tr>`;
         } catch (e) {
             state.textContent = 'The advisory list could not be read: nothing is known about what is installed.';
-            body.innerHTML = '';
+            body.innerHTML = '<tr><td colspan="8" class="empty-state">Advisories unavailable.</td></tr>';
         }
     }
 
@@ -408,6 +478,17 @@
         const cell = document.createElement('td');
         cell.textContent = text;
         row.appendChild(cell);
+    }
+
+    function showGuardEvents(guard, label) {
+        document.getElementById('guard-filter').value = guard;
+        document.getElementById('search-input').value = '';
+        document.getElementById('level-filter').value = '';
+        document.getElementById('blocked-filter').value = '';
+        const scope = document.getElementById('events-scope');
+        scope.textContent = `Event rows for ${label}, all time—not filtered to either the 24-hour or 7-day count. Repeated refusals may share one row. Search, level and status filters apply to the current page only. Stored input previews are shown and may be sensitive; a detailed event view is unavailable.`;
+        scope.focus();
+        loadSecurityEvents();
     }
 
     async function loadGuards() {
@@ -420,22 +501,38 @@
             data.guards.forEach(guard => {
                 const row = document.createElement('tr');
                 guardCell(row, guard.label);
+                row.firstChild.className = 'guard-name';
                 guardCell(row, guard.last_refusal ? new Date(guard.last_refusal).toLocaleString() : 'never');
                 guardCell(row, String(guard.last_24h));
                 guardCell(row, String(guard.last_7d));
+                const action = document.createElement('td');
+                const button = document.createElement('button');
+                button.type = 'button';
+                button.className = 'guard-action';
+                button.textContent = 'View all-time guard rows';
+                button.setAttribute('aria-label', `View event rows for ${guard.label}, all time`);
+                button.addEventListener('click', () => showGuardEvents(guard.guard, guard.label));
+                action.appendChild(button);
+                row.appendChild(action);
                 body.appendChild(row);
                 if (![...filter.options].some(option => option.value === guard.guard)) {
                     filter.add(new Option(guard.label, guard.guard));
                 }
             });
-            state.textContent = 'A refusal of a guard is one event. The same refusal again within a few minutes is counted on its row.';
+            state.textContent = data.guards.length
+                ? 'A refusal is counted in the window its row began. Repeated refusals may share a row. Counts are not links: View all-time guard rows is not filtered to either count’s time window.'
+                : 'No guards were returned.';
         } catch (e) {
             body.replaceChildren();
             state.textContent = 'Guards: not available.';
         }
     }
 
-    document.getElementById('guard-filter').addEventListener('change', () => loadSecurityEvents());
+    document.getElementById('guard-filter').addEventListener('change', () => {
+        const filter = document.getElementById('guard-filter');
+        document.getElementById('events-scope').textContent = `Event rows: ${filter.value ? filter.options[filter.selectedIndex].text : 'all guards'}, all time. Search, level and status filters apply to the current page only. Stored input previews are shown and may be sensitive; a detailed event view is unavailable.`;
+        loadSecurityEvents();
+    });
     document.getElementById('search-input').addEventListener('input', filterEvents);
     document.getElementById('level-filter').addEventListener('change', filterEvents);
     document.getElementById('blocked-filter').addEventListener('change', filterEvents);
