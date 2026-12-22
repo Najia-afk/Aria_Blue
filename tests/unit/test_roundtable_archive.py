@@ -198,9 +198,23 @@ def test_the_ghost_purge_archives_a_session_that_holds_messages_and_deletes_only
         def begin(self):
             return self
 
+        async def scalar(self, statement):
+            assert "SHOW transaction_isolation" in str(statement)
+            return "read committed"
+
         async def execute(self, statement):
-            statements.append(str(statement.compile(dialect=postgresql.dialect())))
-            rows = [("ghost-1",), ("ghost-2",)] if statements[-1].startswith("DELETE") else [("roundtable-1",)]
+            sql = str(statement.compile(dialect=postgresql.dialect()))
+            statements.append(sql)
+            if "FOR UPDATE SKIP LOCKED" in sql:
+                rows = [("roundtable-1",), ("ghost-1",), ("ghost-2",)]
+            elif sql.startswith("SELECT") and "ticket_queue" in sql:
+                rows = [("roundtable-1",), ("ghost-1",), ("ghost-2",)]
+            elif sql.startswith("SELECT") and "EXISTS (SELECT" in sql:
+                rows = [("roundtable-1",)]
+            elif sql.startswith("DELETE FROM aria_engine.chat_sessions"):
+                rows = [("ghost-1",), ("ghost-2",)]
+            else:
+                rows = []
             return SimpleNamespace(all=lambda: rows)
 
     async def archive(session_id):
@@ -213,11 +227,13 @@ def test_the_ghost_purge_archives_a_session_that_holds_messages_and_deletes_only
 
     assert asyncio.run(manager.delete_ghost_sessions(older_than_minutes=60)) == 2
     assert archived == ["roundtable-1"]
-    holding_messages, empty, orphan_cleanup = statements
-    assert holding_messages.startswith("SELECT") and "EXISTS (SELECT" in holding_messages and "NOT (EXISTS" not in holding_messages
+    lock, hold_recheck, holding_messages, empty, orphan_cleanup = statements
+    assert lock.startswith("SELECT") and "FOR UPDATE SKIP LOCKED" in lock and "privacy_mode" in lock
+    assert hold_recheck.startswith("SELECT") and "ticket_queue" in hold_recheck
+    assert holding_messages.startswith("SELECT") and "EXISTS (SELECT" in holding_messages
     assert empty.startswith("DELETE FROM aria_engine.chat_sessions") and "NOT (EXISTS (SELECT" in empty
     assert "aria_engine.chat_messages.session_id = aria_engine.chat_sessions.id" in empty
-    assert "NOT IN" not in holding_messages + empty  # no turn is running
+    assert "privacy_mode" in empty
     assert orphan_cleanup.startswith("DELETE FROM aria_engine.external_actor_tasks")
     assert "chat_sessions_archive.id = aria_engine.external_actor_tasks.session_id" in orphan_cleanup
 
@@ -275,6 +291,10 @@ def test_no_purge_takes_a_session_whose_turn_is_running(real_models, monkeypatch
         def begin(self):
             return self
 
+        async def scalar(self, statement):
+            assert "SHOW transaction_isolation" in str(statement)
+            return "read committed"
+
         async def execute(self, statement):
             statements.append(statement.compile(dialect=postgresql.dialect(), compile_kwargs={"render_postcompile": True}))
             return SimpleNamespace(all=lambda: [])
@@ -285,7 +305,8 @@ def test_no_purge_takes_a_session_whose_turn_is_running(real_models, monkeypatch
     manager._async_session = Session
 
     assert asyncio.run(manager.delete_ghost_sessions(older_than_minutes=older_than_minutes)) == 0
-    assert [str(s).split(" ")[0] for s in statements] == ["SELECT", "DELETE", "DELETE"]
-    for statement in statements[:2]:
-        assert "aria_engine.chat_sessions.id NOT IN (" in str(statement)
-        assert at_work in statement.params.values()
+    assert str(statements[0]).startswith("SELECT")
+    assert "FOR UPDATE SKIP LOCKED" in str(statements[0])
+    assert "aria_engine.chat_sessions.id NOT IN (" in str(statements[0])
+    assert at_work in statements[0].params.values()
+    assert sum(str(statement).startswith("DELETE FROM aria_engine.chat_sessions") for statement in statements) == 0

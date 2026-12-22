@@ -18,8 +18,9 @@ import re
 import time
 from datetime import datetime, timezone
 
-from sqlalchemy import select, func
+from sqlalchemy import select, func, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine import private_session
@@ -27,7 +28,10 @@ from aria_engine.telemetry import usage_row
 from config import ARIA_AGENTS_ROOT
 from db.session import AsyncSessionLocal
 from aria_models.loader import get_provider_label, get_sentiment_settings
-from db.models import SessionMessage, SentimentEvent, EngineChatMessage, EngineChatSession
+from db.models import (
+    SessionMessage, SentimentEvent, EngineChatMessage, EngineChatSession,
+    EngineChatMessageArchive, EngineChatSessionArchive,
+)
 from sentiment_scoring import SENTIMENT_METHOD, SENTIMENT_MODEL, reference_lookup, scoring_steps, session_origin
 
 _logger = logging.getLogger("aria.sentiment_autoscorer")
@@ -41,6 +45,9 @@ MIN_CHARS = 8
 LLM_TIMEOUT_SECONDS = _SCORER["llm_timeout_seconds"]
 SEMANTIC_TIMEOUT_SECONDS = _SCORER["semantic_timeout_seconds"]
 COMMIT_EVERY = 5
+_ENGINE_SYNC_V2 = os.environ.get("SENTIMENT_ENGINE_SYNC_V2", "0").strip()
+if _ENGINE_SYNC_V2 not in {"0", "1"}:
+    raise ValueError("SENTIMENT_ENGINE_SYNC_V2 must be 0 or 1")
 
 
 async def _track_model_usage(
@@ -346,6 +353,196 @@ async def _sync_engine_messages(db: AsyncSession) -> int:
     return len(to_insert)
 
 
+async def _sync_engine_queue(db: AsyncSession) -> int:
+    """Copy queued engine messages once, including messages moved to the archive."""
+    ready, can_update_queue_order = (await db.execute(text("""
+        SELECT (
+            to_regclass('aria_engine.sentiment_sync_queue') IS NOT NULL
+            AND EXISTS (
+                SELECT 1 FROM pg_index i
+                WHERE i.indexrelid = to_regclass('aria_data.uq_session_message_engine_source')
+                  AND i.indrelid = to_regclass('aria_data.session_messages')
+                  AND i.indisunique AND i.indisvalid AND i.indisready AND NOT i.indisprimary
+                  AND NOT i.indnullsnotdistinct AND i.indnatts = 1 AND i.indnkeyatts = 1
+                  AND pg_get_indexdef(i.indexrelid, 1, true) = 'engine_source_message_id'
+                  AND i.indpred IS NULL
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_index i
+                WHERE i.indexrelid = to_regclass('aria_engine.idx_sentiment_sync_queue_order')
+                  AND i.indrelid = to_regclass('aria_engine.sentiment_sync_queue')
+                  AND i.indisvalid AND i.indisready AND i.indnatts = 2 AND i.indnkeyatts = 2
+                  AND pg_get_indexdef(i.indexrelid, 1, true) = 'queued_at'
+                  AND pg_get_indexdef(i.indexrelid, 2, true) = 'message_id'
+                  AND i.indpred IS NULL
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_index i
+                WHERE i.indexrelid = to_regclass('aria_data.uq_session_message_legacy_hash')
+                  AND i.indrelid = to_regclass('aria_data.session_messages')
+                  AND i.indisunique AND i.indisvalid AND i.indisready AND NOT i.indisprimary
+                  AND NOT i.indnullsnotdistinct AND i.indnatts = 3 AND i.indnkeyatts = 3
+                  AND pg_get_indexdef(i.indexrelid, 1, true) = 'external_session_id'
+                  AND pg_get_indexdef(i.indexrelid, 2, true) = 'role'
+                  AND pg_get_indexdef(i.indexrelid, 3, true) = 'content_hash'
+                  AND pg_get_expr(i.indpred, i.indrelid) = '(engine_source_message_id IS NULL)'
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_constraint
+                WHERE conrelid = to_regclass('aria_data.session_messages')
+                  AND conname = 'uq_session_message_ext_role_hash'
+            )
+            AND NOT EXISTS (
+                SELECT 1 FROM pg_index i
+                WHERE i.indrelid = to_regclass('aria_data.session_messages')
+                  AND i.indisunique AND NOT i.indisprimary
+                  AND i.indexrelid NOT IN (
+                      to_regclass('aria_data.uq_session_message_legacy_hash'),
+                      to_regclass('aria_data.uq_session_message_engine_source')
+                  )
+            )
+            AND EXISTS (
+                SELECT 1 FROM pg_trigger
+                WHERE tgrelid = to_regclass('aria_engine.chat_messages')
+                  AND tgname = 'enqueue_sentiment_message' AND NOT tgisinternal
+                  AND tgenabled IN ('O', 'A') AND tgtype = 5
+                  AND tgfoid = to_regprocedure('aria_engine.enqueue_sentiment_message()')
+            )
+        ), EXISTS (
+            SELECT 1 FROM pg_attribute a
+            WHERE a.attrelid = to_regclass('aria_engine.sentiment_sync_queue')
+              AND a.attname = 'queued_at' AND a.attnum > 0 AND NOT a.attisdropped
+              AND has_column_privilege(a.attrelid, a.attnum, 'UPDATE')
+        )
+    """))).one()
+    if not ready:
+        raise RuntimeError("sentiment engine sync v2 migration is not complete")
+    if not can_update_queue_order:
+        raise RuntimeError("sentiment engine sync v2 requires UPDATE(queued_at) on aria_engine.sentiment_sync_queue")
+
+    queued = (await db.execute(text("""
+        SELECT message_id, session_id
+        FROM aria_engine.sentiment_sync_queue
+        ORDER BY queued_at, message_id
+        LIMIT :limit
+        FOR UPDATE SKIP LOCKED
+    """), {"limit": BATCH_SIZE * 4})).all()
+
+    async def defer(message_id):
+        # Move a contended item behind the currently visible queue without dropping it.
+        await db.execute(text("""
+            UPDATE aria_engine.sentiment_sync_queue
+            SET queued_at = GREATEST(
+                clock_timestamp(),
+                (SELECT max(queued_at) FROM aria_engine.sentiment_sync_queue)
+            ) + interval '1 microsecond'
+            WHERE message_id = :message_id
+        """), {"message_id": message_id})
+
+    inserted = 0
+    for message_id, session_id in queued:
+        session_type = None
+        session_metadata = None
+        live = (await db.execute(
+            select(EngineChatSession.session_type, EngineChatSession.metadata_json, EngineChatSession.privacy_mode)
+            .where(EngineChatSession.id == session_id)
+            .with_for_update(read=True, key_share=True, skip_locked=True)
+        )).first()
+        if live is None and await db.scalar(
+            select(EngineChatSession.id).where(EngineChatSession.id == session_id)
+        ) is not None:
+            await defer(message_id)
+            continue
+        if live is not None:
+            session_type, session_metadata, privacy_mode = live
+            source = EngineChatMessage if privacy_mode == private_session.NORMAL else None
+        else:
+            archived = (await db.execute(
+                select(EngineChatSessionArchive.session_type, EngineChatSessionArchive.metadata_json)
+                .where(EngineChatSessionArchive.id == session_id)
+                .with_for_update(read=True, key_share=True, skip_locked=True)
+            )).first()
+            if archived is None and await db.scalar(
+                select(EngineChatSessionArchive.id).where(EngineChatSessionArchive.id == session_id)
+            ) is not None:
+                await defer(message_id)
+                continue
+            source = EngineChatMessageArchive if archived is not None else None
+            if archived is not None:
+                session_type, session_metadata = archived
+
+        if source is not None:
+            msg = (await db.execute(
+                select(
+                    source.id, source.agent_id, source.role, source.content, source.model,
+                    source.tokens_input, source.tokens_output, source.created_at,
+                )
+                .where(source.id == message_id, source.session_id == session_id)
+                .with_for_update(read=True, key_share=True, skip_locked=True)
+            )).first()
+            if msg is None and await db.scalar(
+                select(source.id).where(source.id == message_id, source.session_id == session_id)
+            ) is not None:
+                await defer(message_id)
+                continue
+            if msg is not None and msg.role in ("user", "assistant"):
+                content = _normalize(msg.content or "")
+                if len(content) >= MIN_CHARS and not _is_noise(content) and not _is_operational_text(content):
+                    prior = await db.scalar(
+                        select(SessionMessage.id)
+                        .where(
+                            SessionMessage.source_channel == "engine_sync",
+                            SessionMessage.external_session_id == str(session_id),
+                            SessionMessage.role == msg.role,
+                            SessionMessage.metadata_json["engine_msg_id"].astext == str(message_id),
+                        )
+                        .limit(1)
+                    )
+                    if prior is None:
+                        metadata = json_lib.dumps({
+                            "origin": "engine_chat_messages",
+                            "engine_msg_id": str(message_id),
+                            "model": msg.model,
+                            "tokens_input": msg.tokens_input,
+                            "tokens_output": msg.tokens_output,
+                        })
+                        try:
+                            created = await db.scalar(text("""
+                                INSERT INTO aria_data.session_messages
+                                    (external_session_id, agent_id, role, content, content_hash,
+                                     source_channel, session_origin, metadata, created_at, engine_source_message_id)
+                                VALUES
+                                    (:session_id, :agent_id, :role, :content, :content_hash,
+                                     'engine_sync', :session_origin, CAST(:metadata AS jsonb),
+                                     COALESCE(:created_at, now()), :message_id)
+                                ON CONFLICT (engine_source_message_id) DO NOTHING
+                                RETURNING id
+                            """), {
+                                "session_id": str(session_id),
+                                "agent_id": msg.agent_id,
+                                "role": msg.role,
+                                "content": content,
+                                "content_hash": hashlib.sha1(content.encode("utf-8")).hexdigest(),
+                                "session_origin": session_origin(session_type, session_metadata),
+                                "metadata": metadata,
+                                "created_at": msg.created_at,
+                                "message_id": message_id,
+                            })
+                        except SQLAlchemyError as exc:
+                            raise RuntimeError(
+                                f"sentiment sync insert failed for message {message_id}: {type(exc).__name__}"
+                            ) from None
+                        inserted += int(created is not None)
+
+        await db.execute(text("""
+            DELETE FROM aria_engine.sentiment_sync_queue WHERE message_id = :message_id
+        """), {"message_id": message_id})
+
+    if queued:
+        await db.commit()
+    return inserted
+
+
 # ── Phase 2: session_messages → sentiment_events ─────────────────────────────
 
 def _unscored(people_origins, limit: int):
@@ -642,7 +839,9 @@ async def run_autoscorer_loop():
                     print(f"🎯 Synced {synced} new messages from JSONL → session_messages")
 
                 # Phase 1b: pull from aria_engine.chat_messages
-                engine_synced = await _sync_engine_messages(db)
+                engine_synced = await (
+                    _sync_engine_queue(db) if _ENGINE_SYNC_V2 == "1" else _sync_engine_messages(db)
+                )
                 if engine_synced:
                     print(f"🎯 Synced {engine_synced} new engine messages → session_messages")
 

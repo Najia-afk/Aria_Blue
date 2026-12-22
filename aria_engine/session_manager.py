@@ -621,6 +621,7 @@ class NativeSessionManager:
                 check = await session.execute(
                     select(EngineChatSession.id)
                     .where(EngineChatSession.id == session_id)
+                    .with_for_update()
                 )
                 if not check.first():
                     raise EngineError(f"Session {session_id} not found")
@@ -765,6 +766,13 @@ class NativeSessionManager:
 
         async with self._async_session() as session:
             async with session.begin():
+                parent = await session.execute(
+                    select(EngineChatSession.id)
+                    .where(EngineChatSession.id == session_id)
+                    .with_for_update()
+                )
+                if parent.first() is None:
+                    return False
                 result = await session.execute(stmt)
                 return result.first() is not None
 
@@ -836,6 +844,12 @@ class NativeSessionManager:
         else:
             cutoff = func.now() - func.make_interval(0, 0, 0, days)
 
+        stale_filter = and_(
+            EngineChatSession.updated_at < cutoff,
+            private_session.kept_sessions(),
+            sessions_not_held(),
+        )
+
         # Find stale working sessions.
         stale_stmt = (
             select(
@@ -846,16 +860,18 @@ class NativeSessionManager:
                 EngineChatMessage,
                 EngineChatMessage.session_id == EngineChatSession.id,
             )
-            .where(EngineChatSession.updated_at < cutoff, private_session.kept_sessions(), sessions_not_held())
+            .where(stale_filter)
             .group_by(EngineChatSession.id)
         )
 
         async with self._async_session() as session:
             async with session.begin():
-                result = await session.execute(stale_stmt)
-                stale = result.all()
+                from aria_engine.durable_turns import ensure_read_committed
 
-                if dry_run or not stale:
+                await ensure_read_committed(session)
+                if dry_run:
+                    result = await session.execute(stale_stmt)
+                    stale = result.all()
                     return {
                         "pruned_count": len(stale),
                         "archived_count": len(stale),
@@ -864,7 +880,29 @@ class NativeSessionManager:
                         "dry_run": dry_run,
                     }
 
-                stale_ids = [r.id for r in stale]
+                result = await session.execute(
+                    select(EngineChatSession.id)
+                    .where(stale_filter)
+                    .order_by(EngineChatSession.id)
+                    .with_for_update(skip_locked=True)
+                )
+                stale_ids = list(result.scalars())
+                if stale_ids:
+                    # Recheck hold state under the locked parent at READ COMMITTED.
+                    result = await session.execute(
+                        select(EngineChatSession.id)
+                        .where(EngineChatSession.id.in_(stale_ids), sessions_not_held())
+                        .order_by(EngineChatSession.id)
+                    )
+                    stale_ids = list(result.scalars())
+                if not stale_ids:
+                    return {
+                        "pruned_count": 0,
+                        "archived_count": 0,
+                        "message_count": 0,
+                        "zombies_closed": zombies_closed,
+                        "dry_run": False,
+                    }
 
                 # Archive sessions (idempotent by PK id).
                 session_archive_select = (
@@ -1051,10 +1089,14 @@ class NativeSessionManager:
 
         async with self._async_session() as session:
             async with session.begin():
+                from aria_engine.durable_turns import ensure_read_committed
+
+                await ensure_read_committed(session)
                 # Get IDs to prune
-                id_result = await session.execute(
-                    select(EngineChatSession.id).where(where_clause)
-                )
+                id_stmt = select(EngineChatSession.id).where(where_clause)
+                if not dry_run:
+                    id_stmt = id_stmt.order_by(EngineChatSession.id).with_for_update(skip_locked=True)
+                id_result = await session.execute(id_stmt)
                 stale_ids = [r[0] for r in id_result.all()]
 
                 if not stale_ids:
@@ -1062,6 +1104,15 @@ class NativeSessionManager:
 
                 if dry_run:
                     return {"pruned_count": len(stale_ids), "archived_count": 0, "message_count": 0, "dry_run": True}
+
+                id_result = await session.execute(
+                    select(EngineChatSession.id)
+                    .where(EngineChatSession.id.in_(stale_ids), sessions_not_held())
+                    .order_by(EngineChatSession.id)
+                )
+                stale_ids = list(id_result.scalars())
+                if not stale_ids:
+                    return {"pruned_count": 0, "archived_count": 0, "message_count": 0, "dry_run": False}
 
                 # Archive sessions → EngineChatSessionArchive
                 session_archive_select = (
@@ -1442,6 +1493,9 @@ class NativeSessionManager:
         )
         async with self._async_session() as session:
             async with session.begin():
+                from aria_engine.durable_turns import ensure_read_committed
+
+                await ensure_read_committed(session)
                 if older_than_minutes > 0:
                     cutoff = datetime.now(timezone.utc) - timedelta(minutes=older_than_minutes)
                     where_clause = and_(
@@ -1454,19 +1508,45 @@ class NativeSessionManager:
                 if at_work:
                     where_clause = and_(where_clause, EngineChatSession.id.notin_(at_work))
 
-                kept = await session.execute(
-                    select(EngineChatSession.id).where(
-                        where_clause, or_(has_messages, has_actor_tasks), private_session.kept_sessions(),
+                candidates = await session.execute(
+                    select(EngineChatSession.id)
+                    .where(where_clause, private_session.kept_sessions())
+                    .order_by(EngineChatSession.id)
+                    .with_for_update(skip_locked=True)
+                )
+                candidate_ids = [row[0] for row in candidates.all()]
+                eligible_ids = []
+                if candidate_ids:
+                    eligible = await session.execute(
+                        select(EngineChatSession.id)
+                        .where(EngineChatSession.id.in_(candidate_ids), sessions_not_held())
+                        .order_by(EngineChatSession.id)
                     )
-                )
-                not_ghosts = [str(row[0]) for row in kept.all()]
+                    eligible_ids = [row[0] for row in eligible.all()]
 
-                result = await session.execute(
-                    delete(EngineChatSession)
-                    .where(where_clause, ~has_messages, ~has_actor_tasks)
-                    .returning(EngineChatSession.id)
-                )
-                deleted = len(result.all())
+                not_ghosts = []
+                deleted = 0
+                if eligible_ids:
+                    kept = await session.execute(
+                        select(EngineChatSession.id).where(
+                            EngineChatSession.id.in_(eligible_ids),
+                            or_(has_messages, has_actor_tasks),
+                            private_session.kept_sessions(),
+                        )
+                    )
+                    not_ghosts = [str(row[0]) for row in kept.all()]
+
+                    result = await session.execute(
+                        delete(EngineChatSession)
+                        .where(
+                            EngineChatSession.id.in_(eligible_ids),
+                            ~has_messages,
+                            ~has_actor_tasks,
+                            private_session.kept_sessions(),
+                        )
+                        .returning(EngineChatSession.id)
+                    )
+                    deleted = len(result.all())
 
         archived = 0
         for session_id in not_ghosts:

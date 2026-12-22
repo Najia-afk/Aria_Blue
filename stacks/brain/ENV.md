@@ -106,6 +106,42 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 |---|---|:---:|---|
 | `SENTIMENT_METHOD` | `auto` | — | Pipeline method. `auto` = semantic→llm→lexicon cascade. Values: `auto` \| `semantic` \| `llm` \| `lexicon` |
 | `SENTIMENT_MODEL` | *(empty = models.yaml default)* | — | Override the LLM used for sentiment scoring. Empty = use `profiles.sentiment` from `models.yaml` |
+| `SENTIMENT_ENGINE_SYNC_V2` | `0` | — | Experimental queue-based engine sync; keep disabled. `1` requires an approved, complete schema cutover and fails if its readiness checks do not pass. Invalid values stop the scorer at import. |
+
+The v2 readiness checks are not a rollout approval. Before enabling it, resolve ticket-hold
+coordination, all chat/streaming writers and archive/delete retention semantics, private-data
+handling and provenance, database role and isolation requirements, recovery and rollback, and
+integration tests against the actual migration and deployment topology. In particular, adding
+the new source identity without a separately approved uniqueness cutover does not resolve the
+legacy uniqueness conflict. No backfill or schema change is implied by this flag.
+
+For v2 queue contention, the effective worker role needs `UPDATE (queued_at)` on
+`aria_engine.sentiment_sync_queue`, in addition to its other required permissions. The
+worker checks this column privilege before reading the queue; this source check does not
+verify the deployed role or establish that all other permissions are sufficient. Verify
+the effective database, role and session isolation (the runtime does not explicitly set
+READ COMMITTED) and test real hold interleavings before enabling v2.
+
+`scripts/sentiment_sync_v2.sql` is an additive preparation step: it creates the replacement
+indexes while retaining the legacy unique constraint and installs no trigger. The separate
+`scripts/sentiment_sync_v2_cutover.sql` is an unapproved source-only cutover proposal. It
+requires explicit psql variables `cutover=1` and `legacy_scorer_drained=1`, rechecks the
+prepared schema, locks both message tables, installs the queue trigger, and drops only the
+legacy uniqueness constraint in one transaction. It preserves rows; it does not backfill
+the queue. Do not run either script or enable v2 without an approved coordinated cutover,
+verified writer drain, reviewed backup/rollback plan, and real PostgreSQL lifecycle tests.
+
+The preparation script uses `CREATE INDEX CONCURRENTLY`; those builds are not transactional.
+A failed attempt can leave partial objects or invalid indexes requiring inspection. Both
+scripts require PostgreSQL catalog support for `indnullsnotdistinct` (PostgreSQL 15+).
+Until cutover, repeated identical text in the same session and role remains unsupported by
+the v2 copy path.
+
+Any future uniqueness swap is a separate, non-default maintenance phase requiring explicit
+review and approval: drain all old writers, verify a matched restorable backup, and agree
+on locking, rollback and data handling before changing constraints or activating a trigger
+or worker. Never blindly restore the old uniqueness constraint after duplicate text has
+been stored; the approved recovery/data policy must resolve that conflict first.
 
 ---
 
