@@ -144,7 +144,7 @@ function renderFailures(patterns) {
     const top = patterns.slice(0, 8);
     new Chart(document.getElementById('failureChart').getContext('2d'), {
         type: 'bar',
-        data: { labels: top.map(p => p.name.slice(0, 32)), datasets: [{ label: 'Times', data: top.map(p => p.occurrences),
+        data: { labels: top.map(p => p.name.length > 22 ? p.name.slice(0, 21) + '…' : p.name), datasets: [{ label: 'Times', data: top.map(p => p.occurrences),
             backgroundColor: top.map(p => p.resolved ? '#10b981' : '#f59e0b'), borderRadius: 4 }] },
         options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } },
             scales: { x: { beginAtZero: true, ticks: { color: '#64748b' } }, y: { ticks: { color: '#94a3b8', font: { size: 10 } } } } }

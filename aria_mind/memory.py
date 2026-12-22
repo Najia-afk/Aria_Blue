@@ -16,11 +16,12 @@ Enhanced with:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 import os
 from collections import deque, Counter
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
@@ -397,26 +398,6 @@ class MemoryManager:
         except Exception as e:
             self.logger.debug(f"Semantic bridge skipped (non-fatal): {e}")
 
-        # ── ARIA-REV-008: Promote high-importance entries before clearing ─
-        # Entries with importance >= 0.6 are saved to deep/ storage so they
-        # survive consolidation. This prevents lossy data loss of critical
-        # memories that would otherwise be discarded by _short_term.clear().
-        promoted = 0
-        for entry in entries:
-            score = entry.get("importance_score", 0)
-            if not score:
-                score = self.calculate_importance_score(
-                    entry.get("content", ""), entry.get("category", "general")
-                )
-            if score >= 0.6:
-                self.save_json_artifact(
-                    entry,
-                    f"promoted_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}_{promoted}.json",
-                    "deep",
-                    "promoted",
-                )
-                promoted += 1
-
         # Clear processed short-term entries to avoid re-consolidating the same data
         self._short_term.clear()
         self._category_frequency.clear()
@@ -424,7 +405,7 @@ class MemoryManager:
         self.logger.info(
             f"🧠 Memory consolidation #{self._consolidation_count}: "
             f"{len(entries)} entries → {len(summaries)} summaries, "
-            f"{len(lessons)} lessons, {promoted} high-importance promoted"
+            f"{len(lessons)} lessons"
         )
 
         return {
@@ -693,7 +674,19 @@ class MemoryManager:
             date_key = datetime.now(timezone.utc).strftime("%Y-%m-%d")
         subfolder = date_key
         filename = f"summary_{datetime.now(timezone.utc).strftime('%H%M')}.json"
-        return self.save_json_artifact(summary, filename, "medium", subfolder)
+        saved = self.save_json_artifact(summary, filename, "medium", subfolder)
+        self._clear_old_medium()
+        return saved
+
+    def _clear_old_medium(self, keep_days: int = 14) -> None:
+        """Remove the summaries of days long past; a folder that holds anything else stays."""
+        oldest = (datetime.now(timezone.utc) - timedelta(days=keep_days)).strftime("%Y-%m-%d")
+        for folder in (self._get_memories_path() / "medium").glob("????-??-??"):
+            if folder.name < oldest:
+                for file in folder.glob("summary_*.json"):
+                    file.unlink(missing_ok=True)
+                with contextlib.suppress(OSError):
+                    folder.rmdir()
 
     def promote_to_deep(
         self,
