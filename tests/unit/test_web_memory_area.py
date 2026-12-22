@@ -94,6 +94,10 @@ def test_the_health_page_draws_its_charts_and_keeps_its_tables(browser, dashboar
         page.locator("#chartLargest").wait_for()
         assert page.evaluate("Object.values(Chart.instances).map(c => c.canvas.id).sort()") == [
             "chartChanges", "chartFound", "chartLargest", "chartMemories", "chartSmall"]
+        page.wait_for_function("!Object.values(Chart.instances).some(c => c.animating)")
+        drawn = page.evaluate("(() => { const c = Chart.getChart('chartFound');"
+                              " return c.scales.y.getValueForPixel(c.getDatasetMeta(0).data[0].y); })()")
+        assert drawn == pytest.approx(75, abs=1)
         assert page.locator(".area-table").count() == 2
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
         assert seen.errors == []

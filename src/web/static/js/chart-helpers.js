@@ -80,6 +80,7 @@ window.ARIAChartHelpers = {
                 },
                 y: {
                     stacked,
+                    ...(extra.yRange ? { min: extra.yRange[0], max: extra.yRange[1] } : {}),
                     grid: { color: grid },
                     ticks: { color: text, font: { size: tickFontSize } },
                 },

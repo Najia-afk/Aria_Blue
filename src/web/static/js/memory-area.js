@@ -318,13 +318,11 @@ const MemoryArea = (() => {
         const colours = ARIAChartHelpers.palette();
         const charts = {};
         const line = (label, rows, colour) => ({
-            label, data: rows, borderColor: colour, backgroundColor: colour, borderWidth: 2, pointRadius: 3, tension: 0.2, spanGaps: false,
+            label, data: rows, borderColor: colour, backgroundColor: colour, borderWidth: 2, pointRadius: 4, tension: 0, clip: 8, spanGaps: false,
         });
         const draw = (id, type, labels, datasets, extra) =>
             ARIAChartHelpers.renderChart(charts, id, type, { labels, datasets }, { maxTicksLimit: 10, ...extra });
-        const found = draw('chartFound', 'line', data.days, [line('Found (%)', data.found, colours[1])]);
-        Object.assign(found.options.scales.y, { min: 0, max: 100 });
-        found.update('none');
+        draw('chartFound', 'line', data.days, [line('Found (%)', data.found, colours[1])], { yRange: [0, 100] });
         draw('chartMemories', 'line', data.days, [line('Memories', data.memories, colours[0])]);
         draw('chartSmall', 'line', data.days,
             data.small.map((store, i) => line(store.name, store.rows, colours[i % colours.length])), { legendDisplay: true });
