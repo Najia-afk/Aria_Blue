@@ -21,6 +21,7 @@ from uuid import uuid4
 from sqlalchemy import select, insert, update, delete, func, and_
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
+from aria_engine import private_session
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError
 from db.models import EngineChatSession, EngineChatMessage
@@ -205,6 +206,7 @@ class AgentSessionScope:
                     EngineChatSession.id == session_id,
                     EngineChatSession.agent_id == self.agent_id,
                     EngineChatSession.status == "active",
+                    private_session.kept_sessions(),
                 )
             )
             .values(
@@ -216,8 +218,15 @@ class AgentSessionScope:
 
         async with self._async_session() as session:
             async with session.begin():
-                result = await session.execute(stmt)
-                ended = result.rowcount > 0
+                forgotten, _ = await private_session.forget_messages(
+                    session, EngineChatSession.id == session_id,
+                    EngineChatSession.agent_id == self.agent_id, EngineChatSession.status == "active",
+                )
+                if forgotten:
+                    ended = True
+                else:
+                    result = await session.execute(stmt)
+                    ended = result.rowcount > 0
 
         if ended:
             logger.info(
@@ -236,12 +245,28 @@ class AgentSessionScope:
                 and_(
                     EngineChatSession.id == session_id,
                     EngineChatSession.agent_id == self.agent_id,
+                    private_session.kept_sessions(),
                 )
             )
         )
 
         async with self._async_session() as session:
             async with session.begin():
+                forgotten, _ = await private_session.forget_messages(
+                    session, EngineChatSession.id == session_id,
+                    EngineChatSession.agent_id == self.agent_id, preserve_roots=True,
+                )
+                if forgotten:
+                    removed = await session.execute(
+                        delete(EngineChatSession).where(
+                            EngineChatSession.id == session_id,
+                            EngineChatSession.agent_id == self.agent_id,
+                            EngineChatSession.privacy_mode == private_session.PRIVATE,
+                        )
+                    )
+                    if removed.rowcount != 1:
+                        raise EngineError("private session changed during deletion")
+                    return True
                 result = await session.execute(stmt)
                 return result.rowcount > 0
 
@@ -265,17 +290,23 @@ class AgentSessionScope:
 
         Validates that the session belongs to this agent before writing.
         """
-        # Verify session ownership
-        sess = await self.get_session(session_id)
-        if sess is None:
-            raise EngineError(
-                f"Session {session_id} not found for agent {self.agent_id}"
-            )
-
         message_id = str(uuid4())
 
         async with self._async_session() as session:
             async with session.begin():
+                found = await session.execute(
+                    select(EngineChatSession.id)
+                    .where(
+                        EngineChatSession.id == session_id,
+                        EngineChatSession.agent_id == self.agent_id,
+                        private_session.accepting_messages(),
+                    )
+                    .with_for_update()
+                )
+                if not found.first():
+                    raise EngineError(
+                        f"Session {session_id} not found for agent {self.agent_id} or private session ended"
+                    )
                 msg = EngineChatMessage(
                     id=message_id,
                     session_id=session_id,

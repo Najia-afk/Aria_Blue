@@ -8,10 +8,15 @@ counters, when it began and when it ended. No title, no prompt, no metadata of t
 Reserved background work is withdrawn or left UNKNOWN, with its prompt and result scrubbed;
 UNKNOWN does not mean that an external worker or provider was stopped.
 What removes the row that stays: DELETE /engine/sessions/{id}.
+
+The hard-off experimental cleanup also deletes verified related queue/child,
+archive and sentiment-queue rows. It is not complete erasure: legacy,
+telemetry and mixed-writer cleanup remain unresolved.
 """
 from __future__ import annotations
 
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import column, delete, func, or_, select, table
+from sqlalchemy.dialects.postgresql import UUID
 
 from aria_engine.exceptions import SessionError
 
@@ -25,6 +30,11 @@ OVER = "This private session has ended and its messages are deleted. Start a new
 NOT_ARCHIVED = "A private session is not archived. End it: its messages are deleted."
 ONLY_INTERACTIVE = f"Only a session of type '{SESSION_TYPE}' can be private."
 NOT_ON_A_TURN = "A private session is opened by the owner, not from a turn."
+# Experimental only: telemetry, old rows, mixed writers and PostgreSQL races are unresolved.
+_DELETE_PRIVATE_DELEGATION_HISTORY = False
+_SENTIMENT_SYNC_QUEUE = table(
+    "sentiment_sync_queue", column("session_id", UUID(as_uuid=True)), schema="aria_engine",
+)
 # What a private session leaves behind. The chat page and the API answer say these lines.
 REMAINS = (
     "The fact and the time of the session: agent, model, counters, start and end. No message, no title.",
@@ -65,6 +75,12 @@ def kept_sessions():
     from db.models import EngineChatSession
 
     return EngineChatSession.privacy_mode != PRIVATE
+
+
+def accepting_messages():
+    from db.models import EngineChatSession
+
+    return or_(EngineChatSession.privacy_mode != PRIVATE, EngineChatSession.status != "ended")
 
 
 def private_session_ids():
@@ -129,15 +145,17 @@ async def _private_descendants(db, roots) -> set:
     return session_ids
 
 
-async def forget_messages(db, *where) -> tuple[int, int]:
+async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int, int]:
     """Fence, scrub and end private sessions and their private queued children.
 
-    Session rows are locked in UUID order before queue rows. Queue tombstones preserve
-    uncertainty without keeping prompt, result, or claim-context text.
+    Session rows are locked in UUID order before queue rows. By default, queue
+    tombstones preserve uncertainty without prompt, result, or claim-context text.
     """
     from db.models import (
         EngineChatMessage,
+        EngineChatMessageArchive,
         EngineChatSession,
+        EngineChatSessionArchive,
         ExternalActorTask,
         TicketQueueEntry,
     )
@@ -173,6 +191,9 @@ async def forget_messages(db, *where) -> tuple[int, int]:
     locked_sessions = locked_result.scalars().all()
     locked_ids = {row.id for row in locked_sessions}
     if not roots.issubset(locked_ids):
+        raise SessionError("A private session changed while it was being erased.")
+    rechecked = await db.execute(private_session_ids().where(*where, EngineChatSession.id.in_(roots)))
+    if {row[0] for row in rechecked.all()} != roots:
         raise SessionError("A private session changed while it was being erased.")
 
     # Enqueue/adoption must lock the parent session first. If a private child
@@ -217,20 +238,147 @@ async def forget_messages(db, *where) -> tuple[int, int]:
         .execution_options(populate_existing=True)
     )
     queue_entries = related_entries.scalars().all()
-    now = func.now()
-    for entry in queue_entries:
-        was_uncertain = _tombstone_chat_entry(entry, now)
-        if was_uncertain:
-            child = next((row for row in locked_sessions if row.id == entry.session_id), None)
+    deleted_children = set()
+    if _DELETE_PRIVATE_DELEGATION_HISTORY and queue_entries:
+        from db.models import EngineChatDelegationBinding
+
+        sessions_by_id = {session.id: session for session in locked_sessions}
+        parents_by_child = {}
+        for entry in queue_entries:
+            child = sessions_by_id.get(entry.session_id)
+            parent = sessions_by_id.get(entry.queued_by_session)
+            payload = entry.work_payload
+            if parent is None or (entry.session_id is not None and child is None):
+                raise SessionError("External private delegation reference; erasure requires review.")
+            if entry.session_id is not None and entry.session_id == entry.queued_by_session:
+                raise SessionError("Self-linked private delegation; erasure requires review.")
+            if parent is not None and (
+                entry.queued_by != parent.agent_id
+                or not isinstance(payload, dict)
+                or payload.get("parent_owner") != parent.owner_id
+                or payload.get("parent_sensitivity") != parent.sensitivity
+            ):
+                raise SessionError("Ambiguous private delegation; erasure requires review.")
             if child is not None:
-                active = _active_turns(child)
-                if not active and entry.reserved_turn_id is not None:
-                    child.active_turns = {str(entry.reserved_turn_id): "unknown"}
+                if (
+                    not isinstance(payload, dict)
+                    or payload.get("parent_owner") != child.owner_id
+                    or payload.get("parent_sensitivity") != child.sensitivity
+                    or entry.agent_id != child.agent_id
+                    or entry.queued_by_session is None
+                ):
+                    raise SessionError("Ambiguous private delegation; erasure requires review.")
+                parents_by_child.setdefault(child.id, set()).add(entry.queued_by_session)
+        if any(len(parents) != 1 for parents in parents_by_child.values()):
+            raise SessionError("Shared private delegation; erasure requires review.")
+        checked = set()
+        for start in parents_by_child:
+            path = set()
+            current = start
+            while current in parents_by_child and current not in checked:
+                if current in path:
+                    raise SessionError("Cyclic private delegation; erasure requires review.")
+                path.add(current)
+                current = next(iter(parents_by_child[current]))
+            checked.update(path)
+        deleted_children = {
+            entry.session_id for entry in queue_entries
+            if entry.session_id in locked_ids and entry.session_id != entry.queued_by_session
+        }
+        if preserve_roots:
+            if deleted_children & roots:
+                raise SessionError("Selected private session is a child; erasure requires review.")
+            deleted_children.difference_update(roots)
+        entry_ids = [entry.id for entry in queue_entries]
+        if entry_ids:
+            bindings_result = await db.execute(
+                select(EngineChatDelegationBinding).where(or_(
+                    EngineChatDelegationBinding.entry_id.in_(entry_ids),
+                    EngineChatDelegationBinding.parent_session_id.in_(deleted_children),
+                    EngineChatDelegationBinding.child_session_id.in_(deleted_children),
+                )).order_by(EngineChatDelegationBinding.entry_id).with_for_update()
+            )
+            bindings = bindings_result.scalars().all()
+            entries_by_id = {entry.id: entry for entry in queue_entries}
+            for binding in bindings:
+                entry = entries_by_id.get(binding.entry_id)
+                if (
+                    entry is None or binding.binding_version != 1
+                    or binding.parent_session_id != entry.queued_by_session
+                    or binding.child_session_id != entry.session_id
+                    or binding.claim_generation != entry.claim_generation
+                    or binding.turn_id != entry.reserved_turn_id
+                ):
+                    raise SessionError("Ambiguous delegation binding; erasure requires review.")
+            bindings_by_id = {binding.entry_id: binding for binding in bindings}
+            if any(
+                (entry.claim_generation is not None or entry.reserved_turn_id is not None
+                 or (entry.session_id is not None and entry.state != "queued"))
+                and entry.id not in bindings_by_id
+                for entry in queue_entries
+            ) or not deleted_children.issubset({binding.child_session_id for binding in bindings}):
+                raise SessionError("Unbound private delegation; erasure requires review.")
+        if deleted_children:
+            shared_queue = await db.execute(
+                select(TicketQueueEntry.id).where(
+                    or_(TicketQueueEntry.session_id.in_(deleted_children),
+                        TicketQueueEntry.queued_by_session.in_(deleted_children)),
+                    or_(TicketQueueEntry.entry_kind != "chat", TicketQueueEntry.ticket_id.is_not(None)),
+                ).limit(1)
+            )
+            if shared_queue.first() is not None:
+                raise SessionError("Shared child session; erasure requires review.")
+        actor_result = await db.execute(
+            select(ExternalActorTask.id)
+            .where(ExternalActorTask.session_id.in_(locked_ids))
+            .limit(1)
+        )
+        if actor_result.first() is not None:
+            raise SessionError("Private actor task; erasure requires review.")
+        if entry_ids:
+            await db.execute(delete(TicketQueueEntry).where(TicketQueueEntry.id.in_(entry_ids)))
+    else:
+        now = func.now()
+        for entry in queue_entries:
+            was_uncertain = _tombstone_chat_entry(entry, now)
+            if was_uncertain:
+                child = next((row for row in locked_sessions if row.id == entry.session_id), None)
+                if child is not None:
+                    active = _active_turns(child)
+                    if not active and entry.reserved_turn_id is not None:
+                        child.active_turns = {str(entry.reserved_turn_id): "unknown"}
 
     ids = list(locked_ids)
+    if _DELETE_PRIVATE_DELEGATION_HISTORY:
+        archived = (await db.execute(
+            select(EngineChatSessionArchive)
+            .where(EngineChatSessionArchive.id.in_(ids))
+            .order_by(EngineChatSessionArchive.id)
+            .with_for_update()
+        )).scalars().all()
+        sessions_by_id = {session.id: session for session in locked_sessions}
+        if any(
+            (row.agent_id, row.owner_id, row.sensitivity)
+            != (sessions_by_id[row.id].agent_id, sessions_by_id[row.id].owner_id,
+                sessions_by_id[row.id].sensitivity)
+            for row in archived
+        ):
+            raise SessionError("Archived session scope changed; erasure requires review.")
+        if archived:
+            archived_ids = [row.id for row in archived]
+            await db.execute(delete(EngineChatMessageArchive).where(
+                EngineChatMessageArchive.session_id.in_(archived_ids)))
+            await db.execute(delete(EngineChatSessionArchive).where(
+                EngineChatSessionArchive.id.in_(archived_ids)))
+        # The v2 worker skips locked sessions while holding a queue row; old writers still need a drain.
+        await db.execute(delete(_SENTIMENT_SYNC_QUEUE).where(_SENTIMENT_SYNC_QUEUE.c.session_id.in_(ids)))
     await db.execute(delete(ExternalActorTask).where(ExternalActorTask.session_id.in_(ids)))
     gone = await db.execute(delete(EngineChatMessage).where(EngineChatMessage.session_id.in_(ids)))
+    if deleted_children:
+        await db.execute(delete(EngineChatSession).where(EngineChatSession.id.in_(deleted_children)))
     for session in locked_sessions:
+        if session.id in deleted_children:
+            continue
         session.status = "ended"
         session.ended_at = func.coalesce(session.ended_at, func.now())
         session.updated_at = func.now()

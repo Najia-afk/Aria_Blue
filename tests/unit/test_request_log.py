@@ -13,7 +13,7 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
-from fastapi import BackgroundTasks, FastAPI, HTTPException
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from fastapi.testclient import TestClient
 from sqlalchemy import String, create_engine, delete, func, insert, select, text, update
@@ -248,6 +248,219 @@ def test_a_request_is_stored_under_its_route_template_with_its_tables_and_nothin
     assert (read["tables_read"], read["tables_written"], read["raw_statements"]) == (["notes"], [], 0)
     assert (wrote["route"], wrote["tables_written"], wrote["raw_statements"]) == ("/tickets/{ticket_id}/notes", ["notes"], 1)
     assert not any(word in repr([read, wrote]) for word in ("secret-42", "hidden", "10.0.0.9", "the-key", "n-9"))
+
+
+@pytest.mark.parametrize("classification", [
+    "private", "missing", "unknown", "conflict", "unknown-then-normal", "mismatch", "unobserved",
+    "unsealed-normal", "changed-after-seal", "invalid", "missing-id", "invalid-id", "string-ids",
+])
+def test_experimental_guard_redacts_unproven_or_private_delegation_before_buffer(log, monkeypatch, classification):
+    monkeypatch.setattr(log, "_PRIVATE_DELEGATION_LOG_GUARD_ENABLED", True)
+    sid = "11111111-0000-4000-8000-000000000001"
+    other = "22222222-0000-4000-8000-000000000002"
+    app = FastAPI()
+    app.add_middleware(log.RequestLogMiddleware)
+
+    @app.get("/engine/chat/sessions/{session_id}/messages")
+    async def read(request: Request, session_id: str):
+        if classification == "private":
+            ids = [sid]
+            log.observe_delegation_privacy(request.scope, log.PRIVATE_DELEGATION, ids)
+            ids.clear()
+        elif classification == "missing":
+            log.observe_delegation_privacy(request.scope, log.UNKNOWN)
+        elif classification == "unknown":
+            log.observe_delegation_privacy(request.scope, log.UNKNOWN, (sid,))
+        elif classification == "conflict":
+            log.observe_delegation_privacy(request.scope, log.PRIVATE_DELEGATION, (sid,))
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid,))
+        elif classification == "unknown-then-normal":
+            log.observe_delegation_privacy(request.scope, log.UNKNOWN)
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid,))
+        elif classification == "mismatch":
+            log.observe_delegation_privacy(request.scope, log.OTHER, (other,))
+        elif classification == "unsealed-normal":
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid,))
+        elif classification == "changed-after-seal":
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid,))
+            log.complete_delegation_privacy(request.scope)
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid,))
+        elif classification == "invalid":
+            log.observe_delegation_privacy(request.scope, "browser-says-public", (sid,))
+        elif classification == "missing-id":
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid, None))
+        elif classification == "invalid-id":
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid, "not-a-session"))
+        elif classification == "string-ids":
+            log.observe_delegation_privacy(request.scope, log.OTHER, sid)
+        if classification not in ("unobserved", "unsealed-normal", "changed-after-seal"):
+            log.complete_delegation_privacy(request.scope)
+        return {}
+
+    headers = {**TOOL, SESSION_HEADER: sid, "X-Aria-Privacy": "normal"}
+    assert TestClient(app).get(f"/engine/chat/sessions/{sid}/messages", headers=headers).status_code == 200
+    row, = log.recorder.rows
+    assert (row["session_id"], row["agent_id"], row["skill"], row["tool"], row["signed"]) == (None, None, None, None, False)
+    assert row["route"] == log.PRIVATE_ROUTE
+    assert row["tables_read"] == row["tables_written"] == []
+
+
+def test_experimental_guard_preserves_proven_other_and_unrelated_telemetry(log, monkeypatch):
+    monkeypatch.setattr(log, "_PRIVATE_DELEGATION_LOG_GUARD_ENABLED", True)
+    sid = "11111111-0000-4000-8000-000000000001"
+    app = FastAPI()
+    app.add_middleware(log.RequestLogMiddleware)
+
+    @app.get("/engine/chat/sessions/{session_id}/messages")
+    async def normal(request: Request, session_id: str):
+        log.observe_delegation_privacy(request.scope, log.OTHER, (sid,))
+        log.complete_delegation_privacy(request.scope)
+        return {}
+
+    @app.get("/status")
+    async def status():
+        return {}
+
+    @app.get("/unrelated")
+    async def unrelated():
+        return {}
+
+    client = TestClient(app)
+    assert client.get(f"/engine/chat/sessions/{sid}/messages", headers={**TOOL, SESSION_HEADER: sid}).status_code == 200
+    assert client.get("/status", headers={CALLER_HEADER: "dashboard"}).status_code == 200
+    assert client.get("/unrelated", headers={AGENT_HEADER: "aria", SKILL_HEADER: "tickets", TOOL_HEADER: "tickets__read"}).status_code == 200
+    normal_row, unrelated_row, tool_row = log.recorder.rows
+    assert (normal_row["session_id"], normal_row["agent_id"], normal_row["skill"], normal_row["tool"]) == (
+        sid, "aria", "tickets", "tickets__read"
+    )
+    assert (unrelated_row["route"], unrelated_row["caller"]) == ("/status", "dashboard")
+    assert (tool_row["route"], tool_row["agent_id"], tool_row["skill"], tool_row["tool"]) == (
+        "/unrelated", "aria", "tickets", "tickets__read"
+    )
+
+
+def test_experimental_guard_is_off_by_default(log):
+    sid = "11111111-0000-4000-8000-000000000001"
+    app = FastAPI()
+    app.add_middleware(log.RequestLogMiddleware)
+
+    @app.get("/engine/chat/delegations")
+    async def read(request: Request):
+        log.observe_delegation_privacy(request.scope, log.PRIVATE_DELEGATION, (sid,))
+        log.complete_delegation_privacy(request.scope)
+        return {}
+
+    assert TestClient(app).get("/engine/chat/delegations", headers={**TOOL, SESSION_HEADER: sid}).status_code == 200
+    row, = log.recorder.rows
+    assert (row["route"], row["session_id"], row["tool"]) == ("/engine/chat/delegations", sid, "tickets__read")
+
+
+def test_experimental_guard_redacts_early_delegation_failure_and_ambiguous_tool_session(log, monkeypatch):
+    monkeypatch.setattr(log, "_PRIVATE_DELEGATION_LOG_GUARD_ENABLED", True)
+    app = FastAPI()
+    app.add_middleware(log.RequestLogMiddleware)
+
+    @app.get("/engine/chat/delegations")
+    async def refused():
+        raise HTTPException(status_code=403)
+
+    @app.get("/unrelated")
+    async def unrelated():
+        return {}
+
+    client = TestClient(app)
+    assert client.get("/engine/chat/delegations").status_code == 403
+    assert client.get("/unrelated", headers=TOOL).status_code == 200
+    assert client.get("/unrelated", headers={SESSION_HEADER: TOOL[SESSION_HEADER]}).status_code == 200
+    early, ambiguous, unsigned_session = log.recorder.rows
+    assert early["route"] == log.PRIVATE_ROUTE
+    assert (ambiguous["route"], ambiguous["session_id"], ambiguous["tool"]) == (log.PRIVATE_ROUTE, None, None)
+    assert (unsigned_session["route"], unsigned_session["session_id"]) == (log.PRIVATE_ROUTE, None)
+
+
+def test_experimental_guard_identifies_delegation_route_before_router_matching(log, monkeypatch):
+    monkeypatch.setattr(log, "_PRIVATE_DELEGATION_LOG_GUARD_ENABLED", True)
+
+    async def app(scope, receive, send):
+        raise RuntimeError("before route matching")
+
+    scope = {"type": "http", "method": "POST", "root_path": "/api", "path": "/api/engine/chat/delegations"}
+    with pytest.raises(RuntimeError, match="before route matching"):
+        asyncio.run(log.RequestLogMiddleware(app)(scope, None, None))
+    row, = log.recorder.rows
+    assert row["route"] == log.PRIVATE_ROUTE and row["status"] == 500
+
+
+def test_experimental_guard_scopes_concurrent_requests_and_cleans_up_on_cancellation(log, monkeypatch):
+    monkeypatch.setattr(log, "_PRIVATE_DELEGATION_LOG_GUARD_ENABLED", True)
+    private_id = "11111111-0000-4000-8000-000000000001"
+    normal_id = "22222222-0000-4000-8000-000000000002"
+
+    def scope(sid):
+        return {
+            "type": "http", "method": "GET", "path": f"/engine/chat/sessions/{sid}/messages",
+            "path_params": {"session_id": sid}, "route": SimpleNamespace(path="/engine/chat/sessions/{session_id}/messages"),
+            "headers": [(name.lower().encode(), value.encode()) for name, value in {**TOOL, SESSION_HEADER: sid}.items()],
+        }
+
+    async def scenario():
+        both_started = asyncio.Event()
+        count = 0
+
+        async def app(request_scope, receive, send):
+            nonlocal count
+            sid = request_scope["path_params"]["session_id"]
+            log.observe_delegation_privacy(
+                request_scope, log.PRIVATE_DELEGATION if sid == private_id else log.OTHER, (sid,)
+            )
+            log.complete_delegation_privacy(request_scope)
+            count += 1
+            if count == 2:
+                both_started.set()
+            await both_started.wait()
+            if sid == private_id:
+                raise asyncio.CancelledError
+            await send({"type": "http.response.start", "status": 202, "headers": []})
+            await send({"type": "http.response.body", "body": b""})
+
+        async def send(message):
+            pass
+
+        private_scope, normal_scope = scope(private_id), scope(normal_id)
+        middleware = log.RequestLogMiddleware(app)
+        results = await asyncio.gather(
+            middleware(private_scope, None, send), middleware(normal_scope, None, send), return_exceptions=True
+        )
+        assert isinstance(results[0], asyncio.CancelledError) and results[1] is None
+        assert log._PRIVACY_SCOPE_KEY not in private_scope and log._PRIVACY_SCOPE_KEY not in normal_scope
+
+    asyncio.run(scenario())
+    private_row = next(row for row in log.recorder.rows if row["status"] == 500)
+    normal_row = next(row for row in log.recorder.rows if row["status"] == 202)
+    assert (private_row["route"], private_row["session_id"], private_row["tool"]) == (log.PRIVATE_ROUTE, None, None)
+    assert (normal_row["session_id"], normal_row["tool"]) == (normal_id, "tickets__read")
+
+
+def test_experimental_guard_does_not_wait_for_a_late_background_classification(log, monkeypatch):
+    monkeypatch.setattr(log, "_PRIVATE_DELEGATION_LOG_GUARD_ENABLED", True)
+    sid = "11111111-0000-4000-8000-000000000001"
+    app = FastAPI()
+    app.add_middleware(log.RequestLogMiddleware)
+    observed = []
+
+    @app.get("/engine/chat/sessions/{session_id}/messages")
+    async def read(request: Request, session_id: str, background: BackgroundTasks):
+        def late():
+            observed.append(log.recorder.rows[0]["route"])
+            log.observe_delegation_privacy(request.scope, log.OTHER, (sid,))
+
+        background.add_task(late)
+        return {}
+
+    assert TestClient(app).get(f"/engine/chat/sessions/{sid}/messages", headers={**TOOL, SESSION_HEADER: sid}).status_code == 200
+    row, = log.recorder.rows
+    assert observed == [log.PRIVATE_ROUTE]
+    assert row["route"] == log.PRIVATE_ROUTE and row["session_id"] is None and row["tool"] is None
 
 
 def test_a_streamed_answer_is_one_row_at_its_end_and_what_runs_after_the_response_is_not_counted(log, notes):

@@ -508,7 +508,7 @@ class NativeSessionManager:
         async with self._async_session() as session:
             async with session.begin():
                 forgotten, _ = await private_session.forget_messages(
-                    session, EngineChatSession.id == session_id,
+                    session, EngineChatSession.id == session_id, preserve_roots=True,
                 )
                 if forgotten:
                     removed = await session.execute(
@@ -620,11 +620,11 @@ class NativeSessionManager:
                 # Verify session exists
                 check = await session.execute(
                     select(EngineChatSession.id)
-                    .where(EngineChatSession.id == session_id)
+                    .where(EngineChatSession.id == session_id, private_session.accepting_messages())
                     .with_for_update()
                 )
                 if not check.first():
-                    raise EngineError(f"Session {session_id} not found")
+                    raise EngineError(f"Session {session_id} not found or private session ended")
 
                 # Build metadata with agent_id
                 meta = dict(metadata) if metadata else {}
