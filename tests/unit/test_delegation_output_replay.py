@@ -117,9 +117,10 @@ class _Store:
 
 @pytest.fixture
 def api(monkeypatch):
+    # For good: put back, the stub makes a later file import the models a second time.
     for name in list(sys.modules):
         if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
-            monkeypatch.delitem(sys.modules, name)
+            sys.modules.pop(name)
     import db.models  # noqa: F401
 
     rows = [

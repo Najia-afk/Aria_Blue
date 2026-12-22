@@ -309,7 +309,8 @@ def test_a_session_that_nobody_scheduled_or_delegated_has_no_run():
 def test_the_engine_ties_its_turn_to_a_run_and_ends_the_run_it_opened():
     tree = ast.parse((ROOT / "aria_engine/chat_engine.py").read_text())
     turn = next(n for n in ast.walk(tree) if isinstance(n, ast.AsyncFunctionDef) and n.name == "send_message")
-    assert [ast.unparse(decorator) for decorator in turn.decorator_list] == ["ends_its_run"]
+    assert [ast.unparse(decorator) for decorator in turn.decorator_list] == [
+        "reset_identity_after_turn", "ends_its_run"]
     calls = [ast.unparse(n) for n in ast.walk(turn) if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "begin_run_turn"]
     assert calls == ["begin_run_turn(self._db_factory, session)"]
 

@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 import yaml
+from fastapi import HTTPException
 from sqlalchemy.dialects import postgresql
 
 from aria_engine import allowance
@@ -25,6 +26,7 @@ from aria_engine.config import EngineConfig
 from aria_engine.exceptions import AllowanceRefusal, LLMError, SchedulerError, SessionError
 from aria_engine.llm_gateway import LLMGateway
 from aria_models import loader
+from tests.test_streaming_activity import _FakeDb
 
 ROOT = Path(__file__).resolve().parents[2]
 NOON = calendar.timegm((2026, 12, 18, 12, 0, 0))
@@ -544,23 +546,7 @@ async def test_the_refusal_reaches_the_turn_with_its_own_text(monkeypatch):
         metadata_json={CLASS_KEY: AGENT},
     )
 
-    class _Db:
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *exc):
-            return False
-
-        async def execute(self, _statement):
-            found, self.found = getattr(self, "found", session), None  # the first query loads the session row
-            return SimpleNamespace(scalar_one_or_none=lambda: found)
-
-        def add(self, _row):
-            return None
-
-        async def flush(self):
-            return None
-
+    db = _FakeDb(session)
     seen = []
 
     async def _complete(**kwargs):
@@ -574,7 +560,7 @@ async def test_the_refusal_reaches_the_turn_with_its_own_text(monkeypatch):
     engine.config = SimpleNamespace(default_model="test-model")
     engine.gateway = SimpleNamespace(estimate_tokens_for_messages=lambda model, messages: 1, complete=_complete)
     engine.tools = SimpleNamespace(get_allowed_skills=_allowed, get_tools_for_llm=lambda filter_skills=None: [])
-    engine._db_factory = lambda: _Db()
+    engine._db_factory = lambda: db
     engine._protector = None
     engine._roundtable = engine._swarm = engine._escalation_router = None
     engine._get_model_token_limits = lambda model: (10**6, 10**6)
@@ -582,7 +568,7 @@ async def test_the_refusal_reaches_the_turn_with_its_own_text(monkeypatch):
 
     with pytest.raises(SessionError) as failure:
         await asyncio.create_task(engine.send_message(
-            "3f2b1c9e-8d47-4c1a-9b6e-0a1d2c3e4f50", "TASK", context_messages=[{"role": "user", "content": "TASK"}],
+            session.id, "TASK", context_messages=[{"role": "user", "content": "TASK"}],
         ))
 
     # Its own text, not "LLM call failed: ...": the scheduler and the delegating tool read this.
@@ -750,7 +736,7 @@ async def test_when_the_origin_cannot_be_read_the_session_type_decides(orm, monk
 @pytest.mark.parametrize("caller_rows, target, expected", [
     ([({CLASS_KEY: AGENT}, "cron")], {CLASS_KEY: OPERATOR_CHAT}, AGENT),                  # her turn writes into a chat of the operator
     ([({CLASS_KEY: OPERATOR_CHAT}, "interactive")], {CLASS_KEY: AGENT}, OPERATOR_CHAT),   # the operator's chat continues a delegate
-    ([], {CLASS_KEY: OPERATOR_JOBS}, OPERATOR_JOBS),                                      # the calling session has no row
+    ([], {CLASS_KEY: OPERATOR_JOBS}, None),                                               # the calling session has no row
     (None, {CLASS_KEY: AGENT}, AGENT),                                                    # no turn sent it: the scheduler, a page
 ], ids=["from-her-turn", "from-the-operators-chat", "unknown-caller", "no-caller"])
 @pytest.mark.asyncio
@@ -787,9 +773,15 @@ async def test_a_turn_started_from_another_turn_keeps_that_turns_class(orm, monk
     request = SimpleNamespace(headers={} if caller_rows is None else {SESSION_HEADER: STARTER})
     body = engine_chat.SendMessageRequest(content="continue")
     target_id = "22222222-0000-4000-8000-00000000000a"
-    await asyncio.create_task(engine_chat.send_message(
+    sending = asyncio.create_task(engine_chat.send_message(
         target_id, body, engine=SimpleNamespace(send_message=send_message), request=request,
     ))
+    if caller_rows == []:  # whose share it is cannot be said: nothing is sent
+        with pytest.raises(HTTPException) as refused:
+            await sending
+        assert refused.value.status_code == 503 and seen == []
+        return
+    await sending
 
     assert seen == [expected]
     assert len(database.read) == (0 if caller_rows is None else 1)

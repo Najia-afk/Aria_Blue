@@ -28,7 +28,7 @@ JOB_THOUGHTS = ("work_cycle", "reflection", "six_hour_review")
 SPEC_PATH = re.compile(r"/(sprint|plans|tickets?|roundtable|prototypes)/")
 BOILERPLATE = re.compile(r"(?i)^\W*(constraints?|verification|dependencies|prompt for agent|files|acceptance|implementation|effort|test)\b")
 NAMESPACE = uuid.UUID("6f1f0c52-6a3e-4d0e-9d6b-2f3a5b1c7e90")
-MAX_CHARS = 900
+SNIPPET_CHARS = 900
 OWNER_CHATS = ("interactive", "chat", "managed")
 
 GOAL_ID = re.compile(r"goal-[0-9a-f]{8}")
@@ -109,7 +109,7 @@ def conclusion(value: str | None, limit: int = 420) -> str:
     return clip(" ".join(parts[index] for index in sorted(chosen)), limit)
 
 
-def sections(value: str, limit: int = MAX_CHARS) -> list[str]:
+def sections(value: str, limit: int = SNIPPET_CHARS) -> list[str]:
     """A document cut at its headings, then at paragraphs, each piece under its heading."""
     pieces: list[str] = []
     for block in re.split(r"(?m)^(?=#{1,4} )", re.sub(r"```.*?(```|$)", " ", value, flags=re.S)):
@@ -138,7 +138,7 @@ def _snippet(kind: str, key: str, body: str, importance: float, created_at, *, s
     from aria_skills.outbound_guard import redact_secrets
 
     memory_scope.class_of_write(memory_scope.operator_scope(), memory_scope.check_class(sensitivity))
-    return Snippet(uuid.uuid5(NAMESPACE, f"{kind}:{key}"), kind, redact_secrets(clip(body, MAX_CHARS)), importance, created_at,
+    return Snippet(uuid.uuid5(NAMESPACE, f"{kind}:{key}"), kind, redact_secrets(clip(body, SNIPPET_CHARS)), importance, created_at,
                    sensitivity, session_id, {key: value for key, value in meta.items() if value not in (None, "", [])})
 
 
@@ -280,7 +280,7 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
             path = meta.get("file_path", "souvenir")
             name = re.sub(r"[_\-]+", " ", path.rsplit("/", 1)[-1].rsplit(".", 1)[0])
             why = "no readable section"
-            pieces = [piece for piece in sections(row["content"], MAX_CHARS - len(name) - 14) if not BOILERPLATE.match(piece)]
+            pieces = [piece for piece in sections(row["content"], SNIPPET_CHARS - len(name) - 14) if not BOILERPLATE.match(piece)]
             for number, piece in enumerate(pieces[:1] if SPEC_PATH.search(path) else pieces):
                 mark = ("souvenir", piece)
                 if mark in texts:

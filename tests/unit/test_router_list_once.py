@@ -10,9 +10,10 @@ REGISTERED_BY_FUNCTION = {"engine_chat": "register_engine_chat", "engine_roundta
 
 
 def _router_imports() -> list[ast.ImportFrom]:
+    """The imports of a router module's names; the startup also reads the loaded module itself."""
     return [
         node for node in ast.walk(MAIN)
-        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "routers"
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("routers.")
     ]
 
 

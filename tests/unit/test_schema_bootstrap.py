@@ -317,7 +317,8 @@ def test_owner_class_and_provenance_are_added_columns_with_the_defaults_of_the_c
         made = next(s for s in sql if s.startswith(f"CREATE TABLE IF NOT EXISTS {table} "))
         assert "sensitivity VARCHAR(20) DEFAULT 'internal' NOT NULL" in made  # an empty database: the table alone
     assert "ALTER TABLE aria_data.semantic_memories ADD COLUMN IF NOT EXISTS origin_session_id UUID" in sql
-    assert not [s for s in sql if "sensitivity" in s and ("CONSTRAINT" in s or "CHECK" in s)]  # the route checks
+    rules = [rule for s in sql for rule in re.findall(r"(?:CONSTRAINT|CHECK)\b.*?(?=, CONSTRAINT|$)", s)]
+    assert not [rule for rule in rules if "sensitivity" in rule]  # the route checks
     assert report["failed"] == []
 
 

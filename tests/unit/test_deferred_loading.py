@@ -25,6 +25,7 @@ from aria_engine.deferred import FIND, PIN, READ, UNPIN, split_mind_file, tools_
 from aria_engine.llm_gateway import LLMResponse
 from aria_engine.prompts import PromptAssembler
 from aria_engine.tool_registry import ToolRegistry, ToolResult
+from tests.test_streaming_activity import _FakeDb
 
 OWN = [FIND, PIN, UNPIN, READ]
 SKILLS = ["notes", "maps"]
@@ -83,20 +84,6 @@ class _Db:
 
     async def commit(self):
         self.commits += 1
-
-
-class _LoopDb(_Db):
-    """The database of one turn: the first query loads the session row, every write is accepted."""
-
-    async def execute(self, _statement):
-        session, self.row = self.row, None
-        return SimpleNamespace(scalar_one_or_none=lambda: session)
-
-    def add(self, _row):
-        return None
-
-    async def flush(self):
-        return None
 
 
 def _no_lookup():
@@ -341,7 +328,8 @@ def loop(real_models, monkeypatch):
         engine.tools = SimpleNamespace(
             get_allowed_skills=_allowed, get_tools_for_llm=lambda filter_skills=None: held, execute=registry.execute,
         )
-        engine._db_factory = lambda: _LoopDb(session)
+        db = _FakeDb(session)
+        engine._db_factory = lambda: db
         engine._protector = None
         engine._roundtable = engine._swarm = engine._escalation_router = None
         engine._get_model_token_limits = lambda model: (10**6, 10**6)
@@ -350,7 +338,7 @@ def loop(real_models, monkeypatch):
 
         async def _turn():
             response = await engine.send_message(
-                uuid.uuid4(), "TASK", context_messages=[{"role": "user", "content": "TASK"}],
+                session.id, "TASK", context_messages=[{"role": "user", "content": "TASK"}],
             )
             await asyncio.sleep(0)  # let the fire-and-forget telemetry tasks run
             return response
@@ -465,7 +453,7 @@ def _characters(model, messages):
 def test_the_hard_limit_counts_the_schemas_and_leaves_the_messages_what_is_left(loop, tools):
     schemas, shrunk = len(json.dumps(tools)), {}
 
-    async def _shrink(db, session, messages, hard_limit, token_count, allow_session_compression=True):
+    async def _shrink(db, session, messages, hard_limit, token_count, allow_session_compression=True, **_turn):
         assert allow_session_compression is True
         shrunk.update(hard_limit=hard_limit, token_count=token_count)
         return messages, 1

@@ -8,11 +8,12 @@ no model, network or database.
 import asyncio
 import json
 import sys
-import uuid
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+
+from tests.test_streaming_activity import _FakeDb
 
 # One model turn. Order matters: the cap and the delegation block only exist
 # after the failures that precede them.
@@ -38,37 +39,6 @@ EXPECTED_TELEMETRY = [
 ]
 # Guardrail decisions never reach the tool.
 EXPECTED_EXECUTED = ["notes__flaky"] * 3 + ["agent_manager__delegate", "notes__read"]
-
-
-class _Result:
-    def __init__(self, value):
-        self._value = value
-
-    def scalar_one_or_none(self):
-        return self._value
-
-
-class _FakeDb:
-    def __init__(self, session):
-        self._pending = [session]  # first query loads the session row
-
-    async def __aenter__(self):
-        return self
-
-    async def __aexit__(self, *exc):
-        return False
-
-    async def execute(self, _stmt):
-        return _Result(self._pending.pop(0) if self._pending else None)
-
-    def add(self, row):
-        return None
-
-    async def flush(self):
-        return None
-
-    async def commit(self):
-        return None
 
 
 def _import_real(monkeypatch, module_name):
@@ -163,14 +133,16 @@ def test_chat_engine_labels_each_guardrail_decision_in_telemetry(monkeypatch):
         estimate_tokens_for_messages=lambda model, messages: 1, complete=_complete,
     )
     engine.tools = _fake_tools(module.ToolResult, executed)
-    engine._db_factory = lambda: _FakeDb(_session())
+    session = _session()
+    db = _FakeDb(session)
+    engine._db_factory = lambda: db
     engine._protector = None
     engine._roundtable = engine._swarm = engine._escalation_router = None
     engine._get_model_token_limits = lambda model: (10**6, 10**6)
 
     async def _turn():
         await engine.send_message(
-            uuid.uuid4(), "hi", context_messages=[{"role": "user", "content": "hi"}],
+            session.id, "hi", context_messages=[{"role": "user", "content": "hi"}],
         )
         await asyncio.sleep(0)  # let the fire-and-forget telemetry tasks run
 
@@ -204,13 +176,15 @@ def test_chat_engine_writes_no_usage_row_and_names_its_summary_call(monkeypatch)
         estimate_tokens_for_messages=lambda model, messages: 1, complete=_complete,
     )
     engine.tools = _fake_tools(module.ToolResult, [])
-    engine._db_factory = lambda: _FakeDb(_session())
+    session = _session()
+    db = _FakeDb(session)
+    engine._db_factory = lambda: db
     engine._protector = None
     engine._roundtable = engine._swarm = engine._escalation_router = None
     engine._get_model_token_limits = lambda model: (10**6, 10**6)
 
     response = asyncio.run(engine.send_message(
-        uuid.uuid4(), "hi", context_messages=[{"role": "user", "content": "hi"}],
+        session.id, "hi", context_messages=[{"role": "user", "content": "hi"}],
     ))
 
     assert response.content == "Done."
@@ -248,7 +222,8 @@ def test_streaming_labels_each_guardrail_decision_in_telemetry(monkeypatch):
         async def complete(self, **_kwargs):
             return LLMResponse(content="Done.")  # summary forced once delegation is blocked
 
-    db = _FakeDb(_session())
+    session = _session()
+    db = _FakeDb(session)
     manager = module.StreamManager.__new__(module.StreamManager)
     manager.config = SimpleNamespace(
         default_model="test-model", streaming_promised_action_repair=True,
@@ -270,7 +245,7 @@ def test_streaming_labels_each_guardrail_decision_in_telemetry(monkeypatch):
     websocket = SimpleNamespace(client_state=WebSocketState.CONNECTED, send_text=_send_text)
 
     async def _turn():
-        await manager._handle_message(websocket, str(uuid.uuid4()), "hi", enable_thinking=False)
+        await manager._handle_message(websocket, str(session.id), "hi", enable_thinking=False)
         await asyncio.sleep(0)  # let the fire-and-forget telemetry tasks run
 
     asyncio.run(_turn())

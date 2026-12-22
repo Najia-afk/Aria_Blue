@@ -87,7 +87,7 @@ class _Tables:
             row = self.sessions.get(str(key))
         elif sql.startswith(("SELECT aria_engine.chat_sessions.metadata,", "SELECT aria_engine.cron_jobs.metadata ")):
             self.queries.pop()  # S-147 reads the class of a session's requests: not a lookup of this rule
-            row = None
+            row = ({}, "interactive") if "chat_sessions" in sql else None
         else:
             raise AssertionError(f"unexpected statement: {sql}")
         return SimpleNamespace(first=lambda: row)
@@ -389,9 +389,12 @@ def test_a_turn_opens_and_drives_every_other_session_as_before(api, headers):
         opened = _open(api, agent_id, headers)
         driven = _drive(api, opened.json()["id"], headers)
 
+        if headers.get(SESSION_HEADER) not in (None, CALLER):  # whose share it is cannot be said: nothing is sent
+            assert (opened.status_code, driven.status_code) == (201, 503) and api.engine.sent == []
+            continue
         assert (opened.status_code, driven.status_code, driven.json()["content"]) == (201, 200, "ok")
     assert [fields["agent_id"] for fields in api.engine.opened] == [*OTHERS, "sub-research"]
-    assert len(api.engine.sent) == len(OTHERS) + 1
+    assert len(api.engine.sent) in (0, len(OTHERS) + 1)
     assert api.tables.queries and not any(api.engine.lookups_open)  # the lookup is closed before a turn runs
 
 

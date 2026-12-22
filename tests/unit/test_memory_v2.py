@@ -6,7 +6,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 
 from aria_engine import memory_v2
-from aria_engine.memory_v2 import MAX_CHARS, ROUTINE, TEST_CHAT, clean, clip, conclusion, sections
+from aria_engine.memory_v2 import SNIPPET_CHARS, ROUTINE, TEST_CHAT, clean, clip, conclusion, sections
 
 
 def test_a_log_that_only_narrates_steps_has_no_conclusion():
@@ -28,7 +28,7 @@ def test_clip_ends_at_a_sentence():
 
 def test_every_section_fits_and_keeps_its_heading():
     pieces = sections("# Plan\n" + "A useful sentence about memory. " * 100)
-    assert len(pieces) > 1 and all(len(piece) <= MAX_CHARS and piece.startswith("Plan") for piece in pieces)
+    assert len(pieces) > 1 and all(len(piece) <= SNIPPET_CHARS and piece.startswith("Plan") for piece in pieces)
 
 
 def test_routine_tickets_and_test_chats_are_recognised():
