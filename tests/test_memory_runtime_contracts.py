@@ -372,9 +372,19 @@ async def test_invalid_remote_embedding_is_not_persistable(monkeypatch, vector):
 async def test_search_decay_uses_previous_access_time(monkeypatch):
     """S-181a: a search writes the access only when the caller passes touch_access=true, after the answer."""
     from fastapi import BackgroundTasks
+    from aria_models import workspace
+
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.order_by.return_value = statement
+    statement.limit.return_value = statement
+    monkeypatch.setattr(memories, "SemanticMemory", MagicMock())
+    monkeypatch.setattr(memories, "select", MagicMock(return_value=statement))
+    monkeypatch.setattr(memories.memory_scope, "filtered", lambda statement, _model, _reader: statement)
+    monkeypatch.setattr(memories.memory_scope, "withheld", AsyncMock(return_value=[]))
 
     old = datetime.now(timezone.utc) - timedelta(days=90)
-    memory = SimpleNamespace(id="memory-one", accessed_at=old, access_count=0, created_at=old, importance=0.8, to_dict=lambda: {"importance": 0.8, "access_count": 0})
+    memory = SimpleNamespace(id="memory-one", accessed_at=old, access_count=0, created_at=old, importance=0.8, metadata_json={}, to_dict=lambda: {"importance": 0.8, "access_count": 0})
     result = MagicMock()
     result.all.return_value = [(memory, 0.1)]
     database = SimpleNamespace(execute=AsyncMock(return_value=result), commit=AsyncMock())
@@ -386,7 +396,9 @@ async def test_search_decay_uses_previous_access_time(monkeypatch):
 
     monkeypatch.setattr(memories, "_record_semantic_access", record)
     search = dict(query="a decision", limit=5, category=None, source=None, origin=None, min_importance=0, db=database)
-    decayed = round(0.8 * 0.95 ** 90, 4)
+    settings = workspace.value("semantic_weighting")
+    decay = max(settings["minimum_decay"], settings["daily_decay"] ** 90)
+    decayed = round(0.8 * decay, 4)
 
     tasks = BackgroundTasks()
     silent = (await memories.search_memories(**search, touch_access=False, background_tasks=tasks))["memories"][0]
@@ -446,16 +458,29 @@ async def test_projection_reports_when_embedding_spaces_may_not_be_comparable(sp
 
 
 @pytest.mark.asyncio
-async def test_delete_of_a_missing_key_answers_404_and_writes_nothing():
+async def test_delete_of_a_missing_key_answers_404_and_writes_nothing(monkeypatch):
     from fastapi import HTTPException
 
-    database = SimpleNamespace(execute=AsyncMock(return_value=SimpleNamespace(rowcount=0)), commit=AsyncMock())
+    statement = MagicMock()
+    statement.where.return_value = statement
+    statement.with_for_update.return_value = statement
+    monkeypatch.setattr(memories, "Memory", MagicMock())
+    monkeypatch.setattr(memories, "select", MagicMock(return_value=statement))
+    monkeypatch.setattr(memories, "delete", MagicMock(return_value=statement))
+    monkeypatch.setattr(memories.memory_scope, "is_withheld", lambda *_args: False)
+
+    missing = SimpleNamespace(scalar_one_or_none=lambda: None)
+    database = SimpleNamespace(execute=AsyncMock(return_value=missing), commit=AsyncMock())
     with pytest.raises(HTTPException) as refused:
         await memories.delete_memory("no-such-key", db=database)
     assert (refused.value.status_code, refused.value.detail) == (404, "No memory has this key")
     database.commit.assert_not_called()
 
-    database.execute.return_value = SimpleNamespace(rowcount=1)
+    row = SimpleNamespace(id="row-id")
+    database.execute.side_effect = [
+        SimpleNamespace(scalar_one_or_none=lambda: row),
+        SimpleNamespace(rowcount=1),
+    ]
     assert await memories.delete_memory("a-key", db=database) == {"deleted": True, "key": "a-key"}
     database.commit.assert_awaited_once()
 

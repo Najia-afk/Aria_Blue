@@ -34,6 +34,36 @@ def _fake_response(content: str = "ok") -> SimpleNamespace:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
+async def test_external_completion_timeout_is_reported_without_fallback_masking(monkeypatch, streaming):
+    import asyncio
+    from aria_engine.exceptions import LLMError
+
+    gateway = LLMGateway(EngineConfig())
+    gateway.LLM_TIMEOUT = 0.01
+    monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: ["fallback-model"])
+
+    async def times_out(**kwargs):
+        await asyncio.sleep(1)
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=times_out):
+        with pytest.raises(LLMError, match="timed out after 0.01s"):
+            if streaming:
+                async for _ in gateway.stream(
+                    messages=[{"role": "user", "content": "hi"}],
+                    model="selected",
+                    strict_model=True,
+                ):
+                    pass
+            else:
+                await gateway.complete(
+                    messages=[{"role": "user", "content": "hi"}],
+                    model="selected",
+                    strict_model=True,
+                )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
 async def test_strict_model_preserves_multimodal_payload_and_never_falls_back(monkeypatch, streaming):
     from aria_engine.exceptions import LLMError
 
