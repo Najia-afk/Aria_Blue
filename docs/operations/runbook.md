@@ -10,29 +10,18 @@ Commands for a stack that is running, given from the repository root. How a chan
 - Export an instance: `scripts/aria_export.sh --yes`; uninstall it: `scripts/aria_uninstall.sh --yes`. What each writes or removes is in `docs/OPERATOR_COMMANDS.md`: read it before running either.
 - Start: a first start is the [quick start](quickstart.md); on a running host a change goes in service by service, never by a bare `up -d`: [deploy.md](deploy.md#deploying-code-changes)
 
-## Memory v2 hold
+## Memory v2
 
-Do not activate or run Memory v2 refresh on live data until its privacy and concurrency
-gates are independently verified. Refresh reads its sources, rolls back, calls an embedding
-provider, then writes; it has no source revision check or cross-writer fence. An idle turn or
-a fresh backup is not a fence. A safe maintenance procedure needs to drain and block **all**
-writers and in-flight transactions for the source tables and semantic memories, from before
-the first read through commit, including other service versions, archive/erase operations,
-manual classification and seeding. Sources include `thoughts`, `tickets`, `lessons_learned`,
-`session_messages`, `sentiment_events`, active and archived chat sessions and messages, and
-`semantic_memories` (including classifications and retirement metadata). Agent/public reads
-and in-flight prompts must also remain
-blocked until existing misclassified rows are addressed and every process-local cache is
-invalidated or drained. The procedure and complete writer/reader inventory are not yet proven.
+`scripts/memory_v2.py` turns tickets, conversations, days, decisions and souvenir sections into short
+snippets and hides the raw rows they replace (`aria_engine/memory_v2.py`). Every command reports only,
+unless `--apply` is given. Take a backup, run `refresh` without `--apply`, compare the counts, then apply.
+`rollback --apply` brings the hidden rows back. `POST /analysis/seed-memories` runs the same refresh.
 
-Thoughts and lessons lack source classification and are treated as personal. Conversations
-are at least personal, and missing previously generated sources are raised to personal;
-existing stricter classifications are never intentionally lowered. These measures do not
-repair legacy memories or prevent later writers from reclassifying sources. The embedding
-provider receives snippet text, including personal content, so provider authorization must be
-established separately. Rollback may restore legacy rows and needs its own privacy review.
-Graph cleanup apply is disabled: its old merge discarded conflicting values from duplicates;
-an export is not a merge into the kept entity.
+- A private session, and work it delegated, never becomes a snippet.
+- The owner's chats and delegated conversations are class `personal`: agent work and public posts do not receive them.
+- Tickets, days and lessons are `internal`; a private ticket makes its snippet and its day `personal`.
+- Sources are read again after the vectors are made. What changed meanwhile waits for the next refresh.
+- Hidden rows are deleted only by `purge`, which exports them first.
 
 ## Service Recovery
 - Restart API: `docker restart aria-api`

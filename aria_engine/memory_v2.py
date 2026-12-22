@@ -22,6 +22,8 @@ from aria_engine import memory_scope
 
 VERSION = "v2"
 SOURCE = "memory_v2"
+# Thoughts the scheduler writes from a job's answer: agent work. Others can hold what the owner said and are not quoted.
+JOB_THOUGHTS = ("work_cycle", "reflection", "six_hour_review")
 # Work orders of finished sprints: the title and purpose say what was done, the rest is instructions.
 SPEC_PATH = re.compile(r"/(sprint|plans|tickets?|roundtable|prototypes)/")
 BOILERPLATE = re.compile(r"(?i)^\W*(constraints?|verification|dependencies|prompt for agent|files|acceptance|implementation|effort|test)\b")
@@ -148,18 +150,18 @@ async def _tickets(db, thoughts_of: dict[str, list]) -> list[Snippet]:
     found: dict[str, Snippet] = {}
     seen: Counter = Counter()
     for t in await _rows(db, "SELECT ticket_id, kind, state, title, description, private, created_at, completed_at, updated_at "
-                             "FROM aria_data.tickets ORDER BY created_at"):
+                             "FROM aria_data.tickets ORDER BY created_at, ticket_id"):
         title = clean(t["title"]).rstrip(".")
         if len(title) < 8 or ROUTINE.search(title):
             continue
         result = next((said for thought in reversed(thoughts_of.get(t["ticket_id"], []))
-                       if (said := conclusion(thought["content"]))), "")
+                       if thought["category"] in JOB_THOUGHTS and (said := conclusion(thought["content"]))), "")
         at = t["completed_at"] or t["updated_at"] or t["created_at"]
         shape = re.sub(r"\W+|\d+", " ", title.lower()).strip()
         seen[shape] += 1
-        # Thoughts have no source classification. Repeated counts also include earlier tickets.
+        # Repeated counts also include earlier tickets.
         sensitivity = memory_scope.stricter(
-            "personal" if t["private"] is not False or result else "internal",
+            "personal" if t["private"] is not False else "internal",
             found[shape].sensitivity if shape in found else None,
         )
         found[shape] = _snippet(
@@ -176,12 +178,16 @@ async def _conversations(db) -> list[Snippet]:
         "SELECT DISTINCT ON (md5(m.content)) md5(m.content) h, e.sentiment_label FROM aria_data.session_messages m "
         "JOIN aria_data.sentiment_events e ON e.message_id = m.id WHERE m.role = 'user' ORDER BY md5(m.content), e.created_at DESC"))}
     sessions: dict[Any, list] = defaultdict(list)
+    # A private session is not kept (S-176), nor is work it delegated. It is never archived, but its delegated work can be.
+    private = "SELECT id FROM aria_engine.chat_sessions WHERE privacy_mode IS DISTINCT FROM 'normal'"
+    kept = (f"AND s.id NOT IN ({private}) AND s.id NOT IN (SELECT child_session_id FROM aria_engine.chat_delegation_bindings "
+            f"WHERE child_session_id IS NOT NULL AND parent_session_id IN ({private}))")
     for suffix in ("_archive", ""):
         for m in await _rows(db, (
             f"SELECT m.session_id, s.session_type, s.sensitivity, s.title, m.role, m.content, m.created_at "
             f"FROM aria_engine.chat_messages{suffix} m JOIN aria_engine.chat_sessions{suffix} s ON s.id = m.session_id "
             f"WHERE s.session_type = ANY(:types) AND m.role IN ('user', 'assistant') AND m.content <> '' "
-            f"AND COALESCE(s.metadata->>'private', 'false') <> 'true' ORDER BY m.session_id, m.created_at"),
+            f"{kept} ORDER BY m.session_id, m.created_at, m.id"),
                 types=[*OWNER_CHATS, "scoped"]):
             sessions[m["session_id"]].append(m)
     snippets, asked_before = [], set()
@@ -233,14 +239,14 @@ async def _days(db, tickets: list[Snippet], thoughts: list) -> list[Snippet]:
         finished = clip("; ".join(t.text.split('"')[1] for t in done[day]), 400)
         body = f"Day {day}." + (f" Finished: {finished}." if finished else "") + (f" {result}" if result else "")
         at = at or next(t.created_at for t in tickets if t.created_at.date() == day)
-        sensitivity = memory_scope.stricter(*(t.sensitivity for t in done[day]), "personal" if result else "internal")
+        sensitivity = memory_scope.stricter(*(t.sensitivity for t in done[day]), "internal")
         snippets.append(_snippet("day", str(day), body, 0.6, at, sensitivity=sensitivity, day=str(day)))
     return snippets
 
 
 async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, str]]]:
     """The snippets, and for each older memory the snippet that replaces it (or None) and why."""
-    thoughts = await _rows(db, "SELECT id, content, category, created_at FROM aria_data.thoughts ORDER BY created_at")
+    thoughts = await _rows(db, "SELECT id, content, category, created_at FROM aria_data.thoughts ORDER BY created_at, id")
     thoughts_of = defaultdict(list)
     for thought in thoughts:
         for goal in set(GOAL_ID.findall(thought["content"])):
@@ -253,10 +259,10 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
     for row in await _rows(db, "SELECT id, error_type, error_pattern, resolution, created_at FROM aria_data.lessons_learned"):
         if row["error_type"] != "test" and "— ref " not in row["error_pattern"] and "unresolved" not in (row["resolution"] or "unresolved"):
             snippets.append(_snippet("lesson", str(row["id"]), f"Lesson: on {row['error_pattern']} ({row['error_type']}): {row['resolution']}",
-                                     0.8, row["created_at"], sensitivity="personal"))
+                                     0.8, row["created_at"]))
 
     old = await _rows(db, "SELECT id, content, category, source, created_at, sensitivity, metadata FROM aria_data.semantic_memories "
-                          "WHERE source IS DISTINCT FROM :source ORDER BY created_at", source=SOURCE)
+                          "WHERE source IS DISTINCT FROM :source ORDER BY created_at, id", source=SOURCE)
     of_ticket = {s.meta["ticket_id"]: s.id for s in tickets}
     of_day = {s.meta["day"]: s.id for s in days}
     of_session: dict[str, uuid.UUID] = {}
@@ -350,18 +356,19 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
     """Store new and changed snippets and retire the older rows they replace, in one transaction.
 
     ``embed`` turns a list of texts into their vectors; all are made before anything is written.
-    ``embedding`` is the metadata that names their model and space. Nothing is deleted. This does
-    not fence source writers or other processes' caches; see the Memory v2 hold in the runbook.
+    ``embedding`` is the metadata that names their model and space. Nothing is deleted. The sources
+    are read again after the vectors are made: what changed meanwhile waits for the next refresh.
     """
     snippets, replaced = await build(db)
     stored = {row["id"]: row for row in await _rows(
-        db, "SELECT id, content, sensitivity FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
+        db, "SELECT id, content, category, sensitivity FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
     changed = [snippet for snippet in snippets
                if snippet.id not in stored or stored[snippet.id]["content"] != snippet.text]
     classes = memory_scope.classes()
     wanted = {snippet.id: snippet.sensitivity for snippet in snippets}
     # A missing source may have become private or been deleted; never leave its old class agent-readable.
-    wanted.update({row_id: "personal" for row_id in stored if row_id not in wanted})
+    wanted.update({row_id: "personal" for row_id, row in stored.items()
+                   if row_id not in wanted and row["category"] in ("ticket", "day", "conversation", "delegation")})
     reclassified = {
         row_id: sensitivity for row_id, sensitivity in wanted.items()
         if row_id in stored and stored[row_id]["sensitivity"] in classes
@@ -383,6 +390,16 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
     vectors = await embed([snippet.text for snippet in changed]) if changed else []
     if len(vectors) != len(changed) or any(len(vector) != embedding["embedding_dimensions"] for vector in vectors):
         raise RuntimeError("the vectors are not those of the snippets: nothing was stored")
+    if changed:
+        now, _ = await build(db)
+        same = {(snippet.id, snippet.text, snippet.sensitivity) for snippet in now}
+        pairs = [(s, v) for s, v in zip(changed, vectors) if (s.id, s.text, s.sensitivity) in same]
+        report["changed_meanwhile"] = len(changed) - len(pairs)
+        report["stored"] = len(pairs)
+        gone = {s.id for s in changed} - {s.id for s, _ in pairs} - set(stored)
+        retire = {row for row in retire if replaced[row][0] not in gone}
+        report["retired"] = len(retire)
+        changed, vectors = [s for s, _ in pairs], [v for _, v in pairs]
     if changed:
         await db.execute(sql(
             "INSERT INTO aria_data.semantic_memories (id, content, summary, category, embedding, metadata, importance, source, "
@@ -428,13 +445,28 @@ async def rollback(db) -> dict[str, int]:
 
 
 async def clean_graph(db, export, *, act: bool) -> dict[str, Any]:
-    """Preview graph cleanup. Applying it is held until duplicate details can be merged losslessly."""
+    """Remove test nodes, copies and unlinked skills (the skill graph has its own tables), exported first.
+
+    A copy's details go to the entry that stays: what it lacks as its own, and every copy whole in ``merged_copies``.
+    """
     nodes = await _rows(db, f"SELECT to_jsonb(e)::text AS line, e.id, e.name, e.type FROM aria_data.knowledge_entities e WHERE e.id IN ({GRAPH_JUNK})")
     ids = [node["id"] for node in nodes]
     links = await _rows(db, "SELECT to_jsonb(r)::text AS line FROM aria_data.knowledge_relations r "
                             "WHERE r.from_entity = ANY(:ids) OR r.to_entity = ANY(:ids)", ids=ids)
     if act and ids:
-        raise RuntimeError("Graph cleanup is disabled until a lossless duplicate-detail merge is defined.")
+        export([row["line"] for row in (*nodes, *links)])
+        await db.execute(sql(
+            "UPDATE aria_data.knowledge_entities k SET properties = d.extra || COALESCE(k.properties, '{}'::jsonb) "
+            "|| jsonb_build_object('merged_copies', d.copies) FROM ("
+            "SELECT t.id, COALESCE((SELECT jsonb_object_agg(p.key, p.value) FROM unnest(array_agg(e.properties)) c, "
+            "jsonb_each(COALESCE(c, '{}'::jsonb)) p), '{}'::jsonb) extra, "
+            "jsonb_agg(jsonb_build_object('type', e.type, 'name', e.name, 'properties', e.properties)) copies "
+            "FROM aria_data.knowledge_entities e "
+            "JOIN LATERAL (SELECT o.id FROM aria_data.knowledge_entities o WHERE lower(o.name) = lower(e.name) AND NOT o.id = ANY(:ids) "
+            "ORDER BY (SELECT count(*) FROM aria_data.knowledge_relations r WHERE o.id IN (r.from_entity, r.to_entity)) DESC, o.id LIMIT 1) t ON true "
+            "WHERE e.id = ANY(:ids) GROUP BY t.id) d WHERE k.id = d.id"), {"ids": ids})
+        await db.execute(sql("DELETE FROM aria_data.knowledge_entities WHERE id = ANY(:ids)"), {"ids": ids})
+        await db.commit()
     return {"applied": act, "entities": len(ids), "relations": len(links), "names": sorted(f"{n['type']}: {n['name']}" for n in nodes)}
 
 

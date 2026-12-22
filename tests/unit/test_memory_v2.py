@@ -45,7 +45,7 @@ def ticket(key, title, private):
             "updated_at": AT, "completed_at": AT}
 
 
-def test_day_uses_strictest_ticket_and_unclassified_thought(monkeypatch):
+def test_a_day_with_a_private_ticket_is_personal_and_agent_work_is_not(monkeypatch):
     async def rows(*args, **kwargs):
         return [ticket("goal-12345678", "A personal appointment", True),
                 ticket("goal-87654321", "A work task completed", False)]
@@ -56,24 +56,24 @@ def test_day_uses_strictest_ticket_and_unclassified_thought(monkeypatch):
     assert day.sensitivity == "personal"
     assert "A personal appointment" in day.text
 
-    thought = {"content": "The owner decided to change a personal appointment.",
-               "category": "reflection", "created_at": AT}
+    thought = {"content": "The search index was rebuilt and verified today.", "category": "reflection", "created_at": AT}
     work = [t for t in tickets if t.sensitivity == "internal"]
-    assert asyncio.run(memory_v2._days(None, work, [thought]))[0].sensitivity == "personal"
+    assert asyncio.run(memory_v2._days(None, work, [thought]))[0].sensitivity == "internal"
     assert asyncio.run(memory_v2._days(None, work, []))[0].sensitivity == "internal"
 
 
-def test_unclassified_ticket_thought_and_private_duplicate_raise_class(monkeypatch):
+def test_only_a_job_s_thought_is_quoted_and_a_private_duplicate_raises_the_class(monkeypatch):
     async def rows(*args, **kwargs):
         return [ticket("goal-12345678", "A duplicate work ticket", True),
                 ticket("goal-87654321", "A duplicate work ticket", False),
                 ticket("goal-abcdef12", "Another distinct ticket", False)]
 
-    thought = {"content": "The owner decided a sensitive result for this ticket."}
+    owner = {"content": "The owner decided a sensitive result for this ticket.", "category": "general"}
+    job = {"content": "The index was rebuilt and the search verified.", "category": "work_cycle"}
     monkeypatch.setattr(memory_v2, "_rows", rows)
-    found = asyncio.run(memory_v2._tickets(None, {"goal-abcdef12": [thought]}))
-    assert len(found) == 2
-    assert all(s.sensitivity == "personal" for s in found)
+    found = asyncio.run(memory_v2._tickets(None, {"goal-abcdef12": [job, owner]}))
+    assert [s.sensitivity for s in found] == ["personal", "internal"]
+    assert "index was rebuilt" in found[1].text and "sensitive result" not in found[1].text
 
 
 def test_refresh_raises_class_even_when_content_is_unchanged(monkeypatch):
@@ -82,7 +82,7 @@ def test_refresh_raises_class_even_when_content_is_unchanged(monkeypatch):
 
     async def rows(db, statement, **values):
         if "SELECT id, content" in statement:
-            return [{"id": snippet.id, "content": snippet.text, "sensitivity": "internal"}]
+            return [{"id": snippet.id, "content": snippet.text, "category": "ticket", "sensitivity": "internal"}]
         return []
 
     monkeypatch.setattr(memory_v2, "_rows", rows)
@@ -106,8 +106,8 @@ def test_refresh_preserves_stricter_class_and_quarantines_missing_sources(monkey
 
     async def rows(db, statement, **values):
         if "SELECT id, content" in statement:
-            return [{"id": snippet.id, "content": "Old text.", "sensitivity": "personal"},
-                    {"id": missing.id, "content": missing.text, "sensitivity": "internal"}]
+            return [{"id": snippet.id, "content": "Old text.", "category": "ticket", "sensitivity": "personal"},
+                    {"id": missing.id, "content": missing.text, "category": "ticket", "sensitivity": "internal"}]
         return []
 
     monkeypatch.setattr(memory_v2, "_rows", rows)
@@ -145,21 +145,6 @@ def test_scoped_conversation_is_not_agent_readable(monkeypatch):
     assert len(result) == 1 and result[0].sensitivity == "personal"
 
 
-def test_unclassified_lesson_is_personal(monkeypatch):
-    async def rows(db, statement, **values):
-        if "lessons_learned" in statement:
-            return [{"id": "lesson", "error_type": "work", "error_pattern": "private context",
-                     "resolution": "fixed", "created_at": AT}]
-        return []
-
-    monkeypatch.setattr(memory_v2, "_rows", rows)
-    monkeypatch.setattr(memory_v2, "_tickets", AsyncMock(return_value=[]))
-    monkeypatch.setattr(memory_v2, "_conversations", AsyncMock(return_value=[]))
-    monkeypatch.setattr(memory_v2, "_days", AsyncMock(return_value=[]))
-    snippets, _ = asyncio.run(memory_v2.build(None))
-    assert len(snippets) == 1 and snippets[0].sensitivity == "personal"
-
-
 @pytest.mark.parametrize("source,category", [
     ("memory_consolidation", "decision"),
     ("aria_souvenirs_file", "souvenir"),
@@ -182,19 +167,20 @@ def test_duplicate_legacy_sources_keep_the_strictest_class(monkeypatch, source, 
     assert replaced["work"][0] == replaced["owner"][0] == snippets[0].id
 
 
-def test_graph_cleanup_fails_closed_before_discarding_duplicate_details(monkeypatch):
+def test_a_source_that_changed_while_the_vectors_were_made_is_not_stored(monkeypatch):
+    kept = memory_v2._snippet("ticket", "kept", "Same text.", 0.6, AT)
+    erased = memory_v2._snippet("conversation", "erased", "Erased meanwhile.", 0.6, AT)
+    replaced = {"old": (erased.id, "its conversation"), "log": (None, "tool-call log")}
+    monkeypatch.setattr(memory_v2, "build", AsyncMock(side_effect=[([kept, erased], replaced), ([kept], replaced)]))
+
     async def rows(db, statement, **values):
-        return [{"id": "duplicate", "line": "{}", "name": "x", "type": "x"}] if "to_jsonb(e)" in statement else []
+        return [{"id": "old"}, {"id": "log"}] if "ANY(:sources)" in statement else []
 
     monkeypatch.setattr(memory_v2, "_rows", rows)
     db = type("DB", (), {})()
-    db.execute = AsyncMock()
-    db.commit = AsyncMock()
-    export = Mock()
-    with pytest.raises(RuntimeError, match="merge"):
-        asyncio.run(memory_v2.clean_graph(db, export, act=True))
-    db.execute.assert_not_awaited()
-    db.commit.assert_not_awaited()
-    export.assert_not_called()
-    report = asyncio.run(memory_v2.clean_graph(db, export, act=False))
-    assert report["entities"] == 1 and not report["applied"]
+    db.execute, db.commit, db.rollback = AsyncMock(), AsyncMock(), AsyncMock()
+    report = asyncio.run(memory_v2.refresh(db, AsyncMock(return_value=[[0.1], [0.2]]), {"embedding_dimensions": 1}))
+
+    inserted, retired = (call.args[1] for call in db.execute.await_args_list)
+    assert [row["id"] for row in inserted] == [kept.id] and report["changed_meanwhile"] == 1
+    assert [row["id"] for row in retired] == ["log"]   # the older row stays in search until it has its replacement

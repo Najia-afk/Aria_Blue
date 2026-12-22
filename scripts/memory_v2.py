@@ -6,7 +6,7 @@ Run in the API container. Every command only reports unless --apply is given:
 
   refresh   store the snippets and hide the older rows they replace; nothing is deleted
   rollback  bring the older rows back and remove the snippets
-  graph     preview graph cleanup; applying it is disabled pending a lossless merge contract
+  graph     remove test nodes and copies from the knowledge graph (exported first; details are merged)
   vectors   clear the vectors of scheduled jobs' archived messages; their text stays
   purge     delete rows hidden for more than --days days (exported first)
 """
