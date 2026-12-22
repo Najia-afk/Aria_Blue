@@ -731,3 +731,34 @@ def test_restored_copy_request_log_names_only_sessions_that_are_kept(socket_path
             await engine.dispose()
 
     asyncio.run(scenario())
+
+
+def test_restored_copy_dashboard_snapshot_shows_a_private_chats_work_until_it_is_erased(socket_path, monkeypatch):
+    from delegation_projection import binding_schema_available, dashboard_delegation_snapshot
+
+    monkeypatch.setattr(chat_attachments, "remove_private_after_commit", lambda *args: None)
+
+    async def scenario():
+        engine = await _verified_engine(socket_path)
+        factory = async_sessionmaker(engine, expire_on_commit=False)
+        ids = None
+        try:
+            async with factory() as session:
+                ids = await _seed(session)
+                await session.execute(text(   # a restored copy holds its agents; a copy of the schema alone does not
+                    "INSERT INTO aria_engine.agent_state (agent_id, model) VALUES ('aria', 'm'), ('creator', 'm') "
+                    "ON CONFLICT (agent_id) DO NOTHING"))
+                await session.commit()
+                assert await binding_schema_available(session)
+                assert str(ids["entry"]) in str(await dashboard_delegation_snapshot(session, ids["parent"]))
+                await private_session.forget_messages(session, EngineChatSession.id == ids["parent"])
+                await session.commit()
+                session.expire_all()
+                left = str(await dashboard_delegation_snapshot(session, ids["parent"]))
+                assert str(ids["entry"]) not in left and str(ids["child"]) not in left
+        finally:
+            if ids is not None:
+                await _cleanup(factory, ids)
+            await engine.dispose()
+
+    asyncio.run(scenario())

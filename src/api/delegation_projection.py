@@ -43,12 +43,8 @@ _BINDING_TRIGGERS = text("""
         ('aria_engine', 'chat_delegation_bindings', 'protect_delegation_binding_update', 'protect_delegation_binding', 19),
         ('aria_engine', 'chat_delegation_bindings', 'protect_delegation_binding_delete', 'protect_delegation_binding', 11),
         ('aria_data', 'ticket_queue', 'bind_delegation_claim', 'bind_delegation_claim', 17),
-        ('aria_data', 'ticket_queue', 'protect_delegation_queue_identity', 'protect_delegation_queue_identity', 19),
-        ('aria_engine', 'chat_sessions', 'erase_private_delegation_on_end', 'erase_private_delegation_queue', 17),
-        ('aria_engine', 'chat_sessions', 'erase_private_delegation_on_delete', 'erase_private_delegation_queue', 9)
+        ('aria_data', 'ticket_queue', 'protect_delegation_queue_identity', 'protect_delegation_queue_identity', 19)
       )
-      AND (t.tgname NOT IN ('erase_private_delegation_on_end', 'erase_private_delegation_on_delete')
-           OR (t.tgdeferrable AND t.tginitdeferred))
 """)
 _BINDING_CONSTRAINTS = text("""
     SELECT count(*)
@@ -67,7 +63,7 @@ async def binding_schema_available(db):
     """Check declared v1 prerequisites; this is not proof of trigger bodies or privileges."""
     await db.execute(select(EngineChatDelegationBinding).limit(0))
     return (
-        (await db.execute(_BINDING_TRIGGERS)).scalar_one() == 7
+        (await db.execute(_BINDING_TRIGGERS)).scalar_one() == 5
         and (await db.execute(_BINDING_CONSTRAINTS)).scalar_one() == 6
     )
 

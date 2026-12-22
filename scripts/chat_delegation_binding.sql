@@ -1,9 +1,5 @@
--- Source-only prerequisite, after chat_delegation_queue.sql and chat_turn_provenance.sql.
--- Do not deploy before disposable PostgreSQL, mixed-version and erasure validation.
--- Existing claims are deliberately not backfilled. Existing erased-session
--- tombstones are not removed by this migration; cleanup requires separate approval.
--- Private erasure triggers are separate and require independent authorization;
--- without them the dashboard schema preflight remains unavailable.
+-- After chat_delegation_queue.sql and chat_turn_provenance.sql. Existing claims are not backfilled.
+-- What a private session handed on is erased by aria_engine/private_session.py, not by a trigger.
 BEGIN;
 
 CREATE TABLE IF NOT EXISTS aria_engine.chat_delegation_bindings (
