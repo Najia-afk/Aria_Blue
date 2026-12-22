@@ -2,10 +2,11 @@
 import io
 from types import SimpleNamespace
 
-import pypdfium2 as pdfium
 import pytest
-from chat_attachment_parser import AttachmentError, parse_attachment
-from PIL import Image
+
+pdfium = pytest.importorskip("pypdfium2")
+Image = pytest.importorskip("PIL.Image")
+from chat_attachment_parser import AttachmentError, parse_attachment  # noqa: E402
 
 LIMITS = {
     "max_file_bytes": 100000,

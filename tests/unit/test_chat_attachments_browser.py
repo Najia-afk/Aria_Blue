@@ -2,12 +2,13 @@
 import json
 from io import BytesIO
 
-from PIL import Image
+import pytest
 
-from tests.test_chat_activity_dom import ORIGIN, SESSION, open_chat, stream
-from tests.unit.test_chat_agent_filter import hold_next_fetch
-from tests.unit.test_chat_phone_layout import browser as browser
-from tests.unit.test_chat_phone_layout import page as page
+Image = pytest.importorskip("PIL.Image")
+from tests.test_chat_activity_dom import ORIGIN, SESSION, open_chat, stream  # noqa: E402
+from tests.unit.test_chat_agent_filter import hold_next_fetch  # noqa: E402
+from tests.unit.test_chat_phone_layout import browser as browser  # noqa: E402
+from tests.unit.test_chat_phone_layout import page as page  # noqa: E402
 
 ITEM = {
     "id": "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee", "name": "note.txt",
