@@ -18,6 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine import memory_scope
 from aria_engine.memory_cache import CONTESTS_KEY, VALIDITY_KEY
+from aria_engine.memory_v2 import in_use
 from aria_models import workspace
 from caller_scope import caller_scope
 from db.models import Memory, SemanticMemory
@@ -93,7 +94,7 @@ async def _sources(db, kind: str, reader: str) -> list[dict]:
     if kind != SEMANTIC:
         return []
     counted = await db.execute(
-        select(SemanticMemory.source, func.count()).where(memory_scope.readable(SemanticMemory, reader))
+        select(SemanticMemory.source, func.count()).where(memory_scope.readable(SemanticMemory, reader), in_use(SemanticMemory))
         .group_by(SemanticMemory.source).order_by(func.count().desc()).limit(SOURCES_SHOWN))
     return [{"source": row[0], "rows": int(row[1])} for row in counted.all() if row[0]]
 

@@ -9,6 +9,7 @@ import asyncio
 import importlib
 import sys
 import uuid
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -290,51 +291,21 @@ def test_sentiment_history_shows_agent_work_no_message_of_the_owners_chats(api):
     assert "sensitivity IN" not in api.db.sql[0]
 
 
-def test_memory_graph_filters_semantic_and_key_value_nodes(api, monkeypatch):
+def test_memory_graph_reads_only_what_its_reader_may_see(api, monkeypatch):
     from aria_engine import memory_cache
 
     monkeypatch.setattr(memory_cache, "get_memory_cache", memory_cache.MemoryCacheManager)
-    response = api.read_as(api.scope.AGENT_WORK).http.get(
-        "/memory-graph", params={"include_types": "semantic,kv"}
-    )
+    row = lambda ident, kind, **metadata: SimpleNamespace(
+        id=ident, summary=ident, category=kind, importance=0.5, metadata_json=metadata, embedding=[1.0, 0.0],
+        created_at=datetime(2026, 12, 21, tzinfo=timezone.utc), origin_session_id=None)
+    answers = {"FROM aria_data.semantic_memories": [row("fixed", "ticket", ticket_id="goal-1"), row("monday", "day", day="2026-12-21")]}
+    response = api.read_as(api.scope.AGENT_WORK, answers=answers).http.get("/memory-graph")
     assert response.status_code == 200
-    reads = [(sql, values) for sql, values in zip(api.db.sql, api.db.values)]
-    assert len(reads) == 2
-    assert all("sensitivity IN" in sql and ["public", "internal"] in values.values()
-               for sql, values in reads)
-
-
-def test_memory_graph_reports_per_store_truncation_and_excludes_expired_working_rows(api, monkeypatch):
-    from aria_engine import memory_cache
-
-    monkeypatch.setattr(memory_cache, "get_memory_cache", memory_cache.MemoryCacheManager)
-    semantic = lambda ident, summary, content: SimpleNamespace(
-        id=ident, summary=summary, content=content, category="user", importance=0.5,
-        source=None, access_count=0, created_at=None,
-    )
-    working = SimpleNamespace(
-        id="rpg", category="rpg", key="campaign", importance=0.5,
-        source=None, ttl_hours=3, created_at=None,
-    )
-    answers = {
-        "FROM aria_data.semantic_memories": [semantic("user", "User preference", "detail"),
-                                               semantic("empty", "", "")],
-        "FROM aria_data.working_memory": [working],
-    }
-    response = api.read_as(api.scope.AGENT_WORK, answers=answers).http.get(
-        "/memory-graph", params={"include_types": "semantic,working", "limit": 1}
-    )
-    assert response.status_code == 200
-    data = response.json()
-    assert [(n["id"], n["label"]) for n in data["nodes"]] == [
-        ("sem_user", "User preference"), ("wm_rpg", "rpg/campaign"),
-    ]
-    assert data["stats"]["store_samples"] == {
-        "semantic": {"limit": 1, "shown": 1, "truncated": True},
-        "working": {"limit": 1, "shown": 1, "truncated": False},
-    }
-    sql = next(s for s in api.db.sql if "FROM aria_data.working_memory" in s)
-    assert "ttl_hours IS NULL" in sql and "coalesce(" in sql and "make_interval(" in sql and "> now()" in sql
+    # The vectors are then read by the ids of these rows.
+    memories, vectors = zip(api.db.sql, api.db.values)
+    assert "sensitivity IN" in memories[0] and ["public", "internal"] in memories[1].values()
+    assert "semantic_memories.id IN" in vectors[0] and ["monday", "fixed"] in vectors[1].values()
+    assert [(edge["from"], edge["to"], edge["type"]) for edge in response.json()["edges"]] == [("fixed", "monday", "on_day")]
     assert api.db.commits == 0
 
 

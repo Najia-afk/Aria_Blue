@@ -150,11 +150,7 @@
         font-size: 0.75rem;
         font-weight: 500;
     }
-    .type-person { background: #ef444420; color: #f87171; border: 1px solid #ef444440; }
-    .type-concept { background: #3b82f620; color: #60a5fa; border: 1px solid #3b82f640; }
-    .type-technology { background: #10b98120; color: #34d399; border: 1px solid #10b98140; }
-    .type-project { background: #f59e0b20; color: #fbbf24; border: 1px solid #f59e0b40; }
-    .type-other { background: #6b728020; color: #d1d5db; border: 1px solid #6b728040; }
+    .type-badge { background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-color); }
     .legend {
         display: flex;
         gap: 0.5rem;
@@ -213,29 +209,16 @@
     <input type="text" id="search-input" placeholder="🔍 Search entities…" oninput="onSearchInput(this.value)">
     <select id="filter-type" onchange="applyFilter()">
         <option value="">All Types</option>
-        <option value="person">People</option>
-        <option value="concept">Concepts</option>
-        <option value="technology">Technologies</option>
-        <option value="project">Projects</option>
-        <option value="preference">Preferences</option>
-        <option value="location">Locations</option>
-        <option value="other">Other</option>
     </select>
     <button onclick="toggleLayout()" class="secondary">⚡ Toggle Layout</button>
     <button onclick="syncGraph()" class="sync-btn">🔄 Refresh</button>
-    <button onclick="loadFullOverview()" class="secondary" id="overview-btn">🗺️ Load Sampled Overview</button>
+    <button onclick="loadFullOverview()" class="secondary" id="overview-btn">🗺️ Show the whole graph</button>
 </div>
 <p id="graph-sample-status" role="status" aria-live="polite" style="color: var(--text-secondary);">
     No overview loaded.
 </p>
 
-<div class="legend">
-    <div class="legend-item"><span class="legend-dot" style="background: #ef4444"></span> Person</div>
-    <div class="legend-item"><span class="legend-dot" style="background: #3b82f6"></span> Concept</div>
-    <div class="legend-item"><span class="legend-dot" style="background: #10b981"></span> Technology</div>
-    <div class="legend-item"><span class="legend-dot" style="background: #f59e0b"></span> Project</div>
-    <div class="legend-item"><span class="legend-dot" style="background: #6b7280"></span> Other</div>
-</div>
+<div class="legend" id="legend"></div>
 
 <div class="graph-layout">
     <div class="graph-container">
@@ -315,33 +298,29 @@ function esc(str) {
     return d.innerHTML;
 }
 
-const TYPE_COLORS = {
-    person: '#ef4444',
-    concept: '#3b82f6',
-    technology: '#10b981',
-    project: '#f59e0b',
-    preference: '#ec4899',
-    location: '#06b6d4',
-    other: '#6b7280',
+const TYPES = {
+    person: ['Person', '#ef4444', 'star', 24], agent: ['Agent', '#f97316', 'dot', 26], project: ['Project', '#f59e0b', 'star', 24],
+    theme: ['Theme', '#eab308', 'hexagon', 24], experiment: ['Experiment', '#06b6d4', 'dot', 13], skill: ['Skill', '#8b5cf6', 'square', 14],
+    job: ['Scheduled job', '#10b981', 'triangle', 14], model: ['Model', '#3b82f6', 'diamond', 16], platform: ['Platform', '#ec4899', 'box', 18],
+    topic: ['Topic', '#a3e635', 'dot', 14], resource: ['Resource', '#94a3b8', 'dot', 14], bug_bounty: ['Bug bounty', '#fb7185', 'dot', 14],
+    campaign: ['Campaign', '#6366f1', 'star', 24], character: ['Character', '#818cf8', 'dot', 18], npc: ['Story person', '#34d399', 'dot', 14],
+    location: ['Place in a story', '#22d3ee', 'dot', 14], monster: ['Monster', '#dc2626', 'dot', 14], artifact: ['Object in a story', '#fbbf24', 'dot', 13],
+    session: ['Game session', '#38bdf8', 'dot', 14], concept: ['Concept', '#64748b', 'dot', 14],
 };
-const TYPE_SHAPES = {
-    person: 'dot',
-    concept: 'square',
-    technology: 'diamond',
-    project: 'triangle',
-    preference: 'star',
-    location: 'hexagon',
-    other: 'dot',
-};
-const TYPE_SIZES = {
-    person: 20,
-    concept: 22,
-    technology: 20,
-    project: 22,
-    preference: 18,
-    location: 20,
-    other: 18,
-};
+const typeOf = type => TYPES[type] || [String(type || 'other').replace(/_/g, ' '), '#6b7280', 'dot', 14];
+
+function showTypes() {
+    const counts = {};
+    allEntities.forEach(e => { counts[e.type] = (counts[e.type] || 0) + 1; });
+    const types = Object.keys(counts).sort((a, b) => counts[b] - counts[a]);
+    document.getElementById('legend').innerHTML = types.map(type =>
+        `<div class="legend-item"><span class="legend-dot" style="background: ${typeOf(type)[1]}"></span> ${esc(typeOf(type)[0])} (${counts[type]})</div>`).join('');
+    const select = document.getElementById('filter-type');
+    const wanted = select.value;
+    select.innerHTML = '<option value="">All types</option>' + types.map(type =>
+        `<option value="${esc(type).replace(/"/g, '&quot;')}">${esc(typeOf(type)[0])}</option>`).join('');
+    select.value = types.includes(wanted) ? wanted : '';
+}
 
 async function refreshCounts() {
     try {
@@ -365,9 +344,11 @@ async function refreshCounts() {
 function updateSampleStatus() {
     const loaded = `Loaded ${allEntities.length} entities and ${allRelations.length} relation records.`;
     const note = sampleIncludesOverview
-        ? ' The overview samples up to 2,000 of each independently; some connections may not be drawn.'
+        ? (allEntities.length < 2000 && allRelations.length < 2000 ? ' This is the whole graph.'
+            : ' The overview samples up to 2,000 of each independently; some connections may not be drawn.')
         : ' Explored neighborhoods do not represent the whole graph.';
     document.getElementById('graph-sample-status').textContent = loaded + note;
+    showTypes();
 }
 
 async function loadGraph(countsLoaded = false) {
@@ -397,10 +378,16 @@ async function initEmptyState() {
             <div class="empty-state-icon">🔍</div>
             <h3>Search to explore</h3>
             <p style="color: var(--text-muted); max-width: 320px; text-align: center;">
-                Type in the search box, or click "Load Sampled Overview" to explore a subset.
+                Type in the search box, or click "Show the whole graph" to explore a subset.
             </p>
         </div>`;
     return refreshCounts();
+}
+
+// A graph this page can draw is shown at once; a larger one waits for a search.
+async function openPage() {
+    const counts = await initEmptyState();
+    if (counts && counts.entity_count > 0 && counts.entity_count <= LARGE_GRAPH_THRESHOLD) await loadFullOverview();
 }
 
 async function loadFullOverview() {
@@ -420,7 +407,7 @@ async function loadFullOverview() {
         document.getElementById('graph-sample-status').textContent = 'Could not load the sampled overview.';
         return false;
     } finally {
-        if (btn) { btn.disabled = false; btn.textContent = '🗺️ Load Sampled Overview'; }
+        if (btn) { btn.disabled = false; btn.textContent = '🗺️ Show the whole graph'; }
     }
 }
 
@@ -465,7 +452,7 @@ async function loadWithCytoscape(countsLoaded = false) {
         elements,
         style: [
             { selector: 'node', style: {
-                'background-color': (n) => TYPE_COLORS[n.data('type')] || '#6b7280',
+                'background-color': (n) => typeOf(n.data('type'))[1],
                 'label': 'data(label)', 'font-size': 8, 'color': '#e0e0e0',
                 'width': 14, 'height': 14, 'text-valign': 'bottom', 'text-margin-y': 4,
             } },
@@ -505,11 +492,11 @@ function drawKnowledgeGraph(entities, relations) {
 
     const nodes = entities.map(e => {
         const isRecent = e.created_at && (now - new Date(e.created_at).getTime()) < RECENT_MS;
-        const baseColor = TYPE_COLORS[e.type] || '#6b7280';
+        const baseColor = typeOf(e.type)[1];
         return {
             id: e.id,
             label: e.name,
-            title: `${e.name}\nType: ${e.type}\n${e.properties?.description || ''}` + (isRecent ? '\n\u2728 Added in the last 5 min' : ''),
+            title: `${e.name}\n${typeOf(e.type)[0]}\n${e.properties?.description || e.properties?.title || ''}` + (isRecent ? '\n\u2728 Added in the last 5 min' : ''),
             color: {
                 background: baseColor,
                 border: isRecent ? '#22c55e' : '#ffffff22',
@@ -517,8 +504,8 @@ function drawKnowledgeGraph(entities, relations) {
             },
             borderWidth: isRecent ? 3 : 1,
             font: { color: '#e0e0e0', size: 12 },
-            shape: TYPE_SHAPES[e.type] || 'dot',
-            size: TYPE_SIZES[e.type] || 18,
+            shape: typeOf(e.type)[2],
+            size: typeOf(e.type)[3],
             _entity: e,
         };
     });
@@ -527,7 +514,8 @@ function drawKnowledgeGraph(entities, relations) {
         id: `e-${i}`,
         from: r.from_entity,
         to: r.to_entity,
-        label: r.relation_type,
+        label: relations.length > 120 ? undefined : r.relation_type,
+        title: String(r.relation_type || '').replace(/_/g, ' '),
         arrows: 'to',
         color: { color: '#555', highlight: '#a78bfa' },
         font: { color: '#777', size: 9, strokeWidth: 0 },
@@ -594,7 +582,7 @@ function onNodeClick(params) {
     document.getElementById('detail-name').textContent = entity.name;
     const safeTypeClass = String(entity.type || '').replace(/[^a-zA-Z0-9_-]/g, '');
     document.getElementById('detail-type').innerHTML = `<span class="type-badge type-${safeTypeClass}">${escapeHtml(entity.type || '')}</span>`;
-    document.getElementById('detail-desc').textContent = entity.properties?.description || '—';
+    document.getElementById('detail-desc').textContent = entity.properties?.description || entity.properties?.title || '—';
 
     const outgoing = allRelations.filter(r => r.from_entity === nodeId);
     const incoming = allRelations.filter(r => r.to_entity === nodeId);
@@ -728,7 +716,7 @@ async function syncGraph() {
     }
 }
 
-document.addEventListener('DOMContentLoaded', () => initEmptyState());
+document.addEventListener('DOMContentLoaded', () => openPage());
 // See Aria's knowledge graph update live: silently reload every 30s so
 // entities/relations she creates while you're watching appear on their own
 // (new nodes get a bright green border for 5 min — see drawKnowledgeGraph).

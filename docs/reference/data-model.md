@@ -103,8 +103,8 @@ Model `KnowledgeEntity`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_kg_entity_name` (name), `idx_kg_entity_type` (type), `idx_kg_entity_created` (created_at), `idx_kg_properties_gin` (properties)
-- Written by: `aria_engine/memory_v2.py` (update, delete); `src/api/routers/knowledge.py` (insert)
-- Clean-up: not stated in the model; rows are deleted by `aria_engine/memory_v2.py`
+- Written by: `aria_engine/knowledge_sources.py` (insert, delete); `src/api/routers/knowledge.py` (insert)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/knowledge_sources.py`
 
 ### aria_data.knowledge_relations
 
@@ -115,8 +115,8 @@ Model `KnowledgeRelation`.
 - Foreign keys: `from_entity` → `aria_data.knowledge_entities.id` (on delete CASCADE); `to_entity` → `aria_data.knowledge_entities.id` (on delete CASCADE)
 - Unique: none
 - Indexes: `idx_kg_relation_from` (from_entity), `idx_kg_relation_to` (to_entity), `idx_kg_relation_type` (relation_type), `idx_kg_relation_created` (created_at)
-- Written by: `src/api/routers/knowledge.py` (insert)
-- Clean-up: not stated in the model
+- Written by: `aria_engine/knowledge_sources.py` (insert, delete); `src/api/routers/knowledge.py` (insert)
+- Clean-up: not stated in the model; rows are deleted by `aria_engine/knowledge_sources.py`
 
 ### aria_data.skill_graph_entities
 

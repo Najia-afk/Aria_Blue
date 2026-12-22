@@ -87,7 +87,7 @@ def test_refresh_raises_class_even_when_content_is_unchanged(monkeypatch):
 
     monkeypatch.setattr(memory_v2, "_rows", rows)
     db = type("DB", (), {})()
-    db.execute = AsyncMock()
+    db.execute = AsyncMock(return_value=Mock(scalar=lambda: 0))
     db.commit = AsyncMock()
     db.rollback = AsyncMock()
     embed = AsyncMock(return_value=[])
@@ -112,18 +112,46 @@ def test_refresh_preserves_stricter_class_and_quarantines_missing_sources(monkey
 
     monkeypatch.setattr(memory_v2, "_rows", rows)
     db = type("DB", (), {})()
-    db.execute, db.commit, db.rollback = AsyncMock(), AsyncMock(), AsyncMock()
+    db.execute, db.commit, db.rollback = AsyncMock(return_value=Mock(scalar=lambda: 0)), AsyncMock(), AsyncMock()
     embed = AsyncMock(return_value=[[0.1, 0.2]])
     report = asyncio.run(memory_v2.refresh(db, embed, {"embedding_dimensions": 2}))
-    upsert, updates, retired, raised = db.execute.await_args_list
+    upsert, removed = db.execute.await_args_list[:2]
     assert "created_at = EXCLUDED.created_at, importance = EXCLUDED.importance" in str(upsert.args[0])
-    # The ticket that is gone leaves the search; a retired row is never of a lower class than its snippet.
-    assert [row["id"] for row in retired.args[1]] == [missing.id] and report["retired"] == 1
-    assert "old.superseded_by = new.id" in str(raised.args[0])
+    # The ticket that is gone is deleted, not hidden.
+    assert "DELETE FROM aria_data.semantic_memories" in str(removed.args[0])
+    assert removed.args[1] == {"ids": [missing.id]} and report["removed"] == 1
     assert "array_position" in str(upsert.args[0]) and "ELSE semantic_memories.sensitivity" in str(upsert.args[0])
-    assert updates.args[1][0]["id"] == missing.id
-    assert updates.args[1][0]["sensitivity"] == "personal"
-    assert report["reclassified"] == 1
+
+
+def test_a_conversation_whose_chat_is_gone_is_kept_as_personal_and_one_whose_chat_says_nothing_is_deleted(monkeypatch):
+    report, writes = _refresh(monkeypatch, ([], {}), stored=[
+        {"id": "kept", "content": "a", "category": "conversation", "sensitivity": "internal", "origin_session_id": "gone"},
+        {"id": "test chat", "content": "b", "category": "conversation", "sensitivity": "personal", "origin_session_id": "archived"},
+        {"id": "plan", "content": "c", "category": "souvenir", "sensitivity": "internal", "metadata": {"file_path": "x/plans/a.md"}},
+        {"id": "letter", "content": "d", "category": "souvenir", "sensitivity": "internal", "metadata": {"file_path": "x/letter.md"}},
+    ], sessions=("archived",))
+    assert sorted(writes["removed"]) == ["plan", "test chat"] and report["reclassified"] == 1
+
+
+def test_new_links_are_stored_without_a_new_vector(monkeypatch):
+    snippet = memory_v2._snippet("ticket", "one", "Text.", 0.6, AT, ticket_id="goal-1", experiments=["EXP-055"])
+    report, writes = _refresh(monkeypatch, ([snippet], {}), stored=[
+        {"id": snippet.id, "content": "Text.", "category": "ticket", "sensitivity": "internal", "metadata": {"ticket_id": "goal-1"}}])
+    assert (report["stored"], report["relinked"]) == (0, 1) and writes["inserted"] == []
+
+
+@pytest.mark.parametrize("path,kept", [
+    ("aria_souvenirs/letter_to_past_aria.md", True), ("aria_souvenirs/v3/research/skill_graph_vs_vector.md", True),
+    ("aria_souvenirs/v3/SPRINT_6_BOARD.md", False), ("aria_souvenirs/v3/plans/one.md", False),
+    ("aria_souvenirs/v3/ST-14-token-budget.md", False), ("aria_souvenirs/v3/SP6-T1_dead_end.md", False),
+    ("aria_souvenirs/v3/INDEX.md", False), ("aria_souvenirs/v3/STORY.md", True)])
+def test_work_papers_are_not_memories(path, kept):
+    assert (memory_v2.WORK_PAPERS.search(path) is None) is kept
+
+
+def test_experiments_are_named_one_way():
+    assert memory_v2.experiments("exp-055 Phase 2, after EXP055 and EXP-010b") == ["EXP-010", "EXP-055"]
+    assert memory_v2.experiments("EXP-2026-03-15 validates nothing numbered") == []
 
 
 def test_invalid_or_secret_source_class_is_not_embedded():
@@ -171,13 +199,13 @@ def test_duplicate_legacy_sources_keep_the_strictest_class(monkeypatch, source, 
     assert replaced["work"][0] == replaced["owner"][0] == snippets[0].id
 
 
-def _refresh(monkeypatch, *builds, stored=(), legacy=()):
+def _refresh(monkeypatch, *builds, stored=(), sessions=()):
     """Run a refresh whose sources read as ``builds`` in turn; returns the report and the rows of each write."""
     monkeypatch.setattr(memory_v2, "build", AsyncMock(side_effect=builds))
 
     async def rows(db, statement, **values):
-        if "ANY(:sources)" in statement:
-            return [{"id": row} for row in legacy]
+        if "chat_sessions_archive" in statement:
+            return [{"id": row} for row in sessions]
         return list(stored) if "SELECT id, content" in statement else []
 
     async def embed(texts):
@@ -185,13 +213,15 @@ def _refresh(monkeypatch, *builds, stored=(), legacy=()):
 
     monkeypatch.setattr(memory_v2, "_rows", rows)
     db = type("DB", (), {})()
-    db.execute, db.commit, db.rollback = AsyncMock(), AsyncMock(), AsyncMock()
+    db.execute, db.commit, db.rollback = AsyncMock(return_value=Mock(scalar=lambda: 0)), AsyncMock(), AsyncMock()
     report = asyncio.run(memory_v2.refresh(db, embed, {"embedding_dimensions": 1}))
-    writes = {"inserted": [], "retired": []}
+    writes = {"inserted": [], "removed": []}
     for call in db.execute.await_args_list:
-        name = "inserted" if "INSERT INTO" in str(call.args[0]) else "retired" if "retired_space" in str(call.args[0]) else None
-        if name:
-            writes[name] = [row["id"] for row in call.args[1]]
+        statement = str(call.args[0])
+        if "INSERT INTO" in statement:
+            writes["inserted"] = [row["id"] for row in call.args[1]]
+        elif "DELETE FROM aria_data.semantic_memories" in statement:
+            writes["removed"] = call.args[1]["ids"]
     return report, writes
 
 
@@ -201,8 +231,8 @@ def test_a_source_erased_while_the_vectors_were_made_is_not_stored(monkeypatch):
     report, writes = _refresh(
         monkeypatch,
         ([kept, erased], {"old": (erased.id, "its conversation"), "log": (None, "tool-call log")}),
-        ([kept], {"log": (None, "tool-call log")}), legacy=("old", "log"))
-    assert writes == {"inserted": [kept.id], "retired": ["log"]} and report["stored"] == 1
+        ([kept], {"log": (None, "tool-call log")}))
+    assert writes == {"inserted": [kept.id], "removed": ["log"]} and report["stored"] == 1
 
 
 @pytest.mark.parametrize("already_stored", [True, False])
@@ -211,9 +241,9 @@ def test_an_older_row_stays_in_search_until_its_changed_replacement_has_a_vector
     second = memory_v2._snippet("ticket", "one", "Text B.", 0.6, AT)
     stored = [{"id": first.id, "content": "Older text.", "category": "ticket", "sensitivity": "internal"}] if already_stored else []
     report, writes = _refresh(monkeypatch, ([first], {"old": (first.id, "its ticket")}), ([second], {"old": (second.id, "its ticket")}),
-                              stored=stored, legacy=("old",))
-    assert writes == {"inserted": [], "retired": []}
-    assert (report["changed_meanwhile"], report["stored"], report["retired"]) == (1, 0, 0)
+                              stored=stored)
+    assert writes == {"inserted": [], "removed": []}
+    assert (report["changed_meanwhile"], report["stored"], report["removed"]) == (1, 0, 0)
 
 
 def test_the_second_reading_decides_what_an_older_row_is_replaced_by(monkeypatch):
@@ -221,13 +251,13 @@ def test_the_second_reading_decides_what_an_older_row_is_replaced_by(monkeypatch
     report, writes = _refresh(
         monkeypatch,
         ([one], {"kept now": (None, "tool-call log"), "log": (None, "tool-call log")}),
-        ([one], {"log": (None, "tool-call log")}), legacy=("kept now", "log"))
-    assert writes == {"inserted": [one.id], "retired": ["log"]} and report["without_replacement"] == 1
+        ([one], {"log": (None, "tool-call log")}))
+    assert writes == {"inserted": [one.id], "removed": ["log"]} and report["why"] == {"tool-call log": 1}
 
 
-def test_a_retired_snippet_comes_back_when_its_ticket_is_the_newest_again(monkeypatch):
+def test_a_snippet_an_earlier_release_hid_comes_back_when_its_ticket_is_the_newest_again(monkeypatch):
     snippet = memory_v2._snippet("ticket", "one", "The same text.", 0.6, AT)
     report, _ = _refresh(monkeypatch, ([snippet], {}), ([snippet], {}), stored=[
         {"id": snippet.id, "content": snippet.text, "category": "ticket", "sensitivity": "internal",
-         "space": memory_v2.RETIRED_SPACE}])
-    assert report["stored"] == 1 and report["retired"] == 0
+         "metadata": {"embedding_space": memory_v2.RETIRED_SPACE}}])
+    assert report["stored"] == 1 and report["removed"] == 0

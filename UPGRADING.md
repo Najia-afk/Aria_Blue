@@ -92,7 +92,8 @@ In use since 22 December 2026. Make a backup before the first start: the schema 
 
 - **Background delegation:** on by default; `ARIA_BACKGROUND_DELEGATION_ENABLED=false` turns it off.
 - **Memory v2:** nothing changes until `scripts/memory_v2.py refresh --apply` has run once; see the
-  [runbook](docs/operations/runbook.md#memory-v2). After that every refresh writes snippets.
+  [runbook](docs/operations/runbook.md#memory-v2). After that every refresh writes snippets
+  and deletes the rows they replace, including those an earlier version had hidden.
 - **Sentiment sync v2:** optional, off on a new install; the change-over is in [ENV.md](stacks/brain/ENV.md).
 - **Job weekdays:** a number in the weekday field was read one day late. It now follows cron (0 and 7 are
   Sunday): check the jobs you changed to make up for it.

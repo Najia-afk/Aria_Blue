@@ -203,12 +203,13 @@ async def test_seeding_stores_each_text_once_whatever_skip_existing_says(routes,
 @pytest.mark.asyncio
 async def test_once_memory_v2_is_in_use_seeding_copies_no_raw_log(routes, monkeypatch):
     store = _Store(**_seedable())
-    refresh = AsyncMock(return_value={"stored": 2, "snippets": 5, "retired": 0, "reclassified": 1})
+    refresh = AsyncMock(return_value={"stored": 2, "snippets": 5, "removed": 0, "reclassified": 1, "near_copies": 0, "old_cycle_notes": 0})
     monkeypatch.setattr("aria_engine.memory_v2.active", AsyncMock(return_value=True))
     monkeypatch.setattr("aria_engine.memory_v2.refresh", refresh)
+    monkeypatch.setattr("aria_engine.knowledge_sources.refresh", AsyncMock(return_value={"nodes": 3}))
 
     answer = await routes.analysis.seed_semantic_memories(limit=10, db=store)
 
     assert (answer["seeded"], answer["skipped"], answer["memory_version"]) == (2, 3, "v2")
-    assert answer["reclassified"] == 1
+    assert answer["reclassified"] == 1 and answer["knowledge_graph"] == {"nodes": 3}
     assert store.rows == []

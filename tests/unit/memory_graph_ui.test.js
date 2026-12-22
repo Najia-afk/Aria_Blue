@@ -14,14 +14,14 @@ function page(responses) {
     let theme = 'dark';
     const element = id => {
         if (!elements.has(id)) {
-            const el = { id, value: id === 'limit-select' ? '200' : '', textContent: '', dataset: {}, children: [], style: {},
+            const el = { id, value: id === 'limit-select' ? '300' : '', textContent: '', dataset: {}, children: [], style: {},
                 classList: { add() {}, remove() {} },
                 appendChild(child) { this.children.push(child); },
                 setAttribute(name, value) { this[name] = value; },
                 removeAttribute(name) { delete this[name]; } };
             Object.defineProperty(el, 'innerHTML', {
                 get() { return this._html || ''; },
-                set(value) { this._html = value; this.children = []; if (id === 'filter-category') this.value = ''; },
+                set(value) { this._html = value; this.children = []; if (id === 'filter-link') this.value = ''; },
             });
             elements.set(id, el);
         }
@@ -57,125 +57,75 @@ function page(responses) {
     return { context, element, network, setTheme(value) { theme = value; listeners['aria-theme-changed'](); } };
 }
 
-function response(nodes, categories, samples = {}) {
-    return { nodes, edges: [{ id: 'e1', from: 'user', to: 'rpg', type: 'same_category', label: 'story' }],
-        stats: { total_nodes: nodes.length, total_edges: 1, by_type: {}, categories, store_samples: samples } };
-}
+const ID = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const NODES = [
+    { id: ID, type: 'ticket', label: 'Fix search', title: 'Fix search and measure it' },
+    { id: 'day', type: 'day', label: 'Day 2026-12-21' },
+    { id: 'file:notes.md', type: 'file', label: 'notes.md' },
+];
+const EDGES = [{ id: 'e1', from: ID, to: 'day', type: 'on_day' }, { id: 'e2', from: ID, to: 'file:notes.md', type: 'similar', similarity: 0.91 }];
 
-test('refresh preserves type and category filters, including a temporarily absent category', async () => {
-    const nodes = [
-        { id: 'user', type: 'semantic_memory', label: 'User preference', category: 'story' },
-        { id: 'rpg', type: 'working_memory', label: 'RPG campaign', category: 'story' },
-        { id: 'empty', type: 'thought', label: '', category: 'other' },
-    ];
-    const p = page([response(nodes, ['story', 'other'], {
-        semantic: { shown: 1, limit: 200, truncated: true },
-    }), response(nodes, ['story', 'other']), response([], [])]);
+function response(nodes = NODES, edges = EDGES) {
+    const by_link = {};
+    edges.forEach(e => { by_link[e.type] = (by_link[e.type] || 0) + 1; });
+    return { nodes, edges, stats: { total_nodes: nodes.length, total_edges: edges.length, by_link, memories: 900, selected: 300, without_link: 12 } };
+}
+const shown = p => Array.from(p.network.datasets.nodes.items, n => n.id);
+
+test('filters by link and by kind survive a refresh and leave no unlinked memory', async () => {
+    const p = page([response(), response(), response([], [])]);
     await p.context.loadGraph();
-    p.element('filter-category').value = 'story';
-    p.context.toggleTypeFilter('working_memory');
-    assert.deepEqual(Array.from(p.network.datasets.nodes.items, n => n.id), ['user']);
+    assert.equal(shown(p).length, 3);
+    p.element('filter-link').value = 'on_day';
+    p.context.applyFilter();
+    assert.deepEqual(shown(p), [ID, 'day']);
     await p.context.loadGraph();
-    assert.equal(p.element('filter-category').value, 'story');
-    assert.deepEqual(Array.from(p.network.datasets.nodes.items, n => n.id), ['user']);
-    assert.equal(p.element('type-filters').children.find(c => c.dataset.type === 'working_memory')['aria-pressed'], 'false');
+    assert.equal(p.element('filter-link').value, 'on_day');
+    assert.deepEqual(shown(p), [ID, 'day']);
+    p.context.toggleTypeFilter('day');
+    assert.equal(p.element('type-filters').children.find(c => c.dataset.type === 'day')['aria-pressed'], 'false');
+    assert.deepEqual(shown(p), []);
     await p.context.loadGraph();
-    assert.equal(p.element('filter-category').value, 'story');
-    assert.equal(p.network.datasets.nodes.items.length, 0);
+    assert.equal(p.element('filter-link').value, 'on_day');
 });
 
-test('shows sampling and uses theme colors for populated and empty labels', async () => {
-    const p = page([response([
-        { id: 'user', type: 'semantic_memory', label: 'User preference', category: 'story' },
-        { id: 'empty', type: 'thought', label: '', category: 'other' },
-        { id: 'rpg', type: 'working_memory', label: 'RPG campaign', category: 'story' },
-    ], ['story', 'other'], {
-        semantic: { shown: 1, limit: 200, truncated: true },
-        thought: { shown: 1, limit: 100, truncated: false },
-    })]);
+test('says how many memories are drawn, why a line is there, and follows the theme', async () => {
+    const p = page([response()]);
     await p.context.loadGraph();
-    assert.match(p.element('graph-sampling').textContent, /semantic: 1 selected of up to 200 \(more available\)/);
-    assert.match(p.element('graph-sampling').textContent, /thought: 1 selected of up to 100/);
-    assert.equal(p.network.datasets.nodes.items[1].label, 'empty');
+    assert.match(p.element('graph-sampling').textContent, /300 newest of 900 memories.*12 of them have no link/);
+    const [recorded, measured] = p.network.datasets.edges.items;
+    assert.equal(recorded.title, 'same day');
+    assert.equal(measured.title, 'close in meaning (91%)');
+    assert.equal(recorded.dashes, false);
     assert.equal(p.network.datasets.nodes.items[0].font.color, '#f8fafc');
     p.setTheme('light');
     assert.equal(p.network.datasets.nodes.items[0].font.color, '#0f172a');
-    assert.equal(p.network.datasets.edges.items[0].font.color, '#334155');
 });
 
-test('a late response does not replace newer results and general includes missing categories', async () => {
+test('a late response does not replace newer results', async () => {
     let finish;
     const old = new Promise(resolve => { finish = resolve; });
-    const p = page([old, response([
-        { id: 'user', type: 'semantic_memory', label: 'User preference', category: null },
-    ], ['general'])]);
+    const p = page([old, response()]);
     const first = p.context.loadGraph();
     await p.context.loadGraph();
-    p.element('filter-category').value = 'general';
-    p.context.applyFilter();
-    assert.deepEqual(Array.from(p.network.datasets.nodes.items, n => n.id), ['user']);
     finish(response([], []));
     await first;
-    assert.deepEqual(Array.from(p.network.datasets.nodes.items, n => n.id), ['user']);
+    assert.equal(shown(p).length, 3);
 });
 
-test('selected semantic and KV nodes open only their own canonical returned source IDs', async () => {
-    const uuid1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
-    const uuid2 = '22222222-2222-4222-8222-222222222222';
-    const nodes = [
-        { id: `sem_${uuid1}`, type: 'semantic_memory', label: 'Relationship', category: 'story' },
-        { id: `kv_${uuid2}`, type: 'kv_memory', label: 'Campaign', category: 'story' },
-        { id: `sem_${uuid2}`, type: 'kv_memory', label: 'wrong prefix' },
-        { id: `sem_${uuid1}&type=thought`, type: 'semantic_memory', label: 'invalid id' },
-        { id: `sem_${uuid1.toUpperCase()}`, type: 'semantic_memory', label: 'noncanonical' },
-        { id: `wm_${uuid1}`, type: 'working_memory', label: 'working' },
-        { id: 'sem_', type: 'semantic_memory', label: 'missing id' },
-    ];
-    const p = page([response(nodes, ['story'])]);
+test('the inspector names the linked memories and opens only a memory, not a file', async () => {
+    const p = page([response(), response([], [])]);
     await p.context.loadGraph();
     const link = p.element('node-source-link');
-    p.context.onNodeClick({ nodes: [nodes[0].id] });
-    assert.equal(link.hidden, false);
-    assert.equal(link.href, `/memory-search?type=semantic_memory&id=${uuid1}`);
-    p.context.onNodeClick({ nodes: [nodes[1].id] });
-    assert.equal(link.hidden, false);
-    assert.equal(link.href, `/memory-search?type=kv_memory&id=${uuid2}`);
-    for (const n of nodes.slice(2)) {
-        p.context.onNodeClick({ nodes: [n.id] });
-        assert.equal(link.hidden, true, n.label);
-        assert.equal(link.href, undefined, n.label);
-    }
-    assert.equal(p.context.sourceHref({ type: 'semantic_memory', id: null }), null);
-    assert.equal(p.context.sourceHref({ type: 'thought', id: `sem_${uuid1}` }), null);
-});
-
-test('source link follows refresh, filters, invalid selection and deselection', async () => {
-    const id = '11111111-1111-4111-8111-111111111111';
-    const node = { id: `sem_${id}`, type: 'semantic_memory', label: 'Relationship', category: 'story' };
-    const p = page([response([node], ['story']), response([{ ...node, label: 'Updated' }], ['story']), response([], [])]);
-    const link = p.element('node-source-link');
-    await p.context.loadGraph();
-    p.context.onNodeClick({ nodes: [node.id] });
-    await p.context.loadGraph();
-    assert.equal(link.href, `/memory-search?type=semantic_memory&id=${id}`);
-    assert.equal(p.element('detail-label').textContent, 'Updated');
-    p.element('filter-category').value = 'other';
-    p.context.applyFilter();
+    p.context.onNodeClick({ nodes: [ID] });
+    assert.equal(link.href, `/memory-search?type=semantic_memory&id=${ID}`);
+    assert.equal(p.element('detail-label').textContent, 'Fix search and measure it');
+    assert.match(p.element('detail-extra').innerHTML, /same day.*Day 2026-12-21/);
+    p.context.onNodeClick({ nodes: ['file:notes.md'] });
     assert.equal(link.hidden, true);
     assert.equal(link.href, undefined);
-    p.element('filter-category').value = '';
-    p.context.applyFilter();
-    assert.equal(link.hidden, true);
-    p.context.onNodeClick({ nodes: [node.id] });
-    p.context.onNodeClick({ nodes: ['unknown'] });
-    assert.equal(link.hidden, true);
-    assert.equal(link.href, undefined);
-    p.context.onNodeClick({ nodes: [node.id] });
-    p.context.onNodeClick({ nodes: [] });
-    assert.equal(link.hidden, true);
-    assert.equal(link.href, undefined);
-    p.context.onNodeClick({ nodes: [node.id] });
+    p.context.onNodeClick({ nodes: [ID] });
     await p.context.loadGraph();
     assert.equal(link.hidden, true);
-    assert.equal(link.href, undefined);
+    for (const id of [null, `${ID}&type=thought`, ID.toUpperCase()]) assert.equal(p.context.sourceHref({ id }), null);
 });

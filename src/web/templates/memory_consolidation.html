@@ -3,7 +3,7 @@
 {% block content %}
 <div class="page-header">
     <h1>🔄 Memory Consolidation Dashboard</h1>
-    <p class="subtitle">Surface → Medium → Deep memory flow, compression stats, and promotion candidates</p>
+    <p class="subtitle">What the memory holds: the note files, the memories in use, and the notes that may become memories</p>
 </div>
 
 <div id="loadingState" style="text-align:center;padding:3rem;color:var(--text-muted);">Loading consolidation data…</div>
@@ -37,31 +37,31 @@
     <div class="tier-arrow">→</div>
     <div class="tier-card tier-semantic" id="tierSemantic">
         <div class="tier-icon">🧠</div>
-        <div class="tier-label">SemanticDB</div>
+        <div class="tier-label">Memories in use</div>
         <div class="tier-count" id="semanticCount">—</div>
         <div class="tier-size" id="semanticSize">—</div>
-        <div class="tier-desc">Vector-embedded & searchable</div>
+        <div class="tier-desc">Stored as vectors, found by meaning</div>
     </div>
 </div>
 <div id="tierNote" style="display:none;margin:-0.5rem 0 1rem 0;color:var(--text-muted);font-size:0.82rem;"></div>
 
 <div class="grid-2" style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;margin-bottom:1.25rem;">
     <div class="card">
-        <div class="card-header"><h3>Source Distribution</h3></div>
+        <div class="card-header"><h3>Memories by kind</h3></div>
         <div class="card-body" style="height:260px;display:flex;align-items:center;justify-content:center;">
-            <canvas id="sourceChart"></canvas>
+            <canvas id="kindChart"></canvas>
         </div>
     </div>
     <div class="card">
-        <div class="card-header"><h3>Compression Ratio by Category</h3></div>
-        <div class="card-body" style="height:260px;"><canvas id="compressionChart"></canvas></div>
+        <div class="card-header"><h3>Average length by kind (characters)</h3></div>
+        <div class="card-body" style="height:260px;"><canvas id="lengthChart"></canvas></div>
     </div>
 </div>
 
 <div class="stack-cards" style="display:grid;grid-template-columns:1fr;gap:1.25rem;margin-bottom:1.25rem;">
     <div class="card">
         <div class="card-header">
-            <h3>Recent Consolidations <span id="recentBadge" class="badge badge-secondary">0</span></h3>
+            <h3>New memories <span id="recentBadge" class="badge badge-secondary">0</span></h3>
             <small style="color:var(--text-muted);">Last 24 hours</small>
         </div>
         <div class="card-body" style="max-height:340px;overflow-y:auto;">
@@ -218,8 +218,7 @@ async function loadData() {
         document.getElementById('loadingState').style.display = 'none';
         document.getElementById('mainContent').style.display = '';
         renderTiers(d.file_tiers || {});
-        renderSourceChart(d.source_distribution || {});
-        renderCompressionChart(d.compression_stats || {});
+        renderKinds(d.kinds || []);
         renderRecent(d.recent_consolidations || []);
         renderPromo(d.promotion_candidates || []);
     } catch(e) {
@@ -244,39 +243,28 @@ function renderTiers(tiers) {
     if (totalFileTierCount === 0) {
         tierNote.style.display = '';
         const root = window._fileTierRoot ? ` (scanned path: ${window._fileTierRoot})` : '';
-        tierNote.textContent = 'Surface/Medium/Deep are file-tier folders and currently empty; SemanticDB values come from PostgreSQL semantic_memories.' + root;
+        tierNote.textContent = 'Surface/Medium/Deep are file-tier folders and currently empty; the memories in use come from the database.' + root;
     } else {
         tierNote.style.display = 'none';
         tierNote.textContent = '';
     }
 }
 
-function renderSourceChart(sources) {
-    const labels = Object.keys(sources);
-    const counts = labels.map(k => sources[k].count);
+function renderKinds(kinds) {
+    const labels = kinds.map(k => k.kind);
     const COLORS = ['#6366f1','#8b5cf6','#06b6d4','#10b981','#f59e0b','#ef4444','#ec4899','#3b82f6'];
-    const ctx = document.getElementById('sourceChart').getContext('2d');
-    new Chart(ctx, {
+    new Chart(document.getElementById('kindChart').getContext('2d'), {
         type: 'doughnut',
-        data: { labels, datasets: [{ data: counts, backgroundColor: COLORS.slice(0, labels.length), borderWidth: 0 }] },
+        data: { labels: kinds.map(k => `${k.kind} (${k.count})`), datasets: [{ data: kinds.map(k => k.count), backgroundColor: COLORS, borderWidth: 0 }] },
         options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#94a3b8', font: { size: 11 } } } } }
     });
-}
-
-function renderCompressionChart(stats) {
-    const cats = Object.keys(stats).slice(0, 15);
-    const ratios = cats.map(k => stats[k].compression_ratio);
-    const ctx = document.getElementById('compressionChart').getContext('2d');
-    new Chart(ctx, {
+    new Chart(document.getElementById('lengthChart').getContext('2d'), {
         type: 'bar',
-        data: {
-            labels: cats,
-            datasets: [{ label: 'Compression Ratio (summary/content)', data: ratios, backgroundColor: 'rgba(99,102,241,0.7)', borderRadius: 4 }]
-        },
+        data: { labels, datasets: [{ label: 'Average characters', data: kinds.map(k => k.average_characters), backgroundColor: 'rgba(99,102,241,0.7)', borderRadius: 4 }] },
         options: {
             responsive: true, maintainAspectRatio: false, indexAxis: 'y',
             plugins: { legend: { display: false } },
-            scales: { x: { min: 0, max: 1, ticks: { color: '#64748b' } }, y: { ticks: { color: '#94a3b8', font: { size: 10 } } } }
+            scales: { x: { beginAtZero: true, ticks: { color: '#64748b' } }, y: { ticks: { color: '#94a3b8', font: { size: 10 } } } }
         }
     });
 }
@@ -288,7 +276,7 @@ function renderRecent(items) {
     recentState.page = pageData.safePage;
     const body = document.getElementById('recentBody');
     if (!recentState.items.length) {
-        body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);">No consolidations in last 24h</td></tr>';
+        body.innerHTML = '<tr><td colspan="5" style="text-align:center;color:var(--text-muted);">No new memories in the last 24 hours</td></tr>';
         document.getElementById('recentPageInfo').textContent = 'Page 1 / 1';
         document.getElementById('recentPrev').disabled = true;
         document.getElementById('recentNext').disabled = true;

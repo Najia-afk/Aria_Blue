@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Any, Optional
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
-from sqlalchemy import cast, func, or_, select, delete, update, String
+from sqlalchemy import and_, cast, func, or_, select, delete, update, String
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from db.models import Memory, SemanticMemory, WorkingMemory, Thought, LessonLearned, CacheMetricSnapshot, EngineChatMessageArchive, EngineChatSessionArchive
@@ -271,7 +271,7 @@ async def semantic_memory_stats(db: AsyncSession = Depends(get_db), scope: Any =
     """Return aggregate statistics for the semantic memory store."""
     from sqlalchemy import case, cast, String, text as sa_text
 
-    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
+    readable = and_(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader), in_use(SemanticMemory))
     total = (await db.execute(
         select(func.count()).select_from(SemanticMemory).where(readable)
     )).scalar() or 0
@@ -541,6 +541,8 @@ async def search_memories(
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
+    else:
+        stmt = stmt.where(in_use(SemanticMemory))
     if source:
         stmt = stmt.where(SemanticMemory.source == source)
     if min_importance > 0:
@@ -599,6 +601,8 @@ async def search_memories_by_vector(
 
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
+    else:
+        stmt = stmt.where(in_use(SemanticMemory))
     if source:
         stmt = stmt.where(SemanticMemory.source == source)
     if min_importance > 0:
@@ -779,6 +783,7 @@ async def get_embedding_projection(
         SemanticMemory.importance >= min_importance,
         func.vector_norm(SemanticMemory.embedding) > 0,
         memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader),
+        in_use(SemanticMemory),
     )
     if category:
         stmt = stmt.where(SemanticMemory.category == category)
@@ -1004,222 +1009,40 @@ async def update_memory(
 
 @router.get("/memory-graph")
 async def get_memory_graph(
-    limit: int = Query(200, ge=1, le=2000),
+    limit: int = Query(300, ge=1, le=2000),
     include_types: str = Query(
-        "all",
-        description="Comma-separated types to include: semantic,working,kv,thought,lesson",
+        "all", description="Comma-separated kinds of memory: ticket,conversation,delegation,day,decision,episodic,lesson,souvenir",
     ),
     scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Build a vis-network graph of all memory types and inferred relationships.
+    """The newest memories of every kind and what links them (memory_links.py). Cached for 60 seconds."""
+    import memory_links
+    from aria_engine.memory_cache import get_memory_cache
 
-    Node types: semantic_memory, working_memory, kv_memory, thought, lesson
-    Edge types: same_category (star topology), shared_source (star topology)
-
-    The limit is per store (thoughts and lessons are capped at 100). store_samples
-    records each selected count and whether more rows were available. Expired
-    working rows are excluded when the graph is generated.
-
-    Results cached by MemoryCacheManager (Tier 3 — 60s TTL).
-    """
-    # ── Check memory graph cache ─────────────────────────────────────
-    try:
-        from aria_engine.memory_cache import get_memory_cache
-        _mcache = get_memory_cache()
-        cached = _mcache.get_graph(limit, include_types, scope=memory_scope.as_scope(scope).reader)
-        if cached is not None:
-            return cached
-    except Exception:
-        _mcache = None
-
-    types = (
-        ["semantic", "working", "kv", "thought", "lesson"]
-        if include_types == "all"
-        else [t.strip() for t in include_types.split(",")]
-    )
-
-    nodes: list[dict] = []
-    edges: list[dict] = []
-    category_index: dict[str, list[str]] = {}
-    source_index: dict[str, list[str]] = {}
-    store_samples: dict[str, dict] = {}
-    edge_id = 0
-
-    # ── Semantic Memories ──────────────────────────────────────────
-    if "semantic" in types:
-        stmt = (
-            select(SemanticMemory)
-            .where(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader), in_use(SemanticMemory))
-            .order_by(SemanticMemory.importance.desc())
-            .limit(limit + 1)
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        store_samples["semantic"] = {"limit": limit, "shown": min(len(rows), limit), "truncated": len(rows) > limit}
-        rows = rows[:limit]
-        for mem in rows:
-            nid = f"sem_{mem.id}"
-            nodes.append({
-                "id": nid,
-                "label": (mem.summary or mem.content or "")[:60],
-                "type": "semantic_memory",
-                "category": mem.category,
-                "importance": float(mem.importance or 0),
-                "source": mem.source,
-                "access_count": mem.access_count,
-                "created_at": _dt_iso_utc(mem.created_at),
-            })
-            category_index.setdefault(mem.category or "general", []).append(nid)
-            if mem.source:
-                source_index.setdefault(mem.source, []).append(nid)
-
-    # ── Working Memory ─────────────────────────────────────────────
-    if "working" in types:
-        from routers.working_memory import _not_expired_clause
-
-        stmt = (
-            select(WorkingMemory)
-            .where(_not_expired_clause())
-            .order_by(WorkingMemory.importance.desc())
-            .limit(limit + 1)
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        store_samples["working"] = {"limit": limit, "shown": min(len(rows), limit), "truncated": len(rows) > limit}
-        rows = rows[:limit]
-        for wm in rows:
-            nid = f"wm_{wm.id}"
-            nodes.append({
-                "id": nid,
-                "label": f"{wm.category}/{wm.key}"[:60],
-                "type": "working_memory",
-                "category": wm.category,
-                "importance": float(wm.importance or 0),
-                "source": wm.source,
-                "ttl_hours": wm.ttl_hours,
-                "created_at": _dt_iso_utc(wm.created_at),
-            })
-            category_index.setdefault(wm.category or "general", []).append(nid)
-            if wm.source:
-                source_index.setdefault(wm.source, []).append(nid)
-
-    # ── KV Memories ────────────────────────────────────────────────
-    if "kv" in types:
-        stmt = (select(Memory)
-                .where(memory_scope.readable(Memory, memory_scope.as_scope(scope).reader))
-                .order_by(Memory.updated_at.desc()).limit(limit + 1))
-        rows = (await db.execute(stmt)).scalars().all()
-        store_samples["kv"] = {"limit": limit, "shown": min(len(rows), limit), "truncated": len(rows) > limit}
-        rows = rows[:limit]
-        for m in rows:
-            nid = f"kv_{m.id}"
-            nodes.append({
-                "id": nid,
-                "label": (m.key or "")[:60],
-                "type": "kv_memory",
-                "category": m.category,
-                "created_at": _dt_iso_utc(m.created_at),
-            })
-            category_index.setdefault(m.category or "general", []).append(nid)
-
-    # ── Thoughts ───────────────────────────────────────────────────
-    if "thought" in types:
-        cap = min(limit, 100)
-        stmt = (
-            select(Thought)
-            .order_by(Thought.created_at.desc())
-            .limit(cap + 1)
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        store_samples["thought"] = {"limit": cap, "shown": min(len(rows), cap), "truncated": len(rows) > cap}
-        rows = rows[:cap]
-        for t in rows:
-            nid = f"th_{t.id}"
-            nodes.append({
-                "id": nid,
-                "label": (t.content or "")[:60],
-                "type": "thought",
-                "category": t.category,
-                "created_at": _dt_iso_utc(t.created_at),
-            })
-            category_index.setdefault(t.category or "general", []).append(nid)
-
-    # ── Lessons Learned ───────────────────────────────────────────
-    if "lesson" in types:
-        cap = min(limit, 100)
-        stmt = (
-            select(LessonLearned)
-            .order_by(LessonLearned.occurrences.desc())
-            .limit(cap + 1)
-        )
-        rows = (await db.execute(stmt)).scalars().all()
-        store_samples["lesson"] = {"limit": cap, "shown": min(len(rows), cap), "truncated": len(rows) > cap}
-        rows = rows[:cap]
-        for ll in rows:
-            nid = f"ll_{ll.id}"
-            nodes.append({
-                "id": nid,
-                "label": (ll.error_pattern or "")[:60],
-                "type": "lesson",
-                "category": ll.skill_name or "general",
-                "occurrences": ll.occurrences,
-                "effectiveness": float(ll.effectiveness or 0),
-                "created_at": _dt_iso_utc(ll.created_at),
-            })
-            if ll.skill_name:
-                category_index.setdefault(ll.skill_name, []).append(nid)
-
-    # ── Build edges: same_category (star topology per category) ───
-    for cat, nids in category_index.items():
-        if len(nids) < 2:
-            continue
-        hub = nids[0]
-        for spoke in nids[1 : min(len(nids), 9)]:  # max 8 spokes per hub
-            edges.append({
-                "id": f"e_{edge_id}",
-                "from": hub,
-                "to": spoke,
-                "type": "same_category",
-                "label": cat,
-            })
-            edge_id += 1
-
-    # ── Build edges: shared_source ─────────────────────────────────
-    for src, nids in source_index.items():
-        if len(nids) < 2:
-            continue
-        hub = nids[0]
-        for spoke in nids[1 : min(len(nids), 7)]:
-            edges.append({
-                "id": f"e_{edge_id}",
-                "from": hub,
-                "to": spoke,
-                "type": "shared_source",
-                "label": src,
-            })
-            edge_id += 1
-
-    type_counts: dict[str, int] = {}
-    for n in nodes:
-        t = n["type"]
-        type_counts[t] = type_counts.get(t, 0) + 1
-
-    response = {
-        "nodes": nodes,
-        "edges": edges,
-        "stats": {
-            "total_nodes": len(nodes),
-            "total_edges": len(edges),
-            "by_type": type_counts,
-            "categories": list(category_index.keys()),
-            "store_samples": store_samples,
-        },
-    }
-
-    # Store in Tier 3 cache
-    if _mcache:
-        _mcache.put_graph(limit, include_types, response, scope=memory_scope.as_scope(scope).reader)
-
+    reader = memory_scope.as_scope(scope).reader
+    cache = get_memory_cache()
+    if (cached := cache.get_graph(limit, include_types, scope=reader)) is not None:
+        return cached
+    stmt = select(
+        SemanticMemory.id, SemanticMemory.summary, SemanticMemory.category, SemanticMemory.importance,
+        SemanticMemory.created_at, SemanticMemory.metadata_json, SemanticMemory.origin_session_id,
+    ).where(memory_scope.readable(SemanticMemory, reader), in_use(SemanticMemory))
+    if include_types != "all":
+        stmt = stmt.where(SemanticMemory.category.in_([kind.strip() for kind in include_types.split(",")]))
+    rows = (await db.execute(stmt)).all()
+    chosen = memory_links.choose(rows, limit)
+    links = memory_links.recorded(rows)
+    vectors = (await db.execute(
+        select(SemanticMemory.id, SemanticMemory.embedding)
+        .where(SemanticMemory.id.in_([row.id for row in chosen]), SemanticMemory.embedding.is_not(None),
+               SemanticMemory.metadata_json["embedding_space"].astext == _get_embedding_space())
+    )).all()
+    close = await asyncio.to_thread(
+        memory_links.similar, [row.id for row in vectors], [list(row.embedding) for row in vectors],
+        {(link["from"], link["to"]) for link in links})
+    response = memory_links.drawing(rows, chosen, links, close, _dt_iso_utc)
+    cache.put_graph(limit, include_types, response, scope=reader)
     return response
 
 
@@ -1262,7 +1085,7 @@ async def unified_memory_search(
                         SemanticMemory,
                         SemanticMemory.embedding.cosine_distance(embedding).label("distance"),
                     )
-                    .where(SemanticMemory.embedding.isnot(None), memory_scope.readable(SemanticMemory, reader))
+                    .where(SemanticMemory.embedding.isnot(None), memory_scope.readable(SemanticMemory, reader), in_use(SemanticMemory))
                     .where(SemanticMemory.metadata_json["embedding_space"].astext == _get_embedding_space())
                     .order_by("distance")
                     .limit(limit)
@@ -1647,7 +1470,7 @@ async def get_memory_timeline(
 ):
     """Time-bucketed memory creation data for Chart.js timeline charts."""
     cutoff = datetime.now(timezone.utc) - timedelta(hours=hours)
-    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
+    readable = and_(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader), in_use(SemanticMemory))
 
     sem_stmt = (
         select(
@@ -1755,7 +1578,7 @@ async def get_memory_consolidation_dashboard(
     db: AsyncSession = Depends(get_db),
     scope: Any = Depends(caller_scope),
 ):
-    """Memory consolidation dashboard: file tier counts, source distribution, promo candidates."""
+    """Memory consolidation dashboard: file tiers, the memories in use by kind, promotion candidates."""
     from pathlib import Path
 
     def _scan_tier(tier_path: Path) -> dict:
@@ -1784,21 +1607,7 @@ async def get_memory_consolidation_dashboard(
     for tier in tier_names:
         tiers[tier] = await asyncio.to_thread(_scan_tier, tier_root / tier)
 
-    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
-    source_stmt = select(
-        SemanticMemory.source,
-        func.count().label("count"),
-        func.avg(SemanticMemory.importance).label("avg_importance"),
-    ).where(readable).group_by(SemanticMemory.source)
-    source_result = await db.execute(source_stmt)
-    sources = {
-        (r.source or "unknown"): {
-            "count": r.count,
-            "avg_importance": round(float(r.avg_importance or 0), 3),
-        }
-        for r in source_result.all()
-    }
-
+    readable = and_(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader), in_use(SemanticMemory))
     cutoff_24h = datetime.now(timezone.utc) - timedelta(hours=24)
     recent_stmt = (
         select(SemanticMemory)
@@ -1837,35 +1646,24 @@ async def get_memory_consolidation_dashboard(
         for wm in promo_result.scalars().all()
     ]
 
-    category_stmt = select(
-        SemanticMemory.category,
-        func.count().label("count"),
-        func.avg(func.length(SemanticMemory.content)).label("avg_content_len"),
-        func.avg(func.length(SemanticMemory.summary)).label("avg_summary_len"),
-    ).where(readable).group_by(SemanticMemory.category)
-    cat_result = await db.execute(category_stmt)
-    compression_stats: dict = {}
-    for r in cat_result.all():
-        content_len = float(r.avg_content_len or 0)
-        summary_len = float(r.avg_summary_len or 0)
-        ratio = round(summary_len / content_len, 2) if content_len > 0 else 0
-        compression_stats[r.category] = {
-            "count": r.count,
-            "avg_content_len": round(content_len),
-            "avg_summary_len": round(summary_len),
-            "compression_ratio": ratio,
-        }
-
-    semantic_total = (await db.execute(select(func.count()).select_from(SemanticMemory).where(readable))).scalar() or 0
+    kinds = [
+        {"kind": row.category or "general", "count": row.count, "average_characters": round(float(row.characters or 0)),
+         "average_importance": round(float(row.importance or 0), 2)}
+        for row in (await db.execute(
+            select(SemanticMemory.category, func.count().label("count"),
+                   func.avg(func.length(SemanticMemory.content)).label("characters"),
+                   func.avg(SemanticMemory.importance).label("importance"))
+            .where(readable).group_by(SemanticMemory.category).order_by(func.count().desc())
+        )).all()
+    ]
 
     return {
         "file_tiers": tiers,
         "file_tier_root": str(tier_root),
-        "semantic_total": int(semantic_total),
-        "source_distribution": sources,
+        "semantic_total": sum(kind["count"] for kind in kinds),
+        "kinds": kinds,
         "recent_consolidations": recent_memories,
         "promotion_candidates": promotion_candidates,
-        "compression_stats": compression_stats,
     }
 
 
@@ -1973,7 +1771,7 @@ async def memory_cache_analytics(
     """
     from datetime import timedelta
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
-    readable = memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader)
+    readable = and_(memory_scope.readable(SemanticMemory, memory_scope.as_scope(scope).reader), in_use(SemanticMemory))
     # ── 1. Live cache stats (in-process) ─────────────────────────────────
     cache_stats = None
     access_log = []
@@ -2212,7 +2010,7 @@ async def warmup_memory_cache(
     """
     stmt = (
         select(SemanticMemory.summary)
-        .where(SemanticMemory.summary.isnot(None))
+        .where(SemanticMemory.summary.isnot(None), in_use(SemanticMemory))
         .order_by(SemanticMemory.created_at.desc())
         .limit(min(limit, 200))
     )

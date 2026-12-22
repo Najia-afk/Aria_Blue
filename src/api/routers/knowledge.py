@@ -43,7 +43,8 @@ async def _resolve_entity_id(db: AsyncSession, ref: str) -> uuid.UUID:
       1. Valid UUID that exists in DB → return it
       2. Exact name match → return id
       3. Case-insensitive name match → return id
-      4. Auto-create entity (infer type from 'type:name' format or default to 'concept')
+      4. A name listed in an entity's ``aliases`` → return id
+      5. Auto-create entity (infer type from 'type:name' format or default to 'concept')
     """
     # 1. Try as UUID
     try:
@@ -74,7 +75,16 @@ async def _resolve_entity_id(db: AsyncSession, ref: str) -> uuid.UUID:
     if eid is not None:
         return eid
 
-    # 4. Auto-create: infer type from "type:name" format, else "concept"
+    # 4. Another name of a node ("aria-api-client" is the skill api_client)
+    result = await db.execute(
+        select(KnowledgeEntity.id).where(KnowledgeEntity.properties["aliases"].contains([ref.lower()]))
+        .order_by(KnowledgeEntity.created_at).limit(1)
+    )
+    eid = result.scalar_one_or_none()
+    if eid is not None:
+        return eid
+
+    # 5. Auto-create: infer type from "type:name" format, else "concept"
     if ":" in ref and len(ref.split(":", 1)[0]) < 30:
         parts = ref.split(":", 1)
         entity_type = parts[0].strip()

@@ -262,9 +262,28 @@ async def derive_lessons(
     }
 
 
+_NO_SKILL = {REPEATED_JOB_FAILURE: "scheduled jobs"}
+
+
+def _resolved(lesson) -> bool:
+    text = (lesson.resolution or "").strip()
+    return bool(text) and not text.startswith(UNRESOLVED) and "unresolved" not in text.lower()
+
+
+def _readable(lesson) -> str:
+    """The failure in words: 'write_artifact: TypeError', 'job work_cycle', or the pattern as it is."""
+    kind, _, rest = (lesson.error_pattern or "").removeprefix(DERIVED).partition(":")
+    if lesson.error_type == REPEATED_JOB_FAILURE:
+        return f"job {rest}"
+    if lesson.error_type == REPEATED_TOOL_FAILURE:
+        tool, _, error = rest.partition(":")
+        return f"{tool.rsplit('.', 1)[-1].rsplit('__', 1)[-1]}: {error}"
+    return lesson.error_pattern or ""
+
+
 @router.get("/lessons/dashboard")
 async def get_lessons_dashboard(db: AsyncSession = Depends(get_db)):
-    """Dashboard data: vis-network graph + stats + effectiveness distribution."""
+    """What failed, how often, and whether a fix is written down. Whether a fix helped is not measured, so nothing says it."""
     stmt = select(LessonLearned).order_by(LessonLearned.occurrences.desc()).limit(500)
     result = await db.execute(stmt)
     lessons = result.scalars().all()
@@ -278,13 +297,13 @@ async def get_lessons_dashboard(db: AsyncSession = Depends(get_db)):
         lesson_id = f"lesson_{ll.id}"
         nodes.append({
             "id": lesson_id,
-            "label": (ll.error_pattern or "")[:40],
+            "label": _readable(ll)[:40],
             "type": "lesson",
             "occurrences": ll.occurrences,
-            "effectiveness": float(ll.effectiveness or 0),
+            "resolved": _resolved(ll),
             "resolution": ll.resolution,
         })
-        skill = ll.skill_name or "unknown"
+        skill = ll.skill_name or _NO_SKILL.get(ll.error_type, "general")
         if skill not in skill_set:
             nodes.append({"id": f"skill_{skill}", "label": skill, "type": "skill"})
             skill_set.add(skill)
@@ -297,48 +316,35 @@ async def get_lessons_dashboard(db: AsyncSession = Depends(get_db)):
         edges.append({"from": lesson_id, "to": f"etype_{etype}", "type": "classified_as"})
 
     total = len(lessons)
-    avg_eff = sum(float(ll.effectiveness or 0) for ll in lessons) / total if total else 0
     total_occ = sum(ll.occurrences for ll in lessons)
 
     top_patterns = [
         {
             "pattern": ll.error_pattern,
+            "name": _readable(ll),
             "skill": ll.skill_name,
             "occurrences": ll.occurrences,
-            "effectiveness": float(ll.effectiveness or 0),
+            "resolved": _resolved(ll),
         }
         for ll in lessons[:15]
     ]
 
-    eff_buckets = {"0.0-0.2": 0, "0.2-0.4": 0, "0.4-0.6": 0, "0.6-0.8": 0, "0.8-1.0": 0}
-    for ll in lessons:
-        e = float(ll.effectiveness or 0)
-        if e < 0.2: eff_buckets["0.0-0.2"] += 1
-        elif e < 0.4: eff_buckets["0.2-0.4"] += 1
-        elif e < 0.6: eff_buckets["0.4-0.6"] += 1
-        elif e < 0.8: eff_buckets["0.6-0.8"] += 1
-        else: eff_buckets["0.8-1.0"] += 1
-
     skill_stats: dict = {}
     for ll in lessons:
-        s = ll.skill_name or "unknown"
-        skill_stats.setdefault(s, {"count": 0, "total_occ": 0, "avg_eff": 0.0})
-        skill_stats[s]["count"] += 1
-        skill_stats[s]["total_occ"] += ll.occurrences
-        skill_stats[s]["avg_eff"] += float(ll.effectiveness or 0)
-    for s in skill_stats:
-        n = skill_stats[s]["count"]
-        skill_stats[s]["avg_eff"] = round(skill_stats[s]["avg_eff"] / n, 3) if n else 0
+        found = skill_stats.setdefault(ll.skill_name or _NO_SKILL.get(ll.error_type, "general"),
+                                       {"count": 0, "total_occ": 0, "resolved": 0})
+        found["count"] += 1
+        found["total_occ"] += ll.occurrences
+        found["resolved"] += _resolved(ll)
 
     return {
         "graph": {"nodes": nodes, "edges": edges},
         "stats": {
             "total_lessons": total,
-            "avg_effectiveness": round(avg_eff, 3),
+            "with_resolution": sum(_resolved(ll) for ll in lessons),
             "total_occurrences": total_occ,
         },
         "top_patterns": top_patterns,
-        "effectiveness_distribution": eff_buckets,
         "skill_breakdown": skill_stats,
     }
 

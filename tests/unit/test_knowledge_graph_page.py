@@ -51,7 +51,7 @@ function harness(counts, graph, neighborhood) {
     const context = vm.createContext({
         API_BASE_URL: '/api', console, setTimeout: fn => fn(),
         pollWhenVisible() {}, alert() {},
-        document: {getElementById: element, addEventListener() {}},
+        document: {getElementById: element, addEventListener() {}, createElement: () => ({textContent: '', innerHTML: ''})},
         vis: {DataSet, Network},
         window: {cytoscape: () => ({on() {}, destroy() {}})},
         fetch: async url => {
@@ -84,9 +84,16 @@ function harness(counts, graph, neighborhood) {
         assert.equal(h.element('entity-count').textContent, counts.entity_count);
         assert.equal(h.element('relation-count').textContent, counts.relation_count);
         assert.match(h.element('graph-sample-status').textContent, /Loaded 1 entities and 1 relation records/);
-        assert.match(h.element('graph-sample-status').textContent, /samples up to 2,000 of each independently/);
-        assert.equal(h.element('overview-btn').textContent, '🗺️ Load Sampled Overview');
+        assert.match(h.element('graph-sample-status').textContent, /This is the whole graph/);
+        assert.equal(h.element('overview-btn').textContent, '🗺️ Show the whole graph');
     }
+
+    const large = harness({entity_count: 2500, relation_count: 3000}, graph, neighborhood);
+    await large.context.openPage();
+    assert.ok(!large.requests.some(url => url.includes('limit=2000')));
+    const small = harness({entity_count: 40, relation_count: 75}, graph, neighborhood);
+    await small.context.openPage();
+    assert.ok(small.requests.some(url => url.includes('limit=2000')));
 
     const h = harness({entity_count: 40, relation_count: 75}, graph, neighborhood);
     await h.context.initEmptyState();
@@ -118,14 +125,14 @@ def test_knowledge_search_opens_the_selected_uuid_in_a_browser(browser, dashboar
     target = "11111111-1111-4111-8111-111111111111"
     entity = {"id": target, "name": "Same name", "type": "person", "properties": {}}
     dashboard.api.update({
-        "/knowledge-graph/count": {"entity_count": 40, "relation_count": 75},
+        "/knowledge-graph/count": {"entity_count": 4000, "relation_count": 75},
         "/knowledge-graph/kg-search": {"results": [entity]},
         "/knowledge-graph/kg-traverse": {"nodes": [entity], "edges": []},
     })
     page = browser.new_page(viewport={"width": width, "height": 900})
     try:
         seen = open_page(page, dashboard, "/knowledge", theme)
-        page.locator("#entity-count").get_by_text("40").wait_for()
+        page.locator("#entity-count").get_by_text("4000").wait_for()
         page.locator("#search-input").fill("Same")
         page.locator(".search-result-item").click()
         page.locator("#knowledge-network canvas").wait_for()
@@ -140,41 +147,33 @@ def test_knowledge_search_opens_the_selected_uuid_in_a_browser(browser, dashboar
 @pytest.mark.parametrize("width,theme", [(1440, "dark"), (390, "light")])
 def test_memory_graph_filters_survive_refresh_in_a_browser(browser, dashboard, width, theme):
     dashboard.api["/memory-graph"] = {
-        "nodes": [
-            {"id": "semantic", "type": "semantic_memory", "label": "Preference", "category": "story"},
-            {"id": "working", "type": "working_memory", "label": "Campaign", "category": "story"},
-        ],
-        "edges": [{"id": "edge", "from": "semantic", "to": "working", "type": "same_category"}],
-        "stats": {
-            "total_nodes": 2, "total_edges": 1,
-            "by_type": {"semantic_memory": 1, "working_memory": 1}, "categories": ["story"],
-            "store_samples": {"semantic": {"shown": 1, "limit": 200, "truncated": True}},
-        },
+        "nodes": [{"id": name, "type": kind, "label": name} for name, kind in
+                  (("Fix search", "ticket"), ("Monday", "day"), ("notes.md", "file"))],
+        "edges": [{"id": "a", "from": "Fix search", "to": "Monday", "type": "on_day"},
+                  {"id": "b", "from": "Fix search", "to": "notes.md", "type": "in_file"}],
+        "stats": {"total_nodes": 3, "total_edges": 2, "by_link": {"on_day": 1, "in_file": 1},
+                  "memories": 900, "selected": 300, "without_link": 2},
     }
     page = browser.new_page(viewport={"width": width, "height": 900})
     try:
         seen = open_page(page, dashboard, "/memory-graph", theme)
         page.locator("#memory-network canvas").wait_for()
-        assert "more available" in page.locator("#graph-sampling").inner_text()
-        page.locator("#filter-category").select_option("story")
-        page.locator('[data-type="working_memory"]').click()
-        assert page.evaluate("nodesDS.getIds()") == ["semantic"]
+        assert "300 newest of 900 memories" in page.locator("#graph-sampling").inner_text()
+        page.locator('[data-type="file"]').click()
+        assert page.evaluate("nodesDS.getIds()") == ["Fix search", "Monday"]
         page.evaluate("window.previousNodesDS = nodesDS")
         page.get_by_role("button", name="Refresh", exact=False).last.click()
         page.wait_for_function("graphRequest >= 2 && nodesDS !== window.previousNodesDS")
-        assert page.locator("#filter-category").input_value() == "story"
-        assert page.locator('[data-type="working_memory"]').get_attribute("aria-pressed") == "false"
-        assert page.evaluate("nodesDS.getIds()") == ["semantic"]
+        assert page.locator('[data-type="file"]').get_attribute("aria-pressed") == "false"
+        assert page.evaluate("nodesDS.getIds()") == ["Fix search", "Monday"]
         assert seen.errors == []
     finally:
         page.close()
 
 
-@pytest.mark.parametrize(("item_type", "prefix", "withheld", "width"), [
-    ("semantic_memory", "sem_", False, 1440),
-    ("kv_memory", "kv_", True, 390),
-])
-def test_memory_graph_opens_selected_source_in_an_offline_browser(browser, item_type, prefix, withheld, width):
+@pytest.mark.parametrize(("withheld", "width"), [(False, 1440), (True, 390)])
+def test_memory_graph_opens_selected_source_in_an_offline_browser(browser, withheld, width):
+    item_type = "semantic_memory"
     from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
 
     source_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
@@ -186,8 +185,8 @@ def test_memory_graph_opens_selected_source_in_an_offline_browser(browser, item_
     graph_html = env.get_template("memory_graph.html").render()
     search_html = env.get_template("memory_search.html").render()
     graph = {
-        "nodes": [{"id": prefix + source_id, "type": item_type, "label": "Relationship", "category": "story"}],
-        "edges": [], "stats": {"total_nodes": 1, "by_type": {item_type: 1}, "categories": ["story"]},
+        "nodes": [{"id": source_id, "type": "conversation", "label": "Relationship"}, {"id": "day", "type": "day", "label": "Monday"}],
+        "edges": [{"id": "e", "from": source_id, "to": "day", "type": "on_day"}], "stats": {"total_nodes": 2, "by_link": {"on_day": 1}},
     }
     item_requests = []
     unexpected = []

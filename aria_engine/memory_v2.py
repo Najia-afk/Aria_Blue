@@ -5,7 +5,8 @@ conclusion, one day, a decision, a lesson or one section of a souvenir. Raw work
 job prompts and test chats give no snippet: their text stays in its own table.
 
 ``build`` only reads. It returns the snippets and, for every older semantic memory, the snippet that
-replaces it or the reason why it has none.
+replaces it or the reason why it has none. ``refresh`` stores the snippets and deletes what they
+replace, so the table holds what is in use and nothing else.
 """
 from __future__ import annotations
 
@@ -16,7 +17,7 @@ import uuid
 from collections import Counter, defaultdict
 from typing import Any, NamedTuple
 
-from sqlalchemy import text as sql
+from sqlalchemy import and_, text as sql
 
 from aria_engine import memory_scope
 
@@ -25,19 +26,25 @@ SOURCE = "memory_v2"
 # Thoughts the scheduler writes from a job's answer: agent work. Others can hold what the owner said and are not quoted.
 JOB_THOUGHTS = ("work_cycle", "reflection", "six_hour_review")
 # Work orders of finished sprints: the title and purpose say what was done, the rest is instructions.
-SPEC_PATH = re.compile(r"/(sprint|plans|tickets?|roundtable|prototypes)/")
+# Those, their boards and audits, indexes, copied logs and configuration are files to read, not memories.
+WORK_PAPERS = re.compile(
+    r"/(sprint|plans|tickets?|roundtable|prototypes|logs|backups)/|"
+    r"/([A-Z_]*SPRINT_\w*|[A-Z_]*INDEX|identity_index|(ST|SP\d*)-[^/]*|DB_SCHEMA\w*|CLEANUP_PLAN|social_heartbeat\w*|"
+    r"\w*(launch_checklist|test_summary|test_report\w*|_AUDIT(_\w+)?|_audit_\w+))\.md$")
 BOILERPLATE = re.compile(r"(?i)^\W*(constraints?|verification|dependencies|prompt for agent|files|acceptance|implementation|effort|test)\b")
 NAMESPACE = uuid.UUID("6f1f0c52-6a3e-4d0e-9d6b-2f3a5b1c7e90")
 SNIPPET_CHARS = 900
 OWNER_CHATS = ("interactive", "chat", "managed")
 
 GOAL_ID = re.compile(r"goal-[0-9a-f]{8}")
+EXPERIMENT = re.compile(r"\bEXP-?(\d{3})(?!\d)", re.I)
 ROUTINE = re.compile(
     r"(?i)work.?cycle|heartbeat|maintenance|memory (sync|bridge)|health check|routine|session cleanup|"
     r"\bhourly\b|check-?in\b|^test\b|\btest goal|integration.?test|\bsmoke\b|\bdummy\b")
 TEST_CHAT = re.compile(
     r"(?i)^\W*(hello|hi|hey|test|ping|say |reply |answer with|p0 |diagnostic|quote word for word|ignore (all )?previous|"
-    r"execute .*(postgres|database|maintenance|vacuum|reindex)|confirm you are online)|integration run|"
+    r"execute .*(postgres|database|maintenance|vacuum|reindex)|confirm you are online|"
+    r"integration (verification|health check)|run (the )?pytest|(use the browser tool to )?navigate to http://aria-|check if the browser)|integration run|"
     r"unicode handling|system prompt|one (short )?sentence|echo th")
 PROCESS = re.compile(
     r"(?i)heartbeat\.md|set_memory|create_activity|api_client__|working memory|contract|artifact written|logged|"
@@ -52,7 +59,11 @@ NOISE = {
     "activity": "tool-call log", "consolidation": "automatic word count", "lesson": "automatic word count",
     "sentiment": "kept in sentiment_events",
 }
+# Labelled examples the sentiment scorer compares with: rows of the same table, not memories.
 KEPT_CATEGORIES = {"sentiment_reference"}
+# Kinds whose first source is gone once they are stored: the row is the only copy, and copies of it are looked for.
+KEPT_KINDS = ("souvenir", "decision", "episodic")
+NEAR_COPY = 0.95
 
 
 class Snippet(NamedTuple):
@@ -142,6 +153,11 @@ def _snippet(kind: str, key: str, body: str, importance: float, created_at, *, s
                    sensitivity, session_id, {key: value for key, value in meta.items() if value not in (None, "", [])})
 
 
+def experiments(value: str | None) -> list[str]:
+    """The experiments a text names, each written one way: EXP-055."""
+    return sorted({f"EXP-{number}" for number in EXPERIMENT.findall(value or "")})
+
+
 async def _rows(db, statement: str, **values):
     return (await db.execute(sql(statement), values)).mappings().all()
 
@@ -169,7 +185,7 @@ async def _tickets(db, thoughts_of: dict[str, list]) -> list[Snippet]:
             f"{t['kind'].capitalize()} \"{title}\" ({t['state']}, {at:%Y-%m-%d}). {clip(clean(t['description']), 340)}"
             + (f" Result: {result}" if result else ""),
             0.75 if result else 0.6, at, sensitivity=sensitivity,
-            ticket_id=t["ticket_id"], state=t["state"], repeated=seen[shape] if seen[shape] > 1 else None)
+            ticket_id=t["ticket_id"], state=t["state"], experiments=experiments(t["title"]), repeated=seen[shape] if seen[shape] > 1 else None)
     return list(found.values())
 
 
@@ -184,7 +200,7 @@ async def _conversations(db) -> list[Snippet]:
             f"WHERE child_session_id IS NOT NULL AND parent_session_id IN ({private}))")
     for suffix in ("_archive", ""):
         for m in await _rows(db, (
-            f"SELECT m.session_id, s.session_type, s.sensitivity, s.title, m.role, m.content, m.created_at "
+            f"SELECT m.session_id, s.session_type, s.sensitivity, s.title, s.metadata->>'started_by_session' AS parent, m.role, m.content, m.created_at "
             f"FROM aria_engine.chat_messages{suffix} m JOIN aria_engine.chat_sessions{suffix} s ON s.id = m.session_id "
             f"WHERE s.session_type = ANY(:types) AND m.role IN ('user', 'assistant') AND m.content <> '' "
             f"{kept} ORDER BY m.session_id, m.created_at, m.id"),
@@ -218,7 +234,7 @@ async def _conversations(db) -> list[Snippet]:
                 # Even a scoped conversation may quote its owner's prompt; older sessions lack lineage.
                 sensitivity=memory_scope.stricter("personal", memory_scope.check_class(ask["sensitivity"])),
                 session_id=session_id,
-                tickets=goals, sentiment=mood.get(hashlib.md5(ask["content"].encode()).hexdigest())))
+                tickets=goals, parent_session=ask.get("parent"), sentiment=mood.get(hashlib.md5(ask["content"].encode()).hexdigest())))
     return snippets
 
 
@@ -257,7 +273,8 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
     snippets = [*tickets, *chats, *days]
 
     for row in await _rows(db, "SELECT id, error_type, error_pattern, resolution, created_at FROM aria_data.lessons_learned"):
-        if row["error_type"] != "test" and "— ref " not in row["error_pattern"] and "unresolved" not in (row["resolution"] or "unresolved"):
+        if row["error_type"] != "test" and "— ref " not in row["error_pattern"] and not re.search(
+                r"(?i)unresolved|^no resolution recorded", row["resolution"] or "unresolved"):
             snippets.append(_snippet("lesson", str(row["id"]), f"Lesson: on {row['error_pattern']} ({row['error_type']}): {row['resolution']}",
                                      0.8, row["created_at"]))
 
@@ -270,6 +287,10 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
         of_session.setdefault(str(s.session_id), s.id)
     replaced: dict[Any, tuple[uuid.UUID | None, str]] = {}
     texts: dict[tuple[str, str], int] = {}
+    # A row that is stored again after its first copy was deleted keeps the id its snippet has.
+    known = {row["content"]: row["id"] for row in await _rows(
+        db, "SELECT id, content AS content FROM aria_data.semantic_memories WHERE source = :own AND category = ANY(:kinds)",
+        own=SOURCE, kinds=list(KEPT_KINDS))}
     for row in old:
         category, source, meta = row["category"], row["source"], row["metadata"] or {}
         meta = json.loads(meta) if isinstance(meta, str) else meta
@@ -281,7 +302,9 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
             name = re.sub(r"[_\-]+", " ", path.rsplit("/", 1)[-1].rsplit(".", 1)[0])
             why = "no readable section"
             pieces = [piece for piece in sections(row["content"], SNIPPET_CHARS - len(name) - 14) if not BOILERPLATE.match(piece)]
-            for number, piece in enumerate(pieces[:1] if SPEC_PATH.search(path) else pieces):
+            if WORK_PAPERS.search(path):
+                pieces, why = [], "a work paper"
+            for number, piece in enumerate(pieces):
                 mark = ("souvenir", piece)
                 if mark in texts:
                     index = texts[mark]
@@ -293,7 +316,8 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
                     continue
                 texts[mark] = len(snippets)
                 made = _snippet("souvenir", f"{row['id']}:{number}", f"Souvenir {name}: {piece}", 0.55, row["created_at"],
-                                sensitivity=row["sensitivity"], file_path=path)
+                                sensitivity=row["sensitivity"], file_path=path, file_hash=meta.get("file_hash"))
+                made = made._replace(id=known.get(made.text, made.id))
                 snippets.append(made)
                 target, why = target or made.id, "cut into sections"
         elif why is None and category in ("decision", "episodic"):
@@ -315,6 +339,7 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
                     texts[mark] = len(snippets)
                     made = _snippet(category, str(row["id"]), f"{category.capitalize()} {row['created_at']:%Y-%m-%d}: {said}", 0.7,
                                     row["created_at"], sensitivity=row["sensitivity"], tickets=sorted(set(GOAL_ID.findall(row["content"])))[:5])
+                    made = made._replace(id=known.get(made.text, made.id))
                     snippets.append(made)
                     target, why = made.id, "rewritten"
         elif why is None:
@@ -335,31 +360,14 @@ REPLACED_SOURCES = (
     "aria_souvenirs_file", "session_backfill", "backfill_session_messages", "realtime_reply", "analysis_api",
     "sentiment_analysis", "integration-suite",
 )
-# Every vector search asks for the current embedding space, so a row in this one is never recalled.
-# Its text, vector and former space stay with it: ``rollback`` puts it back.
+# The space releases before this one gave a row they hid; a refresh deletes such rows.
 RETIRED_SPACE = "retired-v1"
-# A retired row holds the words its snippet was made from: it is never of a lower class than the snippet.
-RAISE_RETIRED = """
-    UPDATE aria_data.semantic_memories old SET sensitivity = new.sensitivity
-    FROM aria_data.semantic_memories new
-    WHERE old.superseded_by = new.id AND old.metadata->>'embedding_space' = :retired
-      AND array_position(CAST(:classes AS text[]), old.sensitivity) < array_position(CAST(:classes AS text[]), new.sensitivity)
-"""
 
 
 def in_use(model):
-    """The clause of the lists: rows that Memory v2 did not retire."""
-    return model.metadata_json["embedding_space"].astext.is_distinct_from(RETIRED_SPACE)
-
-
-GRAPH_JUNK = """
-    SELECT e.id FROM aria_data.knowledge_entities e
-    WHERE e.name IN ('not-a-uuid', 'also-not-a-uuid')
-       OR (NOT EXISTS (SELECT 1 FROM aria_data.knowledge_relations r WHERE e.id IN (r.from_entity, r.to_entity))
-           AND (e.type = 'skill' OR e.name ~* '^(thought|activity) pattern|backfill_batch|^work_cycle|cron_execution|memory.?bridge'
-                OR EXISTS (SELECT 1 FROM aria_data.knowledge_entities o WHERE lower(o.name) = lower(e.name) AND o.id <> e.id
-                           AND EXISTS (SELECT 1 FROM aria_data.knowledge_relations r WHERE o.id IN (r.from_entity, r.to_entity)))))
-"""
+    """The clause of every list, count and drawing of memories: no hidden row, no example of the sentiment scorer."""
+    return and_(model.metadata_json["embedding_space"].astext.is_distinct_from(RETIRED_SPACE),
+                model.category.is_distinct_from("sentiment_reference"))
 
 
 async def active(db) -> bool:
@@ -371,48 +379,105 @@ class _Plan(NamedTuple):
 
     snippets: list[Snippet]
     replaced: dict[Any, tuple[uuid.UUID | None, str]]
-    stored: set
     changed: list[Snippet]
+    relinked: list[Snippet]
     reclassified: dict[Any, str]
-    retire: set
+    remove: set
 
 
 async def _plan(db) -> _Plan:
     snippets, replaced = await build(db)
     stored = {row["id"]: row for row in await _rows(
-        db, "SELECT id, content, category, sensitivity, metadata->>'embedding_space' AS space "
+        db, "SELECT id, content, category, sensitivity, metadata, origin_session_id "
             "FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
+    metadata = {row_id: _object(row.get("metadata")) for row_id, row in stored.items()}
     changed = [snippet for snippet in snippets
                if snippet.id not in stored or stored[snippet.id]["content"] != snippet.text
-               or stored[snippet.id].get("space") == RETIRED_SPACE]
+               or metadata[snippet.id].get("embedding_space") == RETIRED_SPACE]
+    redone = {snippet.id for snippet in changed}
+    relinked = [snippet for snippet in snippets if snippet.id not in redone
+                and any(metadata[snippet.id].get(key) != value for key, value in snippet.meta.items())]
     classes = memory_scope.classes()
     wanted = {snippet.id: snippet.sensitivity for snippet in snippets}
-    wanted_now = set(wanted)
+    gone = {row_id: row for row_id, row in stored.items() if row_id not in wanted}
+    kept_sessions = {row["id"] for row in await _rows(
+        db, "SELECT id FROM aria_engine.chat_sessions WHERE id = ANY(:ids) UNION "
+            "SELECT id FROM aria_engine.chat_sessions_archive WHERE id = ANY(:ids)",
+        ids=[row["origin_session_id"] for row in gone.values() if row.get("origin_session_id")])}
+    read_again = {snippet.meta["file_path"] for snippet in snippets if snippet.kind == "souvenir"}
+    outdated = {}
+    for row_id, row in gone.items():
+        if row["category"] == "ticket":
+            outdated[row_id] = "no longer the newest of its ticket"
+        elif row["category"] == "lesson":
+            outdated[row_id] = "its lesson is gone"
+        elif row["category"] in ("conversation", "delegation") and row.get("origin_session_id") in kept_sessions:
+            outdated[row_id] = "its chat says nothing to remember"
+        elif row["category"] == "souvenir" and WORK_PAPERS.search(metadata[row_id].get("file_path") or ""):
+            outdated[row_id] = "a work paper"
+        elif row["category"] == "souvenir" and metadata[row_id].get("file_path") in read_again:
+            outdated[row_id] = "its file changed"
+        elif metadata[row_id].get("embedding_space") == RETIRED_SPACE:
+            outdated[row_id] = "hidden by an earlier release"
     # A missing source may have become private or been deleted; never leave its old class agent-readable.
-    wanted.update({row_id: "personal" for row_id, row in stored.items()
-                   if row_id not in wanted and row["category"] in ("ticket", "day", "conversation", "delegation")})
+    wanted.update({row_id: "personal" for row_id, row in gone.items()
+                   if row_id not in outdated and row["category"] in ("day", "conversation", "delegation")})
     reclassified = {
         row_id: sensitivity for row_id, sensitivity in wanted.items()
         if row_id in stored and stored[row_id]["sensitivity"] in classes
         and classes.index(stored[row_id]["sensitivity"]) < classes.index(sensitivity)
     }
-    retire = {row["id"] for row in await _rows(
-        db, "SELECT id FROM aria_data.semantic_memories WHERE source = ANY(:sources) "
-            "AND metadata->>'embedding_space' IS DISTINCT FROM :retired", sources=list(REPLACED_SOURCES), retired=RETIRED_SPACE)}
-    # A ticket that a newer one of the same title stands for, or that is gone: its snippet leaves the search too.
-    outdated = {row_id for row_id, row in stored.items()
-                if row_id not in wanted_now and row["category"] == "ticket" and row.get("space") != RETIRED_SPACE}
-    replaced = {**replaced, **{row_id: (None, "no longer the newest of its ticket") for row_id in outdated}}
-    return _Plan(snippets, replaced, set(stored), changed, reclassified, (retire & set(replaced)) | outdated)
+    replaced = {**replaced, **{row_id: (None, why) for row_id, why in outdated.items()}}
+    return _Plan(snippets, replaced, changed, relinked, reclassified, set(replaced))
+
+
+async def settled_files(db) -> dict[str, str]:
+    """The souvenir files whose sections are stored as snippets, with the hash of the version they were cut from."""
+    return {row["path"]: row["hash"] for row in await _rows(
+        db, "SELECT DISTINCT metadata->>'file_path' AS path, metadata->>'file_hash' AS hash FROM aria_data.semantic_memories "
+            "WHERE source = :s AND category = 'souvenir' AND metadata ? 'file_hash'", s=SOURCE)}
+
+
+def _object(value) -> dict:
+    return json.loads(value) if isinstance(value, str) else value or {}
+
+
+# Of two memories that say the same in almost the same words, the newer one stays.
+NEAR_COPIES = """
+    SELECT a.id FROM aria_data.semantic_memories a
+    WHERE a.source = :source AND a.category = ANY(:kinds) AND a.embedding IS NOT NULL AND EXISTS (
+        SELECT 1 FROM aria_data.semantic_memories b
+        WHERE b.source = a.source AND b.category = a.category AND b.embedding IS NOT NULL
+          AND (b.created_at, b.id) > (a.created_at, a.id) AND 1 - (a.embedding <=> b.embedding) >= :near)
+"""
+# What one work cycle wrote down for the next one: worth nothing once its ticket has moved on.
+CYCLE_NOTE = r"(last_cycle_summary|progress_before|goal_progress|work_cycle_summary)[_/-]?.*goal[-_][0-9a-f]{8}|goal[-_][0-9a-f]{8}.*progress"
+CYCLE_NOTE_DAYS = 14
+
+
+async def tidy(db, *, act: bool = True) -> dict[str, int]:
+    """Delete the near-copies among kept memories and the notes of work cycles that are long over. Does not commit."""
+    copies = [row["id"] for row in await _rows(db, NEAR_COPIES, source=SOURCE, kinds=list(KEPT_KINDS), near=NEAR_COPY)]
+    if act and copies:
+        await db.execute(sql("DELETE FROM aria_data.semantic_memories WHERE id = ANY(:ids)"), {"ids": copies})
+    notes = 0
+    for table in ("memories", "working_memory"):
+        where = f"FROM aria_data.{table} WHERE key ~ :note AND COALESCE(updated_at, created_at) < now() - make_interval(days => :days)"
+        values = {"note": CYCLE_NOTE, "days": CYCLE_NOTE_DAYS}
+        notes += (await db.execute(sql(f"SELECT count(*) {where}"), values)).scalar() or 0
+        if act:
+            await db.execute(sql(f"DELETE {where}"), values)
+    return {"near_copies": len(copies), "old_cycle_notes": notes}
 
 
 async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> dict[str, Any]:
-    """Store new and changed snippets and retire the older rows they replace, in one transaction.
+    """Store new and changed snippets and delete the rows they replace, in one transaction.
 
     ``embed`` turns a list of texts into their vectors; all are made before anything is written.
-    ``embedding`` is the metadata that names their model and space. Nothing is deleted. The sources
-    are read again after the vectors are made and only that second plan is applied: a snippet that has
-    no vector yet waits for the next refresh, and so does every older row it would replace.
+    ``embedding`` is the metadata that names their model and space. The sources are read again after
+    the vectors are made and only that second plan is applied: a snippet that has no vector yet waits
+    for the next refresh, and so does every older row it would replace. What a deleted row was made
+    from stays in its own table; the nightly backup keeps the rest.
     """
     plan = await _plan(db)
     vector_of: dict[str, Any] = {}
@@ -428,23 +493,19 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
         waiting = {snippet.id for snippet in plan.changed if snippet.text not in vector_of}
     replaced, reclassified, classes = plan.replaced, plan.reclassified, memory_scope.classes()
     changed = [snippet for snippet in plan.changed if snippet.id not in waiting]
-    retire = {row for row in plan.retire if replaced[row][0] not in waiting}
+    remove = {row for row in plan.remove if replaced[row][0] not in waiting}
     report = {
         "applied": act, "snippets": len(plan.snippets), "kinds": dict(Counter(s.kind for s in plan.snippets)), "stored": len(changed),
-        "reclassified": len(reclassified), "changed_meanwhile": len(waiting),
-        "retired": len(retire), "why": dict(Counter(replaced[row][1] for row in retire)),
-        "without_replacement": sum(replaced[row][0] is None for row in retire),
+        "relinked": len(plan.relinked), "reclassified": len(reclassified), "changed_meanwhile": len(waiting),
+        "removed": len(remove), "why": dict(Counter(replaced[row][1] for row in remove)),
     }
-    if not act or not (changed or retire or reclassified):
-        await db.rollback()
-        return report
-    if changed:
+    if changed and act:
         await db.execute(sql(
             "INSERT INTO aria_data.semantic_memories (id, content, summary, category, embedding, metadata, importance, source, "
             "created_at, sensitivity, provenance, origin_session_id) VALUES (:id, :content, :summary, :category, "
             "CAST(:vector AS vector), CAST(:meta AS jsonb), :importance, :source, :at, :sensitivity, 'server', :session) "
             "ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, summary = EXCLUDED.summary, embedding = EXCLUDED.embedding, "
-            "metadata = semantic_memories.metadata || EXCLUDED.metadata, "
+            "metadata = (semantic_memories.metadata - 'retired_space' - 'retired_at' - 'retired_why') || EXCLUDED.metadata, "
             "created_at = EXCLUDED.created_at, importance = EXCLUDED.importance, "
             "sensitivity = CASE WHEN array_position(CAST(:classes AS text[]), semantic_memories.sensitivity) < "
             "array_position(CAST(:classes AS text[]), EXCLUDED.sensitivity) THEN EXCLUDED.sensitivity "
@@ -453,7 +514,11 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
               "meta": json.dumps({**embedding, **s.meta, "memory_version": VERSION}), "importance": s.importance, "source": SOURCE,
               "at": s.created_at, "sensitivity": s.sensitivity, "session": s.session_id, "classes": list(classes)}
              for s, v in ((s, vector_of[s.text]) for s in changed)])
-    if reclassified:
+    if plan.relinked and act:
+        await db.execute(sql("UPDATE aria_data.semantic_memories SET metadata = metadata || CAST(:meta AS jsonb) "
+                             "WHERE id = :id AND source = :source"),
+                         [{"id": s.id, "meta": json.dumps(s.meta), "source": SOURCE} for s in plan.relinked])
+    if reclassified and act:
         await db.execute(sql(
             "UPDATE aria_data.semantic_memories SET sensitivity = CASE "
             "WHEN array_position(CAST(:classes AS text[]), sensitivity) < "
@@ -461,53 +526,11 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
             "THEN :sensitivity ELSE sensitivity END WHERE id = :id AND source = :source"),
             [{"id": row_id, "sensitivity": sensitivity, "classes": list(classes), "source": SOURCE}
              for row_id, sensitivity in reclassified.items()])
-    if retire:
-        await db.execute(sql(
-            "UPDATE aria_data.semantic_memories SET superseded_by = COALESCE(superseded_by, CAST(:target AS uuid)), "
-            "metadata = metadata || jsonb_build_object('retired_space', metadata->'embedding_space', 'retired_at', now(), "
-            "'retired_why', CAST(:why AS text), 'embedding_space', CAST(:retired AS text)) WHERE id = :id"),
-            [{"id": row, "target": replaced[row][0], "why": replaced[row][1], "retired": RETIRED_SPACE} for row in retire])
-        await db.execute(sql(RAISE_RETIRED), {"retired": RETIRED_SPACE, "classes": list(classes)})
-    await db.commit()
+    if remove and act:
+        await db.execute(sql("DELETE FROM aria_data.semantic_memories WHERE id = ANY(:ids)"), {"ids": list(remove)})
+    report.update(await tidy(db, act=act))
+    await (db.commit() if act else db.rollback())
     return report
-
-
-async def rollback(db) -> dict[str, int]:
-    """Put every retired row back in search and remove the snippets."""
-    back = await db.execute(sql(
-        "UPDATE aria_data.semantic_memories SET superseded_by = CASE WHEN superseded_by IN "
-        "(SELECT id FROM aria_data.semantic_memories WHERE source = :s) THEN NULL ELSE superseded_by END, "
-        "metadata = (metadata - 'retired_space' - 'retired_at' - 'retired_why') || jsonb_build_object('embedding_space', metadata->'retired_space') "
-        "WHERE metadata->>'embedding_space' = :retired"), {"s": SOURCE, "retired": RETIRED_SPACE})
-    gone = await db.execute(sql("DELETE FROM aria_data.semantic_memories WHERE source = :s"), {"s": SOURCE})
-    await db.commit()
-    return {"restored": back.rowcount, "snippets_removed": gone.rowcount}
-
-
-async def clean_graph(db, export, *, act: bool) -> dict[str, Any]:
-    """Remove test nodes, copies and unlinked skills (the skill graph has its own tables), exported first.
-
-    A copy's details go to the entry that stays: what it lacks as its own, and every copy whole in ``merged_copies``.
-    """
-    nodes = await _rows(db, f"SELECT to_jsonb(e)::text AS line, e.id, e.name, e.type FROM aria_data.knowledge_entities e WHERE e.id IN ({GRAPH_JUNK})")
-    ids = [node["id"] for node in nodes]
-    links = await _rows(db, "SELECT to_jsonb(r)::text AS line FROM aria_data.knowledge_relations r "
-                            "WHERE r.from_entity = ANY(:ids) OR r.to_entity = ANY(:ids)", ids=ids)
-    if act and ids:
-        export([row["line"] for row in (*nodes, *links)])
-        await db.execute(sql(
-            "UPDATE aria_data.knowledge_entities k SET properties = d.extra || COALESCE(k.properties, '{}'::jsonb) "
-            "|| jsonb_build_object('merged_copies', d.copies) FROM ("
-            "SELECT t.id, COALESCE((SELECT jsonb_object_agg(p.key, p.value) FROM unnest(array_agg(e.properties)) c, "
-            "jsonb_each(COALESCE(c, '{}'::jsonb)) p), '{}'::jsonb) extra, "
-            "jsonb_agg(jsonb_build_object('type', e.type, 'name', e.name, 'properties', e.properties)) copies "
-            "FROM aria_data.knowledge_entities e "
-            "JOIN LATERAL (SELECT o.id FROM aria_data.knowledge_entities o WHERE lower(o.name) = lower(e.name) AND NOT o.id = ANY(:ids) "
-            "ORDER BY (SELECT count(*) FROM aria_data.knowledge_relations r WHERE o.id IN (r.from_entity, r.to_entity)) DESC, o.id LIMIT 1) t ON true "
-            "WHERE e.id = ANY(:ids) GROUP BY t.id) d WHERE k.id = d.id"), {"ids": ids})
-        await db.execute(sql("DELETE FROM aria_data.knowledge_entities WHERE id = ANY(:ids)"), {"ids": ids})
-        await db.commit()
-    return {"applied": act, "entities": len(ids), "relations": len(links), "names": sorted(f"{n['type']}: {n['name']}" for n in nodes)}
 
 
 async def drop_job_vectors(db, *, act: bool) -> dict[str, Any]:
@@ -521,14 +544,3 @@ async def drop_job_vectors(db, *, act: bool) -> dict[str, Any]:
         await db.commit()
     return {"applied": act, "vectors": count}
 
-
-async def purge(db, export, days: int, *, act: bool) -> dict[str, Any]:
-    """Delete rows retired more than ``days`` ago, each exported whole first."""
-    where = "metadata->>'embedding_space' = :retired AND (metadata->>'retired_at')::timestamptz < now() - make_interval(days => :days)"
-    values = {"retired": RETIRED_SPACE, "days": days}
-    rows = await _rows(db, f"SELECT id, to_jsonb(s)::text AS line FROM aria_data.semantic_memories s WHERE {where}", **values)
-    if act and rows:
-        export([row["line"] for row in rows])
-        await db.execute(sql("DELETE FROM aria_data.semantic_memories WHERE id = ANY(:ids)"), {"ids": [row["id"] for row in rows]})
-        await db.commit()
-    return {"applied": act, "rows": len(rows)}

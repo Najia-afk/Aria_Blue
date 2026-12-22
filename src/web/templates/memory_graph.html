@@ -174,11 +174,7 @@
         font-size: 0.75rem;
         font-weight: 500;
     }
-    .type-semantic_memory  { background: #8b5cf622; color: var(--on-light-violet, #a78bfa); border: 1px solid #8b5cf644; }
-    .type-working_memory   { background: #f59e0b22; color: var(--on-light-amber, #fbbf24); border: 1px solid #f59e0b44; }
-    .type-kv_memory        { background: #3b82f622; color: var(--on-light-blue, #60a5fa); border: 1px solid #3b82f644; }
-    .type-thought          { background: #22c55e22; color: var(--on-light-green, #4ade80); border: 1px solid #22c55e44; }
-    .type-lesson           { background: #ef444422; color: var(--on-light-red, #f87171); border: 1px solid #ef444444; }
+    .type-badge { background: var(--bg-elevated); color: var(--text-primary); border: 1px solid var(--border-color); }
     .legend {
         padding: 0.75rem;
         display: flex;
@@ -221,19 +217,15 @@
     <div class="graph-stats">
         <div class="stat-box">
             <div class="value" id="stat-nodes">—</div>
-            <div class="label">Nodes</div>
+            <div class="label">Drawn</div>
         </div>
         <div class="stat-box">
             <div class="value" id="stat-edges">—</div>
-            <div class="label">Edges</div>
+            <div class="label">Links</div>
         </div>
         <div class="stat-box">
-            <div class="value" id="stat-semantic">—</div>
-            <div class="label">Semantic</div>
-        </div>
-        <div class="stat-box">
-            <div class="value" id="stat-working">—</div>
-            <div class="label">Working</div>
+            <div class="value" id="stat-memories">—</div>
+            <div class="label">Memories in all</div>
         </div>
     </div>
 </div>
@@ -245,22 +237,22 @@
         placeholder="Search nodes…"
         oninput="onSearchInput(this.value)"
     />
-    <select id="filter-category" onchange="applyFilter()">
-        <option value="">All categories</option>
+    <select id="filter-link" onchange="applyFilter()" aria-label="Kind of link">
+        <option value="">All links</option>
     </select>
-    <select id="limit-select" onchange="reloadGraph()">
-        <option value="100">Up to 100 per store</option>
-        <option value="200" selected>Up to 200 per store</option>
-        <option value="500">Up to 500 per store</option>
-        <option value="1000">Up to 1000 per store</option>
+    <select id="limit-select" onchange="reloadGraph()" aria-label="How many memories">
+        <option value="150">150 newest memories</option>
+        <option value="300" selected>300 newest memories</option>
+        <option value="800">800 newest memories</option>
+        <option value="2000">2000 newest memories</option>
     </select>
     <button onclick="toggleLayout()" class="secondary" id="layout-btn">⚡ Physics layout</button>
     <button onclick="reloadGraph()">↻ Refresh</button>
 </div>
 
-<p id="graph-sampling" role="status">Loading store limits…</p>
-<p>Lines are generated from matching categories (solid) or sources (dashed), not verified relationships.
-    Links are capped per group, so unconnected nodes may still share a category or source.</p>
+<p id="graph-sampling" role="status">Loading…</p>
+<p>A line is a recorded fact (same day, same ticket, same chat, same file, same experiment) or, dashed, two memories that are
+    close in meaning. Click a memory to see what it is linked to.</p>
 
 <div class="type-filters" id="type-filters">
     <!-- populated by JS -->
@@ -277,16 +269,12 @@
                 <div id="no-selection" class="empty-state">Click a node to inspect</div>
                 <div id="node-detail" class="node-detail">
                     <div class="detail-field">
-                        <div class="field-label">Label</div>
+                        <div class="field-label">Memory</div>
                         <div class="field-value" id="detail-label" style="font-weight:600;"></div>
                     </div>
                     <div class="detail-field">
                         <div class="field-label">Type</div>
                         <div class="field-value" id="detail-type"></div>
-                    </div>
-                    <div class="detail-field">
-                        <div class="field-label">Category</div>
-                        <div class="field-value" id="detail-category"></div>
                     </div>
                     <div class="detail-field" id="detail-importance-row">
                         <div class="field-label">Importance</div>
@@ -297,8 +285,8 @@
                         <div class="field-value" id="detail-created"></div>
                     </div>
                     <div class="detail-field" id="detail-extra-row">
-                        <div class="field-label">Extra</div>
-                        <div class="field-value" id="detail-extra" style="font-family:monospace;font-size:0.75rem;white-space:pre-wrap;"></div>
+                        <div class="field-label">Linked to</div>
+                        <div class="field-value" id="detail-extra" style="font-size:0.8rem;"></div>
                     </div>
                     <a id="node-source-link" hidden>Open source in Memory Search</a>
                 </div>
@@ -317,13 +305,7 @@
 
         <div class="sidebar-panel">
             <div class="panel-header">🎨 Legend</div>
-            <div class="legend" id="legend">
-                <div class="legend-item"><div class="legend-dot" style="background:#8b5cf6;"></div>Semantic Memory</div>
-                <div class="legend-item"><div class="legend-dot" style="background:#f59e0b;"></div>Working Memory</div>
-                <div class="legend-item"><div class="legend-dot" style="background:#3b82f6;"></div>KV Memory</div>
-                <div class="legend-item"><div class="legend-dot" style="background:#22c55e;"></div>Thought</div>
-                <div class="legend-item"><div class="legend-dot" style="background:#ef4444;"></div>Lesson</div>
-            </div>
+            <div class="legend" id="legend"></div>
         </div>
     </div>
 </div>
@@ -334,34 +316,23 @@
 <script>
 const API_BASE = API_BASE_URL;
 // ── Node type constants ───────────────────────────────────────────────────────
-const TYPE_COLOR = {
-    semantic_memory: '#8b5cf6',
-    working_memory:  '#f59e0b',
-    kv_memory:       '#3b82f6',
-    thought:         '#22c55e',
-    lesson:          '#ef4444',
+const KINDS = {
+    ticket:       { label: 'Ticket',          color: '#3b82f6', shape: 'dot' },
+    conversation: { label: 'Conversation',    color: '#ec4899', shape: 'dot' },
+    delegation:   { label: 'Delegated task',  color: '#a855f7', shape: 'dot' },
+    day:          { label: 'Day',             color: '#f59e0b', shape: 'diamond' },
+    decision:     { label: 'Decision',        color: '#22c55e', shape: 'triangle' },
+    episodic:     { label: 'Session summary', color: '#14b8a6', shape: 'triangle' },
+    lesson:       { label: 'Lesson',          color: '#ef4444', shape: 'star' },
+    souvenir:     { label: 'Souvenir',        color: '#8b5cf6', shape: 'dot' },
+    file:         { label: 'File',            color: '#94a3b8', shape: 'square' },
+    experiment:   { label: 'Experiment',      color: '#06b6d4', shape: 'hexagon' },
 };
-const TYPE_SHAPE = {
-    semantic_memory: 'dot',
-    working_memory:  'diamond',
-    kv_memory:       'square',
-    thought:         'triangle',
-    lesson:          'star',
+const LINKS = {
+    on_day: 'same day', about_ticket: 'about this ticket', same_chat: 'same chat', handed_on: 'handed on by',
+    in_file: 'part of this file', in_experiment: 'part of this experiment', similar: 'close in meaning',
 };
-const TYPE_SIZE_BASE = {
-    semantic_memory: 15,
-    working_memory:  12,
-    kv_memory:       10,
-    thought:         8,
-    lesson:          14,
-};
-const TYPE_LABELS = {
-    semantic_memory: 'Semantic Memory',
-    working_memory:  'Working Memory',
-    kv_memory:       'KV Memory',
-    thought:         'Thought',
-    lesson:          'Lesson Learned',
-};
+const kindOf = type => KINDS[type] || { label: type, color: '#888888', shape: 'dot' };
 
 // ── State ─────────────────────────────────────────────────────────────────────
 let allNodes = [];
@@ -370,7 +341,7 @@ let network = null;
 let nodesDS = null;
 let edgesDS = null;
 let currentLayout = 'physics';
-let activeTypes = new Set(Object.keys(TYPE_COLOR));
+let hiddenTypes = new Set();
 let graphRequest = 0;
 let selectedNodeId = null;
 
@@ -384,7 +355,7 @@ function esc(s) {
 
 // ── Graph loading ─────────────────────────────────────────────────────────────
 async function loadGraph(limit) {
-    limit = limit || document.getElementById('limit-select').value || 200;
+    limit = limit || document.getElementById('limit-select').value || 300;
     const request = ++graphRequest;
     try {
         const resp = await fetch(`${API_BASE}/memory-graph?limit=${limit}`);
@@ -396,26 +367,21 @@ async function loadGraph(limit) {
         allEdges = data.edges || [];
         const stats = data.stats || {};
 
-        document.getElementById('stat-nodes').textContent  = stats.total_nodes || 0;
-        document.getElementById('stat-edges').textContent  = stats.total_edges || 0;
-        document.getElementById('stat-semantic').textContent = (stats.by_type || {}).semantic_memory || 0;
-        document.getElementById('stat-working').textContent  = (stats.by_type || {}).working_memory  || 0;
+        document.getElementById('stat-nodes').textContent = stats.total_nodes || 0;
+        document.getElementById('stat-edges').textContent = stats.total_edges || 0;
+        document.getElementById('stat-memories').textContent = stats.memories || 0;
 
-        // Populate category filter
-        const catSel = document.getElementById('filter-category');
-        const selectedCategory = catSel.value;
-        const cats = stats.categories || [];
-        if (selectedCategory && !cats.includes(selectedCategory)) cats.push(selectedCategory);
-        catSel.innerHTML = '<option value="">All categories</option>' +
-            cats.sort().map(c => `<option value="${esc(c).replace(/"/g, '&quot;')}">${esc(c)}</option>`).join('');
-        catSel.value = selectedCategory;
+        const select = document.getElementById('filter-link');
+        const wanted = select.value;
+        const kinds = Object.keys(stats.by_link || {});
+        if (wanted && !kinds.includes(wanted)) kinds.push(wanted);
+        select.innerHTML = '<option value="">All links</option>' + kinds.sort().map(kind =>
+            `<option value="${esc(kind).replace(/"/g, '&quot;')}">${esc(LINKS[kind] || kind)} (${(stats.by_link || {})[kind] || 0})</option>`).join('');
+        select.value = wanted;
 
-        const samples = stats.store_samples;
-        document.getElementById('graph-sampling').textContent = samples
-            ? 'Store selection: ' + Object.entries(samples).map(([name, s]) =>
-                `${name}: ${s.shown} selected of up to ${s.limit}${s.truncated ? ' (more available)' : ''}`
-            ).join('; ') + '. Working memory excludes rows expired when the graph was generated (cached up to 60 seconds).'
-            : 'Per-store truncation information unavailable.';
+        document.getElementById('graph-sampling').textContent =
+            `The ${stats.selected || 0} newest of ${stats.memories || 0} memories, in turn from every kind. ` +
+            `${stats.without_link || 0} of them have no link and are not drawn.`;
 
         buildTypeFilterChips();
         applyFilter();
@@ -439,12 +405,12 @@ function buildTypeFilterChips() {
     types.forEach(t => {
         const chip = document.createElement('button');
         chip.type = 'button';
-        chip.className = 'type-filter-chip ' + (activeTypes.has(t) ? 'active' : 'inactive');
+        chip.className = 'type-filter-chip ' + (hiddenTypes.has(t) ? 'inactive' : 'active');
         chip.dataset.type = t;
-        chip.setAttribute('aria-pressed', String(activeTypes.has(t)));
+        chip.setAttribute('aria-pressed', String(!hiddenTypes.has(t)));
         chip.innerHTML = `
-            <div class="chip-dot" style="background:${TYPE_COLOR[t] || '#888'};"></div>
-            ${esc(TYPE_LABELS[t] || t)}
+            <div class="chip-dot" style="background:${kindOf(t).color};"></div>
+            ${esc(kindOf(t).label)}
             <span style="color:var(--text-muted);font-size:0.7rem;">(${allNodes.filter(n=>n.type===t).length})</span>
         `;
         chip.onclick = () => toggleTypeFilter(t);
@@ -453,25 +419,21 @@ function buildTypeFilterChips() {
 }
 
 function toggleTypeFilter(type) {
-    if (activeTypes.has(type)) {
-        activeTypes.delete(type);
-    } else {
-        activeTypes.add(type);
-    }
+    if (!hiddenTypes.delete(type)) hiddenTypes.add(type);
     document.querySelectorAll('.type-filter-chip').forEach(chip => {
-        chip.className = 'type-filter-chip ' + (activeTypes.has(chip.dataset.type) ? 'active' : 'inactive');
-        chip.setAttribute('aria-pressed', String(activeTypes.has(chip.dataset.type)));
+        chip.className = 'type-filter-chip ' + (hiddenTypes.has(chip.dataset.type) ? 'inactive' : 'active');
+        chip.setAttribute('aria-pressed', String(!hiddenTypes.has(chip.dataset.type)));
     });
     applyFilter();
 }
 
 // ── Filter & draw ─────────────────────────────────────────────────────────────
 function applyFilter() {
-    const cat = document.getElementById('filter-category').value;
-    let filtered = allNodes.filter(n => activeTypes.has(n.type));
-    if (cat) filtered = filtered.filter(n => (n.category || 'general') === cat);
-    const ids = new Set(filtered.map(n => n.id));
-    const filteredEdges = allEdges.filter(e => ids.has(e.from) && ids.has(e.to));
+    const kind = document.getElementById('filter-link').value;
+    const shown = new Set(allNodes.filter(n => !hiddenTypes.has(n.type)).map(n => n.id));
+    const filteredEdges = allEdges.filter(e => shown.has(e.from) && shown.has(e.to) && (!kind || e.type === kind));
+    const ids = new Set(filteredEdges.flatMap(e => [e.from, e.to]));
+    const filtered = allNodes.filter(n => ids.has(n.id));
     drawGraph(filtered, filteredEdges);
     if (selectedNodeId !== null) {
         onNodeClick({ nodes: ids.has(selectedNodeId) ? [selectedNodeId] : [] });
@@ -485,15 +447,17 @@ function drawGraph(nodes, edges) {
     const RECENT_MS = 5 * 60 * 1000; // nodes added in the last 5 minutes get a "live" highlight
     const now = Date.now();
 
+    const degree = new Map();
+    edges.forEach(e => [e.from, e.to].forEach(id => degree.set(id, (degree.get(id) || 0) + 1)));
+
     const visNodes = nodes.map(n => {
-        const color = TYPE_COLOR[n.type] || '#888';
-        const sizeBase = TYPE_SIZE_BASE[n.type] || 12;
-        const importance = n.importance || 0;
-        const size = sizeBase + Math.round(importance * 6);  // scale by importance
+        const kind = kindOf(n.type);
+        const color = kind.color;
+        const size = 9 + Math.min(16, 2 * (degree.get(n.id) || 0));  // the more links, the larger
         const isRecent = n.created_at && (now - new Date(n.created_at).getTime()) < RECENT_MS;
         return {
             id: n.id,
-            label: n.label || n.id,
+            label: (n.label || n.id).slice(0, 34),
             title: buildTooltip(n) + (isRecent ? '\n\u2728 Added in the last 5 min' : ''),
             color: {
                 background: color,
@@ -503,7 +467,7 @@ function drawGraph(nodes, edges) {
             },
             borderWidth: isRecent ? 3 : 1,
             font: { color: graphText, size: 11 },
-            shape: TYPE_SHAPE[n.type] || 'dot',
+            shape: kind.shape,
             size: size,
             _data: n,
         };
@@ -513,17 +477,17 @@ function drawGraph(nodes, edges) {
         id: e.id,
         from: e.from,
         to: e.to,
-        label: (e.label && e.label.length > 20) ? e.label.substring(0, 18) + '…' : (e.label || ''),
+        title: (LINKS[e.type] || e.type) + (e.similarity ? ` (${Math.round(e.similarity * 100)}%)` : ''),
         arrows: '',
-        dashes: e.type === 'shared_source' ? [5, 5] : false,
+        dashes: e.type === 'similar' ? [5, 5] : false,
         color: {
-            color: e.type === 'shared_source' ? '#3b82f688' : '#55555577',
+            color: e.type === 'similar' ? '#a78bfa88' : '#7c8aa099',
             highlight: '#a78bfa',
             hover: '#a78bfa',
         },
         font: { color: edgeText, size: 8, strokeWidth: 0 },
         smooth: { type: 'curvedCW', roundness: 0.1 },
-        width: e.type === 'shared_source' ? 1.5 : 1.0,
+        width: 1.2,
         _data: e,
     }));
 
@@ -541,14 +505,7 @@ function drawGraph(nodes, edges) {
 }
 
 function buildTooltip(n) {
-    const lines = [
-        `[${n.type}]`,
-        n.label || '',
-        n.category ? `Category: ${n.category}` : '',
-        n.importance ? `Importance: ${n.importance.toFixed(2)}` : '',
-        n.source ? `Source: ${n.source}` : '',
-        n.occurrences ? `Occurrences: ${n.occurrences}` : '',
-    ].filter(Boolean);
+    const lines = [`[${kindOf(n.type).label}]`, n.title || n.label || ''];
     return lines.join('\n');
 }
 
@@ -594,11 +551,10 @@ function toggleLayout() {
 
 // ── Node inspector ────────────────────────────────────────────────────────────
 function sourceHref(node) {
-    const prefix = node.type === 'semantic_memory' ? 'sem_' : node.type === 'kv_memory' ? 'kv_' : null;
-    if (!prefix || typeof node.id !== 'string' || !node.id.startsWith(prefix)) return null;
-    const id = node.id.slice(prefix.length);
+    const id = node.id;
+    if (typeof id !== 'string') return null;
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return null;
-    return `/memory-search?type=${encodeURIComponent(node.type)}&id=${encodeURIComponent(id)}`;
+    return `/memory-search?type=semantic_memory&id=${encodeURIComponent(id)}`;
 }
 
 function onNodeClick(params) {
@@ -622,25 +578,21 @@ function onNodeClick(params) {
     document.getElementById('no-selection').style.display = 'none';
     document.getElementById('node-detail').classList.add('active');
 
-    document.getElementById('detail-label').textContent = node.label || node.id;
+    document.getElementById('detail-label').textContent = node.title || node.label || node.id;
     const tc = String(node.type || '').replace(/[^a-zA-Z0-9_-]/g, '');
     document.getElementById('detail-type').innerHTML =
-        `<span class="type-badge type-${tc}">${esc(TYPE_LABELS[node.type] || node.type)}</span>`;
-    document.getElementById('detail-category').textContent = node.category || '—';
+        `<span class="type-badge type-${tc}">${esc(kindOf(node.type).label)}</span>`;
     document.getElementById('detail-importance').textContent =
         node.importance != null ? node.importance.toFixed(3) : '—';
     document.getElementById('detail-created').textContent =
         node.created_at ? new Date(node.created_at).toLocaleString() : '—';
 
-    // Extra fields
-    const extra = {};
-    if (node.source)       extra.source       = node.source;
-    if (node.access_count) extra.access_count = node.access_count;
-    if (node.ttl_hours)    extra.ttl_hours    = node.ttl_hours;
-    if (node.occurrences)  extra.occurrences  = node.occurrences;
-    if (node.effectiveness)extra.effectiveness= node.effectiveness;
-    document.getElementById('detail-extra').textContent =
-        Object.keys(extra).length ? JSON.stringify(extra, null, 2) : '—';
+    const byId = new Map(allNodes.map(n => [n.id, n]));
+    const linked = allEdges.filter(e => e.from === node.id || e.to === node.id).map(e => {
+        const other = byId.get(e.from === node.id ? e.to : e.from);
+        return other ? `<div style="margin-bottom:0.35rem;"><em>${esc(LINKS[e.type] || e.type)}</em>: ${esc(other.label || other.id)}</div>` : '';
+    });
+    document.getElementById('detail-extra').innerHTML = linked.join('') || '—';
 }
 
 // ── Search ────────────────────────────────────────────────────────────────────
@@ -657,8 +609,8 @@ function onSearchInput(q) {
         const ql = q.toLowerCase();
         const results = allNodes.filter(n =>
             (n.label || '').toLowerCase().includes(ql) ||
-            (n.category || '').toLowerCase().includes(ql) ||
-            (n.type || '').toLowerCase().includes(ql)
+            (n.title || '').toLowerCase().includes(ql) ||
+            kindOf(n.type).label.toLowerCase().includes(ql)
         ).slice(0, 25);
         document.getElementById('search-count').textContent = results.length;
         if (!results.length) {
@@ -668,9 +620,8 @@ function onSearchInput(q) {
         resEl.innerHTML = results.map(n => {
             const tc = String(n.type || '').replace(/[^a-zA-Z0-9_-]/g, '');
             return `<div class="search-result-item" onclick="focusNode('${esc(n.id)}')">
-                <span class="type-badge type-${tc}">${esc(TYPE_LABELS[n.type] || n.type)}</span>
+                <span class="type-badge type-${tc}">${esc(kindOf(n.type).label)}</span>
                 <strong>${esc(n.label)}</strong>
-                <div style="color:var(--text-muted);font-size:0.7rem;">${esc(n.category)}</div>
             </div>`;
         }).join('');
     }, 250);
@@ -684,6 +635,8 @@ function focusNode(nodeId) {
     }
 }
 
+document.getElementById('legend').innerHTML = Object.values(KINDS).map(kind =>
+    `<div class="legend-item"><div class="legend-dot" style="background:${kind.color};"></div>${esc(kind.label)}</div>`).join('');
 document.addEventListener('DOMContentLoaded', () => loadGraph());
 window.addEventListener('aria-theme-changed', () => applyFilter());
 // See Aria's memory update live: silently reload periodically so new

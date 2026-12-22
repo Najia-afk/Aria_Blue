@@ -1,5 +1,5 @@
 #!/bin/bash
-# The tests that need a real PostgreSQL: chat turns, handed-on work and private erasure.
+# The tests that need a real PostgreSQL: chat turns, handed-on work, private erasure, memory and graph.
 #
 #   scripts/test_real_postgres.sh [pytest arguments]
 #
@@ -40,6 +40,6 @@ export PGHOST="${DIR}/socket" PGPORT=56479 PGUSER=aria_fixture_admin PGDATABASE=
 cd "${ROOT}"
 export ARIA_PROVENANCE_TEST_SOCKET="${DIR}/socket" PYTHONDONTWRITEBYTECODE=1
 # --noconftest: the conftest of the host suite puts stand-ins in the place of the database package.
-for file in test_chat_turn_provenance_postgres test_chat_delegation_queue_postgres test_chat_delegation_real_postgres; do
+for file in test_chat_turn_provenance_postgres test_chat_delegation_queue_postgres test_chat_delegation_real_postgres test_memory_refresh_postgres; do
     "${PYTHON}" -m pytest -q --noconftest -p no:cacheprovider -W ignore "tests/unit/${file}.py" "$@"
 done

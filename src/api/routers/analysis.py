@@ -344,17 +344,19 @@ async def _already_stored(db: AsyncSession, source: str, content: str) -> bool:
 
 async def _refresh_memory_v2(db: AsyncSession) -> dict:
     """Memory v2 is in use: raw logs are not copied; new tickets, chats and days become snippets."""
-    from aria_engine import memory_v2
+    from aria_engine import knowledge_sources, memory_v2
 
     async def embed(texts: list[str]) -> list[list[float]]:
         return [await _generate_embedding(text) for text in texts]
 
     report = await memory_v2.refresh(db, embed, embedding_metadata())
+    graph = await knowledge_sources.refresh(db)
     from aria_engine.memory_cache import get_memory_cache
 
     get_memory_cache().invalidate_semantic()
     return {"seeded": report["stored"], "skipped": report["snippets"] - report["stored"], "errors": 0,
-            "reclassified": report["reclassified"], "retired": report["retired"], "memory_version": memory_v2.VERSION}
+            "reclassified": report["reclassified"], "removed": report["removed"], "near_copies": report["near_copies"],
+            "old_cycle_notes": report["old_cycle_notes"], "knowledge_graph": graph, "memory_version": memory_v2.VERSION}
 
 
 @router.post("/seed-memories")

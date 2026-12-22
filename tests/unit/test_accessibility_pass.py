@@ -11,7 +11,7 @@ import pytest
 WEB = Path(__file__).resolve().parents[2] / "src" / "web"
 TEMPLATES, CSS = WEB / "templates", WEB / "static" / "css"
 # Pages whose components were coloured for the dark theme (review 5, Accessibility).
-RECOLOURED = ["memory_consolidation.html", "working_memory.html", "memory_graph.html", "memory_cache.html",
+RECOLOURED = ["memory_consolidation.html", "working_memory.html", "memory_cache.html",
               "memory_explorer.html", "engine_chat.html", "engine_operations.html", "engine_roundtable.html"]
 # Text colours that only read on a dark surface: pastels and light greys.
 DARK_ONLY = "c7d2fe a5b4fc 67e8f9 c4b5fd a78bfa 6ee7b7 93c5fd 60a5fa fbbf24 ffc107 ffd93d ffd27d cbd5e1 9ca3af 00d26a".split()

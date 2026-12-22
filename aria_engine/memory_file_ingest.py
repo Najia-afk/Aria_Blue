@@ -310,7 +310,7 @@ def _in_step(rows: list, file_hash: str, chunk_count: int) -> bool:
     space = get_embedding_space()
     return len(rows) == chunk_count and all(
         (row.metadata_json or {}).get("file_hash", (row.metadata_json or {}).get("content_hash")) == file_hash
-        and (row.metadata_json or {}).get("retired_space", (row.metadata_json or {}).get("embedding_space")) == space
+        and (row.metadata_json or {}).get("embedding_space") == space
         for row in rows
     )
 
@@ -435,6 +435,11 @@ async def _ingest(session_factory, max_files: int | None) -> dict[str, Any]:
 
     async with session_factory() as db:
         stored = await _stored_rows(db, SemanticMemory)
+        from aria_engine import memory_v2
+
+        # Memory v2 cuts a file into snippets and deletes its rows: the snippets say which version was read.
+        in_v2 = await memory_v2.active(db)
+        settled = await memory_v2.settled_files(db) if in_v2 else {}
         stats["held_rows"] = sum(
             len(rows) for file_path, rows in stored.items() if not _eligible(Path(file_path).parts[1:], held)
         )
@@ -448,6 +453,9 @@ async def _ingest(session_factory, max_files: int | None) -> dict[str, Any]:
                 stats["errors"] += 1
                 continue
             rows = stored.get(rel_path, [])
+            if in_v2 and text and (settled.get(rel_path) == _content_hash(text) or memory_v2.WORK_PAPERS.search(rel_path)):
+                stats["skipped"] += 1
+                continue
             if text and not _in_step(rows, _content_hash(text), len(_chunks(text))):
                 changed.append((path, text, rows))
                 continue

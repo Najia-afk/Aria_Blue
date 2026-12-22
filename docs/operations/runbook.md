@@ -12,18 +12,27 @@ Commands for a stack that is running, given from the repository root. How a chan
 
 ## Memory v2
 
-`scripts/memory_v2.py` turns tickets, conversations, days, decisions and souvenir sections into short
-snippets and hides the raw rows they replace (`aria_engine/memory_v2.py`). Every command reports only,
-unless `--apply` is given. Take a backup, run `refresh` without `--apply`, compare the counts, then apply.
-`rollback --apply` brings the hidden rows back and removes the snippets. `POST /analysis/seed-memories` runs the
-same refresh and applies it at once: it has no dry run. The job `memory_bridge` calls it every three hours.
+`scripts/memory_v2.py refresh` turns tickets, conversations, days, decisions and souvenir sections into short
+snippets and **deletes** the rows they replace (`aria_engine/memory_v2.py`). It reports only, unless `--apply` is given.
+Take a backup, run it without `--apply`, compare the counts, then apply: the backup is the only way back.
+`POST /analysis/seed-memories` runs the same refresh at once, then the knowledge graph; the job `memory_bridge` calls it
+every three hours.
 
-- A private session, and work it delegated, never becomes a snippet.
+- A private session, and work it delegated, never becomes a snippet. Test chats and work papers (sprint plans, boards,
+  audits, indexes, copied logs) do not either: `TEST_CHAT` and `WORK_PAPERS` say which.
 - The owner's chats and delegated conversations are class `personal`: agent work and public posts do not receive them.
 - Tickets, days and lessons are `internal`; a private ticket makes its snippet and its day `personal`.
 - Sources are read again after the vectors are made. What changed meanwhile waits for the next refresh.
-- Hidden rows carry `embedding_space: retired-v1`. Search, lists and the memory graph leave them out, and each
-  is at least of the class of the snippet that replaced it. Only `purge` deletes them, after exporting them.
+- Of two kept memories that are 95 % the same, the newer stays. Notes one work cycle left for the next
+  (`last_cycle_summary_goal-…`) are deleted after 14 days.
+- The labelled examples of the sentiment scorer are in the same table. No memory page, count or search shows them.
+
+**Knowledge graph.** `scripts/memory_v2.py graph` counts agents, the skills they call, jobs, models, platforms,
+experiments and themes from the records (`aria_engine/knowledge_sources.py`). Those nodes and links carry
+`source: records` and follow the records; what Aria or you add stays. A name in a node's `aliases` finds that node.
+
+**Memory graph.** Its lines are recorded facts (same day, ticket, chat, file or experiment) or, dashed, two memories whose
+vectors are at least 88 % alike (`src/api/memory_links.py`). A memory without a link is counted, not drawn.
 
 ## Scheduled jobs
 

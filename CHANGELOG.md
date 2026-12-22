@@ -24,11 +24,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Job changes made on a page reach the engine within 30 seconds.
 - Sentiment history, cache analytics and pattern detection leave out what the reader may not see.
 - A model that does not answer within 90 seconds is asked once more.
+- Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
 
 ### Added
 - Background delegation: an agent hands a task on and continues; the chat page shows the task as a card.
-- Memory v2: semantic memory as short linked snippets (`scripts/memory_v2.py`). The rows they replace are hidden, not deleted.
+- Memory v2: semantic memory as short linked snippets (`scripts/memory_v2.py`). The rows they replace are deleted; test chats, work papers and near-copies are not kept.
+- Knowledge graph counted from the records every three hours, and a memory graph of recorded links instead of shared categories.
 - Sentiment sync v2: a queue instead of a comparison of texts (`SENTIMENT_ENGINE_SYNC_V2`).
 - `catch_up: true` runs a job once after a start when its time was missed.
 - The backup holds `.env` and the login tokens in `private_config.tar.gz`, not encrypted. An export leaves that file out.

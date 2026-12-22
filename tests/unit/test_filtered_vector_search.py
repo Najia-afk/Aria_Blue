@@ -27,6 +27,7 @@ def db(monkeypatch):
     model = MagicMock()
     model.importance.__ge__ = MagicMock(return_value=True)
     monkeypatch.setattr(memories, "SemanticMemory", model)
+    monkeypatch.setattr(memories, "in_use", lambda model: True)
     monkeypatch.setattr(memories, "select", MagicMock())
     monkeypatch.setattr(memories, "generate_embedding", AsyncMock(return_value=[0.1] * 768))
     monkeypatch.setattr(memory_cache, "VECTOR_FILTERED_MAX_SCAN_TUPLES", 777)
@@ -71,7 +72,8 @@ async def test_filtered_search_binds_its_limits_from_configuration_and_logs_a_sh
 async def test_search_without_user_filters_still_filters_by_embedding_space(db):
     found = await memories.search_memories(query="what did we learn", limit=5, db=db, **NO_FILTER)
     by_vector = await memories.search_memories_by_vector(body=SearchByVector(embedding=[0.1] * 768, limit=5), db=db)
-    statement = memories.select.return_value.where.return_value.order_by.return_value.limit.return_value
+    # The last clause keeps the rows that are no memories (in_use) out.
+    statement = memories.select.return_value.where.return_value.order_by.return_value.limit.return_value.where.return_value
     assert _sent(db) == [SAVEPOINT, *SETTINGS, RELEASE, str(statement)] * 2
     assert memories.select.return_value.where.call_count == 2
     assert [m["id"] for m in found["memories"]] == [m["id"] for m in by_vector["memories"]] == ["near", "far"]

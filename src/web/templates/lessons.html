@@ -3,12 +3,12 @@
 {% block content %}
 <div class="page-header">
     <h1>📚 Lessons Learned Dashboard</h1>
-    <p class="subtitle">Error patterns, skill-level diagnostics, and resolution effectiveness</p>
+    <p class="subtitle">What failed repeatedly, how often, and which failures have a known fix</p>
 </div>
 
 <div id="statCards" class="stat-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:1rem;margin-bottom:1.5rem;">
     <div class="stat-card"><div class="stat-value" id="totalLessons">—</div><div class="stat-label">Total Lessons</div></div>
-    <div class="stat-card"><div class="stat-value" id="avgEff">—</div><div class="stat-label">Avg Effectiveness</div></div>
+    <div class="stat-card"><div class="stat-value" id="resolvedCount">—</div><div class="stat-label">With a known fix</div></div>
     <div class="stat-card"><div class="stat-value" id="totalOcc">—</div><div class="stat-label">Total Occurrences</div></div>
     <div class="stat-card"><div class="stat-value" id="skillCount">—</div><div class="stat-label">Skills Tracked</div></div>
 </div>
@@ -29,8 +29,8 @@
     </div>
     <div>
         <div class="card" style="margin-bottom:1rem;">
-            <div class="card-header"><h3>Effectiveness Distribution</h3></div>
-            <div class="card-body" style="height:210px;"><canvas id="effChart"></canvas></div>
+            <div class="card-header"><h3>Most frequent failures (green: a fix is known)</h3></div>
+            <div class="card-body" style="height:210px;"><canvas id="failureChart"></canvas></div>
         </div>
         <div class="card">
             <div class="card-header"><h3>Node Inspector</h3></div>
@@ -44,7 +44,7 @@
         <div class="card-header"><h3>Top Error Patterns</h3></div>
         <div class="card-body" style="max-height:320px;overflow-y:auto;">
             <table class="table table-sm" id="patternsTable">
-                <thead><tr><th>Pattern</th><th>Skill</th><th>Occ.</th><th>Eff.</th></tr></thead>
+                <thead><tr><th>Pattern</th><th>Skill</th><th>Occ.</th><th>Known fix</th></tr></thead>
                 <tbody id="patternsBody"></tbody>
             </table>
         </div>
@@ -53,7 +53,7 @@
         <div class="card-header"><h3>Skill Breakdown</h3></div>
         <div class="card-body" style="max-height:320px;overflow-y:auto;">
             <table class="table table-sm" id="skillTable">
-                <thead><tr><th>Skill</th><th>Lessons</th><th>Occurrences</th><th>Avg Eff.</th></tr></thead>
+                <thead><tr><th>Skill</th><th>Lessons</th><th>Occurrences</th><th>Known fix</th></tr></thead>
                 <tbody id="skillBody"></tbody>
             </table>
         </div>
@@ -69,8 +69,6 @@
 .stat-card { background:var(--card-bg); border:1px solid var(--border-color); border-radius:10px; padding:1.25rem; text-align:center; }
 .stat-value { font-size:1.8rem; font-weight:700; color:var(--accent-primary); }
 .stat-label { font-size:0.82rem; color:var(--text-muted); margin-top:0.25rem; }
-.eff-bar { height:6px; background:var(--bg-elevated); border-radius:3px; display:inline-block; width:60px; vertical-align:middle; overflow:hidden; }
-.eff-fill { height:100%; border-radius:3px; }
 </style>
 
 <script src="/static/js/vis-network.min.js"></script>
@@ -80,19 +78,19 @@ const API = API_BASE_URL;
 let network = null;
 
 function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-function effColor(e) { return e >= 0.7 ? '#10b981' : e >= 0.4 ? '#f59e0b' : '#ef4444'; }
+const fix = yes => `<span style="color:${yes ? '#10b981' : '#f59e0b'};">${yes ? 'yes' : 'not yet'}</span>`;
 
 async function loadData() {
     const res = await fetch(`${API}/lessons/dashboard`);
     const d = await res.json();
     const stats = d.stats || {};
     document.getElementById('totalLessons').textContent = stats.total_lessons || 0;
-    document.getElementById('avgEff').textContent = ((stats.avg_effectiveness || 0) * 100).toFixed(0) + '%';
+    document.getElementById('resolvedCount').textContent = `${stats.with_resolution || 0} of ${stats.total_lessons || 0}`;
     document.getElementById('totalOcc').textContent = stats.total_occurrences || 0;
     document.getElementById('skillCount').textContent = Object.keys(d.skill_breakdown || {}).length;
 
     renderGraph(d.graph || {nodes:[], edges:[]});
-    renderEffChart(d.effectiveness_distribution || {});
+    renderFailures(d.top_patterns || []);
     renderPatterns(d.top_patterns || []);
     renderSkills(d.skill_breakdown || {});
 }
@@ -132,7 +130,7 @@ function renderGraph(graph) {
         if (n.type === 'lesson') {
             html = `<div style="margin-bottom:.4rem;font-weight:600;">${esc(n.label)}</div>
                 <div style="margin-bottom:.3rem;font-size:.78rem;"><span style="color:var(--text-muted);">Occurrences:</span> ${n.occurrences}</div>
-                <div style="margin-bottom:.3rem;font-size:.78rem;"><span style="color:var(--text-muted);">Effectiveness:</span> ${((n.effectiveness||0)*100).toFixed(0)}%</div>
+                <div style="margin-bottom:.3rem;font-size:.78rem;"><span style="color:var(--text-muted);">Known fix:</span> ${n.resolved ? 'yes' : 'no'}</div>
                 <div style="font-size:.78rem;color:var(--text-muted);">Resolution:</div>
                 <div style="font-size:.8rem;margin-top:.2rem;">${esc(n.resolution||'—')}</div>`;
         } else {
@@ -142,26 +140,24 @@ function renderGraph(graph) {
     });
 }
 
-function renderEffChart(dist) {
-    const labels = Object.keys(dist);
-    const counts = labels.map(k => dist[k]);
-    const colors = ['#ef4444','#f59e0b','#f59e0b','#10b981','#10b981'];
-    const ctx = document.getElementById('effChart').getContext('2d');
-    new Chart(ctx, {
+function renderFailures(patterns) {
+    const top = patterns.slice(0, 8);
+    new Chart(document.getElementById('failureChart').getContext('2d'), {
         type: 'bar',
-        data: { labels, datasets: [{ label: 'Lessons', data: counts, backgroundColor: colors.slice(0, labels.length), borderRadius: 4 }] },
-        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { display: false } }, scales: { x: { ticks: { color: '#64748b', font: { size: 10 } } }, y: { beginAtZero: true, ticks: { color: '#64748b' } } } }
+        data: { labels: top.map(p => p.name.slice(0, 32)), datasets: [{ label: 'Times', data: top.map(p => p.occurrences),
+            backgroundColor: top.map(p => p.resolved ? '#10b981' : '#f59e0b'), borderRadius: 4 }] },
+        options: { responsive: true, maintainAspectRatio: false, indexAxis: 'y', plugins: { legend: { display: false } },
+            scales: { x: { beginAtZero: true, ticks: { color: '#64748b' } }, y: { ticks: { color: '#94a3b8', font: { size: 10 } } } } }
     });
 }
 
 function renderPatterns(patterns) {
     document.getElementById('patternsBody').innerHTML = patterns.map(p => {
-        const effPct = Math.round((p.effectiveness||0)*100);
         return `<tr>
-            <td style="font-size:.82rem;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(p.pattern)}">${esc(p.pattern||'—')}</td>
+            <td style="font-size:.82rem;max-width:160px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(p.pattern)}">${esc(p.name||'—')}</td>
             <td style="font-size:.78rem;color:var(--text-muted);">${esc(p.skill||'—')}</td>
             <td style="font-weight:600;">${p.occurrences||0}</td>
-            <td><span class="eff-bar"><span class="eff-fill" style="width:${effPct}%;background:${effColor(p.effectiveness||0)};"></span></span> ${effPct}%</td>
+            <td>${fix(p.resolved)}</td>
         </tr>`;
     }).join('');
 }
@@ -169,12 +165,11 @@ function renderPatterns(patterns) {
 function renderSkills(skills) {
     const rows = Object.entries(skills).sort((a,b) => b[1].total_occ - a[1].total_occ);
     document.getElementById('skillBody').innerHTML = rows.map(([s, d]) => {
-        const effPct = Math.round((d.avg_eff||0)*100);
         return `<tr>
             <td style="font-size:.82rem;">${esc(s)}</td>
             <td style="color:var(--accent-primary);font-weight:600;">${d.count}</td>
             <td style="color:var(--text-muted);">${d.total_occ}</td>
-            <td><span class="eff-bar"><span class="eff-fill" style="width:${effPct}%;background:${effColor(d.avg_eff||0)};"></span></span> ${effPct}%</td>
+            <td>${d.resolved} of ${d.count}</td>
         </tr>`;
     }).join('');
 }
