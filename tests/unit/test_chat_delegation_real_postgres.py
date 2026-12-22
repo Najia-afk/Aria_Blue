@@ -1819,6 +1819,7 @@ def test_memory_v2_reads_no_private_chat_and_nothing_one_handed_on(real_database
                 db.add(EngineChatSession(id=sid, agent_id="aria", privacy_mode=mode, session_type=kind, owner_id="owner",
                                          sensitivity="personal", status="active"))
                 db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="user",
+                                         created_at=text("now() - interval '1 minute'"),
                                          content=f"Which harbour did we choose for the {word} trip next summer?"))
                 db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="assistant",
                                          content=f"You chose the northern harbour for the {word} trip, and the berth was reserved."))
