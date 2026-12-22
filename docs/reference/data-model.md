@@ -3,10 +3,10 @@
 
 Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-72 tables in 2 schemas (`aria_data`, `aria_engine`).
+75 tables in 2 schemas (`aria_data`, `aria_engine`).
 
 - **Written by** is found by reading the code under `src`, `aria_engine`, `aria_agents`, `aria_mind`, `aria_skills`, `scripts`: a model that is constructed (insert), a model named in an insert, update or delete statement, a row that is loaded and then changed or deleted, a table named in an SQL string. A write the reading cannot follow is not listed.
-- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 61 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pattern_findings`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_data.working_memory_checkpoints`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.external_actor_events`, `aria_engine.external_actor_principals`, `aria_engine.external_actor_tasks`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.request_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
+- **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 64 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pattern_findings`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_data.working_memory_checkpoints`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_delegation_bindings`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.chat_turn_completions`, `aria_engine.chat_turn_origins`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.external_actor_events`, `aria_engine.external_actor_principals`, `aria_engine.external_actor_tasks`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.request_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
 
 ## aria_data
 
@@ -458,12 +458,12 @@ Model `TicketRun`. One piece of work on a ticket by one session; open until ``en
 
 Model `TicketQueueEntry`. One ticket an agent queued for the executor (S-226): who gets it and where the ticket goes when it is handed in.
 
-- Columns: `id` UUID, `ticket_id` UUID, `state` String(20), `queued_by` String(100), `queued_by_session` UUID, `request_class` String(30), `agent_id` String(100), `focus` String(100), `move_to` String(20), `note` Text, `paths` JSONB, `attempts` Integer, `claim_key` UUID, `claimed_at` DateTime, `lease_expires_at` DateTime, `session_id` UUID, `run_id` UUID, `result_event_id` UUID, `reason` Text, `schedule_id` UUID, `due_at` DateTime, `created_at` DateTime, `ended_at` DateTime
+- Columns: `id` UUID, `ticket_id` UUID, `entry_kind` String(20), `work_request_id` UUID, `work_payload` JSONB, `work_result` JSONB, `claim_generation` UUID, `reserved_turn_id` UUID, `reservation_adopted_at` DateTime, `claim_context` JSONB, `state` String(20), `queued_by` String(100), `queued_by_session` UUID, `request_class` String(30), `agent_id` String(100), `focus` String(100), `move_to` String(20), `note` Text, `paths` JSONB, `attempts` Integer, `claim_key` UUID, `claimed_at` DateTime, `lease_expires_at` DateTime, `session_id` UUID, `run_id` UUID, `result_event_id` UUID, `reason` Text, `schedule_id` UUID, `due_at` DateTime, `created_at` DateTime, `ended_at` DateTime
 - Primary key: `id`
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`; `run_id` → `aria_data.ticket_runs.id`
 - Unique: none
-- Indexes: `uq_ticket_queue_open_ticket` (ticket_id), `idx_ticket_queue_state` (state, created_at)
-- Written by: `src/api/routers/ticket_queue.py` (insert, update); `src/api/routers/ticket_schedule.py` (insert)
+- Indexes: `uq_ticket_queue_open_ticket` (ticket_id), `idx_ticket_queue_state` (state, created_at), `uq_ticket_queue_chat_request` (queued_by_session, work_request_id)
+- Written by: `aria_engine/durable_turns.py` (update); `src/api/routers/engine_chat.py` (insert, update); `src/api/routers/ticket_queue.py` (insert, update); `src/api/routers/ticket_schedule.py` (insert)
 - Clean-up: none. An entry ends (the states: the catalog's executor.entry_states) and is kept with its ticket; an expired lease returns it to the queue or ends it as expired. Nothing removes a row.
 
 ### aria_data.ticket_schedules
@@ -660,17 +660,41 @@ Model `RequestLog`. One request the API served (16-R): route template, status, d
 - Written by: `src/api/request_log.py` (insert, delete)
 - Clean-up: not stated in the model; rows are deleted by `src/api/request_log.py`
 
+### aria_engine.chat_delegation_bindings
+
+Model `EngineChatDelegationBinding`. Current queue-to-turn binding, inserted only by the claim transition trigger.
+
+- Columns: `entry_id` UUID, `parent_session_id` UUID, `child_session_id` UUID, `claim_generation` UUID, `turn_id` UUID, `binding_version` Integer
+- Primary key: `entry_id`
+- Foreign keys: `entry_id` → `aria_data.ticket_queue.id` (on delete CASCADE); `parent_session_id` → `aria_engine.chat_sessions.id` (on delete CASCADE); `child_session_id` → `aria_engine.chat_sessions.id` (on delete CASCADE)
+- Unique: (`child_session_id`, `turn_id`)
+- Indexes: none
+- Written by: no code found
+- Clean-up: not stated in the model
+
 ### aria_engine.chat_sessions
 
 Model `EngineChatSession`.
 
-- Columns: `id` UUID, `agent_id` String(100), `session_type` String(50), `privacy_mode` String(20), `owner_id` String(100), `sensitivity` String(20), `provenance` String(50), `title` String(500), `system_prompt` Text, `model` String(200), `temperature` Float, `max_tokens` Integer, `context_window` Integer, `status` String(20), `message_count` Integer, `total_tokens` Integer, `total_cost` Numeric(10, 6), `metadata` JSONB, `created_at` DateTime, `updated_at` DateTime, `ended_at` DateTime
+- Columns: `id` UUID, `agent_id` String(100), `session_type` String(50), `privacy_mode` String(20), `owner_id` String(100), `sensitivity` String(20), `provenance` String(50), `title` String(500), `system_prompt` Text, `model` String(200), `temperature` Float, `max_tokens` Integer, `context_window` Integer, `status` String(20), `active_turns` JSONB, `message_count` Integer, `total_tokens` Integer, `total_cost` Numeric(10, 6), `metadata` JSONB, `created_at` DateTime, `updated_at` DateTime, `ended_at` DateTime
 - Primary key: `id`
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_ecs_agent` (agent_id), `idx_ecs_status` (status), `idx_ecs_created` (created_at), `idx_ecs_updated_desc` (updated_at), `idx_ecs_session_type` (session_type), `idx_ecs_status_updated` (status, updated_at)
-- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/private_session.py` (update); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (update)
+- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/private_session.py` (update); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert); `src/api/routers/engine_chat.py` (update); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (insert, update)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/session_isolation.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
+
+### aria_engine.chat_turn_origins
+
+Model `EngineChatTurnOrigin`. Server-recorded class and agent for one committed turn.
+
+- Columns: `session_id` UUID, `turn_id` UUID, `user_message_id` UUID, `agent_id` String(100), `request_class` String(30), `created_at` DateTime
+- Primary key: `session_id`, `turn_id`
+- Foreign keys: `session_id` → `aria_engine.chat_sessions.id` (on delete CASCADE)
+- Unique: (`user_message_id`)
+- Indexes: none
+- Written by: `aria_engine/durable_turns.py` (insert)
+- Clean-up: not stated in the model
 
 ### aria_engine.chat_messages
 
@@ -679,10 +703,22 @@ Model `EngineChatMessage`.
 - Columns: `id` UUID, `session_id` UUID, `participant_kind` String(30), `actor_principal_id` UUID, `agent_id` String(100), `role` String(20), `content` Text, `thinking` Text, `tool_calls` JSONB, `tool_results` JSONB, `client_message_id` String(128), `model` String(200), `tokens_input` Integer, `tokens_output` Integer, `cost` Numeric(10, 6), `latency_ms` Integer, `metadata` JSONB, `created_at` DateTime
 - Primary key: `id`
 - Foreign keys: `session_id` → `aria_engine.chat_sessions.id` (on delete CASCADE)
-- Unique: none
+- Unique: (`session_id`, `id`)
 - Indexes: `idx_ecm_agent` (agent_id), `uq_ecm_session_client_message_id_user` (session_id, client_message_id), `idx_ecm_session` (session_id), `idx_ecm_role` (role), `idx_ecm_created` (created_at), `idx_ecm_client_message_id` (client_message_id), `idx_ecm_session_created` (session_id, created_at)
 - Written by: `aria_engine/chat_engine.py` (insert); `aria_engine/private_session.py` (delete); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert); `aria_engine/session_manager.py` (insert, delete); `aria_engine/streaming.py` (insert); `aria_engine/swarm.py` (insert); `src/api/routers/engine_roundtable.py` (delete)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
+
+### aria_engine.chat_turn_completions
+
+Model `EngineChatTurnCompletion`. A committed final answer for the exact turn and session that produced it.
+
+- Columns: `session_id` UUID, `turn_id` UUID, `assistant_message_id` UUID, `completed_at` DateTime
+- Primary key: `session_id`, `turn_id`
+- Foreign keys: none
+- Unique: (`assistant_message_id`)
+- Indexes: none
+- Written by: `aria_engine/durable_turns.py` (insert)
+- Clean-up: not stated in the model
 
 ### aria_engine.chat_sessions_archive
 

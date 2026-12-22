@@ -457,6 +457,15 @@ def test_a_write_records_class_and_provenance_from_the_caller_never_from_the_bod
     assert work.json()["sensitivity"] == "internal" and api.db.added[0].provenance == api.scope.AGENT_WORK
 
 
+def test_the_publisher_can_read_back_the_x_counter_it_wrote_and_nothing_else(api):
+    counter = api.read_as(api.scope.PUBLIC_POST).http.post("/memories", json={"key": "x_budget_2026-12", "value": "{}"})
+    assert counter.json()["sensitivity"] == "public"
+    assert not api.scope.is_withheld(api.db.added[0], api.scope.PUBLIC_POST)
+
+    other = api.read_as(api.scope.PUBLIC_POST).http.post("/memories", json={"key": "x_budget_2026-12_notes", "value": "v"})
+    assert other.json()["sensitivity"] == "internal"
+
+
 def test_a_secret_is_refused_and_a_credential_is_redacted_before_it_is_stored(api):
     refused = api.read_as(api.scope.OWNER_CHAT, "personal").http.post(
         "/memories", json={"key": "k", "value": "v", "sensitivity": "secret"})

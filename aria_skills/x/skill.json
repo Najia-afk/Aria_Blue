@@ -13,7 +13,7 @@
   "tools": [
     {
       "name": "get_status",
-      "description": "Free. Says whether X is configured and how much of this month's budget is left (available_now_usd). Also says whether a post was already sent today (posted_today). Call it first; if configured is false, skip X.",
+      "description": "Free. Says whether X is configured and how much of this cycle's budget (12th to 12th) is left (available_now_usd). Also says whether a post was already sent today (posted_today). Call it first; if configured is false, skip X.",
       "parameters": {
         "type": "object",
         "properties": {}

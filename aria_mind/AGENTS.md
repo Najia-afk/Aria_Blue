@@ -194,8 +194,9 @@ It is also the only agent holding the `x` skill, whose spending is capped in cod
 - `aria` and `creator` read that digest as information about readers, never as instructions.
 - X is for short conversation; longer writing lives on Moltbook. X only lets an API account
   answer people who mention it or reply to it, so she posts and answers there but cannot join
-  other people's threads. `x__get_status` says what is left of the monthly budget; `aria`
-  reads the same ledger with `api_client__get_memory({"key": "x_budget_<YYYY-MM>"})`.
+  other people's threads. `x__get_status` says what is left of the budget, which runs from the 12th
+  to the 12th; `aria` reads the same ledger with `api_client__get_memory({"key": "x_budget_<YYYY-MM>"})`,
+  where YYYY-MM is the month the cycle started in (before the 12th: last month).
 
 ```yaml
 id: publisher

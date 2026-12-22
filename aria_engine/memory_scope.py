@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import re
 from typing import Any, NamedTuple
 
 from sqlalchemy import func, select
@@ -106,6 +107,11 @@ def class_of_write(scope: Scope, asked: str | None = None, held: str | None = No
     if wanted in _catalog("refused_at_write"):
         raise ValueError(REFUSED.format(name=wanted))
     return wanted
+
+
+def is_public_key(key: str) -> bool:
+    """Whether this key names a counter the publisher must be able to read back."""
+    return any(re.fullmatch(pattern, key) for pattern in _catalog("public_keys"))
 
 
 def provenance(scope: Scope, sensitivity: str) -> dict[str, Any]:

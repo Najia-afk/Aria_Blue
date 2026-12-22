@@ -7,8 +7,10 @@ import time
 from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 
+from aria_engine.x_budget import cycle_month
 from aria_skills.base import SkillConfig, SkillResult
 from aria_skills.x import XSkill, available_now, contains_link, post_cost
 from tests.skills.drafts_api import DraftsApi
@@ -40,6 +42,7 @@ def _skill(ledger: dict | None = None, budget: float = 5.0) -> XSkill:
     skill._api.get_memory = AsyncMock(return_value=SkillResult.ok(stored))
     skill._api.set_memory = AsyncMock(side_effect=set_memory)
     skill._api.post = AsyncMock(return_value=SkillResult.ok({}))
+    skill._api.get_social_posts = AsyncMock(return_value=SkillResult.ok({"items": []}))
     # The drafts the writer saved: the API answers the tool with their stored values.
     skill.drafts = DraftsApi()
     skill._api.get, skill._api.patch = skill.drafts.get, skill.drafts.patch
@@ -104,10 +107,60 @@ def test_links_are_priced_as_links(text, is_link):
     assert post_cost(text) == (0.2 if is_link else 0.015)
 
 
-def test_budget_is_released_through_the_month():
-    assert available_now(5.0, 0.0, datetime(2026, 12, 1, tzinfo=timezone.utc)) < 0.5
-    assert available_now(5.0, 0.0, datetime(2026, 12, 31, tzinfo=timezone.utc)) == 5.0
-    assert available_now(5.0, 5.0, datetime(2026, 12, 31, tzinfo=timezone.utc)) == 0.0
+def test_budget_is_released_from_the_12th_to_the_12th():
+    assert available_now(5.0, 0.0, datetime(2026, 12, 12, tzinfo=timezone.utc)) < 0.5
+    assert available_now(5.0, 0.0, datetime(2027, 1, 11, 23, tzinfo=timezone.utc)) == 5.0
+    assert available_now(5.0, 5.0, datetime(2027, 1, 11, tzinfo=timezone.utc)) == 0.0
+
+
+@pytest.mark.parametrize("day, month", [
+    ((2026, 12, 11), "2026-11"), ((2026, 12, 12), "2026-12"), ((2027, 1, 11), "2026-12"), ((2027, 1, 12), "2027-01"),
+])
+def test_the_counter_is_named_by_the_month_its_cycle_started_in(day, month):
+    assert cycle_month(datetime(*day, tzinfo=timezone.utc)) == month
+
+
+def _published(cost: float, at: str, **row) -> dict:
+    return {"posted_at": at, "metadata": {"status": "published", "cost_usd": cost}, **row}
+
+
+@pytest.mark.asyncio
+async def test_a_counter_reset_to_zero_is_raised_to_what_the_published_posts_cost():
+    skill = _skill(ledger={"spent_usd": 0.0, "posts": 0, "mentions_read": 0})
+    rows = {"x": [
+        _published(0.2, "2026-12-14T17:28:43+00:00"),
+        _published(0.015, "2026-12-14T18:37:19+00:00"),
+        _published(0.2, "2026-12-11T10:00:00+00:00"),  # the cycle before
+        {"posted_at": "2026-12-14T10:00:00+00:00", "metadata": {"simulated": True}},
+    ], "x_reply": [_published(0.015, "2026-12-14T19:00:00+00:00")]}
+    skill._api.get_social_posts = AsyncMock(side_effect=lambda platform, limit: SkillResult.ok({"items": rows[platform]}))
+
+    status = (await skill.get_status()).data
+
+    assert (status["spent_usd"], status["posts"], status["replies"], status["link_posts"]) == (0.23, 2, 1, 1)
+    assert status["link_posts_left_this_week"] == 1 and status["posted_today"] is False
+
+
+@pytest.mark.asyncio
+async def test_nothing_is_sent_when_the_published_posts_cannot_be_read():
+    skill = _skill()
+    skill._api.get_social_posts = AsyncMock(return_value=SkillResult.fail("API unavailable"))
+
+    result = await skill.create_post(draft_id=_post(skill, "A thought"))
+
+    assert not result.success
+    skill._client.request.assert_not_called()
+
+
+@pytest.mark.asyncio
+async def test_a_post_x_did_not_answer_for_is_counted_and_not_to_be_repeated():
+    skill = _skill()
+    skill._client.request = AsyncMock(side_effect=httpx.ReadTimeout("slow"))
+
+    result = await skill.create_post(draft_id=_post(skill, "A thought"))
+
+    assert not result.success and "Do not send this draft again" in result.error
+    assert json.loads(skill._api.set_memory.call_args.args[1])["spent_usd"] == 0.015
 
 
 @pytest.mark.asyncio

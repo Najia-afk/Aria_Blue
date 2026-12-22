@@ -17,7 +17,7 @@ Boot check: `startup.py` refuses to start without the file.
 
 | File | Size | Declared in AGENTS.md for | Boot check | Named by the text of the job |
 |---|---|---|---|---|
-| `AGENTS.md` | 13.1 KB | `aria` | yes | — |
+| `AGENTS.md` | 13.2 KB | `aria` | yes | — |
 | `ARIA.md` | 3.4 KB | no agent | no | — |
 | `AWAKENING.md` | 3.3 KB | no agent | yes | — |
 | `CHANGES.md` | 35.2 KB | no agent | no | — |
@@ -38,7 +38,7 @@ Boot check: `startup.py` refuses to start without the file.
 
 | Agent | Declared mind files | Listed checkout file sizes |
 |---|---|---|
-| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 77.3 KB |
+| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 77.5 KB |
 | `devops` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SECURITY.md` | 33.2 KB |
 | `analyst` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md` | 27.0 KB |
 | `creator` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SKILLS.md` | 31.4 KB |

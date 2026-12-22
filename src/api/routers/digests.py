@@ -19,6 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine import runs as engine_runs
+from aria_engine.x_budget import cycle_month
 from aria_models import workspace as workspace_catalog
 from db.models import ActivityLog, EngineRun, Goal, ImprovementProposal, Memory, SocialPost
 from deps import get_db
@@ -239,7 +240,7 @@ async def brief_inputs(db: AsyncSession = Depends(get_db)):
     now = datetime.now(timezone.utc)
     day = now.replace(hour=0, minute=0, second=0, microsecond=0)
     chars = _BRIEF["text_chars"]
-    key = _BRIEF["budget_key"].format(month=now.strftime("%Y-%m"))
+    key = _BRIEF["budget_key"].format(month=cycle_month(now))
     budget = (await db.execute(select(Memory).where(Memory.key == key))).scalar_one_or_none()
     activities = await _list(db, select(ActivityLog).where(ActivityLog.created_at >= day)
                              .order_by(ActivityLog.created_at.desc()).limit(_BRIEF["activities"]))

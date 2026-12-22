@@ -151,7 +151,7 @@ digests:
     published_posts: 3
     activities: 20
     text_chars: 600
-    # The memory holding the month's X spending; {month} is YYYY-MM (UTC).
+    # The memory holding the X spending of a cycle (12th to 12th, UTC); {month} is the YYYY-MM it started in.
     budget_key: "x_budget_{month}"
 
 # GET /flow (14-V): the figures of the architecture diagram. minutes is the period, ending now;
@@ -441,6 +441,8 @@ memory_scope:
   owner_chat_session_types: [interactive]
   # A write of such a class is refused: nothing is stored.
   refused_at_write: [secret]
+  # Counters the isolated publisher keeps and must read back: whole keys, always class public.
+  public_keys: ['x_budget_\d{4}-\d{2}']
   # Who a row belongs to while there is one principal (guests: S-180).
   default_owner: owner
   # Which classes a reader receives. A reader not named here receives what public_post does.

@@ -236,6 +236,8 @@ async def create_or_update_memory(
     existing = result.scalar_one_or_none()
     # S-175: the class comes from the caller the server verified; a row never gets a lower class by a rewrite.
     sensitivity = _class_of_write(scope, body.sensitivity, getattr(existing, "sensitivity", None))
+    if memory_scope.is_public_key(key):
+        sensitivity = memory_scope.classes()[0]
     said = {"sensitivity": sensitivity, **({"redacted": "credential"} if redacted else {})}
 
     if existing:

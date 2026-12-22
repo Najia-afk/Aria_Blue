@@ -1,8 +1,8 @@
 """
 X (Twitter) skill: short posts, replies and mentions through the official X API v2.
 
-X bills per request, so every paid call is checked against a monthly budget before it
-is sent and recorded after it succeeds. Prices are X's published pay-per-usage rates
+X bills per request, so every paid call is checked against the budget of the current cycle
+(12th to 12th) before it is sent and recorded after it succeeds. Prices are X's published pay-per-usage rates
 (https://docs.x.com/x-api/getting-started/pricing, read 2026-12-14).
 
 Authentication is OAuth 2.0 (X disabled OAuth 1.0a for new apps). The operator
@@ -10,7 +10,6 @@ authorizes the account once with scripts/x_authorize.py; the access token lasts 
 hours and is renewed here with the rotating refresh token kept in X_TOKEN_FILE.
 """
 import asyncio
-import calendar
 import json
 import os
 import re
@@ -20,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
+from aria_engine.x_budget import cycle, cycle_month
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.outbound_guard import (
     NOTHING_SENT,
@@ -49,7 +49,7 @@ PRICES_USD = {
     "mention_read": 0.001,  # "owned read": the app must belong to the posting account
     "user_read": 0.010,
 }
-# Early-month allowance on top of the pro-rata share: one link post plus a few plain ones.
+# Early-cycle allowance on top of the pro-rata share: one link post plus a few plain ones.
 PACING_SLACK_USD = 0.25
 MAX_LINK_POSTS_PER_WEEK = 2
 
@@ -68,10 +68,10 @@ def post_cost(text: str) -> float:
 
 
 def available_now(budget: float, spent: float, now: datetime) -> float:
-    """What may still be spent today: the month's pro-rata share so far plus a small
-    slack, never more than the monthly budget."""
-    days = calendar.monthrange(now.year, now.month)[1]
-    allowed = min(budget, budget * now.day / days + PACING_SLACK_USD)
+    """What may still be spent today: the cycle's pro-rata share so far plus a small
+    slack, never more than the budget of the cycle."""
+    start, end = cycle(now)
+    allowed = min(budget, budget * ((now - start).days + 1) / (end - start).days + PACING_SLACK_USD)
     return round(max(0.0, allowed - spent), 4)
 
 
@@ -100,7 +100,7 @@ def write_token_file(path: Path, tokens: dict[str, Any]) -> None:
 
 @SkillRegistry.register
 class XSkill(BaseSkill):
-    """Post, reply and read mentions on X within a monthly budget."""
+    """Post, reply and read mentions on X within a budget per cycle."""
 
     platform_name = "x"
 
@@ -173,15 +173,15 @@ class XSkill(BaseSkill):
             return SkillResult.fail("X is paused: the budget cannot be tracked without api_client.")
         return None
 
-    # ── budget ledger (one memory record per month) ──────────────────────
+    # ── budget ledger (one memory record per cycle) ──────────────────────
 
     @staticmethod
     def _now() -> datetime:
         return datetime.now(timezone.utc)
 
     async def _load_ledger(self, now: datetime) -> dict[str, Any] | None:
-        """This month's ledger, or None when it cannot be read (then nothing is spent)."""
-        result = await self._api.get_memory(f"x_budget_{now:%Y-%m}")
+        """This cycle's ledger, or None when it cannot be read (then nothing is spent)."""
+        result = await self._api.get_memory(f"x_budget_{cycle_month(now)}")
         if not result.success:
             return None
         if isinstance(result.data, dict) and result.data.get("withheld"):
@@ -194,17 +194,54 @@ class XSkill(BaseSkill):
             except ValueError:
                 return None
         ledger = value if isinstance(value, dict) else {}
-        return {
+        sent = await self._sent_this_cycle(now)
+        if sent is None:
+            self.logger.warning("Published X posts could not be read; spending is paused")
+            return None
+        return self._at_least({
             "spent_usd": 0.0, "posts": 0, "link_posts": 0, "replies": 0, "mentions_read": 0,
             "link_post_times": [], **ledger,
-        }
+        }, sent)
+
+    async def _sent_this_cycle(self, now: datetime) -> list[dict[str, Any]] | None:
+        """The posts and replies recorded as published since the cycle started, oldest first."""
+        start, found = cycle(now)[0], []
+        for platform in ("x", "x_reply"):
+            result = await self._api.get_social_posts(platform=platform, limit=100)
+            if not result.success or not isinstance(result.data, dict):
+                return None
+            for row in result.data.get("items") or []:
+                meta = row.get("metadata") or {}
+                if meta.get("status") != "published":
+                    continue
+                at = datetime.fromisoformat(meta.get("published_at") or row["posted_at"])
+                at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+                if at >= start:
+                    found.append({"at": at, "reply": platform == "x_reply", "cost": float(meta.get("cost_usd") or 0)})
+        return sorted(found, key=lambda post: post["at"])
+
+    @staticmethod
+    def _at_least(ledger: dict[str, Any], sent: list[dict[str, Any]]) -> dict[str, Any]:
+        """The ledger, raised to what the published posts prove, so a lost counter never restarts at zero."""
+        posts = [post for post in sent if not post["reply"]]
+        links = [post["at"].isoformat() for post in sent if post["cost"] >= PRICES_USD["post_with_link"]]
+        reads = ledger["mentions_read"] * PRICES_USD["mention_read"]
+        ledger["spent_usd"] = max(float(ledger["spent_usd"]), round(sum(post["cost"] for post in sent) + reads, 4))
+        ledger["posts"] = max(ledger["posts"], len(posts))
+        ledger["replies"] = max(ledger["replies"], len(sent) - len(posts))
+        ledger["link_posts"] = max(ledger["link_posts"], len(links))
+        if len(links) > len(ledger["link_post_times"]):
+            ledger["link_post_times"] = links[-10:]
+        if posts:
+            ledger["last_post_date"] = max(ledger.get("last_post_date") or "", f"{posts[-1]['at']:%Y-%m-%d}")
+        return ledger
 
     async def _save_ledger(self, now: datetime, ledger: dict[str, Any]) -> bool:
         """Record spending. The memory API stores text, so the ledger is saved as JSON."""
         ledger["spent_usd"] = round(float(ledger["spent_usd"]), 4)
         ledger["budget_usd"] = self._budget
         ledger["updated_at"] = now.isoformat()
-        result = await self._api.set_memory(f"x_budget_{now:%Y-%m}", json.dumps(ledger), category="budget")
+        result = await self._api.set_memory(f"x_budget_{cycle_month(now)}", json.dumps(ledger), category="budget")
         saved = bool(result.success) and (result.data or {}).get("stored") is not False
         if not saved:
             self._unrecorded_spend = True
@@ -214,7 +251,8 @@ class XSkill(BaseSkill):
     def _summary(self, ledger: dict[str, Any], now: datetime) -> dict[str, Any]:
         spent = float(ledger["spent_usd"])
         return {
-            "month": f"{now:%Y-%m}",
+            "month": cycle_month(now),
+            "cycle_ends": f"{cycle(now)[1]:%Y-%m-%d}",
             "budget_usd": self._budget,
             "spent_usd": round(spent, 4),
             "available_now_usd": available_now(self._budget, spent, now),
@@ -240,7 +278,7 @@ class XSkill(BaseSkill):
         if cost > left + 1e-9:
             return SkillResult.fail(
                 f"Over budget: this call costs ${cost:.3f} and ${left:.3f} is available today "
-                f"(${ledger['spent_usd']:.2f} of ${self._budget:.2f} spent this month). Stop using X for today."
+                f"(${ledger['spent_usd']:.2f} of ${self._budget:.2f} spent this cycle). Stop using X for today."
             )
         return now, ledger
 
@@ -343,7 +381,7 @@ class XSkill(BaseSkill):
 
     @logged_method()
     async def get_status(self) -> SkillResult:
-        """Whether X is usable and what is left of this month's budget. Free."""
+        """Whether X is usable and what is left of this cycle's budget. Free."""
         if not self._configured:
             return SkillResult.ok({"configured": False, "note": "No X app credentials. Skip X."})
         if not self._authorized:
@@ -409,6 +447,11 @@ class XSkill(BaseSkill):
             payload["reply"] = {"in_reply_to_tweet_id": str(reply_to)}
         try:
             resp = await self._request("POST", "/tweets", json=payload)
+        except httpx.ReadTimeout:
+            # X may have published and billed it: count it, and never send it twice.
+            ledger["spent_usd"] += cost
+            await self._save_ledger(now, ledger)
+            return SkillResult.fail("X did not answer in time: the post may be out. Do not send this draft again.")
         except Exception as e:
             return SkillResult.fail(f"X request failed: {e}")
         if resp.status_code not in (200, 201):

@@ -411,8 +411,9 @@ function renderPosts() {
 }
 
 async function loadXBudget() {
-    // Ledger kept by the x skill: memory key x_budget_YYYY-MM (UTC), value is JSON text.
-    const month = new Date().toISOString().slice(0, 7);
+    // Ledger kept by the x skill: memory key x_budget_YYYY-MM (UTC), value is JSON text. A cycle runs from
+    // the 12th to the 12th and is named by the month it starts in (aria_engine/x_budget.py).
+    const month = new Date(Date.now() - 11 * 86400000).toISOString().slice(0, 7);
     try {
         const response = await fetch(`${API_BASE}/memories/x_budget_${month}`);
         if (!response.ok) return;
@@ -422,7 +423,7 @@ async function loadXBudget() {
         const budget = typeof ledger.budget_usd === 'number' ? ` / $${ledger.budget_usd.toFixed(2)}` : '';
         document.getElementById('x-budget-value').textContent = `$${ledger.spent_usd.toFixed(2)}${budget}`;
         document.getElementById('x-budget-detail').textContent =
-            `${month} · ${ledger.posts || 0} posts (${ledger.link_posts || 0} with link) · ` +
+            `since ${month}-12 · ${ledger.posts || 0} posts (${ledger.link_posts || 0} with link) · ` +
             `${ledger.replies || 0} replies · ${(ledger.mentions_read || 0) + (ledger.posts_read || 0)} read`;
         document.getElementById('x-budget-badge').style.display = '';
     } catch (error) {

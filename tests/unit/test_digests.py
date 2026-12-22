@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
+from aria_engine.x_budget import cycle_month
 from aria_models import workspace as workspace_catalog
 from aria_skills.api_client import AriaAPIClient
 from aria_skills.base import SkillConfig
@@ -136,7 +137,7 @@ def test_brief_is_one_answer_with_feedback_posts_budget_and_today(api):
     assert len(body["reader_feedback"]) == len(BRIEF["feedback_platforms"])
     assert len(body["reader_feedback"][0]["content"]) == BRIEF["feedback_chars"] + 1
     assert body["last_published"][0]["post_id"] == "m-9"
-    assert body["x_budget"] == {"key": BRIEF["budget_key"].format(month=NOW.strftime("%Y-%m")),
+    assert body["x_budget"] == {"key": BRIEF["budget_key"].format(month=cycle_month(NOW)),
                                 "value": {"budget_usd": 5, "spent_usd": 1.2}}
     assert body["activities_today"][0]["action"] == "work_cycle"
     assert "strangers" in body["note"]
