@@ -101,6 +101,81 @@ def test_rrf_does_not_invent_missing_identifiers_or_references_for_single_result
     assert "source_references" not in results["other"]
 
 
+def test_archive_typed_references_survive_fusion_without_changing_ranking():
+    first = "11111111-1111-4111-8111-111111111111"
+    second = "22222222-2222-4222-8222-222222222222"
+    base = {"content": "same text", "created_at": "2026-01-02T03:04:05+00:00", "role": "user"}
+    archive = ArchiveBackend(None)
+    ranked = {
+        "semantic": [SearchResult("same text", 0.9, "semantic", original_id="semantic-id")],
+        "archive": [
+            archive._result({**base, "id": first, "session_id": "session-one"}),
+            archive._result({**base, "id": second, "session_id": "session-two"}),
+            archive._result({**base, "id": first, "session_id": "session-one"}),
+        ],
+    }
+
+    [result] = RRFMerger().merge(ranked)
+    answer = result.to_dict()
+
+    assert result.score == pytest.approx(1 / 61 + 0.7 / 61 + 0.7 / 62 + 0.7 / 63)
+    assert answer["id"] == "semantic-id" and answer["source"] == "semantic+archive"
+    assert answer["source_references"] == [
+        {"source": "semantic", "id": "semantic-id"},
+        {"source": "archive", "id": first},
+        {"source": "archive", "id": second},
+    ]
+    assert answer["source_items"] == [
+        {"type": "archived_conversation", "id": first, "href": f"/memory-search?type=archived_conversation&id={first}",
+         "excerpt": "same text", "session_id": "session-one", "role": "user", "created_at": base["created_at"]},
+        {"type": "archived_conversation", "id": second, "href": f"/memory-search?type=archived_conversation&id={second}",
+         "excerpt": "same text", "session_id": "session-two", "role": "user", "created_at": base["created_at"]},
+    ]
+
+
+@pytest.mark.parametrize("source_id", [
+    None, "", "not-an-id", 1, {"id": "bad"}, "11111111-1111-4111-8111-111111111111&x=1",
+    "{11111111-1111-4111-8111-111111111111}", "AAAAAAAA-AAAA-4AAA-8AAA-AAAAAAAAAAAA",
+])
+def test_archive_does_not_invent_openable_links_for_invalid_ids(source_id):
+    result = ArchiveBackend(None)._result({"id": source_id, "content": "returned text"}).to_dict()
+    assert "source_items" not in result
+    assert result["content"] == "returned text"
+
+
+def test_archive_single_reference_omits_unknown_context():
+    source_id = "11111111-1111-4111-8111-111111111111"
+    result = ArchiveBackend(None)._result({"id": source_id, "content": "a 🫖 memory"}).to_dict()
+    assert result["source_items"] == [{
+        "type": "archived_conversation", "id": source_id,
+        "href": f"/memory-search?type=archived_conversation&id={source_id}",
+        "excerpt": "a 🫖 memory",
+    }]
+    assert "source_references" not in result
+
+
+@pytest.mark.asyncio
+async def test_archive_citation_is_returned_even_when_semantic_backend_is_unavailable(monkeypatch):
+    monkeypatch.setattr("aria_skills.base._post_activity", AsyncMock())
+    source_id = "11111111-1111-4111-8111-111111111111"
+    api = AsyncMock()
+    api.search_archived_conversations.return_value = SkillResult.ok({
+        "results": [{"id": source_id, "content": "kept conversation"}],
+    })
+    api.search_memories_semantic.return_value = SkillResult.fail("embedding unavailable")
+    skill = UnifiedSearchSkill()
+    skill._semantic, skill._archive, skill._merger = SemanticBackend(api), ArchiveBackend(api), RRFMerger()
+
+    answer = (await skill.search("conversation", backends=["semantic", "archive"])).data
+
+    assert answer["not_searched"] == {"semantic": "embedding unavailable"}
+    assert answer["results"][0]["source_items"][0]["id"] == source_id
+    api.search_archived_conversations.assert_awaited_once_with(query="conversation", limit=20, role=None)
+    assert [call[0] for call in api.method_calls] == [
+        "search_memories_semantic", "search_archived_conversations",
+    ]
+
+
 def test_rrf_does_not_merge_different_text_on_hash_collision(monkeypatch):
     monkeypatch.setattr(SearchResult, "content_hash", property(lambda _: "collision"))
     results = RRFMerger().merge({

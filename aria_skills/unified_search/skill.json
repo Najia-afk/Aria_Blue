@@ -11,7 +11,7 @@
   "tools": [
     {
       "name": "search",
-      "description": "Unified search across all backends (semantic, graph, knowledge, memory, archive) with RRF merge. Returns deduplicated, ranked results; backend_counts gives the rows of each backend and not_searched names a backend that could not search, with the reason.",
+      "description": "Unified search across all backends (semantic, graph, knowledge, memory, archive) with RRF merge. Returns deduplicated, ranked results; backend_counts gives the rows of each backend and not_searched names a backend that could not search. source_items can link returned archived messages through Memory Search; excerpts are returned prefixes, not verified matching spans.",
       "input_schema": {
         "type": "object",
         "properties": {

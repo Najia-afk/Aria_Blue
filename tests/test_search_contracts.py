@@ -6,8 +6,11 @@ import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import parse_qs, urlsplit
+from uuid import UUID
 
 import pytest
+from fastapi import HTTPException
 from sqlalchemy import Column, MetaData, String, Table, create_engine, select
 from sqlalchemy.dialects import postgresql
 
@@ -136,6 +139,64 @@ async def test_archive_backend_reads_the_messages_archive_search_answers():
     found = await ArchiveBackend(_client("search_archived_conversations", answer)).search("include list", limit=5)
     assert [(r.content, r.category, r.metadata["session_id"]) for r in found] == [
         ("[user] Souvenirs: keep the include list", "interactive", "sess-1")]
+
+
+@pytest.mark.asyncio
+async def test_archive_citation_uses_returned_prefix_and_parent_scope(monkeypatch):
+    from aria_engine import memory_scope
+
+    source_id = UUID("11111111-1111-4111-8111-111111111111")
+    session_id = UUID("22222222-2222-4222-8222-222222222222")
+    content = "🫖" * 1000 + " decision"
+    message = SimpleNamespace(
+        id=source_id, session_id=session_id, role="user", content=content, created_at=NOW,
+        agent_id="aria", model=None,
+    )
+    database = _database([(message, "Chat", "interactive", "aria")])
+    monkeypatch.setattr(memory_scope, "withheld", AsyncMock(return_value={"personal": 1}))
+    scope = memory_scope.Scope(memory_scope.AGENT_WORK, "owner", "internal")
+
+    answer = await memories.search_archived_conversations(
+        query="decision", limit=5, role=None, session_type=None, scope=scope, db=database,
+    )
+    statement = database.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    assert "chat_sessions_archive.sensitivity" in str(statement)
+    assert ["public", "internal"] in statement.params.values()
+    assert answer["withheld"] == {"personal": 1}
+
+    client = _client("search_archived_conversations", answer)
+    [result] = await ArchiveBackend(client).search("decision", limit=5)
+    [reference] = result.to_dict()["source_items"]
+    assert reference == {
+        "type": "archived_conversation",
+        "id": str(source_id),
+        "href": f"/memory-search?type=archived_conversation&id={source_id}",
+        "excerpt": content[:1000],
+        "session_id": str(session_id),
+        "role": "user",
+        "created_at": NOW.isoformat(),
+    }
+    assert "decision" not in reference["excerpt"]
+
+    link = urlsplit(reference["href"])
+    assert link.path == "/memory-search"
+    assert parse_qs(link.query) == {"type": ["archived_conversation"], "id": [str(source_id)]}
+    item_db = _database([])
+    item_db.execute.return_value.scalars.return_value.all.return_value = [message]
+    item = await memories.read_memory_item(
+        item_type=reference["type"], item_id=UUID(reference["id"]), scope=scope, db=item_db,
+    )
+    item_stmt = item_db.execute.await_args.args[0].compile(dialect=postgresql.dialect())
+    assert "chat_sessions_archive.sensitivity" in str(item_stmt)
+    assert ["public", "internal"] in item_stmt.params.values()
+    assert item["id"] == str(source_id) and item["text"] == content
+    item_db.add.assert_not_called()
+    item_db.commit.assert_not_awaited()
+    with pytest.raises(HTTPException) as missing:
+        await memories.read_memory_item(
+            item_type=reference["type"], item_id=source_id, scope=scope, db=_database([]),
+        )
+    assert missing.value.status_code == 404
 
 
 def _skill(api) -> UnifiedSearchSkill:

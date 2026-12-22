@@ -27,6 +27,7 @@ All retrieval via api_client → FastAPI → PostgreSQL.
 import hashlib
 from dataclasses import dataclass, field
 from typing import Any
+from uuid import UUID
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
@@ -46,6 +47,7 @@ class SearchResult:
     metadata: dict[str, Any] = field(default_factory=dict)
     original_id: str = ""
     source_references: list[dict[str, str]] = field(default_factory=list)
+    source_items: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def content_hash(self) -> str:
@@ -63,6 +65,8 @@ class SearchResult:
         }
         if self.source_references:
             answer["source_references"] = self.source_references
+        if self.source_items:
+            answer["source_items"] = self.source_items
         return answer
 
 
@@ -112,6 +116,7 @@ class RRFMerger:
         result_map: dict[str, SearchResult] = {}
         source_map: dict[str, list[str]] = {}
         references: dict[str, list[dict[str, str]]] = {}
+        source_items: dict[str, list[dict[str, str]]] = {}
         occurrences: dict[str, int] = {}
 
         for backend, results in ranked_lists.items():
@@ -137,12 +142,19 @@ class RRFMerger:
                     if reference not in matches:
                         matches.append(reference)
 
+                if backend == "archive":
+                    matches = source_items.setdefault(h, [])
+                    for item in result.source_items:
+                        if not any((old["type"], old["id"]) == (item["type"], item["id"]) for old in matches):
+                            matches.append(item)
+
         # Build final results sorted by RRF score
         merged: list[SearchResult] = []
         for h, rrf_score in sorted(score_map.items(), key=lambda x: x[1], reverse=True):
             r = result_map[h]
             r.score = rrf_score
             r.source_references = references.get(h, []) if occurrences[h] > 1 else []
+            r.source_items = source_items.get(h, [])
             sources = source_map.get(h, [r.source])
             if len(sources) > 1:
                 r.metadata["sources"] = sources
@@ -157,6 +169,29 @@ def _source_id(item: dict) -> str:
     if isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool)):
         return str(value)
     return ""
+
+
+def _archive_source_items(item: dict) -> list[dict[str, str]]:
+    """Make an item link only from a canonical UUID returned by archive search."""
+    source_id = item.get("id")
+    if not isinstance(source_id, str):
+        return []
+    try:
+        if str(UUID(source_id)) != source_id:
+            return []
+    except ValueError:
+        return []
+    reference = {
+        "type": "archived_conversation",
+        "id": source_id,
+        "href": f"/memory-search?type=archived_conversation&id={source_id}",
+    }
+    for source, target in (("content", "excerpt"), ("session_id", "session_id"),
+                           ("role", "role"), ("created_at", "created_at")):
+        value = item.get(source)
+        if isinstance(value, str) and (value or source == "content"):
+            reference[target] = value
+    return [reference]
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -309,6 +344,7 @@ class ArchiveBackend(SearchBackend):
                 "role": role_prefix,
             },
             original_id=_source_id(item),
+            source_items=_archive_source_items(item),
         )
 
 
