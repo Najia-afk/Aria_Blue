@@ -39,6 +39,11 @@ const AriaDelegationCards = (() => {
         const showResult = final && hasIdentity(parent, card) && typeof card.content === 'string';
         status.textContent = final && !showResult ? 'Result unavailable — lineage not established.' : LABELS[card.state];
         article.append(heading, status);
+        if (card.terminal_time_known === false) {
+            const note = document.createElement('p');
+            note.textContent = 'Terminal time unknown.';
+            article.append(note);
+        }
         if (showResult) {
             const content = document.createElement('p');
             content.className = 'delegation-card-content';
@@ -82,10 +87,12 @@ const AriaDelegationCards = (() => {
             || typeof entry.agent_id !== 'string' || !entry.agent_id.trim() || entry.agent_id.length > 100) return null;
         if (entry.state !== 'closed') {
             return Object.hasOwn(LABELS, entry.state) && !FINAL.has(entry.state)
-                ? { entry_id: entry.entry_id, agent_id: entry.agent_id, state: entry.state }
+                ? { entry_id: entry.entry_id, agent_id: entry.agent_id, state: entry.state,
+                    ...(entry.state === 'withdrawn' ? {terminal_time_known: entry.terminal_time_known === true} : {}) }
                 : null;
         }
-        const unavailable = { entry_id: entry.entry_id, agent_id: entry.agent_id, state: 'unavailable' };
+        const terminal_time_known = entry.terminal_time_known === true;
+        const unavailable = { entry_id: entry.entry_id, agent_id: entry.agent_id, state: 'unavailable', terminal_time_known };
         const completion = entry.completion;
         if (!completion || !FINAL.has(completion.outcome) || entry.adopted !== true
             || completion.session_id !== entry.child_session_id || completion.turn_id !== entry.reserved_turn_id
@@ -95,6 +102,7 @@ const AriaDelegationCards = (() => {
             entry_id: entry.entry_id,
             agent_id: entry.agent_id,
             state: completion.outcome,
+            terminal_time_known,
             content: completion.answer.content,
             content_truncated: completion.answer.content_truncated,
             identity: {

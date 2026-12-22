@@ -174,11 +174,11 @@ test('more than 50 agents and simultaneous tasks remain visible while chat is un
     assert.deepEqual(chat, {scrollTop: 123, stream: 'ongoing stream', draft: 'unfinished draft'});
 });
 
-test('one agent can show multiple active tasks and a terminal result without markup', () => {
+test('one agent shows every uncertain task and a terminal result without markup', () => {
     const host = new Element('section');
     const view = cards.snapshotView(host);
     const agent = '<img src=x onerror=alert(1)>';
-    const entries = [row('claimed'), row('unknown'), row()];
+    const entries = [row('claimed'), row('unknown'), row('abandoned'), row('abandoned'), row()];
     entries.forEach((item, index) => {
         item.agent_id = agent;
         item.entry_id = `bbbbbbbb-bbbb-4bbb-8bbb-${index.toString(16).padStart(12, '0')}`;
@@ -189,8 +189,27 @@ test('one agent can show multiple active tasks and a terminal result without mar
     const group = host.children[0];
     assert.equal(group.children[0].textContent, agent);
     assert.equal(group.children[0].children.length, 0);
-    assert.equal(group.children.length, 4);
+    assert.equal(group.children.length, 6);
     assert.match(text(group), /In progress/);
     assert.match(text(group), /Status unknown/);
+    assert.equal((text(group).match(/Abandoned — work may still be running\./g) || []).length, 2);
     assert.match(text(group), /Completed/);
+});
+
+test('terminal entries without known times are explicitly labeled, not ranked', () => {
+    const host = new Element('section');
+    const view = cards.snapshotView(host);
+    const entries = [row(), row(), row('withdrawn'), row()];
+    entries.forEach((item, index) => {
+        item.entry_id = `cccccccc-cccc-4ccc-8ccc-${index.toString(16).padStart(12, '0')}`;
+    });
+    entries[0].terminal_time_known = true;
+    entries[1].terminal_time_known = false;
+    entries[2].terminal_time_known = false;
+    // Missing time information must not be presented as known.
+    const request = view.begin(parent);
+    assert.ok(view.apply(request, snapshot(entries)));
+    const renderedCards = host.children[0].children.slice(1);
+    assert.ok(!text(renderedCards[0]).includes('Terminal time unknown.'));
+    for (const card of renderedCards.slice(1)) assert.match(text(card), /Terminal time unknown\./);
 });
