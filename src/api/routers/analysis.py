@@ -354,7 +354,7 @@ async def _refresh_memory_v2(db: AsyncSession) -> dict:
 
     get_memory_cache().invalidate_semantic()
     return {"seeded": report["stored"], "skipped": report["snippets"] - report["stored"], "errors": 0,
-            "retired": report["retired"], "memory_version": memory_v2.VERSION}
+            "reclassified": report["reclassified"], "retired": report["retired"], "memory_version": memory_v2.VERSION}
 
 
 @router.post("/seed-memories")

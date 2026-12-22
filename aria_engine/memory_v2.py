@@ -18,6 +18,8 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import text as sql
 
+from aria_engine import memory_scope
+
 VERSION = "v2"
 SOURCE = "memory_v2"
 # Work orders of finished sprints: the title and purpose say what was done, the rest is instructions.
@@ -133,6 +135,7 @@ def sections(value: str, limit: int = MAX_CHARS) -> list[str]:
 def _snippet(kind: str, key: str, body: str, importance: float, created_at, *, sensitivity="internal", session_id=None, **meta) -> Snippet:
     from aria_skills.outbound_guard import redact_secrets
 
+    memory_scope.class_of_write(memory_scope.operator_scope(), memory_scope.check_class(sensitivity))
     return Snippet(uuid.uuid5(NAMESPACE, f"{kind}:{key}"), kind, redact_secrets(clip(body, MAX_CHARS)), importance, created_at,
                    sensitivity, session_id, {key: value for key, value in meta.items() if value not in (None, "", [])})
 
@@ -154,11 +157,16 @@ async def _tickets(db, thoughts_of: dict[str, list]) -> list[Snippet]:
         at = t["completed_at"] or t["updated_at"] or t["created_at"]
         shape = re.sub(r"\W+|\d+", " ", title.lower()).strip()
         seen[shape] += 1
+        # Thoughts have no source classification. Repeated counts also include earlier tickets.
+        sensitivity = memory_scope.stricter(
+            "personal" if t["private"] is not False or result else "internal",
+            found[shape].sensitivity if shape in found else None,
+        )
         found[shape] = _snippet(
             "ticket", t["ticket_id"],
             f"{t['kind'].capitalize()} \"{title}\" ({t['state']}, {at:%Y-%m-%d}). {clip(clean(t['description']), 340)}"
             + (f" Result: {result}" if result else ""),
-            0.75 if result else 0.6, at, sensitivity="personal" if t["private"] else "internal",
+            0.75 if result else 0.6, at, sensitivity=sensitivity,
             ticket_id=t["ticket_id"], state=t["state"], repeated=seen[shape] if seen[shape] > 1 else None)
     return list(found.values())
 
@@ -201,8 +209,9 @@ async def _conversations(db) -> list[Snippet]:
                 f"Task {ask['created_at']:%Y-%m-%d}: {question} Conclusion: {answer}" if delegated
                 else f"On {ask['created_at']:%Y-%m-%d} the user asked: {question} Aria: {answer}",
                 0.6 if delegated else 0.85, ask["created_at"],
-                # What the owner says in her own chat is hers, whatever class older sessions were given.
-                sensitivity=ask["sensitivity"] if delegated else "personal", session_id=session_id,
+                # Even a scoped conversation may quote its owner's prompt; older sessions lack lineage.
+                sensitivity=memory_scope.stricter("personal", memory_scope.check_class(ask["sensitivity"])),
+                session_id=session_id,
                 tickets=goals, sentiment=mood.get(hashlib.md5(ask["content"].encode()).hexdigest())))
     return snippets
 
@@ -211,7 +220,7 @@ async def _days(db, tickets: list[Snippet], thoughts: list) -> list[Snippet]:
     done, said = defaultdict(list), {}
     for t in tickets:
         if t.meta["state"] == "done":
-            done[t.created_at.date()].append(t.text.split('"')[1])
+            done[t.created_at.date()].append(t)
     for thought in thoughts:
         if thought["category"] in ("reflection", "six_hour_review") and "browser_research" not in thought["content"][:40]:
             result = conclusion(thought["content"], 450)
@@ -221,10 +230,11 @@ async def _days(db, tickets: list[Snippet], thoughts: list) -> list[Snippet]:
     snippets = []
     for day in sorted(set(done) | set(said)):
         result, at = said.get(day, ("", None))
-        finished = clip("; ".join(done[day]), 400)
+        finished = clip("; ".join(t.text.split('"')[1] for t in done[day]), 400)
         body = f"Day {day}." + (f" Finished: {finished}." if finished else "") + (f" {result}" if result else "")
         at = at or next(t.created_at for t in tickets if t.created_at.date() == day)
-        snippets.append(_snippet("day", str(day), body, 0.6, at, day=str(day)))
+        sensitivity = memory_scope.stricter(*(t.sensitivity for t in done[day]), "personal" if result else "internal")
+        snippets.append(_snippet("day", str(day), body, 0.6, at, sensitivity=sensitivity, day=str(day)))
     return snippets
 
 
@@ -243,7 +253,7 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
     for row in await _rows(db, "SELECT id, error_type, error_pattern, resolution, created_at FROM aria_data.lessons_learned"):
         if row["error_type"] != "test" and "— ref " not in row["error_pattern"] and "unresolved" not in (row["resolution"] or "unresolved"):
             snippets.append(_snippet("lesson", str(row["id"]), f"Lesson: on {row['error_pattern']} ({row['error_type']}): {row['resolution']}",
-                                     0.8, row["created_at"]))
+                                     0.8, row["created_at"], sensitivity="personal"))
 
     old = await _rows(db, "SELECT id, content, category, source, created_at, sensitivity, metadata FROM aria_data.semantic_memories "
                           "WHERE source IS DISTINCT FROM :source ORDER BY created_at", source=SOURCE)
@@ -253,7 +263,7 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
     for s in chats:
         of_session.setdefault(str(s.session_id), s.id)
     replaced: dict[Any, tuple[uuid.UUID | None, str]] = {}
-    texts: set[str] = set()
+    texts: dict[tuple[str, str], int] = {}
     for row in old:
         category, source, meta = row["category"], row["source"], row["metadata"] or {}
         meta = json.loads(meta) if isinstance(meta, str) else meta
@@ -266,9 +276,16 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
             why = "no readable section"
             pieces = [piece for piece in sections(row["content"], MAX_CHARS - len(name) - 14) if not BOILERPLATE.match(piece)]
             for number, piece in enumerate(pieces[:1] if SPEC_PATH.search(path) else pieces):
-                if (mark := hashlib.md5(piece.encode()).hexdigest()) in texts:
+                mark = ("souvenir", piece)
+                if mark in texts:
+                    index = texts[mark]
+                    sensitivity = memory_scope.stricter(
+                        snippets[index].sensitivity, memory_scope.check_class(row["sensitivity"]))
+                    memory_scope.class_of_write(memory_scope.operator_scope(), sensitivity)
+                    snippets[index] = snippets[index]._replace(sensitivity=sensitivity)
+                    target, why = target or snippets[index].id, "same section"
                     continue
-                texts.add(mark)
+                texts[mark] = len(snippets)
                 made = _snippet("souvenir", f"{row['id']}:{number}", f"Souvenir {name}: {piece}", 0.55, row["created_at"],
                                 sensitivity=row["sensitivity"], file_path=path)
                 snippets.append(made)
@@ -279,12 +296,21 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
                 said = found.group(1)
             said = clean(said)
             why = "says nothing specific"
-            if len(said) >= 50 and not re.search(r"(?i)^recent work focused on|auto-summary failed", said) and said not in texts:
-                texts.add(said)
-                made = _snippet(category, str(row["id"]), f"{category.capitalize()} {row['created_at']:%Y-%m-%d}: {said}", 0.7,
-                                row["created_at"], sensitivity=row["sensitivity"], tickets=sorted(set(GOAL_ID.findall(row["content"])))[:5])
-                snippets.append(made)
-                target, why = made.id, "rewritten"
+            if len(said) >= 50 and not re.search(r"(?i)^recent work focused on|auto-summary failed", said):
+                mark = ("decision", said)
+                if mark in texts:
+                    index = texts[mark]
+                    sensitivity = memory_scope.stricter(
+                        snippets[index].sensitivity, memory_scope.check_class(row["sensitivity"]))
+                    memory_scope.class_of_write(memory_scope.operator_scope(), sensitivity)
+                    snippets[index] = snippets[index]._replace(sensitivity=sensitivity)
+                    target, why = snippets[index].id, "same decision"
+                else:
+                    texts[mark] = len(snippets)
+                    made = _snippet(category, str(row["id"]), f"{category.capitalize()} {row['created_at']:%Y-%m-%d}: {said}", 0.7,
+                                    row["created_at"], sensitivity=row["sensitivity"], tickets=sorted(set(GOAL_ID.findall(row["content"])))[:5])
+                    snippets.append(made)
+                    target, why = made.id, "rewritten"
         elif why is None:
             goal = next((of_ticket[g] for g in GOAL_ID.findall(row["content"]) if g in of_ticket), None)
             session = of_session.get(str(meta.get("original_session_id")))
@@ -324,23 +350,35 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
     """Store new and changed snippets and retire the older rows they replace, in one transaction.
 
     ``embed`` turns a list of texts into their vectors; all are made before anything is written.
-    ``embedding`` is the metadata that names their model and space. Nothing is deleted.
+    ``embedding`` is the metadata that names their model and space. Nothing is deleted. This does
+    not fence source writers or other processes' caches; see the Memory v2 hold in the runbook.
     """
     snippets, replaced = await build(db)
-    stored = {row["id"]: row["content"] for row in await _rows(
-        db, "SELECT id, content FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
-    changed = [snippet for snippet in snippets if stored.get(snippet.id) != snippet.text]
+    stored = {row["id"]: row for row in await _rows(
+        db, "SELECT id, content, sensitivity FROM aria_data.semantic_memories WHERE source = :s", s=SOURCE)}
+    changed = [snippet for snippet in snippets
+               if snippet.id not in stored or stored[snippet.id]["content"] != snippet.text]
+    classes = memory_scope.classes()
+    wanted = {snippet.id: snippet.sensitivity for snippet in snippets}
+    # A missing source may have become private or been deleted; never leave its old class agent-readable.
+    wanted.update({row_id: "personal" for row_id in stored if row_id not in wanted})
+    reclassified = {
+        row_id: sensitivity for row_id, sensitivity in wanted.items()
+        if row_id in stored and stored[row_id]["sensitivity"] in classes
+        and classes.index(stored[row_id]["sensitivity"]) < classes.index(sensitivity)
+    }
     retire = {row["id"] for row in await _rows(
         db, "SELECT id FROM aria_data.semantic_memories WHERE source = ANY(:sources) "
             "AND metadata->>'embedding_space' IS DISTINCT FROM :retired", sources=list(REPLACED_SOURCES), retired=RETIRED_SPACE)}
     retire &= set(replaced)
     report = {
         "applied": act, "snippets": len(snippets), "kinds": dict(Counter(s.kind for s in snippets)), "stored": len(changed),
+        "reclassified": len(reclassified),
         "retired": len(retire), "why": dict(Counter(replaced[row][1] for row in retire)),
         "without_replacement": sum(replaced[row][0] is None for row in retire),
     }
     await db.rollback()
-    if not act or not (changed or retire):
+    if not act or not (changed or retire or reclassified):
         return report
     vectors = await embed([snippet.text for snippet in changed]) if changed else []
     if len(vectors) != len(changed) or any(len(vector) != embedding["embedding_dimensions"] for vector in vectors):
@@ -351,10 +389,22 @@ async def refresh(db, embed, embedding: dict[str, Any], *, act: bool = True) -> 
             "created_at, sensitivity, provenance, origin_session_id) VALUES (:id, :content, :summary, :category, "
             "CAST(:vector AS vector), CAST(:meta AS jsonb), :importance, :source, :at, :sensitivity, 'server', :session) "
             "ON CONFLICT (id) DO UPDATE SET content = EXCLUDED.content, summary = EXCLUDED.summary, embedding = EXCLUDED.embedding, "
-            "metadata = semantic_memories.metadata || EXCLUDED.metadata"),
+            "metadata = semantic_memories.metadata || EXCLUDED.metadata, "
+            "sensitivity = CASE WHEN array_position(CAST(:classes AS text[]), semantic_memories.sensitivity) < "
+            "array_position(CAST(:classes AS text[]), EXCLUDED.sensitivity) THEN EXCLUDED.sensitivity "
+            "ELSE semantic_memories.sensitivity END WHERE semantic_memories.source = EXCLUDED.source"),
             [{"id": s.id, "content": s.text, "summary": s.text[:100], "category": s.kind, "vector": json.dumps(list(map(float, v))),
               "meta": json.dumps({**embedding, **s.meta, "memory_version": VERSION}), "importance": s.importance, "source": SOURCE,
-              "at": s.created_at, "sensitivity": s.sensitivity, "session": s.session_id} for s, v in zip(changed, vectors)])
+              "at": s.created_at, "sensitivity": s.sensitivity, "session": s.session_id, "classes": list(classes)}
+             for s, v in zip(changed, vectors)])
+    if reclassified:
+        await db.execute(sql(
+            "UPDATE aria_data.semantic_memories SET sensitivity = CASE "
+            "WHEN array_position(CAST(:classes AS text[]), sensitivity) < "
+            "array_position(CAST(:classes AS text[]), CAST(:sensitivity AS text)) "
+            "THEN :sensitivity ELSE sensitivity END WHERE id = :id AND source = :source"),
+            [{"id": row_id, "sensitivity": sensitivity, "classes": list(classes), "source": SOURCE}
+             for row_id, sensitivity in reclassified.items()])
     if retire:
         await db.execute(sql(
             "UPDATE aria_data.semantic_memories SET superseded_by = COALESCE(superseded_by, CAST(:target AS uuid)), "
@@ -378,23 +428,13 @@ async def rollback(db) -> dict[str, int]:
 
 
 async def clean_graph(db, export, *, act: bool) -> dict[str, Any]:
-    """Remove test nodes, empty copies and unlinked skills (the skill graph has its own tables), exported first."""
+    """Preview graph cleanup. Applying it is held until duplicate details can be merged losslessly."""
     nodes = await _rows(db, f"SELECT to_jsonb(e)::text AS line, e.id, e.name, e.type FROM aria_data.knowledge_entities e WHERE e.id IN ({GRAPH_JUNK})")
     ids = [node["id"] for node in nodes]
     links = await _rows(db, "SELECT to_jsonb(r)::text AS line FROM aria_data.knowledge_relations r "
                             "WHERE r.from_entity = ANY(:ids) OR r.to_entity = ANY(:ids)", ids=ids)
     if act and ids:
-        export([row["line"] for row in (*nodes, *links)])
-        # A copy can hold a detail its linked twin does not: the twin takes what it lacks.
-        await db.execute(sql(
-            "UPDATE aria_data.knowledge_entities k SET properties = d.extra || COALESCE(k.properties, '{}'::jsonb) FROM ("
-            "SELECT t.id, jsonb_object_agg(p.key, p.value) extra FROM aria_data.knowledge_entities e "
-            "JOIN LATERAL (SELECT o.id FROM aria_data.knowledge_entities o WHERE lower(o.name) = lower(e.name) AND NOT o.id = ANY(:ids) "
-            "ORDER BY (SELECT count(*) FROM aria_data.knowledge_relations r WHERE o.id IN (r.from_entity, r.to_entity)) DESC LIMIT 1) t ON true "
-            "CROSS JOIN LATERAL jsonb_each(COALESCE(e.properties, '{}'::jsonb)) p WHERE e.id = ANY(:ids) GROUP BY t.id) d WHERE k.id = d.id"),
-            {"ids": ids})
-        await db.execute(sql("DELETE FROM aria_data.knowledge_entities WHERE id = ANY(:ids)"), {"ids": ids})
-        await db.commit()
+        raise RuntimeError("Graph cleanup is disabled until a lossless duplicate-detail merge is defined.")
     return {"applied": act, "entities": len(ids), "relations": len(links), "names": sorted(f"{n['type']}: {n['name']}" for n in nodes)}
 
 
