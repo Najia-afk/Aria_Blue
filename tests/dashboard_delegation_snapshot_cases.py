@@ -74,7 +74,7 @@ def store():
         {"id": parent, "agent_id": "aria", "status": "active", "privacy_mode": "private",
          "owner_id": "owner", "sensitivity": "personal", "metadata": {}, "active_turns": {}},
         {"id": child, "agent_id": "creator", "status": "active", "privacy_mode": "private",
-         "owner_id": "owner", "sensitivity": "personal",
+         "owner_id": "owner", "sensitivity": "internal",
          "metadata": {"started_by_session": str(parent)}, "active_turns": {}},
     ])
     connection.execute(tables[TicketQueueEntry].insert(), {

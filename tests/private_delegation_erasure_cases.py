@@ -65,7 +65,7 @@ def test_archived_private_parent_and_child_are_removed(erasure_store, monkeypatc
     store = erasure_store
     other = uuid.uuid4()
     _insert(store, EngineChatSessionArchive, [
-        {"id": sid, "agent_id": agent, "owner_id": owner, "sensitivity": "personal"}
+        {"id": sid, "agent_id": agent, "owner_id": owner, "sensitivity": "personal" if sid != store.child else "internal"}
         for sid, agent, owner in (
             (store.parent, "aria", "owner"), (store.child, "creator", "owner"), (other, "aria", "other")
         )
@@ -86,7 +86,7 @@ def test_archived_private_parent_and_child_are_removed(erasure_store, monkeypatc
 def test_mismatched_archived_scope_rolls_back_erasure(erasure_store, monkeypatch):
     store = erasure_store
     _insert(store, EngineChatSessionArchive, {
-        "id": store.child, "agent_id": "creator", "owner_id": "other", "sensitivity": "personal",
+        "id": store.child, "agent_id": "creator", "owner_id": "other", "sensitivity": "internal",
     })
     with pytest.raises(SessionError, match="Archived session scope changed"):
         _erase(store, monkeypatch)
@@ -244,7 +244,7 @@ def test_direct_session_delete_rejects_cyclic_delegation(erasure_store, monkeypa
         "id": entry_id, "entry_kind": "chat", "queued_by_session": store.child,
         "queued_by": "creator", "agent_id": "aria", "session_id": store.parent,
         "work_request_id": uuid.uuid4(),
-        "work_payload": {"parent_owner": "owner", "parent_sensitivity": "personal"},
+        "work_payload": {"parent_owner": "owner", "parent_sensitivity": "internal"},
         "state": "queued", "created_at": store.now,
     })
     with pytest.raises(SessionError, match="Cyclic private delegation"):

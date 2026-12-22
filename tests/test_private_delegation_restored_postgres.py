@@ -84,7 +84,7 @@ async def _seed(session, *, archived=True, mismatch=False):
         {"id": ids["parent"], "agent_id": "aria", "privacy_mode": "private",
          "owner_id": "fixture", "sensitivity": "personal", "metadata_json": {}, "active_turns": {}},
         {"id": ids["child"], "agent_id": "creator", "privacy_mode": "private",
-         "owner_id": "fixture", "sensitivity": "personal",
+         "owner_id": "fixture", "sensitivity": "internal",
          "metadata_json": {"started_by_session": str(ids["parent"])}, "active_turns": {}},
     ])
     await session.execute(insert(EngineChatMessage), [
@@ -113,7 +113,7 @@ async def _seed(session, *, archived=True, mismatch=False):
             {"id": ids["parent"], "agent_id": "aria", "session_type": "interactive", "status": "active",
              "owner_id": "fixture", "sensitivity": "personal", "created_at": now, "updated_at": now},
             {"id": ids["child"], "agent_id": "creator", "session_type": "interactive", "status": "active",
-             "owner_id": "other" if mismatch else "fixture", "sensitivity": "personal",
+             "owner_id": "other" if mismatch else "fixture", "sensitivity": "internal",
              "created_at": now, "updated_at": now},
             {"id": ids["unrelated"], "agent_id": "aria", "session_type": "interactive", "status": "active",
              "owner_id": "unrelated", "sensitivity": "personal", "created_at": now, "updated_at": now},

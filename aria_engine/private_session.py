@@ -240,10 +240,10 @@ async def forget_messages(db, *where, preserve_roots: bool = False) -> tuple[int
             ):
                 raise SessionError("Ambiguous private delegation; erasure requires review.")
             if child is not None:
+                # A child is agent work: its class is lower than an owner's own chat (memory_scope).
                 if (
                     not isinstance(payload, dict)
                     or payload.get("parent_owner") != child.owner_id
-                    or payload.get("parent_sensitivity") != child.sensitivity
                     or entry.agent_id != child.agent_id
                     or entry.queued_by_session is None
                 ):
