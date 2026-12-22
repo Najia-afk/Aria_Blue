@@ -11,6 +11,7 @@ Replaces aria_skills/session_manager with direct DB access:
 - Backward-compatible method signatures
 - Agent-scoped queries via agent_id parameter
 """
+import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
 from typing import Any
@@ -37,6 +38,31 @@ from db.models import (
 )
 
 logger = logging.getLogger("aria.engine.session_manager")
+
+
+class _SessionHeld(Exception):
+    pass
+
+
+async def _wait_for_lifecycle(attempt):
+    while True:
+        try:
+            return await attempt()
+        except _SessionHeld:
+            await asyncio.sleep(0.5)
+
+
+async def _normal_lifecycle_unheld(session, session_id: str) -> bool:
+    from aria_engine.tickets.kept import session_has_no_active_turns
+
+    check = await session.execute(
+        select(EngineChatSession.id).where(
+            EngineChatSession.id == session_id,
+            sessions_not_held(),
+            session_has_no_active_turns(),
+        )
+    )
+    return check.first() is not None
 
 # Defaults
 DEFAULT_PAGE_SIZE = 20
@@ -481,20 +507,18 @@ class NativeSessionManager:
         """
         async with self._async_session() as session:
             async with session.begin():
-                private = await session.execute(
-                    select(EngineChatSession.id).where(
-                        EngineChatSession.id == session_id,
-                        EngineChatSession.privacy_mode == private_session.PRIVATE,
-                    ).with_for_update()
+                forgotten, _ = await private_session.forget_messages(
+                    session, EngineChatSession.id == session_id,
                 )
-                if private.first():
-                    await private_session.forget_messages(
-                        session, EngineChatSession.id == session_id,
+                if forgotten:
+                    removed = await session.execute(
+                        delete(EngineChatSession).where(
+                            EngineChatSession.id == session_id,
+                            EngineChatSession.privacy_mode == private_session.PRIVATE,
+                        )
                     )
-                    await session.execute(
-                        delete(EngineChatSession)
-                        .where(EngineChatSession.id == session_id)
-                    )
+                    if removed.rowcount != 1:
+                        raise RuntimeError("private session changed during deletion")
                     logger.info("Deleted private session %s", session_id)
                     return True
         return await self.archive_session(session_id)
@@ -511,6 +535,9 @@ class NativeSessionManager:
         Returns:
             True if session exists.
         """
+        return await _wait_for_lifecycle(lambda: self._end_session_once(session_id))
+
+    async def _end_session_once(self, session_id: str) -> bool:
         stmt = (
             update(EngineChatSession)
             .where(EngineChatSession.id == session_id)
@@ -528,11 +555,25 @@ class NativeSessionManager:
 
         async with self._async_session() as session:
             async with session.begin():
+                forgotten, _ = await private_session.forget_messages(
+                    session, EngineChatSession.id == session_id,
+                )
+                if forgotten:
+                    return True
+                from aria_engine.durable_turns import ensure_read_committed
+
+                await ensure_read_committed(session)
+                parent = await session.execute(
+                    select(EngineChatSession.id)
+                    .where(EngineChatSession.id == session_id, private_session.kept_sessions())
+                    .with_for_update()
+                )
+                if not parent.first():
+                    return False
+                if not await _normal_lifecycle_unheld(session, session_id):
+                    raise _SessionHeld()
                 result = await session.execute(stmt)
-                found = result.first() is not None
-                if found:
-                    await private_session.forget_messages(session, EngineChatSession.id == session_id)
-                return found
+                return result.first() is not None
 
     async def end_idle_private_sessions(self, hours: int) -> dict[str, int]:
         """S-176: end the private sessions nobody ended and delete their messages. 0 hours: off."""
@@ -1130,9 +1171,14 @@ class NativeSessionManager:
             True if session existed and was archived, False if not found or private.
         """
         await self._ensure_archive_tables()
+        return await _wait_for_lifecycle(lambda: self._archive_session_once(session_id))
+
+    async def _archive_session_once(self, session_id: str) -> bool:
+        from aria_engine.durable_turns import ensure_read_committed
 
         async with self._async_session() as session:
             async with session.begin():
+                await ensure_read_committed(session)
                 # Verify session exists first
                 check = await session.execute(
                     select(EngineChatSession.id)
@@ -1141,6 +1187,8 @@ class NativeSessionManager:
                 )
                 if not check.first():
                     return False
+                if not await _normal_lifecycle_unheld(session, session_id):
+                    raise _SessionHeld()
 
                 # Copy session row to archive
                 session_archive_select = (

@@ -838,6 +838,70 @@ class AgentManagerSkill(BaseSkill):
             self._trip_subagent_circuit(str(e))
             return self._delegation_failed(f"Follow-up failed: {e}", session_id)
 
+    async def start_background_delegation(
+        self, task: str, focus: str, agent: str | None = None, tools: list[str] | None = None,
+        model: str | None = None, session_id: str | None = None, request_id: str | None = None,
+    ) -> SkillResult:
+        """Queue a specialist turn without waiting; reuse request_id after an uncertain response."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        try:
+            request_id = str(uuid.UUID(request_id)) if request_id else str(uuid.uuid4())
+            session_id = str(uuid.UUID(session_id)) if session_id else None
+        except (ValueError, TypeError, AttributeError):
+            return SkillResult.fail("request_id and session_id must be UUIDs.")
+        if model:
+            model, refusal = self._delegation_model(model)
+            if refusal:
+                return SkillResult.fail(refusal)
+        body = {
+            "request_id": request_id, "task": task, "focus": focus, "agent": agent,
+            "tools": list(tools or []), "model": model, "session_id": session_id,
+        }
+        try:
+            result = await self._api.post("/engine/chat/delegations", data=body)
+        except Exception as exc:
+            return SkillResult.fail(f"Request {request_id}: outcome unknown ({exc}); reuse this request_id.")
+        if result is None or not result.success:
+            detail = getattr(result, "error", None) or "No response"
+            return SkillResult.fail(f"Request {request_id}: {detail}; reuse this request_id if checking.")
+        return SkillResult.ok({**(result.data or {}), "request_id": request_id})
+
+    async def list_background_delegations(self, limit: int = 20, request_id: str | None = None) -> SkillResult:
+        """Read this parent session's recorded background progress and outcomes."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        params: dict[str, int | str] = {"limit": limit}
+        if request_id:
+            params["request_id"] = request_id
+        result = await self._api.get("/engine/chat/delegations", params=params)
+        return result if result is not None else SkillResult.fail("No response from API")
+
+    async def cancel_background_delegation(self, entry_id: str, abandon_unknown: bool = False) -> SkillResult:
+        """Withdraw queued work or explicitly abandon an uncertain outcome without stopping it."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        try:
+            entry_id = str(uuid.UUID(entry_id))
+        except (ValueError, TypeError, AttributeError):
+            return SkillResult.fail("entry_id must be a UUID.")
+        try:
+            result = await self._api.post(
+                f"/engine/chat/delegations/{entry_id}/cancel", data={"abandon_unknown": abandon_unknown}
+            )
+        except Exception:
+            return SkillResult.fail(f"Cancellation of {entry_id} is uncertain; check status.")
+        return result if result is not None else SkillResult.fail(
+            f"Cancellation of {entry_id} is uncertain; check status."
+        )
+
+    async def read_delegation_events(self, limit: int = 20) -> SkillResult:
+        """Read a bounded snapshot of this session's recorded delegation tool outputs."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        result = await self._api.get("/engine/chat/delegation-events", params={"limit": limit})
+        return result if result is not None else SkillResult.fail("No response from API")
+
     async def read_delegate_transcript(
         self, session_id: str, offset: int = 0, limit: int | None = None, **ignored: Any,
     ) -> SkillResult:

@@ -100,12 +100,20 @@ class TicketExecutor:
                 if status != 200:
                     logger.warning("Ticket executor: claim answered HTTP %s: %s", status, answer)
                 return False
+            if claimed.get("entry_kind") == "chat":
+                logger.warning("Ticket executor refused chat work; it requires the API-local worker")
+                return False
             report = await self._turn(http, claimed)
             await self._close(http, claimed, report)
             return True
 
     async def _turn(self, http: Any, claimed: dict) -> dict[str, Any]:
         """Send the packet to the specialist's session and wait for its turn to end."""
+        if claimed.get("entry_kind") == "chat":
+            return {
+                "status": "unknown",
+                "error": "Chat work requires the API-local worker; no specialist message was dispatched.",
+            }
         body = {"content": claimed["prompt"], "enable_thinking": False, "enable_tools": True}
         try:
             status, answer = await self._post(

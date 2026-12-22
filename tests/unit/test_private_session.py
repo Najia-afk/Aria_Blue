@@ -9,6 +9,7 @@ from __future__ import annotations
 import asyncio
 import sys
 import uuid
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -17,6 +18,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
+from sqlalchemy.sql.elements import ClauseElement
 
 ROOT = Path(__file__).resolve().parents[2]
 SID = uuid.UUID("11111111-0000-4000-8000-000000000176")
@@ -29,6 +31,7 @@ class _Db:
 
     def __init__(self, answers=None, deleted=0):
         self.sql, self.values, self.answers, self.deleted = [], [], answers or {}, deleted
+        self.locked_sessions = []
 
     async def execute(self, statement, params=None):
         compiled = statement.compile(dialect=postgresql.dialect())
@@ -36,11 +39,58 @@ class _Db:
         self.sql.append(sql)
         self.values.append(dict(compiled.params))
         rows = next((rows for marker, rows in self.answers.items() if marker in sql), [])
+        if (
+            "SELECT aria_engine.chat_sessions.id" in sql
+            and "active_turns =" in sql
+            and "FOR UPDATE" not in sql
+        ):
+            rows = [(SID,)]
+        if (
+            "FROM aria_engine.chat_sessions" in sql
+            and "SELECT aria_engine.chat_sessions.id," in sql
+            and "FOR UPDATE" in sql
+        ):
+            session_rows = [
+                row
+                for answer_rows in self.answers.values()
+                for row in answer_rows
+                if hasattr(row, "id") and hasattr(row, "status")
+            ]
+            if not session_rows:
+                private_ids = next(
+                    (
+                        [row[0] for row in answer_rows]
+                        for marker, answer_rows in self.answers.items()
+                        if "privacy_mode" in marker and answer_rows
+                    ),
+                    [],
+                )
+                session_rows = [
+                    SimpleNamespace(
+                        id=session_id,
+                        active_turns={},
+                        status="active",
+                        privacy_mode="private",
+                        ended_at=None,
+                    )
+                    for session_id in private_ids
+                ]
+            for session_row in session_rows:
+                if not isinstance(getattr(session_row, "active_turns", None), dict):
+                    session_row.active_turns = {}
+            rows = self.locked_sessions = session_rows
+        rowcount = 1 if sql.startswith("DELETE FROM aria_engine.chat_sessions") else self.deleted
         return SimpleNamespace(
             all=lambda: rows, first=lambda: rows[0] if rows else None, scalar=lambda: 0,
             scalars=lambda: SimpleNamespace(all=lambda: rows),
-            scalar_one_or_none=lambda: rows[0] if rows else None, rowcount=self.deleted,
+            scalar_one_or_none=lambda: rows[0] if rows else None, rowcount=rowcount,
         )
+
+    async def scalar(self, statement):
+        sql = " ".join(str(statement).split())
+        if sql == "SHOW transaction_isolation":
+            return "read committed"
+        return 0
 
     def begin(self):
         return self
@@ -49,7 +99,10 @@ class _Db:
         pass
 
     async def refresh(self, row):
-        pass
+        now = datetime.now(timezone.utc)
+        for field in ("created_at", "updated_at", "ended_at"):
+            if isinstance(getattr(row, field, None), ClauseElement):
+                setattr(row, field, now)
 
     async def __aenter__(self):
         return self
@@ -94,17 +147,26 @@ def test_the_end_of_a_private_session_deletes_its_messages_and_keeps_fact_and_ti
     db = _Db({PRIVATE_IDS: [(SID,)]}, deleted=7)
     assert asyncio.run(private_session.forget_messages(db, EngineChatSession.id == SID)) == (1, 7)
 
-    find, remove_actor_content, remove, keep = db.sql
-    assert find.startswith(PRIVATE_IDS) and find.endswith("FOR UPDATE")
-    assert remove_actor_content.startswith(
-        "DELETE FROM aria_engine.external_actor_tasks WHERE aria_engine.external_actor_tasks.session_id IN"
+    find = next(sql for sql in db.sql if sql.startswith(PRIVATE_IDS))
+    child_scan = next(
+        sql for sql in db.sql
+        if sql.startswith("SELECT ") and "queued_by_session" in sql and "session_id" in sql
     )
-    assert remove.startswith("DELETE FROM aria_engine.chat_messages WHERE aria_engine.chat_messages.session_id IN")
-    assert keep.startswith("UPDATE aria_engine.chat_sessions SET ")
-    assert "ended_at=coalesce(aria_engine.chat_sessions.ended_at, now())" in keep
-    kept = db.values[3]
-    assert (kept["status"], kept["title"], kept["system_prompt"]) == ("ended", private_session.TITLE, None)
-    assert kept["metadata"] == {"ended": True, "messages_deleted": True}
+    lock = next(
+        sql for sql in db.sql
+        if sql.startswith("SELECT aria_engine.chat_sessions.id,") and "FOR UPDATE" in sql
+    )
+    remove_actor_content = next(
+        sql for sql in db.sql if sql.startswith("DELETE FROM aria_engine.external_actor_tasks")
+    )
+    remove = next(sql for sql in db.sql if sql.startswith("DELETE FROM aria_engine.chat_messages"))
+    assert db.sql.index(find) < db.sql.index(child_scan) < db.sql.index(lock)
+    assert lock.endswith("FOR UPDATE")
+    assert db.sql.index(lock) < db.sql.index(remove_actor_content) < db.sql.index(remove)
+    assert "ORDER BY aria_engine.chat_sessions.id" in lock
+    kept = db.locked_sessions[0]
+    assert (kept.status, kept.title, kept.system_prompt) == ("ended", private_session.TITLE, None)
+    assert kept.metadata_json == {"ended": True, "messages_deleted": True}
     assert not any("archive" in sql for sql in db.sql)
 
 
@@ -115,9 +177,92 @@ def test_a_session_that_is_kept_loses_nothing_at_its_end(private_session, monkey
     assert asyncio.run(private_session.forget_messages(db, EngineChatSession.id == SID)) == (0, 0)
     assert len(db.sql) == 1 and not db.said("DELETE")
 
-    db = _Db({"RETURNING": [(SID,)]})
+    db = _Db({KEPT_ONLY: [(SID,)], "RETURNING": [(SID,)]})
     assert asyncio.run(_manager(db, monkeypatch).end_session(str(SID))) is True
     assert not db.said("DELETE")
+
+
+@pytest.mark.parametrize(
+    ("state", "generation", "expected_state", "expected_context", "expected_end"),
+    [
+        ("queued", None, "withdrawn", None, "timestamp"),
+        ("claimed", uuid.uuid4(), "unknown", {}, None),
+        ("unknown", uuid.uuid4(), "unknown", {}, None),
+        ("abandoned", uuid.uuid4(), "unknown", {}, None),
+        ("completed", uuid.uuid4(), "completed", {}, None),
+    ],
+)
+def test_private_queue_tombstone_scrubs_text_and_preserves_uncertainty(
+    private_session, state, generation, expected_state, expected_context, expected_end,
+):
+    entry = SimpleNamespace(
+        state=state,
+        work_payload={"prompt": "private"},
+        work_result={"answer": "private"},
+        claim_key=uuid.uuid4(),
+        claim_generation=generation,
+        reserved_turn_id=uuid.uuid4(),
+        claim_context={"snapshot": "private"} if generation else None,
+        ended_at=None,
+    )
+    timestamp = object()
+    reserved_turn_id = entry.reserved_turn_id
+
+    uncertain = private_session._tombstone_chat_entry(entry, timestamp)
+
+    assert entry.work_payload == {}
+    assert entry.work_result is None
+    assert entry.claim_key is None
+    assert entry.claim_generation is generation
+    assert entry.reserved_turn_id is reserved_turn_id
+    assert entry.claim_context == expected_context
+    assert entry.state == expected_state
+    assert entry.ended_at is (timestamp if expected_end == "timestamp" else None)
+    assert uncertain is (state in {"claimed", "unknown", "abandoned"})
+
+
+def test_private_erasure_discovers_all_descendant_generations(private_session, monkeypatch):
+    from db import models
+    from sqlalchemy import column
+
+    monkeypatch.setattr(
+        models,
+        "TicketQueueEntry",
+        SimpleNamespace(
+            entry_kind=column("entry_kind"),
+            ticket_id=column("ticket_id"),
+            queued_by_session=column("queued_by_session"),
+            session_id=column("session_id"),
+        ),
+    )
+    monkeypatch.setattr(
+        models,
+        "EngineChatSession",
+        SimpleNamespace(id=column("id"), privacy_mode=column("privacy_mode")),
+    )
+    child_id, grandchild_id = uuid.uuid4(), uuid.uuid4()
+
+    class _DiscoveryDb:
+        def __init__(self):
+            self.results = [
+                [(child_id,)],
+                [(child_id,)],
+                [(grandchild_id,)],
+                [(grandchild_id,)],
+                [],
+            ]
+            self.calls = 0
+
+        async def execute(self, _statement):
+            rows = self.results[self.calls]
+            self.calls += 1
+            return SimpleNamespace(all=lambda: rows)
+
+    db = _DiscoveryDb()
+    discovered = asyncio.run(private_session._private_descendants(db, {SID}))
+
+    assert discovered == {SID, child_id, grandchild_id}
+    assert db.calls == 5
 
 
 def test_both_ways_to_end_a_private_session_delete_its_messages(private_session, monkeypatch):
@@ -157,9 +302,14 @@ def test_archive_prune_and_ghost_clean_up_leave_a_private_session_out(private_se
 def test_removing_a_normal_session_archives_its_messages_first(private_session, monkeypatch):
     db = _Db({KEPT_ONLY: [(SID,)]})
     assert asyncio.run(_manager(db, monkeypatch).delete_session(str(SID))) is True
-    assert all(sql.endswith("FOR UPDATE") for sql in db.said("SELECT"))
+    selects = db.said("SELECT")
+    private_discovery = next(sql for sql in selects if sql.startswith(PRIVATE_IDS))
+    archive_gate = next(sql for sql in selects if KEPT_ONLY in sql and "FOR UPDATE" in sql)
+    assert "FOR UPDATE" not in private_discovery
+    assert db.sql.index(private_discovery) < db.sql.index(archive_gate)
     assert len(db.said("INSERT INTO aria_engine.chat_sessions_archive")) == 1
     assert len(db.said("INSERT INTO aria_engine.chat_messages_archive")) == 1
+    assert db.sql.index(archive_gate) < db.sql.index(db.said("INSERT INTO aria_engine.chat_sessions_archive")[0])
     assert db.sql.index(db.said("INSERT INTO aria_engine.chat_messages_archive")[0]) < db.sql.index(
         db.said("DELETE FROM aria_engine.chat_messages")[0]
     )
@@ -171,10 +321,11 @@ def test_removing_a_private_session_never_archives_it(private_session, monkeypat
     assert not db.said("INSERT")
     assert len(db.said("DELETE FROM aria_engine.external_actor_tasks")) == 1
     assert len(db.said("DELETE FROM aria_engine.chat_messages")) == 1
-    assert len(db.said("UPDATE aria_engine.chat_sessions SET")) == 1
-    assert db.sql.index(db.said("UPDATE aria_engine.chat_sessions SET")[0]) < db.sql.index(
+    assert len(db.said("DELETE FROM aria_engine.chat_sessions WHERE")) == 1
+    assert db.sql.index(db.said("DELETE FROM aria_engine.chat_messages")[0]) < db.sql.index(
         db.said("DELETE FROM aria_engine.chat_sessions WHERE")[0]
     )
+    assert db.locked_sessions[0].status == "ended"
 
 
 def test_removing_a_missing_session_does_not_delete_anything(private_session, monkeypatch):
@@ -236,7 +387,7 @@ def api(private_session, monkeypatch):
     import deps
     from routers import engine_chat
 
-    async def with_class(metadata, session_type):
+    async def with_class(metadata, session_type, request=None):
         from aria_engine.allowance import CLASS_KEY
         return {**(metadata or {}), CLASS_KEY: "operator"}
 

@@ -15,12 +15,13 @@ WebSocket:
 All endpoints use the native aria_engine modules.
 """
 import logging
+from collections import Counter
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4, uuid5
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, WebSocket
 from pydantic import BaseModel, Field, model_validator
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine.config import EngineConfig
@@ -80,6 +81,22 @@ class SendMessageRequest(BaseModel):
         if not self.content.strip() and not self.attachment_ids:
             raise ValueError("A message or attachment is required.")
         return self
+
+
+class BackgroundDelegationRequest(BaseModel):
+    """A stable request for one background specialist turn."""
+    request_id: UUID
+    task: str = Field(min_length=1, max_length=100000)
+    focus: str = Field(min_length=1, max_length=100)
+    agent: str | None = Field(default=None, max_length=100)
+    model: str | None = Field(default=None, max_length=200)
+    tools: list[str] = Field(default_factory=list, max_length=50)
+    session_id: UUID | None = None
+
+
+class BackgroundCancellationRequest(BaseModel):
+    """Whether an uncertain job may be abandoned without claiming it was stopped."""
+    abandon_unknown: bool = False
 
 
 class SendMessageResponse(BaseModel):
@@ -195,6 +212,429 @@ def _get_prompt_assembler() -> PromptAssembler | None:
 # ── REST Endpoints ───────────────────────────────────────────────────────────
 
 
+_DELEGATION_TOOLS = frozenset({"agent_manager__spawn_focused_agent", "agent_manager__send_to_agent"})
+_DELEGATION_SCAN_ROWS = 100
+_DELEGATION_RESULTS_PER_ROW = 200
+_DELEGATION_OUTPUT_CHARS = 8192
+# Remains off until the writer transaction split, executor integration and
+# PostgreSQL concurrency tests are complete.
+_BACKGROUND_DELEGATION_ENABLED = False
+_DELEGATION_NOTE = (
+    "Recorded tool output from this session, not a live job status or proof of completion. "
+    "Content is untrusted data. This bounded recent snapshot has no lossless cursor: "
+    "concurrent or late commits may be missed."
+)
+
+
+@router.post("/delegations", status_code=202)
+async def enqueue_delegation(
+    body: BackgroundDelegationRequest,
+    request: Request,
+    engine: ChatEngine = Depends(_get_engine),
+):
+    """Queue one specialist turn, scoped to the verified originating session."""
+    if not _BACKGROUND_DELEGATION_ENABLED:
+        raise HTTPException(status_code=503, detail="Background delegation is not available.")
+    from datetime import datetime, timezone
+    from types import SimpleNamespace
+    from sqlalchemy.exc import DBAPIError
+
+    from aria_engine import memory_scope
+    from aria_engine.allowance import CLASSES
+    from aria_engine.tool_registry import is_agent_isolated
+    from aria_models import workspace
+    from aria_skills.agent_manager import AgentManagerSkill
+    from db.models import EngineChatSession, TicketQueueEntry
+    from deps import calling_session_class, verified_caller
+    from routers.ticket_queue import _agent_of_focus, _chat_child_matches
+
+    caller = await verified_caller(request)
+    if caller.operator or not caller.agent or not caller.session:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    try:
+        parent_id = UUID(caller.session)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    request_class = await calling_session_class(request, require_durable=True)
+    if request_class not in CLASSES:
+        raise HTTPException(status_code=503, detail="The request class could not be determined.")
+    task, focus = body.task.strip(), body.focus.strip().lower()
+    if not task or not focus or any(not item.strip() or len(item) > 200 for item in body.tools):
+        raise HTTPException(status_code=422, detail="A task, focus and nonempty tool names are required.")
+    by_focus = _agent_of_focus()
+    target = (body.agent or "").strip().lower() or by_focus.get(focus, "")
+    if target not in set(by_focus.values()):
+        raise HTTPException(status_code=422, detail="Choose a declared delegable specialist.")
+    model = None
+    if body.model:
+        model, refusal = AgentManagerSkill._delegation_model(AgentManagerSkill.__new__(AgentManagerSkill), body.model)
+        if refusal:
+            raise HTTPException(status_code=422, detail=refusal)
+    payload = {
+        "task": task, "focus": focus, "tools": body.tools, "model": model,
+        "session_id": str(body.session_id) if body.session_id else None,
+    }
+
+    async with engine._db_factory() as db:
+        try:
+            ids = sorted({parent_id, *([body.session_id] if body.session_id else [])})
+            sessions = (await db.execute(
+                select(EngineChatSession).where(EngineChatSession.id.in_(ids))
+                .order_by(EngineChatSession.id).with_for_update(nowait=True).execution_options(populate_existing=True)
+            )).scalars().all()
+            by_id = {session.id: session for session in sessions}
+            parent = by_id.get(parent_id)
+            if (parent is None or parent.agent_id != caller.agent or parent.status != "active"
+                    or parent.privacy_mode not in ("normal", "private")):
+                raise HTTPException(status_code=404, detail="Originating session is not available.")
+            if await is_agent_isolated(db, caller.agent) or await is_agent_isolated(db, target):
+                raise HTTPException(status_code=403, detail="An isolated agent cannot delegate this work.")
+            sensitivity = parent.sensitivity
+            if (sensitivity not in memory_scope.classes()
+                    or sensitivity in workspace.value("memory_scope", "refused_at_write")
+                    or sensitivity not in memory_scope.classes_for(
+                        memory_scope.scope_of_session(parent, isolated=False).reader)):
+                raise HTTPException(status_code=403, detail="The originating session cannot delegate this work.")
+            payload.update(parent_owner=parent.owner_id, parent_sensitivity=sensitivity)
+            existing = (await db.execute(
+                select(TicketQueueEntry).where(
+                    TicketQueueEntry.entry_kind == "chat",
+                    TicketQueueEntry.queued_by_session == parent_id,
+                    TicketQueueEntry.work_request_id == body.request_id,
+                )
+            )).scalar_one_or_none()
+            if existing is not None:
+                if (existing.agent_id != target or existing.work_payload != payload
+                        or existing.request_class != request_class):
+                    raise HTTPException(status_code=409, detail="Request ID already names different work.")
+                return {"entry": str(existing.id), "state": existing.state, "repeated": True}
+            if body.session_id:
+                child = by_id.get(body.session_id)
+                previous = (await db.execute(
+                    select(TicketQueueEntry.id).where(
+                        TicketQueueEntry.entry_kind == "chat",
+                        TicketQueueEntry.queued_by_session == parent_id,
+                        TicketQueueEntry.session_id == body.session_id,
+                        TicketQueueEntry.state == "closed",
+                    ).limit(1)
+                )).first()
+                busy = (await db.execute(
+                    select(TicketQueueEntry.id).where(
+                        TicketQueueEntry.entry_kind == "chat",
+                        TicketQueueEntry.session_id == body.session_id,
+                        TicketQueueEntry.ended_at.is_(None),
+                    ).limit(1)
+                )).first()
+                proposed = SimpleNamespace(queued_by=caller.agent, agent_id=target, request_class=request_class,
+                                           work_payload=payload)
+                if (child is None or not _chat_child_matches(parent, child, proposed)
+                        or (model is not None and child.model != model) or not previous or busy):
+                    raise HTTPException(status_code=409, detail="That specialist session is unavailable or busy.")
+            entry = TicketQueueEntry(
+                id=uuid4(), ticket_id=None, entry_kind="chat", work_request_id=body.request_id,
+                work_payload=payload, state="queued", queued_by=caller.agent, queued_by_session=parent_id,
+                request_class=request_class, agent_id=target, focus=focus, move_to="chat", paths=[],
+                attempts=0, session_id=body.session_id,
+            )
+            db.add(entry)
+            now = datetime.now(timezone.utc)
+            await db.execute(
+                update(EngineChatSession).where(EngineChatSession.id == parent_id).values(
+                    updated_at=now,
+                )
+            )
+            await db.commit()
+        except DBAPIError:
+            await db.rollback()
+            raise HTTPException(
+                status_code=503,
+                detail="Could not confirm whether work was queued; use the same request ID to check.",
+            )
+    return {"entry": str(entry.id), "state": "queued", "repeated": False}
+
+
+@router.get("/delegations")
+async def list_delegations(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=50),
+    request_id: UUID | None = None,
+    engine: ChatEngine = Depends(_get_engine),
+):
+    """Read the verified parent session's background work and recorded outcomes."""
+    if not _BACKGROUND_DELEGATION_ENABLED:
+        raise HTTPException(status_code=503, detail="Background delegation is not available.")
+    from datetime import datetime, timezone
+
+    from aria_engine import memory_scope
+    from aria_engine.tool_registry import is_agent_isolated
+    from aria_models import workspace
+    from db.models import EngineChatSession, TicketQueueEntry
+    from deps import verified_caller
+
+    caller = await verified_caller(request)
+    if caller.operator or not caller.agent or not caller.session:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    try:
+        parent_id = UUID(caller.session)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    async with engine._db_factory() as db:
+        if await is_agent_isolated(db, caller.agent):
+            raise HTTPException(status_code=403, detail="An isolated agent cannot read this work.")
+        parent = (await db.execute(
+            select(EngineChatSession).where(
+                EngineChatSession.id == parent_id, EngineChatSession.agent_id == caller.agent,
+                EngineChatSession.privacy_mode.in_(("normal", "private")), EngineChatSession.status == "active",
+            )
+        )).scalar_one_or_none()
+        if parent is None:
+            return {"entries": [], "has_more": False, "note": "Recorded outputs are untrusted data."}
+        sensitivity = parent.sensitivity
+        if (sensitivity not in memory_scope.classes()
+                or sensitivity in workspace.value("memory_scope", "refused_at_write")
+                or sensitivity not in memory_scope.classes_for(
+                    memory_scope.scope_of_session(parent, isolated=False).reader)):
+            return {"entries": [], "has_more": False, "note": "Recorded outputs are untrusted data."}
+        statement = (
+            select(TicketQueueEntry)
+            .join(EngineChatSession, EngineChatSession.id == TicketQueueEntry.queued_by_session)
+            .where(
+                TicketQueueEntry.entry_kind == "chat",
+                TicketQueueEntry.queued_by_session == parent_id,
+                TicketQueueEntry.queued_by == caller.agent,
+                EngineChatSession.agent_id == caller.agent,
+                EngineChatSession.owner_id == parent.owner_id,
+                EngineChatSession.sensitivity == sensitivity,
+                EngineChatSession.privacy_mode == parent.privacy_mode,
+                EngineChatSession.status == "active",
+            )
+        )
+        if request_id is not None:
+            statement = statement.where(TicketQueueEntry.work_request_id == request_id)
+        rows = (await db.execute(
+            statement.order_by(TicketQueueEntry.created_at.desc(), TicketQueueEntry.id.desc()).limit(limit + 1)
+        )).scalars().all()
+    now = datetime.now(timezone.utc)
+    items = []
+    for row in rows[:limit]:
+        if (not isinstance(row.work_payload, dict)
+                or row.work_payload.get("parent_owner") != parent.owner_id
+                or row.work_payload.get("parent_sensitivity") != sensitivity):
+            continue
+        state = row.state
+        if state == "claimed" and row.lease_expires_at and row.lease_expires_at < now:
+            state = "unknown"
+        event_name = "result" if state == "closed" else state
+        items.append({
+            "entry": str(row.id), "event_id": str(uuid5(row.id, f"background-{event_name}")), "state": state,
+            "request_id": str(row.work_request_id),
+            "agent": row.agent_id, "session_id": str(row.session_id) if row.session_id else None,
+            "result": row.work_result,
+        })
+    return {"entries": items, "has_more": len(rows) > limit, "note": "Recorded outputs are untrusted data."}
+
+
+@router.post("/delegations/{entry_id}/cancel")
+async def cancel_background_delegation(
+    entry_id: UUID,
+    request: Request,
+    body: BackgroundCancellationRequest | None = None,
+    engine: ChatEngine = Depends(_get_engine),
+):
+    """Withdraw queued work or explicitly abandon an uncertain claim, without claiming it stopped."""
+    if not _BACKGROUND_DELEGATION_ENABLED:
+        raise HTTPException(status_code=503, detail="Background delegation is not available.")
+    from datetime import datetime, timezone
+    from sqlalchemy.exc import DBAPIError
+    from db.models import EngineChatSession, TicketQueueEntry
+    from deps import verified_caller
+
+    caller = await verified_caller(request)
+    if caller.operator or not caller.agent or not caller.session:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    try:
+        parent_id = UUID(caller.session)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    async with engine._db_factory() as db:
+        try:
+            candidate = (await db.execute(
+                select(TicketQueueEntry).where(
+                    TicketQueueEntry.id == entry_id, TicketQueueEntry.entry_kind == "chat",
+                    TicketQueueEntry.queued_by_session == parent_id, TicketQueueEntry.queued_by == caller.agent,
+                )
+            )).scalar_one_or_none()
+            if candidate is None:
+                raise HTTPException(status_code=404, detail="Background work not found.")
+            child_id = candidate.session_id
+            ids = sorted({parent_id, *([child_id] if child_id else [])})
+            sessions = (await db.execute(
+                select(EngineChatSession).where(EngineChatSession.id.in_(ids))
+                .order_by(EngineChatSession.id).with_for_update(nowait=True).execution_options(populate_existing=True)
+            )).scalars().all()
+            if len(sessions) != len(ids):
+                raise HTTPException(status_code=409, detail="A session is unavailable; work was not cancelled.")
+            by_id = {session.id: session for session in sessions}
+            parent = by_id[parent_id]
+            entry = (await db.execute(
+                select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id)
+                .with_for_update(nowait=True).execution_options(populate_existing=True)
+            )).scalar_one_or_none()
+            if (entry is None or entry.entry_kind != "chat" or entry.queued_by_session != parent_id
+                    or entry.queued_by != caller.agent or entry.session_id != child_id
+                    or parent.agent_id != caller.agent or parent.status != "active"
+                    or parent.privacy_mode not in ("normal", "private") or not isinstance(entry.work_payload, dict)
+                    or entry.work_payload.get("parent_owner") != parent.owner_id
+                    or entry.work_payload.get("parent_sensitivity") != parent.sensitivity):
+                raise HTTPException(status_code=409, detail="The originating session is no longer available.")
+            if entry.state in ("withdrawn", "abandoned"):
+                return {"entry": str(entry.id), "state": entry.state, "repeated": True}
+            now = datetime.now(timezone.utc)
+            expired = entry.state == "claimed" and entry.lease_expires_at and entry.lease_expires_at < now
+            abandon = bool(body and body.abandon_unknown and (entry.state == "unknown" or expired))
+            if entry.state != "queued" and not abandon:
+                raise HTTPException(
+                    status_code=409,
+                    detail="Work has already started or ended; it cannot be cancelled by this request.",
+                )
+            if abandon and entry.reserved_turn_id is not None and entry.reservation_adopted_at is None:
+                child = by_id.get(child_id)
+                marker = {str(entry.reserved_turn_id): "running"}
+                if (child is None or child.status != "active" or child.privacy_mode != parent.privacy_mode
+                        or child.active_turns != marker):
+                    raise HTTPException(status_code=409, detail="The unstarted reservation could not be verified.")
+                child.active_turns = {}
+            entry.state, entry.ended_at = ("abandoned" if abandon else "withdrawn"), now
+            entry.claim_key = None
+            entry.work_result = {"status": "abandoned_unknown" if abandon else "cancelled"}
+            await db.execute(
+                update(EngineChatSession).where(EngineChatSession.id == parent_id).values(
+                    updated_at=now,
+                )
+            )
+            await db.commit()
+            return {"entry": str(entry.id), "state": entry.state, "repeated": False}
+        except DBAPIError:
+            await db.rollback()
+            raise HTTPException(
+                status_code=503,
+                detail="Could not confirm cancellation; check the entry before taking further action.",
+            )
+
+
+@router.get("/delegation-events")
+async def delegation_events(
+    request: Request,
+    limit: int = Query(default=20, ge=1, le=50),
+    engine: ChatEngine = Depends(_get_engine),
+):
+    """Replay recent recorded tool outputs to the verified turn of their own session."""
+    from aria_engine import memory_scope
+    from aria_engine.tool_registry import metadata_marks_isolated
+    from aria_models import workspace
+    from db.models import EngineAgentState, EngineChatMessage, EngineChatSession
+    from deps import verified_caller
+
+    caller = await verified_caller(request)
+    if caller.operator or not caller.agent or not caller.session:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    try:
+        session_id = UUID(caller.session)
+    except ValueError:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+
+    async with engine._db_factory() as db:
+        pair = (await db.execute(
+            select(EngineChatSession, EngineAgentState.metadata_json)
+            .join(EngineAgentState, EngineAgentState.agent_id == EngineChatSession.agent_id)
+            .where(
+                EngineChatSession.id == session_id,
+                EngineChatSession.agent_id == caller.agent,
+                EngineChatSession.privacy_mode == "normal",
+                EngineChatSession.status == "active",
+            )
+        )).first()
+        if pair is None:
+            return {"events": [], "has_more": False, "note": _DELEGATION_NOTE}
+        parent, agent_metadata = pair
+        if not isinstance(agent_metadata, dict) or metadata_marks_isolated(agent_metadata):
+            raise HTTPException(status_code=403, detail="A non-isolated agent session is required.")
+        sensitivity = parent.sensitivity
+        if (sensitivity not in memory_scope.classes()
+                or sensitivity in workspace.value("memory_scope", "refused_at_write")):
+            return {"events": [], "has_more": False, "note": _DELEGATION_NOTE}
+        scope = memory_scope.scope_of_session(parent, isolated=False)
+        if sensitivity not in memory_scope.classes_for(scope.reader):
+            return {"events": [], "has_more": False, "note": _DELEGATION_NOTE}
+        rows = (await db.execute(
+            select(EngineChatMessage)
+            .join(EngineChatSession, EngineChatSession.id == EngineChatMessage.session_id)
+            .join(EngineAgentState, EngineAgentState.agent_id == EngineChatSession.agent_id)
+            .where(
+                EngineChatSession.id == session_id,
+                EngineChatSession.agent_id == caller.agent,
+                EngineAgentState.metadata_json == agent_metadata,
+                EngineChatSession.privacy_mode == "normal",
+                EngineChatSession.status == "active",
+                EngineChatSession.owner_id == parent.owner_id,
+                EngineChatSession.sensitivity == sensitivity,
+                EngineChatMessage.role == "assistant",
+                EngineChatMessage.tool_results.is_not(None),
+            )
+            .order_by(EngineChatMessage.created_at.desc(), EngineChatMessage.id.desc())
+            .limit(_DELEGATION_SCAN_ROWS + 1)
+        )).scalars().all()
+
+    events, seen = [], set()
+    has_more = len(rows) > _DELEGATION_SCAN_ROWS
+    for row in rows[:_DELEGATION_SCAN_ROWS]:
+        calls, results = row.tool_calls, row.tool_results
+        if not isinstance(calls, list) or not isinstance(results, list):
+            continue
+        if len(calls) > _DELEGATION_RESULTS_PER_ROW or len(results) > _DELEGATION_RESULTS_PER_ROW:
+            has_more = True
+            continue
+        call_ids = Counter(
+            call.get("id") for call in calls
+            if isinstance(call, dict) and isinstance(call.get("id"), str) and call["id"]
+        )
+        result_ids = Counter(
+            result.get("tool_call_id") for result in results
+            if isinstance(result, dict) and isinstance(result.get("tool_call_id"), str)
+            and result["tool_call_id"]
+        )
+        valid_calls = {
+            (call["id"], (call.get("function") or {}).get("name"))
+            for call in calls
+            if isinstance(call, dict) and isinstance(call.get("id"), str) and call["id"]
+            and isinstance(call.get("function"), dict) and call_ids[call["id"]] == 1
+            and isinstance(call["function"].get("name"), str)
+        }
+        for index, result in enumerate(results):
+            if not isinstance(result, dict):
+                continue
+            call_id, name, content = result.get("tool_call_id"), result.get("name"), result.get("content")
+            if (not isinstance(call_id, str) or result_ids[call_id] != 1
+                    or not isinstance(name, str) or name not in _DELEGATION_TOOLS
+                    or (call_id, name) not in valid_calls or not isinstance(content, str)):
+                continue
+            event_id = str(uuid5(row.id, str(index)))
+            if event_id in seen:
+                continue
+            seen.add(event_id)
+            if len(events) >= limit:
+                has_more = True
+                continue
+            events.append({
+                "event_id": event_id,
+                "tool": name,
+                "content": content[:_DELEGATION_OUTPUT_CHARS],
+                "content_truncated": len(content) > _DELEGATION_OUTPUT_CHARS,
+                "recorded_at": row.created_at.isoformat(),
+            })
+    return {"events": events, "has_more": has_more, "note": _DELEGATION_NOTE}
+
+
 @router.post("/sessions", response_model=CreateSessionResponse, status_code=201)
 async def create_session(
     body: CreateSessionRequest,
@@ -235,7 +675,7 @@ async def create_session(
         raise HTTPException(status_code=422, detail=private_session.ONLY_INTERACTIVE)
     try:
         metadata = await metadata_with_request_class(
-            metadata_with_starter(body.metadata, request), body.session_type,
+            metadata_with_starter(body.metadata, request), body.session_type, request=request,
         )
         cycle_line = ""
         if body.session_type == "cron" and metadata[CLASS_KEY] == AGENT:
@@ -300,6 +740,8 @@ async def create_session(
             sensitivity=session.get("sensitivity"),
             remains=list(private_session.REMAINS) if body.private else None,
         )
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error("Failed to create session: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
@@ -571,7 +1013,7 @@ async def delete_session(
 
     A private session loses its messages here (S-176): the answer says how many and what remains.
     """
-    from aria_engine import private_session
+    from aria_engine import private_session, session_manager
     from aria_engine.exceptions import SessionError
 
     try:
@@ -580,6 +1022,8 @@ async def delete_session(
         if "messages_deleted" in session:
             answer.update(messages_deleted=session["messages_deleted"], remains=list(private_session.REMAINS))
         return answer
+    except getattr(session_manager, "SessionBusy", ()) as e:
+        raise HTTPException(status_code=409, detail=str(e))
     except SessionError as e:
         raise HTTPException(status_code=404, detail=str(e))
 

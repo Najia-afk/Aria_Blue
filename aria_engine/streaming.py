@@ -44,6 +44,14 @@ from aria_engine.config import EngineConfig
 from aria_engine.context_manager import tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
 from aria_engine.exceptions import SessionError, LLMError, is_allowance_refusal_tool_result, safe_fire_and_forget
+from aria_engine.durable_turns import (
+    DuplicateTurn,
+    authorize_turn_work,
+    complete_turn,
+    persist_turn_message,
+    reset_identity_after_turn,
+    track_turn,
+)
 from aria_engine.llm_gateway import LLMGateway, StreamChunk, unwrap_json_message_envelope
 from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult
@@ -241,6 +249,7 @@ class StreamManager:
         messages: list[dict[str, Any]],
         token_count: int,
         soft_threshold: int,
+        turn=None,
     ) -> list[dict[str, Any]]:
         """Compress middle conversation history when approaching token limits.
 
@@ -284,6 +293,9 @@ class StreamManager:
 
         try:
             import time as _time
+            if turn is not None:
+                await db.commit()
+                await authorize_turn_work(self._db_factory, turn)
             compression_result = await self.tools.execute(
                 tool_call_id=f"compress_{getattr(session, 'id', getattr(session, 'session_id', 'session'))}_{int(_time.monotonic())}",
                 function_name="memory_compression__compress_session",
@@ -309,6 +321,8 @@ class StreamManager:
                         session.id, len(middle_messages), len(compressed),
                     )
                     return compressed
+        except SessionError:
+            raise
         except Exception as exc:
             logger.warning("Context compression failed (non-fatal): %s", exc)
 
@@ -321,6 +335,7 @@ class StreamManager:
         messages: list[dict[str, Any]],
         hard_limit: int,
         token_count: int,
+        turn=None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Emergency context reduction for oversized iterative streaming turns."""
         model_name = session.model or self.config.default_model
@@ -337,6 +352,7 @@ class StreamManager:
                 messages=current,
                 token_count=current_tokens,
                 soft_threshold=int(hard_limit * 0.70),
+                turn=turn,
             )
             current_tokens = self.gateway.estimate_tokens_for_messages(
                 model=model_name,
@@ -344,6 +360,8 @@ class StreamManager:
             )
             if current_tokens <= hard_limit:
                 return current, current_tokens
+        except SessionError:
+            raise
         except Exception as exc:
             logger.warning("Emergency compression pass failed (non-fatal): %s", exc)
 
@@ -521,6 +539,7 @@ class StreamManager:
             self._active_connections.pop(connection_id, None)
             logger.info("WebSocket cleaned up: %s", connection_id)
 
+    @reset_identity_after_turn
     @runs_a_turn
     async def _handle_message(
         self,
@@ -539,6 +558,7 @@ class StreamManager:
         """
         from db.models import EngineChatSession, EngineChatMessage
 
+        attachment_ids = attachment_ids or []
         accumulator = StreamAccumulator(started_at=time.monotonic())
 
         trace_token = None
@@ -579,10 +599,6 @@ class StreamManager:
             accumulator.model = session.model or self.config.default_model
             trace_id = f"tr_{uuid.uuid4().hex[:12]}"
             trace_token = _stream_trace_id_ctx.set(trace_id)
-
-            # Signal frontend to create streaming message bubble
-            if not attachment_ids:
-                await self._send_json(websocket, {"type": "stream_start"})
 
             if client_message_id:
                 existing_user_result = await db.execute(
@@ -661,32 +677,8 @@ class StreamManager:
                     if trace_token is not None:
                         _stream_trace_id_ctx.reset(trace_token)
                     return
-                await self._send_json(websocket, {"type": "stream_start"})
-
-            # Persist user message (with dedup)
+            # Commit the input and active-turn marker before context work or dispatch.
             now = datetime.now(timezone.utc)
-            dedup_cutoff = now - __import__('datetime').timedelta(seconds=5)
-            if not attachment_ids:
-                dup_check = await db.execute(
-                    select(EngineChatMessage.id)
-                    .where(
-                        EngineChatMessage.session_id == uuid.UUID(session_id),
-                        EngineChatMessage.role == "user",
-                        EngineChatMessage.content == content,
-                        EngineChatMessage.created_at >= dedup_cutoff,
-                    )
-                    .limit(1)
-                )
-                if dup_check.scalar_one_or_none() is not None:
-                    logger.warning("Duplicate user message suppressed (streaming) %s", session_id)
-                    await self._send_json(websocket, {
-                        "type": "error",
-                        "message": "Duplicate message — same content sent within 5s",
-                    })
-                    if trace_token is not None:
-                        _stream_trace_id_ctx.reset(trace_token)
-                    return
-
             user_msg_id = uuid.uuid4()
             user_msg = EngineChatMessage(
                 id=user_msg_id,
@@ -700,77 +692,66 @@ class StreamManager:
                 },
                 created_at=now,
             )
-            db.add(user_msg)
-            try:
-                await db.flush()
-            except Exception as flush_err:
-                from sqlalchemy.exc import IntegrityError
 
-                if not isinstance(flush_err, IntegrityError) or not client_message_id:
-                    raise
-                await db.rollback()
-                logger.info(
-                    "Idempotent race detected; replaying existing turn for session=%s client_message_id=%s",
-                    session_id,
-                    client_message_id,
+            def update_start(locked_session):
+                if not locked_session.title and (locked_session.message_count or 0) == 0:
+                    title = " ".join(content.strip().replace("\n", " ").split())
+                    locked_session.title = title if len(title) <= 80 else title[:77] + "..."
+                locked_session.message_count = (locked_session.message_count or 0) + 1
+                locked_session.updated_at = now
+
+            try:
+                from aria_engine.allowance import turn_class
+
+                tracked_turn = await track_turn(
+                    db,
+                    session_id=uuid.UUID(session_id),
+                    user_message=user_msg,
+                    request_class=turn_class(),
+                    duplicate_window_seconds=5 if not attachment_ids else None,
+                    update_session=update_start,
                 )
-                async with self._db_factory() as db_retry:
-                    existing_user_result = await db_retry.execute(
-                        select(EngineChatMessage)
-                        .where(
-                            EngineChatMessage.session_id == uuid.UUID(session_id),
-                            EngineChatMessage.role == "user",
-                            or_(
-                                EngineChatMessage.client_message_id == client_message_id,
-                                and_(
-                                    EngineChatMessage.client_message_id.is_(None),
-                                    EngineChatMessage.metadata_json["client_message_id"].astext == client_message_id,
-                                ),
-                            ),
-                        )
-                        .order_by(EngineChatMessage.created_at.desc())
-                        .limit(1)
-                    )
-                    existing_user = existing_user_result.scalar_one_or_none()
-                    if existing_user is not None:
-                        if attachment_ids:
-                            existing_ids = [
-                                item.get("id") for item in (existing_user.metadata_json or {}).get("attachments", [])
-                            ]
-                            if existing_ids != attachment_ids or existing_user.content != content:
-                                await self._send_json(websocket, {
-                                    "type": "error", "message": "Message ID was already used for a different draft.",
-                                })
-                                if trace_token is not None:
-                                    _stream_trace_id_ctx.reset(trace_token)
-                                return
+            except DuplicateTurn as exc:
+                if client_message_id and exc.client_message_id == client_message_id:
+                    existing = await db.get(EngineChatMessage, exc.user_message_id)
+                    if existing is not None:
+                        existing_ids = [
+                            item.get("id")
+                            for item in (existing.metadata_json or {}).get("attachments", [])
+                        ]
+                        if existing.content != content or existing_ids != attachment_ids:
+                            await self._send_json(websocket, {
+                                "type": "error",
+                                "message": "Message ID was already used for a different draft.",
+                            })
+                            return
                         await self._send_json(websocket, {
                             "type": "idempotent_replay",
                             "client_message_id": client_message_id,
                         })
-                        replayed = await self._replay_existing_turn(
-                            db=db_retry,
+                        if await self._replay_existing_turn(
+                            db=db,
                             websocket=websocket,
                             session_id=session_id,
-                            user_message=existing_user,
+                            user_message=existing,
                             model=session.model or self.config.default_model,
-                        )
-                        if replayed:
+                        ):
                             if attachment_ids:
                                 await self._send_json(websocket, {
-                                    "type": "attachments_accepted", "client_message_id": client_message_id,
+                                    "type": "attachments_accepted",
+                                    "client_message_id": client_message_id,
                                 })
-                            if trace_token is not None:
-                                _stream_trace_id_ctx.reset(trace_token)
                             return
-
                 await self._send_json(websocket, {
                     "type": "error",
                     "message": "Duplicate message is still processing; retry shortly",
                 })
-                if trace_token is not None:
-                    _stream_trace_id_ctx.reset(trace_token)
                 return
+
+            # A replay above is the only pre-turn response; every new accepted turn
+            # now has a committed origin and marker before the UI or provider sees it.
+            await authorize_turn_work(self._db_factory, tracked_turn)
+            await self._send_json(websocket, {"type": "stream_start"})
 
             # Per-agent skill filtering (mirrors ChatEngine logic)
             allowed_skills = None
@@ -795,6 +776,7 @@ class StreamManager:
                 tool_tokens=tool_schema_tokens(
                     self.gateway, session.model or self.config.default_model, tools_for_llm,
                 ),
+                turn=tracked_turn,
             )
             if attachments:
                 expected = chat_attachments.content(session_id, content, attachments)
@@ -821,6 +803,9 @@ class StreamManager:
             total_tool_failures = 0
             max_total_tool_failures = 8
             intermediate_assistant_count = 0
+            accounted_input_tokens = 0
+            accounted_output_tokens = 0
+            accounted_cost = 0.0
             # S-102: per-iteration boundaries so the UI can replay reasoning and
             # tool cards in order. Step i owns thinking[previous end:end] and the
             # tool calls from first_call up to the next step's first_call.
@@ -941,6 +926,7 @@ class StreamManager:
                         messages=messages,
                         hard_limit=_model_hard_limit - _tool_tokens,  # what the schemas leave to the messages
                         token_count=iteration_input_tokens - _tool_tokens,
+                        turn=tracked_turn,
                     )
                     iteration_input_tokens += _tool_tokens
                     if iteration_input_tokens > _model_hard_limit:
@@ -999,7 +985,10 @@ class StreamManager:
                         session_id, iteration_input_tokens, _pct, _model_hard_limit,
                     )
 
+                stream_error: LLMError | None = None
                 try:
+                    await db.commit()
+                    await authorize_turn_work(self._db_factory, tracked_turn)
                     async for chunk in self.gateway.stream(
                         messages=messages,
                         model=session.model,
@@ -1013,6 +1002,9 @@ class StreamManager:
                         if not await self._is_connected(websocket):
                             logger.warning("Client disconnected during stream")
                             break
+
+                        if chunk.thinking or chunk.content or chunk.tool_call_delta:
+                            await authorize_turn_work(self._db_factory, tracked_turn)
 
                         # Stream thinking tokens
                         if chunk.thinking:
@@ -1047,7 +1039,7 @@ class StreamManager:
                         "type": "error",
                         "message": f"LLM error: {e}",
                     })
-                    break
+                    stream_error = e
                 finally:
                     # Recorded even when the stream fails part-way, so reasoning
                     # already shown to the client keeps its position.
@@ -1055,6 +1047,43 @@ class StreamManager:
                         "end": len(accumulator.thinking),
                         "first_call": len(accumulator.tool_calls),
                     })
+
+                if stream_error is not None:
+                    if accumulator.content or accumulator.thinking or accumulator.tool_calls:
+                        partial_metadata: dict[str, Any] = {
+                            "turn_id": str(tracked_turn.turn_id),
+                            "turn_phase": "partial",
+                        }
+                        if (
+                            activity_steps
+                            and (accumulator.thinking or accumulator.tool_calls)
+                            and activity_steps[-1]["end"] == len(accumulator.thinking)
+                        ):
+                            partial_metadata["activity_steps"] = activity_steps
+                        partial_msg = EngineChatMessage(
+                            id=uuid.uuid4(),
+                            session_id=uuid.UUID(session_id),
+                            role="assistant",
+                            content=accumulator.content,
+                            thinking=accumulator.thinking or None,
+                            tool_calls=accumulator.tool_calls or None,
+                            model=accumulator.model,
+                            latency_ms=accumulator.latency_ms,
+                            metadata_json=partial_metadata,
+                            created_at=datetime.now(timezone.utc),
+                        )
+
+                        def update_partial(locked_session):
+                            locked_session.message_count = (locked_session.message_count or 0) + 1
+                            locked_session.updated_at = datetime.now(timezone.utc)
+
+                        await persist_turn_message(
+                            db,
+                            tracked_turn,
+                            partial_msg,
+                            update_session=update_partial,
+                        )
+                    return
 
                 # Provider streaming usage is often unavailable; estimate so
                 # telemetry/session totals are not reported as zero.
@@ -1082,6 +1111,8 @@ class StreamManager:
                     # Fallback only when streamed deltas were present but incomplete.
                     if not resolved_tool_calls:
                         try:
+                            await db.commit()
+                            await authorize_turn_work(self._db_factory, tracked_turn)
                             llm_response = await self.gateway.complete(
                                 messages=messages,
                                 model=session.model,
@@ -1097,11 +1128,16 @@ class StreamManager:
                                 "type": "error",
                                 "message": f"Tool call LLM error: {e}",
                             })
-                            break
+                            return
 
                         if not llm_response.tool_calls:
                             # No tool calls after all — use the response content
                             accumulator.content = llm_response.content
+                            accumulator.input_tokens += int(llm_response.input_tokens or 0)
+                            accumulator.output_tokens += int(llm_response.output_tokens or 0)
+                            accumulator.cost_usd += float(llm_response.cost_usd or 0.0)
+                            accumulator.recorded_input_tokens += int(llm_response.input_tokens or 0)
+                            accumulator.recorded_output_tokens += int(llm_response.output_tokens or 0)
                             if llm_response.thinking:
                                 # Replaced reasoning no longer matches the streamed boundaries
                                 activity_steps.clear()
@@ -1174,16 +1210,43 @@ class StreamManager:
                         tokens_output=fallback_tokens_out,
                         cost=fallback_cost,
                         latency_ms=accumulator.latency_ms,
+                        metadata_json={
+                            "turn_id": str(tracked_turn.turn_id),
+                            "turn_phase": "intermediate",
+                        },
                         created_at=datetime.now(timezone.utc),
                     )
-                    db.add(intermediate_msg)
-                    await db.flush()
+
+                    input_delta = accumulator.input_tokens - accounted_input_tokens
+                    output_delta = accumulator.output_tokens - accounted_output_tokens
+                    cost_delta = accumulator.cost_usd - accounted_cost
+
+                    def update_intermediate(locked_session):
+                        locked_session.message_count = (locked_session.message_count or 0) + 1
+                        locked_session.total_tokens = (
+                            (locked_session.total_tokens or 0) + input_delta + output_delta
+                        )
+                        locked_session.total_cost = (
+                            float(locked_session.total_cost or 0) + cost_delta
+                        )
+                        locked_session.updated_at = datetime.now(timezone.utc)
+
+                    await persist_turn_message(
+                        db,
+                        tracked_turn,
+                        intermediate_msg,
+                        update_session=update_intermediate,
+                    )
+                    accounted_input_tokens = accumulator.input_tokens
+                    accounted_output_tokens = accumulator.output_tokens
+                    accounted_cost = accumulator.cost_usd
                     intermediate_assistant_count += 1
 
                     for tc in resolved_tool_calls:
                         fn_name = tc["function"]["name"]
 
                         # Notify client about tool call
+                        await authorize_turn_work(self._db_factory, tracked_turn)
                         await self._send_json(websocket, {
                             "type": "tool_call",
                             "name": fn_name,
@@ -1241,6 +1304,8 @@ class StreamManager:
                                     error_type="CapabilityDenied",
                                 )
                             else:
+                                await db.commit()
+                                await authorize_turn_work(self._db_factory, tracked_turn)
                                 tool_result = await turn_tools.execute(
                                     tool_call_id=tc["id"],
                                     function_name=fn_name,
@@ -1248,6 +1313,8 @@ class StreamManager:
                                 )
                         else:
                             # No capability filtering configured — execute directly
+                            await db.commit()
+                            await authorize_turn_work(self._db_factory, tracked_turn)
                             tool_result = await turn_tools.execute(
                                 tool_call_id=tc["id"],
                                 function_name=fn_name,
@@ -1282,14 +1349,6 @@ class StreamManager:
                                         delegation_blocked_reason,
                                     )
 
-                        accumulator.tool_results.append({
-                            "tool_call_id": tool_result.tool_call_id,
-                            "name": tool_result.name,
-                            "content": tool_result.content,
-                            "success": tool_result.success,
-                            "duration_ms": tool_result.duration_ms,
-                        })
-
                         # Track tool in exec trace
                         tool_node_id = f"tool_{tc['id']}"
                         _exec_trace["tools"].append({
@@ -1321,6 +1380,42 @@ class StreamManager:
                             result_count=getattr(tool_result, "result_count", None),
                         ), name=f"telemetry-stream-skill-{fn_name}")
 
+                        # Commit before notifying the client so erasure/fencing wins.
+                        tool_msg = EngineChatMessage(
+                            id=uuid.uuid4(),
+                            session_id=uuid.UUID(session_id),
+                            role="tool",
+                            content=tool_result.content,
+                            tool_results={
+                                "tool_call_id": tc["id"],
+                                "name": fn_name,
+                            },
+                            latency_ms=tool_result.duration_ms,
+                            metadata_json={
+                                "turn_id": str(tracked_turn.turn_id),
+                                "turn_phase": "tool_result",
+                            },
+                            created_at=datetime.now(timezone.utc),
+                        )
+
+                        def update_tool_result(locked_session):
+                            locked_session.message_count = (locked_session.message_count or 0) + 1
+                            locked_session.updated_at = datetime.now(timezone.utc)
+
+                        await persist_turn_message(
+                            db,
+                            tracked_turn,
+                            tool_msg,
+                            update_session=update_tool_result,
+                        )
+                        accumulator.tool_results.append({
+                            "tool_call_id": tool_result.tool_call_id,
+                            "name": tool_result.name,
+                            "content": tool_result.content,
+                            "success": tool_result.success,
+                            "duration_ms": tool_result.duration_ms,
+                        })
+
                         # Notify client about tool result
                         parsed_content = None
                         content_error = None
@@ -1351,21 +1446,6 @@ class StreamManager:
                             "tool_call_id": tool_result.tool_call_id,
                             "content": tool_result.content,
                         })
-
-                        # Persist tool message
-                        tool_msg = EngineChatMessage(
-                            id=uuid.uuid4(),
-                            session_id=uuid.UUID(session_id),
-                            role="tool",
-                            content=tool_result.content,
-                            tool_results={
-                                "tool_call_id": tc["id"],
-                                "name": fn_name,
-                            },
-                            latency_ms=tool_result.duration_ms,
-                            created_at=datetime.now(timezone.utc),
-                        )
-                        db.add(tool_msg)
 
                     # Reset accumulator content for next stream
                     accumulator.content = ""
@@ -1421,6 +1501,8 @@ class StreamManager:
                 or self._looks_like_promised_action_without_execution(accumulator.content)
             ):
                 try:
+                    await db.commit()
+                    await authorize_turn_work(self._db_factory, tracked_turn)
                     if delegation_blocked_reason:
                         messages.append({
                             "role": "system",
@@ -1452,6 +1534,8 @@ class StreamManager:
                     accumulator.cost_usd += float(summary_response.cost_usd or 0.0)
                     accumulator.recorded_input_tokens += int(summary_response.input_tokens or 0)
                     accumulator.recorded_output_tokens += int(summary_response.output_tokens or 0)
+                except SessionError:
+                    raise
                 except Exception as summary_err:
                     logger.warning("Streaming summary fallback failed for %s: %s", session_id, summary_err)
 
@@ -1503,6 +1587,12 @@ class StreamManager:
                 and activity_steps[-1]["end"] == len(accumulator.thinking)
             ):
                 _trace_meta["activity_steps"] = activity_steps
+            _trace_meta["turn_id"] = str(tracked_turn.turn_id)
+            _trace_meta["turn_phase"] = "final"
+            _trace_meta["turn_completion"] = {
+                "user_message_id": str(tracked_turn.user_message_id),
+                "finish_reason": accumulator.finish_reason,
+            }
 
             assistant_msg_id = uuid.uuid4()
             # Some free-tier models leak a stray {"message": "..."} JSON
@@ -1532,53 +1622,31 @@ class StreamManager:
                 metadata_json=_trace_meta if _trace_meta else {},
                 created_at=datetime.now(timezone.utc),
             )
-            db.add(assistant_msg)
 
-            # Commit messages first (critical data).
-            await db.commit()
+            input_delta = accumulator.input_tokens - accounted_input_tokens
+            output_delta = accumulator.output_tokens - accounted_output_tokens
+            cost_delta = accumulator.cost_usd - accounted_cost
+
+            def update_final(locked_session):
+                locked_session.message_count = (locked_session.message_count or 0) + 1
+                locked_session.total_tokens = (
+                    (locked_session.total_tokens or 0) + input_delta + output_delta
+                )
+                locked_session.total_cost = (
+                    float(locked_session.total_cost or 0) + cost_delta
+                )
+                locked_session.updated_at = datetime.now(timezone.utc)
+
+            await complete_turn(
+                db,
+                tracked_turn,
+                assistant_msg,
+                update_session=update_final,
+            )
             if attachments:
                 await self._send_json(websocket, {
                     "type": "attachments_accepted", "client_message_id": client_message_id,
                 })
-
-            # ── Update session counters (separate transaction) ────────────
-            # Done in its own transaction so a transient lock/deadlock doesn't
-            # roll back the already-committed messages.
-            try:
-                async with self._db_factory() as db2:
-                    from sqlalchemy import update, func
-                    msg_count = 2 + len(accumulator.tool_results) + intermediate_assistant_count
-
-                    values: dict[str, Any] = {
-                        "message_count": func.coalesce(EngineChatSession.message_count, 0) + msg_count,
-                        "total_tokens": (
-                            func.coalesce(EngineChatSession.total_tokens, 0)
-                            + accumulator.input_tokens
-                            + accumulator.output_tokens
-                        ),
-                        "total_cost": func.coalesce(EngineChatSession.total_cost, 0.0) + accumulator.cost_usd,
-                        "updated_at": datetime.now(timezone.utc),
-                    }
-
-                    # Auto-title on first message
-                    if not session.title and (session.message_count or 0) <= msg_count:
-                        title = content.strip().replace("\n", " ")
-                        title = " ".join(title.split())
-                        if len(title) > 80:
-                            title = title[:77] + "..."
-                        values["title"] = title
-
-                    await db2.execute(
-                        update(EngineChatSession)
-                        .where(EngineChatSession.id == uuid.UUID(session_id))
-                        .values(**values)
-                    )
-                    await db2.commit()
-            except Exception as counter_err:
-                logger.warning(
-                    "Session counter update failed for %s (messages safe): %s",
-                    session_id, counter_err,
-                )
 
             # Telemetry → aria_data.model_usage. The gateway writes one row per attempt; this row
             # is the turn (never counted as a request) and holds what no attempt row holds: the
@@ -1648,46 +1716,46 @@ class StreamManager:
         model: str,
     ) -> bool:
         """Replay a previously completed turn for idempotent client retries."""
-        from db.models import EngineChatMessage
+        from db.models import (
+            EngineChatMessage,
+            EngineChatTurnCompletion,
+            EngineChatTurnOrigin,
+        )
         from sqlalchemy import select
 
-        result = await db.execute(
-            select(EngineChatMessage)
-            .where(
-                EngineChatMessage.session_id == uuid.UUID(session_id),
-                EngineChatMessage.created_at >= user_message.created_at,
+        sid = uuid.UUID(session_id)
+        turn_id = await db.scalar(
+            select(EngineChatTurnOrigin.turn_id).where(
+                EngineChatTurnOrigin.session_id == sid,
+                EngineChatTurnOrigin.user_message_id == user_message.id,
             )
-            .order_by(EngineChatMessage.created_at.asc(), EngineChatMessage.id.asc())
-            .limit(200)
         )
-        window = result.scalars().all()
-        assistant_msg = None
-
-        for msg in window:
-            if msg.role == "user" and msg.id != user_message.id:
-                break
-
-            if msg.role == "tool":
-                tr = msg.tool_results or {}
-                await self._send_json(websocket, {
-                    "type": "tool_result",
-                    "name": tr.get("name", "tool"),
-                    "id": tr.get("tool_call_id", ""),
-                    "success": True,
-                    "content": msg.content,
-                    "result": msg.content,
-                    "status": "success",
-                    "error": None,
-                    "duration_ms": msg.latency_ms or 0,
-                    "tool_call_id": tr.get("tool_call_id", ""),
-                })
-                continue
-
-            if msg.role == "assistant":
-                assistant_msg = msg
-                break
-
+        if turn_id is None:
+            return False
+        assistant_msg = await db.scalar(
+            select(EngineChatMessage)
+            .join(
+                EngineChatTurnCompletion,
+                EngineChatTurnCompletion.assistant_message_id == EngineChatMessage.id,
+            )
+            .where(
+                EngineChatTurnCompletion.session_id == sid,
+                EngineChatTurnCompletion.turn_id == turn_id,
+                EngineChatMessage.session_id == sid,
+                EngineChatMessage.role == "assistant",
+            )
+        )
         if assistant_msg is None:
+            return False
+        metadata = assistant_msg.metadata_json or {}
+        completion = metadata.get("turn_completion") if isinstance(metadata, dict) else None
+        if (
+            not isinstance(metadata, dict)
+            or metadata.get("turn_id") != str(turn_id)
+            or metadata.get("turn_phase") != "final"
+            or not isinstance(completion, dict)
+            or completion.get("user_message_id") != str(user_message.id)
+        ):
             return False
 
         if assistant_msg.content:
@@ -1780,6 +1848,7 @@ class StreamManager:
         session,
         current_content: str,
         tool_tokens: int = 0,
+        turn=None,
     ) -> list[dict[str, Any]]:
         """Build conversation context from DB messages + semantic memory."""
         from db.models import EngineChatMessage
@@ -1924,6 +1993,7 @@ class StreamManager:
                 messages=messages,
                 token_count=estimated_tokens,
                 soft_threshold=_compression_threshold,
+                turn=turn,
             )
 
         # Last step: eviction and compression above can separate tool calls from results.

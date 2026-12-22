@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
 
@@ -167,6 +168,75 @@ def test_memory_graph_filters_survive_refresh_in_a_browser(browser, dashboard, w
         assert seen.errors == []
     finally:
         page.close()
+
+
+@pytest.mark.parametrize(("item_type", "prefix", "withheld", "width"), [
+    ("semantic_memory", "sem_", False, 1440),
+    ("kv_memory", "kv_", True, 390),
+])
+def test_memory_graph_opens_selected_source_in_an_offline_browser(browser, item_type, prefix, withheld, width):
+    from jinja2 import ChoiceLoader, DictLoader, Environment, FileSystemLoader
+
+    source_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    templates = ROOT / "src/web/templates"
+    base = """<!doctype html><html><head>{% block extra_css %}{% endblock %}
+    <script>const API_BASE_URL = '/api'; function pollWhenVisible() {}</script></head>
+    <body>{% block content %}{% endblock %}{% block extra_js %}{% endblock %}</body></html>"""
+    env = Environment(loader=ChoiceLoader([DictLoader({"base.html": base}), FileSystemLoader(templates)]))
+    graph_html = env.get_template("memory_graph.html").render()
+    search_html = env.get_template("memory_search.html").render()
+    graph = {
+        "nodes": [{"id": prefix + source_id, "type": item_type, "label": "Relationship", "category": "story"}],
+        "edges": [], "stats": {"total_nodes": 1, "by_type": {item_type: 1}, "categories": ["story"]},
+    }
+    item_requests = []
+    unexpected = []
+    def answer(route):
+        url = urlsplit(route.request.url)
+        if url.hostname != "aria.invalid":
+            unexpected.append(route.request.url)
+            return route.abort()
+        if url.path == "/memory-graph":
+            return route.fulfill(content_type="text/html", body=graph_html)
+        if url.path == "/memory-search":
+            return route.fulfill(content_type="text/html", body=search_html)
+        if url.path == "/static/js/vis-network.min.js":
+            return route.fulfill(
+                content_type="application/javascript",
+                body=(ROOT / "src/web/static/js/vis-network.min.js").read_text(),
+            )
+        if url.path == "/api/memory-graph":
+            return route.fulfill(json=graph)
+        if url.path == "/api/memory-search/item":
+            item_requests.append(parse_qs(url.query))
+            if withheld:
+                return route.fulfill(status=404, json={"detail": "withheld"})
+            return route.fulfill(json={
+                "type": item_type, "id": source_id, "title": "Relationship",
+                "text": "Full source text", "metadata": {},
+            })
+        unexpected.append(route.request.url)
+        return route.abort()
+
+    with browser.new_context(viewport={"width": width, "height": 900}) as context:
+        page = context.new_page()
+        errors = []
+        page.on("pageerror", lambda error: errors.append(str(error)))
+        page.route("**/*", answer)
+        page.goto("https://aria.invalid/memory-graph")
+        page.locator("#search-input").fill("Relationship")
+        page.locator(".search-result-item").click()
+        link = page.get_by_role("link", name="Open source in Memory Search")
+        assert link.get_attribute("href") == f"/memory-search?type={item_type}&id={source_id}"
+        assert item_requests == []
+        link.click()
+        if withheld:
+            assert "removed, or withheld" in page.locator("#itemNote").inner_text()
+        else:
+            assert page.locator("#itemText").inner_text() == "Full source text"
+        assert item_requests == [{"type": [item_type], "id": [source_id]}]
+        assert unexpected == []
+        assert errors == []
 
 
 if __name__ == "__main__":

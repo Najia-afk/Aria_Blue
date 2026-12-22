@@ -36,20 +36,37 @@ def _llm_response(**fields):
 
 
 class _Result:
-    def __init__(self, value):
+    def __init__(self, value=None, scalar_rows=()):
         self._value = value
+        self._scalar_rows = list(scalar_rows)
 
     def scalar_one_or_none(self):
         return self._value
 
+    def scalar_one(self):
+        if self._value is None:
+            raise AssertionError("Expected exactly one row in the test store.")
+        return self._value
+
+    def scalars(self):
+        return SimpleNamespace(all=lambda: self._scalar_rows)
+
 
 class _FakeDb:
-    """One shared fake for every ``async with db_factory()`` block."""
+    """One stateful fake for every transaction in the durable streamed turn."""
 
     def __init__(self, session):
-        self._pending = [session]  # first query loads the session row
+        if not hasattr(session, "id"):
+            session.id = uuid.uuid4()
+        if not isinstance(getattr(session, "active_turns", None), dict):
+            session.active_turns = {}
+        self._session = session
         self.added = []
         self.statements = []
+        self.operations = []
+        self._messages = {}
+        self._origins = {}
+        self._completions = {}
 
     async def __aenter__(self):
         return self
@@ -57,17 +74,61 @@ class _FakeDb:
     async def __aexit__(self, *exc):
         return False
 
-    async def execute(self, _stmt):
-        self.statements.append(_stmt)
-        return _Result(self._pending.pop(0) if self._pending else None)
+    async def execute(self, statement):
+        from db.models import EngineChatMessage, EngineChatSession, EngineChatTurnOrigin
+
+        self.statements.append(statement)
+        self.operations.append(("execute", statement))
+        descriptions = getattr(statement, "column_descriptions", ())
+        if not descriptions:
+            return _Result()
+        description = descriptions[0]
+        entity = description.get("entity")
+        name = description.get("name")
+        if entity is EngineChatSession:
+            return _Result(self._session, [self._session])
+        if entity is EngineChatMessage and name == "EngineChatMessage":
+            message = next(
+                (value for value in self._messages.values() if value.role == "user"),
+                None,
+            )
+            return _Result(message)
+        if entity is EngineChatTurnOrigin and name == "EngineChatTurnOrigin":
+            return _Result(next(iter(self._origins.values()), None))
+        return _Result()
+
+    async def scalar(self, statement):
+        self.operations.append(("scalar", statement))
+        if "SHOW transaction_isolation" in str(statement):
+            return "read committed"
+        from db.models import EngineChatTurnCompletion
+
+        descriptions = getattr(statement, "column_descriptions", ())
+        if not descriptions:
+            return None
+        description = descriptions[0]
+        if description.get("entity") is EngineChatTurnCompletion:
+            completion = next(iter(self._completions.values()), None)
+            return completion.turn_id if completion is not None else None
+        return None
 
     def add(self, row):
+        from db.models import EngineChatMessage, EngineChatTurnCompletion, EngineChatTurnOrigin
+
         self.added.append(row)
+        self.operations.append(("add", row))
+        if isinstance(row, EngineChatMessage):
+            self._messages[row.id] = row
+        elif isinstance(row, EngineChatTurnOrigin):
+            self._origins[(row.session_id, row.turn_id)] = row
+        elif isinstance(row, EngineChatTurnCompletion):
+            self._completions[(row.session_id, row.turn_id)] = row
 
     async def flush(self):
         return None
 
     async def commit(self):
+        self.operations.append(("commit", None))
         return None
 
 
@@ -92,15 +153,24 @@ class _FakeGateway:
         return self._completions.pop(0)
 
 
-def _run_turn(streaming, streams, completions=(), repair_enabled=True, tool_result=None, executions=None):
+def _run_turn(
+    streaming, streams, completions=(), repair_enabled=True, tool_result=None,
+    executions=None, dbs=None,
+):
     """Run one turn; return (WebSocket events, final assistant row)."""
     from starlette.websockets import WebSocketState
 
+    session_id = uuid.uuid4()
     session = SimpleNamespace(
+        id=session_id, active_turns={}, session_type="interactive",
+        metadata_json={}, privacy_mode="normal",
         status="active", ended_at=None, model="test-model", temperature=0.2,
         max_tokens=256, agent_id=None, title="t", message_count=0,
+        total_tokens=0, total_cost=0,
     )
     db = _FakeDb(session)
+    if dbs is not None:
+        dbs.append(db)
 
     async def _execute(tool_call_id, function_name, arguments):
         if executions is not None:
@@ -129,9 +199,9 @@ def _run_turn(streaming, streams, completions=(), repair_enabled=True, tool_resu
         events.append(json.loads(payload))
 
     websocket = SimpleNamespace(client_state=WebSocketState.CONNECTED, send_text=_send_text)
-    asyncio.run(manager._handle_message(websocket, str(uuid.uuid4()), "hi", enable_thinking=True))
+    asyncio.run(manager._handle_message(websocket, str(session_id), "hi", enable_thinking=True))
 
-    final_row = [row for row in db.added if row.role == "assistant"][-1]
+    final_row = [row for row in db.added if getattr(row, "role", None) == "assistant"][-1]
     return events, final_row
 
 
@@ -212,8 +282,10 @@ def test_attachment_turn_reaches_stream_with_strict_model_or_fails_explicitly(
     meta = files.load(sid, item["id"])
     monkeypatch.setattr(files, "prepare_for_send", AsyncMock(return_value=[meta]))
     session = SimpleNamespace(
+        id=uuid.UUID(sid), active_turns={},
         status="active", ended_at=None, model="test-model", temperature=0.2,
         max_tokens=256, agent_id=None, title="t", message_count=0,
+        total_tokens=0, total_cost=0,
     )
     db = _FakeDb(session)
     manager = streaming.StreamManager.__new__(streaming.StreamManager)
@@ -247,7 +319,8 @@ def test_attachment_turn_reaches_stream_with_strict_model_or_fails_explicitly(
         assert sent[0]["strict_model"] is True
         assert sent[0]["messages"][0]["content"] == multimodal
         assert any(event["type"] == "attachments_accepted" for event in events)
-        assert db.added[0].metadata_json["attachments"][0]["id"] == item["id"]
+        user_message = next(row for row in db.added if getattr(row, "role", None) == "user")
+        assert user_message.metadata_json["attachments"][0]["id"] == item["id"]
     else:
         assert sent == []
         assert any("context budget" in event.get("message", "") for event in events)
@@ -292,17 +365,45 @@ def test_activity_summary_answer_replaces_live_text_when_repair_is_disabled(stre
 
 def test_activity_steps_survive_a_stream_error_after_tools(streaming):
     chunk = streaming.StreamChunk
-    events, final_row = _run_turn(streaming, [
-        [chunk(thinking="A"), _tool_delta(streaming, 0, "x", call_id="call_x")],
-        [chunk(thinking="B"), streaming.LLMError("provider went away")],
-    ])
+    stores = []
+    events, partial_row = _run_turn(
+        streaming,
+        [
+            [chunk(thinking="A"), _tool_delta(streaming, 0, "x", call_id="call_x")],
+            [chunk(thinking="B"), streaming.LLMError("provider went away")],
+        ],
+        dbs=stores,
+    )
+    db = stores[0]
 
     assert [e["type"] for e in events if e["type"] == "error"] == ["error"]
-    assert final_row.thinking == "AB"
-    assert final_row.metadata_json["activity_steps"] == [
+    assert partial_row.thinking == "AB"
+    assert partial_row.metadata_json["activity_steps"] == [
         {"end": 1, "first_call": 0},
         {"end": 2, "first_call": 1},
     ]
+    assert partial_row.metadata_json["turn_phase"] == "partial"
+    assert partial_row.metadata_json["turn_id"] == str(next(iter(db._origins.values())).turn_id)
+    assert partial_row.tool_results is None
+    assert "turn_completion" not in partial_row.metadata_json
+    assert db._session.active_turns == {partial_row.metadata_json["turn_id"]: "unknown"}
+    assert db._completions == {}
+    partial_add = next(
+        index for index, (operation, row) in enumerate(db.operations)
+        if operation == "add" and row is partial_row
+    )
+    previous_commit = max(
+        index for index, (operation, _) in enumerate(db.operations[:partial_add])
+        if operation == "commit"
+    )
+    from db.models import EngineChatSession
+
+    assert any(
+        operation == "execute"
+        and statement.column_descriptions[0].get("entity") is EngineChatSession
+        and statement._for_update_arg is not None
+        for operation, statement in db.operations[previous_commit + 1:partial_add]
+    )
 
 
 def test_turn_usage_row_holds_only_what_the_gateway_rows_do_not(streaming, monkeypatch):

@@ -114,6 +114,7 @@
     }
     @media (max-width: 900px) {
         .graph-layout { grid-template-columns: 1fr; height: auto; }
+        .graph-container { height: 500px; }
     }
     .graph-container {
         background: var(--bg-secondary);
@@ -299,6 +300,7 @@
                         <div class="field-label">Extra</div>
                         <div class="field-value" id="detail-extra" style="font-family:monospace;font-size:0.75rem;white-space:pre-wrap;"></div>
                     </div>
+                    <a id="node-source-link" hidden>Open source in Memory Search</a>
                 </div>
             </div>
         </div>
@@ -370,6 +372,7 @@ let edgesDS = null;
 let currentLayout = 'physics';
 let activeTypes = new Set(Object.keys(TYPE_COLOR));
 let graphRequest = 0;
+let selectedNodeId = null;
 
 // ── Utilities ─────────────────────────────────────────────────────────────────
 function esc(s) {
@@ -470,6 +473,9 @@ function applyFilter() {
     const ids = new Set(filtered.map(n => n.id));
     const filteredEdges = allEdges.filter(e => ids.has(e.from) && ids.has(e.to));
     drawGraph(filtered, filteredEdges);
+    if (selectedNodeId !== null) {
+        onNodeClick({ nodes: ids.has(selectedNodeId) ? [selectedNodeId] : [] });
+    }
 }
 
 function drawGraph(nodes, edges) {
@@ -587,15 +593,31 @@ function toggleLayout() {
 }
 
 // ── Node inspector ────────────────────────────────────────────────────────────
+function sourceHref(node) {
+    const prefix = node.type === 'semantic_memory' ? 'sem_' : node.type === 'kv_memory' ? 'kv_' : null;
+    if (!prefix || typeof node.id !== 'string' || !node.id.startsWith(prefix)) return null;
+    const id = node.id.slice(prefix.length);
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id)) return null;
+    return `/memory-search?type=${encodeURIComponent(node.type)}&id=${encodeURIComponent(id)}`;
+}
+
 function onNodeClick(params) {
-    if (params.nodes.length === 0) {
+    const node = params.nodes.length ? allNodes.find(n => n.id === params.nodes[0]) : null;
+    const link = document.getElementById('node-source-link');
+    link.hidden = true;
+    link.removeAttribute('href');
+    if (!node) {
+        selectedNodeId = null;
         document.getElementById('no-selection').style.display = 'block';
         document.getElementById('node-detail').classList.remove('active');
         return;
     }
-    const nodeId = params.nodes[0];
-    const node = allNodes.find(n => n.id === nodeId);
-    if (!node) return;
+    selectedNodeId = node.id;
+    const href = sourceHref(node);
+    if (href) {
+        link.href = href;
+        link.hidden = false;
+    }
 
     document.getElementById('no-selection').style.display = 'none';
     document.getElementById('node-detail').classList.add('active');

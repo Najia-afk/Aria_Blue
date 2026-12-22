@@ -27,6 +27,8 @@ from agents_sync import declared_agents
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_engine.tickets import catalog
+from aria_engine.tickets.delegation_guard import chat_child_matches as _chat_child_matches
+from aria_engine.tickets.delegation_guard import claim_context as _claim_context
 from aria_engine.turns_in_progress import is_running
 from auth import key_class
 from db.models import (
@@ -288,7 +290,9 @@ async def _events(db: AsyncSession, ids: list) -> dict:
 async def _entry(db: AsyncSession, entry_id: str) -> TicketQueueEntry:
     """An entry, locked for the change that follows."""
     entry = (await db.execute(
-        select(TicketQueueEntry).where(TicketQueueEntry.id == _uuid(entry_id, "entry_id")).with_for_update()
+        select(TicketQueueEntry).where(
+            TicketQueueEntry.id == _uuid(entry_id, "entry_id"), TicketQueueEntry.entry_kind == "ticket",
+        ).with_for_update()
     )).scalar_one_or_none()
     if entry is None:
         raise HTTPException(404, "Queue entry not found")
@@ -343,7 +347,10 @@ async def _reclaim(db: AsyncSession, request: Request) -> list[dict]:
     """The leases that ran out. One whose session is still at its turn in this process is extended instead."""
     now = _now()
     rows = (await db.execute(
-        select(TicketQueueEntry).where(TicketQueueEntry.state == CLAIMED, TicketQueueEntry.lease_expires_at < now)
+        select(TicketQueueEntry).where(
+            TicketQueueEntry.entry_kind == "ticket",
+            TicketQueueEntry.state == CLAIMED, TicketQueueEntry.lease_expires_at < now,
+        )
         .with_for_update(skip_locked=True)
     )).scalars().all()
     expired = []
@@ -358,7 +365,8 @@ async def _reclaim(db: AsyncSession, request: Request) -> list[dict]:
 async def _next_queued(db: AsyncSession) -> TicketQueueEntry | None:
     """The oldest entry that waits; one that another claim is looking at is passed over."""
     return (await db.execute(
-        select(TicketQueueEntry).where(TicketQueueEntry.state == QUEUED).order_by(TicketQueueEntry.created_at)
+        select(TicketQueueEntry).where(TicketQueueEntry.entry_kind == "ticket", TicketQueueEntry.state == QUEUED)
+        .order_by(TicketQueueEntry.created_at)
         .limit(1).with_for_update(skip_locked=True)
     )).scalar_one_or_none()
 
@@ -430,9 +438,14 @@ async def _start_session(db: AsyncSession, request: Request, ticket: Ticket, ent
         engine=engine_chat._get_engine(), assembler=engine_chat._get_prompt_assembler(), request=request,
     )
     session_id = uuid.UUID(str(made.id))
-    stored = (await db.execute(
-        select(EngineChatSession.metadata_json).where(EngineChatSession.id == session_id)
-    )).scalar_one_or_none()
+    session_row = (await db.execute(
+        select(EngineChatSession.metadata_json).where(
+            EngineChatSession.id == session_id, EngineChatSession.status == "active",
+        ).with_for_update()
+    )).first()
+    if session_row is None:
+        raise RuntimeError("The new ticket session is no longer active.")
+    stored = session_row[0]
     starter = {SESSION_STARTER_KEY: str(entry.queued_by_session)} if entry.queued_by_session else {}
     klass = entry.request_class if entry.request_class in CLASSES else AGENT
     await db.execute(update(EngineChatSession).where(EngineChatSession.id == session_id).values(
@@ -459,6 +472,338 @@ def _not_started(db: AsyncSession, ticket: Ticket, entry: TicketQueueEntry, acto
     return {**told, "ticket_id": ticket.ticket_id}
 
 
+async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assembler) -> dict | None:
+    """Claim one chat entry after locking its parent and existing child, without starting inference."""
+    from aria_engine import memory_scope, private_session
+    from aria_engine.allowance import CLASS_KEY, CLASSES
+    from aria_engine.tool_registry import is_agent_isolated
+    from aria_models import workspace
+    candidate = (await db.execute(
+        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id, TicketQueueEntry.entry_kind == "chat")
+    )).scalar_one_or_none()
+    if candidate is None or candidate.state != QUEUED or not isinstance(candidate.work_payload, dict):
+        return None
+    parent_id, child_id = candidate.queued_by_session, candidate.session_id
+    payload, target = dict(candidate.work_payload), candidate.agent_id
+    request_class = candidate.request_class
+    if parent_id is None or not isinstance(payload.get("task"), str) or not payload["task"].strip():
+        return None
+    if await _allowance_waits(candidate):
+        return None
+
+    system_prompt = None
+    if child_id is None and assembler is not None:
+        try:
+            assembled = await assembler.assemble_for_session(
+                agent_id=target, db_session_factory=engine._db_factory, scheduled=False, allowance_line="",
+            )
+            system_prompt = str(assembled)
+        except Exception as exc:
+            logger.warning("Background specialist prompt could not be assembled: %s", exc)
+
+    ids = sorted({parent_id, *([child_id] if child_id else [])})
+    sessions = (await db.execute(
+        select(EngineChatSession).where(EngineChatSession.id.in_(ids))
+        .order_by(EngineChatSession.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)
+    )).scalars().all()
+    if len(sessions) != len(ids):
+        await db.rollback()
+        return None
+    by_id = {session.id: session for session in sessions}
+    entry = (await db.execute(
+        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id)
+        .with_for_update(skip_locked=True).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if (entry is None or entry.entry_kind != "chat" or entry.state != QUEUED
+            or entry.queued_by_session != parent_id or entry.session_id != child_id
+            or entry.agent_id != target or entry.request_class != request_class or entry.work_payload != payload):
+        await db.rollback()
+        return None
+    parent = by_id[parent_id]
+    if (parent.status != "active" or parent.privacy_mode not in ("normal", "private")
+            or parent.agent_id != entry.queued_by or entry.request_class not in CLASSES
+            or await is_agent_isolated(db, parent.agent_id) or await is_agent_isolated(db, target)):
+        await db.rollback()
+        return None
+    sensitivity = parent.sensitivity
+    if (sensitivity not in memory_scope.classes()
+            or payload.get("parent_owner") != parent.owner_id
+            or payload.get("parent_sensitivity") != sensitivity
+            or sensitivity in workspace.value("memory_scope", "refused_at_write")
+            or sensitivity not in memory_scope.classes_for(memory_scope.scope_of_session(parent).reader)):
+        await db.rollback()
+        return None
+    if payload.get("model"):
+        skill = _delegation().__new__(_delegation())
+        _, refusal = skill._delegation_model(payload["model"])
+        if refusal:
+            await db.rollback()
+            return None
+    now = _now()
+    if child_id:
+        child = by_id[child_id]
+        if (not _chat_child_matches(parent, child, entry) or child.active_turns != {}
+                or (payload.get("model") is not None and child.model != payload["model"])):
+            await db.rollback()
+            return None
+    else:
+        child_id = uuid.uuid4()
+        scope = memory_scope.scope_of_new_session(memory_scope.scope_of_session(parent), "scoped")
+        child = EngineChatSession(
+            id=child_id, agent_id=target, session_type="scoped", privacy_mode=parent.privacy_mode,
+            owner_id=scope.owner_id, sensitivity=scope.sensitivity, provenance=scope.reader,
+            title=(private_session.TITLE if parent.privacy_mode == "private"
+                   else f"Agent: {payload.get('focus', '')} — {payload['task'][:80]}"),
+            model=payload.get("model") or engine.config.default_model,
+            temperature=engine.config.default_temperature, max_tokens=engine.config.default_max_tokens,
+            context_window=50,
+            system_prompt=(private_session.with_notice(system_prompt)
+                           if parent.privacy_mode == "private" else system_prompt),
+            status="active",
+            message_count=0, total_tokens=0, total_cost=0,
+            metadata_json={
+                "origin": "api", "focus": payload.get("focus"), "persistent": True,
+                "tools_allowed": payload.get("tools") or [], "tool_budget": dict(_delegation().DELEGATE_BUDGET),
+                SESSION_STARTER_KEY: str(parent_id), CLASS_KEY: entry.request_class,
+            },
+            created_at=now, updated_at=now,
+        )
+        db.add(child)
+    if not isinstance(child.model, str) or not child.model.strip():
+        await db.rollback()
+        return None
+    try:
+        snapshot = _claim_context(child, payload)
+    except (TypeError, ValueError):
+        await db.rollback()
+        return None
+    entry.state, entry.claim_key = CLAIMED, uuid.uuid4()
+    entry.claim_generation, entry.reserved_turn_id = uuid.uuid4(), uuid.uuid4()
+    entry.reservation_adopted_at = None
+    entry.claim_context = snapshot
+    child.active_turns = {str(entry.reserved_turn_id): "running"}
+    entry.attempts = (entry.attempts or 0) + 1
+    entry.claimed_at, entry.lease_expires_at, entry.session_id = now, now + _lease(), child_id
+    await db.execute(
+        update(EngineChatSession).where(EngineChatSession.id == parent_id).values(
+            updated_at=now,
+        )
+    )
+    await db.commit()
+    prompt = payload["task"] if payload.get("session_id") else _delegation().DELEGATE_RULES + payload["task"]
+    return {
+        "entry_kind": "chat", "entry": str(entry.id), "agent_id": target, "session_id": str(child_id),
+        "parent_session_id": str(parent_id), "request_class": entry.request_class,
+        "idempotency_key": str(entry.claim_key), "prompt": prompt, "enable_tools": True,
+        "claim_generation": str(entry.claim_generation), "reserved_turn_id": str(entry.reserved_turn_id),
+        "lease_expires_at": entry.lease_expires_at.isoformat(),
+        "timeout_seconds": int(_delegation().DELEGATE_BUDGET["max_seconds"]) + int(_settings()["message_margin_seconds"]),
+    }
+
+
+async def _durable_chat_final(db: AsyncSession, entry: TicketQueueEntry):
+    from db.models import EngineChatMessage, EngineChatTurnCompletion
+
+    if entry.reservation_adopted_at is None or entry.reserved_turn_id is None or entry.session_id is None:
+        return None
+    rows = (await db.execute(
+        select(EngineChatMessage).join(
+            EngineChatTurnCompletion,
+            (EngineChatTurnCompletion.session_id == EngineChatMessage.session_id)
+            & (EngineChatTurnCompletion.assistant_message_id == EngineChatMessage.id),
+        ).where(
+            EngineChatMessage.session_id == entry.session_id,
+            EngineChatTurnCompletion.turn_id == entry.reserved_turn_id,
+            EngineChatMessage.role == "assistant",
+            EngineChatMessage.metadata_json["turn_id"].astext == str(entry.reserved_turn_id),
+            EngineChatMessage.metadata_json["turn_phase"].astext == "final",
+        ).limit(2)
+    )).scalars().all()
+    if len(rows) != 1 or (rows[0].metadata_json or {}).get("turn_resolution"):
+        return None
+    final = rows[0]
+    completion = (final.metadata_json or {}).get("turn_completion")
+    completion = completion if isinstance(completion, dict) else {}
+    outcome = _delegation()._delegate_outcome(_delegation().__new__(_delegation()), {
+        "finish_reason": completion.get("finish_reason"),
+        "tool_calls": final.tool_calls or [],
+        "tool_results": final.tool_results or [],
+    })
+    return final, outcome
+
+
+async def _finish_chat_entry(
+    db: AsyncSession, entry_id: uuid.UUID, body: ExecutorResult, *,
+    expected_reservation: tuple[uuid.UUID, uuid.UUID] | None = None,
+    require_expired_for_claimed: bool = False,
+) -> dict:
+    """Store one claim's verified outcome without creating a parent assistant message."""
+    from aria_engine.tool_registry import is_agent_isolated
+
+    candidate = (await db.execute(
+        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id, TicketQueueEntry.entry_kind == "chat")
+    )).scalar_one_or_none()
+    if candidate is None or candidate.queued_by_session is None or candidate.session_id is None:
+        raise HTTPException(404, "Background work not found.")
+    parent_id, child_id = candidate.queued_by_session, candidate.session_id
+    ids = sorted({parent_id, child_id})
+    sessions = (await db.execute(
+        select(EngineChatSession).where(EngineChatSession.id.in_(ids))
+        .order_by(EngineChatSession.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)
+    )).scalars().all()
+    if len(sessions) != len(ids):
+        await db.rollback()
+        raise HTTPException(503, "A session is unavailable or busy; the outcome was not recorded.")
+    by_id = {session.id: session for session in sessions}
+    entry = (await db.execute(
+        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id)
+        .with_for_update(skip_locked=True).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if entry is None:
+        await db.rollback()
+        raise HTTPException(503, "Background work is unavailable or busy; the outcome was not recorded.")
+    if (entry.entry_kind != "chat" or entry.queued_by_session != parent_id or entry.session_id != child_id
+            or entry.claim_key != _uuid(body.idempotency_key, "idempotency_key")):
+        await db.rollback()
+        raise HTTPException(409, "This claim no longer owns the background work.")
+    if (
+        (expected_reservation is not None
+         and (entry.claim_generation, entry.reserved_turn_id) != expected_reservation)
+        or (require_expired_for_claimed and entry.state == CLAIMED and (
+            entry.lease_expires_at is None or entry.lease_expires_at >= _now()
+        ))
+    ):
+        await db.rollback()
+        raise HTTPException(409, "The background recovery reservation changed.")
+    parent, child = by_id[parent_id], by_id[child_id]
+    if (not _chat_child_matches(parent, child, entry)
+            or await is_agent_isolated(db, parent.agent_id) or await is_agent_isolated(db, child.agent_id)):
+        await db.rollback()
+        raise HTTPException(409, "The originating session is no longer available.")
+    status = body.status if body.status in ("done", "cut", "failed", "blocked") else "unknown"
+    if entry.state == CLOSED or (entry.state == "unknown" and status == "unknown"):
+        return {"entry": str(entry.id), "state": entry.state, "result": entry.work_result, "repeated": True}
+    if entry.state not in (CLAIMED, "unknown"):
+        raise HTTPException(409, "Background work is not claimed.")
+    content_source, artifacts_source = body.content or "", body.artifacts
+    if status != "unknown":
+        if entry.reservation_adopted_at is None or entry.reserved_turn_id is None:
+            raise HTTPException(409, "The claimed specialist turn was not adopted.")
+        durable = await _durable_chat_final(db, entry)
+        if durable is None:
+            raise HTTPException(409, "The specialist's durable final answer is unavailable.")
+        final, outcome = durable
+        if outcome["status"] != status or (final.content or "") != content_source or body.error:
+            raise HTTPException(409, "The reported outcome does not match the durable specialist answer.")
+        content_source, artifacts_source = final.content or "", outcome["artifacts"]
+    content = content_source[:100000]
+    artifacts = _reported(artifacts_source)
+    result = {
+        "status": status, "content": content, "content_truncated": len(content_source) > len(content),
+        "artifacts": artifacts, "artifacts_truncated": artifacts != artifacts_source,
+        "error": (body.error or "")[:1000] or None,
+        "error_truncated": len(body.error or "") > 1000,
+    }
+    entry.work_result = result
+    entry.state = "unknown" if status == "unknown" else CLOSED
+    entry.ended_at = None if status == "unknown" else _now()
+    await db.execute(
+        update(EngineChatSession).where(EngineChatSession.id == parent_id).values(
+            updated_at=_now(),
+        )
+    )
+    await db.commit()
+    return {"entry": str(entry.id), "state": entry.state, "result": result, "repeated": False}
+
+
+async def _recover_chat_entry(db: AsyncSession, entry_id: uuid.UUID) -> dict | None:
+    """Deliver an already committed final, or mark an expired claim unknown; never rerun work."""
+    entry = (await db.execute(
+        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id, TicketQueueEntry.entry_kind == "chat")
+    )).scalar_one_or_none()
+    if (entry is None or entry.claim_key is None or entry.claim_generation is None
+            or entry.reserved_turn_id is None or entry.state not in (CLAIMED, "unknown")):
+        return None
+    reservation = (entry.claim_generation, entry.reserved_turn_id)
+    expired = entry.state == CLAIMED and entry.lease_expires_at is not None and entry.lease_expires_at < _now()
+    if entry.state != "unknown" and not expired:
+        return None
+    durable = await _durable_chat_final(db, entry)
+    if durable is not None:
+        final, outcome = durable
+        report = ExecutorResult(idempotency_key=str(entry.claim_key), status=outcome["status"],
+                                content=final.content or "", artifacts=outcome["artifacts"])
+    elif expired:
+        report = ExecutorResult(idempotency_key=str(entry.claim_key), status="unknown", error=LEASE_EXPIRED)
+    else:
+        return None
+    return await _finish_chat_entry(
+        db, entry_id, report, expected_reservation=reservation, require_expired_for_claimed=True,
+    )
+
+
+async def _abandon_adopted_chat_turn(
+    db: AsyncSession, *, parent_id: uuid.UUID, entry_id: uuid.UUID,
+    claim_generation: uuid.UUID, turn_id: uuid.UUID, acknowledge_effects: bool,
+    allow_running: bool = False,
+) -> None:
+    """Unexposed recovery for a fenced queue claim; this cannot cancel external effects."""
+    from db.models import EngineChatMessage
+
+    if acknowledge_effects is not True:
+        raise HTTPException(400, "Acknowledge that external effects may continue.")
+    candidate = (await db.execute(
+        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id, TicketQueueEntry.entry_kind == "chat")
+    )).scalar_one_or_none()
+    if candidate is None or candidate.queued_by_session != parent_id or candidate.session_id is None:
+        raise HTTPException(404, "Background work not found.")
+    child_id = candidate.session_id
+    ids = sorted({parent_id, child_id})
+    sessions = (await db.execute(
+        select(EngineChatSession).where(EngineChatSession.id.in_(ids))
+        .order_by(EngineChatSession.id).with_for_update(skip_locked=True).execution_options(populate_existing=True)
+    )).scalars().all()
+    if len(sessions) != len(ids):
+        await db.rollback()
+        raise HTTPException(503, "A session is unavailable or busy; recovery was not recorded.")
+    by_id = {session.id: session for session in sessions}
+    entry = (await db.execute(
+        select(TicketQueueEntry).where(TicketQueueEntry.id == entry_id)
+        .with_for_update(skip_locked=True).execution_options(populate_existing=True)
+    )).scalar_one_or_none()
+    if entry is None:
+        await db.rollback()
+        raise HTTPException(503, "Background work is unavailable or busy; recovery was not recorded.")
+    child = by_id[child_id]
+    if (
+        entry.entry_kind != "chat" or entry.queued_by_session != parent_id or entry.session_id != child_id
+        or entry.state != "abandoned" or entry.ended_at is None or entry.claim_key is not None
+        or entry.reservation_adopted_at is None or entry.claim_generation != claim_generation
+        or entry.reserved_turn_id != turn_id or not _chat_child_matches(by_id[parent_id], child, entry)
+    ):
+        await db.rollback()
+        raise HTTPException(409, "The abandoned reservation no longer matches.")
+    finals = (await db.execute(
+        select(EngineChatMessage).where(
+            EngineChatMessage.session_id == child_id,
+            EngineChatMessage.role == "assistant",
+            EngineChatMessage.metadata_json["turn_id"].astext == str(turn_id),
+            EngineChatMessage.metadata_json["turn_phase"].astext == "final",
+        ).limit(1)
+    )).scalars().all()
+    if finals:
+        await db.rollback()
+        raise HTTPException(409, "The specialist turn already has a final answer.")
+    try:
+        from aria_engine.durable_turns import abandon_locked_turn
+
+        await abandon_locked_turn(db, child, turn_id, acknowledge_effects=True, allow_running=allow_running)
+        await db.commit()
+    except BaseException:
+        await db.rollback()
+        raise
+
+
 @router.post("/tickets/queue/claim")
 async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
     """The executor's tick: reclaim the leases that ran out, then claim the oldest entry that waits, if there is one.
@@ -467,6 +812,7 @@ async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
     prompt to send to it and the key of the closing call. No entry: nothing is started.
     """
     _executor_only(request)
+
     known = _settings()
     answer = {"claimed": None, "expired": await _reclaim(db, request), "tick_seconds": known["tick_seconds"]}
     if woken := await _woken(db, request):

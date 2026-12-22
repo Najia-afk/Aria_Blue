@@ -212,9 +212,10 @@ def _said(scope) -> dict[str, str]:
             for name, value in scope.get("headers") or () if name in _READ_HEADERS}
 
 
-def caller_of(headers) -> dict:
+def caller_of(headers, *, verified=None, verify=True) -> dict:
     """Who a request says it is, for the row. ``headers`` is any mapping with ``get``. Proves nothing."""
-    turn = turn_identity.verified_turn(headers) if headers.get(turn_identity.SIGNATURE_HEADER) else None
+    turn = (turn_identity.verified_turn(headers) if verify and headers.get(turn_identity.SIGNATURE_HEADER)
+            else verified)
     agent, session = turn or (headers.get(turn_identity.AGENT_HEADER), headers.get(turn_identity.SESSION_HEADER))
     skill = plain(headers.get(request_origin.SKILL_HEADER), _NAME_CHARS)
     tool = plain(headers.get(request_origin.TOOL_HEADER))
@@ -242,7 +243,7 @@ class _Served:
 
     def __init__(self, scope):
         self.at, self.clock = datetime.now(timezone.utc), time.perf_counter()
-        self.who, self.status, self.ended = caller_of(_said(scope)), None, False
+        self.who, self.status, self.ended = caller_of(_said(scope), verify=False), None, False
         self.tables = Collector()
         _tables.set(self.tables)
 
@@ -252,6 +253,8 @@ class _Served:
         self.ended = True
         try:
             self.tables.open = False
+            verified = scope.get("state", {}).get("_aria_verified_turn")
+            self.who = caller_of(_said(scope), verified=verified[:2] if verified else None, verify=False)
             recorder.put(row_of(scope, self))
         except Exception as exc:
             _once("the row of a request", exc)

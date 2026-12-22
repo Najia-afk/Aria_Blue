@@ -46,10 +46,17 @@ def test_delegated_budget_only_ever_lowers_the_limit():
 # ── How the turn ended reaches the response (S-167) ───────────────────────────
 
 class _Db:
-    """A database that holds one session row and accepts every write."""
+    """A small stateful store for the durable input, origin, and completion of one turn."""
 
     def __init__(self, session):
         self._session = session
+        self._messages = getattr(session, "_durable_messages", {})
+        self._origins = getattr(session, "_durable_origins", {})
+        self._completions = getattr(session, "_durable_completions", {})
+        session._durable_messages = self._messages
+        session._durable_origins = self._origins
+        session._durable_completions = self._completions
+        self._added = []
 
     async def __aenter__(self):
         return self
@@ -57,12 +64,52 @@ class _Db:
     async def __aexit__(self, *exc):
         return False
 
-    async def execute(self, _statement):
-        session, self._session = self._session, None  # the first query loads the session row
-        return SimpleNamespace(scalar_one_or_none=lambda: session)
+    async def execute(self, statement):
+        from db.models import EngineChatMessage, EngineChatSession, EngineChatTurnOrigin
 
-    def add(self, _row):
+        descriptions = getattr(statement, "column_descriptions", ())
+        if not descriptions:
+            return _Result()
+        description = descriptions[0]
+        entity = description.get("entity")
+        name = description.get("name")
+        if entity is EngineChatSession:
+            return _Result(self._session, [self._session])
+        if entity is EngineChatMessage and name == "EngineChatMessage":
+            message_id = next(
+                (value for value in self._messages.values() if value.role == "user"),
+                None,
+            )
+            return _Result(message_id)
+        if entity is EngineChatTurnOrigin and name == "EngineChatTurnOrigin":
+            origin = next(iter(self._origins.values()), None)
+            return _Result(origin)
+        return _Result()
+
+    async def scalar(self, statement):
+        if "SHOW transaction_isolation" in str(statement):
+            return "read committed"
+        from db.models import EngineChatTurnCompletion
+
+        descriptions = getattr(statement, "column_descriptions", ())
+        if not descriptions:
+            return None
+        description = descriptions[0]
+        if description.get("entity") is EngineChatTurnCompletion:
+            completion = next(iter(self._completions.values()), None)
+            return completion.turn_id if completion is not None else None
         return None
+
+    def add(self, row):
+        from db.models import EngineChatMessage, EngineChatTurnCompletion, EngineChatTurnOrigin
+
+        self._added.append(row)
+        if isinstance(row, EngineChatMessage):
+            self._messages[row.id] = row
+        elif isinstance(row, EngineChatTurnOrigin):
+            self._origins[(row.session_id, row.turn_id)] = row
+        elif isinstance(row, EngineChatTurnCompletion):
+            self._completions[(row.session_id, row.turn_id)] = row
 
     async def flush(self):
         return None
@@ -70,6 +117,38 @@ class _Db:
     async def commit(self):
         return None
 
+    async def rollback(self):
+        return None
+
+
+def _capture_messages(monkeypatch, stored):
+    original_add = _Db.add
+
+    def record_messages(db, row):
+        original_add(db, row)
+        from db.models import EngineChatMessage
+
+        if isinstance(row, EngineChatMessage):
+            stored.append(row)
+
+    monkeypatch.setattr(_Db, "add", record_messages)
+
+
+class _Result:
+    def __init__(self, value=None, scalar_rows=()):
+        self._value = value
+        self._scalar_rows = list(scalar_rows)
+
+    def scalar_one_or_none(self):
+        return self._value
+
+    def scalar_one(self):
+        if self._value is None:
+            raise AssertionError("Expected exactly one row in the test store.")
+        return self._value
+
+    def scalars(self):
+        return SimpleNamespace(all=lambda: self._scalar_rows)
 
 def _calls_a_tool(text, name="notes__read"):
     call = {"id": f"call-{uuid.uuid4().hex[:8]}", "type": "function", "function": {"name": name, "arguments": "{}"}}
@@ -108,7 +187,9 @@ def turn(monkeypatch):
         async def _allowed(_db, _agent_id):
             return ["notes", "agent_manager"]
 
+        session_id = uuid.uuid4()
         session = SimpleNamespace(
+            id=session_id, active_turns={}, session_type="interactive",
             status="active", ended_at=None, model="test-model", temperature=0.2, max_tokens=256,
             agent_id="creator", title="t", message_count=0, total_tokens=0, total_cost=0.0,
             metadata_json={"tool_budget": budget},
@@ -127,7 +208,7 @@ def turn(monkeypatch):
 
         async def _turn():
             response = await engine.send_message(
-                uuid.uuid4(), "TASK", context_messages=[{"role": "user", "content": "TASK"}],
+                session_id, "TASK", context_messages=[{"role": "user", "content": "TASK"}],
             )
             await asyncio.sleep(0)  # let the fire-and-forget telemetry tasks run
             return response
@@ -178,10 +259,10 @@ def test_a_turn_the_model_ended_keeps_the_models_own_finish_reason(turn):
 @pytest.mark.parametrize("reason", ["stop", "length", "", None])
 def test_final_message_records_its_user_message_and_available_finish_reason(turn, monkeypatch, reason):
     stored, commits = [], []
-    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+    _capture_messages(monkeypatch, stored)
 
-    async def commit(_self):
-        commits.append(list(stored))
+    async def commit(db):
+        commits.append(list(db._messages.values()))
 
     monkeypatch.setattr(_Db, "commit", commit)
     response, _ = turn([LLMResponse(content="Answer", finish_reason=reason)], {})
@@ -194,7 +275,8 @@ def test_final_message_records_its_user_message_and_available_finish_reason(turn
         "user_message_id": str(user.id),
         **({"finish_reason": reason} if reason else {}),
     }
-    assert commits == [[user, final]]
+    assert commits[0] == [user]
+    assert commits[-1] == [user, final]
 
 
 def test_commit_failure_does_not_return_a_completed_turn(turn, monkeypatch):
@@ -208,7 +290,7 @@ def test_commit_failure_does_not_return_a_completed_turn(turn, monkeypatch):
 
 def test_cut_completion_records_cut_not_the_closing_summary_stop(turn, monkeypatch):
     stored = []
-    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+    _capture_messages(monkeypatch, stored)
     replies = [_calls_a_tool(""), LLMResponse(content="Summary", finish_reason="stop")]
 
     response, _ = turn(replies, {"max_iterations": 1})
@@ -246,7 +328,7 @@ def test_unstructured_results_are_not_allowance_refusals(content):
 @pytest.mark.parametrize("last_thinking", ["C", None])
 def test_non_streamed_turn_preserves_each_reasoning_step_and_its_tool_boundary(turn, monkeypatch, last_thinking):
     stored = []
-    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+    _capture_messages(monkeypatch, stored)
     first, second = _calls_a_tool("Checking."), _calls_a_tool("Checking again.")
     first.thinking, second.thinking = "A🌟", "B"
     response, requests = turn([
@@ -266,7 +348,7 @@ def test_non_streamed_turn_preserves_each_reasoning_step_and_its_tool_boundary(t
 
 def test_tool_only_steps_have_boundaries_but_a_plain_answer_needs_none(turn, monkeypatch):
     stored = []
-    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+    _capture_messages(monkeypatch, stored)
     turn([_calls_a_tool("Checking."), LLMResponse(content="Finished.", finish_reason="stop")], {})
     final_row = [row for row in stored if row.role == "assistant"][-1]
     assert final_row.thinking is None

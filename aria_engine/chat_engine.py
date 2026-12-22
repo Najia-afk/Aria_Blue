@@ -31,6 +31,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
+from aria_engine.durable_turns import (
+    DuplicateTurn,
+    QueueReservation,
+    authorize_turn_work,
+    complete_turn,
+    persist_turn_message,
+    require_idle_for_end,
+    reset_identity_after_turn,
+    track_turn,
+)
 from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError, is_allowance_refusal_tool_result
 from aria_engine.llm_gateway import LLMGateway, LLMResponse
 from aria_engine.runs import ends_its_run
@@ -314,13 +324,26 @@ class ChatEngine:
             if session is None:
                 raise SessionError(f"Session {sid} not found")
 
-            session.status = "ended"
-            session.ended_at = now
-            session.updated_at = now
             deleted = None
             if private_session.is_private(session):
                 _, deleted = await private_session.forget_messages(db, EngineChatSession.id == sid)
-            await db.commit()
+                await db.commit()
+            else:
+                session = (await db.execute(
+                    select(EngineChatSession)
+                    .where(EngineChatSession.id == sid)
+                    .with_for_update()
+                    .execution_options(populate_existing=True)
+                )).scalar_one_or_none()
+                if session is None:
+                    raise SessionError(f"Session {sid} not found")
+                if session.status == "ended":
+                    raise SessionError(f"Session {sid} has already ended")
+                await require_idle_for_end(db, session)
+                session.status = "ended"
+                session.ended_at = now
+                session.updated_at = now
+                await db.commit()
             await db.refresh(session)
 
             logger.info("Ended session %s", sid)
@@ -329,6 +352,7 @@ class ChatEngine:
                 ended["messages_deleted"] = deleted
             return ended
 
+    @reset_identity_after_turn
     @ends_its_run
     async def send_message(
         self,
@@ -342,6 +366,7 @@ class ChatEngine:
         client_message_id: str | None = None,
         external_actor_context: dict[str, Any] | None = None,
         attachment_ids: list[str] | None = None,
+        reservation: QueueReservation | None = None,
     ) -> ChatResponse:
         """
         Send a user message and get an assistant response.
@@ -365,6 +390,7 @@ class ChatEngine:
                               loads last N messages from DB.
             external_actor_context: Explicit task request/context for a peer turn;
                                     excludes parent-session history and memory recall.
+            reservation: One server-owned durable chat queue claim.
 
         Returns:
             ChatResponse with assistant content, thinking, tool_calls, usage.
@@ -426,32 +452,8 @@ class ChatEngine:
                     sid,
                 )
 
-            # ── 2. Persist user message (with dedup) ─────────────────
+            # ── 2. Atomically persist the input and durable turn origin. ─
             now = datetime.now(timezone.utc)
-            dedup_cutoff = now - __import__('datetime').timedelta(
-                seconds=self.DEDUP_WINDOW_SECONDS,
-            )
-            if not attachment_ids:
-                dup_check = await db.execute(
-                    select(EngineChatMessage.id)
-                    .where(
-                        EngineChatMessage.session_id == sid,
-                        EngineChatMessage.role == "user",
-                        EngineChatMessage.content == content,
-                        EngineChatMessage.created_at >= dedup_cutoff,
-                    )
-                    .limit(1)
-                )
-                if dup_check.scalar_one_or_none() is not None:
-                    logger.warning(
-                        "Duplicate user message suppressed in session %s (within %ds)",
-                        sid, self.DEDUP_WINDOW_SECONDS,
-                    )
-                    raise SessionError(
-                        "Duplicate message — same content sent within "
-                        f"{self.DEDUP_WINDOW_SECONDS}s"
-                    )
-
             user_msg_id = uuid.uuid4()
             user_msg = EngineChatMessage(
                 id=user_msg_id,
@@ -464,14 +466,83 @@ class ChatEngine:
                 metadata_json={"attachments": [chat_attachments.public(item) for item in attachments]} if attachments else {},
                 created_at=now,
             )
-            db.add(user_msg)
-            await db.flush()
+
+            from aria_engine.allowance import turn_class
+
+            def update_start(locked_session):
+                if not locked_session.title and (locked_session.message_count or 0) == 0:
+                    locked_session.title = self._generate_title(content)
+                locked_session.message_count = (locked_session.message_count or 0) + 1
+                locked_session.updated_at = now
+
+            try:
+                tracked_turn = await track_turn(
+                    db,
+                    session_id=sid,
+                    user_message=user_msg,
+                    request_class=turn_class(),
+                    reservation=reservation,
+                    duplicate_window_seconds=(
+                        self.DEDUP_WINDOW_SECONDS if not attachments else None
+                    ),
+                    update_session=update_start,
+                )
+            except DuplicateTurn as exc:
+                raise SessionError(
+                    "Duplicate message — same content or client message ID was already used"
+                ) from exc
+
+            user_msg_id = tracked_turn.user_message_id
+            session = (await db.execute(
+                select(EngineChatSession)
+                .where(EngineChatSession.id == sid)
+                .execution_options(populate_existing=True)
+            )).scalar_one()
+            await authorize_turn_work(self._db_factory, tracked_turn)
 
             # ── 2b. Slash command: /roundtable or /swarm ──────────────────
             slash_result = await self._handle_slash_command(
                 db, session, sid, content, overall_start
             ) if not attachments else None
             if slash_result is not None:
+                assistant_msg = EngineChatMessage(
+                    id=uuid.UUID(slash_result.message_id),
+                    session_id=sid,
+                    role="assistant",
+                    content=slash_result.content,
+                    thinking=slash_result.thinking,
+                    model=slash_result.model,
+                    tokens_input=slash_result.input_tokens,
+                    tokens_output=slash_result.output_tokens,
+                    cost=slash_result.cost_usd,
+                    latency_ms=slash_result.latency_ms,
+                    metadata_json={
+                        "turn_id": str(tracked_turn.turn_id),
+                        "turn_phase": "final",
+                        "turn_completion": {
+                            "user_message_id": str(tracked_turn.user_message_id),
+                            "finish_reason": slash_result.finish_reason,
+                        },
+                    },
+                    created_at=datetime.now(timezone.utc),
+                )
+
+                def update_slash_result(locked_session):
+                    locked_session.message_count = (locked_session.message_count or 0) + 1
+                    locked_session.total_tokens = (
+                        (locked_session.total_tokens or 0) + slash_result.total_tokens
+                    )
+                    locked_session.total_cost = (
+                        float(locked_session.total_cost or 0) + slash_result.cost_usd
+                    )
+                    locked_session.updated_at = datetime.now(timezone.utc)
+
+                await complete_turn(
+                    db,
+                    tracked_turn,
+                    assistant_msg,
+                    update_session=update_slash_result,
+                )
                 return slash_result
 
             # ── 3. Build conversation context ─────────────────────────────
@@ -509,6 +580,7 @@ class ChatEngine:
                     tool_tokens=tool_schema_tokens(
                         self.gateway, session.model or self.config.default_model, tools_for_llm,
                     ),
+                    turn=tracked_turn,
                 )
             if attachments:
                 expected = chat_attachments.content(str(sid), content, attachments)
@@ -527,6 +599,9 @@ class ChatEngine:
             total_input_tokens = 0
             total_output_tokens = 0
             total_cost = 0.0
+            accounted_input_tokens = 0
+            accounted_output_tokens = 0
+            accounted_cost = 0.0
             final_content = ""
             final_thinking = None
             thinking_parts: list[str] = []
@@ -589,6 +664,7 @@ class ChatEngine:
                         hard_limit=_hard_lim - _tool_tokens,  # what the schemas leave to the messages
                         token_count=_iter_tokens - _tool_tokens,
                         allow_session_compression=external_actor_id is None,
+                        turn=tracked_turn,
                     )
                     _iter_tokens += _tool_tokens
                     if _iter_tokens > _hard_lim:
@@ -638,6 +714,8 @@ class ChatEngine:
                     )
 
                 try:
+                    await db.commit()
+                    await authorize_turn_work(self._db_factory, tracked_turn)
                     llm_response: LLMResponse = await self.gateway.complete(
                         messages=messages,
                         model=session.model,
@@ -719,10 +797,35 @@ class ChatEngine:
                     tokens_output=llm_response.output_tokens,
                     cost=llm_response.cost_usd,
                     latency_ms=int((time.monotonic() - overall_start) * 1000),
+                    metadata_json={
+                        "turn_id": str(tracked_turn.turn_id),
+                        "turn_phase": "intermediate",
+                    },
                     created_at=datetime.now(timezone.utc),
                 )
-                db.add(intermediate_msg)
-                await db.flush()
+
+                def update_intermediate(locked_session):
+                    locked_session.message_count = (locked_session.message_count or 0) + 1
+                    locked_session.total_tokens = (
+                        (locked_session.total_tokens or 0)
+                        + int(llm_response.input_tokens or 0)
+                        + int(llm_response.output_tokens or 0)
+                    )
+                    locked_session.total_cost = (
+                        float(locked_session.total_cost or 0)
+                        + float(llm_response.cost_usd or 0)
+                    )
+                    locked_session.updated_at = datetime.now(timezone.utc)
+
+                await persist_turn_message(
+                    db,
+                    tracked_turn,
+                    intermediate_msg,
+                    update_session=update_intermediate,
+                )
+                accounted_input_tokens += int(llm_response.input_tokens or 0)
+                accounted_output_tokens += int(llm_response.output_tokens or 0)
+                accounted_cost += float(llm_response.cost_usd or 0)
                 intermediate_assistant_count += 1
 
                 for tc in llm_response.tool_calls:
@@ -779,24 +882,21 @@ class ChatEngine:
                                 error_type="CapabilityDenied",
                             )
                         else:
+                            await db.commit()
+                            await authorize_turn_work(self._db_factory, tracked_turn)
                             tool_result = await turn_tools.execute(
                                 tool_call_id=tc["id"],
                                 function_name=fn_name,
                                 arguments=tc["function"]["arguments"],
                             )
                     else:
+                        await db.commit()
+                        await authorize_turn_work(self._db_factory, tracked_turn)
                         tool_result = await turn_tools.execute(
                             tool_call_id=tc["id"],
                             function_name=fn_name,
                             arguments=tc["function"]["arguments"],
                         )
-                    accumulated_tool_results.append({
-                        "tool_call_id": tool_result.tool_call_id,
-                        "name": tool_result.name,
-                        "content": tool_result.content,
-                        "success": tool_result.success,
-                        "duration_ms": tool_result.duration_ms,
-                    })
 
                     # Track tool in exec trace
                     _tn_id = f"tool_{tc['id']}"
@@ -870,9 +970,27 @@ class ChatEngine:
                         content=tool_result.content,
                         tool_results={"tool_call_id": tc["id"], "name": tc["function"]["name"]},
                         latency_ms=tool_result.duration_ms,
+                        metadata_json={
+                            "turn_id": str(tracked_turn.turn_id),
+                            "turn_phase": "tool_result",
+                        },
                         created_at=datetime.now(timezone.utc),
                     )
-                    db.add(tool_msg)
+
+                    def update_tool_result(locked_session):
+                        locked_session.message_count = (locked_session.message_count or 0) + 1
+                        locked_session.updated_at = datetime.now(timezone.utc)
+
+                    await persist_turn_message(
+                        db, tracked_turn, tool_msg, update_session=update_tool_result,
+                    )
+                    accumulated_tool_results.append({
+                        "tool_call_id": tool_result.tool_call_id,
+                        "name": tool_result.name,
+                        "content": tool_result.content,
+                        "success": tool_result.success,
+                        "duration_ms": tool_result.duration_ms,
+                    })
 
             # ── 4b. If loop exhausted (hit MAX_TOOL_ITERATIONS) or final
             #        content is empty, force one plain summary call ─────────
@@ -906,6 +1024,8 @@ class ChatEngine:
                                 "State limits explicitly and do not promise future actions."
                             ),
                         })
+                    await db.commit()
+                    await authorize_turn_work(self._db_factory, tracked_turn)
                     summary_response: LLMResponse = await self.gateway.complete(
                         messages=messages,
                         model=session.model,
@@ -923,6 +1043,8 @@ class ChatEngine:
                     if summary_response.content:
                         final_content = summary_response.content
                         final_finish_reason = summary_response.finish_reason
+                except SessionError:
+                    raise
                 except Exception as e:
                     logger.error("Summary call failed in session %s: %s", sid, e)
                 if not (final_content or "").strip():
@@ -984,6 +1106,8 @@ class ChatEngine:
 
             # This links the turn's messages; it is not executor or claim authentication.
             _trace_meta["turn_completion"] = {"user_message_id": str(user_msg_id)}
+            _trace_meta["turn_id"] = str(tracked_turn.turn_id)
+            _trace_meta["turn_phase"] = "final"
             if isinstance(final_finish_reason, str) and final_finish_reason:
                 _trace_meta["turn_completion"]["finish_reason"] = final_finish_reason
 
@@ -1004,24 +1128,30 @@ class ChatEngine:
                 metadata_json=_trace_meta if _trace_meta else {},
                 created_at=datetime.now(timezone.utc),
             )
-            db.add(assistant_msg)
 
             # ── 6. Update session counters ────────────────────────────────
-            should_auto_title = not session.title and (session.message_count or 0) == 0
-            new_msg_count = 2 + intermediate_assistant_count  # user + intermediate assistants + final assistant
-            if accumulated_tool_results:
-                new_msg_count += len(accumulated_tool_results)
+            input_token_delta = total_input_tokens - accounted_input_tokens
+            output_token_delta = total_output_tokens - accounted_output_tokens
+            cost_delta = total_cost - accounted_cost
 
-            session.message_count = (session.message_count or 0) + new_msg_count
-            session.total_tokens = (session.total_tokens or 0) + total_input_tokens + total_output_tokens
-            session.total_cost = float(session.total_cost or 0) + total_cost
-            session.updated_at = datetime.now(timezone.utc)
+            def update_final(locked_session):
+                locked_session.message_count = (locked_session.message_count or 0) + 1
+                locked_session.total_tokens = (
+                    (locked_session.total_tokens or 0)
+                    + input_token_delta
+                    + output_token_delta
+                )
+                locked_session.total_cost = (
+                    float(locked_session.total_cost or 0) + cost_delta
+                )
+                locked_session.updated_at = datetime.now(timezone.utc)
 
-            # ── 7. Auto-generate title from first message ─────────────────
-            if should_auto_title:
-                session.title = self._generate_title(content)
-
-            await db.commit()
+            await complete_turn(
+                db,
+                tracked_turn,
+                assistant_msg,
+                update_session=update_final,
+            )
 
             logger.info(
                 "Message in session %s: in=%d out=%d cost=%.6f latency=%dms tools=%d",
@@ -1106,6 +1236,7 @@ class ChatEngine:
         session,
         current_content: str,
         tool_tokens: int = 0,
+        turn=None,
     ) -> list[dict[str, str]]:
         """
         Build conversation context from DB messages.
@@ -1261,6 +1392,7 @@ class ChatEngine:
                 messages=messages,
                 token_count=estimated_tokens,
                 soft_threshold=_compression_threshold,
+                turn=turn,
             )
 
         # Last step: eviction and compression above can separate tool calls from results.
@@ -1285,6 +1417,8 @@ class ChatEngine:
             /roundtable <topic> — start a roundtable with available agents
             /swarm <topic>      — start a swarm decision with available agents
         """
+        from aria_engine import private_session
+
         stripped = content.strip()
         lower = stripped.lower()
 
@@ -1292,19 +1426,25 @@ class ChatEngine:
         mode = None
 
         if lower.startswith("/roundtable"):
-            if self._roundtable is None:
-                return None  # Fall through to normal LLM flow
             orchestrator = self._roundtable
             mode = "roundtable"
             topic = stripped[len("/roundtable"):].strip()
         elif lower.startswith("/swarm"):
-            if self._swarm is None:
-                return None
             orchestrator = self._swarm
             mode = "swarm"
             topic = stripped[len("/swarm"):].strip()
         else:
             return None  # Not a slash command
+
+        if private_session.is_private(session):
+            return self._make_slash_response(
+                sid,
+                overall_start,
+                "Slash orchestration is unavailable in private sessions. "
+                "Use direct tools or a normal session instead.",
+            )
+        if orchestrator is None:
+            return None  # Fall through to normal LLM flow
 
         if not topic:
             return self._make_slash_response(
@@ -1534,6 +1674,7 @@ class ChatEngine:
         messages: list[dict[str, Any]],
         token_count: int,
         soft_threshold: int,
+        turn=None,
     ) -> list[dict[str, Any]]:
         """Compress middle history when session approaches 70% of token limit."""
         if token_count <= soft_threshold:
@@ -1568,6 +1709,9 @@ class ChatEngine:
 
         try:
             import time as _time
+            if turn is not None:
+                await db.commit()
+                await authorize_turn_work(self._db_factory, turn)
             compression_result = await self.tools.execute(
                 tool_call_id=f"compress_{getattr(session, 'id', getattr(session, 'session_id', 'session'))}_{int(_time.monotonic())}",
                 function_name="memory_compression__compress_session",
@@ -1593,6 +1737,8 @@ class ChatEngine:
                         session.id, len(middle_messages), len(compressed),
                     )
                     return compressed
+        except SessionError:
+            raise
         except Exception as exc:
             logger.warning("Context compression failed (non-fatal): %s", exc)
 
@@ -1606,6 +1752,7 @@ class ChatEngine:
         hard_limit: int,
         token_count: int,
         allow_session_compression: bool = True,
+        turn=None,
     ) -> tuple[list[dict[str, Any]], int]:
         """Emergency context reduction for oversized iterative tool loops.
 
@@ -1629,6 +1776,7 @@ class ChatEngine:
                     messages=current,
                     token_count=current_tokens,
                     soft_threshold=int(hard_limit * 0.70),
+                    turn=turn,
                 )
                 current = compressed
                 current_tokens = self.gateway.estimate_tokens_for_messages(
@@ -1637,6 +1785,8 @@ class ChatEngine:
                 )
                 if current_tokens <= hard_limit:
                     return current, current_tokens
+            except SessionError:
+                raise
             except Exception as exc:
                 logger.warning("Emergency compression pass failed (non-fatal): %s", exc)
 

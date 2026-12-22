@@ -109,6 +109,7 @@ def _ensure_runtime_heartbeat_artifact() -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     print(f"🧠 Aria Brain API v{API_VERSION} starting up…")
+    background_delegation_worker = None
     try:
         await ensure_schema()
         print("✅ Database schema ensured (SQLAlchemy 2 + psycopg3)")
@@ -277,6 +278,18 @@ async def lifespan(app: FastAPI):
             print("✅ Slash commands wired (chat → roundtable/swarm)")
         except Exception as rte:
             print(f"⚠️  Roundtable/Swarm init failed (non-fatal): {rte}")
+
+        from routers import engine_chat as _engine_chat
+        if _engine_chat._BACKGROUND_DELEGATION_ENABLED:
+            try:
+                from background_delegation import BackgroundDelegationWorker
+
+                background_delegation_worker = BackgroundDelegationWorker(chat_engine, prompt_assembler)
+                await background_delegation_worker.start()
+            except Exception as exc:
+                _engine_chat._BACKGROUND_DELEGATION_ENABLED = False
+                background_delegation_worker = None
+                print(f"⚠️ Background delegation unavailable: {type(exc).__name__}")
 
         print("✅ Aria Engine initialized (chat + streaming + agents + roundtable + swarm)")
     except Exception as e:
@@ -488,6 +501,8 @@ async def lifespan(app: FastAPI):
     cache_snapshot_task.cancel()  # S-15K: the counters are written once more below
 
     # Graceful shutdown
+    if background_delegation_worker is not None:
+        await background_delegation_worker.stop()
     for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, attachment_cleanup_task,
                  wm_cleanup_task, board_settle_task):
         task.cancel()

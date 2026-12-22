@@ -5,9 +5,17 @@ the ticket is open, the reads that archive old sessions pass it over: the agent 
 ticket reads the transcript where the result event points. Once the ticket is closed the
 session is archived like any other. A session is still ended or deleted by a call that names it.
 """
-from sqlalchemy import select
+from sqlalchemy import String, and_, cast, or_, select
+from sqlalchemy.orm import aliased
 
 from aria_engine.tickets import catalog
+
+
+def session_has_no_active_turns():
+    """For explicit archive/delete, not ghost retention."""
+    from db.models import EngineChatSession
+
+    return EngineChatSession.active_turns == {}
 
 
 def sessions_not_held():
@@ -19,4 +27,25 @@ def sessions_not_held():
         select(TicketQueueEntry.session_id).join(Ticket, Ticket.id == TicketQueueEntry.ticket_id)
         .where(TicketQueueEntry.session_id.isnot(None), Ticket.state.in_(open_states))
     )
-    return EngineChatSession.id.notin_(held)
+    child = aliased(EngineChatSession)
+    abandoned_active = select(child.id).where(
+        child.id == TicketQueueEntry.session_id,
+        TicketQueueEntry.reserved_turn_id.is_not(None),
+        child.active_turns.has_key(cast(TicketQueueEntry.reserved_turn_id, String)),
+    ).exists()
+    open_chat = (
+        TicketQueueEntry.entry_kind == "chat",
+        or_(TicketQueueEntry.state.in_(("queued", "claimed", "unknown")),
+            and_(TicketQueueEntry.state == "abandoned", abandoned_active)),
+    )
+    chat_parents = select(TicketQueueEntry.queued_by_session).where(
+        *open_chat, TicketQueueEntry.queued_by_session.isnot(None),
+    )
+    chat_children = select(TicketQueueEntry.session_id).where(
+        *open_chat, TicketQueueEntry.session_id.isnot(None),
+    )
+    return and_(
+        EngineChatSession.id.notin_(held),
+        EngineChatSession.id.notin_(chat_parents),
+        EngineChatSession.id.notin_(chat_children),
+    )

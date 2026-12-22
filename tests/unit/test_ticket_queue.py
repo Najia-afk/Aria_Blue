@@ -120,6 +120,40 @@ def test_the_catalog_declares_the_states_outcomes_and_events_of_the_queue_and_th
     assert "NOT IN" in clause and "ticket_queue" in clause and "tickets.state IN" in clause  # B-136
 
 
+def test_retention_holds_both_sessions_of_unfinished_chat_work(queue):
+    from aria_engine.tickets.kept import sessions_not_held
+
+    clause = sessions_not_held().compile(dialect=postgresql.dialect())
+    sql = str(clause)
+    assert "ticket_queue.queued_by_session IS NOT NULL" in sql
+    assert "ticket_queue.session_id IS NOT NULL" in sql
+    assert sql.count("ticket_queue.state IN") == 2
+    assert sql.count("ticket_queue.reserved_turn_id AS VARCHAR") == 2
+    assert sql.count("ticket_queue.entry_kind =") == 2
+    assert "chat" in clause.params.values()
+
+
+def test_ghost_retention_does_not_hold_unqueued_turns(queue):
+    from aria_engine.tickets.kept import session_has_no_active_turns, sessions_not_held
+
+    clause = sessions_not_held().compile(dialect=postgresql.dialect())
+    assert "chat_sessions.active_turns =" not in str(clause)
+    assert "chat_sessions.active_turns =" in str(session_has_no_active_turns().compile(dialect=postgresql.dialect()))
+
+
+def test_chat_reservation_schema_keeps_generation_and_turn_together(queue):
+    table = queue.models.TicketQueueEntry.__table__
+    assert {"claim_generation", "reserved_turn_id", "reservation_adopted_at", "claim_context"} <= set(table.columns.keys())
+    constraint = next(item for item in table.constraints if item.name == "ck_ticket_queue_chat_reservation")
+    sql = str(constraint.sqltext)
+    assert "claim_generation IS NULL" in sql and "reserved_turn_id IS NULL" in sql
+    assert "claim_generation IS NOT NULL" in sql and "reserved_turn_id IS NOT NULL" in sql
+    migration = (ROOT / "scripts/chat_delegation_queue.sql").read_text()
+    assert "ck_ticket_queue_chat_reservation" in migration
+    assert all(name in migration for name in ("claim_generation", "reserved_turn_id", "reservation_adopted_at"))
+    assert "ck_ticket_queue_chat_claim_context" in migration and "claim_context" in migration
+
+
 # ── She queues ───────────────────────────────────────────────────────────────
 
 def test_an_agent_queues_a_ticket_and_the_answer_shows_the_whole_packet(queue):
@@ -292,13 +326,14 @@ def test_the_session_of_a_claim_is_started_by_her_session_and_spends_her_share_a
 
     monkeypatch.setattr(engine_chat, "create_session", create)
     monkeypatch.setattr(engine_chat, "_get_engine", lambda: object())
-    db = _Rows(chat_sessions=[{CLASS_KEY: OPERATOR_CHAT, "queue_entry": str(entry.id)}])  # as the session route stored it
+    db = _Rows(chat_sessions=[({CLASS_KEY: OPERATOR_CHAT, "queue_entry": str(entry.id)},)])
 
     session_id = asyncio.run(queue.start_session(db, None, ticket, entry))
 
     body, = made
     assert session_id == SPECIALIST_SESSION and (body.agent_id, body.session_type) == ("creator", "scoped")
     assert body.metadata["tool_budget"] == AgentManagerSkill.DELEGATE_BUDGET and body.metadata["ticket_id"] == "goal-1"
+    assert "FOR UPDATE" in str(db.statements[0])
     stored = db.statements[-1].compile(dialect=postgresql.dialect()).params["metadata"]
     assert stored == {CLASS_KEY: AGENT, "started_by_session": str(SESSION), "queue_entry": str(entry.id)}
 
@@ -492,3 +527,21 @@ def test_a_tick_without_a_claim_is_one_request_and_a_claim_is_a_turn_and_one_clo
     assert cut_sent[2][1]["status"] == "cut"
     assert down_sent[2][1] == {"idempotency_key": "k-1", "status": "failed", "error": "HTTP 502: no model answered"}
     assert len(down_sent) == 3  # a refused closing call is not sent again
+
+
+@pytest.mark.parametrize("reserved", [False, True])
+def test_chat_work_never_uses_legacy_executor_message_endpoint(reserved):
+    claimed = {"entry_kind": "chat", "session_id": "s-1", "prompt": "task",
+               "timeout_seconds": 240}
+    if reserved:
+        claimed["reserved_turn_id"] = str(uuid.uuid4())
+    worker, sent = _executor([])
+    result = asyncio.run(worker._turn(None, claimed))
+    assert result["status"] == "unknown" and "no specialist message was dispatched" in result["error"]
+    assert sent == []
+
+
+def test_legacy_executor_does_not_close_a_chat_claim():
+    worker, sent = _executor([(200, {"claimed": {"entry_kind": "chat", "entry": "e-1"}})])
+    assert asyncio.run(worker.tick()) is False
+    assert [path for path, _, _ in sent] == ["/api/tickets/queue/claim"]

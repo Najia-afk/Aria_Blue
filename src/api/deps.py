@@ -119,6 +119,7 @@ class VerifiedCaller:
     operator: bool = False
     agent: str = ""
     session: str = ""
+    turn_id: str = ""
 
 
 async def verified_caller(request: Request) -> VerifiedCaller:
@@ -137,7 +138,13 @@ async def verified_caller(request: Request) -> VerifiedCaller:
     from aria_engine.turn_signing import ensure_signing_key
 
     await ensure_signing_key(AsyncSessionLocal)
-    turn = turn_identity.verified_turn(request.headers)
+    scope = getattr(request, "scope", None)
+    if isinstance(scope, dict):
+        turn = turn_identity.verified_turn_for_scope(scope, request.headers)
+    else:
+        if not hasattr(request, "_aria_verified_turn"):
+            request._aria_verified_turn = turn_identity.verified_turn_details(request.headers)
+        turn = request._aria_verified_turn
     if turn is None:
         logger.warning("Caller signature not accepted (bad, old, or no key in this process): the names only refuse")
         _guard_refused("signed_identity", "signature_not_accepted",
@@ -145,7 +152,8 @@ async def verified_caller(request: Request) -> VerifiedCaller:
                        request)
         return VerifiedCaller(operator=operator)
     session = calling_session_id(request)
-    return VerifiedCaller(operator=operator, agent=await _proven_agent(turn[0], session), session=session)
+    return VerifiedCaller(operator=operator, agent=await _proven_agent(turn[0], session),
+                          session=session, turn_id=turn[2])
 
 
 async def verified_external_actor(
@@ -311,7 +319,7 @@ async def _class_of_session(session_id: str) -> str | None:
 
     from sqlalchemy import select
 
-    from aria_engine.allowance import class_of_running_turn, session_class
+    from aria_engine.allowance import CLASS_KEY, CLASSES, class_of_running_turn, session_class
     from db.models import EngineChatSession
 
     running = class_of_running_turn(session_id)
@@ -322,42 +330,86 @@ async def _class_of_session(session_id: str) -> str | None:
             select(EngineChatSession.metadata_json, EngineChatSession.session_type)
             .where(EngineChatSession.id == uuid.UUID(str(session_id)))
         )).first()
-    return session_class(row[0], row[1]) if row else None
+    if not row:
+        return None
+    metadata, session_type = row
+    if ((metadata is not None and not isinstance(metadata, dict))
+            or (isinstance(metadata, dict) and CLASS_KEY in metadata and metadata[CLASS_KEY] not in CLASSES)
+            or not isinstance(session_type, str) or not session_type.strip()):
+        raise ValueError("The session class is malformed")
+    return session_class(metadata, session_type)
 
 
-async def calling_session_class(request: Request | None) -> str | None:
+async def calling_session_class(request: Request | None, *, require_durable: bool = False) -> str | None:
     """The class of the turn on which this request was made; None when it names no session.
 
     A turn the request starts runs in this class (aria_engine.allowance.turn_started_from), so a
     message sent from one turn into another session is not served from that session's share.
     """
-    caller = calling_session_id(request) if request is not None else ""
-    if not caller:
+    from aria_engine.allowance import CLASSES
+    from aria_skills.turn_identity import SESSION_HEADER
+
+    if request is None or not names_a_turn(request):
         return None
+    if not require_durable:
+        if not (request.headers.get(SESSION_HEADER) or "").strip():
+            return None
+        caller = calling_session_id(request)
+        try:
+            if not caller:
+                raise ValueError("The session ID is malformed")
+            value = await _class_of_session(caller)
+            if value not in CLASSES:
+                raise ValueError("The session class is unavailable")
+            return value
+        except Exception as exc:
+            logger.warning("Class of the calling session not read: %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="The calling session's request class is unavailable.")
     try:
-        return await _class_of_session(caller)
+        import uuid
+        from sqlalchemy import select
+        from db.models import EngineChatSession, EngineChatTurnOrigin
+
+        caller = await verified_caller(request)
+        if not caller.agent or not caller.session or not caller.turn_id:
+            raise ValueError("A verified durable turn is required")
+        async with AsyncSessionLocal() as db:
+            row = (await db.execute(
+                select(EngineChatTurnOrigin.request_class).join(
+                    EngineChatSession, EngineChatSession.id == EngineChatTurnOrigin.session_id,
+                ).where(
+                    EngineChatTurnOrigin.session_id == uuid.UUID(caller.session),
+                    EngineChatTurnOrigin.turn_id == uuid.UUID(caller.turn_id),
+                    EngineChatTurnOrigin.agent_id == caller.agent,
+                    EngineChatSession.agent_id == caller.agent,
+                    ~((EngineChatSession.privacy_mode == "private") & (EngineChatSession.status == "ended")),
+                )
+            )).scalar_one_or_none()
+        if row not in CLASSES:
+            raise ValueError("The durable turn origin is unavailable")
+        return row
     except Exception as exc:
-        logger.warning("Class of the calling session not read: %s", exc)
-        return None
+        logger.warning("Class of the calling session could not be verified: %s", type(exc).__name__)
+        raise HTTPException(status_code=503, detail="The calling session's request class is unavailable.")
 
 
-async def metadata_with_request_class(metadata: dict | None, session_type: str) -> dict:
+async def metadata_with_request_class(metadata: dict | None, session_type: str, request: Request | None = None) -> dict:
     """Session metadata with the class of its requests, from the session's origin.
 
     ``metadata`` comes from metadata_with_starter. A session started on a turn takes the class of
     the session that started it; a scheduled session takes the class of its job
     (aria_engine.cron_jobs.metadata, synced from aria_mind/cron_jobs.yaml); any other session is
     the operator's chat. What a body holds under the server's two keys is dropped. When the
-    origin cannot be read, the session type decides.
+    Legacy callers keep their previous class fallback. Durable origins fail closed.
     """
     from aria_engine.allowance import CLASS_KEY, LINE_KEY, job_class, session_class
 
     cleaned = {key: value for key, value in (metadata or {}).items() if key not in (CLASS_KEY, LINE_KEY)}
     found = None
+    starter = cleaned.get(SESSION_STARTER_KEY)
     try:
-        starter = cleaned.get(SESSION_STARTER_KEY)
         if starter:
-            found = await _class_of_session(starter)
+            found = await calling_session_class(request) if request is not None else await _class_of_session(starter)
         elif session_type == "cron" and cleaned.get("cron_job_id"):
             from sqlalchemy import select
 
@@ -369,5 +421,9 @@ async def metadata_with_request_class(metadata: dict | None, session_type: str) 
                 )).first()
             found = job_class((row[0] or {}).get(CLASS_KEY)) if row else None
     except Exception as exc:
-        logger.warning("Request class not read, the session type decides: %s", exc)
+        from aria_skills.turn_identity import TURN_HEADER
+        if starter and request is not None and request.headers.get(TURN_HEADER):
+            logger.warning("Starting session class could not be verified: %s", type(exc).__name__)
+            raise HTTPException(status_code=503, detail="The starting session's request class is unavailable.")
+        logger.warning("Request class not read, the session type decides: %s", type(exc).__name__)
     return {**cleaned, CLASS_KEY: found or session_class(None, session_type)}

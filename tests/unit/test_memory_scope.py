@@ -500,9 +500,11 @@ def test_only_the_operator_changes_the_class_of_a_row_and_classing_by_origin_is_
 
 
 def test_an_archived_session_keeps_owner_class_and_provenance(scope, monkeypatch):
+    from unittest.mock import AsyncMock
     from aria_engine.session_manager import NativeSessionManager
 
     db = _Db({"SELECT aria_engine.chat_sessions.id FROM": [(SID,)]})
+    db.scalar = AsyncMock(return_value="read committed")
     manager = NativeSessionManager.__new__(NativeSessionManager)
     manager._async_session = lambda: db
 
@@ -521,7 +523,7 @@ def test_a_new_session_holds_its_class_and_an_export_goes_through_the_filter(sco
     from aria_skills.turn_identity import AGENT_HEADER
     from routers import engine_chat
 
-    async def with_class(metadata, session_type):
+    async def with_class(metadata, session_type, request=None):
         from aria_engine.allowance import CLASS_KEY
         return {**(metadata or {}), CLASS_KEY: "operator"}
 

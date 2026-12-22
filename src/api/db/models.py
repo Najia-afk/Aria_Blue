@@ -16,7 +16,8 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
-    BigInteger, Boolean, Date, DateTime, Float, ForeignKey, Integer, Numeric, String, Text, Index, UniqueConstraint, text,
+    BigInteger, Boolean, CheckConstraint, Date, DateTime, Float, ForeignKey, ForeignKeyConstraint, Integer, Numeric,
+    String, Text, Index, UniqueConstraint, text,
 )
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
@@ -1310,10 +1311,39 @@ class TicketQueueEntry(Base):
     """
 
     __tablename__ = "ticket_queue"
-    __table_args__ = {"schema": "aria_data"}
+    __table_args__ = (
+        CheckConstraint(
+            "(entry_kind = 'ticket' AND ticket_id IS NOT NULL AND move_to IS NOT NULL) OR "
+            "(entry_kind = 'chat' AND ticket_id IS NULL AND queued_by_session IS NOT NULL "
+            "AND work_request_id IS NOT NULL AND work_payload IS NOT NULL)",
+            name="ck_ticket_queue_entry_kind",
+        ),
+        CheckConstraint(
+            "entry_kind <> 'chat' OR "
+            "((claim_generation IS NULL AND reserved_turn_id IS NULL AND reservation_adopted_at IS NULL) OR "
+            "(claim_generation IS NOT NULL AND reserved_turn_id IS NOT NULL))",
+            name="ck_ticket_queue_chat_reservation",
+        ),
+        CheckConstraint(
+            "entry_kind <> 'chat' OR "
+            "((claim_generation IS NULL AND claim_context IS NULL) OR "
+            "(claim_generation IS NOT NULL AND claim_context IS NOT NULL "
+            "AND jsonb_typeof(claim_context) = 'object'))",
+            name="ck_ticket_queue_chat_claim_context",
+        ),
+        {"schema": "aria_data"},
+    )
 
     id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    ticket_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=False)
+    ticket_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_data.tickets.id"), nullable=True)
+    entry_kind: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'ticket'"))
+    work_request_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    work_payload: Mapped[dict | None] = mapped_column(JSONB)
+    work_result: Mapped[dict | None] = mapped_column(JSONB)
+    claim_generation: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    reserved_turn_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    reservation_adopted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    claim_context: Mapped[dict | None] = mapped_column(JSONB)
     state: Mapped[str] = mapped_column(String(20), nullable=False)
     queued_by: Mapped[str] = mapped_column(String(100), nullable=False)  # the agent its signature proved
     queued_by_session: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
@@ -1339,6 +1369,10 @@ class TicketQueueEntry(Base):
 
 Index("uq_ticket_queue_open_ticket", TicketQueueEntry.ticket_id, unique=True, postgresql_where=text("ended_at IS NULL"))
 Index("idx_ticket_queue_state", TicketQueueEntry.state, TicketQueueEntry.created_at)
+Index(
+    "uq_ticket_queue_chat_request", TicketQueueEntry.queued_by_session, TicketQueueEntry.work_request_id,
+    unique=True, postgresql_where=text("entry_kind = 'chat'"),
+)
 
 
 class TicketSchedule(Base):
@@ -1537,7 +1571,10 @@ Index("idx_invocation_agent", SkillInvocation.agent_id)
 
 class EngineChatSession(Base):
     __tablename__ = "chat_sessions"
-    __table_args__ = {"schema": "aria_engine"}
+    __table_args__ = (
+        CheckConstraint("jsonb_typeof(active_turns) = 'object'", name="ck_chat_sessions_active_turns_object"),
+        {"schema": "aria_engine"},
+    )
 
     id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     agent_id: Mapped[str] = mapped_column(String(100), nullable=False, server_default=text("'aria'"))
@@ -1555,6 +1592,7 @@ class EngineChatSession(Base):
     max_tokens: Mapped[int] = mapped_column(Integer, server_default=text("4096"))
     context_window: Mapped[int] = mapped_column(Integer, server_default=text("50"))
     status: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'active'"))
+    active_turns: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     message_count: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     total_tokens: Mapped[int] = mapped_column(Integer, server_default=text("0"))
     total_cost: Mapped[float] = mapped_column(Numeric(10, 6), server_default=text("0"))
@@ -1575,9 +1613,40 @@ Index("idx_ecs_session_type", EngineChatSession.session_type)
 Index("idx_ecs_status_updated", EngineChatSession.status, EngineChatSession.updated_at.desc())
 
 
+class EngineChatTurnOrigin(Base):
+    """Server-recorded class and agent for one committed turn."""
+
+    __tablename__ = "chat_turn_origins"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "user_message_id"],
+            ["aria_engine.chat_messages.session_id", "aria_engine.chat_messages.id"],
+            ondelete="CASCADE", name="fk_chat_turn_origin_user_message",
+        ),
+        UniqueConstraint("user_message_id", name="uq_chat_turn_origin_user_message"),
+        CheckConstraint(
+            "request_class IN ('agent', 'operator_chat', 'operator_jobs')",
+            name="ck_chat_turn_origins_request_class",
+        ),
+        {"schema": "aria_engine"},
+    )
+
+    session_id: Mapped[Any] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("aria_engine.chat_sessions.id", ondelete="CASCADE"), primary_key=True,
+    )
+    turn_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_message_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    agent_id: Mapped[str] = mapped_column(String(100), nullable=False)
+    request_class: Mapped[str] = mapped_column(String(30), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
 class EngineChatMessage(Base):
     __tablename__ = "chat_messages"
-    __table_args__ = {"schema": "aria_engine"}
+    __table_args__ = (
+        UniqueConstraint("session_id", "id", name="uq_ecm_session_id"),
+        {"schema": "aria_engine"},
+    )
 
     id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     session_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), ForeignKey("aria_engine.chat_sessions.id", ondelete="CASCADE"), nullable=False)
@@ -1601,6 +1670,31 @@ class EngineChatMessage(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=text("NOW()"))
 
     session: Mapped["EngineChatSession"] = relationship("EngineChatSession", back_populates="messages")
+
+
+class EngineChatTurnCompletion(Base):
+    """A committed final answer for the exact turn and session that produced it."""
+
+    __tablename__ = "chat_turn_completions"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["session_id", "turn_id"],
+            ["aria_engine.chat_turn_origins.session_id", "aria_engine.chat_turn_origins.turn_id"],
+            ondelete="CASCADE", name="fk_chat_turn_completion_origin",
+        ),
+        ForeignKeyConstraint(
+            ["session_id", "assistant_message_id"],
+            ["aria_engine.chat_messages.session_id", "aria_engine.chat_messages.id"],
+            ondelete="CASCADE", name="fk_chat_turn_completion_message",
+        ),
+        UniqueConstraint("assistant_message_id", name="uq_chat_turn_completion_message"),
+        {"schema": "aria_engine"},
+    )
+
+    session_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    turn_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    assistant_message_id: Mapped[Any] = mapped_column(UUID(as_uuid=True), nullable=False)
+    completed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
 
 
 Index("idx_ecm_agent", EngineChatMessage.agent_id)

@@ -14,10 +14,11 @@ function page(responses) {
     let theme = 'dark';
     const element = id => {
         if (!elements.has(id)) {
-            const el = { id, value: id === 'limit-select' ? '200' : '', textContent: '', dataset: {}, children: [],
+            const el = { id, value: id === 'limit-select' ? '200' : '', textContent: '', dataset: {}, children: [], style: {},
                 classList: { add() {}, remove() {} },
                 appendChild(child) { this.children.push(child); },
-                setAttribute(name, value) { this[name] = value; } };
+                setAttribute(name, value) { this[name] = value; },
+                removeAttribute(name) { delete this[name]; } };
             Object.defineProperty(el, 'innerHTML', {
                 get() { return this._html || ''; },
                 set(value) { this._html = value; this.children = []; if (id === 'filter-category') this.value = ''; },
@@ -116,4 +117,65 @@ test('a late response does not replace newer results and general includes missin
     finish(response([], []));
     await first;
     assert.deepEqual(Array.from(p.network.datasets.nodes.items, n => n.id), ['user']);
+});
+
+test('selected semantic and KV nodes open only their own canonical returned source IDs', async () => {
+    const uuid1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+    const uuid2 = '22222222-2222-4222-8222-222222222222';
+    const nodes = [
+        { id: `sem_${uuid1}`, type: 'semantic_memory', label: 'Relationship', category: 'story' },
+        { id: `kv_${uuid2}`, type: 'kv_memory', label: 'Campaign', category: 'story' },
+        { id: `sem_${uuid2}`, type: 'kv_memory', label: 'wrong prefix' },
+        { id: `sem_${uuid1}&type=thought`, type: 'semantic_memory', label: 'invalid id' },
+        { id: `sem_${uuid1.toUpperCase()}`, type: 'semantic_memory', label: 'noncanonical' },
+        { id: `wm_${uuid1}`, type: 'working_memory', label: 'working' },
+        { id: 'sem_', type: 'semantic_memory', label: 'missing id' },
+    ];
+    const p = page([response(nodes, ['story'])]);
+    await p.context.loadGraph();
+    const link = p.element('node-source-link');
+    p.context.onNodeClick({ nodes: [nodes[0].id] });
+    assert.equal(link.hidden, false);
+    assert.equal(link.href, `/memory-search?type=semantic_memory&id=${uuid1}`);
+    p.context.onNodeClick({ nodes: [nodes[1].id] });
+    assert.equal(link.hidden, false);
+    assert.equal(link.href, `/memory-search?type=kv_memory&id=${uuid2}`);
+    for (const n of nodes.slice(2)) {
+        p.context.onNodeClick({ nodes: [n.id] });
+        assert.equal(link.hidden, true, n.label);
+        assert.equal(link.href, undefined, n.label);
+    }
+    assert.equal(p.context.sourceHref({ type: 'semantic_memory', id: null }), null);
+    assert.equal(p.context.sourceHref({ type: 'thought', id: `sem_${uuid1}` }), null);
+});
+
+test('source link follows refresh, filters, invalid selection and deselection', async () => {
+    const id = '11111111-1111-4111-8111-111111111111';
+    const node = { id: `sem_${id}`, type: 'semantic_memory', label: 'Relationship', category: 'story' };
+    const p = page([response([node], ['story']), response([{ ...node, label: 'Updated' }], ['story']), response([], [])]);
+    const link = p.element('node-source-link');
+    await p.context.loadGraph();
+    p.context.onNodeClick({ nodes: [node.id] });
+    await p.context.loadGraph();
+    assert.equal(link.href, `/memory-search?type=semantic_memory&id=${id}`);
+    assert.equal(p.element('detail-label').textContent, 'Updated');
+    p.element('filter-category').value = 'other';
+    p.context.applyFilter();
+    assert.equal(link.hidden, true);
+    assert.equal(link.href, undefined);
+    p.element('filter-category').value = '';
+    p.context.applyFilter();
+    assert.equal(link.hidden, true);
+    p.context.onNodeClick({ nodes: [node.id] });
+    p.context.onNodeClick({ nodes: ['unknown'] });
+    assert.equal(link.hidden, true);
+    assert.equal(link.href, undefined);
+    p.context.onNodeClick({ nodes: [node.id] });
+    p.context.onNodeClick({ nodes: [] });
+    assert.equal(link.hidden, true);
+    assert.equal(link.href, undefined);
+    p.context.onNodeClick({ nodes: [node.id] });
+    await p.context.loadGraph();
+    assert.equal(link.hidden, true);
+    assert.equal(link.href, undefined);
 });
