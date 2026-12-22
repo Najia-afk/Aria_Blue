@@ -8,19 +8,20 @@ Covers:
 """
 from __future__ import annotations
 
-import pytest
 from unittest.mock import AsyncMock, patch
+
+import pytest
 
 from aria_skills.base import SkillConfig, SkillResult, SkillStatus
 from aria_skills.unified_search import (
-    UnifiedSearchSkill,
+    ArchiveBackend,
+    GraphBackend,
+    MemoryBackend,
     RRFMerger,
     SearchResult,
     SemanticBackend,
-    GraphBackend,
-    MemoryBackend,
+    UnifiedSearchSkill,
 )
-
 
 # ---------------------------------------------------------------------------
 # RRFMerger tests
@@ -61,6 +62,87 @@ def test_rrf_merge_deduplication():
     }
     merged = merger.merge(ranked, limit=10)
     assert len(merged) == 1  # Deduplicated by content hash
+
+
+def test_rrf_preserves_distinct_origins_without_changing_legacy_ranking():
+    ranked = {
+        "semantic": [
+            SearchResult("same", 0.9, "semantic", original_id="s1"),
+            SearchResult("same", 0.8, "semantic", original_id="s2"),
+            SearchResult("same", 0.7, "semantic", original_id="s1"),
+        ],
+        "graph": [SearchResult("same", 0.6, "graph", original_id="g1")],
+    }
+
+    merged = RRFMerger().merge(ranked)
+
+    assert len(merged) == 1
+    result = merged[0].to_dict()
+    assert result["id"] == "s1" and result["source"] == "semantic+graph"
+    assert result["metadata"]["sources"] == ["semantic", "graph"]
+    assert merged[0].score == pytest.approx(1 / 61 + 1 / 62 + 1 / 63 + 0.8 / 61)
+    assert result["source_references"] == [
+        {"source": "semantic", "id": "s1"},
+        {"source": "semantic", "id": "s2"},
+        {"source": "graph", "id": "g1"},
+    ]
+
+
+def test_rrf_does_not_invent_missing_identifiers_or_references_for_single_results():
+    ranked = {
+        "semantic": [SearchResult("same", 0.9, "semantic", original_id="")],
+        "memory": [SearchResult("same", 0.5, "memory", original_id="m1")],
+        "graph": [SearchResult("other", 0.8, "graph", original_id="g1")],
+    }
+
+    results = {r.content: r.to_dict() for r in RRFMerger().merge(ranked)}
+
+    assert results["same"]["source_references"] == [{"source": "memory", "id": "m1"}]
+    assert "source_references" not in results["other"]
+
+
+def test_rrf_does_not_merge_different_text_on_hash_collision(monkeypatch):
+    monkeypatch.setattr(SearchResult, "content_hash", property(lambda _: "collision"))
+    results = RRFMerger().merge({
+        "semantic": [SearchResult("first", 0.9, "semantic", original_id="s1")],
+        "graph": [SearchResult("second", 0.8, "graph", original_id="g1")],
+    })
+    assert [r.content for r in results] == ["first", "second"]
+
+
+@pytest.mark.parametrize("backend", [SemanticBackend, GraphBackend, MemoryBackend, ArchiveBackend])
+def test_backend_does_not_turn_missing_id_into_a_source_reference(backend):
+    assert backend(None)._result({"id": None}).original_id == ""
+    assert backend(None)._result({"id": {"unexpected": "object"}}).original_id == ""
+
+
+@pytest.mark.asyncio
+async def test_fusion_retains_returned_ids_and_reports_unavailable_backend(monkeypatch):
+    monkeypatch.setattr("aria_skills.base._post_activity", AsyncMock())
+    api = AsyncMock()
+    api.search_memories_semantic.return_value = SkillResult.ok({"memories": [
+        {"id": "s1", "content": "shared"},
+        {"id": "s2", "content": "shared"},
+        {"id": None, "content": "shared"},
+    ]})
+    api.graph_search.return_value = SkillResult.ok({"results": [{"id": "g1", "name": "shared"}]})
+    api.search_memories_text.return_value = SkillResult.fail("memory unavailable")
+    skill = UnifiedSearchSkill()
+    skill._semantic, skill._graph, skill._memory = SemanticBackend(api), GraphBackend(api), MemoryBackend(api)
+    skill._merger = RRFMerger()
+
+    answer = (await skill.search(query="shared", backends=["semantic", "graph", "memory", "archive"])).data
+
+    assert answer["not_searched"] == {
+        "memory": "memory unavailable",
+        "archive": "the archive backend is unavailable",
+    }
+    assert answer["results"][0]["source_references"] == [
+        {"source": "semantic", "id": "s1"},
+        {"source": "semantic", "id": "s2"},
+        {"source": "graph", "id": "g1"},
+    ]
+    assert (await SemanticBackend(api).search("shared"))[-1].original_id == ""
 
 
 def test_rrf_merge_weights():

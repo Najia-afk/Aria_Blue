@@ -10,7 +10,7 @@ metadata: {"aria": {"emoji": "🔎"}}
 Unified search engine that queries semantic memories (pgvector cosine), the
 skill graph and the knowledge graph (by words), key-value memories (by words)
 and archived conversations (text match), then merges results via Reciprocal
-Rank Fusion (RRF) with content-hash deduplication. A backend that could not
+Rank Fusion (RRF) with exact-content deduplication. A backend that could not
 search is named in `not_searched` with the reason.
 
 ## Architecture
@@ -31,7 +31,7 @@ RRFMerger (k=60)
     ├── memory weight: 0.6
     └── archive weight: 0.7
     ↓
-Content-hash deduplication
+Exact-content deduplication, preserving returned source IDs
     ↓
 Ranked results (SearchResult objects)
 ```
@@ -68,7 +68,11 @@ unified_search__memory_search({"query": "user preferences"})
 
 ### search
 Unified search across all backends with RRF merge. Returns deduplicated,
-ranked results with backend attribution and timing info.
+ranked results with backend attribution and timing info. When identical text
+was returned more than once, `source_references` lists distinct available
+`source`/`id` pairs in backend order. A missing ID is omitted, not invented.
+These are source identifiers, not verified links, revisions or excerpt spans;
+the existing `id`, `source`, `metadata` and score remain in the result.
 
 ### semantic_search
 Search semantic memories only via pgvector cosine similarity.

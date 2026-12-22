@@ -16,7 +16,7 @@ Supports:
   - Weighted backend contributions
   - Category/source filters
   - Importance thresholds
-  - Deduplication by content hash
+  - Deduplication by exact content with source references
 
 A backend that could not search is named in `not_searched` with the reason; an empty
 list without that entry means it searched and found nothing.
@@ -26,12 +26,10 @@ All retrieval via api_client → FastAPI → PostgreSQL.
 
 import hashlib
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
 from typing import Any
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
-
 
 # ═══════════════════════════════════════════════════════════════════
 # Data Models
@@ -47,13 +45,14 @@ class SearchResult:
     importance: float = 0.0
     metadata: dict[str, Any] = field(default_factory=dict)
     original_id: str = ""
+    source_references: list[dict[str, str]] = field(default_factory=list)
 
     @property
     def content_hash(self) -> str:
         return hashlib.md5(self.content.encode()).hexdigest()[:12]
 
     def to_dict(self) -> dict:
-        return {
+        answer = {
             "content": self.content,
             "score": round(self.score, 4),
             "source": self.source,
@@ -62,6 +61,9 @@ class SearchResult:
             "metadata": self.metadata,
             "id": self.original_id,
         }
+        if self.source_references:
+            answer["source_references"] = self.source_references
+        return answer
 
 
 @dataclass
@@ -106,17 +108,20 @@ class RRFMerger:
         Returns:
             Merged and re-ranked results
         """
-        score_map: dict[str, float] = {}       # content_hash → rrf_score
-        result_map: dict[str, SearchResult] = {}  # content_hash → best result
-        source_map: dict[str, list[str]] = {}   # content_hash → [sources]
+        score_map: dict[str, float] = {}
+        result_map: dict[str, SearchResult] = {}
+        source_map: dict[str, list[str]] = {}
+        references: dict[str, list[dict[str, str]]] = {}
+        occurrences: dict[str, int] = {}
 
         for backend, results in ranked_lists.items():
             w = self.weights.get(backend, 0.5)
             for rank_idx, result in enumerate(results):
-                h = result.content_hash
+                h = result.content
                 rrf_score = w / (self.k + rank_idx + 1)
 
                 score_map[h] = score_map.get(h, 0.0) + rrf_score
+                occurrences[h] = occurrences.get(h, 0) + 1
 
                 if h not in result_map or result.score > result_map[h].score:
                     result_map[h] = result
@@ -126,11 +131,18 @@ class RRFMerger:
                 if backend not in source_map[h]:
                     source_map[h].append(backend)
 
+                if isinstance(result.original_id, str) and result.original_id.strip():
+                    reference = {"source": backend, "id": result.original_id}
+                    matches = references.setdefault(h, [])
+                    if reference not in matches:
+                        matches.append(reference)
+
         # Build final results sorted by RRF score
         merged: list[SearchResult] = []
         for h, rrf_score in sorted(score_map.items(), key=lambda x: x[1], reverse=True):
             r = result_map[h]
             r.score = rrf_score
+            r.source_references = references.get(h, []) if occurrences[h] > 1 else []
             sources = source_map.get(h, [r.source])
             if len(sources) > 1:
                 r.metadata["sources"] = sources
@@ -138,6 +150,13 @@ class RRFMerger:
             merged.append(r)
 
         return merged[:limit]
+
+
+def _source_id(item: dict) -> str:
+    value = item.get("id")
+    if isinstance(value, str) or (isinstance(value, int) and not isinstance(value, bool)):
+        return str(value)
+    return ""
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -210,7 +229,7 @@ class SemanticBackend(SearchBackend):
             category=item.get("category", ""),
             importance=float(item.get("importance") or 0),
             metadata=metadata,
-            original_id=str(item.get("id", "")),
+            original_id=_source_id(item),
         )
 
 
@@ -232,7 +251,7 @@ class GraphBackend(SearchBackend):
             source=self.name,
             category=item.get("entity_type", item.get("type", "")),
             metadata={k: v for k, v in item.items() if k not in ("name", "description")},
-            original_id=str(item.get("id", "")),
+            original_id=_source_id(item),
         )
 
 
@@ -261,7 +280,7 @@ class MemoryBackend(SearchBackend):
             source="memory",
             category=item.get("category") or "",
             metadata={"key": item.get("title", "")},
-            original_id=str(item.get("id", "")),
+            original_id=_source_id(item),
         )
 
 
@@ -289,7 +308,7 @@ class ArchiveBackend(SearchBackend):
                 "session_title": session_title,
                 "role": role_prefix,
             },
-            original_id=str(item.get("id", "")),
+            original_id=_source_id(item),
         )
 
 
@@ -394,7 +413,10 @@ class UnifiedSearchSkill(BaseSkill):
         not_searched: dict[str, str] = {}
 
         async def ask(name: str, backend: SearchBackend | None, **filters) -> None:
-            if name not in backends or backend is None:
+            if name not in backends:
+                return
+            if backend is None:
+                not_searched[name] = f"the {name} backend is unavailable"
                 return
             results = await backend.search(query, limit=limit, **filters)
             ranked_lists[name] = results
