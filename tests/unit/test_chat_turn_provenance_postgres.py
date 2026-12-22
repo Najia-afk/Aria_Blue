@@ -38,7 +38,7 @@ def store():
             "participant_kind VARCHAR(30), actor_principal_id UUID, client_message_id VARCHAR(128), "
             "created_at TIMESTAMPTZ NOT NULL DEFAULT NOW())"
         )
-        migration = (ROOT / "scripts/chat_turn_provenance.sql").read_text()
+        migration = (ROOT / "src/api/db/sql/chat_turn_provenance.sql").read_text()
         db.execute(migration)
         db.execute(migration)
         yield db, connect
@@ -106,7 +106,7 @@ def test_legacy_unbound_origins_prevent_automatic_migration(store):
     )
     db.execute("INSERT INTO aria_engine.chat_turn_origins VALUES (%s,%s,'aria','agent')", (session, uuid.uuid4()))
     with pytest.raises(psycopg.Error):
-        db.execute((ROOT / "scripts/chat_turn_provenance.sql").read_text())
+        db.execute((ROOT / "src/api/db/sql/chat_turn_provenance.sql").read_text())
     db.execute("ROLLBACK")
     assert db.execute("SELECT count(*) FROM aria_engine.chat_turn_origins").fetchone()[0] == 1
     assert db.execute(

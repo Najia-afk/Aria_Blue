@@ -145,6 +145,15 @@ start a second turn. The incoming chat message records
 messages and all status/activity events are passive records. An actor label
 never causes a turn, identifies a local agent, or grants operator authority.
 
+A turn that a peer asks for has no tools, and a slash command in its message is
+plain text: the answer goes to the peer, so the peer cannot ask Aria to read or do
+anything for it. When the session is busy the event records `unavailable` with the
+reason `session_busy`; when the turn fails it records `failed`.
+
+A `result` event is final: with status `pending` or `running` it answers `422`.
+Send kind `status` for work that goes on. A result with status `cancelled` ends the
+task as cancelled.
+
 Cancellation marks the collaboration task terminal and stops further peer
 contributions. It does not cancel the parent `EngineRun`, clear an AgentPool
 context, or change Aria's session. A request to Aria already in flight is not

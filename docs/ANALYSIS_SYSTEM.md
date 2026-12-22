@@ -191,7 +191,7 @@ Messages are scored by importance before compression:
 | POST | `/sentiment/conversation` | Analyze full conversation sentiment |
 | POST | `/sentiment/reply` | Generate sentiment-aware reply recommendation |
 | POST | `/sentiment/backfill-messages` | Backfill sentiment from legacy JSONL messages |
-| GET | `/sentiment/history` | Query sentiment event history with filters |
+| GET | `/sentiment/history` | Query sentiment event history with filters; only sessions the caller may read |
 | GET | `/sentiment/score` | Get aggregate sentiment score/stats |
 | POST | `/sentiment/seed-references` | Seed reference sentiment calibration data |
 | POST | `/sentiment/feedback` | Submit human feedback on sentiment accuracy |
@@ -217,7 +217,7 @@ Messages are scored by importance before compression:
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/seed-memories` | Seed semantic memories for analysis calibration |
+| POST | `/seed-memories` | Refresh semantic memory: new tickets, chats and days become snippets ([Memory v2](operations/runbook.md#memory-v2)). Applies at once |
 
 ---
 
@@ -238,7 +238,7 @@ The analysis router includes sophisticated noise filtering to prevent system/cro
 Semantic analysis uses vector embeddings generated via LiteLLM:
 - **Model:** the embedding task selected by `aria_models/models.yaml` (via the catalog's embedding route)
 - **Storage:** pgvector columns in SemanticMemory table
-- **Timeout:** 5s with zero-vector fallback
+- **Failure:** an error with its reason; no vector is put in its place
 - **Endpoint:** `LITELLM_URL/v1/embeddings`
 
 ---

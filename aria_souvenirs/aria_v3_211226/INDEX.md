@@ -1,5 +1,7 @@
 # Aria v3 Souvenir — 2026-12-21
 
+> Superseded on 22 December 2026: this work is in use, except archive search by meaning, which is still held (503).
+
 ## What's here
 
 - **[SPRINT_17_BOARD.md](SPRINT_17_BOARD.md)** — goal-to-ticket work integrated in isolation and its remaining release gates.

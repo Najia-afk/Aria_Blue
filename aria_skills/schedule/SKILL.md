@@ -12,6 +12,10 @@ Manage scheduled jobs, background tasks, and complex pending operations.
 > Cron jobs are registered by the operator: there is no tool to create, update, enable, disable
 > or delete a job. To request a new or changed job, write a proposal
 > (`api_client__write_artifact`, category `plans`) and stop; do not retry.
+>
+> Times are UTC and weekday 0 or 7 is Sunday. An interval counts from the last run. A job with
+> `catch_up: true` runs once after a start when its time was missed; for other jobs with a fixed
+> time a missed run is lost.
 
 ## Usage
 
@@ -72,11 +76,11 @@ Update task status.
 
 ## API Endpoints
 
-- `GET /schedule/tick` - Current tick status
+- `GET /schedule` - Current tick status
 - `POST /schedule/tick` - Trigger tick
-- `GET /schedule/jobs` - List jobs from DB
-- `GET /schedule/jobs/live` - Jobs from aria
-- `POST /schedule/sync` - Sync jobs
+- `GET /jobs` - List jobs from DB
+- `GET /jobs/live` - Jobs from aria
+- `POST /jobs/sync` - Sync jobs
 - `GET /tasks` - List pending tasks
 - `POST /tasks` - Create task
 - `PATCH /tasks/{id}` - Update task

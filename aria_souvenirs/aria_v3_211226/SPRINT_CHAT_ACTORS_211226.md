@@ -1,5 +1,7 @@
 # Conversation, actors and graph sprint review - 2026-12-21
 
+> Superseded on 22 December 2026: this work is in use, except archive search by meaning, which is still held (503).
+
 ## PO decision
 
 **Keep the architecture and Aria's autonomy. Improve fidelity and connection

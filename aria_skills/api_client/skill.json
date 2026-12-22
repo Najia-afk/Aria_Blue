@@ -1139,13 +1139,13 @@
     },
     {
       "name": "seed_memories",
-      "description": "Backfill semantic_memories from recent activities and thoughts. Generates pgvector embeddings and stores them for pattern recognition, sentiment analysis, and semantic search. Should be called periodically by memory_bridge cron. An activity is stored by its outcome (the text of its details); an activity that is only a label and a thought that is a tool call printed as text are not stored; the answer then counts by reason, in not_stored, what it did not store.",
+      "description": "Refresh semantic memory: new tickets, chats and days become short linked snippets, and the older rows they replace are hidden from search, not deleted. Applies at once. Called every three hours by the memory_bridge cron. Only on an instance without snippets it stores recent activities by their outcome and recent thoughts instead; the answer then counts by reason, in not_stored, what it did not store.",
       "parameters": {
         "type": "object",
         "properties": {
           "limit": {
             "type": "integer",
-            "description": "Maximum number of records to seed per source (default: 100)"
+            "description": "Maximum number of records per source (default: 100); no effect once there are snippets"
           },
           "skip_existing": {
             "type": "boolean",

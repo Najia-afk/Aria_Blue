@@ -1,5 +1,7 @@
 # Aria v3 souvenir — 2026-12-21
 
+> Superseded on 22 December 2026: this work is in use, except archive search by meaning, which is still held (503).
+
 This historical review summarizes a week of work on Aria's memory, scheduling,
 configuration, dashboard, documentation, and operational tooling.
 

@@ -7,8 +7,7 @@ will run, the images to rebuild and the variables that changed. Newest first.
 
 The version is written once, in `aria_engine/version.py`. The package metadata (`pyproject.toml`),
 `aria_engine`, `aria_mind`, `aria_skills`, the API (`GET /health`, the OpenAPI page), the engine's
-health answer, its `build_info` metric and its trace resource read that line. `ARIA_VERSION` in
-the environment still overrides the metric and the trace resource.
+health answer, its `build_info` metric and its trace resource read that line.
 
 A change set that is released changes that line, gets the tag `v<version>` and a section below.
 
@@ -85,21 +84,22 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
-### Conversation, actors and graph fidelity (unreleased review candidate)
+### Chat, delegation and memory (22 December 2026)
 
-Not deployed. Follow [the dated acceptance board](aria_souvenirs/aria_v3_211226/SPRINT_CHAT_ACTORS_211226.md)
-and the [running-host deployment rules](docs/operations/deploy.md), not a bare
-Compose start. The combined release owner must first verify native scanned-PDF
-OCR, PostgreSQL lock/concurrency and private/final-session cleanup in an approved
-isolated runtime. Before a schema deployment, take a fresh verified database
-and managed-files backup from a matched, consistent checkpoint. Verify its
-integrity and rehearse restoring both together in an isolated environment;
-record the results and do not restore over production. A restore plan alone
-does not satisfy this gate. Follow the
-[matched recovery preflight](docs/operations/backups-and-restore.md#matched-recovery-preflight);
-the sequential backup script does not itself guarantee a matched checkpoint.
-Validate the final image's dependency licences and bundled notices before release.
+In use since 22 December 2026. Make a backup before the first start: the schema steps run then
+([backups](docs/operations/backups-and-restore.md)). On a running host follow
+[deploy.md](docs/operations/deploy.md), not a bare Compose start.
 
+- **Background delegation:** on by default; `ARIA_BACKGROUND_DELEGATION_ENABLED=false` turns it off.
+- **Memory v2:** nothing changes until `scripts/memory_v2.py refresh --apply` has run once; see the
+  [runbook](docs/operations/runbook.md#memory-v2). After that every refresh writes snippets.
+- **Sentiment sync v2:** optional, off on a new install; the change-over is in [ENV.md](stacks/brain/ENV.md).
+- **Job weekdays:** a number in the weekday field was read one day late. It now follows cron (0 and 7 are
+  Sunday): check the jobs you changed to make up for it.
+- **Telegram:** without `TELEGRAM_CHAT_ID` the bot no longer reads messages.
+- **Backups:** a snapshot now also holds your keys, not encrypted, in `private_config.tar.gz`.
+- **Variables no longer read:** `ARIA_LOGIN`, `ARIA_X_PASSWORD`, `ARIA_X_HANDLE`, `X_CT0_TOKEN`, `X_AUTH_TOKEN`,
+  `X_WEB_BEARER`, `ARIA_SMTP_*`, `NUC_*`, `TOR_PROXY`. Delete them from `.env`.
 - **Schema:** the existing API bootstrap creates `ExternalActorPrincipal`,
   `ExternalActorTask` and `ExternalActorEvent` ORM tables and adds nullable
   `participant_kind` and `actor_principal_id` columns to live/archive chat

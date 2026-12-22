@@ -63,6 +63,36 @@ jobs:
       # No running instance is needed or reached: a live test is skipped unless ARIA_TEST_API_URL names one.
       - name: Host suite
         run: python -m pytest tests/unit tests/skills -q
+      # Files that need neither an instance nor a database but lie outside the two folders.
+      - name: Turn, stream and erasure tests
+        run: >-
+          python -m pytest -q tests/test_streaming_activity.py tests/test_private_delegation_erasure.py
+          tests/test_dashboard_delegation_snapshot.py tests/test_durable_turn_capability.py
+          tests/test_engine_roundtable_router.py
+      - name: Page scripts
+        run: node --test tests/unit/*.test.js
+
+  real-database:
+    name: Turns and erasure on a real PostgreSQL
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0  # one test upgrades the models of an earlier commit
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.14"
+      - name: Install
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q postgresql-16 postgresql-16-pgvector
+          python -m pip install -r stacks/brain/locks/aria-ci.txt
+          python -m pip install --no-deps -e .
+      # A throw-away cluster behind a socket: no service, no password, removed at the end.
+      - name: Real database tests
+        run: PYTHON=python scripts/test_real_postgres.sh
 
   architecture:
     name: Architecture check

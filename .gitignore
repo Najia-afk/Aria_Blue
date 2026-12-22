@@ -103,3 +103,6 @@ aria_souvenirs/*/db_export/
 !aria_souvenirs/aria_v3_270226/logs/**
 !aria_souvenirs/aria_v3_270226/memory/logs/
 !aria_souvenirs/aria_v3_270226/memory/logs/**
+
+# The throw-away cluster of scripts/test_real_postgres.sh
+.aria-pg-fixture/

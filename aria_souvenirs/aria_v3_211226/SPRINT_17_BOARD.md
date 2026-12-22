@@ -1,5 +1,7 @@
 # Proposed Sprint 17 — Aria's goal-to-ticket work
 
+> Superseded on 22 December 2026: this work is in use, except archive search by meaning, which is still held (503).
+
 **Date:** 2026-12-21 | **Status:** In progress in an isolated integration clone; not deployed.
 **Sprint goal:** make work easier for Aria to discover, hand off and explain to
 Najia, without withdrawing tools or overruling Aria's judgment.

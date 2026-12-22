@@ -8,7 +8,7 @@ Two independent launchd agents, one script (`scripts/aria_backup.sh`):
 
 | Job | When | What |
 |---|---|---|
-| `com.aria.daily-backup` | login + 03:15 | Local snapshot only: all DB dumps + `aria_memories.tar.gz` into `~/aria_vault/backups/postgres_daily/<timestamp>/`, gzip-tested, then `latest` is updated. Never touches the NAS, never deletes. |
+| `com.aria.daily-backup` | login + 03:15 | Local snapshot only: all DB dumps, `aria_memories.tar.gz` and `private_config.tar.gz` into `~/aria_vault/backups/postgres_daily/<timestamp>/`, gzip-tested, then `latest` is updated. Never touches the NAS, never deletes. |
 | `com.aria.nas-backup` | 04:00 | `--nas-only`: mounts the NAS backup share, copies every completed run that is not yet verified, checks SHA-256 of each file against the NAS copy, unmounts, then deletes Mac copies older than 7 days **only if** they are NAS-verified. NAS copies are never overwritten or pruned. |
 
 - The NAS job is started through an SSH login to this Mac (`deploy/mac/com.aria.nas-backup.plist`).
@@ -21,7 +21,9 @@ Two independent launchd agents, one script (`scripts/aria_backup.sh`):
   `ARIA_BACKUP_RETAIN_ALL=true`. Copying, SHA-256 verification and unmounting still
   run; retention is skipped and `.restore-approved` is left unchanged.
 - Any NAS failure (mount, copy, checksum, unmount) exits 1 and keeps every local run.
-- Not covered: Git history, `.env`, Docker volumes other than the database.
+- `private_config.tar.gz` holds `stacks/brain/.env` and `stacks/brain/secrets`, **not encrypted**, on the Mac and
+  on the NAS: whoever reads a snapshot has every key. `scripts/aria_export.sh` leaves this file out.
+- Not covered: Git history, Docker volumes other than the database.
 
 The local job uses `DB_NAME` for the application database, matching Compose's
 `DB_NAME` setting; the default is `aria_warehouse`. Set the same value in
@@ -82,7 +84,7 @@ database name. Complete the matched recovery preflight above as well.
 ## Semantic memory and index maintenance
 
 Removing a normal engine session from the live session list first archives its session and
-messages. A private session is never archived; removing it deletes its live messages instead.
+messages. A private session is never archived; removing it deletes its messages and the work it handed on.
 
 Semantic memories are retained in PostgreSQL. Re-embedding changes their vectors, not their text;
 it requires a verified backup, a tested embedding endpoint and an approved maintenance plan.

@@ -2,7 +2,7 @@
 **Epic:** E8 — Quality & Testing | **Priority:** P0 | **Points:** 3 | **Phase:** 12
 
 ## Problem
-All previous sprints built and tested `aria_engine` locally and in CI. Now we need to deploy it to the production Mac Mini (`najia@192.168.1.53`). This requires a zero-downtime rolling deployment script that: backs up the current state, pulls the new image, migrates the database, swaps containers, verifies health, and can roll back automatically if anything fails.
+All previous sprints built and tested `aria_engine` locally and in CI. Now we need to deploy it to the production Mac Mini (`<user>@<host>`). This requires a zero-downtime rolling deployment script that: backs up the current state, pulls the new image, migrates the database, swaps containers, verifies health, and can roll back automatically if anything fails.
 
 ## Root Cause
 The current deployment is manual — SSH in, `docker compose pull`, `docker compose up -d`, hope nothing breaks. For a system running 24/7 with active cron jobs and persistent sessions, we need an automated, idempotent, rollback-capable deployment that takes less than 5 minutes and produces zero user-visible downtime.
@@ -26,20 +26,20 @@ set -euo pipefail
 #   ./scripts/deploy_production.sh --rollback         # Rollback to previous
 #
 # Requirements:
-#   - SSH key: ~/.ssh/najia_mac_key
-#   - Target: najia@192.168.1.53
+#   - SSH key: ~/.ssh/<key>
+#   - Target: <user>@<host>
 #   - Docker + Docker Compose on target
 #
 # ============================================================================
 
 # --- Configuration ---
-REMOTE_USER="najia"
-REMOTE_HOST="192.168.1.53"
-SSH_KEY="$HOME/.ssh/najia_mac_key"
-REMOTE_DIR="/home/najia/aria"
+REMOTE_USER="<user>"
+REMOTE_HOST="<host>"
+SSH_KEY="$HOME/.ssh/<key>"
+REMOTE_DIR="/home/<user>/aria"
 COMPOSE_FILE="stacks/brain/docker-compose.yml"
-BACKUP_DIR="/home/najia/aria/backups"
-DEPLOY_LOG="/home/najia/aria/deploy.log"
+BACKUP_DIR="/home/<user>/aria/backups"
+DEPLOY_LOG="/home/<user>/aria/deploy.log"
 
 # --- Flags ---
 DRY_RUN=false
@@ -100,7 +100,7 @@ preflight() {
     log "  Docker Compose: OK"
 
     # Disk space (need at least 5GB free)
-    FREE_KB=$(ssh_cmd "df -k /home/najia | tail -1 | awk '{print \$4}'")
+    FREE_KB=$(ssh_cmd "df -k /home/<user> | tail -1 | awk '{print \$4}'")
     FREE_GB=$((FREE_KB / 1024 / 1024))
     if [ "$FREE_GB" -lt 5 ]; then
         error "Insufficient disk space: ${FREE_GB}GB free (need 5GB)"
@@ -356,8 +356,8 @@ echo "Done."
 # Quick health check for production Aria Blue
 # Usage: ./scripts/health_check.sh [host]
 
-HOST="${1:-192.168.1.53}"
-SSH_KEY="$HOME/.ssh/najia_mac_key"
+HOST="${1:-<host>}"
+SSH_KEY="$HOME/.ssh/<key>"
 
 echo "=== Aria Blue Health Check ==="
 echo "Host: $HOST"
@@ -365,38 +365,38 @@ echo ""
 
 # Services
 echo "--- Docker Services ---"
-ssh -i "$SSH_KEY" "najia@$HOST" "cd /home/najia/aria && docker compose ps --format 'table {{.Name}}\t{{.Status}}\t{{.Ports}}'"
+ssh -i "$SSH_KEY" "<user>@$HOST" "cd /home/<user>/aria && docker compose ps --format 'table {{.Name}}\t{{.Status}}\t{{.Ports}}'"
 echo ""
 
 # HTTP endpoints
 echo "--- HTTP Endpoints ---"
 for endpoint in "/health" "/api/health" "/api/status"; do
-    STATUS=$(ssh -i "$SSH_KEY" "najia@$HOST" "curl -s -o /dev/null -w '%{http_code}' http://localhost:5000$endpoint")
+    STATUS=$(ssh -i "$SSH_KEY" "<user>@$HOST" "curl -s -o /dev/null -w '%{http_code}' http://localhost:5000$endpoint")
     echo "  http://localhost:5000$endpoint → $STATUS"
 done
 echo ""
 
 # Metrics
 echo "--- Metrics ---"
-METRIC_COUNT=$(ssh -i "$SSH_KEY" "najia@$HOST" "curl -s http://localhost:8081/metrics | grep -c 'aria_'" 2>/dev/null || echo "0")
+METRIC_COUNT=$(ssh -i "$SSH_KEY" "<user>@$HOST" "curl -s http://localhost:8081/metrics | grep -c 'aria_'" 2>/dev/null || echo "0")
 echo "  Prometheus metrics: $METRIC_COUNT aria_* metrics"
 echo ""
 
 # Database
 echo "--- Database ---"
-ssh -i "$SSH_KEY" "najia@$HOST" "cd /home/najia/aria && docker compose exec -T aria-db pg_isready -U aria"
-DB_SIZE=$(ssh -i "$SSH_KEY" "najia@$HOST" "cd /home/najia/aria && docker compose exec -T aria-db psql -U aria aria_blue -c \"SELECT pg_size_pretty(pg_database_size('aria_blue'));\"" 2>/dev/null | head -3 | tail -1)
+ssh -i "$SSH_KEY" "<user>@$HOST" "cd /home/<user>/aria && docker compose exec -T aria-db pg_isready -U aria"
+DB_SIZE=$(ssh -i "$SSH_KEY" "<user>@$HOST" "cd /home/<user>/aria && docker compose exec -T aria-db psql -U aria aria_blue -c \"SELECT pg_size_pretty(pg_database_size('aria_blue'));\"" 2>/dev/null | head -3 | tail -1)
 echo "  Database size: $DB_SIZE"
 echo ""
 
 # Disk
 echo "--- Disk Usage ---"
-ssh -i "$SSH_KEY" "najia@$HOST" "df -h /home/najia | tail -1"
+ssh -i "$SSH_KEY" "<user>@$HOST" "df -h /home/<user> | tail -1"
 echo ""
 
 # Memory
 echo "--- Memory ---"
-ssh -i "$SSH_KEY" "najia@$HOST" "vm_stat | head -5"
+ssh -i "$SSH_KEY" "<user>@$HOST" "vm_stat | head -5"
 echo ""
 
 echo "=== Done ==="
@@ -413,8 +413,8 @@ echo "=== Done ==="
 | 6 | No soul modification | ✅ | soul/ synced but not modified |
 
 ## Dependencies
-- SSH key `~/.ssh/najia_mac_key` configured
-- Mac Mini at 192.168.1.53 accessible
+- SSH key `~/.ssh/<key>` configured
+- Mac Mini at <host> accessible
 - All Sprint 11 tests passing
 - Docker + Docker Compose on Mac Mini
 
@@ -427,13 +427,13 @@ echo "=== Done ==="
 ./scripts/deploy_production.sh
 
 # 3. Quick health check:
-./scripts/health_check.sh 192.168.1.53
+./scripts/health_check.sh <host>
 
 # 4. Rollback if needed:
 ./scripts/deploy_production.sh --rollback
 
 # 5. Check deployment log:
-ssh -i ~/.ssh/najia_mac_key najia@192.168.1.53 "cat /home/najia/aria/deploy.log"
+ssh -i ~/.ssh/<key> <user>@<host> "cat /home/<user>/aria/deploy.log"
 ```
 
 ## Prompt for Agent
@@ -458,6 +458,6 @@ CONSTRAINTS:
 - Automatic rollback on failure
 - Database backup before migration
 - Health checks: HTTP, DB, metrics
-- SSH via ~/.ssh/najia_mac_key
-- Target: najia@192.168.1.53:/home/najia/aria
+- SSH via ~/.ssh/<key>
+- Target: <user>@<host>:/home/<user>/aria
 ```

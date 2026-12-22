@@ -146,7 +146,7 @@ services:
       - sandbox-net  # the sandbox is no longer on backend
     labels:
       - "com.aria.service=engine"
-    mem_limit: ${ENGINE_MEM_LIMIT:-512m}
+    mem_limit: ${ENGINE_MEM_LIMIT:-1024m}
     cpus: ${ENGINE_CPU_LIMIT:-1.0}
     extra_hosts:
       - "host.docker.internal:host-gateway"

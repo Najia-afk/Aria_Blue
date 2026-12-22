@@ -1,4 +1,4 @@
-// Disconnected presentation prototype. Identity shape is not proof of durable lineage.
+// The cards of the work a chat handed to other agents (engine_chat.html); fed by delegation-poll.js.
 const AriaDelegationCards = (() => {
     const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
     const LABELS = {

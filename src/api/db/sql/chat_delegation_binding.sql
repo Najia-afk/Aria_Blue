@@ -1,4 +1,5 @@
--- After chat_delegation_queue.sql and chat_turn_provenance.sql. Existing claims are not backfilled.
+-- After chat_turn_provenance.sql; ensure_schema runs both once where the triggers are missing. An older
+-- queue table needs scripts/chat_delegation_queue.sql first. Existing claims are not backfilled.
 -- What a private session handed on is erased by aria_engine/private_session.py, not by a trigger.
 BEGIN;
 

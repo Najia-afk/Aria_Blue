@@ -1,4 +1,4 @@
--- SOURCE-ONLY PROPOSAL, NOT AN APPROVED MIGRATION.
+-- First half of the move to sentiment sync v2; sentiment_sync_v2_cutover.sql is the second. ENV.md says when to run them.
 -- Preparation is additive and deliberately leaves the legacy uniqueness constraint intact.
 -- No trigger is installed and this script must not be used to enable the v2 worker.
 -- CREATE INDEX CONCURRENTLY cannot run in a transaction; failures may leave partial

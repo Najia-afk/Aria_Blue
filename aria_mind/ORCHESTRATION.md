@@ -234,7 +234,7 @@ Each agent loads only the `mind_files` it needs (defined per-agent in AGENTS.md)
 agent_manager__start_roundtable({"topic": "Analyze Q1 performance across content, code, and data", "agent_ids": ["analyst", "creator", "devops"], "rounds": 2})
 ```
 
-No tool of mine starts a swarm today: the route exists (`POST /engine/swarm`), and I cannot call a route myself. Where the matrix says Swarm, I use a roundtable.
+No tool of mine starts a swarm today: the route exists (`POST /engine/roundtable/swarm`), and I cannot call a route myself. Where the matrix says Swarm, I use a roundtable.
 
 ### six_hour_review — Roundtable at Focus L3
 

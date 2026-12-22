@@ -1,4 +1,4 @@
-// The UI gate is independent of the server's hard-off and readiness gates.
+// Asks for the handed-on work of the open chat, one request at a time, and drops answers that came too late.
 const AriaDelegationPoll = (() => {
     function create({ enabled, host, cards, fetchSnapshot, setTimer, clearTimer, interval = 5000, timeout = 15000 }) {
         if (enabled === true && typeof AbortController !== 'function') throw new Error('AbortController unavailable');

@@ -63,7 +63,7 @@ def real_database(monkeypatch):
         conn.execute(text("CREATE TABLE aria_engine.sentiment_sync_queue (message_id UUID PRIMARY KEY, "
                           "session_id UUID NOT NULL, queued_at TIMESTAMPTZ NOT NULL DEFAULT now())"))
         for script in ("chat_turn_provenance.sql", "chat_delegation_binding.sql"):
-            conn.connection.driver_connection.execute((ROOT / "scripts" / script).read_text())
+            conn.connection.driver_connection.execute((ROOT / "src/api/db/sql" / script).read_text())
     try:
         yield url
     finally:
@@ -157,7 +157,7 @@ def test_legacy_bdbe_data_upgrades_in_order_then_supports_normal_chat(legacy_dat
             "VALUES (:id,:ticket,'queued','aria','creator','review')"
         ), {"id": entry_id, "ticket": ticket_id})
         driver = conn.connection.driver_connection
-        driver.execute((ROOT / "scripts/chat_turn_provenance.sql").read_text())
+        driver.execute((ROOT / "src/api/db/sql/chat_turn_provenance.sql").read_text())
         driver.execute((ROOT / "scripts/chat_delegation_queue.sql").read_text())
     sync.dispose()
 
@@ -1767,3 +1767,150 @@ def test_an_idle_helper_does_not_keep_other_idle_private_chats(real_database, pr
 @pytest.fixture
 def private_files(monkeypatch, tmp_path):
     monkeypatch.setenv("ARIA_MEMORIES_PATH", str(tmp_path))
+
+
+def test_a_second_message_waits_for_the_first_answer(real_database):
+    from aria_engine.durable_turns import track_turn
+    from aria_engine.exceptions import SessionBusy
+    from db.models import EngineChatMessage, EngineChatSession
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        sid = uuid.uuid4()
+        async with factory() as db:
+            db.add(EngineChatSession(id=sid, agent_id="aria", privacy_mode="normal", owner_id="owner",
+                                     sensitivity="personal", status="active"))
+            await db.commit()
+
+        async def start(content):
+            async with factory() as db:
+                return await track_turn(db, session_id=sid, request_class="operator_chat", user_message=EngineChatMessage(
+                    id=uuid.uuid4(), session_id=sid, role="user", content=content))
+
+        await start("first")
+        with pytest.raises(SessionBusy, match="already active"):
+            await start("second")
+        async with factory() as db:  # a marker that is lost does not let a second answer begin either
+            (await db.get(EngineChatSession, sid)).active_turns = {}
+            await db.commit()
+        with pytest.raises(SessionBusy, match="unfinished"):
+            await start("second")
+        async with factory() as db:
+            assert [row.content for row in (await db.execute(select(EngineChatMessage))).scalars()] == ["first"]
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_memory_v2_reads_no_private_chat_and_nothing_one_handed_on(real_database):
+    from aria_engine import memory_v2
+    from db.models import EngineChatMessage, EngineChatSession, TicketQueueEntry
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        kept, private, helper = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        async with factory() as db:
+            await db.execute(text("CREATE TABLE aria_data.session_messages (id uuid, content text, role text)"))
+            await db.execute(text("CREATE TABLE aria_data.sentiment_events (message_id uuid, sentiment_label text, created_at timestamptz)"))
+            for sid, mode, kind, word in ((kept, "normal", "interactive", "KEPTWORD"), (private, "private", "interactive", "SECRETONE"),
+                                          (helper, "normal", "scoped", "SECRETTWO")):
+                db.add(EngineChatSession(id=sid, agent_id="aria", privacy_mode=mode, session_type=kind, owner_id="owner",
+                                         sensitivity="personal", status="active"))
+                db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="user",
+                                         content=f"Which harbour did we choose for the {word} trip next summer?"))
+                db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="assistant",
+                                         content=f"You chose the northern harbour for the {word} trip, and the berth was reserved."))
+            entry = TicketQueueEntry(
+                id=uuid.uuid4(), entry_kind="chat", queued_by="aria", queued_by_session=private, session_id=helper,
+                state="queued", request_class="operator_chat", agent_id="aria", focus="research", move_to="chat",
+                work_request_id=uuid.uuid4(), paths=[], attempts=0, work_payload={"task": "x"})
+            db.add(entry)
+            await db.commit()
+            await db.execute(update(TicketQueueEntry).values(  # the claim leaves the binding, by the real trigger
+                state="claimed", claim_generation=uuid.uuid4(), reserved_turn_id=uuid.uuid4(), claim_key=uuid.uuid4(),
+                claim_context={}))
+            await db.commit()
+        async with factory() as db:
+            said = " ".join(snippet.text for snippet in await memory_v2._conversations(db))
+        assert "KEPTWORD" in said and "SECRETONE" not in said and "SECRETTWO" not in said
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+def test_the_logs_never_name_a_private_chat(real_database):
+    import request_log
+    from aria_engine import recall_policy
+    from db.models import EngineChatSession, RecallLog, RequestLog
+
+    async def scenario():
+        db_engine = create_async_engine(real_database)
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        sessions = {}
+        async with factory() as db:
+            for mode in ("normal", "private"):
+                sessions[mode] = EngineChatSession(id=uuid.uuid4(), agent_id="aria", privacy_mode=mode, owner_id="owner",
+                                                   sensitivity="personal", status="active")
+                db.add(sessions[mode])
+            await db.commit()
+        rows = [{"session_id": str(row.id), "agent_id": "aria", "method": "GET", "route": "/x", "status": 200}
+                for row in sessions.values()]
+        async with factory() as db:
+            await request_log._forget_private_callers(db, rows)
+            for row in sessions.values():
+                await recall_policy.log_recall(db, row, kind="recall", outcome="hit", query_from="message", query_chars=1, items=[])
+            await db.commit()
+            assert [row["session_id"] for row in rows] == [str(sessions["normal"].id), None]
+            assert (await db.execute(select(RecallLog.session_id))).scalars().all() == [sessions["normal"].id]
+        await db_engine.dispose()
+
+    asyncio.run(scenario())
+
+
+@pytest.fixture
+def empty_database(monkeypatch):
+    """A database a new installation starts with: nothing in it."""
+    socket = os.environ.get("ARIA_PROVENANCE_TEST_SOCKET", "")
+    if not socket or Path(socket).resolve() != ROOT / ".aria-pg-fixture/socket":
+        pytest.skip("disposable PostgreSQL socket not configured")
+    url = URL.create("postgresql+psycopg", username="aria_fixture_admin", database="aria_provenance_fixture",
+                     query={"host": socket, "port": "56479"})
+    sync = create_engine(url)
+    try:
+        yield url
+    finally:
+        with sync.begin() as conn:
+            for schema in ("aria_data", "aria_engine", "litellm"):
+                conn.execute(text(f"DROP SCHEMA IF EXISTS {schema} CASCADE"))
+        sync.dispose()
+
+
+def test_a_new_installation_can_hand_on_work_and_erase_a_private_chat(empty_database, monkeypatch, private_files):
+    from aria_engine.session_manager import NativeSessionManager
+    from background_delegation import _PROVENANCE_TRIGGERS
+    from db import session as db_session
+    from db.models import EngineChatMessage, EngineChatSession
+
+    async def scenario():
+        db_engine = create_async_engine(empty_database)
+        monkeypatch.setattr(db_session, "async_engine", db_engine)
+        await db_session.ensure_schema()
+        assert db_session.schema_report()["failed"] == []
+        factory = async_sessionmaker(db_engine, expire_on_commit=False)
+        sid = uuid.uuid4()
+        async with factory() as db:
+            assert (await db.execute(_PROVENANCE_TRIGGERS)).scalar_one() == 5
+            db.add(EngineChatSession(id=sid, agent_id="aria", privacy_mode="private", owner_id="owner",
+                                     sensitivity="personal", status="active"))
+            db.add(EngineChatMessage(id=uuid.uuid4(), session_id=sid, role="user", content="synthetic"))
+            await db.commit()
+        assert await NativeSessionManager(db_engine).end_session(str(sid))
+        async with factory() as db:
+            assert (await db.execute(select(EngineChatMessage))).scalars().all() == []
+        await db_session.ensure_schema()  # the next start finds them and does nothing
+        assert db_session.schema_report()["steps"] == 0 and db_session.schema_report()["failed"] == []
+        await db_engine.dispose()
+
+    asyncio.run(scenario())

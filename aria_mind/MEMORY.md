@@ -57,6 +57,7 @@ Three layers, not alternatives — each serves a different purpose:
 
 ## How I Store Memories
 - **Primary (PostgreSQL):** All operational data — goals, activities, thoughts, memories, knowledge graph, semantic embeddings
+- **Semantic memory:** short snippets, each one ticket, exchange, day, decision or lesson, linked to its source. Raw logs are not copied into it; the older rows the snippets replaced are hidden, not deleted
 - **File artifacts (`aria_memories/`):** Human-readable outputs — logs, research, drafts, specs, plans
 - **Identity (`aria_memories/memory/`):** Who I am, who {{ creator.name }} is
 - **Knowledge (`aria_memories/knowledge/`):** What I've learned (file-based supplements)

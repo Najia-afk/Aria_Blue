@@ -1,5 +1,7 @@
 # Sprint follow-up summary — 2026-12-21
 
+> Superseded on 22 December 2026: this work is in use, except archive search by meaning, which is still held (503).
+
 This is a historical planning snapshot, not a deployment approval. Review
 current code, test results, and operational state before acting on it.
 

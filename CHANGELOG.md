@@ -9,8 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
-- Add scoped direct-memory access checks in isolated source review; withheld-404 disclosure acceptance remains open.
-- Preserve attachment-session HTTP refusals and their response details in the isolated chat candidate.
+- Direct access to a memory checks the reader's class.
+- Preserve attachment-session HTTP refusals and their response details.
 - Keep the chat's explicit agent filter independent of the selected conversation; discard obsolete navigation responses.
 - Use the available chat viewport on desktop and phone, with softer shared light surfaces and contrast checks on sampled text.
 - Discover newly running conversations and refresh their stored transcript on completion without replacing active streams or unchanged expanded activity.
@@ -18,16 +18,34 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Resolve manifest dependency edges after all skill graph nodes exist.
 - Preserve recorded local participants and participant-specific tool results; retain real swarm measurements through cache loss and archival, with honest unknowns for legacy records.
 
+- A turn that fails, is cancelled or loses its process is closed with a message that says so, and the chat takes the next message. A busy session answers 409.
+- Ending a private chat deletes the work it handed on. Its helpers are private; it cannot start a roundtable or a swarm or write into a kept session.
+- Numbers in the weekday field of a job follow cron (0 and 7 are Sunday), an interval counts from the last run, and "Run now" runs a disabled job.
+- Job changes made on a page reach the engine within 30 seconds.
+- Sentiment history, cache analytics and pattern detection leave out what the reader may not see.
+- A model that does not answer within 90 seconds is asked once more.
+- Telegram without `TELEGRAM_CHAT_ID` reads no messages.
+
 ### Added
+- Background delegation: an agent hands a task on and continues; the chat page shows the task as a card.
+- Memory v2: semantic memory as short linked snippets (`scripts/memory_v2.py`). The rows they replace are hidden, not deleted.
+- Sentiment sync v2: a queue instead of a comparison of texts (`SENTIMENT_ENGINE_SYNC_V2`).
+- `catch_up: true` runs a job once after a start when its time was missed.
+- The backup holds `.env` and the login tokens in `private_config.tar.gz`, not encrypted. An export leaves that file out.
 - Read-only source/ticket preview into the editable chat draft, without automatic sending.
 - Session-owned text/image/PDF attachments, bounded local parsing and OCR integration, explicit provider-bound Send, history/export metadata and private/orphan/final-session cleanup.
 - Optional independently authenticated external peers, explicit task-context grants, ordered replay/cancellation and distinct chat attribution; no new supervisor or mandatory handoff.
 
+### Removed
+- Settings that nothing read: the X cookie login, SMTP, NUC and Tor proxy names.
+
 ### Changed
+- The knowledge graph query log is kept for 90 days.
+- A turn started by an external peer has no tools and no slash commands.
 - Entity and traversal caches default to 24 hours, with scoped keys, source-age metadata, refresh race guards and immediate local invalidation. Other processes can remain stale until expiry or explicit refresh.
 
-### Review
-- The eleven E15/E16 tickets are integrated in isolation, not deployed. Native OCR, PostgreSQL concurrency and local Compose acceptance remain release gates; see the [dated sprint board](aria_souvenirs/aria_v3_211226/SPRINT_CHAT_ACTORS_211226.md).
+### Known limits
+- Archive search by meaning is held: the endpoint answers 503. Archive search by text works.
 
 ---
 

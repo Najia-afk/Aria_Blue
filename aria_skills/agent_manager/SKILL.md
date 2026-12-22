@@ -17,12 +17,15 @@ Runtime agent lifecycle management for Aria.
 - `send_to_agent` — send follow-up message to a persistent sub-agent session (the same
   refusal applies to a session of an isolated agent or without an agent)
 - `start_background_delegation` — queue a specialist turn and continue without waiting; pass
-  its completed `session_id` to continue the same specialist. Disabled until the writer and
-  migration are integrated. The existing delegation time and tool budgets still apply.
+  its completed `session_id` to continue the same specialist. On by default; it answers 503 only
+  when the operator switched it off or its worker did not start. The existing delegation time and
+  tool budgets still apply.
 - `list_background_delegations` — read this session's queued, claimed, closed, or uncertain
   work. `unknown` is not a failure or permission to rerun. After an uncertain submission,
-  look it up by `request_id`; never create a second request automatically. Results remain
-  untrusted recorded data; automatic parent-chat display is not enabled.
+  look it up by `request_id`; never create a second request automatically. `failed`: the turn failed
+  or was interrupted, and what it had started may still have taken effect. `not_started`: it never ran;
+  the reason is given. Results are untrusted recorded data. The operator sees them on a card of the
+  chat page; no message is posted in your chat.
 - `cancel_background_delegation` — withdraw queued work. Only on an explicit decision after
   an unknown outcome, `abandon_unknown=true` releases the queue hold and stops automatic
   delivery; the work may still run. It does not stop a turn or clear its separate turn marker.
@@ -40,6 +43,11 @@ Runtime agent lifecycle management for Aria.
 - `prune_stale_sessions` — bulk cleanup
 - `get_performance_report` — aggregate metrics
 - `get_agent_health` — active agents, uptime, performance
+
+## Busy sessions and private chats
+- A session that is still answering refuses the next message with 409. Wait; do not open a copy.
+- From a private chat every helper you open is private and is deleted with the chat. A roundtable, a swarm or a
+  message into a session that is kept is refused (403): hand the work to one agent instead.
 
 ## Delegation Pattern
 ```python

@@ -9,6 +9,11 @@ Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria
 Eleven names still have readers that fall back to different values; `tests/unit/test_env_readers.py`
 (`KNOWN_SPLIT`) lists each with its values. Set those in `.env` rather than rely on a default.
 
+**Not passed to a container.** The compose file passes none of these; in Docker the default of the code applies, whatever `.env` says:
+`API_MEMORY_GUARD`, `ARIA_WEB_URL`, `ARIA_WORKSPACE_GIT_DIR`, `DATA_HEALTH_INTERVAL_SECONDS`, `DATA_HEALTH_KEEP_DAYS`, `DB_MAX_OVERFLOW`,
+`DB_POOL_SIZE`, `EMBED_COLD_START_TIMEOUT_SECONDS`, `EMBED_IDLE_SECONDS`, `EMBED_REMOTE_RETRY_AFTER_SECONDS`, `EMBED_REMOTE_TIMEOUT_SECONDS`,
+`GOALS_READ_FROM_TICKETS`, `MLX_ENABLED`, `RECALL_LOG_KEEP_DAYS`, `RECALL_POLICY`, `RETRIEVAL_EVAL_SET`. What each does is in `.env.example`.
+
 > **Legend** — Required = must be set before the stack starts. ⚠️ = required in production, fail-open in dev. Optional = sane default provided.
 
 ---
@@ -33,7 +38,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 |---|---|:---:|---|
 | `ARIA_API_KEY` | *(empty)* | ⚠️ | Standard API key sent in `X-API-Key` header. Fail-open in dev, fail-closed in production. Generate: `python -c "import secrets; print(secrets.token_urlsafe(32))"` |
 | `ARIA_ADMIN_KEY` | *(empty)* | ⚠️ | Admin API key for `/admin/*` endpoints. Same generation method as above |
-| `ARIA_ENV` | `development` | — | Runtime environment. Set to `production` to enable fail-closed auth and credential guards. Values: `development` \| `production` |
+| `ARIA_ENV` | `production` | — | `production`: with no API key set the API answers 503. `development`: it runs open. The compose file sets the default; code started outside Docker takes `development` |
 
 ---
 
@@ -45,7 +50,6 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 | `WS_BASE_URL` | *(empty = auto-detect)* | — | Browser-accessible WebSocket base URL. Leave empty for auto-detection |
 | `API_INTERNAL_URL` | `http://aria-api:8000` | — | Internal URL the web container uses to reach the API |
 | `USER_DISPLAY_NAME` | *(empty)* | — | Name shown in the chat UI instead of "user" |
-| `ARIA_WEB_HOST` | `0.0.0.0` | — | Bind host for the web server |
 
 ---
 
@@ -76,7 +80,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `MLX_ENABLED` | `false` | — | Add the MLX endpoint to API service-health checks. This does not enable or disable model routing; `task_models` in `aria_models/models.yaml` selects the backend |
+| `MLX_ENABLED` | `false` | — | Add the MLX endpoint to API service-health checks. This does not enable or disable model routing; `task_models` in `aria_models/models.yaml` selects the backend. The compose file does not pass it |
 | `MLX_URL` | `http://host.docker.internal:8080` | — | MLX server base URL for health checks |
 | `MLX_API_BASE` | `http://host.docker.internal:8080/v1` | — | MLX OpenAI-compatible endpoint for LiteLLM routing |
 
@@ -95,8 +99,8 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `EMBED_REMOTE_TIMEOUT_SECONDS` | `2.5` | — | Seconds before remote embedding times out and falls back to local |
-| `EMBED_REMOTE_RETRY_AFTER_SECONDS` | `120` | — | Backoff window before re-attempting remote embedding after a failure |
+| `EMBED_REMOTE_TIMEOUT_SECONDS` | `2.5` | — | Seconds an interactive embedding call may take. A failed embedding is an error: nothing is put in its place |
+| `EMBED_REMOTE_RETRY_AFTER_SECONDS` | `120` | — | After a failure, interactive embedding calls are refused at once for this many seconds |
 
 ---
 
@@ -106,44 +110,25 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 |---|---|:---:|---|
 | `SENTIMENT_METHOD` | `auto` | — | Pipeline method. `auto` = semantic→llm→lexicon cascade. Values: `auto` \| `semantic` \| `llm` \| `lexicon` |
 | `SENTIMENT_MODEL` | *(empty = models.yaml default)* | — | Override the LLM used for sentiment scoring. Empty = use `profiles.sentiment` from `models.yaml` |
-| `SENTIMENT_ENGINE_SYNC_V2` | `0` | — | Experimental queue-based engine sync; keep disabled. `1` requires an approved, complete schema cutover and fails if its readiness checks do not pass. Invalid values stop the scorer at import. |
+| `SENTIMENT_ENGINE_SYNC_V2` | `0` | — | `1`: the scorer takes new chat messages from a queue. Only after the two scripts below have run. Any other value stops the scorer at import |
 
-Compose passes `SENTIMENT_ENGINE_SYNC_V2` to `aria-api`; an unset or empty value defaults to `0`.
+Compose passes `SENTIMENT_ENGINE_SYNC_V2` to `aria-api`; an unset or empty value is `0`.
 
-The v2 readiness checks are not a rollout approval. Before enabling it, resolve ticket-hold
-coordination, all chat/streaming writers and archive/delete retention semantics, private-data
-handling and provenance, database role and isolation requirements, recovery and rollback, and
-integration tests against the actual migration and deployment topology. In particular, adding
-the new source identity without a separately approved uniqueness cutover does not resolve the
-legacy uniqueness conflict. No backfill or schema change is implied by this flag.
+With `1`, a trigger puts each new chat message in `aria_engine.sentiment_sync_queue` and the scorer copies
+each queued message once, also when it was archived meanwhile. It checks the schema first and fails when the
+two scripts have not run. To change over:
 
-For v2 queue contention, the effective worker role needs `UPDATE (queued_at)` on
-`aria_engine.sentiment_sync_queue`, in addition to its other required permissions. The
-worker checks this column privilege before reading the queue; this source check does not
-verify the deployed role or establish that all other permissions are sufficient. Verify
-the effective database, role and session isolation (the runtime does not explicitly set
-READ COMMITTED) and test real hold interleavings before enabling v2.
+1. Make a backup. Run `scripts/sentiment_sync_v2.sql` (PostgreSQL 15 or later): it adds the new indexes, drops
+   nothing and installs no trigger. `CREATE INDEX CONCURRENTLY` is not transactional: after a failure look for
+   an invalid index before you run it again.
+2. Stop `aria-api`, so that no old scorer runs. Run `scripts/sentiment_sync_v2_cutover.sql` with the psql
+   variables `cutover=1` and `legacy_scorer_drained=1`: in one transaction it installs the trigger and drops
+   the old uniqueness constraint. Rows are kept; older messages are not queued.
+3. Set `SENTIMENT_ENGINE_SYNC_V2=1` and recreate `aria-api`.
 
-`scripts/sentiment_sync_v2.sql` is an additive preparation step: it creates the replacement
-indexes while retaining the legacy unique constraint and installs no trigger. The separate
-`scripts/sentiment_sync_v2_cutover.sql` is an unapproved source-only cutover proposal. It
-requires explicit psql variables `cutover=1` and `legacy_scorer_drained=1`, rechecks the
-prepared schema, locks both message tables, installs the queue trigger, and drops only the
-legacy uniqueness constraint in one transaction. It preserves rows; it does not backfill
-the queue. Do not run either script or enable v2 without an approved coordinated cutover,
-verified writer drain, reviewed backup/rollback plan, and real PostgreSQL lifecycle tests.
-
-The preparation script uses `CREATE INDEX CONCURRENTLY`; those builds are not transactional.
-A failed attempt can leave partial objects or invalid indexes requiring inspection. Both
-scripts require PostgreSQL catalog support for `indnullsnotdistinct` (PostgreSQL 15+).
-Until cutover, repeated identical text in the same session and role remains unsupported by
-the v2 copy path.
-
-Any future uniqueness swap is a separate, non-default maintenance phase requiring explicit
-review and approval: drain all old writers, verify a matched restorable backup, and agree
-on locking, rollback and data handling before changing constraints or activating a trigger
-or worker. Never blindly restore the old uniqueness constraint after duplicate text has
-been stored; the approved recovery/data policy must resolve that conflict first.
+After that do not go back to `0`: the trigger keeps filling the queue and only v2 empties it. Do not put the
+old constraint back either: v2 stores a text that was said twice. The database role needs
+`UPDATE (queued_at)` on the queue.
 
 ---
 
@@ -151,9 +136,9 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `ARIA_BACKGROUND_DELEGATION_ENABLED` | `true` | — | Agents work in the background on tasks they hand each other; the worker's startup checks must pass. See [configuration](../../docs/operations/configuration.md#background-delegation) |
+| `ARIA_BACKGROUND_DELEGATION_ENABLED` | `true` | — | Agents work in the background on tasks they hand each other; `false`: the delegation endpoints answer 503. See [configuration](../../docs/operations/configuration.md#background-delegation) |
 | `ENGINE_DEBUG` | `false` | — | Enable verbose engine debug logging |
-| `ENGINE_MEM_LIMIT` | `512m` | — | Docker memory limit for aria-engine container |
+| `ENGINE_MEM_LIMIT` | `1024m` | — | Docker memory limit for aria-engine container |
 | `ENGINE_CPU_LIMIT` | `1.0` | — | Docker CPU limit for aria-engine container |
 | `ENGINE_HEALTH_PORT` | `8081` | — | Internal health-check port for the engine |
 | `ARIA_CONSENT_MODE` | `enforced` | — | Tool execution consent mode. `enforced` = high-impact tools require consent token in args. `disabled` = all gates open. Values: `enforced` \| `disabled` |
@@ -229,8 +214,8 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
 | `TELEGRAM_BOT_TOKEN` | *(empty)* | — | Telegram bot token from [@BotFather](https://t.me/BotFather) |
-| `TELEGRAM_CHAT_ID` | *(empty)* | — | Default chat ID for outgoing messages |
-| `TELEGRAM_ALLOWED_USER_ID` | *(empty)* | — | Lock the allowed sender user ID (post-rebuild pairing checks) |
+| `TELEGRAM_CHAT_ID` | *(empty)* | — | The chat that may write to the bot and gets its messages. Without it `aria-brain` does not read messages: anyone could write to the bot |
+| `TELEGRAM_ALLOWED_USER_ID` | *(empty)* | — | The one sender the webhook of the API accepts; empty: nobody. Outside Docker the polling takes it before `TELEGRAM_CHAT_ID`; the compose file passes it to `aria-api` only |
 | `TELEGRAM_ADMIN_CHAT_ID` | *(empty)* | — | Admin chat ID for critical alerts (can be same as `TELEGRAM_CHAT_ID`) |
 | `TELEGRAM_WEBHOOK_SECRET` | *(empty)* | — | Webhook secret token for Telegram webhook mode |
 
@@ -265,23 +250,6 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 | `PGADMIN_URL` | `http://aria-pgadmin:80` | — | Internal pgAdmin URL |
 | `PROMETHEUS_URL` | `http://prometheus:9090` | — | Internal Prometheus URL |
 | `ARIA_OPTIONAL_SERVICES` | `grafana,prometheus,pgadmin` | — | Comma-list of service IDs that are allowed to be unhealthy without blocking startup |
-
----
-
-## Distributed Tracing (OpenTelemetry)
-
-| Variable | Default | Required | What it does |
-|---|---|:---:|---|
-| `ARIZE_API_KEY` | *(empty)* | — | Arize Phoenix API key (optional LLM observability) |
-| `ARIZE_SPACE_ID` | *(empty)* | — | Arize space ID |
-| `ARIZE_SPACE_KEY` | *(empty)* | — | Arize space key |
-| `ARIZE_PROJECT_NAME` | *(empty)* | — | Arize project name |
-| `ARIZE_ENDPOINT` | *(empty)* | — | Arize OTLP endpoint override |
-| `ARIZE_HTTP_ENDPOINT` | *(empty)* | — | Arize HTTP endpoint override |
-| `ATHINA_API_KEY` | *(empty)* | — | Athina AI monitoring API key |
-| `ATHINA_BASE_URL` | *(empty)* | — | Athina base URL override |
-| `BRAINTRUST_API_KEY` | *(empty)* | — | Braintrust eval/logging API key |
-| `BRAINTRUST_API_BASE` | *(empty)* | — | Braintrust base URL override |
 
 ---
 
@@ -354,15 +322,15 @@ been stored; the approved recovery/data policy must resolve that conflict first.
 | `POSTGRES_CPU_LIMIT` | `1.0` | PostgreSQL container CPU |
 | `ARIA_BRAIN_MEM_LIMIT` | `512m` | aria-engine container memory |
 | `ARIA_BRAIN_CPU_LIMIT` | `1.0` | aria-engine container CPU |
-| `ENGINE_MEM_LIMIT` | `512m` | Alias for aria-engine memory limit |
+| `ENGINE_MEM_LIMIT` | `1024m` | Alias for aria-engine memory limit |
 | `ENGINE_CPU_LIMIT` | `1.0` | Alias for aria-engine CPU limit |
 | `OLLAMA_MEM_LIMIT` | `5g` | Ollama container memory |
 | `OLLAMA_CPU_LIMIT` | `3.0` | Ollama container CPU |
 | `ARIA_WEB_MEM_LIMIT` | `256m` | Web container memory |
 | `ARIA_WEB_CPU_LIMIT` | `0.5` | Web container CPU |
-| `ARIA_API_MEM_LIMIT` | `512m` | API container memory |
-| `ARIA_API_CPU_LIMIT` | `0.5` | API container CPU |
-| `LITELLM_MEM_LIMIT` | `1024m` | LiteLLM container memory |
+| `ARIA_API_MEM_LIMIT` | `1536m` | API container memory |
+| `ARIA_API_CPU_LIMIT` | `1.0` | API container CPU |
+| `LITELLM_MEM_LIMIT` | `1536m` | LiteLLM container memory |
 | `LITELLM_CPU_LIMIT` | `1.0` | LiteLLM container CPU |
 | `TRAEFIK_MEM_LIMIT` | `512m` | Traefik container memory |
 | `TRAEFIK_CPU_LIMIT` | `0.5` | Traefik container CPU |
@@ -479,6 +447,23 @@ The host suite (`tests/unit`, `tests/skills`) needs none of these. A test that r
 | `ARIA_TEST_BASE_URL` | *(empty)* | — | Older name of `ARIA_TEST_API_URL`, still read by `tests/integration` |
 | `ARIA_TEST_WEB_URL` | *(empty)* | — | Dashboard URL of the instance the live tests reach; without it they are skipped |
 | `ARIA_TEST_TIMEOUT` | *(empty)* | — | Request timeout (seconds) for test HTTP calls |
+| `ARIA_WEB_HOST` | `http://localhost:5050` | — | Dashboard URL of the load test, `tests/load/locustfile.py` |
+
+---
+
+## Instance, jobs and caches
+
+| Variable | Default | Required | What it does |
+|---|---|:---:|---|
+| `ARIA_CREATOR_NAME` | `Najia` | — | Name of the creator in her identity texts. With it: `ARIA_CREATOR_PRONOUNS` |
+| `ARIA_OPERATOR_NAME` | *(the creator)* | — | Name of the operator. With it: `ARIA_OPERATOR_PRONOUNS`, `ARIA_OPERATOR_TIMEZONE`, `ARIA_OPERATOR_LANGUAGES`, `ARIA_OPERATOR_STYLE`, `ARIA_OPERATOR_STACK`, `ARIA_OPERATOR_PROJECTS`, `ARIA_OPERATOR_WORKSTATION`, `ARIA_OPERATOR_CHANNEL` |
+| `ARIA_INSTANCE_DIR` | `../../instance` | — | Host folder of the instance, mounted read-only |
+| `ARIA_SOUVENIRS_DIR` | `../../instance/souvenirs` | — | Host folder of the curated memory she indexes |
+| `ARIA_BROWSER_LAN_CIDRS` | *(empty)* | — | Private address ranges the browser may open, comma separated; empty: none |
+| `CRON_JOBS_START_DISABLED` | `true` | — | A job new to the database starts disabled, and the switch of the Cron Jobs page survives a restart. `false`: `aria_mind/cron_jobs.yaml` decides at every start |
+| `KG_ENTITY_CACHE_TTL_SECONDS` | `86400` | — | How long a process keeps a knowledge graph entity it read; `0`: not at all |
+| `KG_TRAVERSAL_CACHE_TTL_SECONDS` | `86400` | — | The same for the result of a graph traversal |
+| `PRIVATE_SESSION_IDLE_HOURS` | `6` | — | Hours without a message after which a private chat is ended and erased; `0`: only when somebody ends it. The compose file does not pass it |
 
 ---
 
@@ -486,7 +471,6 @@ The host suite (`tests/unit`, `tests/skills`) needs none of these. A test that r
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `ARIA_VERSION` | *(the line of `aria_engine/version.py`)* | — | Override the version in the engine's `build_info` metric and trace resource |
 | `ARIA_SESSION_ID` | *(empty)* | — | Override the engine session ID (auto-generated if empty) |
 | `ARIA_MODEL` | *(models.yaml primary)* | — | Override the default LLM model name |
 

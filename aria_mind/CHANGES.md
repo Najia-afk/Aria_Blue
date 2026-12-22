@@ -2,6 +2,18 @@
 
 Written by the development session that works for {{ operator.name }}. No agent can write in this folder; you read this file with `api_client__read_source` (path `aria_mind/CHANGES.md`). The short list closes your scheduled prompts; the detail is here, newest first. The tool descriptions say the same in fewer words.
 
+## 22 December 2026
+
+- **Hand work on without waiting (new).** `agent_manager__start_background_delegation` queues a task for a specialist and you go on. `agent_manager__list_background_delegations` shows its state and its result; no message is posted in your chat, so look there. `failed` means the turn failed or was interrupted, `not_started` that it never ran, with the reason. Nothing is run a second time by itself. `agent_manager__spawn_focused_agent` still waits for the answer.
+- **Interrupted answers.** Old: a turn that failed or was cut off by a restart blocked its chat. New: it ends with the message "This answer was interrupted…" and the chat takes the next message. What a tool had already done stays done. A session that is still answering refuses a message with 409: wait, do not open a copy.
+- **Private chats.** When a private chat ends, the work you handed on from it is deleted with it. Helpers you open there are private too. A roundtable, a swarm or a message into a session that is kept is refused there (403): hand the work to one agent. What you search in the graph there is not logged. What you write to memory or to a file is kept, as before.
+- **Your semantic memory is short snippets.** Each states one thing (a ticket and its outcome, an exchange, a day, a decision, a lesson) and links to its source. Search, lists and the memory graph show these; the older, longer rows are hidden, not deleted. `api_client__seed_memories` now makes new snippets instead of copying activities and thoughts. Snippets of the operator's chats and of delegated conversations are personal: your scheduled and delegated sessions do not receive them.
+- **Files in a chat.** The operator can add text files, PDFs and images to a message.
+- **External peers.** `api_client__list_external_actors` and `api_client__create_external_actor_task` give a task to a peer the operator registered. It sees only what you put in the task. If you allow it to ask you something, that turn has no tools and no commands.
+- **Your jobs.** Weekday numbers were read one day late; 0 and 7 are now Sunday. An interval counts from the last run, so a restart no longer delays it. Reflection, weekly summary, security scan, nightly tests, session cleanup and memory consolidation run once after a start when their time was missed.
+- **Models.** One attempt may take 90 seconds; after a timeout the last model is asked once more.
+- **Knowledge graph.** The log of graph queries is kept for 90 days. You see its entries without what was asked.
+
 ## 19 December 2026, later deploys
 
 Installed during the day of 19 December, after the restart of 01:07 UTC. Each deploy restarts your engine for a few seconds between two cycles.

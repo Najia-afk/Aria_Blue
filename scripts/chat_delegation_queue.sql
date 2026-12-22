@@ -1,4 +1,4 @@
--- Source-only migration; apply chat_turn_provenance.sql first. Run only after
+-- Source-only migration; apply src/api/db/sql/chat_turn_provenance.sql first. Run only after
 -- disposable-PostgreSQL compatibility tests.
 -- Rollback cannot restore ticket_id NOT NULL while chat entries exist; preserve or
 -- deliberately remove those entries before restoring the old schema and code.

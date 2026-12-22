@@ -248,6 +248,39 @@ async def _run_isolated(conn, label: str, sql):
         return _step_failed(label, error, statements)
 
 
+# Tables whose guarantees are triggers: script -> a trigger that shows it ran.
+_TRIGGER_SCRIPTS = {
+    "chat_turn_provenance.sql": "protect_completed_chat_message",
+    "chat_delegation_binding.sql": "bind_delegation_claim",
+}
+
+
+async def _run_trigger_scripts(conn) -> None:
+    """Install the triggers of durable turns and handed-on work where they are missing.
+
+    Without them the worker of handed-on work does not start. A database that has them is not
+    touched: no lock is taken on its chat tables.
+    """
+    from pathlib import Path
+
+    for script, trigger in _TRIGGER_SCRIPTS.items():
+        label = f"script_{script.removesuffix('.sql')}"
+        if await _rows(conn, text("SELECT 1 FROM pg_trigger WHERE tgname = :name AND NOT tgisinternal"), {"name": trigger}):
+            continue
+        source = (Path(__file__).with_name("sql") / script).read_text(encoding="utf-8")
+        body = "\n".join(line for line in source.splitlines() if line.strip() not in ("BEGIN;", "COMMIT;"))
+        try:
+            await conn.execute(text(f"SAVEPOINT sp_{label}"))
+            # Several statements at once: only the driver itself takes them, and only without parameters.
+            raw = await conn.get_raw_connection()
+            await raw.driver_connection.execute(body)
+            await conn.execute(text(f"RELEASE SAVEPOINT sp_{label}"))
+            logger.info("Schema script [%s]: ran", script)
+        except Exception as e:
+            await conn.execute(text(f"ROLLBACK TO SAVEPOINT sp_{label}"))
+            _step_failed(label, _driver_error(e)[2], [script])
+
+
 async def _rows(conn, statement, params=None) -> list:
     """The rows a read returns; none where the connection gives no result."""
     result = await conn.execute(statement, params)
@@ -457,6 +490,15 @@ async def ensure_schema() -> None:
             "CREATE INDEX IF NOT EXISTS idx_kg_entity_name_trgm "
             "ON aria_data.knowledge_entities USING gin (name gin_trgm_ops)",
         )
+
+        # What is still to be scored, filled by a trigger once scripts/sentiment_sync_v2_cutover.sql ran. It is
+        # made here because the end of a private session clears it.
+        await _run_isolated(conn, "sentiment_sync_queue", [
+            "CREATE TABLE IF NOT EXISTS aria_engine.sentiment_sync_queue (message_id uuid PRIMARY KEY, "
+            "session_id uuid NOT NULL, queued_at timestamptz NOT NULL DEFAULT now())",
+            "COMMENT ON TABLE aria_engine.sentiment_sync_queue IS 'aria sentiment sync v2:1'",
+        ])
+        await _run_trigger_scripts(conn)
 
         bad = [step["step"] for step in _schema_report["failed"]]
         (logger.error if bad else logger.info)(

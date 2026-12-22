@@ -279,6 +279,17 @@ def test_embedding_projection_filters_before_sampling_for_each_reader(api, monke
         assert expected in values.values()
 
 
+def test_sentiment_history_shows_agent_work_no_message_of_the_owners_chats(api):
+    """The copy of a message holds no class: that of its session decides, live or archived."""
+    work = api.read_as(api.scope.AGENT_WORK).http.get("/analysis/sentiment/history")
+    assert work.status_code == 200
+    sql, values = api.db.sql[0], api.db.values[0]
+    assert sql.count("sensitivity IN") == 2 and "external_session_id IN" in sql
+    assert ["public", "internal"] in values.values()
+    api.read_as(api.scope.OPERATOR, "personal").http.get("/analysis/sentiment/history")
+    assert "sensitivity IN" not in api.db.sql[0]
+
+
 def test_memory_graph_filters_semantic_and_key_value_nodes(api, monkeypatch):
     from aria_engine import memory_cache
 

@@ -5,6 +5,8 @@ from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
+
+pytest.importorskip("pypdfium2")  # the parser process: only where its packages are, not in the engine
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 

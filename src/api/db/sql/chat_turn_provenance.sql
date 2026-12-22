@@ -1,5 +1,5 @@
--- Source-only prerequisite. Do not deploy before disposable PostgreSQL,
--- mixed-version and authenticated-ingress validation.
+-- What makes a chat turn durable: its input, its one final answer and that neither changes.
+-- ensure_schema (src/api/db/session.py) runs it once where the triggers are missing.
 BEGIN;
 
 DO $$

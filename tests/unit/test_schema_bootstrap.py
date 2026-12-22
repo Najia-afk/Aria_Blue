@@ -37,6 +37,7 @@ def _db_error(name, sqlstate, text):  # shaped like a SQLAlchemy error: the driv
 class _Conn:
     def __init__(self, fail_on=None, rows=(), answers=None):
         self.statements, self.fail_on, self.rows = [], fail_on or {}, list(rows)
+        self.scripts = []  # the trigger scripts, which go to the driver whole
         self.raw, self.answers = [], answers or {}  # the statements as sent; the rows of a read, by marker
 
     async def execute(self, statement, params=None):
@@ -50,6 +51,11 @@ class _Conn:
             if marker in sql:
                 return SimpleNamespace(all=lambda: rows)
         return SimpleNamespace(all=lambda rows=(self.rows.pop(0) if self.rows else []): rows)
+
+    async def get_raw_connection(self):
+        async def execute(script):
+            self.scripts.append(script)
+        return SimpleNamespace(driver_connection=SimpleNamespace(execute=execute))
 
     async def __aenter__(self):
         return self
@@ -135,7 +141,7 @@ def test_every_step_runs_once_and_leaves_its_number_and_name_in_the_record(sessi
     assert "Schema step 1 [table_schema_steps]: ran" in caplog.messages
 
     # The next start: every name is in the record, so no step runs and no line is written.
-    again, report = _bootstrap(session, monkeypatch, answers=_recorded(lines))
+    again, report = _bootstrap(session, monkeypatch, answers={"pg_trigger": [(1,)], **_recorded(lines)})
     assert _work(again) == [] and _lines(again) == []
     assert [s for s, _ in again.statements if s.startswith("SAVEPOINT")] == ["SAVEPOINT sp_schema_catalog"]
     assert report["steps"] == 0 and report["failed"] == [] and report["recorded"] == len(lines)
@@ -184,7 +190,8 @@ def test_a_step_whose_line_cannot_be_written_is_rolled_back_and_reported(session
     conn, report = _bootstrap(session, monkeypatch, {RECORD: _db_error("UndefinedTable", "42P01", "no record")})
     assert report["failed"][0] == {"step": "table_schema_steps", "error": "UndefinedTable 42P01"}
     assert len(report["failed"]) == report["steps"] > 200 and report["recorded"] == 0
-    assert [s for s, _ in conn.statements if s.startswith("RELEASE")] == ["RELEASE SAVEPOINT sp_schema_catalog"]
+    released = [s for s, _ in conn.statements if s.startswith("RELEASE") and "sp_script_" not in s]  # those need no line
+    assert released == ["RELEASE SAVEPOINT sp_schema_catalog"]
 
 
 def test_a_destructive_step_and_a_name_used_twice_are_refused_and_reported(session, monkeypatch):
@@ -404,3 +411,13 @@ def test_checkpoint_copies_table_is_created_at_start_and_working_memory_is_not_a
     assert not any("ALTER TABLE aria_data.working_memory" in sql for sql, _ in conn.statements)
     assert not any("working_memory_checkpoints" in sql for sql, _ in conn.statements if sql.startswith("CREATE INDEX"))
     assert report["ran"] is True and report["failed"] == []
+
+
+def test_the_trigger_scripts_run_only_where_the_triggers_are_missing(session, monkeypatch):
+    conn, report = _bootstrap(session, monkeypatch)
+    assert report["failed"] == [] and len(conn.scripts) == 2
+    assert "CREATE TRIGGER protect_completed_chat_message" in conn.scripts[0]
+    assert "CREATE TRIGGER bind_delegation_claim" in conn.scripts[1]
+    assert not any(line.strip() in ("BEGIN;", "COMMIT;") for script in conn.scripts for line in script.splitlines())
+    there, _ = _bootstrap(session, monkeypatch, answers={"pg_trigger": [(1,)]})
+    assert there.scripts == []

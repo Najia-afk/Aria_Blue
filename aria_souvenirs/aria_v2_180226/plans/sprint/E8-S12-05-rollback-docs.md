@@ -39,7 +39,7 @@ The current `DEPLOYMENT.md` is outdated — it still references OpenClaw. After 
 ```
 
 What it does:
-1. Finds the latest database backup in `/home/najia/aria/backups/`
+1. Finds the latest database backup in `/home/<user>/aria/backups/`
 2. Restores the docker-compose.yml from backup
 3. Restores the database from SQL dump
 4. Restarts all containers
@@ -53,7 +53,7 @@ What it does:
 docker compose exec aria-brain python -m alembic downgrade -1
 
 # Or locally:
-cd /home/najia/aria
+cd /home/<user>/aria
 alembic downgrade -1
 ```
 
@@ -106,7 +106,7 @@ docker compose up -d --no-deps aria-brain
 docker compose stop
 
 # Restore compose file from backup
-cp /home/najia/aria/backups/docker-compose_LATEST.yml stacks/brain/docker-compose.yml
+cp /home/<user>/aria/backups/docker-compose_LATEST.yml stacks/brain/docker-compose.yml
 
 # Start with restored config
 docker compose up -d
@@ -117,7 +117,7 @@ docker compose up -d
 ### 1. System Unresponsive
 ```bash
 # SSH to Mac Mini
-ssh -i ~/.ssh/najia_mac_key najia@192.168.1.53
+ssh -i ~/.ssh/<key> <user>@<host>
 
 # Check what's running
 docker ps
@@ -138,7 +138,7 @@ docker compose logs --tail=100 aria-brain
 docker compose stop
 
 # Restore from latest backup
-LATEST=$(ls -t /home/najia/aria/backups/db_*.sql | head -1)
+LATEST=$(ls -t /home/<user>/aria/backups/db_*.sql | head -1)
 docker compose start aria-db
 sleep 5
 docker compose exec -T aria-db psql -U aria aria_blue < "$LATEST"
@@ -163,17 +163,17 @@ docker compose restart ollama litellm
 ### 4. Disk Full
 ```bash
 # Check disk
-df -h /home/najia
+df -h /home/<user>
 
 # Clean Docker artifacts
 docker system prune -f
 docker volume prune -f
 
 # Clean old backups (keep last 5)
-ls -t /home/najia/aria/backups/db_*.sql | tail -n +6 | xargs rm -f
+ls -t /home/<user>/aria/backups/db_*.sql | tail -n +6 | xargs rm -f
 
 # Clean old logs
-find /home/najia/aria/aria_memories/logs -name "*.log" -mtime +30 -delete
+find /home/<user>/aria/aria_memories/logs -name "*.log" -mtime +30 -delete
 ```
 
 ## Health Check Endpoints
@@ -190,16 +190,16 @@ find /home/najia/aria/aria_memories/logs -name "*.log" -mtime +30 -delete
 
 | What | When | Where | Retention |
 |------|------|-------|-----------|
-| Database dump | Before every deploy | `/home/najia/aria/backups/db_*.sql` | 10 latest |
-| docker-compose.yml | Before every deploy | `/home/najia/aria/backups/docker-compose_*.yml` | 10 latest |
-| .env | Before every deploy | `/home/najia/aria/backups/env_*` | 10 latest |
-| aria_memories/ | Daily via cron | `/home/najia/aria/backups/memories_*.tar.gz` | 30 days |
+| Database dump | Before every deploy | `/home/<user>/aria/backups/db_*.sql` | 10 latest |
+| docker-compose.yml | Before every deploy | `/home/<user>/aria/backups/docker-compose_*.yml` | 10 latest |
+| .env | Before every deploy | `/home/<user>/aria/backups/env_*` | 10 latest |
+| aria_memories/ | Daily via cron | `/home/<user>/aria/backups/memories_*.tar.gz` | 30 days |
 
 ## Contacts
 
 - **Primary**: Aria (automated via heartbeat skill)
 - **Operator**: Check `aria_memories/logs/` for recent issues
-- **Deploy log**: `/home/najia/aria/deploy.log`
+- **Deploy log**: `/home/<user>/aria/deploy.log`
 ```
 
 ### `alembic/versions/a001_create_sessions.py`
@@ -401,12 +401,12 @@ def downgrade() -> None:
 # Aria Blue — Deployment Guide
 
 > **Version**: 2.0.0 (aria_engine, post-OpenClaw migration)
-> **Target**: Mac Mini — najia@192.168.1.53
+> **Target**: Mac Mini — <user>@<host>
 > **Last updated**: Sprint 12
 
 ## Prerequisites
 
-- SSH access: `ssh -i ~/.ssh/najia_mac_key najia@192.168.1.53`
+- SSH access: `ssh -i ~/.ssh/<key> <user>@<host>`
 - Docker + Docker Compose installed on Mac Mini
 - At least 5GB free disk space
 - All Sprint 11 tests passing
@@ -445,13 +445,13 @@ pytest tests/ -v --timeout=60
 ./scripts/health_check.sh
 
 # Check metrics
-curl http://192.168.1.53:8081/metrics | grep aria_build_info
+curl http://<host>:8081/metrics | grep aria_build_info
 
 # Check Grafana dashboard
-open http://192.168.1.53:3000
+open http://<host>:3000
 
 # Tail logs
-ssh -i ~/.ssh/najia_mac_key najia@192.168.1.53 "cd /home/najia/aria && docker compose logs -f aria-brain --tail=50"
+ssh -i ~/.ssh/<key> <user>@<host> "cd /home/<user>/aria && docker compose logs -f aria-brain --tail=50"
 ```
 
 ### 4. If Something Goes Wrong
@@ -465,7 +465,7 @@ See [ROLLBACK.md](ROLLBACK.md) for detailed rollback procedures.
 ## Architecture After Migration
 
 ```
-Mac Mini (192.168.1.53)
+Mac Mini (<host>)
 ├── docker compose stack:
 │   ├── aria-db (PostgreSQL 16 + pgvector)
 │   ├── litellm (Ollama proxy)
@@ -474,7 +474,7 @@ Mac Mini (192.168.1.53)
 │   ├── aria-web (Dashboard)
 │   ├── prometheus (Metrics collection)
 │   └── grafana (Monitoring dashboards)
-├── /home/najia/aria/
+├── /home/<user>/aria/
 │   ├── aria_engine/ (NEW — replaces OpenClaw)
 │   ├── aria_mind/
 │   ├── aria_skills/

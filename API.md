@@ -32,6 +32,9 @@ Key endpoints:
 | `/flow`, `/flow/node/{id}` | The architecture as nodes and edges with the counts of a period, and the inside of one node: what the Architecture page draws |
 | `/analysis/patterns` | Pattern detection over tickets, job runs, tool calls and memories, and the store of its findings |
 | `/engine/chat` | Engine chat sessions — create, message, export, history |
+| `/engine/chat/sessions/{session_id}/attachments` | Files of a chat: upload, check, read, delete. Limits and types: `GET /engine/chat/attachments/capabilities` |
+| `/engine/chat/delegations` | Work an agent hands on without waiting: queue, list, cancel. `GET /engine/chat/delegation-snapshot/{parent_session_id}` is what the cards of the chat page show |
+| `/engine/actors` | External peers: principals (admin key), tasks, and the peer's own routes under `/engine/actors/peer`. See [the contract](docs/external-actor-contract.md) |
 | `/engine/cron` | Cron job management — CRUD + trigger + history |
 | `/engine/agents` | Engine agent state + performance metrics |
 | `/engine/roundtable` | Multi-agent roundtable discussions + swarm decisions |
@@ -40,6 +43,16 @@ Key endpoints:
 | `/rpg/campaigns` | RPG campaign dashboard, sessions, knowledge graph |
 
 Full interactive docs are served at `/api/docs` (Swagger) when the stack is running.
+
+Three answers to know:
+
+- **409** from a chat: the session is still answering, or work it handed on is not finished. Try again later.
+- **403** on a roundtable, a swarm or a message into a kept session: the caller is a private chat.
+- `GET /analysis/sentiment/history` and the cache analytics of the memories show a caller only the rows of the classes it may read.
+
+### Files in a chat
+
+A file belongs to its session and is stored under `aria_memories/.chat_attachments`; it goes when the session is finally deleted. A message takes at most 5 files of 10 MB each and 20 MB together; a PDF may have 50 pages. Text is read on the machine, scanned pages by a local OCR. Nothing is sent to a model before you press Send. An image needs a model that reads images. The numbers are `chat_attachments` in `aria_models/workspace.yaml`.
 
 ### GraphQL
 

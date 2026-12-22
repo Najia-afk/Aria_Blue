@@ -15,13 +15,33 @@ Commands for a stack that is running, given from the repository root. How a chan
 `scripts/memory_v2.py` turns tickets, conversations, days, decisions and souvenir sections into short
 snippets and hides the raw rows they replace (`aria_engine/memory_v2.py`). Every command reports only,
 unless `--apply` is given. Take a backup, run `refresh` without `--apply`, compare the counts, then apply.
-`rollback --apply` brings the hidden rows back. `POST /analysis/seed-memories` runs the same refresh.
+`rollback --apply` brings the hidden rows back and removes the snippets. `POST /analysis/seed-memories` runs the
+same refresh and applies it at once: it has no dry run. The job `memory_bridge` calls it every three hours.
 
 - A private session, and work it delegated, never becomes a snippet.
 - The owner's chats and delegated conversations are class `personal`: agent work and public posts do not receive them.
 - Tickets, days and lessons are `internal`; a private ticket makes its snippet and its day `personal`.
 - Sources are read again after the vectors are made. What changed meanwhile waits for the next refresh.
-- Hidden rows are deleted only by `purge`, which exports them first.
+- Hidden rows carry `embedding_space: retired-v1`. Search, lists and the memory graph leave them out, and each
+  is at least of the class of the snippet that replaced it. Only `purge` deletes them, after exporting them.
+
+## Scheduled jobs
+
+- A change made on the Cron Jobs page reaches the engine within 30 seconds, without a restart. `aria_mind/cron_jobs.yaml`
+  is read when `aria-api` starts and by `POST /jobs/sync`.
+- Times are UTC. In the weekday field 0 and 7 are Sunday.
+- An interval such as `12h` counts from the last run, so a restart does not begin it again.
+- A job with `catch_up: true` runs once after a start when its time went by while nothing ran.
+- "Run now" also runs a disabled job.
+
+## Interrupted answers
+
+A turn that fails, is cancelled or loses its process ends with the message "This answer was interrupted before it
+was finished", and the chat takes the next message. The API closes what a stop left behind at its start and every
+30 seconds. Nothing is run again; what a tool had already done stays done.
+
+While a session answers, or work it handed on is not finished, a message to it, ending, archiving or deleting it
+answers 409 and changes nothing. Try again when it is done.
 
 ## Service Recovery
 - Restart API: `docker restart aria-api`

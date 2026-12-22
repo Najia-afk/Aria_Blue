@@ -11,16 +11,34 @@ What the stack is told from outside the code. The first start is the [quick star
 
 ### Background delegation
 
-An agent can hand a task to another agent and go on; the result comes back to its chat, and the chat
-page shows the task as a card. This is on. `ARIA_BACKGROUND_DELEGATION_ENABLED=false` in
+An agent can hand a task to another agent and go on. The card on the chat page shows its state and its
+result; the agent reads them with `agent_manager__list_background_delegations`. No message is posted in
+the chat. This is on. `ARIA_BACKGROUND_DELEGATION_ENABLED=false` in
 `stacks/brain/.env` turns it off after `aria-api` is recreated.
 The delegation endpoints answer 503 until the worker has started. If its startup checks fail, the API
 runs without it and logs the failure; restart after correcting it. The ticket executor's `enabled`
 setting in `aria_engine/tickets/tickets.yaml` also controls whether the worker processes queued work.
 
-Ending a private session deletes the work it handed on, with its messages and results
-(`aria_engine/private_session.py`). It cannot stop a model provider that is already answering.
+A specialist's turn that fails or is interrupted is reported as `failed`. Work that can never start ends as
+`not_started`, with its reason. Nothing is run a second time.
 The dashboard has no login: whoever can reach it sees these cards, as they see the chats.
+
+### Private chats
+
+Ending a private chat deletes its messages and the work it handed on: the helper sessions with their messages
+and results, archived copies, sentiment and recall rows (`aria_engine/private_session.py`). After 6 hours
+without a message it is ended the same way. The chat page lists what remains.
+
+- A helper that a private chat opens is private too, whether the agent waits for it or not, and goes with the chat.
+- A private chat cannot start a roundtable or a swarm, nor write into a session that is kept: the API answers 403.
+- What it searches for in the knowledge graph is not logged.
+- When it is not clear where handed-on work came from, nothing is deleted and the reason is given.
+- It cannot stop a model provider that is already answering.
+
+### Telegram
+
+`aria-brain` reads messages only when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, and only from that
+chat. The webhook of the API is another way in: it needs `TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_ALLOWED_USER_ID`.
 
 ## Retention
 
@@ -35,6 +53,7 @@ rotation read that section rather than duplicating numbers in routes or backgrou
 - Working-memory rows: automatic TTL removal is disabled; expired rows remain in PostgreSQL but
   are hidden from normal working-memory reads. Explicit cleanup and deletion remain available.
 - Request log: 14 days
+- Knowledge graph query log: 90 days
 - Runs and tickets: kept
 - Local database snapshots: 7 days
 - Destination snapshots: 30 days
@@ -55,6 +74,8 @@ Curated free models are listed by [`aria_models/models.yaml`](../../aria_models/
 OpenRouter's free request quota is account-wide, not per key or model. The provider's figures are in the README, ["What it needs, what it costs, where your data goes"](../../README.md#what-it-needs-what-it-costs-where-your-data-goes). Rotation improves availability, but cannot bypass that daily cap; monitor `GET /api/v1/key`.
 
 **Daily allowance.** The engine reads that daily limit from the provider (it is typed nowhere) and shares it out: a share is reserved for the operator's chat, a share for the operator's scheduled jobs, and the rest is the agent's own, refilled through the UTC day. The shares, the hour at which unused reserves are released and the switch are the `allowance:` block of `aria_models/models.yaml`; a change takes effect within five minutes, without a restart. `enforce: false` counts and shows only: no cycle is skipped and no request is kept back. Each job in `aria_mind/cron_jobs.yaml` states whose share it draws on (`request_class`). `GET /api/engine/allowance` shows the numbers; with a key that has no purchased credits the same shares apply to the lower limit.
+
+**When a model does not answer.** One attempt may take 90 seconds (`LLM_TIMEOUT` in `aria_engine/llm_gateway.py`); in a stream the limit holds for each piece. After a timeout the last model of the list is asked once more.
 
 **When the daily quota is used up.** The engine recognises the provider's refusal by its HTTP status together with its marker (`retry_policy.quota_error_status`, `quota_error_markers`) and then holds requests back until the provider's reset: `quota_reset: provider_header` reads the reset instant from the refusal, `utc_midnight` waits for the next 00:00 UTC, `fixed` waits `quota_cooldown_seconds`; `quota_reset_margin_seconds` is added to the first two. The block is stored (`aria_engine.provider_quota_state`), survives a restart, and ends by itself as soon as the provider's counter shows requests remaining. To end it by hand: `curl -X DELETE -H "X-API-Key: $ARIA_ADMIN_KEY" http://localhost:8000/api/engine/quota-block/openrouter_free_tier_daily`.
 

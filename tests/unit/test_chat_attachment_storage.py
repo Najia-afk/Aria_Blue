@@ -121,6 +121,8 @@ async def test_concurrent_send_refuses_a_busy_attachment_without_waiting(memorie
     db = DB(True, [])
     assert (await files.prepare_for_send(db, session, [item["id"]], "model"))[0]["id"] == item["id"]
     assert "pg_try_advisory_xact_lock" in str(db.statements[0])
+    with pytest.raises(files.AttachmentError, match="already sent"):  # one message carries a file, not two
+        await files.prepare_for_send(DB(True, [{"attachments": [{"id": item["id"]}]}]), session, [item["id"]], "model")
 
 
 @pytest.mark.asyncio
