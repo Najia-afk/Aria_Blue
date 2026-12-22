@@ -2003,7 +2003,8 @@
    "name": "pillow",
    "version": "12.3.0",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci"
    ]
   },
   {
@@ -2370,7 +2371,8 @@
    "name": "pypdfium2",
    "version": "5.15.2",
    "where": [
-    "aria-api"
+    "aria-api",
+    "aria-ci"
    ]
   },
   {
