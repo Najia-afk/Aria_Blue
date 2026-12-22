@@ -982,6 +982,11 @@ class ChatEngine:
             if activity_steps and (final_thinking or accumulated_tool_calls):
                 _trace_meta["activity_steps"] = activity_steps
 
+            # This links the turn's messages; it is not executor or claim authentication.
+            _trace_meta["turn_completion"] = {"user_message_id": str(user_msg_id)}
+            if isinstance(final_finish_reason, str) and final_finish_reason:
+                _trace_meta["turn_completion"]["finish_reason"] = final_finish_reason
+
             assistant_msg_id = uuid.uuid4()
             assistant_msg = EngineChatMessage(
                 id=assistant_msg_id,

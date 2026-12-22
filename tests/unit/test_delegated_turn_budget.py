@@ -175,6 +175,54 @@ def test_a_turn_the_model_ended_keeps_the_models_own_finish_reason(turn):
     assert response.content == "Saved research/x.md." and len(requests) == 2
 
 
+@pytest.mark.parametrize("reason", ["stop", "length", "", None])
+def test_final_message_records_its_user_message_and_available_finish_reason(turn, monkeypatch, reason):
+    stored, commits = [], []
+    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+
+    async def commit(_self):
+        commits.append(list(stored))
+
+    monkeypatch.setattr(_Db, "commit", commit)
+    response, _ = turn([LLMResponse(content="Answer", finish_reason=reason)], {})
+
+    user, final = stored
+    assert user.role == "user" and final.role == "assistant"
+    assert str(final.id) == response.message_id
+    assert final.session_id == user.session_id
+    assert final.metadata_json["turn_completion"] == {
+        "user_message_id": str(user.id),
+        **({"finish_reason": reason} if reason else {}),
+    }
+    assert commits == [[user, final]]
+
+
+def test_commit_failure_does_not_return_a_completed_turn(turn, monkeypatch):
+    async def commit(_self):
+        raise RuntimeError("commit failed")
+
+    monkeypatch.setattr(_Db, "commit", commit)
+    with pytest.raises(RuntimeError, match="commit failed"):
+        turn([LLMResponse(content="Answer", finish_reason="stop")], {})
+
+
+def test_cut_completion_records_cut_not_the_closing_summary_stop(turn, monkeypatch):
+    stored = []
+    monkeypatch.setattr(_Db, "add", lambda _self, row: stored.append(row))
+    replies = [_calls_a_tool(""), LLMResponse(content="Summary", finish_reason="stop")]
+
+    response, _ = turn(replies, {"max_iterations": 1})
+
+    assistants = [row for row in stored if row.role == "assistant"]
+    user = next(row for row in stored if row.role == "user")
+    assert len(assistants) == 2
+    assert "turn_completion" not in (assistants[0].metadata_json or {})
+    assert assistants[-1].metadata_json["turn_completion"] == {
+        "user_message_id": str(user.id), "finish_reason": TURN_CUT,
+    }
+    assert response.finish_reason == TURN_CUT
+
+
 @pytest.mark.parametrize("error_code, expected_calls", [("allowance_refused", 5), ("other", 1)])
 def test_delegation_refusal_does_not_trigger_failure_circuits(turn, error_code, expected_calls):
     name = "agent_manager__send_to_agent"
