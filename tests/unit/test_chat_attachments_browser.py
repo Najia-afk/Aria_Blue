@@ -184,3 +184,20 @@ def test_invalid_upload_response_never_adds_a_sendable_attachment(page):
     assert not page.locator("#chatAttachmentTray .chat-attachment-item").count()
     assert page.evaluate("window.__sent.length") == 0
     assert errors == []
+
+
+def test_files_do_not_wait_in_the_queue_and_stay_in_the_composer(page):
+    errors, _ = prepare(page)
+    pick(page)
+    stream(page, [{"type": "stream_start"}])
+    page.locator("#chatInput").fill("look at this file")
+    page.locator("#sendBtn").click()
+    assert "stay here" in page.locator("#chatQueueNote").text_content()
+    assert page.locator("#chatInput").input_value() == "look at this file"
+    assert "note.txt" in page.locator("#chatAttachmentTray").text_content()
+    assert page.locator("#chatQueue").is_hidden() and page.evaluate("window.__sent.length") == 0
+    stream(page, [{"type": "stream_end"}])
+    page.locator("#sendBtn").click()
+    page.wait_for_function("window.__sent.some(x => x.type === 'message' && x.attachment_ids)")
+    assert page.locator("#chatQueueNote").text_content() == ""
+    assert errors == []

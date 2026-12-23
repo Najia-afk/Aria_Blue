@@ -95,7 +95,7 @@ def test_in_a_session_another_started_the_task_is_not_shown_as_written_by_the_op
     assert "line.replaceChildren(...(parentId ? [startedByLink(parentId, 'Started by', '')] : []));" in block
     assert "chatMessages.parentNode.insertBefore(line, chatMessages);" in block
     opened = CHAT[CHAT.index("    async function loadSession("):]
-    assert "showSessionStarter(sid, sessMeta);" in opened[:opened.index("/messages?limit=")]
+    assert "showSessionStarter(sid, sessMeta);" in opened[:opened.index("fetch(messagesUrl(sid))")]
     assert dashboard.client.get("/chat/").status_code == 200
 
 

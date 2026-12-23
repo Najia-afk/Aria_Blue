@@ -6,16 +6,24 @@ ids here, in memory only: nothing is stored, and the set is empty when the proce
 """
 import functools
 import inspect
+import time
 from collections import Counter
 from contextlib import contextmanager
 from typing import Any
 
 _running: Counter = Counter()
+_started: dict[str, float] = {}  # monotonic time the session began to run
 
 
 def is_running(session_id: Any) -> bool:
     """Whether a turn of this session is running in this process."""
     return _running[str(session_id).lower()] > 0
+
+
+def running_seconds(session_id: Any) -> int | None:
+    """How long this session has been running a turn in this process, None when it runs none."""
+    started = _started.get(str(session_id).lower())
+    return int(time.monotonic() - started) if started is not None and is_running(session_id) else None
 
 
 def running_sessions() -> list[str]:
@@ -28,12 +36,14 @@ def turn_running(session_id: Any):
     """The session is running until the block ends, however it ends."""
     key = str(session_id).lower()
     _running[key] += 1
+    _started.setdefault(key, time.monotonic())
     try:
         yield
     finally:
         _running[key] -= 1
         if _running[key] <= 0:
             del _running[key]
+            _started.pop(key, None)
 
 
 def runs_a_turn(turn):

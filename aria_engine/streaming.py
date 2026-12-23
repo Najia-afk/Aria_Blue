@@ -23,6 +23,8 @@ Protocol:
         {"type": "stream_end", "message_id": "uuid", "finish_reason": "stop"}
     {"type": "idempotent_replay", "client_message_id": "uuid-or-key"}
     {"type": "error", "message": "..."}
+    {"type": "error", "code": "session_busy", "message": "...", "client_message_id": "..."}
+        (a turn is running: nothing was stored, the socket stays open, send the message again later)
     {"type": "pong"}
 
     Note: all typed events include `protocol_version`; per-turn events include `trace_id`.
@@ -43,7 +45,7 @@ from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
-from aria_engine.exceptions import SessionError, LLMError, is_allowance_refusal_tool_result, safe_fire_and_forget
+from aria_engine.exceptions import SessionBusy, SessionError, LLMError, is_allowance_refusal_tool_result, safe_fire_and_forget
 from aria_engine.durable_turns import (
     DuplicateTurn,
     authorize_turn_work,
@@ -501,17 +503,30 @@ class StreamManager:
                         lock = self._session_locks.setdefault(
                             session_id, asyncio.Lock()
                         )
-                        async with lock:
-                            await self._handle_message(
-                                websocket=websocket,
-                                session_id=session_id,
-                                content=content,
-                                enable_thinking=enable_thinking,
-                                enable_tools=enable_tools,
-                                client_message_id=client_message_id,
-                                **({"attachment_ids": attachment_ids, "requested_model": data.get("model")}
-                                   if attachment_ids else {}),
-                            )
+                        # The lock is held by a turn of another connection: as busy as a turn
+                        # started through the API, and said at once instead of a silent wait.
+                        try:
+                            if lock.locked():
+                                raise SessionBusy("A turn is already running in this session.")
+                            async with lock:
+                                await self._handle_message(
+                                    websocket=websocket,
+                                    session_id=session_id,
+                                    content=content,
+                                    enable_thinking=enable_thinking,
+                                    enable_tools=enable_tools,
+                                    client_message_id=client_message_id,
+                                    **({"attachment_ids": attachment_ids, "requested_model": data.get("model")}
+                                       if attachment_ids else {}),
+                                )
+                        except SessionBusy as busy:
+                            # The WebSocket form of the 409 of the message route.
+                            await self._send_json(websocket, {
+                                "type": "error",
+                                "code": "session_busy",
+                                "message": str(busy),
+                                "client_message_id": client_message_id,
+                            })
 
                     else:
                         await self._send_json(websocket, {

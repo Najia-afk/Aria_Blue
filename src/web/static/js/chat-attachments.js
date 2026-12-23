@@ -76,7 +76,7 @@
         const button = document.getElementById('chatAttachButton');
         if (button && input) button.disabled = input.disabled;
         const send = document.getElementById('sendBtn');
-        if (send) send.disabled = !!active || !!sending || !snapshot().editable;
+        if (send) send.disabled = !!active || !!sending || !snapshot().writable;
     }
 
     function reset() {

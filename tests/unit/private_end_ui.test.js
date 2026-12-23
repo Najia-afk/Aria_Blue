@@ -54,6 +54,8 @@ function harness() {
         showPrivateBanner: state => events.push(['banner', state]),
         loadSessions: () => events.push(['sessions']),
         showError: error => events.push(['error', error]),
+        sender: {leave: () => events.push(['left'])}, messageQueue: {drop: sid => events.push(['dropped', sid])},
+        turnWatch: {open() {}}, closeTurn() {}, showRunningNotice() {}, drawQueue() {},
     };
     vm.createContext(context);
     vm.runInContext(endSource + '\nglobalThis.endPrivateSession = endPrivateSession; globalThis.markEndedPrivateSession = markEndedPrivateSession;', context);
@@ -64,7 +66,8 @@ test('private erase immediately fences and clears display; failure does not clai
     const h = harness();
     const pending = h.context.endPrivateSession();
     assert.equal(h.context.privateEndBlocked.has(first), true);
-    assert.deepEqual(h.events.slice(0, 3), [['erase', first], ['closed'], ['forget']]);
+    assert.deepEqual(h.events.slice(0, 3), [['erase', first], ['left'], ['dropped', first]]);
+    assert.deepEqual(h.events.slice(3, 5), [['closed'], ['forget']]);
     assert.equal(h.message.removed, true);
     assert.equal(h.input.value, '');
     assert.equal(h.input.disabled, true);
