@@ -3630,7 +3630,7 @@ main:has(.chat-container) > .container {
     function startWsPing() {
         if (wsPingTimer) clearInterval(wsPingTimer);
         wsPingTimer = setInterval(() => {
-            if (!ws || ws.readyState !== WebSocket.OPEN) return;
+            if (!ws || ws.readyState !== WebSocket.OPEN || isStreaming) return;   // nobody reads it while she answers
             try {
                 ws.send(JSON.stringify({ type: 'ping' }));
             } catch (e) {
@@ -4461,7 +4461,7 @@ main:has(.chat-container) > .container {
         if (sessionId) return sessionId;
         if (sessionCreation) return sessionCreation;
         const epoch = sessionEpoch;
-        const selectedAgent = document.getElementById('agentSelector').value || 'main';
+        const selectedAgent = document.getElementById('agentSelector').value || 'aria';   // the box filters the list: empty means all
         const requestedPrivate = document.getElementById('privateNext')?.checked || false;
         const creation = (async () => {
           try {

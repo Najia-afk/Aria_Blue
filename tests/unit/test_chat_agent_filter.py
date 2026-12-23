@@ -140,7 +140,7 @@ def test_filter_survives_selection_refresh_and_keeps_new_chat_owner(page, agent)
     page.locator("#chatInput").fill("A new conversation")
     page.locator("#sendBtn").click()
     page.wait_for_function("location.pathname.endsWith(" + json.dumps(CREATED) + ")")
-    assert state.created[0]["agent_id"] == (agent or "main")
+    assert state.created[0]["agent_id"] == (agent or "aria")
     assert page.locator("#agentSelector").input_value() == agent
     assert state.errors == []
 

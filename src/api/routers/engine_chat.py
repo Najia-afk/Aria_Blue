@@ -810,6 +810,9 @@ async def create_session(
     their class from that origin (deps.metadata_with_request_class), and a cycle of the agent's
     own class gets the server's allowance line in its prompt (S-147).
 
+    "main" is an old name of the orchestrator that no agent row holds: such a session had no identity and no
+    skills beyond the core. It opens as "aria".
+
     A request made on a turn does not open a session of an isolated agent or of no agent
     (deps.refuse_isolated_session_on_a_turn, S-236): 403. Other requests are not looked at.
 
@@ -817,6 +820,8 @@ async def create_session(
     owner's own chat only, never from a turn. Its prompt ends with the server's notice; the
     answer says what remains.
     """
+    if body.agent_id == "main":
+        body = body.model_copy(update={"agent_id": "aria"})
     from aria_engine import guard_events, private_session
     from aria_engine.allowance import AGENT, CLASS_KEY, LINE_KEY
     from deps import (

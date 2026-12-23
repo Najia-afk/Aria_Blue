@@ -350,6 +350,14 @@ async def delete_focus_profile(focus_id: str, db: AsyncSession = Depends(get_db)
     await db.commit()
 
 
+async def seed_when_empty(session_factory) -> int:
+    """The personas of a new installation. A table that holds any is left alone: what was removed stays removed."""
+    async with session_factory() as db:
+        if (await db.execute(select(func.count(FocusProfileEntry.focus_id)))).scalar():
+            return 0
+        return (await seed_focus_profiles(db))["inserted"]
+
+
 @router.post("/seed", status_code=201)
 async def seed_focus_profiles(db: AsyncSession = Depends(get_db)) -> dict:
     """Idempotently seed the 8 default focus profiles."""

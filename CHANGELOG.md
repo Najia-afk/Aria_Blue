@@ -25,6 +25,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The skill graph holds the agents, with `works_in` and `holds`; `good_for` in `aria_mind/AGENTS.md` says what each is asked for.
 
 ### Fixed
+- An answer that takes longer than 40 seconds no longer loses its connection ("Connection lost while streaming"): the web server gave up
+  because its ping went unread while she was thinking.
+- A new chat in the browser belongs to Aria. With the filter on "All Agents" it opened for an agent "main" that does not exist, without
+  her team and most of her skills.
+- A new installation has its personas at the first start.
 - A new installation can start a chat: the column `chat_sessions.active_turns` was missing on an empty database.
 - A job switched off on the page stays off after a restart. Until now the file switched it on again.
 - The page of the allowance shows cycles skipped in a row as one line, so that a real failure is seen.
