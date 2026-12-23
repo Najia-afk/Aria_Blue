@@ -335,6 +335,7 @@ def test_running_refresh_does_not_replace_a_live_stream(page):
         socket.onmessage({data: JSON.stringify({type:'stream_start'})});
         socket.onmessage({data: JSON.stringify({type:'content', content:'live response'})});
     }""")
+    page.wait_for_function("document.getElementById('chatMessages').textContent.includes('live response')")  # painted on the next frame
     state["running"] = False
     state["history"] = [{"role": "assistant", "content": "old stored response"}]
     poll(page)
