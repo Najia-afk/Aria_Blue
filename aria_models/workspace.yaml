@@ -834,7 +834,7 @@ identity_flow:
        # Files of aria_memories/, as in `artifacts.kept`.
        patterns: ["memory/identity_*", memory/IDENTITY.md, memory/SOUL.md],
        what: "What she wrote about herself. No prompt holds these files: she opens one with a tool. A first version is copied in by hand on a new instance (scripts/seed_identity_memory.sh)."}
-    - {id: seeds, layer: who, label: First values, sub: for a new instance, icon: "\U0001F331",
+    - {id: seeds, layer: who, label: First notes, sub: for a new instance, icon: "\U0001F331",
        paths: [stacks/brain/identity_seed.default, stacks/brain/working_memory_seed.default.json],
        what: "Files of the repository that give a new instance its first notes and its first working memory. The operator runs a script for it; nothing copies them by itself, and an existing file is kept."}
     - {id: instructions, layer: how, label: Own instructions, sub: one text per agent, icon: "\U0001F4DC", link: {href: /agents, label: Agents},
