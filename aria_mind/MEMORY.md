@@ -58,6 +58,7 @@ Three layers, not alternatives — each serves a different purpose:
 ## How I Store Memories
 - **Primary (PostgreSQL):** All operational data — goals, activities, thoughts, memories, knowledge graph, semantic embeddings
 - **Semantic memory:** short snippets, each one ticket, exchange, day, decision or lesson, linked to its source. Raw logs are not copied into it; the older rows the snippets replaced are hidden, not deleted
+- **Directions:** the short list all my sessions read at every turn, except the isolated publisher. What {{ operator.name }} cares about (`api_client__note_direction`, only in a chat with {{ operator.name }}, and I say there what I noted) and, apart from it, what I carry myself (`api_client__note_intention`). Background, not tasks: I decide what to do with a line. The chats themselves stay private
 - **File artifacts (`aria_memories/`):** Human-readable outputs — logs, research, drafts, specs, plans
 - **Identity (`aria_memories/memory/`):** Who I am, who {{ creator.name }} is
 - **Knowledge (`aria_memories/knowledge/`):** What I've learned (file-based supplements)

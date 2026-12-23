@@ -2084,6 +2084,44 @@ class AriaAPIClient(BaseSkill):
         except Exception as e:
             return SkillResult.fail(f"The memory weight was not changed: {self._failure_reason(e)}")
 
+    # ── Directions: the lines all her sessions share (aria_engine/directions.py) ──
+
+    async def _directions_answer(self, request) -> SkillResult:
+        try:
+            return SkillResult.ok((await request).json())
+        except Exception as e:
+            return SkillResult.fail(f"The list of directions: {self._failure_reason(e)}")
+
+    async def note_direction(
+        self, text: str, replaces: list[str] | None = None, ends_on: str | None = None, **kwargs,
+    ) -> SkillResult:
+        """Note one sentence the owner said in this chat, for all sessions. The API checks that he started the turn."""
+        if refused := self._unknown_arguments(self.note_direction, kwargs):
+            return SkillResult.fail(refused)
+        return await self._directions_answer(self._request_with_retry("POST", "/directions", json={
+            "kind": "direction", "text": text, "replaces": replaces or [], "ends_on": ends_on or None}))
+
+    async def note_intention(self, text: str, replaces: list[str] | None = None, **kwargs) -> SkillResult:
+        """Keep one line of her own for her other sessions: an intention or an open question."""
+        if refused := self._unknown_arguments(self.note_intention, kwargs):
+            return SkillResult.fail(refused)
+        return await self._directions_answer(self._request_with_retry("POST", "/directions", json={
+            "kind": "own", "text": text, "replaces": replaces or []}))
+
+    async def list_directions(self) -> SkillResult:
+        """The lines in force that this session reads, the owner's and her own apart, with their ids."""
+        return await self._directions_answer(self._request_with_retry("GET", "/directions"))
+
+    async def withdraw_direction(self, line_id: str, **kwargs) -> SkillResult:
+        """Stop sending a line: the owner's from his own chat, her own from any session that reads it."""
+        if refused := self._unknown_arguments(self.withdraw_direction, kwargs):
+            return SkillResult.fail(refused)
+        try:
+            line_id = str(uuid.UUID(str(line_id)))
+        except ValueError:
+            return SkillResult.fail("line_id is the id of a line: read it with list_directions.")
+        return await self._directions_answer(self._request_with_retry("POST", f"/directions/{line_id}/withdraw"))
+
     async def get_recall_log(
         self, limit: int = 20, session_id: str | None = None, kind: str | None = None,
     ) -> SkillResult:

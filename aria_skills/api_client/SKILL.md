@@ -62,6 +62,12 @@ api_client__<function>({"param": "value"})
 - `get_latest_heartbeat` - Get most recent heartbeat
 - `create_heartbeat` - Log heartbeat (beat_number: int, status: str, details: obj)
 
+### Directions
+- `note_direction` - Note one sentence the owner said in his chat, for all sessions (text: str, replaces: list, ends_on: str)
+- `note_intention` - Keep one line of your own for your other sessions (text: str, replaces: list)
+- `list_directions` - Both lists with ids (no arguments)
+- `withdraw_direction` - Take a line off (line_id: str)
+
 ### Performance
 - `get_performance_logs` - Get performance logs (limit: int)
 - `create_performance_log` - Create log (review_period: str, successes: str, failures: str, improvements: str)

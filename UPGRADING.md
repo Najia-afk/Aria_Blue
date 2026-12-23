@@ -105,6 +105,7 @@ In use since 22 December 2026. Make a backup before the first start: the schema 
   `ExternalActorTask` and `ExternalActorEvent` ORM tables and adds nullable
   `participant_kind` and `actor_principal_id` columns to live/archive chat
   messages. Existing rows remain unattributed; they are not backfilled by guess.
+- **Schema (directions):** the bootstrap creates the table `aria_data.directions` and nothing else; no existing row changes.
 - **Image dependencies:** the API image adds the locked Pillow/pypdfium2 packages
   and local Tesseract/English data. Rebuild the API image before using the
   attachment parser; preserve the bundled third-party notices. No external OCR

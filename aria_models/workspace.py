@@ -141,6 +141,7 @@ def _check_memory_scope(catalog: dict[str, Any]) -> None:
     named = [_at(catalog, "memory_scope.default_class"), _at(catalog, "memory_scope.owner_chat_class")]
     named += _at(catalog, "memory_scope.refused_at_write")
     named += [name for received in readers.values() for name in received]
+    named.append(_at(catalog, "memory_scope.direction.class"))
     unknown = sorted({str(name) for name in named} - set(classes))
     if unknown:
         raise ValueError(f"workspace.yaml: 'memory_scope' names a class that is not one: {', '.join(unknown)}")

@@ -1,0 +1,57 @@
+{% extends "base.html" %}
+{% block title %}Directions — Aria Blue{% endblock %}
+
+{% block extra_css %}
+<style>
+.directions { max-width: 900px; margin: 0 auto; }
+.directions > p, .directions-section > p { color: var(--text-secondary); }
+.directions-section { margin-top: 2rem; padding: 1.25rem; border: 1px solid var(--border-default); border-left-width: 4px; border-radius: 12px; background: var(--bg-elevated); }
+.directions-his { border-left-color: var(--accent-primary); }
+.directions-own { border-left-color: var(--accent-pink); }
+.directions-section h2 { margin: 0 0 .25rem; font-size: 1.1rem; }
+.directions-form { display: grid; grid-template-columns: 1fr auto auto; gap: .5rem; align-items: end; margin-top: 1rem; }
+.directions-form label { display: grid; gap: .25rem; font-size: .8rem; color: var(--text-secondary); }
+.directions-form input { min-width: 0; width: 100%; box-sizing: border-box; padding: .5rem; border: 1px solid var(--border-default); border-radius: 8px; background: var(--bg-secondary); color: var(--text-primary); font: inherit; }
+.directions-list { list-style: none; margin: 1rem 0 0; padding: 0; }
+.direction { display: flex; flex-wrap: wrap; gap: .5rem 1rem; align-items: center; justify-content: space-between; padding: .75rem 0; border-top: 1px solid var(--border-subtle); }
+.direction-words { flex: 1 1 20rem; min-width: 0; overflow-wrap: anywhere; }
+.direction-meta { display: block; margin-top: .2rem; font-size: .8rem; color: var(--text-secondary); }
+.direction:not([data-state="active"]) .direction-text { text-decoration: line-through; color: var(--text-secondary); }
+.direction .btn-danger { background: var(--danger-bg); border: 1px solid var(--danger); color: var(--danger); }
+.directions-message { min-height: 1.4em; margin: .5rem 0 0; }
+.directions-message.failed { color: var(--danger); }
+@media (max-width: 600px) { .directions-form { grid-template-columns: 1fr; } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="directions">
+    <div class="page-header"><h1>🧭 Directions</h1></div>
+    <p>The lines all of Aria's sessions read. Your chats stay private; only what is listed here leaves them.
+        They are background: nothing starts from a line, and she decides what to do with it.</p>
+    <p id="directions-count" aria-live="polite">Loading…</p>
+    <p class="directions-message" id="directions-message" role="status"></p>
+
+    <section class="directions-section directions-his" aria-labelledby="his-title">
+        <h2 id="his-title">What you care about</h2>
+        <p>Noted by Aria from what you said in a chat, or added here. Every session reads these, the public one never does.</p>
+        <form class="directions-form" id="direction-form">
+            <label>One sentence, without private details
+                <input id="direction-text" type="text" maxlength="200" required autocomplete="off">
+            </label>
+            <label>Holds until (optional)
+                <input id="direction-ends" type="date">
+            </label>
+            <button class="btn btn-primary" type="submit">Add</button>
+        </form>
+        <ul class="directions-list" id="directions-his"></ul>
+    </section>
+
+    <section class="directions-section directions-own" aria-labelledby="own-title">
+        <h2 id="own-title">What Aria carries herself</h2>
+        <p>Her own intentions and open questions, in her words. None of these is something you said.</p>
+        <ul class="directions-list" id="directions-own"></ul>
+    </section>
+</div>
+<script src="/static/js/directions.js"></script>
+{% endblock %}
