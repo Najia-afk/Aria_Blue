@@ -37,6 +37,31 @@ experiments and themes from the records (`aria_engine/knowledge_sources.py`). Th
 **Memory graph.** Its lines are recorded facts (same day, ticket, chat, file or experiment) or, dashed, two memories whose
 vectors are at least 88 % alike (`src/api/memory_links.py`). A memory without a link is counted, not drawn.
 
+## Directions
+
+Aria's scheduled and delegated sessions do not receive what is said in the owner's chats (class `personal`). The list
+under Memory > Directions is what crosses, line by line (`aria_engine/directions.py`, table `aria_data.directions`).
+
+| | A direction | A line of her own |
+|---|---|---|
+| What | what the owner cares about, one sentence | her intention or open question |
+| Written | on a turn the owner started in his own chat, or by him on the page | on a turn of any session |
+| Never from | a scheduled, delegated, isolated or private session; a turn that another turn or a peer started in his chat | an isolated or private session |
+| Class | `internal`, whatever the chat holds: the one exception to "a turn never lowers a class" (`memory_scope.direction` in `aria_models/workspace.yaml`) | the class of its session: from his chat `personal`, so only his chats read it |
+| Read | every turn of every session, except those of an isolated agent and those an external peer started | the same, within its class |
+
+- **What crosses:** the sentence, its date, who wrote it and its state. The id of the session is stored and shown to the owner
+  only. No title and no text of the chat goes with it.
+- **What is refused:** secrets, contact data, addresses, health, finances, somebody's private data, content of a file, an
+  attempt to set rules aside. This is a net of shapes and words: it does not recognise a name or a private fact said in
+  other words. Read the list now and then.
+- **No trigger:** a line creates no goal, ticket, job or run. It is background, and she decides what to do with it.
+- **Bound:** 20 active lines, at most 10 of them hers (`directions` in `workspace.yaml`). When it is full she merges or withdraws.
+- **Removal:** Withdraw stops a line from the next turn on; Delete removes the row. A withdrawn or ended line leaves the table
+  with the first write after 30 days. A backup made before keeps its copy. What a session already wrote because of a line stays.
+- A session that is marked `personal` by hand (`PATCH /memory-scope/session/{id}`) does not become a chat of the owner: it
+  cannot write a direction.
+
 ## Scheduled jobs
 
 - A change made on the Cron Jobs page reaches the engine within 30 seconds, without a restart. `aria_mind/cron_jobs.yaml`
@@ -47,6 +72,33 @@ vectors are at least 88 % alike (`src/api/memory_links.py`). A memory without a 
 - "Run now" also runs a disabled job.
 - A job with `deliver_to: owner_telegram` sends its answer to the owner's chat once a day. The day is marked before the
   message goes out (`delivered_day` in the metadata of its row), so a crash loses a letter and never sends two.
+
+## Aria's files (`aria_memories/`)
+
+What a person should read is on the page Results (`/results`): one document for each finished ticket, letters, and news
+that names its source. `artifacts.results` in `aria_models/workspace.yaml` declares what counts.
+
+**Clean-up.** The API removes machine files (cycle logs, heartbeat snapshots, summaries, consolidations) every hour, by the
+days of `retention.files` in the same catalog, at most `batch` files a pass, and logs each one. A file stays when a ticket or
+an open experiment names it, when it is marked `keep`, or when `artifacts.kept` names it. Working files archived with
+`api_client__archive_artifact` go after 90 days. See the next pass without changing anything:
+
+```bash
+docker exec aria-api python cleanup_commands.py workspace-files
+```
+
+**Bringing an older store into the short set of folders**, once. Take a backup, read the dry run, then act. Do it before the
+API with the clean-up has run for an hour, or the clean-up removes the old machine files first, without the copy the script
+keeps:
+
+```bash
+docker exec -i aria-api python - < scripts/tidy_workspace.py                # reports only
+docker exec -i aria-api python - --apply < scripts/tidy_workspace.py        # prints the folder of the run
+docker exec -i aria-api python - --undo /aria_memories/.migration-audits/tidy-<time> --apply < scripts/tidy_workspace.py
+```
+
+The folder of the run holds the manifest and every removed file. Delete it when you no longer need the undo. A read of an old
+path still finds the file: `archive/moves.jsonl` records where each went.
 
 ## Interrupted answers
 

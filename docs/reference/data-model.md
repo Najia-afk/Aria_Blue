@@ -3,7 +3,7 @@
 
 Generated from the ORM classes of `src/api/db/models.py` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-75 tables in 2 schemas (`aria_data`, `aria_engine`).
+76 tables in 2 schemas (`aria_data`, `aria_engine`).
 
 - **Written by** is found by reading the code under `src`, `aria_engine`, `aria_agents`, `aria_mind`, `aria_skills`, `scripts`: a model that is constructed (insert), a model named in an insert, update or delete statement, a row that is loaded and then changed or deleted, a table named in an SQL string. A write the reading cannot follow is not listed.
 - **Clean-up** is what the docstring of the model says after `Retention:` or `Clean-up:`. 64 tables state none: `aria_data.activity_log`, `aria_data.agent_performance`, `aria_data.agent_sessions`, `aria_data.cache_metric_snapshots`, `aria_data.data_health_daily`, `aria_data.goals`, `aria_data.heartbeat_log`, `aria_data.hourly_goals`, `aria_data.improvement_proposals`, `aria_data.knowledge_entities`, `aria_data.knowledge_query_log`, `aria_data.knowledge_relations`, `aria_data.lessons_learned`, `aria_data.memories`, `aria_data.model_usage`, `aria_data.pattern_findings`, `aria_data.pending_complex_tasks`, `aria_data.performance_log`, `aria_data.security_events`, `aria_data.semantic_memories`, `aria_data.sentiment_events`, `aria_data.session_messages`, `aria_data.skill_graph_entities`, `aria_data.skill_graph_relations`, `aria_data.skill_invocations`, `aria_data.skill_status`, `aria_data.social_posts`, `aria_data.sprints`, `aria_data.thoughts`, `aria_data.ticket_checks`, `aria_data.ticket_criteria`, `aria_data.ticket_events`, `aria_data.ticket_links`, `aria_data.ticket_register`, `aria_data.ticket_runs`, `aria_data.tickets`, `aria_data.website_sources`, `aria_data.working_memory`, `aria_data.working_memory_checkpoints`, `aria_engine.agent_state`, `aria_engine.agent_tools`, `aria_engine.api_key_rotations`, `aria_engine.chat_delegation_bindings`, `aria_engine.chat_messages`, `aria_engine.chat_messages_archive`, `aria_engine.chat_sessions`, `aria_engine.chat_sessions_archive`, `aria_engine.chat_turn_completions`, `aria_engine.chat_turn_origins`, `aria_engine.circuit_breaker_state`, `aria_engine.config`, `aria_engine.cron_jobs`, `aria_engine.external_actor_events`, `aria_engine.external_actor_principals`, `aria_engine.external_actor_tasks`, `aria_engine.focus_profiles`, `aria_engine.llm_models`, `aria_engine.provider_quota_state`, `aria_engine.rate_limit_windows`, `aria_engine.rate_limits`, `aria_engine.recall_log`, `aria_engine.request_log`, `aria_engine.schedule_tick`, `aria_engine.scheduled_jobs`.
@@ -322,6 +322,18 @@ Model `WorkingMemoryCheckpoint`. S-158: the rows of one checkpoint with the valu
 - Written by: `src/api/routers/working_memory.py` (insert)
 - Clean-up: not stated in the model
 
+### aria_data.directions
+
+Model `Direction`. One line her sessions share: what the owner cares about (kind direction) or what Aria carries herself (own).
+
+- Columns: `id` UUID, `kind` String(20), `content` String(300), `state` String(20), `ends_on` Date, `written_by` String(100), `owner_id` String(100), `sensitivity` String(20), `provenance` String(50), `origin_session_id` UUID, `created_at` DateTime, `updated_at` DateTime
+- Primary key: `id`
+- Foreign keys: none
+- Unique: none
+- Indexes: none
+- Written by: `aria_engine/directions.py` (insert, update, delete); `src/api/routers/directions.py` (delete)
+- Clean-up: the operator deletes a line on the Directions page; a line withdrawn or ended more than directions.inactive_days ago (aria_models/workspace.yaml) leaves with the next write.
+
 ### aria_data.skill_status
 
 Model `SkillStatusRecord`.
@@ -367,7 +379,7 @@ Model `ArtifactIndex`. One row per file under aria_memories/: what the file is a
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_artifact_index_category` (category)
-- Written by: `src/api/artifact_index.py` (update, delete)
+- Written by: `src/api/artifact_index.py` (update, delete); `src/api/workspace_retention.py` (delete)
 - Clean-up: a row goes when its file goes (the delete route, the reconcile); no row outlives its file. The mark and the time of the last read are the only values a rebuild from the files would not find again.
 
 ### aria_data.lessons_learned
@@ -415,7 +427,7 @@ Model `Ticket`. One unit of work. A copied goal keeps its id, its goal_id (``tic
 - Foreign keys: `parent_id` → `aria_data.tickets.id`
 - Unique: `ticket_id`
 - Indexes: `idx_tickets_state` (state), `idx_tickets_status` (status), `idx_tickets_origin` (origin), `idx_tickets_parent` (parent_id), `idx_tickets_rank` (rank)
-- Written by: `src/api/creative_tickets.py` (insert); `src/api/routers/tickets.py` (insert, update); `src/api/ticket_mirror.py` (insert, update); `src/api/tickets_migrate.py` (insert)
+- Written by: `src/api/creative_tickets.py` (insert); `src/api/routers/ticket_analysis.py` (insert); `src/api/routers/tickets.py` (insert, update); `src/api/ticket_mirror.py` (insert, update); `src/api/tickets_migrate.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_criteria
@@ -427,7 +439,7 @@ Model `TicketCriterion`. One criterion of a ticket, with the same two marks as t
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`
 - Unique: none
 - Indexes: `idx_ticket_criteria_ticket` (ticket_id, position)
-- Written by: `src/api/routers/tickets.py` (insert, update)
+- Written by: `src/api/routers/ticket_analysis.py` (insert); `src/api/routers/tickets.py` (insert, update)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_links
@@ -439,7 +451,7 @@ Model `TicketLink`. A relation from one ticket to another, of a kind of the cata
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`; `target_id` → `aria_data.tickets.id`
 - Unique: none
 - Indexes: `uq_ticket_links` (ticket_id, kind, target_id), `idx_ticket_links_target` (target_id)
-- Written by: `src/api/routers/tickets.py` (insert)
+- Written by: `src/api/routers/ticket_analysis.py` (insert); `src/api/routers/tickets.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_runs

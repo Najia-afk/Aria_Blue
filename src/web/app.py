@@ -54,6 +54,7 @@ NAVIGATION = (
         _family(
             '🗂️ Browse',
             _link('🧠 Memories', '/memories'),
+            _link('🧭 Directions', '/directions'),
             _link('🧬 Semantic', '/memory-explorer'),
             _link('📌 Working', '/working-memory'),
             _link('🗂️ By class', '/memory-browse'),
@@ -81,6 +82,7 @@ NAVIGATION = (
     ),
     _group(
         'Work',
+        _link('📖 Results to read', '/results'),
         _family(
             '🎫 Tickets',
             _link('🎫 Tickets', '/tickets'),
@@ -423,8 +425,8 @@ def create_app():
                 k: v for k, v in request.headers
                 if k.lower() not in ('host', 'transfer-encoding')
             }
-            # Goal and proposal changes made from the dashboard are the operator's: the API
-            # lets only the operator resume an on-hold goal or review a proposal.
+            # Goal, proposal and direction changes made from the dashboard are the operator's: the API
+            # lets only the operator resume an on-hold goal, review a proposal or delete a direction.
             # Never forward a client-supplied value.
             # The same holds for X-Aria-* headers: the engine names the agent and the session whose
             # turn is running with them. A browser may send only the ones listed above.
@@ -434,7 +436,7 @@ def create_app():
                 and (not k.lower().startswith('x-aria-') or k.lower() in _browser_aria_headers)
             }
             upstream_headers[_caller_header[0]] = _caller_header[1]
-            if _admin_key and request.method != 'GET' and first_segment in ('goals', 'proposals'):
+            if _admin_key and request.method != 'GET' and first_segment in ('goals', 'proposals', 'directions'):
                 upstream_headers['X-Operator-Key'] = _admin_key
             # The proxy chooses the API key; a key header sent by the browser is never forwarded.
             # Under admin/ the API mounts only service control behind the admin key (admin_router
@@ -569,6 +571,10 @@ def create_app():
     @app.route('/embedding-explorer')
     def embedding_explorer():
         return render_template('embedding_explorer.html')
+
+    @app.route('/directions')
+    def directions_page():
+        return render_template('directions.html')
 
     @app.route('/lessons')
     def lessons_page():
@@ -783,6 +789,12 @@ def create_app():
     def ticket_detail(ticket_id):
         """One ticket: its fields, criteria, links, runs and events. Read-only, like the list."""
         return render_template('ticket_detail.html', ticket_id=ticket_id)
+
+    @app.route('/results')
+    def results():
+        # The operator setting of the installation, as the chat reads it; 'User' is no name.
+        user_display_name = os.environ.get('USER_DISPLAY_NAME', 'User')
+        return render_template('results.html', operator_name='' if user_display_name == 'User' else user_display_name)
 
     @app.route('/heartbeat')
     def heartbeat():

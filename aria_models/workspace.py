@@ -52,6 +52,8 @@ _NUMBERS = (
     "chat_attachments.ocr_page_timeout_seconds", "chat_attachments.parse_timeout_seconds",
     "chat_attachments.parse_cpu_seconds", "chat_attachments.parse_memory_bytes", "chat_attachments.max_parsers",
     "retention.memories.working_memory_checkpoint_hours",
+    "retention.files.batch", "retention.files.archived_working_days",
+    "artifacts.results.default_limit", "artifacts.results.max_limit",
     "retention.request_log.days", "retention.backups.local_keep_days",
     "retention.backups.destination_keep_days",
     "digests.review.default_hours", "digests.review.max_hours", "digests.review.rows",
@@ -123,7 +125,34 @@ def check_workspace(catalog: dict[str, Any]) -> dict[str, Any]:
         if key == "daily_decay" and number == 0:
             raise ValueError(f"workspace.yaml: '{dotted}' must be greater than zero")
     _check_memory_scope(catalog)
+    _check_files(catalog)
     return catalog
+
+
+def _check_globs(dotted: str, patterns: Any) -> None:
+    if not isinstance(patterns, list) or not patterns or not all(
+            isinstance(glob, str) and glob and not glob.startswith("/") and ".." not in glob.split("/")
+            for glob in patterns):
+        raise ValueError(f"workspace.yaml: '{dotted}' must list patterns below the storage root")
+
+
+def _check_files(catalog: dict[str, Any]) -> None:
+    """The clean-up removes by these patterns: each kind names one folder first, never the whole store."""
+    _check_globs("artifacts.kept", _at(catalog, "artifacts.kept"))
+    kinds = _at(catalog, "retention.files.kinds")
+    if not isinstance(kinds, dict) or not kinds:
+        raise ValueError("workspace.yaml: 'retention.files.kinds' must name at least one kind")
+    folders = _at(catalog, "artifacts.categories")
+    for name, kind in kinds.items():
+        dotted = f"retention.files.kinds.{name}"
+        days, patterns = _at(catalog, f"{dotted}.days"), _at(catalog, f"{dotted}.patterns")
+        if isinstance(days, bool) or not isinstance(days, int) or days < 1:
+            raise ValueError(f"workspace.yaml: '{dotted}.days' must be a whole number of days")
+        _check_globs(f"{dotted}.patterns", patterns)
+        if any(glob.split("/")[0] not in folders or glob.endswith(("/**", "/*")) for glob in patterns):
+            raise ValueError(f"workspace.yaml: '{dotted}.patterns' must begin with a category and name its files")
+    documents = _at(catalog, "artifacts.results.documents")
+    _check_globs("artifacts.results.documents", [entry.get("pattern") for entry in documents])
 
 
 def _check_memory_scope(catalog: dict[str, Any]) -> None:
@@ -141,6 +170,7 @@ def _check_memory_scope(catalog: dict[str, Any]) -> None:
     named = [_at(catalog, "memory_scope.default_class"), _at(catalog, "memory_scope.owner_chat_class")]
     named += _at(catalog, "memory_scope.refused_at_write")
     named += [name for received in readers.values() for name in received]
+    named.append(_at(catalog, "memory_scope.direction.class"))
     unknown = sorted({str(name) for name in named} - set(classes))
     if unknown:
         raise ValueError(f"workspace.yaml: 'memory_scope' names a class that is not one: {', '.join(unknown)}")

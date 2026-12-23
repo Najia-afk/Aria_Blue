@@ -10,8 +10,8 @@ Which directory holds what. Counts, file lists and module lists are not kept her
 | `aria_engine/` | The engine: chat, the model gateway, scheduling, sessions, tool execution, the allowance, the guards. `aria_engine/tickets/` holds the ticket catalog (`tickets.yaml`) and the executor |
 | `aria_skills/` | One folder for each skill: `skill.json` (the manifest: its tools and its layer), `__init__.py` (the code), `SKILL.md` (the guide Aria reads). `turn_identity.py` signs the requests of a turn |
 | `aria_agents/` | Agent loading and multi-agent orchestration |
-| `aria_models/` | The model catalog, `models.yaml`, and its loader; `workspace.yaml`, the categories, roots and limits of her workspace |
-| `aria_memories/` | The one place Aria writes: memories, logs, deliveries. Git tracks little of it |
+| `aria_models/` | The model catalog, `models.yaml`, and its loader; `workspace.yaml`, the categories, roots, limits and clean-up of her workspace; `workspace_files.py`, the rules for its files |
+| `aria_memories/` | The one place Aria writes: a folder for each ticket, letters, knowledge, research, memory, drafts, logs. Git tracks little of it |
 | `aria_souvenirs/` | Dated sprint records, one folder for each date. Not documents: never edited after their date |
 | `src/api/` | The FastAPI backend: `routers/`, the ORM models in `db/models.py`, the schema steps in `db/session.py`. `data/` holds the component inventory and its licence policy. The operator commands that clean or copy a store are modules here (for example `cleanup_commands.py`, `tickets_migrate.py`) |
 | `src/web/` | The Flask dashboard: `app.py` with the one registry of the menu, `templates/`, `static/`. `static/vendor/versions.json` names the versions of the front-end libraries |
@@ -44,7 +44,7 @@ Where the work of these two days lives, by area. [CHANGELOG.md](CHANGELOG.md) sa
 
 | Area | Where |
 |---|---|
-| Tickets | `aria_engine/tickets/`; `aria_skills/tickets/`; `src/api/routers/tickets.py`, `ticket_reads.py`, `ticket_checks.py`, `ticket_queue.py` and `ticket_schedule.py`; `src/api/ticket_mirror.py` (goals and proposals written through); `src/web/templates/tickets.html` and `ticket_detail.html` |
+| Tickets | `aria_engine/tickets/`; `aria_skills/tickets/`; `src/api/routers/tickets.py`, `ticket_reads.py`, `ticket_checks.py`, `ticket_queue.py`, `ticket_schedule.py` and `ticket_analysis.py`; `src/api/ticket_mirror.py` (tickets, goals and proposals as one list) and `ticket_steps.py`; `src/web/templates/tickets.html` and `ticket_detail.html` |
 | Memory | `aria_engine/embeddings.py`, `recall_policy.py`, `memory_scope.py` and `private_session.py`; `src/api/routers/memory_validity.py`, `memory_scope.py`, `memory_review.py`, `recall_log.py` and `data_health.py`; `src/web/templates/memory_area.html` |
 | Allowance | `aria_engine/allowance.py`; `src/api/routers/engine_allowance.py` and `allowance_moves.py`; `src/web/templates/engine_allowance.html` |
 | Guards and security | `aria_engine/turn_signing.py`, `aria_skills/turn_identity.py`, `aria_engine/guard_events.py`; `src/api/advisory_watch.py` and `src/api/routers/advisories.py`; `src/api/data/` |

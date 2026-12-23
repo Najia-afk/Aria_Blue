@@ -37,8 +37,8 @@ states:
   archived: {label: Archived, colour: "#484f58", order: 8, open: false}
 initial_state: triage
 
-# The moves a ticket can make, by the state it is in. None is made by the server on its own: a
-# ticket whose runs end unfinished is reported (attention, below) and stays where it is.
+# The moves a ticket can make, by the state it is in. The server makes one on its own: a ticket whose steps are all
+# done goes to review. A ticket whose runs end unfinished is reported (attention, below) and stays where it is.
 transitions:
   triage:   [ready, blocked, done, rejected]
   ready:    [triage, blocked, done, rejected]
@@ -149,6 +149,7 @@ attention:
 # The words of the `status` column, which the goal and proposal routes read and write: the word
 # a state is stored under, and the state (with its block kind) that a stored word stands for.
 # held_columns: a board column that holds an open ticket whatever its status says.
+# columns: the board columns that fit a word; a word that changes moves the ticket to the first, unless it is in one of them.
 status_words:
   goal:
     of_state: {triage: pending, ready: active, running: active, review: active, blocked: on_hold, done: completed, rejected: cancelled}
@@ -160,6 +161,7 @@ status_words:
       completed: [done]
       cancelled: [rejected]
     held_columns: {on_hold: [blocked, needs_operator]}
+    columns: {pending: [todo, backlog], active: [doing], on_hold: [on_hold], completed: [done, archived], cancelled: [done, archived]}
   proposal:
     of_state: {triage: proposed, ready: approved, running: approved, review: approved, done: implemented, rejected: rejected}
     to_state:
@@ -232,8 +234,10 @@ origins:
     copied_from: aria_data.activity_log
     read: {skill: fact_check, actions: [fact_check_claims_extracted, fact_check_claim_assessed], item: claim, title: text, description: evidence}
 
-# S-13S: a goal or proposal route writes the ticket of its row in its own transaction
-# (src/api/ticket_mirror.py), with the mapping of the copy. A row deleted through its route keeps
+# One list, two tables (src/api/ticket_mirror.py). S-13S: a goal or proposal route writes the ticket of
+# its row in its own transaction, with the mapping of the copy; a ticket route writes the goal or the
+# proposal of its ticket in its own, by the words above. A ticket whose words are those of a goal gets its
+# goal row, with its id; a private one has none. A row deleted through its route keeps
 # its ticket: the ticket moves to `state`, keeps its status word, and its details gain `mark`
 # (when, and the state it left); the goal and proposal reads and the counts of the copy leave it out.
 write_through:
@@ -346,6 +350,46 @@ triage:
 board:
   fields: [ticket_id, kind, title, block_kind, priority, rank, progress, assigned_to, sprint, due_date, met_by_agent, verified]
 
+# The short list (GET /tickets?short=true), beside the parent, the first line of the description and whether it is analysed.
+short_list:
+  fields: [ticket_id, kind, title, state, priority, sprint, assigned_to, updated_at]
+
+# The analysis of a ticket (aria_engine/tickets/analysis.py), kept in its details: what a reader needs to decide.
+# Scope by MoSCoW: the "must" items are the criteria of the ticket and are stored as those. scope and lists hold
+# short texts; a risk has a likelihood and an impact of levels; rated: value and effort, one level each; swot only
+# where the work is large. A section left out is unknown, not empty. same_text: under this share of equal words a
+# changed description makes the analysis outdated, and only then is it offered again.
+analysis:
+  scope:
+    should: {label: Should}
+    could:  {label: Could}
+    wont:   {label: Will not}
+  lists: [opportunities]
+  rated:
+    value:  {label: Value}
+    effort: {label: Effort}
+  swot:
+    strengths:     {label: Strengths}
+    weaknesses:    {label: Weaknesses}
+    opportunities: {label: Opportunities}
+    threats:       {label: Threats}
+  levels:
+    low:     {label: Low,     colour: "#3fb950"}
+    medium:  {label: Medium,  colour: "#d29922"}
+    high:    {label: High,    colour: "#f85149"}
+    unknown: {label: Unknown, colour: "#8b949e"}
+  same_text: 0.6
+  hint: >-
+    Stored. It says nowhere when it is done. If you like, say it once and briefly with tickets__analyse_ticket:
+    must (the criteria), a risk or two, an opportunity, and the sources you really read. Work of many cycles can
+    also name its steps there.
+  # Steps (src/api/ticket_steps.py): the sub-tickets of a larger ticket, one level deep. Their ticket's progress is
+  # counted from them, and it goes to review when all are done; its holder closes it, adds a step or drops one.
+  steps_done_hint: >-
+    Every step is done. Check the criteria of this ticket with evidence, then close it or go on, as you judge. If you
+    like, say with tickets__analyse_ticket in one or two sentences what you learned (learned) and which of its risks
+    came true (risks_came_true).
+
 # parent is not a relation: it is the column tickets.parent_id.
 relation_kinds:
   blocks:          {label: Blocks}
@@ -353,8 +397,10 @@ relation_kinds:
   duplicates:      {label: Duplicates}
   supersedes:      {label: Supersedes}
 
-events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
+# deliverable: a goal update named a file that is there (details.path); the page of results reads it.
+events: [created, edited, transition, deliverable, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
          check_run, check_settled, registered,
+         analysed, analysis_removed,
          queued, queue_withdrawn, queue_not_started, lease_expired, executor_result,
          schedule_made, schedule_ended, wake_queued, wake_skipped]
 
@@ -386,3 +432,10 @@ limits:
   packet_criteria: 20
   packet_links: 20
   migration_batch: 200
+  list_about_chars: 120
+  analysis_items: 8
+  analysis_references: 12
+  analysis_steps: 5
+  analysis_text_chars: 400
+  analysis_url_chars: 1000
+  analysis_words_compared: 600

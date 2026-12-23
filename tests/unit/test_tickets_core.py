@@ -34,7 +34,7 @@ def api(monkeypatch):
     for name in list(sys.modules):
         if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
             monkeypatch.delitem(sys.modules, name)
-    for name in ("routers.tickets", "routers.ticket_checks", "ticket_evidence", "tickets_migrate"):
+    for name in ("routers.tickets", "routers.ticket_checks", "ticket_evidence", "ticket_mirror", "ticket_steps", "tickets_migrate"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
     import auth
@@ -141,8 +141,8 @@ def test_the_catalog_names_only_what_it_declares_and_says_that_every_row_is_kept
     # What the code names is in the catalog: the events it writes, the origins it gives, every goal status.
     source = "".join((ROOT / "src/api" / name).read_text()
                      for name in ("routers/tickets.py", "routers/ticket_checks.py", "routers/ticket_queue.py",
-                                  "routers/ticket_schedule.py", "tickets_migrate.py"))
-    assert set(re.findall(r'_event\(ticket, actor, "(\w+)"', source)) | {"migrated"} == set(known["events"])
+                                  "routers/ticket_schedule.py", "routers/ticket_analysis.py", "tickets_migrate.py"))
+    assert set(re.findall(r'_event\(ticket, actor, "(\w+)"', source)) | {"migrated", "deliverable"} == set(known["events"])
     assert {api.routes._ORIGIN_OPERATOR, api.routes._ORIGIN_AGENT, api.routes._ORIGIN_API} <= set(known["origins"])
     goal_statuses = re.search(r"^GOAL_STATUSES = \((.*)\)$", (ROOT / "src/api/routers/goals.py").read_text(), re.M)
     assert set(re.findall(r'"(\w+)"', goal_statuses[1])) == set(known["status_words"]["goal"]["to_state"])

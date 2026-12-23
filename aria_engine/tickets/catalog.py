@@ -67,6 +67,23 @@ def state_of_status(kind: str, status: str | None, board_column: str | None = No
     return found[0], found[1]
 
 
+def kinds_worded_as(kind: str) -> list[str]:
+    """The kinds whose `status` words are those of ``kind``: for a goal, every kind of work the goal list holds."""
+    kinds = load_catalog()["kinds"]
+    return [name for name, entry in kinds.items() if entry["status_words"] == kinds[kind]["status_words"]]
+
+
+def word_read(kind: str, status: str | None, board_column: str | None = None) -> str | None:
+    """The word of the state that a stored status and board column stand for. States that share a word are one here."""
+    return status_of_state(kind, state_of_status(kind, status, board_column)[0])
+
+
+def column_for(kind: str, word: str | None, board_column: str | None) -> str | None:
+    """The board column of a word: the one the ticket is in when it fits, else the first that does."""
+    fits = (_words(kind).get("columns") or {}).get(word) or [board_column]
+    return board_column if board_column in fits else fits[0]
+
+
 def _operator_releases(state_name: str, block_kind: str | None) -> bool:
     """Whether only the operator takes a ticket out of this state: a block of an operator-only kind."""
     blocked = state(state_name).get("needs") == "block_kind"
@@ -115,6 +132,7 @@ def problems() -> list[str]:
         known(f"status_words.{name}.of_state", words["of_state"], states)
         for word, pair in {**words["to_state"], **(words.get("held_columns") or {})}.items():
             a_state(f"status_words.{name}.{word}", pair)
+        known(f"status_words.{name}.columns", words.get("columns") or {}, set(words["to_state"]))
     for name, kind in catalog["kinds"].items():
         known(f"kinds.{name}.status_words", [kind["status_words"]], set(catalog["status_words"]))
         for from_state, moves in (kind.get("agent_transitions") or {}).items():

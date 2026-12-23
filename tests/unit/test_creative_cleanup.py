@@ -74,7 +74,7 @@ def cc(monkeypatch):
     for name in list(sys.modules):
         if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
             monkeypatch.delitem(sys.modules, name)
-    for name in ("creative_cleanup", "cleanup_commands", "creative_tickets", "ticket_mirror", "tickets_migrate",
+    for name in ("creative_cleanup", "cleanup_commands", "creative_tickets", "ticket_mirror", "ticket_steps", "tickets_migrate",
                  "routers.activities"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")

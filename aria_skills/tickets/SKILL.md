@@ -7,14 +7,16 @@ metadata: {"aria": {"emoji": "🎫"}}
 # aria-tickets
 
 A ticket is a piece of work: a title, a description, criteria that say when it is met, a state,
-and the history of what happened to it. Goals and proposals were copied into tickets (a copied
-goal keeps its goal_id as `ticket_id`). The goal, sprint and hourly tools stay and keep working:
+and the history of what happened to it. Tickets and goals are one list: a goal is a ticket (its
+goal_id is the `ticket_id`), a new ticket is a goal too, and closing, editing or holding one is the
+same on the other. Proposals change with their tickets in the same way. The goal, sprint and hourly tools stay and keep working:
 nothing is retired. Use the ticket tools when you want what goals do not have: criteria, your
 mark beside the server's check, sub-tickets, stored sprints, your own order.
 
 An owner (`assigned_to`) is optional on creation and updates; leaving it out of an update
 keeps the current owner. The owner is separate from the specialist selected for a queued run.
-Changes made only to a ticket do not update its legacy goal row.
+A private ticket is the exception: the goal list does not show it. Criteria stand in the text of the
+goal as "- [ ]" lines; ticking one there or with `tickets__set_criterion` is the same.
 
 ## Usage
 
@@ -38,7 +40,7 @@ tickets__<tool>(<json_args>)
 
 | Tool | What it does |
 |------|--------------|
-| `list_tickets` | List tickets, filtered by state, status word, kind, sprint, parent or agent |
+| `list_tickets` | List tickets, one short line each, with `total` and `by_state`; filtered by state, status word, kind, sprint, parent or agent. `full: true` for every field |
 | `get_ticket` | One ticket with its criteria, links, checks and runs, and in `cost` its provider requests and tokens |
 | `board` | Counts by state, the first tickets of each state, the stored sprints |
 | `waiting_for_operator` | The tickets that wait for the operator |
@@ -46,6 +48,7 @@ tickets__<tool>(<json_args>)
 | `update_ticket` | Change fields; your mark; a deliverable that is checked |
 | `move_ticket` | Change the state |
 | `set_criterion` | Add a criterion, reword it, or mark it met |
+| `analyse_ticket` | Say what a reader needs to decide: criteria, risks, opportunities, references. An offer |
 | `ask_check` | Have the server run a check and keep its result |
 | `link_ticket` | Relate a ticket to another using a catalog relation |
 | `create_sprint` | Store a sprint with dates and capacity |
@@ -57,6 +60,50 @@ Optionally link a finding's follow-up to its source; this is separate from a par
 ```tool
 tickets__link_ticket({"ticket_id": "<follow-up>", "kind": "discovered_from", "target": "<source>"})
 ```
+
+Before you make a new goal or ticket, look for earlier ones on the same subject:
+`unified_search__semantic_search({"query": "<the subject>", "category": "ticket", "limit": 5})`. A hit names the ticket in
+`metadata.ticket_id`; open the whole of it with `tickets__get_ticket`. Its risks, sources and what was learned are
+found there too. An agent without that search uses the hints in the answer of `tickets__create_ticket`.
+
+To count tickets call `tickets__board({})`; to read one whole ticket call `tickets__get_ticket`. A list is
+for choosing.
+
+## The analysis of a ticket
+
+It is help you can use, never a gate: a goal without one is started, worked on and closed like any other.
+When a new goal or ticket names no criteria, the answer to its creation offers it once. A small ticket needs little:
+
+```tool
+tickets__analyse_ticket({"ticket_id": "<ticket_id or goal_id>", "must": ["Three sources are rated, each with one article that was read"], "risks": [{"risk": "Several sites print the same agency text", "likelihood": "high", "impact": "medium", "response": "Name the first publisher"}], "opportunities": ["A better list for world_watch"], "references": [{"title": "<title>", "url": "<address you opened>", "why": "<one sentence>"}]})
+```
+
+- `must` are the criteria: they are stored as criteria and stand in the goal's text. `should`, `could`, `wont` and
+  `swot` are for work of many cycles.
+- Likelihood, impact, value and effort are low, medium, high or unknown. "unknown" is a good answer; filler is not.
+- A reference is an http(s) address you opened or got from a source, a file of yours (`artifact`) or a `ticket`.
+- Send only the sections you want to change; `{"remove": true}` takes the analysis away;
+  `{"not_needed": "<reason>"}` says in one call that a ticket needs none.
+- Once a day the job `ticket_analysis` does this for at most three tickets that nobody has begun. It changes no
+  state, priority or word of yours, and leaves alone what you work on. An analysis is offered again only when the
+  text of the ticket says something else.
+
+### Steps of a larger ticket
+
+Work of many cycles can be split in the same call, at most five parts, one level deep. Each is a ticket and a goal of
+its own, with its own criteria and useful by itself:
+
+```tool
+tickets__analyse_ticket({"ticket_id": "<ticket_id>", "steps": [{"title": "List the sources", "criteria": ["Ten are named"]}, {"title": "Rate them", "criteria": ["Each has a rating and a reason"], "waits_for": [1]}]})
+```
+
+- The same call again makes no second copy. More parts: `tickets__create_ticket` with `parent_id`.
+- `tickets__get_ticket` of the whole says in `steps` how many are done and which is next. Its progress is counted from
+  its steps. `tickets__list_tickets({"to_do": true})` suggests what to go on with and shows such a goal by its next
+  step. That is a default: work on the whole, or on another step, when you have a reason.
+- When every step is done, the whole goes to review and waits for you: check its criteria with evidence, then close
+  it, add a step or go on. In `learned` and `risks_came_true` you can say what came of it.
+- Adding or dropping a step, or closing the whole while steps are open, is yours. Say why in `reason`.
 
 ## What each goal and sprint tool becomes
 
@@ -99,6 +146,8 @@ The executor runs only what you queue; it chooses no work.
 - `tickets__queued_tickets({"ticket_id": "..."})`: the state of each entry and, in `result`, the event of its result.
 - `tickets__ticket_events({"ticket_id": "...", "newest_first": true})`: the history; an `executor_result` event names
   the specialist's `session_id`, the artifact paths and the move that was made.
+- Files of a ticket: `api_client__write_artifact({"ticket_id": "...", "filename": "result.md", "content": "..."})`, no
+  category. `result.md` is the one document the operator reads when the ticket is done; working files go beside it.
 - `tickets__withdraw_queued({"entry_id": "..."})`: take an entry back before it started.
 
 A lease that runs out returns the ticket to ready and the entry to the queue, with a `lease_expired` event,

@@ -90,5 +90,8 @@ document.getElementById('library-refresh').addEventListener('click', () => loadL
 document.getElementById('library-previous').addEventListener('click', () => loadLibrary(libraryState.page - 1));
 document.getElementById('library-next').addEventListener('click', () => loadLibrary(libraryState.page + 1));
 loadLibrary();
+// A link from another page names the file it opens: /memory-library?open=<path under aria_memories>.
+const namedArtifact = new URLSearchParams(location.search).get('open');
+if (namedArtifact) openLibraryArtifact({path: namedArtifact.replace(/^\/?aria_memories\//, '')});
 </script>
 {% endblock %}

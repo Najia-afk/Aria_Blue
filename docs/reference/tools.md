@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-368 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+374 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 15 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 74 | — | — |
+| `api_client` | 1 | 79 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -49,7 +49,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `social` | 3 | 7 | `api_client`, `moltbook` | active |
 | `sprint_manager` | 3 | 7 | `api_client` | active |
 | `telegram` | 3 | 4 | `api_client` | active |
-| `tickets` | 4 | 20 | `api_client` | active |
+| `tickets` | 4 | 21 | `api_client` | active |
 | `unified_search` | 3 | 5 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
@@ -134,11 +134,12 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__move_allowance` | `action`*, `requests`, `ticket_id`, `until`, `note`, `move_id`, `day` | Your share of the daily allowance is yours to move. action 'hold': keep `requests` of your share back for a larger task: they start no work cycle and no scheduled wake-up of yours; a queue entry of t… |
 | `api_client__get_job_failures` | `hours`, `job` | Read-only. Why a scheduled job failed or was not started: the runs of the period that failed or were skipped, newest first: {period, runs: [{run_id, job, agent, outcome, started_at, ended_at, reason}… |
 | `api_client__get_consent_queue` | — | Read-only. What waits for the operator after the consent gate blocked a high-impact call of yours: {waiting: [{queued_at, tool, reason, status, arguments}], total, by_status, kept}, newest first. Not… |
-| `api_client__write_artifact` | `content`*, `filename`*, `category`, `subfolder`, `mode` | Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace ca… |
+| `api_client__write_artifact` | `content`*, `filename`*, `ticket_id`, `category`, `subfolder`, `mode` | Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. For work on a ticket or goal pass its ti… |
 | `api_client__read_artifact` | `category`*, `filename`*, `offset`, `limit`, `start_line`, `max_lines`, `tail`, `subfolder` | Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames. For a long file, p… |
 | `api_client__list_artifacts` | `category`, `pattern`, `limit`, `sort` | List file artifacts in one category of aria_memories/, newest first. Each file has `filename` (pass it to read_artifact with the same category) and the response has `total` (all matches before the li… |
 | `api_client__artifact_history` | `category`*, `filename`*, `limit`, `commit` | Read-only. The history of one file of your workspace: what changed, when, and which agent wrote it. Returns {path, kept, entries: [{commit, when, agent, agent_proven, action: 'create'\\|'replace'\\|'ap… |
-| `api_client__delete_artifact` | `category`*, `filename`* | Delete a file artifact from aria_memories/. Use carefully. |
+| `api_client__archive_artifact` | `category`*, `filename`*, `reason`, `undo` | Put away one working file you no longer need: it moves to archive/<YYYY-MM>/ and nothing is deleted now. A read of the old path still finds it and says where it went; undo=true with the same category… |
+| `api_client__delete_artifact` | `category`*, `filename`* | Delete a file artifact from aria_memories/ for good. The consent gate holds this call for the operator: to put a file away yourself use archive_artifact. |
 | `api_client__workspace_search` | `query`*, `scope`, `path`, `where`, `limit` | Read-only. Find text in your artifacts (aria_memories) and in your own source code in one call, instead of listing and reading files to look for it. Returns {matches: [{scope: 'memories'\\|'source', p… |
 | `api_client__mark_artifact` | `path`*, `mark`* | Mark a file of aria_memories/, or every file below a folder, as 'keep' (it is never moved to archive/) or 'scratch' (its folder may be moved to archive/ once nobody wrote or read it for the stated ti… |
 | `api_client__get_artifact_index` | `prefix`, `limit` | The index of your workspace files. Without arguments: files, bytes, keep and scratch marks per category. With `limit`: the rows at or below `prefix`, each with size, modified time, sha256, mark and l… |
@@ -149,6 +150,10 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__supersede_memory` | `memory_id`*, `correction`, `superseded_by`, `reason` | Mark a semantic memory as superseded by a correction. The memory is kept and stays readable; every search result of it shows superseded_by; recall sends the correction in its place. Give correction (… |
 | `api_client__contest_memory_mark` | `memory_id`*, `evidence`* | Contest the superseded mark on a semantic memory, with your evidence. The mark stays and reads as contested; recall sends the memory to you again, labelled; every contest and its evidence is kept in… |
 | `api_client__manage_memory_weight` | `memory_id`*, `action`*, `weight`, `reason` | Inspect, set or reset the recall weight of a semantic memory. Inspect shows its base importance, current override, derived weight and reversible history. Set or reset needs a reason; the base importa… |
+| `api_client__note_direction` | `text`*, `replaces`, `ends_on` | Note what the owner wants from you beyond this chat, so that your other sessions know it too. Works only in his own chat, on a turn he started; refused in scheduled, delegated, isolated and private s… |
+| `api_client__note_intention` | `text`*, `replaces` | Keep one line of your own for your other sessions: something you intend, or a question you have not answered. It is yours and is shown as yours, never as the owner's word. Works in every session that… |
+| `api_client__list_directions` | — | The shared list with ids: directions (what the owner cares about) and own (what you carry yourself), newest first. The lines in force are in your prompt already; read this for an id, a last day or ho… |
+| `api_client__withdraw_direction` | `line_id`* | Take a line off the list: no session reads it from its next turn on. A direction of the owner only in his own chat, when he says it no longer holds; tell him so. A line of your own whenever it is set… |
 | `api_client__get_recall_log` | `limit`, `session_id`, `kind` | Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sen… |
 | `api_client__detect_patterns` | `category`, `limit` | Have the API find what recurs in the last weeks: ticket kinds that get blocked or reopened, ticket titles made again, a job that fails again with the same error, a tool that fails or answers no rows… |
 | `api_client__derive_lessons` | `days` | Have the API count the failures that repeat in your stored events (failed tool calls and failed runs of scheduled jobs) and store each as a lesson. No model is involved: it is a count. Returns {perio… |
@@ -688,14 +693,15 @@ Tickets: one store of work with states, criteria, checks and sprints. Beside the
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `tickets__list_tickets` | `state`, `status`, `kind`, `sprint`, `parent_id`, `assigned_to`, `limit`, `offset` | List tickets in the holder's order (rank), then by priority (1 first), then newest first: {tickets, total, limit, offset}. Every ticket names the moves open to you in `transitions`. A copied goal is… |
-| `tickets__get_ticket` | `ticket_id`* | Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its newest check results, what its runs came to, the moves open to you (`transitions`),… |
+| `tickets__list_tickets` | `state`, `status`, `kind`, `sprint`, `parent_id`, `assigned_to`, `limit`, `offset`, `full`, `to_analyse`, `to_do` | List tickets, one short line each: ticket_id, kind, title, state, priority, sprint, assigned_to, updated_at, parent, the first words of the description (about) and whether an analysis exists (analyse… |
+| `tickets__get_ticket` | `ticket_id`* | Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its analysis (details.analysis), for a ticket with sub-tickets how many `steps` are don… |
 | `tickets__board` | `sprint` | Read the board: how many tickets each state holds (by_state, total, open, met, met_pct), the first tickets of every open or finished state, and the stored sprints with their dates and capacity. With… |
 | `tickets__waiting_for_operator` | — | Read the tickets that wait for the operator (proposals not decided, tickets blocked for the operator), oldest first, each with its age and the decisions open to the operator. The high-impact tool cal… |
 | `tickets__create_ticket` | `title`*, `description`, `kind`, `priority`, `due_date`, `assigned_to`, `parent_id`, `tags`, `sprint`, `criteria`, `private`, `details` | Create a ticket in the catalog's first state. With parent_id it is a sub-ticket. The answer may carry hints: tickets with a similar title, and an earlier decision of the operator on the same idea (th… |
 | `tickets__update_ticket` | `ticket_id`*, `title`, `description`, `priority`, `rank`, `progress`, `tags`, `sprint`, `parent_id`, `due_date`, `assigned_to`, `met_by_agent`, `deliverable_path` | Change the fields that are given; a field left out keeps its value. The state changes with tickets__move_ticket. met_by_agent is your mark; the server's mark (verified) is written by checks only. A d… |
 | `tickets__move_ticket` | `ticket_id`*, `to`*, `reason`, `block_kind`, `close_as`, `deliverable_path` | Move a ticket to another state: one of the `transitions` its last answer listed. A move to a blocked state names block_kind. A move that closes the ticket runs its checks again and reports them in th… |
 | `tickets__set_criterion` | `ticket_id`*, `criterion`, `criterion_id`, `met` | Add a criterion to a ticket (criterion alone), or with criterion_id reword that criterion or set your mark on it (met). The server's mark is not written here. |
+| `tickets__analyse_ticket` | `ticket_id`*, `must`, `should`, `could`, `wont`, `risks`, `opportunities`, `references`, `swot`, `value`, `effort`, `steps`, `learned`, `risks_came_true`, `reason`, `not_needed`, `remove` | Say what a reader needs to decide on a ticket or goal (its goal_id is the ticket_id), once and briefly. For a small one: the criteria in `must`, one or two risks, one opportunity, and the sources you… |
 | `tickets__ask_check` | `ticket_id`*, `check`*, `params`, `criterion_id` | Ask the server to run one check of the catalog's closed list on a ticket; it only reads. The result (passed or failed, with its evidence) is kept beside your mark. A check name or a parameter the cat… |
 | `tickets__link_ticket` | `ticket_id`*, `kind`*, `target`* | Link this ticket to another using a relation from the ticket catalog. For a finding's follow-up, use discovered_from on the follow-up and name the source as target. |
 | `tickets__queue_ticket` | `ticket_id`*, `agent`, `focus`, `move_to`, `note`, `paths` | Queue a ticket for the executor, which runs only what you queue. It starts a session of the agent you name with the whole ticket in its prompt (title, description, every criterion with its marks, due… |

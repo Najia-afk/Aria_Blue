@@ -483,6 +483,15 @@ async def lifespan(app: FastAPI):
                 break
             except Exception as exc:
                 _logger.warning("Cron session cleanup error: %s", exc)
+            # Machine files of aria_memories/ past their time (retention.files of the catalog).
+            try:
+                import workspace_retention
+                from db import AsyncSessionLocal as _file_sessions
+                await workspace_retention.run(_file_sessions, act=True)
+            except asyncio.CancelledError:
+                break
+            except Exception as exc:
+                _logger.warning("Workspace clean-up error: %s", exc)
 
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     ghost_task = asyncio.create_task(_ghost_purge_loop())
@@ -786,6 +795,7 @@ from routers.engine_roundtable import router as engine_roundtable_router, config
 from routers.engine_chat import register_engine_chat, configure_engine
 from routers.artifacts import router as artifacts_router
 from routers.artifact_index import router as artifact_index_router
+from routers.results import router as results_router
 from routers.source import router as source_code_router
 from routers.workspace import router as workspace_router
 from routers.digests import router as digests_router
@@ -796,7 +806,9 @@ from routers.rpg import router as rpg_router
 from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
 from routers.setup_status import router as setup_status_router
 from routers.memory_scope import router as memory_scope_router
+from routers.directions import router as directions_router
 from routers.memory_review import router as memory_review_router
+from routers.ticket_analysis import router as ticket_analysis_router
 from routers.ticket_checks import router as ticket_checks_router
 from routers.ticket_reads import router as ticket_reads_router
 from routers.ticket_queue import router as ticket_queue_router
@@ -813,6 +825,7 @@ app.include_router(thoughts_router, dependencies=_api_deps)
 app.include_router(memories_router, dependencies=_api_deps)
 app.include_router(memory_scope_router, dependencies=_api_deps)
 app.include_router(memory_review_router, dependencies=_api_deps)
+app.include_router(directions_router, dependencies=_api_deps)
 app.include_router(memory_validity_router, dependencies=_api_deps)
 app.include_router(recall_log_router, dependencies=_api_deps)
 app.include_router(flow_measured_router, dependencies=_api_deps)  # 16-R: GET /flow/measured, the request log read (pure read)
@@ -846,6 +859,7 @@ app.include_router(ticket_reads_router, dependencies=_api_deps)  # before ticket
 app.include_router(ticket_queue_router, dependencies=_api_deps)  # before tickets_router: /tickets/queue is no ticket id
 app.include_router(ticket_schedule_router, dependencies=_api_deps)  # before tickets_router: /tickets/schedules is no ticket id
 app.include_router(tickets_router, dependencies=_api_deps)
+app.include_router(ticket_analysis_router, dependencies=_api_deps)
 app.include_router(analysis_router, dependencies=_api_deps)
 app.include_router(sentiment_router, dependencies=_api_deps)
 app.include_router(engine_cron_router, dependencies=_api_deps)
@@ -862,6 +876,7 @@ app.include_router(engine_agents_router, dependencies=_api_deps)
 app.include_router(engine_focus_router, dependencies=_api_deps)
 app.include_router(agents_crud_router, dependencies=_api_deps)
 app.include_router(artifacts_router, dependencies=_api_deps)
+app.include_router(results_router, dependencies=_api_deps)  # GET /results: what a person should read
 app.include_router(artifact_index_router, dependencies=_api_deps)  # S-237: index, keep or scratch
 app.include_router(source_code_router, dependencies=_api_deps)  # E12-S124: read-only source access
 app.include_router(workspace_router, dependencies=_api_deps)  # S-232: the workspace catalog; S-233: search

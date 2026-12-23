@@ -29,11 +29,11 @@ async function readApi(path) {
     }
 }
 
-// The jobs whose last run has one of `statuses`, from the answer of GET /engine/cron;
+// The jobs that are on and whose last run has one of `statuses`, from the answer of GET /engine/cron;
 // null when the answer holds no list of jobs.
 function jobsWithLastStatus(cron, ...statuses) {
     if (!cron || !Array.isArray(cron.jobs)) return null;
-    return cron.jobs.filter(job => statuses.includes(job.last_status));
+    return cron.jobs.filter(job => job.enabled !== false && statuses.includes(job.last_status));
 }
 
 // The newest heartbeat rows of runs that failed or were not started.

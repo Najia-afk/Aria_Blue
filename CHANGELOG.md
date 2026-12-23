@@ -59,6 +59,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A job's schedule may name a time zone: `CRON_TZ=Europe/Zurich 0 30 7 * * *`. Without one it is UTC, as before.
 - `/summary`, `/compact` and `/help` in every chat, Telegram included.
 - Memory > Graphs > How memory works: her memory as boxes and lines from the sources to who uses it, with the counts of a period, the state of the jobs and how long each store keeps its rows (`GET /memory-flow`).
+- Directions: a short list all of Aria's sessions read at every turn. One sentence of what the owner wants, noted from his chat or added on the page Memory > Directions, crosses to her scheduled and delegated sessions; her own intentions are kept apart. The chats stay private. New table `aria_data.directions`.
+- Page Results (`/results`, Work menu) and `GET /results`: one document for each finished ticket, letters, and news with its source, newest first, with one sentence each. Read and unread are kept in the browser.
+- One folder per ticket: `api_client__write_artifact` takes `ticket_id` and writes to `tickets/<ticket_id>-<short-title>/`; `result.md` is the one file to read. Work cycle, delegates and the ticket queue use it. New category `letters`.
+- `api_client__archive_artifact` moves a working file to `archive/<year-month>/` without consent; the old path still reads it, `undo` brings it back, and it is removed after 90 days.
+- Machine files of `aria_memories/` clean themselves: `retention.files` of the workspace catalog, run hourly by the API; `cleanup_commands.py workspace-files` shows the next pass.
+- `scripts/tidy_workspace.py` brings an older `aria_memories/` into the short set of folders: dry run by default, with a manifest that undoes it.
+- `tickets__list_tickets` answers one short line per ticket with `total` and `by_state`; a list with every description had filled a whole turn. `full: true` gives every field.
+- Tickets and goals are one list: a change of a ticket is written on its goal or proposal in the same transaction, and a new ticket is a goal too. Private tickets are not in the goal list. Criteria of a ticket stand in the goal's text, where the work cycle ticks them.
+- The analysis of a ticket: scope by MoSCoW (its "must" items are the criteria), risks, opportunities, references and, for larger work, SWOT. `tickets__analyse_ticket` and `POST /tickets/{id}/analysis` write it; the ticket page shows it. A help, not a gate. The job `ticket_analysis` (daily, analyst) fills it in for at most three tickets nobody has begun.
+- A larger ticket can be split into at most five steps in the call that analyses it. Each is a sub-ticket and a goal; the ticket's progress is counted from them, it goes to review when all are done, and its page shows each step with its state, who works on it, the last result and its files. `tickets__list_tickets({"to_do": true})` suggests the next work.
+- Semantic memory holds what the analysis of a ticket says (risks, opportunities, references, and what was learned once it is closed) as a snippet of its own that links to the ticket's; steps link to the ticket they belong to.
+- The Tickets page shows the executor's queue, the last results and Aria's own schedule.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.
@@ -78,6 +90,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Changed
 - `world_watch` runs at 06:15 in Zurich instead of 07:30 UTC, and after a start when its time was missed. Each day it adds
   AI policy, security or sustainability, in turn.
+- `notes_tidy` archives instead of asking for a delete that the consent gate always refused. `maintenance_cycle` logs an activity and writes no file.
+- The file a goal update names as `deliverable_path` is kept as an event of its ticket.
 - The knowledge graph query log is kept for 90 days.
 - A turn started by an external peer has no tools and no slash commands.
 - Entity and traversal caches default to 24 hours, with scoped keys, source-age metadata, refresh race guards and immediate local invalidation. Other processes can remain stale until expiry or explicit refresh.

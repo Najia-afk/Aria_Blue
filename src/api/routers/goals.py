@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import String, and_, case, cast, false, func, or_, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine.tickets import analysis, catalog
 from auth import is_operator_request
 from config import GOAL_BOARD_SETTLE_INTERVAL_SECONDS
 from db.models import Goal, HourlyGoal
@@ -21,6 +22,7 @@ from deps import get_db, refuse_test_write
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateGoal, UpdateGoal, MoveGoal, CreateHourlyGoal, UpdateHourlyGoal
 import ticket_mirror
+from aria_models import workspace_files
 
 router = APIRouter(tags=["Goals"])
 logger = logging.getLogger("aria.api.goals")
@@ -52,6 +54,8 @@ def _deliverable_problem(claimed: str) -> tuple[str | None, Path | None, int]:
     target = None
     try:
         target = (root / relative).resolve()
+        if not target.exists() and (moved := workspace_files.moved_to(root, relative)):
+            target = (root / moved["to"]).resolve()  # archived or put in order since: the record says where it is
         if target == root or not target.is_relative_to(root):
             problem = "is outside aria_memories"
         elif not target.exists():
@@ -202,7 +206,8 @@ async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Dep
     db.add(goal)
     await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal)
     await db.commit()
-    return {"id": str(goal.id), "goal_id": goal.goal_id, "created": True}
+    return {"id": str(goal.id), "goal_id": goal.goal_id, "created": True,
+            **analysis.hint(catalog.load_catalog()["default_kind"], description, [])}
 
 
 # ── Sprint Board (S3-02) ────────────────────────────────────────────────────
@@ -575,6 +580,14 @@ async def _require_operator_to_resume(
         )
 
 
+async def _named_by(request: Request) -> str | None:
+    """The agent that names a deliverable, for the page of results. A name, not a proof of anything."""
+    import workspace_history
+
+    name, _ = await workspace_history.author_of(request)
+    return None if name == "unknown" else name
+
+
 @router.patch("/goals/{goal_id}")
 async def update_goal(
     goal_id: str, body: UpdateGoalRequest, request: Request,
@@ -621,6 +634,8 @@ async def update_goal(
         if result.rowcount == 0:
             raise HTTPException(status_code=404, detail=f"Goal {goal_id} not found")
         await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal_id, values)
+        if "deliverable" in response:
+            await ticket_mirror.deliverable(db, goal_id, response["deliverable"]["path"], await _named_by(request))
         await db.commit()
     else:
         # S-284: a request with nothing to store is not "updated", whether or not the goal exists.

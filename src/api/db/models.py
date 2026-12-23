@@ -892,6 +892,38 @@ class WorkingMemoryCheckpoint(Base):
     rows: Mapped[list] = mapped_column(JSONB, nullable=False)
 
 
+class Direction(Base):
+    """One line her sessions share: what the owner cares about (kind direction) or what Aria carries herself (own).
+
+    Read into the prompt of every turn that is not of an isolated agent (aria_engine/directions.py);
+    it starts nothing. No text of the chat it came from is kept, only the id of the session.
+    Clean-up: the operator deletes a line on the Directions page; a line withdrawn or ended more
+    than directions.inactive_days ago (aria_models/workspace.yaml) leaves with the next write.
+    """
+    __tablename__ = "directions"
+    __table_args__ = (
+        CheckConstraint("kind IN ('direction', 'own')", name="ck_directions_kind"),
+        CheckConstraint("state IN ('active', 'withdrawn')", name="ck_directions_state"),
+        {"schema": "aria_data"},
+    )
+
+    id: Mapped[Any] = mapped_column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
+    kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    content: Mapped[str] = mapped_column(String(300), nullable=False)
+    state: Mapped[str] = mapped_column(String(20), nullable=False, server_default=text("'active'"))
+    # The last day the line is sent; nothing is due then.
+    ends_on: Mapped[Any | None] = mapped_column(Date)
+    # Who wrote the line down: an agent id, or "operator" for one added on the page.
+    written_by: Mapped[str] = mapped_column(String(100), nullable=False)
+    owner_id: Mapped[str] = mapped_column(String(100), nullable=False, server_default=_SCOPE_OWNER)
+    sensitivity: Mapped[str] = mapped_column(String(20), nullable=False, server_default=_SCOPE_CLASS)
+    provenance: Mapped[str] = mapped_column(String(50), nullable=False, server_default=text("'unknown'"))
+    origin_session_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+    # When it was last said: the newer line counts.
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=text("NOW()"))
+
+
 # ── Skill Registry ───────────────────────────────────────────────────────────
 
 class SkillStatusRecord(Base):
@@ -1155,8 +1187,8 @@ Index("idx_proposal_category", ImprovementProposal.category)
 
 
 # ── Tickets (S-221) and their additive structures (B-39) ────────────────────
-# One store of work, beside the goals and the proposals until her routes read it. A command
-# copies both into it (src/api/tickets_migrate.py); the old tables stay as they are. States,
+# One store of work. The goals and the proposals keep their tables: a command copied them once
+# (src/api/tickets_migrate.py), and a write on either side is written on the other (ticket_mirror.py). States,
 # kinds, origins, marks and limits: aria_engine/tickets/tickets.yaml.
 # Clean-up: none. No row of these six tables is ever removed: tickets and their events are kept.
 

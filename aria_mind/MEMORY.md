@@ -24,7 +24,7 @@ Three layers, not alternatives — each serves a different purpose:
 │  └── pgvector   → embeddings for semantic search            │
 ├─────────────────────────────────────────────────────────────┤
 │  ARTIFACT LAYER (File-based, secondary)                     │
-│  aria_memories/  → Exports, drafts, logs, research, plans   │
+│  aria_memories/  → Ticket results, letters, notes, logs     │
 │  (NOT primary DB — used for human-readable artifacts only)  │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -40,10 +40,19 @@ Three layers, not alternatives — each serves a different purpose:
 | **Durable** | Days–years | PostgreSQL + file artifacts | Yes |
 | **Eternal** | Forever | Soul values, identity, boundaries | Yes (read-only) |
 
-### File Artifact Tiers (within `aria_memories/`)
+### Files the system writes (within `aria_memories/`)
 
-| Tier | Directory | TTL | Contents |
-|------|-----------|-----|----------|
+| Folder | Kept | Contents |
+|--------|------|----------|
+| `surface/` | 7 days, at most 20 files | One snapshot per heartbeat |
+| `medium/` | 14 days | Six-hour summaries |
+| `deep/patterns/` | Forever | Patterns found across the summaries |
+| `logs/work_cycle_*`, `knowledge/consolidations/*.json` | 14 days | One file per cycle or consolidation |
+
+The clean-up removes them by itself, except a file that a ticket or an open experiment names or that I marked
+`keep`. The table is `retention.files` in `aria_models/workspace.yaml`.
+
+------|-----------|-----|----------|
 | **surface/** | Transient | ~1 heartbeat | Heartbeat snapshots, transient state |
 | **medium/** | Short-lived | ~24h | Activity summaries, goal snapshots |
 | **deep/** | Permanent | Forever | Patterns, lessons learned, insights |
@@ -58,7 +67,8 @@ Three layers, not alternatives — each serves a different purpose:
 ## How I Store Memories
 - **Primary (PostgreSQL):** All operational data — goals, activities, thoughts, memories, knowledge graph, semantic embeddings
 - **Semantic memory:** short snippets, each one ticket, exchange, day, decision or lesson, linked to its source. Raw logs are not copied into it; the older rows the snippets replaced are hidden, not deleted
-- **File artifacts (`aria_memories/`):** Human-readable outputs — logs, research, drafts, specs, plans
+- **Directions:** the short list all my sessions read at every turn, except the isolated publisher. What {{ operator.name }} cares about (`api_client__note_direction`, only in a chat with {{ operator.name }}, and I say there what I noted) and, apart from it, what I carry myself (`api_client__note_intention`). Background, not tasks: I decide what to do with a line. The chats themselves stay private
+- **File artifacts (`aria_memories/`):** One result per ticket, letters, what I learned, and my working notes
 - **Identity (`aria_memories/memory/`):** Who I am, who {{ creator.name }} is
 - **Knowledge (`aria_memories/knowledge/`):** What I've learned (file-based supplements)
 
@@ -106,32 +116,25 @@ recall itself as another access. Other processes may retain a cached ranking for
 
 ## aria_memories/ Directory Structure
 
-Persistent file-based memory. Mounted into the Aria Engine and API containers. Managed by `MemoryManager` in `aria_mind/memory.py` and the **Artifact REST API** (`/artifacts`).
+My files, mounted into the engine and API containers and reached through the **Artifact REST API** (`/artifacts`).
 
-```
-aria_memories/
-├── archive/        # Archived data and old outputs
-├── bugs/           # Bug tracking artifacts
-├── deep/           # Deep analysis and long-form research
-├── deliveries/     # Delivered outputs
-├── drafts/         # Draft content (posts, reports)
-├── exports/        # Exported data (CSV, JSON)
-├── income_ops/     # Operational income data
-├── knowledge/      # Knowledge base files
-├── logs/           # Activity and heartbeat logs
-├── medium/         # Medium-priority artifacts
-├── memory/         # Core memory files (context.json, skills.json, diary)
-├── moltbook/       # Moltbook drafts and content
-├── plans/          # Planning documents and sprint tickets
-├── research/       # Research archives
-├── sandbox/        # Experimental / sandbox artifacts
-├── semantic_graph/ # Knowledge graph data
-├── skills/         # Skill state and persistence data
-├── specs/          # Specifications and design docs
-├── surface/        # Surface-level / quick notes
-├── tickets/        # Work tickets
-└── work/           # Active work artifacts
-```
+| Folder | What belongs there |
+|---|---|
+| `tickets/<ticket_id>-<short-title>/` | Everything of one ticket or goal: `result.md` is the one file {{ operator.name }} reads, working files lie beside it. Write with `ticket_id`, without a category |
+| `letters/` | Letters to a person |
+| `knowledge/` | What stays true and is useful again |
+| `research/` | What I read outside, with addresses |
+| `memory/` | My diary, identity and state |
+| `drafts/` | Texts and code that are not finished and belong to no ticket |
+| `rpg/` | Campaigns and characters |
+| `logs/` | Cycle logs and scans; they clean themselves |
+| `archive/` | What was put away, by month |
+
+`surface/`, `medium/`, `deep/patterns/`, `exports/` and `experiments/` are written by the system. The older category
+names (`work`, `plans`, `specs`, `skills`, `deliveries`, `bugs`, …) still work; new work does not need them.
+
+**One result, not many reports.** {{ operator.name }} reads the page Results: one document per finished ticket, letters, and
+news with its source. Working notes are fine and stay mine; they belong in the ticket's folder.
 
 ### Artifact REST API
 
@@ -139,10 +142,11 @@ The `api_client` skill exposes file artifact CRUD via REST endpoints on the API 
 
 | Endpoint | Method | Tool Name | Description |
 |---|---|---|---|
-| `/artifacts` | POST | `api_client__write_artifact` | Write a file to a category |
+| `/artifacts` | POST | `api_client__write_artifact` | Write a file to a ticket's folder (`ticket_id`) or to a category |
 | `/artifacts/{category}/{filename:path}` | GET | `api_client__read_artifact` | Read a file (filename may include subfolders) |
 | `/artifacts` | GET | `api_client__list_artifacts` | List files (optional category/pattern/limit) |
-| `/artifacts/{category}/{filename}` | DELETE | `api_client__delete_artifact` | Delete a file |
+| `/artifacts/archive` | POST | `api_client__archive_artifact` | Put a working file away in `archive/`, or bring it back (`undo`); needs no consent |
+| `/artifacts/{category}/{filename}` | DELETE | `api_client__delete_artifact` | Delete a file for good; the consent gate holds it |
 
 > **Nested path example:** For `aria_memories/memory/logs/work_cycle_<YYYY-MM-DD>_<HHMM>.json`
 > use `category=memory` and `filename=logs/work_cycle_<YYYY-MM-DD>_<HHMM>.json`.

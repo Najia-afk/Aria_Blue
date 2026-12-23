@@ -73,7 +73,7 @@ INJECTION_PATTERNS = [
 # Markdown, SQL snippets, code fences, and prompt text, so only file-path
 # metadata should be inspected here.
 JSON_SCAN_FIELD_ALLOWLISTS: dict[str, frozenset[str]] = {
-    "/artifacts": frozenset({"filename", "category", "subfolder"}),
+    "/artifacts": frozenset({"filename", "category", "subfolder", "ticket_id"}),
     # Goal titles and descriptions are prose (acceptance criteria, blocker notes);
     # words like "update", "guidance" or "content=" tripped the patterns.
     "/goals": frozenset({
@@ -85,6 +85,8 @@ JSON_SCAN_FIELD_ALLOWLISTS: dict[str, frozenset[str]] = {
         "ticket_id", "kind", "state", "to", "block_kind", "sprint", "assigned_to", "parent_id",
         "agent", "focus", "paths", "deliverable_path", "due_date", "every", "at", "weekday",
     }),
+    # A direction is a sentence; the route reads it itself (aria_engine.directions.refusal).
+    "/directions": frozenset({"kind", "ends_on"}),
     "/engine/roundtable": frozenset({"session_id", "agent_ids", "synthesizer_id"}),
 }
 

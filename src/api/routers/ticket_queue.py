@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 import ticket_evidence as evidence
+import ticket_mirror
 from agents_sync import declared_agents
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
@@ -37,7 +38,7 @@ from db.models import (
 from deps import SESSION_STARTER_KEY, calling_session_class, get_db, names_a_turn, refuse_test_write
 from routers.tickets import (
     PACKET_NOTE, _Actor, _actor, _checked, _close_mode, _criteria, _enter, _event, _is_specialist, _now,
-    _private_kept_from, _saved, _ticket, _uuid, _within, _write_back,
+    _private_kept_from, _saved, _ticket, _uuid, _with_steps, _within, _write_back,
 )
 from schemas.requests import ExecutorResult, MoveTicket, QueueTicket
 from ticket_evidence import NOTHING_STORED
@@ -64,9 +65,10 @@ EXECUTOR_PACKET_NOTE = (
 # Written by the server, after the rules of a delegated turn (aria_skills/agent_manager).
 PACKET_TASK = (
     "work on the ticket of the packet below, which the orchestrator queued for you. Meet its criteria that are "
-    "not met yet; read the files its paths name. Save what you produce with {write_tool} and answer with the "
-    "returned path and the evidence for each criterion. If you cannot do it, answer '{blocked} <reason>'. Do "
-    "not move, close or edit the ticket: the server records your answer on it."
+    "not met yet; read the files its paths name. Save the result with {write_tool}, the packet's ticket_id and "
+    "filename 'result.md', the one file that is read; working files go to the same ticket_id under other names. "
+    "Answer with the returned path and the evidence for each criterion. If you cannot do it, answer "
+    "'{blocked} <reason>'. Do not move, close or edit the ticket: the server records your answer on it."
 )
 # S-272: added for an entry that a schedule of the orchestrator queued.
 OCCURRENCE_TASK = (
@@ -255,7 +257,8 @@ async def queue_ticket(ticket_id: str, body: QueueTicket, request: Request, db: 
     db.add(_event(ticket, actor, "queued", details={
         "entry": str(entry.id), "agent": agent, "focus": entry.focus, "move_to": move_to, "paths": paths}))
     await _saved(db, entry)
-    return {"entry": _shown(entry, ticket), "packet": await _packet(db, ticket, entry), "note": QUEUE_NOTE}
+    return {"entry": _shown(entry, ticket), "packet": await _packet(db, ticket, entry), "note": QUEUE_NOTE,
+            **await _with_steps(db, request, ticket)}
 
 
 @router.get("/tickets/queue")
@@ -300,7 +303,11 @@ async def _entry(db: AsyncSession, entry_id: str) -> TicketQueueEntry:
 
 
 async def _ticket_of(db: AsyncSession, entry: TicketQueueEntry) -> Ticket:
-    return (await db.execute(select(Ticket).where(Ticket.id == entry.ticket_id))).scalar_one_or_none()
+    """The ticket of an entry, held with its goal row for the change that follows."""
+    ticket = (await db.execute(select(Ticket).where(Ticket.id == entry.ticket_id))).scalar_one_or_none()
+    if ticket is not None:
+        await ticket_mirror.hold(db, ticket)
+    return ticket
 
 
 @router.post("/tickets/queue/{entry_id}/withdraw")
@@ -340,6 +347,7 @@ async def _expire(db: AsyncSession, request: Request, entry: TicketQueueEntry, n
         entry.state = QUEUED
     else:
         entry.state, entry.ended_at, entry.reason = EXPIRED, now, LEASE_EXPIRED
+    await ticket_mirror.carry(db, ticket)
     return {**told, "ticket_id": ticket.ticket_id}
 
 
@@ -807,6 +815,7 @@ async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
                            "attempt": entry.attempts, "lease_expires_at": entry.lease_expires_at.isoformat()}))
     prompt = _prompt(await _packet(db, ticket, entry))
     await _hold_spent(db, ticket, now)
+    await ticket_mirror.carry(db, ticket)
     await db.commit()
     budget = int(_delegation().DELEGATE_BUDGET["max_seconds"])
     answer["claimed"] = {
