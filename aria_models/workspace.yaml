@@ -438,7 +438,7 @@ memory_flow:
     - {key: stores, label: Stores, what: "Where memory is kept. Each store has its own content and its own time to live."}
     - {key: reading, label: Reading, what: "The ways back out of the stores: a search, a direct read, or a recall that happens by itself."}
     - {key: users, label: Who uses it, what: "Who receives what was found, within the classes they may read."}
-    - {key: jobs, label: Jobs, outside: true, columns: 5, what: "The scheduled jobs that start the processing. Their times are UTC."}
+    - {key: jobs, label: Jobs, outside: true, columns: 5, what: "The scheduled jobs that start the processing. A time without a city is UTC."}
   # The room between two columns, and the most the lanes of the lines take on one side of a phone.
   spacing: {gap: 130, lanes: 40}
   # Session types by whose turn it is (recall log, chats); every other type is work of a specialist.
@@ -571,6 +571,7 @@ memory_flow:
     - {key: delegation, label: Delegations, from: refresh}
     - {key: day, label: Days, from: refresh}
     - {key: lesson, label: Lessons, from: refresh}
+    - {key: social, label: Social, from: refresh}
     - {key: souvenir, label: Souvenirs, from: ingest}
     - {key: decision, label: Decisions, from: compression}
     - {key: episodic, label: Episodes, from: compression}

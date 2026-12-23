@@ -286,7 +286,7 @@ def test_one_reading_answers_both_routes_and_a_large_table_is_only_read_by_its_t
 
 @pytest.mark.parametrize("schedule, words", [
     ("12h", "every 12 h"), ("15m", "every 15 min"), ("0 0 */3 * * *", "every 3 h"), ("0 30 7 * * *", "daily 07:30"),
-    ("0 0 5 * * 0", "Sun 05:00"), ("0 0 5 * * 7", "Sun 05:00"), ("0 0 0,6,12,18 * * *", "0 0 0,6,12,18 * * *"), (None, "")])
+    ("CRON_TZ=Europe/Zurich 0 15 6 * * *", "daily 06:15 Zurich"), ("0 0 5 * * 0", "Sun 05:00"), ("0 0 5 * * 7", "Sun 05:00"), ("0 0 0,6,12,18 * * *", "0 0 0,6,12,18 * * *"), (None, "")])
 def test_a_plain_schedule_is_said_in_words_and_any_other_as_it_is_written(api, schedule, words):
     assert api[2].schedule_words(schedule) == words
 

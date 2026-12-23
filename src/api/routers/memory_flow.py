@@ -336,6 +336,9 @@ _DAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Satu
 
 def schedule_words(schedule: str | None) -> str:
     """A schedule in words where it is a plain one (every n hours, daily, weekly, UTC); any other as it is written."""
+    if str(schedule or "").startswith("CRON_TZ="):  # aria_engine/scheduler.py: the time zone comes first
+        zone, _, rest = str(schedule).removeprefix("CRON_TZ=").partition(" ")
+        return f"{schedule_words(rest)} {zone.rsplit('/', 1)[-1].replace('_', ' ')}"
     fields = str(schedule or "").split()
     if len(fields) == 1 and fields[0][:-1].isdigit() and fields[0][-1] in "mh":
         return f"every {fields[0][:-1]} {'min' if fields[0][-1] == 'm' else 'h'}"
@@ -456,7 +459,7 @@ def _job_inside(facts, entry: dict) -> dict:
     if row is None:
         return {"figures": [_figure("State", "not installed" if known else None), _figure("Runs of the period", runs)], "groups": []}
     return {"figures": [
-        _figure("Schedule, UTC", schedule_words(schedule)), _figure("State", "on" if enabled else "off"), _moment("Last run", last, True),
+        _figure("Schedule" if str(schedule or "").startswith("CRON_TZ=") else "Schedule, UTC", schedule_words(schedule)), _figure("State", "on" if enabled else "off"), _moment("Last run", last, True),
         _figure("Last outcome", status or NONE_YET), _figure("Runs of the period", runs)], "groups": []}
 
 
