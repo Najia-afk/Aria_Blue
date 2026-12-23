@@ -93,11 +93,14 @@ class TicketsSkill(BaseSkill):
     async def list_tickets(
         self, state: str | None = None, status: str | None = None, kind: str | None = None,
         sprint: str | None = None, parent_id: str | None = None, assigned_to: str | None = None,
-        limit: int | None = None, offset: int | None = None,
+        limit: int | None = None, offset: int | None = None, full: bool | None = None,
+        to_analyse: bool | None = None, to_do: bool | None = None,
     ) -> SkillResult:
-        """Tickets in the holder's order (rank), then by priority, then newest first."""
+        """Tickets in the holder's order (rank), then by priority, then newest first; one short line each, unless ``full``."""
         params = _sent(state=state, status=status, kind=kind, sprint=sprint, parent_id=parent_id,
-                       assigned_to=assigned_to, limit=limit, offset=offset)
+                       assigned_to=assigned_to, limit=limit, offset=offset, short=None if full else True, to_do=to_do or None)
+        if to_analyse:
+            params.update(analysis_missing=True, sort="oldest")
         return await self._read("The list of tickets", self._api.get("/tickets", params=params or None))
 
     @logged_method()
@@ -186,6 +189,24 @@ class TicketsSkill(BaseSkill):
             )
         return await self._stored(
             f"The new criterion of ticket {ticket_id}", self._api.post(f"/tickets/{ticket_id}/criteria", data=body),
+        )
+
+    @logged_method()
+    async def analyse_ticket(
+        self, ticket_id: str, must: list[str] | None = None, should: list[str] | None = None,
+        could: list[str] | None = None, wont: list[str] | None = None, risks: list[dict] | None = None,
+        opportunities: list[str] | None = None, references: list[dict] | None = None, swot: dict | None = None,
+        value: str | None = None, effort: str | None = None, steps: list[dict] | None = None, learned: str | None = None,
+        risks_came_true: list[int] | None = None, reason: str | None = None, not_needed: str | None = None,
+        remove: bool | None = None,
+    ) -> SkillResult:
+        """Write what a reader needs to decide on a ticket or goal, change the sections given, or remove it."""
+        body = _sent(must=must, should=should, could=could, wont=wont, risks=risks, opportunities=opportunities,
+                     references=references, swot=swot, value=value, effort=effort, steps=steps,
+                     learned=learned, risks_came_true=risks_came_true, reason=reason, not_needed=not_needed,
+                     remove=remove or None)
+        return await self._stored(
+            f"The analysis of ticket {ticket_id}", self._api.post(f"/tickets/{ticket_id}/analysis", data=body),
         )
 
     @logged_method()

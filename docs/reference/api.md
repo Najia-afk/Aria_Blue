@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-403 routes. Every path is below the root path `/api` of the app.
+407 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -134,6 +134,7 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/artifacts` | `write_artifact` | api |
 | GET | `/artifacts/{category}/{filename:path}` | `read_artifact` | api |
 | GET | `/artifacts` | `list_artifacts` | api |
+| POST | `/artifacts/archive` | `archive_artifact` | api |
 | DELETE | `/artifacts/{category}/{filename:path}` | `delete_artifact` | api |
 
 ## src/api/routers/chat_attachments.py
@@ -526,6 +527,12 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/export` | `api_export` | api |
 | GET | `/search` | `api_search` | api |
 
+## src/api/routers/results.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/results` | `list_results` | api |
+
 ## src/api/routers/reviews.py
 
 | Method | Path | Handler | Key |
@@ -656,6 +663,13 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/thoughts` | `create_thought` | api |
 | DELETE | `/thoughts/{thought_id}` | `delete_thought` | api |
 | PATCH | `/thoughts/{thought_id}` | `update_thought` | api |
+
+## src/api/routers/ticket_analysis.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| POST | `/tickets/{ticket_id}/analysis` | `analyse_ticket` | api |
+| GET | `/tickets/{ticket_id}/steps` | `ticket_steps_shown` | api |
 
 ## src/api/routers/ticket_checks.py
 

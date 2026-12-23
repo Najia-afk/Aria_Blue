@@ -3,6 +3,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock, call
 
 import pytest
@@ -72,7 +73,7 @@ def test_the_table_of_the_skill_guide_is_the_table_of_the_manifest_and_its_calls
 
 WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/tickets/goal-1/transitions": "MoveTicket",
           "/tickets/goal-1/criteria": "CreateCriterion", "/tickets/goal-1/criteria/c-1": "UpdateCriterion",
-          "/tickets/goal-1/checks": "AskCheck", "/tickets/goal-1/links": "CreateTicketLink",
+          "/tickets/goal-1/checks": "AskCheck", "/tickets/goal-1/analysis": "AnalyseTicket", "/tickets/goal-1/links": "CreateTicketLink",
           "/tickets/sprints": "CreateSprint",
           "/tickets/goal-1/queue": "QueueTicket",
           "/tickets/goal-1/schedule": "ScheduleTicket", "/tickets/schedules/s-1/end": "_TicketBody"}
@@ -80,8 +81,14 @@ WRITES = {"/tickets": "CreateTicket", "/tickets/goal-1": "UpdateTicket", "/ticke
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method, arguments, sent", [
-    ("list_tickets", {"status": "active", "limit": 5}, call.get("/tickets", params={"status": "active", "limit": 5})),
-    ("list_tickets", {"state": "ready", "parent_id": "p-1"}, call.get("/tickets", params={"state": "ready", "parent_id": "p-1"})),
+    ("list_tickets", {"status": "active", "limit": 5}, call.get("/tickets", params={"status": "active", "limit": 5, "short": True})),
+    ("list_tickets", {"state": "ready", "parent_id": "p-1", "full": True}, call.get("/tickets", params={"state": "ready", "parent_id": "p-1"})),
+    ("list_tickets", {"to_analyse": True, "limit": 3},
+     call.get("/tickets", params={"limit": 3, "short": True, "analysis_missing": True, "sort": "oldest"})),
+    ("analyse_ticket", {"ticket_id": "goal-1", "must": ["The note is there"], "remove": False,
+                        "risks": [{"risk": "Too long", "likelihood": "low", "impact": "low"}]},
+     call.post("/tickets/goal-1/analysis", data={"must": ["The note is there"],
+                                                 "risks": [{"risk": "Too long", "likelihood": "low", "impact": "low"}]})),
     ("board", {"sprint": "sprint-9"}, call.get("/tickets/board", params={"sprint": "sprint-9"})),
     ("board", {}, call.get("/tickets/board", params=None)),
     ("waiting_for_operator", {}, call.get("/tickets/triage", params=None)),
@@ -160,17 +167,15 @@ def test_queue_specialist_does_not_change_the_optional_owner(queue, owner):
     assert entry.agent_id == "creator" and ticket.assigned_to == owner
 
 
-def test_ticket_only_owner_change_does_not_update_legacy_goal(api):
+def test_an_owner_change_of_a_ticket_reaches_its_goal_row_in_the_same_transaction(api):
     from tests.unit.test_tickets_core import _client
-    from tests.unit.test_ticket_write_through import _goal
 
-    goal = _goal(assigned_to="aria")
-    ticket = _ticket(api, id=goal["id"], assigned_to=goal["assigned_to"])
-    db = _Db(tickets=[ticket], goals=[goal])
+    ticket = _ticket(api, assigned_to="aria", board_column="doing")
+    db = _Db(tickets=[ticket], goals=[SimpleNamespace(status="active", board_column="doing")])
     answer = _client(api, db).patch("/tickets/goal-1", json={"assigned_to": "analyst"})
     assert answer.status_code == 200, answer.text
-    assert ticket.assigned_to == "analyst" and goal["assigned_to"] == "aria"
-    assert not any("aria_data.goals" in sql for sql in db.sql)
+    assert (ticket.assigned_to, ticket.status, ticket.board_column, db.commits) == ("analyst", "active", "doing", 1)
+    assert db.sql[-1].startswith("INSERT INTO aria_data.goals") and "assigned_to = excluded.assigned_to" in db.sql[-1]
 
 
 def test_link_tool_is_registered_with_required_arguments():

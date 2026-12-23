@@ -1,5 +1,6 @@
 """
-Tickets (S-221): one store of work, beside the goals and the proposals until her routes read it.
+Tickets (S-221): one store of work. What a route here writes on the ticket of a goal or a proposal is
+written on that goal or proposal in the same transaction (ticket_mirror.carry), and the other way round.
 
 States, kinds, origins, marks and limits come from the catalog
 (aria_engine/tickets/tickets.yaml, served whole at GET /tickets/metadata); none is typed here.
@@ -20,8 +21,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import ticket_evidence as evidence
+import ticket_mirror
+import ticket_steps
 from aria_engine import runs as engine_runs
-from aria_engine.tickets import catalog
+from aria_engine.tickets import analysis, catalog, checklist
 from auth import OPERATOR, key_class
 from db.models import EngineAgentState, Sprint, Ticket, TicketCriterion, TicketEvent, TicketLink, TicketRun
 from deps import get_db, names_a_turn, refuse_test_write, verified_caller
@@ -95,10 +98,13 @@ def _by_id(value: str):
         return Ticket.ticket_id == value
 
 
-async def _ticket(db: AsyncSession, ticket_id: str, request: Request) -> Ticket:
+async def _ticket(db: AsyncSession, ticket_id: str, request: Request, change: bool = True) -> Ticket:
+    """The ticket a path names. For a request that changes it, it is held with its goal or proposal row until the commit."""
     ticket = (await db.execute(select(Ticket).where(_by_id(ticket_id)))).scalar_one_or_none()
     if ticket is None or (ticket.private and await _private_kept_from(request, db)):
         raise HTTPException(404, "Ticket not found")
+    if change and request.method not in ("GET", "HEAD"):
+        await ticket_mirror.hold(db, ticket)
     return ticket
 
 
@@ -133,6 +139,38 @@ def _shown(ticket: Ticket, actor: _Actor) -> dict:
             "transitions": catalog.moves_for(ticket.kind, ticket.state, ticket.block_kind, actor.role)}
 
 
+def _listed(ticket: Ticket, actor: _Actor) -> dict:
+    """A ticket in a list: as an answer, with only the word whether it is analysed. The analysis itself is read with the ticket."""
+    shown = _shown(ticket, actor)
+    shown["details"] = {name: value for name, value in (ticket.details or {}).items() if name != analysis.KEY}
+    return {**shown, "analysed": analysis.of(ticket) is not None}
+
+
+def _in_short(ticket: Ticket) -> dict:
+    """A ticket as one line of a short list. A field without a value is left out."""
+    first = next((line.strip() for line in checklist.without_criteria(ticket.description).splitlines() if line.strip()), "")
+    most = catalog.limit("list_about_chars")
+    row = {name: getattr(ticket, name) for name in catalog.load_catalog()["short_list"]["fields"]}
+    row.update(parent=str(ticket.parent_id) if ticket.parent_id else None, analysed=analysis.of(ticket) is not None or None,
+               about=first if len(first) <= most else first[:most].rstrip() + "…")
+    return {name: value for name, value in row.items() if value not in (None, "")}
+
+
+def _to_analyse() -> list:
+    """The work that nobody has begun and no one analysed, or whose text changed since.
+
+    Begun is: it left the first state, has progress, or a run. A part of a larger ticket counts only while it has no criterion.
+    """
+    held = Ticket.details[analysis.KEY]
+    return [
+        Ticket.state == catalog.initial_state(), func.coalesce(Ticket.progress, 0) == 0,
+        ~select(TicketRun.id).where(TicketRun.ticket_id == Ticket.id).exists(),
+        Ticket.kind.in_(catalog.kinds_worded_as(catalog.load_catalog()["default_kind"])),
+        or_(~Ticket.details.has_key(analysis.KEY), held.has_key(analysis.OUTDATED)),
+        or_(Ticket.parent_id.is_(None), ~select(TicketCriterion.id).where(TicketCriterion.ticket_id == Ticket.id).exists()),
+    ]
+
+
 def _mark(row, met: bool, actor: _Actor) -> None:
     """The agent's mark on a ticket or a criterion. The server's mark (``verified``) is not touched."""
     row.met_by_agent, row.met_by, row.met_at = met, (actor.name if met else None), (_now() if met else None)
@@ -151,6 +189,40 @@ def _enter(ticket: Ticket, state: str, block_kind: str | None, actor: _Actor, ma
         _mark(ticket, True, actor)
 
 
+def _origin_made_by(actor: _Actor) -> str:
+    return _ORIGIN_OPERATOR if actor.role == catalog.OPERATOR_ROLE else _ORIGIN_AGENT if actor.name else _ORIGIN_API
+
+
+async def _with_steps(db: AsyncSession, request: Request, ticket: Ticket) -> dict:
+    """What an answer adds for a ticket that has steps: how many are done, the next one, and once all are, what is asked."""
+    steps = await ticket_steps.summary(db, ticket, await _private_kept_from(request, db))
+    return {"steps": steps} if steps else {}
+
+
+async def _told_of_steps(db: AsyncSession, request: Request, ticket: Ticket, reason: str | None) -> dict:
+    """After a move: the steps of the ticket, how far the ticket it is a step of has come, and a word where a reason is missing."""
+    told = await _with_steps(db, request, ticket)
+    if ticket.parent_id is not None:
+        whole = (await db.execute(select(Ticket).where(Ticket.id == ticket.parent_id))).scalar_one_or_none()
+        if whole is not None and whole.id == ticket.parent_id and not (whole.private and await _private_kept_from(request, db)):
+            told["step_of"] = {"ticket_id": whole.ticket_id, "state": whole.state, **await _with_steps(db, request, whole)}
+    closed = not catalog.state(ticket.state).get("open")
+    unfinished = closed and (told.get("steps") or {}).get("next")
+    dropped = closed and ticket.parent_id is not None and not ticket_steps.is_done(ticket)
+    if (unfinished or dropped) and not (reason or "").strip():
+        told["note"] = ("Stored. " + ("Steps of it are still open. " if unfinished else "") + "No reason was given: say why in `reason` "
+                        "next time, so that a reader of its history finds it.")
+    return told
+
+
+def _new_criterion(ticket: Ticket, position: int, criterion: str, actor: _Actor) -> TicketCriterion:
+    """A criterion as a row. One the text of the ticket holds as a ticked line is met already."""
+    row = TicketCriterion(id=uuid.uuid4(), ticket_id=ticket.id, position=position, criterion=criterion, met_by_agent=False)
+    if any(line.met and checklist.same(line.text) == checklist.same(criterion) for line in checklist.lines(ticket.description)):
+        _mark(row, True, actor)
+    return row
+
+
 async def _parent(db: AsyncSession, value: str | None, child: Ticket | None):
     """The id of the ticket a parent link names (B-39); None for no parent."""
     if value is None:
@@ -162,6 +234,10 @@ async def _parent(db: AsyncSession, value: str | None, child: Ticket | None):
 
 
 async def _saved(db: AsyncSession, *rows) -> None:
+    """Commit; a ticket among the rows is carried to its goal or proposal row first, in the same transaction."""
+    for row in rows:
+        if isinstance(row, Ticket):
+            await ticket_mirror.carry(db, row)
     await db.commit()
     for row in rows:
         await db.refresh(row)
@@ -315,10 +391,18 @@ async def list_tickets(
     parent_id: str | None = None,
     limit: int | None = None,
     offset: int = 0,
-    sort: Literal["priority", "newest"] = "priority",
+    sort: Literal["priority", "newest", "oldest"] = "priority",
+    analysis_missing: bool = False,
+    to_do: bool = False,
+    short: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
-    """Tickets in the holder's order by default, or newest created first."""
+    """Tickets in the holder's order by default, newest created first, or by priority and then oldest first.
+
+    ``short``: one line per ticket (the catalog's short_list) and how many of the tickets asked for each state holds.
+    ``analysis_missing``: only work that nobody has begun and that has no analysis.
+    ``to_do``: only work to go on with, a split ticket by its next step (ticket_steps.to_do): a suggestion.
+    """
     named = ((Ticket.status, status), (Ticket.state, state), (Ticket.kind, kind), (Ticket.origin, origin),
              (Ticket.assigned_to, assigned_to), (Ticket.sprint, sprint))
     filters = [column == value for column, value in named if value is not None]
@@ -333,16 +417,24 @@ async def list_tickets(
                     raise
                 raise HTTPException(422, f"parent_id is not a UUID. {NOTHING_STORED}") from exc
         filters.append(Ticket.parent_id == parent_uuid)
+    if analysis_missing:
+        filters.extend(_to_analyse())
+    if to_do:
+        filters.extend(ticket_steps.to_do())
     if await _private_kept_from(request, db):
         filters.append(Ticket.private.is_(False))
     size = min(max(limit or catalog.limit("list_page"), 1), catalog.limit("list_page_max"))
     offset = max(offset, 0)
+    if short:
+        by_state = dict((await db.execute(select(Ticket.state, func.count()).where(*filters).group_by(Ticket.state))).all())
     total = (await db.execute(select(func.count()).select_from(Ticket).where(*filters))).scalar() or 0
-    order = ((Ticket.created_at.desc(), Ticket.id.desc()) if sort == "newest"
-             else (Ticket.rank.asc().nulls_last(), Ticket.priority.asc(), Ticket.created_at.desc()))
+    order = {"newest": (Ticket.created_at.desc(), Ticket.id.desc()), "oldest": (Ticket.priority.asc(), Ticket.created_at.asc()),
+             "priority": (Ticket.rank.asc().nulls_last(), Ticket.priority.asc(), Ticket.created_at.desc())}[sort]
     rows = (await db.execute(select(Ticket).where(*filters).order_by(*order).limit(size).offset(offset))).scalars().all()
+    if short:
+        return {"tickets": [_in_short(ticket) for ticket in rows], "total": total, "by_state": by_state, "limit": size, "offset": offset}
     actor = await _actor(request)
-    return {"tickets": [_shown(ticket, actor) for ticket in rows], "total": total, "limit": size, "offset": offset}
+    return {"tickets": [_listed(ticket, actor) for ticket in rows], "total": total, "limit": size, "offset": offset}
 
 
 @router.post("/tickets")
@@ -363,7 +455,7 @@ async def create_ticket(body: CreateTicket, request: Request, db: AsyncSession =
     hints = await evidence.hints(db, body.title, await _private_kept_from(request, db))
     if hints["register"]:
         details["register"] = {name: hints["register"][name] for name in ("match", "entry_id")}
-    origin = _ORIGIN_OPERATOR if actor.role == catalog.OPERATOR_ROLE else _ORIGIN_AGENT if actor.name else _ORIGIN_API
+    origin = _origin_made_by(actor)
     state, now = catalog.initial_state(), _now()
     ticket = Ticket(
         id=uuid.uuid4(), ticket_id=f"T-{uuid.uuid4().hex[:10]}", kind=kind, origin=origin, state=state,
@@ -379,11 +471,11 @@ async def create_ticket(body: CreateTicket, request: Request, db: AsyncSession =
     db.add(ticket)
     await db.flush()
     for position, criterion in enumerate(body.criteria):
-        db.add(TicketCriterion(ticket_id=ticket.id, position=position, criterion=criterion))
+        db.add(_new_criterion(ticket, position, criterion, actor))
     db.add(_event(ticket, actor, "created", to_state=state,
                   details={"register": hints["register"]["match"]} if hints["register"] else {}))
     await _saved(db, ticket)
-    return {**_shown(ticket, actor), **hints}
+    return {**_shown(ticket, actor), **hints, **analysis.hint(kind, body.description, body.criteria)}
 
 
 async def _runs_summary(db: AsyncSession, ticket: Ticket) -> dict:
@@ -432,6 +524,7 @@ async def get_ticket(ticket_id: str, request: Request, db: AsyncSession = Depend
         "links": [link.to_dict() for link in await _links(db, ticket)],
         "checks": [evidence.shown(row) for row in await evidence.latest_checks(db, ticket)],
         "runs": await _runs_summary(db, ticket),
+        **await _with_steps(db, request, ticket),
     }
 
 
@@ -483,18 +576,28 @@ async def update_ticket(ticket_id: str, body: UpdateTicket, request: Request, db
         if value is None and not Ticket.__table__.c[name].nullable:
             raise HTTPException(422, f"{name} cannot be empty. {NOTHING_STORED}")
     _within(changes.get("description"), "description_chars", "description")
+    was_step_of = ticket.parent_id
     if "parent_id" in changes:
         changes["parent_id"] = await _parent(db, changes["parent_id"], ticket)
     if "met_by_agent" in changes:
         _mark(ticket, changes.pop("met_by_agent"), actor)
         if not ticket.met_by_agent:  # she takes her mark back: where a check had failed, the check was right
             await evidence.settle(db, ticket, actor, catalog.load_catalog()["disagreement"]["mark_withdrawn"], ticket)
+    text_before = ticket.description
     for name, value in changes.items():
         setattr(ticket, name, value)
+    if "description" in changes:
+        await ticket_mirror.tick(db, ticket, actor.name)
+        analysis.note_new_text(ticket, text_before)
     ticket.updated_at = _now()
     db.add(_event(ticket, actor, "edited", details={"fields": sorted(body.model_fields_set)}))
+    if was_step_of != ticket.parent_id:
+        await ticket_mirror.count_steps(db, was_step_of)
     await _saved(db, ticket)
-    return {**_shown(ticket, actor), **deliverable}
+    counted = {}
+    if "progress" in changes and float(ticket.progress or 0) != changes["progress"]:
+        counted = {"note": "The progress of a ticket with steps is counted from them; the number you sent was not stored."}
+    return {**_shown(ticket, actor), **deliverable, **counted}
 
 
 @router.post("/tickets/{ticket_id}/transitions")
@@ -547,7 +650,7 @@ async def move_ticket(ticket_id: str, body: MoveTicket, request: Request, db: As
     if actor.role == catalog.OPERATOR_ROLE and body.to in catalog.load_catalog()["register"]["on_states"]:
         _register(db, ticket, actor, body.reason)
     await _saved(db, ticket)
-    return {**_shown(ticket, actor), **deliverable, **report}
+    return {**_shown(ticket, actor), **deliverable, **report, **await _told_of_steps(db, request, ticket, body.reason)}
 
 
 @router.post("/tickets/{ticket_id}/criteria")
@@ -560,11 +663,11 @@ async def add_criterion(ticket_id: str, body: CreateCriterion, request: Request,
     )).scalar() or 0
     if held >= catalog.limit("criteria_per_ticket"):
         raise HTTPException(409, f"Ticket {ticket.ticket_id} holds {held} criteria, the most it can hold. {NOTHING_STORED}")
-    row = TicketCriterion(id=uuid.uuid4(), ticket_id=ticket.id, position=held, criterion=body.criterion)
+    row = _new_criterion(ticket, held, body.criterion, actor)
     ticket.updated_at = _now()
     db.add(row)
     db.add(_event(ticket, actor, "criterion_added", details={"criterion_id": str(row.id)}))
-    await _saved(db, row)
+    await _saved(db, row, ticket)
     return row.to_dict()
 
 
@@ -581,15 +684,18 @@ async def update_criterion(ticket_id: str, criterion_id: str, body: UpdateCriter
         raise HTTPException(404, "Criterion not found")
     if body.criterion is not None:
         _within(body.criterion, "criterion_chars", "A criterion")
+        ticket.description = checklist.reworded(ticket.description, row.criterion, body.criterion)
         row.criterion = body.criterion
     if body.met_by_agent is not None:
         _mark(row, body.met_by_agent, actor)
         if not row.met_by_agent:
             await evidence.settle(db, ticket, actor, catalog.load_catalog()["disagreement"]["mark_withdrawn"], row)
+        held = await ticket_mirror.criteria_of(db, ticket)  # with steps, the count of the steps replaces this one
+        ticket.progress = round(100 * sum(bool(each.met_by_agent) for each in held) / len(held), 2) if held else ticket.progress
     ticket.updated_at = _now()
     db.add(_event(ticket, actor, "criterion_edited",
                   details={"criterion_id": str(row.id), "fields": sorted(body.model_fields_set)}))
-    await _saved(db, row)
+    await _saved(db, row, ticket)
     return row.to_dict()
 
 
@@ -599,7 +705,7 @@ async def add_link(ticket_id: str, body: CreateTicketLink, request: Request, db:
     actor = await _actor(request)
     ticket = await _ticket(db, ticket_id, request)
     _one_of(body.kind, "relation_kinds", "relation kind")
-    target = await _ticket(db, body.target, request)
+    target = await _ticket(db, body.target, request, change=False)
     if target.id == ticket.id:
         raise HTTPException(422, f"A ticket has no relation to itself. {NOTHING_STORED}")
     same = select(TicketLink).where(

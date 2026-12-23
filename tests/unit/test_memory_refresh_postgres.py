@@ -200,6 +200,89 @@ def test_an_entity_that_is_there_is_updated_and_not_copied(factory):
         assert held == {("bob@moltbook", "person"): {"last_seen": "2026-12-22", "platform": "moltbook"}, ("bob@moltbook", "topic"): {},
                         ("X", "platform"): {"source": "records", "note": "short texts"}}
 
+
+def test_an_analysed_ticket_has_one_more_snippet_that_follows_every_change_of_the_analysis(factory):
+    from aria_engine import memory_v2
+    from db.models import SemanticMemory, Ticket
+    from memory_links import recorded
+
+    analysis = {"should": ["Compare two"], "value": "low", "opportunities": ["A list for world_watch"],
+                "risks": [{"risk": "Sites refuse robots", "likelihood": "high", "impact": "low", "response": "Take another"}],
+                "references": [{"title": "Robots rules", "url": "https://example.org/robots", "why": "It says who may read"}]}
+    embedded = []
+
+    async def counted(texts):
+        embedded.extend(texts)
+        return await embed(texts)
+
+    async def refresh():
+        embedded.clear()
+        async with factory() as db:
+            report = await memory_v2.refresh(db, counted, EMBEDDING)
+        async with factory() as db:
+            rows = (await db.execute(select(SemanticMemory).where(SemanticMemory.category == "ticket"))).scalars().all()
+        return report, {(row.metadata_json["ticket_id"], row.metadata_json.get("part")): row for row in rows}
+
+    async def change(ticket_id, **values):
+        async with factory() as db:
+            ticket = (await db.execute(select(Ticket).where(Ticket.ticket_id == ticket_id))).scalar_one()
+            for name, value in values.items():
+                setattr(ticket, name, value)
+            await db.commit()
+
+    async def scenario():
+        async with factory() as db:
+            whole = Ticket(id=uuid.uuid4(), ticket_id="goal-0000000a", kind="goal", origin="test", state="ready", title="Review the sources of the watch",
+                           description="Why.", private=False, details={"analysis": analysis}, created_at=NOW, updated_at=NOW)
+            db.add(whole)
+            await db.flush()
+            for ticket_id, title, more in (
+                    ("T-0000000001", "Rate every source in use", {"parent_id": whole.id}),
+                    ("goal-0000000b", "Answer the long letter", {"details": {"analysis": {"not_needed": "One letter."}}}),
+                    ("goal-0000000c", "Choose a present for a friend", {"private": True, "details": {"analysis": analysis}})):
+                db.add(Ticket(**{"id": uuid.uuid4(), "ticket_id": ticket_id, "kind": "goal", "origin": "test", "state": "triage", "title": title,
+                                 "description": "Why.", "private": False, "created_at": NOW, "updated_at": NOW, **more}))
+            await db.commit()
+
+        report, held = await refresh()
+        assert report["stored"] == 6 and set(held) == {("goal-0000000a", None), ("goal-0000000a", "analysis"), ("T-0000000001", None),
+                                                       ("goal-0000000b", None), ("goal-0000000c", None), ("goal-0000000c", "analysis")}
+        said = held["goal-0000000a", "analysis"]
+        assert said.content == (
+            'Goal "Review the sources of the watch", its analysis: Risks: Sites refuse robots (likelihood high, impact low), answer: Take another. '
+            "Opportunities: A list for world_watch. References: Robots rules (https://example.org/robots), It says who may read.")
+        assert "robots" not in held["goal-0000000a", None].content  # the ticket's own snippet is as it was
+        assert {key: row.sensitivity for key, row in held.items() if row.sensitivity != "internal"} == {
+            ("goal-0000000c", None): "personal", ("goal-0000000c", "analysis"): "personal"}
+        links = {(link["from"], link["to"]) for link in recorded(list(held.values())) if link["type"] == "about_ticket"}
+        whole_id = held["goal-0000000a", None].id
+        assert {(said.id, whole_id), (held["T-0000000001", None].id, whole_id)} <= links
+
+        again, _ = await refresh()
+        assert [again[key] for key in ("stored", "removed", "relinked")] == [0, 0, 0] and embedded == []
+
+        # Closed: what was learned and which risk came true. Only the rows whose text changed get a new vector.
+        learned = {**analysis, "learned": "Most of them refuse.", "risks": [{**analysis["risks"][0], "came_true": True}]}
+        await change("goal-0000000a", details={"analysis": learned})
+        report, held = await refresh()
+        assert "Learned" not in held["goal-0000000a", "analysis"].content and embedded == []  # it is still open
+        await change("goal-0000000a", state="done")
+        report, held = await refresh()
+        assert "Learned: Most of them refuse. Came true: Sites refuse robots. Risks:" in held["goal-0000000a", "analysis"].content
+        assert held["goal-0000000a", "analysis"].id == said.id and len(embedded) == 3  # the ticket, its analysis, the day it was done
+
+        # Too long for one: cut into capped parts, and the parts that are no longer needed go.
+        await change("goal-0000000a", details={"analysis": {**learned, "opportunities": [f"Chance {at} " + "word " * 70 for at in range(4)]}})
+        report, held = await refresh()
+        parts = [row for (ticket_id, part), row in held.items() if ticket_id == "goal-0000000a" and part]
+        assert len(parts) > 1 and all(len(row.content) <= memory_v2.SNIPPET_CHARS for row in parts)
+        await change("goal-0000000a", details={})
+        report, held = await refresh()
+        assert [key for key in held if key[0] == "goal-0000000a"] == [("goal-0000000a", None)]
+        assert report["removed"] == len(parts) == report["why"]["its analysis changed"] and embedded == []
+        again, _ = await refresh()
+        assert [again[key] for key in ("stored", "removed", "relinked")] == [0, 0, 0]
+
     asyncio.run(scenario())
 
 

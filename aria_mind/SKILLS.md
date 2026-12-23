@@ -131,7 +131,7 @@ api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 | `api_client` | `get_activities`, `create_thought`, `set_memory`, `get_goals` | Aria API backend |
 | `litellm` | `list_models`, `health_check`, `get_metrics`, `chat_completion` | LiteLLM management |
 | `hourly_goals` | `get_current_goals`, `set_goal`, `complete_goal`, `get_day_summary`, `clear_past_goals` | Short-term goals |
-| `tickets` | `list_tickets`, `get_ticket`, `board`, `waiting_for_operator`, `create_ticket`, `update_ticket`, `move_ticket`, `set_criterion`, `ask_check`, `create_sprint`, `plan_sprint`, `order_tickets` | Tickets: work with states, criteria, checks and sprints, beside the goal and sprint tools, which stay. Its skill guide says what each goal and sprint tool becomes |
+| `tickets` | `list_tickets`, `get_ticket`, `board`, `waiting_for_operator`, `create_ticket`, `update_ticket`, `move_ticket`, `set_criterion`, `analyse_ticket`, `ask_check`, `create_sprint`, `plan_sprint`, `order_tickets` | Tickets: work with states, criteria, risks, checks and sprints; one list with the goals. The goal and sprint tools stay. Its skill guide says what each goal and sprint tool becomes |
 
 ### 🧠 Cognitive Skills (v1.1)
 | Skill | Functions | Use For |

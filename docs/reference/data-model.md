@@ -427,7 +427,7 @@ Model `Ticket`. One unit of work. A copied goal keeps its id, its goal_id (``tic
 - Foreign keys: `parent_id` → `aria_data.tickets.id`
 - Unique: `ticket_id`
 - Indexes: `idx_tickets_state` (state), `idx_tickets_status` (status), `idx_tickets_origin` (origin), `idx_tickets_parent` (parent_id), `idx_tickets_rank` (rank)
-- Written by: `src/api/creative_tickets.py` (insert); `src/api/routers/tickets.py` (insert, update); `src/api/ticket_mirror.py` (insert, update); `src/api/tickets_migrate.py` (insert)
+- Written by: `src/api/creative_tickets.py` (insert); `src/api/routers/ticket_analysis.py` (insert); `src/api/routers/tickets.py` (insert, update); `src/api/ticket_mirror.py` (insert, update); `src/api/tickets_migrate.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_criteria
@@ -439,7 +439,7 @@ Model `TicketCriterion`. One criterion of a ticket, with the same two marks as t
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`
 - Unique: none
 - Indexes: `idx_ticket_criteria_ticket` (ticket_id, position)
-- Written by: `src/api/routers/tickets.py` (insert, update)
+- Written by: `src/api/routers/ticket_analysis.py` (insert); `src/api/routers/tickets.py` (insert, update)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_links
@@ -451,7 +451,7 @@ Model `TicketLink`. A relation from one ticket to another, of a kind of the cata
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`; `target_id` → `aria_data.tickets.id`
 - Unique: none
 - Indexes: `uq_ticket_links` (ticket_id, kind, target_id), `idx_ticket_links_target` (target_id)
-- Written by: `src/api/routers/tickets.py` (insert)
+- Written by: `src/api/routers/ticket_analysis.py` (insert); `src/api/routers/tickets.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_data.ticket_runs
