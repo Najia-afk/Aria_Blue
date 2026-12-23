@@ -91,6 +91,7 @@ const AriaTurnActivity = (() => {
         if (kind !== 'start_background_delegation') return data.status === 'cut' ? 'cut short' : 'done';
         if (!entry) return 'handed over';
         if (entry.state === 'closed') {
+            if (entry.completion?.no_answer === true) return 'no answer';
             return { done: 'done', cut: 'cut short', failed: 'failed', blocked: 'failed' }[entry.completion?.outcome] || 'result unavailable';
         }
         return entry.state === 'claimed' ? 'running' : entry.state;

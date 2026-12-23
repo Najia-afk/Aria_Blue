@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import and_, or_, select, text
 
 from aria_engine.exceptions import SessionBusy, SessionError
+from aria_engine.turn_outcome import UNANSWERED
 
 logger = logging.getLogger("aria.engine.durable_turns")
 
@@ -79,6 +80,14 @@ class _TurnLifecycle:
     started: bool = False
     completed: bool = False
     identity_token: Any = None
+    said: str | None = None  # why it has no answer, when that is known
+
+
+def no_answer(said: str) -> None:
+    """The running turn ends without an answer, and why: its last message says these words, not "interrupted"."""
+    lifecycle = _lifecycle.get()
+    if lifecycle is not None:
+        lifecycle.said = said
 
 
 async def ensure_read_committed(db) -> None:
@@ -616,18 +625,22 @@ async def complete_turn(
         assistant_message_id=assistant_message.id,
     ))
     session.active_turns = {}
+    if (metadata.get("turn_completion") or {}).get("finish_reason") == UNANSWERED:
+        from aria_engine.orchestration import take_back
+
+        await take_back(db, turn.turn_id)
     await db.commit()
     lifecycle = _lifecycle.get()
     if lifecycle is not None and lifecycle.turn == turn:
         lifecycle.completed = True
 
 
-async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> bool:
+async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID, said: str | None = None) -> bool:
     """Close a turn that no longer runs, so that its session takes the next message.
 
     The turn gets a final message that says it was interrupted; the work an agent handed on is closed
     as failed. Nothing is run again and nothing is said about what a provider or a tool still did.
-    False when the turn was already closed.
+    False when the turn was already closed. ``said``: the known reason, in place of "interrupted".
     """
     from db.models import (
         EngineChatMessage,
@@ -674,11 +687,11 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
         if origin is not None and completed is None:
             answer = EngineChatMessage(
                 id=uuid.uuid4(), session_id=sid, role="assistant", created_at=now,
-                content=STOPPED_ANSWER if stopped else INTERRUPTED_ANSWER,
+                content=STOPPED_ANSWER if stopped else said or INTERRUPTED_ANSWER,
                 metadata_json={
                     "turn_id": str(tid), "turn_phase": "final", "turn_resolution": INTERRUPTED,
                     # what a client that sends the same message again is shown
-                    "turn_completion": {"finish_reason": orchestration.STOPPED if stopped else INTERRUPTED,
+                    "turn_completion": {"finish_reason": (orchestration.STOPPED if stopped else UNANSWERED if said else INTERRUPTED),
                                         "user_message_id": str(origin.user_message_id)},
                 },
             )
@@ -697,7 +710,7 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
             entry.work_result = {
                 "status": "failed", "content": "", "content_truncated": False, "artifacts": [],
                 "artifacts_truncated": False,
-                "error": STOPPED_WORK if stopped else INTERRUPTED_WORK if adopted else NOT_STARTED_WORK,
+                "error": STOPPED_WORK if stopped else said if said and adopted else INTERRUPTED_WORK if adopted else NOT_STARTED_WORK,
                 "error_truncated": False,
             }
             entry.ended_at = now
@@ -759,6 +772,7 @@ def reset_identity_after_turn(function):
                 if lifecycle is not None and lifecycle.started and not lifecycle.completed:
                     await asyncio.shield(settle_turn(
                         self._db_factory, lifecycle.turn.session_id, lifecycle.turn.turn_id,
+                        *([lifecycle.said] if lifecycle.said else []),
                     ))
             except Exception:
                 logger.exception("Could not close an unfinished turn; settle_abandoned_turns tries again")

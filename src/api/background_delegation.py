@@ -261,7 +261,9 @@ class BackgroundDelegationWorker:
             report = turn_report({
                 "content": response.content, "finish_reason": response.finish_reason,
                 "tool_calls": response.tool_calls, "tool_results": response.tool_results,
+                "tools_expected": claim.get("tools_expected"),
             })
+            report.pop("error", None)  # read from the stored answer when the outcome is recorded
         except asyncio.CancelledError:
             if not task.done():
                 self._late_tasks.add(task)

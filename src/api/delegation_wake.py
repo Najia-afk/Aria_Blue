@@ -18,6 +18,7 @@ from datetime import datetime, timedelta
 from sqlalchemy import func, select
 
 from aria_engine import memory_scope, orchestration
+from aria_engine.turn_outcome import UNANSWERED
 from db.models import EngineChatMessage, EngineChatSession, Ticket, TicketEvent, TicketQueueEntry as Entry
 
 logger = logging.getLogger("aria.api.delegation_wake")
@@ -217,7 +218,9 @@ class Waker:
             logger.warning("Wake-up of session %s failed: %s", session_id, type(exc).__name__)
             await self._failed(entry_ids)
             return
-        if telegram:
+        if answer.finish_reason == UNANSWERED:
+            await self._failed(entry_ids)
+        elif telegram:
             await self._send(answer)
 
     async def _failed(self, entry_ids) -> None:

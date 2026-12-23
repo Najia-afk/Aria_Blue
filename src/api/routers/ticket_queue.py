@@ -629,7 +629,7 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
     return {
         "entry_kind": "chat", "entry": str(entry.id), "agent_id": target, "session_id": str(child_id),
         "parent_session_id": str(parent_id), "request_class": entry.request_class,
-        "idempotency_key": str(entry.claim_key), "prompt": prompt, "enable_tools": True,
+        "idempotency_key": str(entry.claim_key), "prompt": prompt, "enable_tools": True, "tools_expected": bool(payload.get("tools")),
         "claim_generation": str(entry.claim_generation), "reserved_turn_id": str(entry.reserved_turn_id),
         "lease_expires_at": entry.lease_expires_at.isoformat(),
         "timeout_seconds": int(_delegation().DELEGATE_BUDGET["max_seconds"]) + int(_settings()["message_margin_seconds"]),
@@ -663,6 +663,8 @@ async def _durable_chat_final(db: AsyncSession, entry: TicketQueueEntry):
         "finish_reason": completion.get("finish_reason"),
         "tool_calls": final.tool_calls or [],
         "tool_results": final.tool_results or [],
+        "content": final.content or "",
+        "tools_expected": bool((entry.work_payload or {}).get("tools")),
     })
     return final, outcome
 
@@ -720,7 +722,7 @@ async def _finish_chat_entry(
         return {"entry": str(entry.id), "state": entry.state, "result": entry.work_result, "repeated": True}
     if entry.state not in (CLAIMED, "unknown"):
         raise HTTPException(409, "Background work is not claimed.")
-    content_source, artifacts_source = body.content or "", body.artifacts
+    content_source, artifacts_source, why = body.content or "", body.artifacts, None
     if status != "unknown":
         if entry.reservation_adopted_at is None or entry.reserved_turn_id is None:
             raise HTTPException(409, "The claimed specialist turn was not adopted.")
@@ -730,7 +732,7 @@ async def _finish_chat_entry(
         final, outcome = durable
         if outcome["status"] != status or (final.content or "") != content_source or body.error:
             raise HTTPException(409, "The reported outcome does not match the durable specialist answer.")
-        content_source, artifacts_source = final.content or "", outcome["artifacts"]
+        content_source, artifacts_source, why = final.content or "", outcome["artifacts"], outcome.get("reason")
     content = content_source[:100000]
     artifacts = _reported(artifacts_source)
     result = {
@@ -738,6 +740,7 @@ async def _finish_chat_entry(
         "artifacts": artifacts, "artifacts_truncated": artifacts != artifacts_source,
         "error": (body.error or "")[:1000] or None,
         "error_truncated": len(body.error or "") > 1000,
+        **({"reason": why} if why else {}),
     }
     entry.work_result = result
     entry.state = "unknown" if status == "unknown" else CLOSED

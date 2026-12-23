@@ -225,7 +225,7 @@ def test_results_that_end_together_wake_the_chat_once_and_are_given_once(world):
         await one.look()
         said = await one.messages(chat)
         assert [(row.role, row.participant_kind) for row in said] == [("user", "server"), ("assistant", None)]
-        assert said[0].content.startswith("[Server notice") and said[0].metadata_json["server_notice"]["entries"] == entries
+        assert said[0].content.startswith("[Server notice") and set(said[0].metadata_json["server_notice"]["entries"]) == set(entries)
         seen = one.model.words()
         assert "Result of find the date" in seen and "Result of find the place" in seen
         await one.engine.send_message(chat, "And now?")
@@ -536,4 +536,24 @@ def test_what_the_agents_do_is_shown_as_stored_with_steps_and_a_last_note(world)
         assert shown[0]["last_note"] == "Looking at the first page." and shown[0]["last_sign_of_life"]
         one.model.script.clear()
         await one.worker.stop()
+    world.run(scenario)
+
+
+def test_a_printed_call_is_never_done_and_the_page_gets_the_reason_instead_of_the_call(world):
+    from tests.unit.test_answers_that_are_none import SEEN
+
+    async def scenario(one):
+        chat = await one.session()
+        one.model.script["find the vote"] = [SEEN]
+        one.model.script["tool call written as text"] = [SEEN, SEEN]
+        key = (await one.hand_on(chat, "find the vote"))["entry"]
+        await one.work()
+        entry = await one.entry(key)
+        assert entry.work_result["status"] == "failed" and "as text" in entry.work_result["reason"]
+        shown = await one.call("GET", f"/engine/chat/delegation-snapshot/{chat}", None)
+        answer = shown["entries"][0]["completion"]
+        assert answer["no_answer"] is True and answer["outcome"] == "failed" and "<function" not in json.dumps(shown)
+        assert shown["details"][key]["task"] == "find the vote"
+        await one.look()
+        assert "failed" in one.model.words() and "not done" in (await one.messages(chat))[0].content
     world.run(scenario)

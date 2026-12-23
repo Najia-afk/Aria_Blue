@@ -296,7 +296,10 @@ def test_snapshot_contains_all_agents_and_unresolved_abandoned(store):
     assert sum(row["state"] == "abandoned" for row in snapshot["entries"]) == 2
 
 
-def test_latest_terminal_uses_end_time_and_includes_unknown_time(store):
+def test_latest_terminal_uses_end_time_and_includes_unknown_time(store, monkeypatch):
+    import delegation_projection
+
+    monkeypatch.setattr(delegation_projection, "_TERMINAL_PER_AGENT", 1)
     table = store.tables[TicketQueueEntry]
     previous = uuid.uuid4()
     unknown_time = uuid.uuid4()

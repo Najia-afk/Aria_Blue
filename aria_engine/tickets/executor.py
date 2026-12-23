@@ -33,7 +33,8 @@ def turn_report(response: dict[str, Any]) -> dict[str, Any]:
 
     # The outcome of a delegated turn is read by the agent manager's own rule; it uses no state of the skill.
     outcome = AgentManagerSkill._delegate_outcome(AgentManagerSkill.__new__(AgentManagerSkill), response)
-    return {"status": outcome["status"], "artifacts": outcome["artifacts"], "content": response.get("content") or ""}
+    return {"status": outcome["status"], "artifacts": outcome["artifacts"], "content": response.get("content") or "",
+            **({"error": outcome["reason"]} if outcome["status"] == FAILED else {})}
 
 
 class TicketExecutor:
@@ -124,7 +125,7 @@ class TicketExecutor:
             return {"status": FAILED, "error": f"{type(exc).__name__}: {exc}".rstrip(": ")}
         if status != 200 or not isinstance(answer, dict):
             return {"status": FAILED, "error": f"HTTP {status}: {str((answer or {}).get('detail', answer))[:300]}"}
-        return turn_report(answer)
+        return turn_report({**answer, "tools_expected": True})  # a ticket's result is saved with a tool
 
     async def _close(self, http: Any, claimed: dict, report: dict[str, Any]) -> bool:
         """The closing call. Sent again with the same key until the API answered it: the key makes it one write."""

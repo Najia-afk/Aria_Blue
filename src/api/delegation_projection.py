@@ -2,7 +2,7 @@
 
 This is not a historical receipt. The dashboard has no login; enabling it exposes results to
 anyone who can reach the dashboard proxy or holds its standard API key.
-One SELECT returns every active entry and latest terminal entry per agent without
+One SELECT returns every active entry and the latest terminal entries per agent without
 a cap. Its potentially unbounded cost is an activation blocker. Results are
 current only at the read snapshot; clients must hide stale results on errors,
 scope loss, session changes, and known erasure. Delivered results cannot be revoked.
@@ -17,6 +17,7 @@ from aria_engine import memory_scope
 from aria_engine.durable_turns import INTERRUPTED
 from aria_engine.tickets.delegation_guard import chat_child_matches
 from aria_engine.tool_registry import metadata_marks_isolated
+from aria_engine.turn_outcome import UNANSWERED, fault_of, unanswered
 from aria_models import workspace
 from aria_skills.agent_manager import AgentManagerSkill
 from db.models import (
@@ -30,6 +31,7 @@ from db.models import (
 )
 
 _CONTENT_LIMIT = 100000
+_TERMINAL_PER_AGENT = 5  # tasks run side by side: the newest one that ended would hide the others
 _STATES = frozenset({"queued", "claimed", "unknown", "withdrawn", "abandoned", "not_started"})
 _ACTIVE_STATES = ("queued", "claimed", "unknown", "abandoned")
 _BINDING_TRIGGERS = text("""
@@ -101,7 +103,7 @@ def _snapshot_statement(parent_id):
             entry.queued_by_session == parent.id,
             entry.entry_kind == "chat",
             or_(entry.state.in_(_ACTIVE_STATES), entry.ended_at.is_(None), entry.id.in_(
-                select(ranked_terminal.c.id).where(ranked_terminal.c.position == 1),
+                select(ranked_terminal.c.id).where(ranked_terminal.c.position <= _TERMINAL_PER_AGENT),
             )),
         ))
         .outerjoin(child, child.id == entry.session_id)
@@ -185,6 +187,16 @@ def _completion(entry, child, origin, completion, answer, input_message):
         "tool_calls": answer.tool_calls or [],
         "tool_results": answer.tool_results or [],
     })
+    fault = fault_of(answer.content)
+    if fault or details.get("finish_reason") == UNANSWERED or (entry.work_result or {}).get("status") == "failed":
+        # Never the raw text of a call: that there is no answer, and why. Older entries were stored as done or cut.
+        return {
+            "session_id": str(child.id), "turn_id": str(entry.reserved_turn_id), "assistant_message_id": str(answer.id),
+            "completed_at": completion.completed_at.isoformat() if completion.completed_at else None,
+            "outcome": "cut" if outcome["status"] == "cut" else "failed", "no_answer": True,
+            "answer": {"content_truncated": False, "content": unanswered(fault, bool(answer.tool_calls)) if fault
+                       else (entry.work_result or {}).get("reason") or answer.content},
+        }
     result = entry.work_result
     content = answer.content[:_CONTENT_LIMIT]
     truncated = len(answer.content) > len(content)
@@ -256,7 +268,7 @@ def _project_row(row, now):
 
 
 async def dashboard_delegation_snapshot(db, parent_id):
-    """Return all active entries and the latest terminal entry per agent from one SELECT."""
+    """Return all active entries and the latest terminal entries per agent from one SELECT."""
     rows = (await db.execute(_snapshot_statement(parent_id))).all()
     empty = {"parent_session_id": str(parent_id), "scope_available": False,
              "complete": True, "entries": []}

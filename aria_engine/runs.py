@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import func, select, update
 
-from aria_engine.turn_outcome import TURN_CUT
+from aria_engine.turn_outcome import TURN_CUT, UNANSWERED
 
 logger = logging.getLogger("aria.engine.runs")
 
@@ -49,7 +49,7 @@ def outcome_of(result) -> str:
     ``result`` is a ChatResponse, or the body that the message route answered with.
     """
     finish = result.get("finish_reason") if isinstance(result, dict) else getattr(result, "finish_reason", None)
-    return CUT if finish == TURN_CUT else SUCCESS
+    return CUT if finish == TURN_CUT else FAILED if finish == UNANSWERED else SUCCESS
 
 
 def _as_uuid(value) -> uuid.UUID | None:
@@ -244,7 +244,8 @@ def ends_its_run(turn):
                     await _end_failed(self._db_factory, f"{type(exc).__name__}: {exc}".rstrip(": "))
                 raise
             if _ended_by_engine.get():
-                await end_run(self._db_factory, outcome_of(response))
+                outcome = outcome_of(response)
+                await end_run(self._db_factory, outcome, response.content if outcome == FAILED else None)
             return response
         finally:
             _current.reset(tokens[0])

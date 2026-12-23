@@ -16,6 +16,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Column `aria_data.ticket_queue.work_state` (JSONB, default `{}`), added at the next start of the API.
 
 ### Fixed
+- A turn that ends without an answer (empty text, or a tool call printed as text, also cut off) is asked once more, also after its budget is used, and is then recorded as not done with the plain reason: turn, job, delegation and ticket run. A printed call is never run.
+- A model that did not answer is said in those words instead of "interrupted". A provider that refuses the tool schemas (`structural_tag grammar is over 65536 bytes`) is asked again through the router.
+- The chat page shows no raw call as the answer of delegated work: it says that there is none and why, with the sub-session and "Ask again". The block of delegated work stands at the turn that started it, with one line at the top while it is out of view. Long titles in the session list end before the buttons.
 - A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
 - The user message of the running turn is never dropped. A turn with large tool results could lose its task and answer with a greeting. The tool results are shortened first, and one result takes at most an eighth of what the model takes; the stored result stays whole.
 - `memory_compression__compress_session` says what it reads: the activity log, not a conversation.

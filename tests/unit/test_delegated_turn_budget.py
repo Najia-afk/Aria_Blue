@@ -170,11 +170,13 @@ def turn(monkeypatch):
     monkeypatch.setattr(chat_engine, "log_model_usage", _no_telemetry, raising=False)  # the gateway records usage since S-166
     monkeypatch.setattr(chat_engine, "log_skill_invocation", _no_telemetry)
 
-    def _run(replies, budget, tool_seconds=0.0, tool_result=None, executions=None):
+    def _run(replies, budget, tool_seconds=0.0, tool_result=None, executions=None, asked=None):
         requests = []
 
         async def _complete(**kwargs):
             requests.append(kwargs["tools"])
+            if asked is not None:
+                asked.append(list(kwargs["messages"]))
             return replies.pop(0)
 
         async def _execute(tool_call_id, function_name, arguments):

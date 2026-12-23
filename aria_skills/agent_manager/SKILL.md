@@ -83,7 +83,8 @@ the refusal does not open the sub-agent circuit. Without `model` the default mod
 `spawn_focused_agent` and `send_to_agent` return the outcome, not the delegate's transcript:
 - `content` — the delegate's answer, in full
 - `status` — `done`; `cut` (the engine stopped it at its iteration or time limit, see `reason`);
-  `failed` (the reason is in `error`)
+  `failed` (the reason is in `error`): also when the delegate gave no answer, printed a tool call as text,
+  or only greeted although the task needs a tool
 - `artifacts` — paths returned by its successful `api_client__write_artifact` calls
 - `tool_calls_count`, `iterations` — how much it did
 - `session_id`, `transcript_tool` — where the rest is

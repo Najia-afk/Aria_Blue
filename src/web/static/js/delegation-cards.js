@@ -12,6 +12,7 @@ const AriaDelegationCards = (() => {
         cut: 'Cut short',
         failed: 'Failed',
         blocked: 'Blocked',
+        no_answer: 'Stopped before it had an answer',
     };
     const FINAL = new Set(['done', 'cut', 'failed', 'blocked']);
 
@@ -75,7 +76,9 @@ const AriaDelegationCards = (() => {
         const status = document.createElement('p');
         const final = FINAL.has(card.state);
         const showResult = final && hasIdentity(parent, card) && typeof card.content === 'string';
-        status.textContent = final && !showResult ? 'Result unavailable — lineage not established.' : LABELS[card.state];
+        status.className = 'delegation-card-state';
+        status.textContent = final && !showResult ? 'Result unavailable — lineage not established.'
+            : LABELS[card.no_answer === true ? 'no_answer' : card.state];
         article.append(heading, status);
         const about = card.about;
         if (about) article.append(...aboutNodes(card, about));
@@ -95,6 +98,27 @@ const AriaDelegationCards = (() => {
                 note.textContent = 'Result truncated.';
                 article.append(note);
             }
+        }
+        if (about && final) {
+            const actions = document.createElement('p');
+            actions.className = 'delegation-card-actions';
+            const child = card.identity && card.identity.child_session_id;
+            if (typeof child === 'string' && UUID.test(child)) {
+                const link = document.createElement('a');
+                link.href = `/chat/${encodeURIComponent(child)}`;
+                link.textContent = 'Open the sub-session';
+                actions.append(link);
+            }
+            if (card.onAskAgain && about.task && (card.no_answer === true || card.state !== 'done')) {
+                const again = document.createElement('button');
+                again.type = 'button';
+                again.className = 'page-btn delegation-card-again';
+                again.textContent = 'Ask again';
+                again.title = 'Write the request into the message field; you send it';
+                again.onclick = () => card.onAskAgain(card.agent_id, about.task);
+                actions.append(again);
+            }
+            article.append(actions);
         }
         return article;
     }
@@ -143,6 +167,7 @@ const AriaDelegationCards = (() => {
             agent_id: entry.agent_id,
             state: completion.outcome,
             terminal_time_known,
+            no_answer: completion.no_answer === true,
             content: completion.answer.content,
             content_truncated: completion.answer.content_truncated,
             identity: {
@@ -154,13 +179,14 @@ const AriaDelegationCards = (() => {
         return hasIdentity(parent, card) ? card : unavailable;
     }
 
-    function snapshotView(host, { onStop = null } = {}) {
+    function snapshotView(host, { onStop = null, onAskAgain = null, onDrawn = null } = {}) {
         const guard = requestGuard();
         let shown = '';
         function clear() {
             shown = '';
             host.replaceChildren();
             host.hidden = true;
+            if (onDrawn) onDrawn([]);
         }
         function fail(request) {
             if (!guard.current(request)) return false;
@@ -210,7 +236,7 @@ const AriaDelegationCards = (() => {
                         groups.set(card.agent_id, group);
                     }
                     const about = snapshot.details && snapshot.details[card.entry_id];
-                    groups.get(card.agent_id).append(render(request.session, about ? { ...card, about, onStop } : card));
+                    groups.get(card.agent_id).append(render(request.session, about ? { ...card, about, onStop, onAskAgain } : card));
                 }
                 nodes.push(...groups.values());
                 const scrolled = host.scrollTop;
@@ -218,6 +244,7 @@ const AriaDelegationCards = (() => {
                 host.scrollTop = scrolled;
                 host.hidden = nodes.length === 0;
                 shown = request.session;
+                if (onDrawn) onDrawn(snapshot.entries);
                 return true;
             },
             invalidate() {
@@ -227,7 +254,15 @@ const AriaDelegationCards = (() => {
         };
     }
 
-    return { render, requestGuard, snapshotView };
+    /** One line for the work that stands out of view: "2 at work, 1 done · creator, analyst". */
+    function summary(entries) {
+        const open = entries.filter(entry => ['queued', 'claimed'].includes(entry.state)).length;
+        const over = entries.length - open;
+        const agents = [...new Set(entries.map(entry => entry.agent_id))].join(', ');
+        return `Delegated work: ${[open ? `${open} at work` : '', over ? `${over} ended` : ''].filter(Boolean).join(', ')} · ${agents}`;
+    }
+
+    return { render, requestGuard, snapshotView, summary };
 })();
 
 if (typeof module !== 'undefined') module.exports = AriaDelegationCards;

@@ -91,6 +91,7 @@ from aria_engine.allowance import AGENT, CLASS_KEY, REFUSAL_MARK, SKIP_MARK, job
 from aria_engine.job_attributes import CATCH_UP_KEY, DELIVER_KEY, THOUGHT_KEY
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SchedulerError
+from aria_engine.turn_outcome import UNANSWERED
 from aria_engine.metrics import METRICS
 from aria_engine.seed_text import MIN_ANSWER_CHARS, thought_text
 from aria_engine.session_titles import (
@@ -1318,6 +1319,8 @@ class EngineScheduler:
                             f"Job {job_id} message failed: HTTP {msg_resp.status} — {body}"
                         )
                     result = await msg_resp.json()
+                if result.get("finish_reason") == UNANSWERED:
+                    raise SchedulerError(str(result.get("content") or "The turn ended without an answer."))
             except (Exception, asyncio.CancelledError):
                 logger.warning("Job %s: retained failed session %s for diagnosis", job_id, session_id)
                 raise

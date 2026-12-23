@@ -343,3 +343,74 @@ def test_activity_reloaded_history_matches_live_order_and_falls_back_without_bou
     graph.locator(".execution-graph-toggle").click()
     assert graph.locator(".execution-graph-container canvas").count() == 1
     assert errors == []
+
+
+def _delegated(count, no_answer=False):
+    """The turn that handed on ``count`` tasks, with later talk below it, and the snapshot of that work."""
+    entries, details, calls, results = [], {}, [], []
+    for at in range(count):
+        def key(kind, at=at):
+            return f"{kind}{at:07d}-1111-4111-8111-111111111111"
+        words = "There is no answer to this: the model wrote a tool call as text." if no_answer else f"Result {at}. " + "words " * 60
+        entries.append({
+            "entry_id": key("a"), "agent_id": "creator" if at % 2 else "analyst", "state": "closed", "terminal_time_known": True,
+            "claim_generation": key("b"), "reserved_turn_id": key("c"), "child_session_id": key("d"), "adopted": True,
+            "completion": {"session_id": key("d"), "turn_id": key("c"), "assistant_message_id": key("e"), "no_answer": no_answer,
+                           "outcome": "failed" if no_answer else "done", "answer": {"content": words, "content_truncated": False}}})
+        details[key("a")] = {"state": "failed" if no_answer else "done", "task": f"Find date {at}"}
+        calls.append({"id": f"call{at}", "function": {"name": "agent_manager__start_background_delegation",
+                                                     "arguments": json.dumps({"task": f"Find date {at}", "focus": "research"})}})
+        results.append({"tool_call_id": f"call{at}", "name": calls[-1]["function"]["name"], "success": True,
+                        "content": json.dumps({"success": True, "data": {"entry": key("a"), "state": "queued"}})})
+    talk = [{"id": f"m{at}", "role": "user" if at % 2 else "assistant", "content": f"Line {at} " + "talk " * 40,
+             "created_at": f"2026-12-22T10:{at:02d}:00+00:00"} for at in range(2, 30)]
+    history = [{"id": "m0", "role": "user", "content": "Find them", "created_at": "2026-12-22T10:00:00+00:00"},
+               {"id": "m1", "role": "assistant", "content": "Handed on.", "created_at": "2026-12-22T10:01:00+00:00",
+                "tool_calls": calls, "tool_results": results}, *talk]
+    return history, {"parent_session_id": SESSION, "scope_available": True, "complete": True, "entries": entries, "details": details}
+
+
+@pytest.mark.parametrize("width,height", [(1280, 800), (390, 760)])
+@pytest.mark.parametrize("count", [1, 5])
+def test_delegated_work_stands_at_its_turn_and_one_line_says_so_when_it_is_out_of_view(page, count, width, height):
+    page.set_viewport_size({"width": width, "height": height})
+    history, snapshot = _delegated(count, no_answer=True)
+    page.route("**/delegation-snapshot/**", lambda route: route.fallback())
+    errors = open_chat(page, history)
+    page.route("**/delegation-snapshot/**", lambda route: route.fulfill(
+        status=200, content_type="application/json", body=json.dumps(snapshot)))
+    page.wait_for_selector("#delegationSnapshot .delegation-card", state="attached", timeout=9000)
+    page.evaluate("() => { const list = document.getElementById('chatMessages'); list.style.scrollBehavior = 'auto'; list.scrollTop = list.scrollHeight; }")
+    page.wait_for_selector("#delegationLine:not([hidden])")
+    seen = page.evaluate("""() => {
+        const line = document.getElementById('delegationLine'), block = document.getElementById('delegationSnapshot');
+        return { height: line.getBoundingClientRect().height, text: line.textContent,
+                 after: !!block.previousElementSibling?.querySelector('.handed-over, .tool-call-card'),
+                 wide: document.documentElement.scrollWidth <= innerWidth };
+    }""")
+    assert seen["height"] < 32 and f"{count} ended" in seen["text"] and seen["after"] and seen["wide"]
+    page.click("#delegationLine")
+    page.wait_for_selector("#delegationLine", state="hidden")
+    assert page.locator("#delegationSnapshot").inner_text().count("Stopped before it had an answer") == count
+    if folder := os.environ.get("ARIA_SCREENSHOTS"):
+        page.screenshot(path=f"{folder}/delegated-{count}-{width}.png")
+    page.locator(".delegation-card-again").first.click()
+    assert "Find date" in page.input_value("#chatInput")
+    assert errors == []
+
+
+@pytest.mark.parametrize("width", [390, 1280])
+def test_a_long_title_of_the_session_list_ends_before_the_buttons_of_its_row(page, width):
+    page.set_viewport_size({"width": width, "height": 800})
+    open_chat(page, [])
+    gap = page.evaluate("""() => {
+        const list = document.querySelector('#sessionList, .session-list'); let shown = list;
+        for (; shown; shown = shown.parentElement) if (getComputedStyle(shown).display === 'none') shown.style.display = 'block';
+        list.innerHTML = `<div class="session-item"><div class="session-item-title"><span>${'A very long title '.repeat(20)}</span></div>
+            <div class="session-item-actions"><button class="session-action-btn">a</button><button class="session-action-btn">b</button></div></div>`;
+        const title = list.querySelector('.session-item-title'), box = title.getBoundingClientRect();
+        const end = box.right - parseFloat(getComputedStyle(title).paddingRight);
+        return { gap: list.querySelector('.session-item-actions').getBoundingClientRect().left - end,
+                 dots: getComputedStyle(title).textOverflow };
+    }""")
+    assert gap["gap"] >= 2 and gap["dots"] == "ellipsis"

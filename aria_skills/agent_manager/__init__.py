@@ -15,7 +15,7 @@ from typing import Any
 
 from aria_engine.limits import LIMITS
 from aria_engine.exceptions import ALLOWANCE_REFUSED
-from aria_engine.turn_outcome import TURN_CUT
+from aria_engine.turn_outcome import TURN_CUT, UNANSWERED, fault_of, only_greets, unanswered
 from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
 from aria_skills.latency import log_latency
@@ -478,6 +478,7 @@ class AgentManagerSkill(BaseSkill):
         "turn itself: content is its last text or its closing summary, and the task may be "
         "unfinished."
     )
+    NOT_ADDRESSED = "The delegate greeted and offered help instead of doing the task: it called no tool, and the task needs one."
     TRANSCRIPT_REFUSED = (
         "No transcript: no session of yours started this session, or the id names no session. "
         "A transcript is read by the agent that delegated it, in the session that delegated it "
@@ -508,12 +509,21 @@ class AgentManagerSkill(BaseSkill):
     def _delegate_outcome(self, response_data: dict[str, Any]) -> dict[str, Any]:
         """How a delegate's turn ended, in place of its transcript.
 
-        status is what the engine reports: done, or cut when it ended the tool loop itself.
+        status is what the engine reports: done, or cut when it ended the tool loop itself. failed: there is
+        no answer; or, where ``tools_expected`` says that the task needs a tool, none was called and the
+        answer is a greeting.
         """
         results = [r for r in (response_data.get("tool_results") or []) if isinstance(r, dict)]
         outcome: dict[str, Any] = {"status": "done"}
         if response_data.get("finish_reason") == TURN_CUT:
             outcome = {"status": "cut", "reason": self.CUT_REASON}
+        content = response_data.get("content")
+        if response_data.get("finish_reason") == UNANSWERED:
+            outcome = {"status": "failed", "reason": content or unanswered("the turn ended without one")}
+        elif isinstance(content, str) and (fault := fault_of(content)):
+            outcome = {"status": "failed", "reason": unanswered(fault, bool(results))}
+        elif response_data.get("tools_expected") and not response_data.get("tool_calls") and only_greets(content):
+            outcome = {"status": "failed", "reason": self.NOT_ADDRESSED}
         outcome.update(
             artifacts=self._written_paths(results),
             tool_calls_count=len(response_data.get("tool_calls") or []),
@@ -688,6 +698,11 @@ class AgentManagerSkill(BaseSkill):
                     )
 
             # 4. Return the answer and how the turn ended; the transcript stays in the session
+            outcome = self._delegate_outcome({**response_data, "tools_expected": bool(tools)})
+            if outcome["status"] == "failed":
+                failed = self._delegation_failed(outcome["reason"], session_id)
+                failed.data.update(agent_id=agent_id, artifacts=outcome["artifacts"], tool_calls_count=outcome["tool_calls_count"])
+                return failed
             return SkillResult.ok({
                 "session_id": session_id,
                 "agent_id": agent_id,
@@ -697,7 +712,7 @@ class AgentManagerSkill(BaseSkill):
                 "model": resp_model,
                 "persistent": persistent,
                 "content": content,
-                **self._delegate_outcome(response_data),
+                **outcome,
                 "total_tokens": total_tokens,
                 "cost_usd": response_data.get("cost_usd", 0),
             })
@@ -833,10 +848,15 @@ class AgentManagerSkill(BaseSkill):
                 tokens=response_data.get("total_tokens", 0),
             )
 
+            outcome = self._delegate_outcome(response_data)
+            if outcome["status"] == "failed":
+                failed = self._delegation_failed(outcome["reason"], session_id)
+                failed.data.update(artifacts=outcome["artifacts"], tool_calls_count=outcome["tool_calls_count"])
+                return failed
             return SkillResult.ok({
                 "session_id": session_id,
                 "content": response_data.get("content", ""),
-                **self._delegate_outcome(response_data),
+                **outcome,
                 "model": response_data.get("model", ""),
                 "total_tokens": response_data.get("total_tokens", 0),
                 "cost_usd": response_data.get("cost_usd", 0),
