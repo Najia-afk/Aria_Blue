@@ -64,9 +64,10 @@ EXECUTOR_PACKET_NOTE = (
 # Written by the server, after the rules of a delegated turn (aria_skills/agent_manager).
 PACKET_TASK = (
     "work on the ticket of the packet below, which the orchestrator queued for you. Meet its criteria that are "
-    "not met yet; read the files its paths name. Save what you produce with {write_tool} and answer with the "
-    "returned path and the evidence for each criterion. If you cannot do it, answer '{blocked} <reason>'. Do "
-    "not move, close or edit the ticket: the server records your answer on it."
+    "not met yet; read the files its paths name. Save the result with {write_tool}, the packet's ticket_id and "
+    "filename 'result.md', the one file that is read; working files go to the same ticket_id under other names. "
+    "Answer with the returned path and the evidence for each criterion. If you cannot do it, answer "
+    "'{blocked} <reason>'. Do not move, close or edit the ticket: the server records your answer on it."
 )
 # S-272: added for an entry that a schedule of the orchestrator queued.
 OCCURRENCE_TASK = (

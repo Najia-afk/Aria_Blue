@@ -39,6 +39,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
 
 ### Added
+- Page Results (`/results`, Work menu) and `GET /results`: one document for each finished ticket, letters, and news with its source, newest first, with one sentence each. Read and unread are kept in the browser.
+- One folder per ticket: `api_client__write_artifact` takes `ticket_id` and writes to `tickets/<ticket_id>-<short-title>/`; `result.md` is the one file to read. Work cycle, delegates and the ticket queue use it. New category `letters`.
+- `api_client__archive_artifact` moves a working file to `archive/<year-month>/` without consent; the old path still reads it, `undo` brings it back, and it is removed after 90 days.
+- Machine files of `aria_memories/` clean themselves: `retention.files` of the workspace catalog, run hourly by the API; `cleanup_commands.py workspace-files` shows the next pass.
+- `scripts/tidy_workspace.py` brings an older `aria_memories/` into the short set of folders: dry run by default, with a manifest that undoes it.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.
@@ -56,6 +61,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Settings that nothing read: the X cookie login, SMTP, NUC and Tor proxy names.
 
 ### Changed
+- `notes_tidy` archives instead of asking for a delete that the consent gate always refused. `maintenance_cycle` logs an activity and writes no file.
+- The file a goal update names as `deliverable_path` is kept as an event of its ticket.
 - The knowledge graph query log is kept for 90 days.
 - A turn started by an external peer has no tools and no slash commands.
 - Entity and traversal caches default to 24 hours, with scoped keys, source-age metadata, refresh race guards and immediate local invalidation. Other processes can remain stale until expiry or explicit refresh.

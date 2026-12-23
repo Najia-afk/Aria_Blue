@@ -5,6 +5,7 @@ Exposes the MemoryManager's file artifact system as REST endpoints so that
 Aria can save research, diary entries, plans, and other persistent files
 via the API layer (respecting the 5-layer architecture constraint).
 """
+import asyncio
 import hashlib
 import json
 import logging
@@ -20,6 +21,7 @@ from pydantic import BaseModel
 
 import workspace_history
 from aria_models import workspace as workspace_catalog
+from aria_models import workspace_files
 
 router = APIRouter(tags=["Artifacts"])
 logger = logging.getLogger("aria.api.artifacts")
@@ -175,6 +177,18 @@ class ArtifactWriteRequest(BaseModel):
     category: str = "memory"
     subfolder: str | None = None
     mode: str | None = None
+    ticket_id: str | None = None
+
+
+async def _in_ticket_folder(body: ArtifactWriteRequest, request: Request) -> ArtifactWriteRequest:
+    """The same write inside the folder of its ticket: tickets/<ticket_id>-<short-title>/[<subfolder>/]<filename>."""
+    import ticket_folders
+
+    folder = await ticket_folders.folder_of(body.ticket_id, request, _storage_root())
+    filename = body.filename
+    if body.subfolder:
+        filename = f"{body.subfolder.strip('/')}/{filename.lstrip('/')}"
+    return body.model_copy(update={"category": workspace_files.TICKETS, "subfolder": folder, "filename": filename})
 
 
 def _write_receipt(filepath: Path, with_tail: bool = False) -> dict:
@@ -208,7 +222,9 @@ async def write_artifact(body: ArtifactWriteRequest, request: Request, backgroun
     The answer is a receipt of the file as it is on disk: ``size`` (bytes), ``lines``,
     ``sha256``, ``head`` and whether an existing file was ``replaced`` or ``appended`` to.
     ``mode`` is optional: ``create`` refuses to overwrite, ``append`` adds to the end,
-    ``replace`` (and no mode at all) overwrites. ``commit`` is there when the change was recorded
+    ``replace`` (and no mode at all) overwrites. With ``ticket_id`` the file goes into the folder of
+    that ticket or goal, tickets/<ticket_id>-<short-title>/, and ``category`` is not needed:
+    ``result.md`` there is the one file to read. ``commit`` is there when the change was recorded
     in the history of the file (GET /workspace/history), with the calling agent as author.
     """
     if body.mode is not None and body.mode not in WRITE_MODES:
@@ -216,6 +232,10 @@ async def write_artifact(body: ArtifactWriteRequest, request: Request, backgroun
             status_code=400,
             detail=f"Invalid mode '{body.mode}'. Allowed: {', '.join(WRITE_MODES)}; omit it to write or overwrite.",
         )
+    if body.ticket_id and body.ticket_id.strip():
+        for segment in filter(None, (body.filename, body.subfolder)):
+            _validate_path_segment(segment)
+        body = await _in_ticket_folder(body, request)
     if body.category not in ALLOWED_CATEGORIES:
         raise HTTPException(
             status_code=400,
@@ -327,6 +347,13 @@ async def write_artifact(body: ArtifactWriteRequest, request: Request, backgroun
     except Exception as e:
         logger.warning("Artifact write failed: %s", e)
         raise HTTPException(status_code=500, detail=f"Failed to write artifact: {e}")
+
+
+def _moved(path: str) -> dict | None:
+    """What the record of moves says about a path where no file is: {to, at, reason, removed_at}; None without an entry."""
+    entry = workspace_files.moved_to(_storage_root(), path.removeprefix("aria_memories/"))
+    return entry and {"to": entry["to"], "at": entry["at"], "reason": entry.get("reason") or None,
+                      "removed_at": entry.get("purged_at")}
 
 
 def _resolve_artifact_miss(category: str, filename: str) -> Path:
@@ -448,7 +475,8 @@ async def read_artifact(
 
     Falls back to aria_memories/<filename> (root level) so that root files
     like HEARTBEAT.md are reachable via any category prefix, then to
-    _resolve_artifact_miss. When the file was found anywhere other than the
+    the record of moves (a file that was archived is read where it is now, and ``moved``
+    says where and when it went), then to _resolve_artifact_miss. When the file was found anywhere other than the
     requested path, the response carries ``resolved_from`` (the requested path).
 
     With ``offset`` or ``limit`` (characters) ``content`` is that part of the
@@ -469,7 +497,7 @@ async def read_artifact(
         )
 
     requested = f"{category}/{filename}"
-    resolved_from = None
+    resolved_from = moved = None
     filepath = ARIA_MEMORIES_PATH / category / filename
     if not filepath.exists():
         resolved_from = requested
@@ -477,7 +505,14 @@ async def read_artifact(
         root_filepath = ARIA_MEMORIES_PATH / filename
         if root_filepath.exists() and root_filepath.is_file():
             filepath = root_filepath
+        elif (moved := _moved(requested)) and moved["removed_at"]:
+            raise HTTPException(status_code=404, detail=(
+                f"Artifact not found: {requested}. It was archived as {moved['to']} on {moved['at'][:10]} and removed on "
+                f"{moved['removed_at'][:10]}, after its period. artifact_history may still show what it held."))
+        elif moved and (ARIA_MEMORIES_PATH / moved["to"]).is_file():
+            filepath = ARIA_MEMORIES_PATH / moved["to"]
         else:
+            moved = None
             filepath = _resolve_artifact_miss(category, filename)
     # Symlinks are followed by the read below, so the resolved target decides.
     if not _is_inside_root(filepath):
@@ -499,6 +534,8 @@ async def read_artifact(
         }
         if resolved_from:
             result["resolved_from"] = resolved_from
+        if moved:
+            result["moved"] = {name: moved[name] for name in ("to", "at", "reason")}
         if offset is not None or limit is not None:
             # A range read (S-281). Without offset and limit the answer above is unchanged.
             start = min(offset or 0, len(content))
@@ -579,6 +616,76 @@ async def list_artifacts(
                 "file_count": file_count,
             })
     return {"categories": categories, "count": len(categories)}
+
+
+# ── Archive Artifact ─────────────────────────────────────────────────────────
+
+class ArtifactArchiveRequest(BaseModel):
+    category: str
+    filename: str
+    reason: str | None = None
+    undo: bool = False
+
+
+@router.post("/artifacts/archive")
+async def archive_artifact(body: ArtifactArchiveRequest, request: Request, background: BackgroundTasks = None):
+    """Move one working file to archive/<YYYY-MM>/, or with ``undo`` back to where it was. Nothing is deleted here.
+
+    The old path keeps working for a read: the answer says where the file went. The clean-up removes an
+    archived working file after ``retention.files.archived_working_days`` unless a ticket names it. The path
+    is taken exactly as given. Refused: operator-controlled files, what the catalog keeps (``artifacts.kept``)
+    and a file marked "keep".
+    """
+    _validate_path_segment(body.category)
+    _validate_path_segment(body.filename)
+    path = "/".join(part for part in f"{body.category}/{body.filename}".split("/") if part)
+    root = _storage_root()
+    if "/" not in path or not _is_inside_root(ARIA_MEMORIES_PATH / path):
+        raise HTTPException(status_code=400, detail="category and filename must name a file inside aria_memories/")
+    _refuse_if_protected(ARIA_MEMORIES_PATH / path)
+    author = await workspace_history.author_of(request)
+    now = datetime.now(timezone.utc)
+    if body.undo:
+        try:
+            entry = await asyncio.to_thread(workspace_files.from_archive, root, path, author[0], now)
+        except FileExistsError:
+            raise HTTPException(status_code=409, detail=f"'{path}' exists again: nothing was moved. Archive or rename that file first.")
+        except (LookupError, FileNotFoundError):
+            raise HTTPException(status_code=404, detail=f"No archived file came from '{path}'. Pass the path the file had before it was archived.")
+        left, there = entry["to"], path
+    else:
+        if path.startswith(f"{workspace_files.ARCHIVE}/"):
+            raise HTTPException(status_code=400, detail=f"'{path}' is in the archive already.")
+        if workspace_files.is_kept(path) or await _marked_keep(path):
+            raise HTTPException(status_code=409, detail=(
+                f"'{path}' stays where it is: it is marked keep, or it is a result, a letter, a diary, an identity file, a "
+                "file of the operator, or one that code reads by its path. Nothing was moved; leave it."))
+        if not workspace_files.is_plain_file(root, path):
+            gone = _moved(path)
+            where = f" It was moved to {gone['to']} on {gone['at'][:10]}." if gone else ""
+            raise HTTPException(status_code=404, detail=f"Artifact not found: {path}.{where}")
+        await workspace_history.record(root, path, (workspace_history.SERVER, True), workspace_history.FOUND)
+        entry = await asyncio.to_thread(workspace_files.to_archive, root, path, author[0], (body.reason or "")[:300], now)
+        left, there = path, entry["to"]
+    for changed in (left, there):
+        await workspace_history.record(root, changed, author, "restore" if body.undo else "archive")
+        _index_later(background, changed)
+    days = workspace_catalog.value("retention", "files", "archived_working_days")
+    note = "The file is back at its path." if body.undo else (
+        f"Nothing was deleted. The old path still reads the file for {days} days; then the clean-up removes it, unless a "
+        "ticket names it. undo=true with the same category and filename moves it back.")
+    return {"success": True, "from": left, "path": there, "restored": body.undo, "note": note}
+
+
+async def _marked_keep(path: str) -> bool:
+    """Whether the index holds the mark "keep" for the file. Without an answer of the index it is not marked."""
+    import artifact_index
+
+    try:
+        return await artifact_index.is_marked_keep(path)
+    except Exception as exc:
+        logger.warning("The mark of a file was not read (%s); it is taken as not marked", type(exc).__name__)
+        return False
 
 
 # ── Delete Artifact ──────────────────────────────────────────────────────────

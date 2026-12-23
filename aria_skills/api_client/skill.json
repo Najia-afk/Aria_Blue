@@ -912,7 +912,7 @@
     },
     {
       "name": "write_artifact",
-      "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace categories: list_artifacts without a category shows those in use, and a name that is not a category is refused with the full list. The answer is a receipt of the file as it is on disk: path, size (bytes), lines, sha256, head (its first lines), replaced, appended (and tail after an append). The receipt is the check: do not read the file back to verify a write.",
+      "description": "Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. For work on a ticket or goal pass its ticket_id: the file goes into the folder of that ticket, and 'result.md' there is the ONE document the operator reads when the ticket is done; working files go beside it. Without a ticket_id the category is one of your workspace categories: list_artifacts without a category shows those in use, and a name that is not a category is refused with the full list. The answer is a receipt of the file as it is on disk: path, size (bytes), lines, sha256, head (its first lines), replaced, appended (and tail after an append). The receipt is the check: do not read the file back to verify a write.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -922,11 +922,15 @@
           },
           "filename": {
             "type": "string",
-            "description": "The filename (e.g. 'diary_2025-02-21.md', 'research_report.txt')"
+            "description": "The filename (e.g. 'result.md' with a ticket_id, 'diary_2025-02-21.md')"
+          },
+          "ticket_id": {
+            "type": "string",
+            "description": "Optional. The id of the ticket or goal this file belongs to (e.g. 'goal-1a2b3c4d'): the file is written into tickets/<ticket_id>-<short-title>/ and category is not used. First line of result.md: '# ' and a title; then one sentence that says what came out."
           },
           "category": {
             "type": "string",
-            "description": "Category folder in aria_memories/ (default: 'memory'). Use 'memory' for diary/thoughts, 'plans' for plans, 'research' for research, 'drafts' for drafts, 'knowledge' for knowledge base, 'logs' for logs."
+            "description": "Without a ticket_id: the category folder in aria_memories/ (default: 'memory'). 'letters' for a letter to a person, 'knowledge' for what stays true, 'research' for reading notes, 'drafts' for texts and code not finished, 'memory' for diary and state, 'logs' for logs."
           },
           "subfolder": {
             "type": "string",
@@ -1017,8 +1021,34 @@
       }
     },
     {
+      "name": "archive_artifact",
+      "description": "Put away one working file you no longer need: it moves to archive/<YYYY-MM>/ and nothing is deleted now. A read of the old path still finds it and says where it went; undo=true with the same category and filename moves it back. After 90 days the clean-up removes it, unless a ticket names it. Needs no consent. Refused for results, letters, diaries, identity, RPG, the operator's files, files that code reads and files marked 'keep'.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": "string",
+            "description": "Category folder of the file"
+          },
+          "filename": {
+            "type": "string",
+            "description": "Path relative to the category, exactly as list_artifacts returned it"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Optional, one short sentence: why it is not needed any more, or which file holds what it said"
+          },
+          "undo": {
+            "type": "boolean",
+            "description": "true moves the file back from the archive to this path"
+          }
+        },
+        "required": ["category", "filename"]
+      }
+    },
+    {
       "name": "delete_artifact",
-      "description": "Delete a file artifact from aria_memories/. Use carefully.",
+      "description": "Delete a file artifact from aria_memories/ for good. The consent gate holds this call for the operator: to put a file away yourself use archive_artifact.",
       "parameters": {
         "type": "object",
         "properties": {

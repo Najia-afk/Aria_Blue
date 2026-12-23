@@ -353,7 +353,8 @@ relation_kinds:
   duplicates:      {label: Duplicates}
   supersedes:      {label: Supersedes}
 
-events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
+# deliverable: a goal update named a file that is there (details.path); the page of results reads it.
+events: [created, edited, transition, deliverable, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
          check_run, check_settled, registered,
          queued, queue_withdrawn, queue_not_started, lease_expired, executor_result,
          schedule_made, schedule_ended, wake_queued, wake_skipped]

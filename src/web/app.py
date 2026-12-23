@@ -80,6 +80,7 @@ NAVIGATION = (
     ),
     _group(
         'Work',
+        _link('📖 Results to read', '/results'),
         _family(
             '🎫 Tickets',
             _link('🎫 Tickets', '/tickets'),
@@ -777,6 +778,12 @@ def create_app():
     def ticket_detail(ticket_id):
         """One ticket: its fields, criteria, links, runs and events. Read-only, like the list."""
         return render_template('ticket_detail.html', ticket_id=ticket_id)
+
+    @app.route('/results')
+    def results():
+        # The operator setting of the installation, as the chat reads it; 'User' is no name.
+        user_display_name = os.environ.get('USER_DISPLAY_NAME', 'User')
+        return render_template('results.html', operator_name='' if user_display_name == 'User' else user_display_name)
 
     @app.route('/heartbeat')
     def heartbeat():

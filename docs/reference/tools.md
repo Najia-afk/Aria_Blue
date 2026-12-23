@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-368 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+369 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 15 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 74 | — | — |
+| `api_client` | 1 | 75 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -134,11 +134,12 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__move_allowance` | `action`*, `requests`, `ticket_id`, `until`, `note`, `move_id`, `day` | Your share of the daily allowance is yours to move. action 'hold': keep `requests` of your share back for a larger task: they start no work cycle and no scheduled wake-up of yours; a queue entry of t… |
 | `api_client__get_job_failures` | `hours`, `job` | Read-only. Why a scheduled job failed or was not started: the runs of the period that failed or were skipped, newest first: {period, runs: [{run_id, job, agent, outcome, started_at, ended_at, reason}… |
 | `api_client__get_consent_queue` | — | Read-only. What waits for the operator after the consent gate blocked a high-impact call of yours: {waiting: [{queued_at, tool, reason, status, arguments}], total, by_status, kept}, newest first. Not… |
-| `api_client__write_artifact` | `content`*, `filename`*, `category`, `subfolder`, `mode` | Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. The category is one of your workspace ca… |
+| `api_client__write_artifact` | `content`*, `filename`*, `ticket_id`, `category`, `subfolder`, `mode` | Write a file artifact (diary entry, plan, research notes, draft, code, etc.) to persistent storage in aria_memories/. Use this to save any file-based content. For work on a ticket or goal pass its ti… |
 | `api_client__read_artifact` | `category`*, `filename`*, `offset`, `limit`, `start_line`, `max_lines`, `tail`, `subfolder` | Read a file artifact from aria_memories/<category>/<filename>. Pass the `filename` value returned by list_artifacts unchanged, with the same category. Do not guess dated filenames. For a long file, p… |
 | `api_client__list_artifacts` | `category`, `pattern`, `limit`, `sort` | List file artifacts in one category of aria_memories/, newest first. Each file has `filename` (pass it to read_artifact with the same category) and the response has `total` (all matches before the li… |
 | `api_client__artifact_history` | `category`*, `filename`*, `limit`, `commit` | Read-only. The history of one file of your workspace: what changed, when, and which agent wrote it. Returns {path, kept, entries: [{commit, when, agent, agent_proven, action: 'create'\\|'replace'\\|'ap… |
-| `api_client__delete_artifact` | `category`*, `filename`* | Delete a file artifact from aria_memories/. Use carefully. |
+| `api_client__archive_artifact` | `category`*, `filename`*, `reason`, `undo` | Put away one working file you no longer need: it moves to archive/<YYYY-MM>/ and nothing is deleted now. A read of the old path still finds it and says where it went; undo=true with the same category… |
+| `api_client__delete_artifact` | `category`*, `filename`* | Delete a file artifact from aria_memories/ for good. The consent gate holds this call for the operator: to put a file away yourself use archive_artifact. |
 | `api_client__workspace_search` | `query`*, `scope`, `path`, `where`, `limit` | Read-only. Find text in your artifacts (aria_memories) and in your own source code in one call, instead of listing and reading files to look for it. Returns {matches: [{scope: 'memories'\\|'source', p… |
 | `api_client__mark_artifact` | `path`*, `mark`* | Mark a file of aria_memories/, or every file below a folder, as 'keep' (it is never moved to archive/) or 'scratch' (its folder may be moved to archive/ once nobody wrote or read it for the stated ti… |
 | `api_client__get_artifact_index` | `prefix`, `limit` | The index of your workspace files. Without arguments: files, bytes, keep and scratch marks per category. With `limit`: the rows at or below `prefix`, each with size, modified time, sha256, mark and l… |

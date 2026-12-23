@@ -43,6 +43,33 @@ vectors are at least 88 % alike (`src/api/memory_links.py`). A memory without a 
 - A job with `catch_up: true` runs once after a start when its time went by while nothing ran.
 - "Run now" also runs a disabled job.
 
+## Aria's files (`aria_memories/`)
+
+What a person should read is on the page Results (`/results`): one document for each finished ticket, letters, and news
+that names its source. `artifacts.results` in `aria_models/workspace.yaml` declares what counts.
+
+**Clean-up.** The API removes machine files (cycle logs, heartbeat snapshots, summaries, consolidations) every hour, by the
+days of `retention.files` in the same catalog, at most `batch` files a pass, and logs each one. A file stays when a ticket or
+an open experiment names it, when it is marked `keep`, or when `artifacts.kept` names it. Working files archived with
+`api_client__archive_artifact` go after 90 days. See the next pass without changing anything:
+
+```bash
+docker exec aria-api python cleanup_commands.py workspace-files
+```
+
+**Bringing an older store into the short set of folders**, once. Take a backup, read the dry run, then act. Do it before the
+API with the clean-up has run for an hour, or the clean-up removes the old machine files first, without the copy the script
+keeps:
+
+```bash
+docker exec -i aria-api python - < scripts/tidy_workspace.py                # reports only
+docker exec -i aria-api python - --apply < scripts/tidy_workspace.py        # prints the folder of the run
+docker exec -i aria-api python - --undo /aria_memories/.migration-audits/tidy-<time> --apply < scripts/tidy_workspace.py
+```
+
+The folder of the run holds the manifest and every removed file. Delete it when you no longer need the undo. A read of an old
+path still finds the file: `archive/moves.jsonl` records where each went.
+
 ## Interrupted answers
 
 A turn that fails, is cancelled or loses its process ends with the message "This answer was interrupted before it

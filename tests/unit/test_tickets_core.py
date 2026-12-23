@@ -142,7 +142,7 @@ def test_the_catalog_names_only_what_it_declares_and_says_that_every_row_is_kept
     source = "".join((ROOT / "src/api" / name).read_text()
                      for name in ("routers/tickets.py", "routers/ticket_checks.py", "routers/ticket_queue.py",
                                   "routers/ticket_schedule.py", "tickets_migrate.py"))
-    assert set(re.findall(r'_event\(ticket, actor, "(\w+)"', source)) | {"migrated"} == set(known["events"])
+    assert set(re.findall(r'_event\(ticket, actor, "(\w+)"', source)) | {"migrated", "deliverable"} == set(known["events"])
     assert {api.routes._ORIGIN_OPERATOR, api.routes._ORIGIN_AGENT, api.routes._ORIGIN_API} <= set(known["origins"])
     goal_statuses = re.search(r"^GOAL_STATUSES = \((.*)\)$", (ROOT / "src/api/routers/goals.py").read_text(), re.M)
     assert set(re.findall(r'"(\w+)"', goal_statuses[1])) == set(known["status_words"]["goal"]["to_state"])

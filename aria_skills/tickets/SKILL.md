@@ -99,6 +99,8 @@ The executor runs only what you queue; it chooses no work.
 - `tickets__queued_tickets({"ticket_id": "..."})`: the state of each entry and, in `result`, the event of its result.
 - `tickets__ticket_events({"ticket_id": "...", "newest_first": true})`: the history; an `executor_result` event names
   the specialist's `session_id`, the artifact paths and the move that was made.
+- Files of a ticket: `api_client__write_artifact({"ticket_id": "...", "filename": "result.md", "content": "..."})`, no
+  category. `result.md` is the one document the operator reads when the ticket is done; working files go beside it.
 - `tickets__withdraw_queued({"entry_id": "..."})`: take an entry back before it started.
 
 A lease that runs out returns the ticket to ready and the entry to the queue, with a `lease_expired` event,
