@@ -7,14 +7,16 @@ metadata: {"aria": {"emoji": "🎫"}}
 # aria-tickets
 
 A ticket is a piece of work: a title, a description, criteria that say when it is met, a state,
-and the history of what happened to it. Goals and proposals were copied into tickets (a copied
-goal keeps its goal_id as `ticket_id`). The goal, sprint and hourly tools stay and keep working:
+and the history of what happened to it. Tickets and goals are one list: a goal is a ticket (its
+goal_id is the `ticket_id`), a new ticket is a goal too, and closing, editing or holding one is the
+same on the other. Proposals change with their tickets in the same way. The goal, sprint and hourly tools stay and keep working:
 nothing is retired. Use the ticket tools when you want what goals do not have: criteria, your
 mark beside the server's check, sub-tickets, stored sprints, your own order.
 
 An owner (`assigned_to`) is optional on creation and updates; leaving it out of an update
 keeps the current owner. The owner is separate from the specialist selected for a queued run.
-Changes made only to a ticket do not update its legacy goal row.
+A private ticket is the exception: the goal list does not show it. Criteria stand in the text of the
+goal as "- [ ]" lines; ticking one there or with `tickets__set_criterion` is the same.
 
 ## Usage
 

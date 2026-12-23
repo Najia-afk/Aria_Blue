@@ -1,5 +1,6 @@
 """
-Tickets (S-221): one store of work, beside the goals and the proposals until her routes read it.
+Tickets (S-221): one store of work. What a route here writes on the ticket of a goal or a proposal is
+written on that goal or proposal in the same transaction (ticket_mirror.carry), and the other way round.
 
 States, kinds, origins, marks and limits come from the catalog
 (aria_engine/tickets/tickets.yaml, served whole at GET /tickets/metadata); none is typed here.
@@ -20,8 +21,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import ticket_evidence as evidence
+import ticket_mirror
 from aria_engine import runs as engine_runs
-from aria_engine.tickets import catalog
+from aria_engine.tickets import catalog, checklist
 from auth import OPERATOR, key_class
 from db.models import EngineAgentState, Sprint, Ticket, TicketCriterion, TicketEvent, TicketLink, TicketRun
 from deps import get_db, names_a_turn, refuse_test_write, verified_caller
@@ -95,10 +97,13 @@ def _by_id(value: str):
         return Ticket.ticket_id == value
 
 
-async def _ticket(db: AsyncSession, ticket_id: str, request: Request) -> Ticket:
+async def _ticket(db: AsyncSession, ticket_id: str, request: Request, change: bool = True) -> Ticket:
+    """The ticket a path names. For a request that changes it, it is held with its goal or proposal row until the commit."""
     ticket = (await db.execute(select(Ticket).where(_by_id(ticket_id)))).scalar_one_or_none()
     if ticket is None or (ticket.private and await _private_kept_from(request, db)):
         raise HTTPException(404, "Ticket not found")
+    if change and request.method not in ("GET", "HEAD"):
+        await ticket_mirror.hold(db, ticket)
     return ticket
 
 
@@ -151,6 +156,14 @@ def _enter(ticket: Ticket, state: str, block_kind: str | None, actor: _Actor, ma
         _mark(ticket, True, actor)
 
 
+def _new_criterion(ticket: Ticket, position: int, criterion: str, actor: _Actor) -> TicketCriterion:
+    """A criterion as a row. One the text of the ticket holds as a ticked line is met already."""
+    row = TicketCriterion(id=uuid.uuid4(), ticket_id=ticket.id, position=position, criterion=criterion, met_by_agent=False)
+    if any(line.met and checklist.same(line.text) == checklist.same(criterion) for line in checklist.lines(ticket.description)):
+        _mark(row, True, actor)
+    return row
+
+
 async def _parent(db: AsyncSession, value: str | None, child: Ticket | None):
     """The id of the ticket a parent link names (B-39); None for no parent."""
     if value is None:
@@ -162,6 +175,10 @@ async def _parent(db: AsyncSession, value: str | None, child: Ticket | None):
 
 
 async def _saved(db: AsyncSession, *rows) -> None:
+    """Commit; a ticket among the rows is carried to its goal or proposal row first, in the same transaction."""
+    for row in rows:
+        if isinstance(row, Ticket):
+            await ticket_mirror.carry(db, row)
     await db.commit()
     for row in rows:
         await db.refresh(row)
@@ -379,7 +396,7 @@ async def create_ticket(body: CreateTicket, request: Request, db: AsyncSession =
     db.add(ticket)
     await db.flush()
     for position, criterion in enumerate(body.criteria):
-        db.add(TicketCriterion(ticket_id=ticket.id, position=position, criterion=criterion))
+        db.add(_new_criterion(ticket, position, criterion, actor))
     db.add(_event(ticket, actor, "created", to_state=state,
                   details={"register": hints["register"]["match"]} if hints["register"] else {}))
     await _saved(db, ticket)
@@ -491,6 +508,8 @@ async def update_ticket(ticket_id: str, body: UpdateTicket, request: Request, db
             await evidence.settle(db, ticket, actor, catalog.load_catalog()["disagreement"]["mark_withdrawn"], ticket)
     for name, value in changes.items():
         setattr(ticket, name, value)
+    if changes.get("description"):
+        await ticket_mirror.tick(db, ticket, actor.name)
     ticket.updated_at = _now()
     db.add(_event(ticket, actor, "edited", details={"fields": sorted(body.model_fields_set)}))
     await _saved(db, ticket)
@@ -560,11 +579,11 @@ async def add_criterion(ticket_id: str, body: CreateCriterion, request: Request,
     )).scalar() or 0
     if held >= catalog.limit("criteria_per_ticket"):
         raise HTTPException(409, f"Ticket {ticket.ticket_id} holds {held} criteria, the most it can hold. {NOTHING_STORED}")
-    row = TicketCriterion(id=uuid.uuid4(), ticket_id=ticket.id, position=held, criterion=body.criterion)
+    row = _new_criterion(ticket, held, body.criterion, actor)
     ticket.updated_at = _now()
     db.add(row)
     db.add(_event(ticket, actor, "criterion_added", details={"criterion_id": str(row.id)}))
-    await _saved(db, row)
+    await _saved(db, row, ticket)
     return row.to_dict()
 
 
@@ -581,6 +600,7 @@ async def update_criterion(ticket_id: str, criterion_id: str, body: UpdateCriter
         raise HTTPException(404, "Criterion not found")
     if body.criterion is not None:
         _within(body.criterion, "criterion_chars", "A criterion")
+        ticket.description = checklist.reworded(ticket.description, row.criterion, body.criterion)
         row.criterion = body.criterion
     if body.met_by_agent is not None:
         _mark(row, body.met_by_agent, actor)
@@ -589,7 +609,7 @@ async def update_criterion(ticket_id: str, criterion_id: str, body: UpdateCriter
     ticket.updated_at = _now()
     db.add(_event(ticket, actor, "criterion_edited",
                   details={"criterion_id": str(row.id), "fields": sorted(body.model_fields_set)}))
-    await _saved(db, row)
+    await _saved(db, row, ticket)
     return row.to_dict()
 
 
@@ -599,7 +619,7 @@ async def add_link(ticket_id: str, body: CreateTicketLink, request: Request, db:
     actor = await _actor(request)
     ticket = await _ticket(db, ticket_id, request)
     _one_of(body.kind, "relation_kinds", "relation kind")
-    target = await _ticket(db, body.target, request)
+    target = await _ticket(db, body.target, request, change=False)
     if target.id == ticket.id:
         raise HTTPException(422, f"A ticket has no relation to itself. {NOTHING_STORED}")
     same = select(TicketLink).where(

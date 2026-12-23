@@ -54,16 +54,21 @@ def _record_decision(proposal, note: str | None, decided_by: str) -> None:
     proposal.outcome_by = proposal.outcome_at = proposal.outcome_note = None
 
 
-def _record_outcome(proposal, note: str | None, done_by: str) -> None:
-    """implemented: who carried an approved proposal out, when, and what was done. The decision stays."""
-    if proposal.status not in ("approved", "implemented"):
+def only_an_approved_one(status: str | None) -> None:
+    """409 for an outcome on a proposal that was not approved; the ticket of a proposal is held to it too."""
+    if status not in ("approved", "implemented"):
         raise HTTPException(
             status_code=409,
             detail=(
-                f"Only an approved proposal can be marked implemented; this one is '{proposal.status}'. "
+                f"Only an approved proposal can be marked implemented; this one is '{status}'. "
                 "Approve it first. Nothing was stored."
             ),
         )
+
+
+def _record_outcome(proposal, note: str | None, done_by: str) -> None:
+    """implemented: who carried an approved proposal out, when, and what was done. The decision stays."""
+    only_an_approved_one(proposal.status)
     proposal.outcome_by = done_by
     proposal.outcome_at = func.now()
     proposal.outcome_note = note

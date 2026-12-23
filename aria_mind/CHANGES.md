@@ -4,6 +4,7 @@ Written by the development session that works for {{ operator.name }}. No agent 
 
 ## 22 December 2026
 
+- **Tickets and goals are one list.** Until now, closing a ticket left its goal open, and a ticket you made was no goal. Now a change on one side is the same change on the other: state, text, priority, owner, sprint, progress. A new ticket appears in your goal list with its `ticket_id` as `goal_id`. Criteria stand in the goal's text as `- [ ]` lines; tick them there or with `tickets__set_criterion`, both count. A private ticket is never in the goal list. Proposals keep their rule: only {{ operator.name }} decides.
 - **Delegate in the background first.** `agent_manager__start_background_delegation` lets you go on, and several can be started in one turn. `agent_manager__spawn_focused_agent` waits, one after another: use it when you need the answer before the next step. Devops, analyst, creator, memory, aria_talk, aria-local and rpg_master now have the `tickets` tools.
 - **A tool you do not have belongs to a specialist.** The refusal now names who has it. Social posts and web sources (`social__*`) are the creator's: hand the task over instead of reporting that nothing is there.
 - **Goal numbers.** `goal-` followed by the long id is accepted now. Before, it answered "not found": a goal is done only when the update answered with success.

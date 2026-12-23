@@ -26,7 +26,7 @@ from collections import Counter
 from datetime import datetime, timezone
 from decimal import Decimal
 
-from sqlalchemy import and_, func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.dialects.postgresql import insert
 
 from aria_engine.tickets import catalog
@@ -46,7 +46,7 @@ def _shared(model) -> list[str]:
 def _plain(value):
     """A column value as JSON holds it."""
     if isinstance(value, datetime):
-        return value.isoformat()
+        return (value.astimezone(timezone.utc) if value.tzinfo else value).isoformat()
     if isinstance(value, uuid.UUID):
         return str(value)
     return float(value) if isinstance(value, Decimal) else value
@@ -55,6 +55,16 @@ def _plain(value):
 def not_withdrawn():
     """The tickets whose old row is there: one whose row was deleted through its route carries the catalog's mark."""
     return ~Ticket.details.has_key(catalog.withdrawn()["mark"])
+
+
+def tickets_of(origin: str):
+    """The tickets that stand for the rows of an old table: copied from it, or written there from a ticket (their ids are equal).
+
+    A private ticket has no row there (ticket_mirror.carry): it counts only while an older row is still there.
+    """
+    if origin not in SOURCES:
+        return Ticket.origin == origin
+    return or_(and_(Ticket.origin == origin, Ticket.private.is_(False)), Ticket.id.in_(select(SOURCES[origin].id)))
 
 
 def ticket_of(origin: str, row: dict, now: datetime) -> dict:
@@ -139,7 +149,8 @@ async def by_status(db, column, *where) -> dict:
 
 async def _copied_before(db, origin: str) -> dict:
     """The tickets of an origin that are there: id, and whether a ticket route wrote the row since its copy."""
-    rows = await db.execute(select(Ticket.id, Ticket.updated_at > Ticket.migrated_at).where(Ticket.origin == origin))
+    written = or_(Ticket.migrated_at.is_(None), Ticket.updated_at > Ticket.migrated_at)
+    rows = await db.execute(select(Ticket.id, written).where(tickets_of(origin)))
     return {row[0]: bool(row[1]) for row in rows.all()}
 
 
@@ -290,7 +301,7 @@ async def migrate(dry_run: bool, session_factory=None) -> tuple[bool, list[str]]
         for origin, model in SOURCES.items():
             before = await by_status(db, model.status)
             copied = await copy(db, origin, now)
-            after = await by_status(db, Ticket.status, Ticket.origin == origin, not_withdrawn())
+            after = await by_status(db, Ticket.status, tickets_of(origin), not_withdrawn())
             equal = equal and before == after
             lines += _report(origin, before, after, copied)
         for origin in read_origins():
@@ -339,7 +350,7 @@ async def compare(session_factory=None) -> tuple[bool, list[str]]:
     async with session_factory() as db:
         for origin, model in SOURCES.items():
             old = [dict(row) for row in (await db.execute(select(model.__table__))).mappings().all()]
-            tickets = (await db.execute(select(Ticket.__table__).where(Ticket.origin == origin))).mappings().all()
+            tickets = (await db.execute(select(Ticket.__table__).where(tickets_of(origin)))).mappings().all()
             found = _compared(origin, old, {ticket["id"]: dict(ticket) for ticket in tickets})
             copied_from = catalog.load_catalog()["origins"][origin]["copied_from"]
             lines += [f"{copied_from} and the tickets of origin {origin}: {len(old)} rows, {len(found)} differ", *found]

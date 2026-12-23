@@ -183,6 +183,33 @@ def test_every_function_that_writes_a_goal_or_a_proposal_brings_its_ticket_along
             assert written in source and source.index(written) < source.rindex("db.commit()"), name
 
 
+def test_every_function_that_moves_a_ticket_carries_it_to_its_goal_or_proposal_row_before_its_commit():
+    carried = {}
+    for path in sorted((ROOT / "src/api/routers").glob("ticket*.py")):
+        text = path.read_text(encoding="utf-8")
+        for node in ast.walk(ast.parse(text)):
+            source = ast.get_source_segment(text, node) if isinstance(node, ast.AsyncFunctionDef) else ""
+            if re.search(r"\b_enter\(|setattr\(ticket|ticket\.description = ", source):
+                carried[node.name] = max(source.rfind(call) for call in ("ticket_mirror.carry(", "_saved(db, ticket", "_saved(db, run, ticket",
+                                                                         "_saved(db, row, ticket", "_saved(db, entry, ticket"))
+                assert carried[node.name] > max(source.rfind("_enter("), source.rfind("setattr(ticket")), node.name
+    assert {"move_ticket", "update_ticket", "open_run", "close_run", "update_criterion", "claim_next", "close_entry", "_expire"} <= set(carried)
+
+
+@pytest.mark.parametrize("text, criteria, expected", [
+    (None, [("One", False)], "Acceptance criteria:\n- [ ] One"),
+    ("Words.", [("One\nline", True)], "Words.\n\nAcceptance criteria:\n- [x] One line"),
+    ("Words.\n**Acceptance criteria**\n- [ ] ONE\n\nEnd.", [("one", True), ("Two", False)],
+     "Words.\n**Acceptance criteria**\n- [x] ONE\n- [ ] Two\n\nEnd."),
+    ("* [X] kept as it is", [], "* [X] kept as it is"),
+])
+def test_a_criterion_is_one_line_of_the_text(text, criteria, expected):
+    from aria_engine.tickets import checklist
+
+    assert checklist.with_criteria(text, criteria) == expected
+    assert checklist.with_criteria(expected, criteria) == expected
+
+
 def test_a_goal_she_creates_is_a_ticket_in_the_same_transaction(api):
     db = _Session(api)
 

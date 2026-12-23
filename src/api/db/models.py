@@ -1155,8 +1155,8 @@ Index("idx_proposal_category", ImprovementProposal.category)
 
 
 # ── Tickets (S-221) and their additive structures (B-39) ────────────────────
-# One store of work, beside the goals and the proposals until her routes read it. A command
-# copies both into it (src/api/tickets_migrate.py); the old tables stay as they are. States,
+# One store of work. The goals and the proposals keep their tables: a command copied them once
+# (src/api/tickets_migrate.py), and a write on either side is written on the other (ticket_mirror.py). States,
 # kinds, origins, marks and limits: aria_engine/tickets/tickets.yaml.
 # Clean-up: none. No row of these six tables is ever removed: tickets and their events are kept.
 

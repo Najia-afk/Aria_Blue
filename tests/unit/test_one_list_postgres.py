@@ -1,0 +1,231 @@
+"""One list: a ticket and its goal or proposal row change together, on the disposable PostgreSQL (scripts/test_real_postgres.sh)."""
+import asyncio
+import uuid
+from datetime import datetime
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy import select, text
+
+from tests.unit.test_chat_delegation_real_postgres import real_database  # noqa: F401
+from tests.unit.test_memory_refresh_postgres import factory  # noqa: F401
+
+ADMIN_KEY = "admin-key-of-the-test"
+OPERATOR = {"X-Operator-Key": ADMIN_KEY}
+
+
+@pytest.fixture
+def lists(factory, monkeypatch):  # noqa: F811
+    """The routes on the real tables. ``run`` gives a scenario the calls and the two rows of one piece of work."""
+    from fastapi import FastAPI
+    from httpx import ASGITransport, AsyncClient
+
+    import auth
+    import deps
+    import tickets_migrate
+    from db.models import Goal, ImprovementProposal, Ticket
+    from routers import goals, proposals, ticket_queue, tickets
+
+    monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", ADMIN_KEY)
+
+    async def caller(request):
+        return deps.VerifiedCaller(operator=auth.is_operator_request(request), agent="aria", session=str(uuid.uuid4()))
+
+    async def session():
+        async with factory() as db:
+            yield db
+
+    monkeypatch.setattr(tickets, "verified_caller", caller)
+    app = FastAPI()
+    for module in (goals, proposals, ticket_queue, tickets):
+        app.include_router(module.router)
+    app.dependency_overrides[deps.get_db] = session
+
+    class Lists:
+        def __init__(self, http):
+            self.http = http
+
+        async def call(self, method, path, body=None, status=200, **headers):
+            answer = await self.http.request(method, path, json=body, headers=headers.get("headers"))
+            assert answer.status_code == status, answer.text
+            return answer.json()
+
+        async def both(self, key, old=Goal):
+            async with factory() as db:
+                named = Ticket.id == uuid.UUID(key) if len(key) == 36 else Ticket.ticket_id == key
+                ticket = (await db.execute(select(Ticket).where(named))).scalar_one()
+                return ticket, (await db.execute(select(old).where(old.id == ticket.id))).scalar_one_or_none()
+
+        async def equal(self):
+            same, lines = await tickets_migrate.compare(factory)
+            assert same, "\n".join(lines)
+
+        async def sql(self, statement):
+            async with factory() as db:
+                await db.execute(text(statement))
+                await db.commit()
+
+    def run(scenario):
+        async def main():
+            async with AsyncClient(transport=ASGITransport(app=app, raise_app_exceptions=False), base_url="http://test") as http:
+                await scenario(Lists(http))
+        asyncio.run(main())
+
+    return SimpleNamespace(run=run, proposal=ImprovementProposal, migrate=lambda: tickets_migrate.migrate(False, factory))
+
+
+def test_a_change_on_either_side_is_the_same_change_on_the_other(lists):
+    async def scenario(one):
+        made = await one.call("POST", "/goals", {"title": "Read about tides", "description": "Why two a day?", "goal_id": "goal-tides"})
+        moves = "/tickets/goal-tides/transitions"
+        await one.call("POST", moves, {"to": "ready"})
+        ticket, goal = await one.both(made["id"])
+        assert (ticket.state, goal.status, goal.board_column) == ("ready", "active", "doing")
+
+        # A run: running, then review. Both are the word the goal has, so the goal's own column stays.
+        await one.call("PATCH", "/goals/goal-tides", {"board_column": "todo"})
+        run = await one.call("POST", "/tickets/goal-tides/runs", {})
+        await one.call("PATCH", f"/tickets/goal-tides/runs/{run['run']['id']}", {"outcome": "finished"})
+        await one.call("PATCH", "/goals/goal-tides", {"status": "active", "board_column": "todo", "progress": 40})
+        ticket, goal = await one.both("goal-tides")
+        assert (ticket.state, goal.status, goal.board_column, int(ticket.progress)) == ("review", "active", "todo", 40)
+
+        await one.call("POST", moves, {"to": "done"})
+        ticket, goal = await one.both("goal-tides")
+        assert (goal.status, goal.board_column, goal.completed_at) == ("completed", "done", ticket.completed_at)
+        await one.equal()
+
+        # The goal is opened again and paused; a change of the ticket leaves the word "paused" as it is.
+        await one.call("PATCH", "/goals/goal-tides", {"status": "paused"})
+        await one.call("PATCH", "/tickets/goal-tides", {"priority": 1, "title": "Read about the tides"})
+        ticket, goal = await one.both("goal-tides")
+        assert (ticket.state, ticket.block_kind, goal.status, goal.priority, goal.title) == (
+            "blocked", "needs_operator", "paused", 1, "Read about the tides")
+        await one.call("POST", moves, {"to": "triage"}, status=403)  # still the operator's to resume
+        await one.call("POST", moves, {"to": "triage"}, headers=OPERATOR)
+        _, goal = await one.both("goal-tides")
+        assert (goal.status, goal.board_column) == ("pending", "todo")
+        await one.equal()
+
+    lists.run(scenario)
+
+
+def test_a_new_ticket_is_a_goal_with_the_same_id_and_a_deleted_goal_keeps_its_ticket(lists):
+    async def scenario(one):
+        made = await one.call("POST", "/tickets", {"title": "Draw a moon", "kind": "document", "sprint": "4.1", "criteria": ["A picture is there"]})
+        ticket, goal = await one.both(made["ticket_id"])
+        assert (goal.id, goal.goal_id, goal.status, goal.board_column, goal.sprint) == (ticket.id, made["ticket_id"], "pending", "backlog", "4.1")
+        assert goal.description == ticket.description == "Acceptance criteria:\n- [ ] A picture is there"
+        assert (await one.call("GET", "/goals?status=pending"))["items"][0]["goal_id"] == made["ticket_id"]
+        await one.equal()
+
+        assert (await lists.migrate())[0]  # the copy command counts it once and leaves the ticket as it is
+        assert (await one.both(made["ticket_id"]))[0].kind == "document"
+
+        await one.call("DELETE", f"/goals/{made['ticket_id']}")
+        ticket, goal = await one.both(made["ticket_id"])
+        assert goal is None and ticket.state == "archived" and ticket.details["withdrawn"]["state"] == "triage"
+        await one.equal()
+        await one.call("PATCH", f"/tickets/{made['ticket_id']}", {"priority": 3})
+        assert (await one.both(made["ticket_id"]))[1] is None  # a change of a withdrawn ticket brings no goal back
+        await one.call("POST", f"/tickets/{made['ticket_id']}/transitions", {"to": "triage"})  # taking it up again does
+        ticket, goal = await one.both(made["ticket_id"])
+        assert goal.status == "pending" and "withdrawn" not in ticket.details
+        await one.equal()
+
+    lists.run(scenario)
+
+
+def test_a_private_ticket_has_no_goal(lists):
+    async def scenario(one):
+        made = await one.call("POST", "/tickets", {"title": "A gift", "private": True, "criteria": ["It fits"]})
+        path = f"/tickets/{made['ticket_id']}"
+        await one.call("POST", f"{path}/transitions", {"to": "ready"})
+        ticket, goal = await one.both(made["ticket_id"])
+        assert goal is None and ticket.state == "ready" and ticket.description is None
+        await one.call("PATCH", path, {"private": False})
+        assert (await one.both(made["ticket_id"]))[1].status == "active"
+        await one.call("PATCH", path, {"private": True})
+        assert (await one.both(made["ticket_id"]))[1] is None
+        await one.equal()
+
+    lists.run(scenario)
+
+
+def test_criteria_are_the_checklist_of_the_goal_and_a_tick_counts_on_both_sides(lists):
+    async def scenario(one):
+        await one.call("POST", "/goals", {"goal_id": "goal-poem", "title": "Write a poem", "description": (
+            "Her words.\n\nAcceptance criteria:\n- [x] It has four lines\n\nStalled cycles: 1")})
+        first = await one.call("POST", "/tickets/goal-poem/criteria", {"criterion": "It has  four lines"})
+        second = await one.call("POST", "/tickets/goal-poem/criteria", {"criterion": "It rhymes"})
+        ticket, goal = await one.both("goal-poem")
+        expected = "Her words.\n\nAcceptance criteria:\n- [x] It has four lines\n- [ ] It rhymes\n\nStalled cycles: 1"
+        assert goal.description == ticket.description == expected and (first["met_by_agent"], second["met_by_agent"]) == (True, False)
+
+        await one.call("PATCH", "/goals/goal-poem", {"description": expected.replace("- [ ] It rhymes", "- [x] It rhymes")})
+        held = (await one.call("GET", "/tickets/goal-poem"))["criteria"]
+        assert [row["met_by_agent"] for row in held] == [True, True]
+
+        for box in ("- [ ]", "- [x]"):  # the same through the ticket's own text
+            await one.call("PATCH", "/tickets/goal-poem", {"description": expected.replace("- [ ] It rhymes", f"{box} It rhymes")})
+            held = (await one.call("GET", "/tickets/goal-poem"))["criteria"]
+            assert (held[1]["met_by_agent"], held[1]["met_by"]) == ((True, "aria") if box == "- [x]" else (False, None))
+
+        await one.call("PATCH", f"/tickets/goal-poem/criteria/{second['id']}", {"criterion": "Lines 2 and 4 rhyme", "met_by_agent": False})
+        _, goal = await one.both("goal-poem")
+        assert goal.description == expected.replace("It rhymes", "Lines 2 and 4 rhyme")
+        await one.equal()
+
+    lists.run(scenario)
+
+
+def test_a_proposal_is_decided_by_the_operator_and_carried_out_only_when_approved(lists):
+    async def scenario(one):
+        made = await one.call("POST", "/proposals", {"title": "Rename a job", "description": "It says more.", "risk_level": "low"})
+        path = f"/tickets/{made['id']}"
+        moves = f"{path}/transitions"
+        await one.call("POST", moves, {"to": "ready"}, status=403)
+        refused = await one.call("POST", moves, {"to": "done"}, status=409, headers=OPERATOR)
+        assert "Only an approved proposal" in refused["detail"]
+        await one.call("PATCH", path, {"title": "x" * 201}, status=422)
+        ticket, proposal = await one.both(made["id"], lists.proposal)
+        assert (ticket.state, ticket.title, proposal.status) == ("triage", "Rename a job", "proposed")
+
+        await one.call("POST", moves, {"to": "ready", "reason": "yes"}, headers=OPERATOR)
+        _, proposal = await one.both(made["id"], lists.proposal)
+        assert (proposal.status, proposal.reviewed_by, proposal.decision_note, proposal.risk_level) == ("approved", "operator", "yes", "low")
+        await one.call("POST", moves, {"to": "done", "reason": "renamed"})
+        ticket, proposal = await one.both(made["id"], lists.proposal)
+        assert (proposal.status, proposal.outcome_by, proposal.outcome_note, proposal.decision_note) == ("implemented", "aria", "renamed", "yes")
+        assert proposal.outcome_at == datetime.fromisoformat(ticket.details["outcome_at"])
+        await one.equal()
+
+    lists.run(scenario)
+
+
+def test_a_goal_row_that_cannot_be_written_undoes_the_change_of_the_ticket(lists):
+    async def scenario(one):
+        await one.call("POST", "/goals", {"goal_id": "goal-x", "title": "Count birds"})
+        await one.sql("ALTER TABLE aria_data.goals ADD CONSTRAINT no_done CHECK (status <> 'completed')")
+        answer = await one.http.post("/tickets/goal-x/transitions", json={"to": "done"})
+        assert answer.status_code == 500
+        ticket, goal = await one.both("goal-x")
+        assert (ticket.state, ticket.status, ticket.met_by_agent, goal.status) == ("triage", "pending", False, "pending")
+        assert [event["event"] for event in (await one.call("GET", "/tickets/goal-x/events"))["events"]] == ["created"]
+
+    lists.run(scenario)
+
+
+def test_two_writers_of_one_piece_of_work_wait_for_each_other(lists):
+    async def scenario(one):
+        await one.call("POST", "/goals", {"goal_id": "goal-y", "title": "Listen to rain"})
+        for turn in range(1, 6):
+            await asyncio.gather(
+                one.call("PATCH", "/goals/goal-y", {"progress": turn}),
+                one.call("PATCH", "/tickets/goal-y", {"rank": turn}),
+                one.call("PATCH", "/goals/goal-y", {"position": turn}))
+            ticket, goal = await one.both("goal-y")
+            assert (int(goal.progress), goal.position, ticket.rank) == (turn, turn, turn)
+        await one.equal()
+
+    lists.run(scenario)

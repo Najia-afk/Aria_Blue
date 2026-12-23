@@ -149,6 +149,7 @@ attention:
 # The words of the `status` column, which the goal and proposal routes read and write: the word
 # a state is stored under, and the state (with its block kind) that a stored word stands for.
 # held_columns: a board column that holds an open ticket whatever its status says.
+# columns: the board columns that fit a word; a word that changes moves the ticket to the first, unless it is in one of them.
 status_words:
   goal:
     of_state: {triage: pending, ready: active, running: active, review: active, blocked: on_hold, done: completed, rejected: cancelled}
@@ -160,6 +161,7 @@ status_words:
       completed: [done]
       cancelled: [rejected]
     held_columns: {on_hold: [blocked, needs_operator]}
+    columns: {pending: [todo, backlog], active: [doing], on_hold: [on_hold], completed: [done, archived], cancelled: [done, archived]}
   proposal:
     of_state: {triage: proposed, ready: approved, running: approved, review: approved, done: implemented, rejected: rejected}
     to_state:
@@ -232,8 +234,10 @@ origins:
     copied_from: aria_data.activity_log
     read: {skill: fact_check, actions: [fact_check_claims_extracted, fact_check_claim_assessed], item: claim, title: text, description: evidence}
 
-# S-13S: a goal or proposal route writes the ticket of its row in its own transaction
-# (src/api/ticket_mirror.py), with the mapping of the copy. A row deleted through its route keeps
+# One list, two tables (src/api/ticket_mirror.py). S-13S: a goal or proposal route writes the ticket of
+# its row in its own transaction, with the mapping of the copy; a ticket route writes the goal or the
+# proposal of its ticket in its own, by the words above. A ticket whose words are those of a goal gets its
+# goal row, with its id; a private one has none. A row deleted through its route keeps
 # its ticket: the ticket moves to `state`, keeps its status word, and its details gain `mark`
 # (when, and the state it left); the goal and proposal reads and the counts of the copy leave it out.
 write_through:

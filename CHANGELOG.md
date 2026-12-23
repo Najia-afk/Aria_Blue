@@ -37,6 +37,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
+- Tickets and goals are one list: a change of a ticket is written on its goal or proposal in the same transaction, and a new ticket is a goal too. Private tickets are not in the goal list. Criteria of a ticket stand in the goal's text, where the work cycle ticks them.
 
 ### Added
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).

@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 import ticket_evidence as evidence
+import ticket_mirror
 from agents_sync import declared_agents
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
@@ -300,7 +301,11 @@ async def _entry(db: AsyncSession, entry_id: str) -> TicketQueueEntry:
 
 
 async def _ticket_of(db: AsyncSession, entry: TicketQueueEntry) -> Ticket:
-    return (await db.execute(select(Ticket).where(Ticket.id == entry.ticket_id))).scalar_one_or_none()
+    """The ticket of an entry, held with its goal row for the change that follows."""
+    ticket = (await db.execute(select(Ticket).where(Ticket.id == entry.ticket_id))).scalar_one_or_none()
+    if ticket is not None:
+        await ticket_mirror.hold(db, ticket)
+    return ticket
 
 
 @router.post("/tickets/queue/{entry_id}/withdraw")
@@ -340,6 +345,7 @@ async def _expire(db: AsyncSession, request: Request, entry: TicketQueueEntry, n
         entry.state = QUEUED
     else:
         entry.state, entry.ended_at, entry.reason = EXPIRED, now, LEASE_EXPIRED
+    await ticket_mirror.carry(db, ticket)
     return {**told, "ticket_id": ticket.ticket_id}
 
 
@@ -807,6 +813,7 @@ async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
                            "attempt": entry.attempts, "lease_expires_at": entry.lease_expires_at.isoformat()}))
     prompt = _prompt(await _packet(db, ticket, entry))
     await _hold_spent(db, ticket, now)
+    await ticket_mirror.carry(db, ticket)
     await db.commit()
     budget = int(_delegation().DELEGATE_BUDGET["max_seconds"])
     answer["claimed"] = {
