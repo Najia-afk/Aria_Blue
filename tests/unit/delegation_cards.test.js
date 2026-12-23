@@ -229,3 +229,28 @@ test('terminal entries without known times are explicitly labeled, not ranked', 
     assert.ok(!text(renderedCards[0]).includes('Terminal time unknown.'));
     for (const card of renderedCards.slice(1)) assert.match(text(card), /Terminal time unknown\./);
 });
+
+test('a long task shows its round, note and question, and the owner can stop it', () => {
+    const stopped = [];
+    const row = cards.workOf({entry, agent: 'creator', state: 'asks', task: 'Map the lakes', round: 3, rounds: 40, last_note: 'Ten read',
+        question: 'Which canton first?'}, {onStop: id => stopped.push(id)});
+    assert.match(text(row), /Waits for an answer.*Map the lakes.*Round 3 of at most 40.*Asks: Which canton first\?/);
+    row.children.at(-1).onclick();
+    assert.deepEqual(stopped, [entry]);
+});
+
+test('work without an answer says so in plain words, offers the sub-session and a draft, and never shows a call', () => {
+    const asked = [];
+    const card = cards.render(parent, {entry_id: entry, agent_id: 'creator', state: 'cut', identity, no_answer: true,
+        content: 'There is no answer to this: the model wrote a tool call as text instead of making it.',
+        about: {state: 'failed', task: 'Find the next vote date'}, onAskAgain: (...words) => asked.push(words)});
+    assert.match(text(card), /Stopped before it had an answer/);
+    assert.match(text(card), /Find the next vote date/);
+    const actions = card.children.find(child => child.className === 'delegation-card-actions');
+    assert.equal(actions.children[0].href, `/chat/${identity.child_session_id}`);
+    actions.children[1].onclick();
+    assert.deepEqual(asked, [['creator', 'Find the next vote date']]);
+    const done = cards.render(parent, {entry_id: entry, agent_id: 'creator', state: 'done', identity, content: 'x',
+        about: {state: 'done', task: 't'}, onAskAgain() {}});
+    assert.ok(!text(done).includes('Ask again'));
+});

@@ -279,6 +279,7 @@ def test_adopted_claim_revalidates_current_context_and_prompt_not_lease(monkeypa
     current_context = {"snapshot": "current"}
     guard.claim_context = lambda _child, _payload: current_context
     guard.chat_child_matches = lambda _parent, _child, _entry: True
+    guard.prompt_of = lambda payload: "Authorized rules: " + payload["task"]
     guard._declared_targets = lambda: {"specialist"}
     monkeypatch.setitem(sys.modules, "aria_engine.tickets.delegation_guard", guard)
     monkeypatch.setattr(tool_registry, "is_agent_isolated", AsyncMock(return_value=False))

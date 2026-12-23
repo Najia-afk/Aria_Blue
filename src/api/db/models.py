@@ -1376,6 +1376,8 @@ class TicketQueueEntry(Base):
     reserved_turn_id: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))
     reservation_adopted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     claim_context: Mapped[dict | None] = mapped_column(JSONB)
+    # What changes while the claimed work may not: whether its result came back, a stop (aria_engine/orchestration.py).
+    work_state: Mapped[dict] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
     state: Mapped[str] = mapped_column(String(20), nullable=False)
     queued_by: Mapped[str] = mapped_column(String(100), nullable=False)  # the agent its signature proved
     queued_by_session: Mapped[Any | None] = mapped_column(UUID(as_uuid=True))

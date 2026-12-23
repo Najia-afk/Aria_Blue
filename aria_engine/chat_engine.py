@@ -28,7 +28,7 @@ from typing import Any
 from sqlalchemy import select, update, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aria_engine import conversation_summary
+from aria_engine import conversation_summary, orchestration
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import make_room, running_task, shorten_result, tool_result_cap, tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
@@ -37,6 +37,7 @@ from aria_engine.durable_turns import (
     QueueReservation,
     authorize_turn_work,
     complete_turn,
+    no_answer,
     persist_turn_message,
     require_idle_for_end,
     reset_identity_after_turn,
@@ -49,7 +50,9 @@ from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult, capability_refusal
 from aria_engine.thinking import extract_thinking_from_response, strip_thinking_from_content
-from aria_engine.turn_outcome import EMPTY_ANSWER, TURN_CUT
+from aria_engine.turn_outcome import (
+    ASK_AGAIN, LAST_ROUND, LAST_ROUND_SECONDS, TURN_CUT, UNANSWERED, fault_of, model_failed, unanswered,
+)
 
 logger = logging.getLogger("aria.engine.chat")
 
@@ -368,6 +371,7 @@ class ChatEngine:
         external_actor_context: dict[str, Any] | None = None,
         attachment_ids: list[str] | None = None,
         reservation: QueueReservation | None = None,
+        server_notice: dict[str, Any] | None = None,
     ) -> ChatResponse:
         """
         Send a user message and get an assistant response.
@@ -392,6 +396,7 @@ class ChatEngine:
             external_actor_context: Explicit task request/context for a peer turn;
                                     excludes parent-session history and memory recall.
             reservation: One server-owned durable chat queue claim.
+            server_notice: The server starts this turn itself and wrote ``content``; what it is about.
 
         Returns:
             ChatResponse with assistant content, thinking, tool_calls, usage.
@@ -462,11 +467,15 @@ class ChatEngine:
                 id=user_msg_id,
                 session_id=sid,
                 role="user",
-                participant_kind="external_actor" if external_actor_id else None,
+                participant_kind=("external_actor" if external_actor_id else
+                                  orchestration.SERVER_NOTICE if server_notice else None),
                 actor_principal_id=external_actor_id,
                 client_message_id=client_message_id,
                 content=content,
-                metadata_json={"attachments": [chat_attachments.public(item) for item in attachments]} if attachments else {},
+                metadata_json={
+                    **({"attachments": [chat_attachments.public(item) for item in attachments]} if attachments else {}),
+                    **({"server_notice": server_notice} if server_notice else {}),
+                },
                 created_at=now,
             )
 
@@ -590,6 +599,10 @@ class ChatEngine:
                 if not any(item.get("role") == "user" and item.get("content") == expected for item in messages):
                     raise chat_attachments.AttachmentError("Attachments exceed the selected model's context budget.")
 
+            if external_actor_id is None:
+                messages = orchestration.with_results(
+                    messages, await orchestration.results_for_turn(self._db_factory, session, tracked_turn))
+
             # The task of this turn stays whatever happens to the rest; one tool result cannot fill the model.
             # What is stored and shown stays whole.
             task = running_task(messages)
@@ -627,6 +640,7 @@ class ChatEngine:
 
             max_iterations, turn_deadline = self._turn_budget(session)
             budget_exhausted = False
+            asked_again = False
 
             for iteration in range(max_iterations):
                 if turn_deadline is not None and time.monotonic() > turn_deadline:
@@ -725,7 +739,8 @@ class ChatEngine:
                 try:
                     await db.commit()
                     await authorize_turn_work(self._db_factory, tracked_turn)
-                    llm_response: LLMResponse = await self.gateway.complete(
+                    # A budgeted turn waits for the model until its time is over: the last round needs what is left.
+                    llm_response: LLMResponse = await asyncio.wait_for(self.gateway.complete(
                         messages=messages,
                         model=session.model,
                         temperature=session.temperature,
@@ -734,12 +749,16 @@ class ChatEngine:
                         enable_thinking=enable_thinking,
                         **({"strict_model": True} if attachments or any(
                             isinstance(m.get("content"), list) for m in messages) else {}),
-                    )
+                    ), None if turn_deadline is None else max(1.0, turn_deadline - time.monotonic()))
+                except asyncio.TimeoutError:
+                    budget_exhausted = True
+                    break
                 except AllowanceRefusal as e:  # kept back by the allowance: its own text, no failure of a model
                     logger.warning("Request not sent in session %s: %s", sid, e)
                     raise SessionError(str(e)) from e
                 except LLMError as e:
                     logger.error("LLM call failed in session %s: %s", sid, e)
+                    no_answer(model_failed(e))
                     raise SessionError(f"LLM call failed: {e}") from e
 
                 total_input_tokens += llm_response.input_tokens
@@ -759,8 +778,15 @@ class ChatEngine:
                 # Telemetry → aria_data.model_usage: the gateway writes one row per attempt
                 # (LLMGateway._record_attempt); nothing is written here.
 
-                # No tool calls — done
+                # No tool calls — done, unless what is there is no answer: then it is asked once more.
                 if not llm_response.tool_calls:
+                    fault = fault_of(final_content)
+                    if fault and not asked_again and iteration + 1 < max_iterations:
+                        logger.warning("Session %s: no answer (%s), asked once more", sid, fault)
+                        asked_again = True
+                        messages += [{"role": "assistant", "content": final_content or "(empty)"},
+                                     {"role": "user", "content": ASK_AGAIN[fault]}]
+                        continue
                     break
 
                 # ── 4a. Execute tool calls ────────────────────────────────
@@ -1000,75 +1026,76 @@ class ChatEngine:
                         "duration_ms": tool_result.duration_ms,
                     })
 
-            # ── 4b. If loop exhausted (hit MAX_TOOL_ITERATIONS) or final
-            #        content is empty, force one plain summary call ─────────
-            if not final_content and iteration + 1 >= max_iterations < self.MAX_TOOL_ITERATIONS:
+            # ── 4b. The loop ended at its bound, or there is no answer yet: a plain last round without tools ──
+            if intermediate_assistant_count >= max_iterations:
                 budget_exhausted = True
-            if budget_exhausted:
-                messages.append({
-                    "role": "system",
-                    "content": (
-                        "The budget for this delegated task is used. Answer now, without tools: "
-                        "what you produced (returned paths, tool output) and what is not done."
-                    ),
-                })
+            fault = fault_of(final_content)
             if (
                 delegation_blocked_reason is not None
-                or not final_content
+                or (fault and (budget_exhausted or not asked_again))
                 or (final_content.rstrip().endswith(":") and accumulated_tool_calls)
                 or self._looks_like_promised_action_without_execution(final_content)
             ):
                 logger.warning(
-                    "Session %s: forcing summary call (content=%r, iterations=%d, delegation_blocked=%s)",
-                    sid, final_content[:60] if final_content else "", iteration + 1, bool(delegation_blocked_reason),
+                    "Session %s: last round without tools (content=%r, iterations=%d, budget=%s, delegation_blocked=%s)",
+                    sid, final_content[:60], iteration + 1, budget_exhausted, bool(delegation_blocked_reason),
                 )
-                try:
-                    if delegation_blocked_reason:
-                        messages.append({
-                            "role": "system",
-                            "content": (
-                                "End this turn now with a direct answer. "
-                                "Delegation is unavailable. "
-                                "State limits explicitly and do not promise future actions."
-                            ),
-                        })
-                    await db.commit()
-                    await authorize_turn_work(self._db_factory, tracked_turn)
-                    summary_response: LLMResponse = await self.gateway.complete(
-                        messages=messages,
-                        model=session.model,
-                        temperature=session.temperature,
-                        max_tokens=session.max_tokens,
-                        tools=None,  # No tools — force a plain text answer
-                        enable_thinking=False,
-                        call_kind="summary",
-                        **({"strict_model": True} if attachments or any(
-                            isinstance(m.get("content"), list) for m in messages) else {}),
-                    )
+                if budget_exhausted:
+                    messages.append({"role": "user", "content": LAST_ROUND})
+                elif fault:
+                    messages += [{"role": "assistant", "content": final_content or "(empty)"},
+                                 {"role": "user", "content": ASK_AGAIN[fault]}]
+                if delegation_blocked_reason:
+                    messages.append({
+                        "role": "system",
+                        "content": (
+                            "End this turn now with a direct answer. "
+                            "Delegation is unavailable. "
+                            "State limits explicitly and do not promise future actions."
+                        ),
+                    })
+                for last_try in range(2 if budget_exhausted else 1):
+                    try:
+                        await db.commit()
+                        await authorize_turn_work(self._db_factory, tracked_turn)
+                        summary_response: LLMResponse = await asyncio.wait_for(self.gateway.complete(
+                            messages=messages,
+                            model=session.model,
+                            temperature=session.temperature,
+                            max_tokens=session.max_tokens,
+                            tools=None,  # No tools — force a plain text answer
+                            enable_thinking=False,
+                            call_kind="summary",
+                            **({"strict_model": True} if attachments or any(
+                                isinstance(m.get("content"), list) for m in messages) else {}),
+                        ), None if turn_deadline is None else LAST_ROUND_SECONDS)
+                    except SessionError:
+                        raise
+                    except Exception as e:
+                        logger.error("Last round failed in session %s: %s", sid, type(e).__name__)
+                        continue
                     total_input_tokens += summary_response.input_tokens
                     total_output_tokens += summary_response.output_tokens
                     total_cost += summary_response.cost_usd
-                    if summary_response.content:
+                    fault = fault_of(summary_response.content)
+                    if not fault:
                         final_content = summary_response.content
                         final_finish_reason = summary_response.finish_reason
-                except SessionError:
-                    raise
-                except Exception as e:
-                    logger.error("Summary call failed in session %s: %s", sid, e)
-                if not (final_content or "").strip():
-                    if delegation_blocked_reason:
-                        final_content = (
-                            "I could not delegate this task because the sub-agent channel is unavailable "
-                            f"({delegation_blocked_reason}). I continued with direct tools in this session. "
-                            "Please retry delegation in a new turn after the agent channel recovers."
-                        )
-                    else:
-                        final_content = (
-                            f"{EMPTY_ANSWER} "
-                            "Please continue and I will provide a concise recap in the next turn."
-                        )
+                        break
+                    messages += [{"role": "assistant", "content": summary_response.content or "(empty)"},
+                                 {"role": "user", "content": ASK_AGAIN[fault]}]
+                if not final_content.strip() and delegation_blocked_reason:
+                    final_content = (
+                        "I could not delegate this task because the sub-agent channel is unavailable "
+                        f"({delegation_blocked_reason}). I continued with direct tools in this session. "
+                        "Please retry delegation in a new turn after the agent channel recovers."
+                    )
+            fault = fault_of(final_content)
 
-            if budget_exhausted or intermediate_assistant_count >= max_iterations:
+            if fault:
+                final_content = unanswered(fault, bool(accumulated_tool_calls))
+                final_finish_reason = UNANSWERED
+            elif budget_exhausted:
                 # The engine ended the tool loop (time limit, or every allowed round called tools):
                 # the answer is not the model's own end of the turn, and the response says so (S-167).
                 final_finish_reason = TURN_CUT

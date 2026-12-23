@@ -1,8 +1,8 @@
 // Asks for the handed-on work of the open chat, one request at a time, and drops answers that came too late.
 const AriaDelegationPoll = (() => {
-    function create({ enabled, host, cards, fetchSnapshot, setTimer, clearTimer, interval = 5000, timeout = 15000, onSnapshot = null }) {
+    function create({ enabled, host, cards, fetchSnapshot, setTimer, clearTimer, interval = 5000, timeout = 15000, onSnapshot = null, onStop = null, onAskAgain = null, onDrawn = null }) {
         if (enabled === true && typeof AbortController !== 'function') throw new Error('AbortController unavailable');
-        const view = cards.snapshotView(host);
+        const view = cards.snapshotView(host, { onStop, onAskAgain, onDrawn });
         let session = '';
         let generation = 0;
         let inFlight = false;

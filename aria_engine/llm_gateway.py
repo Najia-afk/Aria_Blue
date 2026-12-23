@@ -98,6 +98,17 @@ class StreamChunk:
     is_thinking: bool = False
 
 
+def _worth_asking_again(error: Exception) -> bool:
+    """A failure of one provider behind the router: asked again, another one often answers.
+
+    A timeout, and a provider whose constrained decoding cannot hold the tool schemas ("guided_decoding.structural_tag
+    grammar is over 65536 bytes"): the same request is served by the others.
+    """
+    text = str(error).lower()
+    return isinstance(error, asyncio.TimeoutError) or "structural_tag" in text or (
+        "guided_decoding" in text and "grammar" in text)
+
+
 def _wall_clock() -> float:
     """Epoch seconds: a quota block ends at a wall-clock instant, in whichever process reads it."""
     return time.time()
@@ -888,7 +899,7 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
-                if isinstance(e, asyncio.TimeoutError) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
+                if _worth_asking_again(e) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
                     candidates.append(candidate)
                 has_next = idx < len(candidates) - 1
                 quota_exhausted = self._is_quota_error(e, candidate)
@@ -1058,7 +1069,7 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
-                if (isinstance(e, asyncio.TimeoutError) and not streamed_any_chunk
+                if (_worth_asking_again(e) and not streamed_any_chunk
                         and idx == len(candidates) - 1 and candidates.count(candidate) < 2):
                     candidates.append(candidate)
                 has_next = idx < len(candidates) - 1

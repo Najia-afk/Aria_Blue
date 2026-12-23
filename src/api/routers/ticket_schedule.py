@@ -25,6 +25,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine import orchestration
 from aria_engine.allowance import AGENT
 from aria_engine.tickets import catalog, recurrence
 from db.models import Ticket, TicketQueueEntry, TicketSchedule
@@ -117,6 +118,8 @@ async def schedule_ticket(ticket_id: str, body: ScheduleTicket, request: Request
         raise HTTPException(409, f"Ticket {ticket.ticket_id} is closed ({ticket.state}): no run is opened on it. {NOTHING_STORED}")
     # Neither an agent nor a focus named: the wake-up starts a session of the agent that schedules it.
     agent = await queue._target(db, body if body.agent or body.focus else body.model_copy(update={"agent": actor.name}), actor)
+    if actor.session:
+        await queue._links_to(db, actor, agent)
     every, at, weekday, due = _when(body, _now())
     if every and body.move_to not in (None, queue._handed_in()):
         raise HTTPException(422, (
@@ -214,12 +217,16 @@ async def _wake(db: AsyncSession, request: Request, row: TicketSchedule, now: da
         schedule_id=row.id, due_at=due,
     )
     actor = queue._on_behalf(entry, request)
+    refused = ""
+    if row.created_by_session is not None:
+        refused, links = await orchestration.refusal(db, row.created_by_session, row.agent_id, counted=False)
+        entry.work_state = orchestration.first_state(links, wake=False)
     if ticket is None or not catalog.state(ticket.state).get("open"):
         _end(row, now, SCHEDULE, f"Its ticket is closed ({ticket.state if ticket else 'not found'}): no run is opened on it.")
         if ticket is not None:
             db.add(_event(ticket, actor, "schedule_ended", details={**told, "reason": row.reason}))
         return {**told, "ended": row.reason}
-    reason = await _not_now(db, ticket, entry, now)
+    reason = f"{refused} {SKIP_ADVICE}" if refused else await _not_now(db, ticket, entry, now)
     if reason:
         entry.state, entry.ended_at, entry.reason = SKIPPED, now, reason
     db.add(entry)

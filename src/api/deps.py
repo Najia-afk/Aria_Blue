@@ -305,6 +305,34 @@ async def refuse_isolated_session_on_a_turn(
         raise HTTPException(403, ISOLATED_SESSION_REFUSED)
 
 
+async def refuse_hand_on(
+    request: Request | None, *, agent_id: str | None = None, session_id: str | None = None,
+) -> None:
+    """Answer 403 when a turn hands work further than the chain of its task may go (aria_engine/orchestration.py).
+
+    ``agent_id`` is the agent of a session to open, ``session_id`` a session to send a message to. A
+    request that names no session is not looked at. A chain that cannot be read starts nothing: 503.
+    """
+    caller = calling_session_id(request) if request is not None else ""
+    if not caller or caller == str(session_id):
+        return
+    from aria_engine import orchestration
+
+    try:
+        async with AsyncSessionLocal() as db:
+            if session_id is not None:
+                stored, agent_id = await _agent_of_stored_session(db, session_id)
+                if not stored:
+                    return
+            refused, _ = await orchestration.refusal(db, caller, agent_id or "", counted=session_id is None)
+    except Exception as exc:
+        logger.warning("Chain of the calling session not read: %s", type(exc).__name__)
+        raise HTTPException(503, "How far this task was handed on could not be read; nothing was started.")
+    if refused:
+        _guard_refused("hand_on", "refused", refused, request)
+        raise HTTPException(403, refused)
+
+
 async def called_from_private(request: Request | None) -> bool:
     """Whether the request was made on a turn of a private session (S-176). 503 when that cannot be read."""
     from sqlalchemy import select

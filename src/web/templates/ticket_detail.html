@@ -161,6 +161,11 @@
     </div>
 </section>
 
+<section class="status-card tickets-card" id="ticket-work-section" aria-labelledby="work-heading" hidden>
+    <h2 id="work-heading">What agents do for it</h2>
+    <div id="ticket-work"></div>
+</section>
+
 <section class="status-card tickets-card" aria-labelledby="runs-heading">
     <h2 id="runs-heading">Runs</h2>
     <p class="status-source">What the runs on this ticket came to. Each run that was opened or closed is an event, below.</p>
@@ -193,6 +198,7 @@
 
 {% block extra_js %}
 <script src="/static/js/ticket-analysis.js?v={{ build_ts }}"></script>
+<script src="/static/js/delegation-cards.js?v={{ build_ts }}"></script>
 <script data-page-script>
     const TICKET = document.getElementById('ticket').dataset.ticket;
     let catalog = null;
@@ -394,9 +400,20 @@
             document.getElementById('children-status').textContent = 'Sub-tickets could not be read.';
             showRows('ticket-children', null, childCells, '');
         }
+        await showTicketWork(turn);
         await showNotStored(answer.status === 404, turn);
         if (turn !== loads) return;
         document.getElementById('ticket-read-at').textContent = new Date().toLocaleString();
+    }
+
+    async function showTicketWork(turn) {
+        const answer = await readApi(`/tickets/${encodeURIComponent(TICKET)}/work`);
+        if (turn !== loads) return;
+        const work = answer && Array.isArray(answer.work) ? answer.work : [];
+        document.getElementById('ticket-work').replaceChildren(...work.map(about => AriaDelegationCards.workOf(about, {
+            onStop: async entry => { await AriaDelegationCards.stop(entry); loadTicket(); },
+        })));
+        document.getElementById('ticket-work-section').hidden = !work.length;
     }
 
     document.getElementById('children-previous').addEventListener('click', () => {

@@ -81,7 +81,10 @@ def test_tickets_page_types_no_state_no_kind_no_number_and_writes_no_markup(dash
     assert not re.search(r">\s*\d", page)
     for name in LIST_FIGURES[:2]:
         assert re.search(rf'<dt>[^<]+</dt>\s*<dd id="{name}">-</dd>', page), name
-    # Neither the pages nor their scripts write markup, and none of them sends anything but a read.
+    # Neither the pages nor their scripts write markup, and none of them sends anything but a read. The one
+    # exception is the owner's stop of an agent at work, which the shared cards script sends.
+    cards = (READS_ONLY[0].parents[1] / "static/js/delegation-cards.js").read_text(encoding="utf-8")
+    assert "innerHTML" not in cards and re.findall(r"method\s*:\s*'(\w+)'", cards) == ["POST"] and "/stop`" in cards
     for written in READS_ONLY:
         source = written.read_text(encoding="utf-8")
         assert "innerHTML" not in source and not re.search(r"\b(POST|PUT|PATCH|DELETE)\b|method\s*:", source), written.name

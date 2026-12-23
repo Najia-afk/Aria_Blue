@@ -30,6 +30,24 @@ def claim_context(child, payload) -> dict:
     }
 
 
+def prompt_of(payload: dict) -> str:
+    """The message of a delegated turn, from its stored request: the rules, the task, and what was said to it since."""
+    from aria_skills.agent_manager import AgentManagerSkill as Skill
+
+    task, number = payload["task"], int(payload.get("round") or 1)
+    if number > 1:
+        text = Skill.ROUND_RULES.format(round=number, rounds=payload.get("rounds") or number) + task
+    elif payload.get("session_id"):
+        text = task
+    elif payload.get("effort") == "long":
+        text = Skill.LONG_RULES.format(rounds=payload.get("rounds"), hours=payload.get("hours")) + task
+    else:
+        text = Skill.DELEGATE_RULES.removesuffix("TASK: ") + Skill.QUESTION_RULE + "TASK: " + task
+    if payload.get("mail"):
+        text += "\n\nSAID TO YOU SINCE by the orchestrator (part of your task):\n" + "\n".join(f"- {word}" for word in payload["mail"])
+    return text
+
+
 def chat_child_matches(parent, child, entry) -> bool:
     metadata = child.metadata_json
     payload = entry.work_payload
@@ -96,4 +114,4 @@ async def validate_reserved_claim(db, parent, child, entry, now) -> str:
         model, refusal = skill._delegation_model(payload["model"])
         if refusal or model != child.model:
             raise ReservationRefused("The requested delegation model is no longer allowed or does not match.")
-    return payload["task"] if payload.get("session_id") else AgentManagerSkill.DELEGATE_RULES + payload["task"]
+    return prompt_of(payload)

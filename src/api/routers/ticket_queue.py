@@ -25,11 +25,13 @@ from sqlalchemy.orm import aliased
 import ticket_evidence as evidence
 import ticket_mirror
 from agents_sync import declared_agents
+from aria_engine import orchestration
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_engine.tickets import catalog
 from aria_engine.tickets.delegation_guard import chat_child_matches as _chat_child_matches
 from aria_engine.tickets.delegation_guard import claim_context as _claim_context
+from aria_engine.tickets.delegation_guard import prompt_of as _prompt_of
 from aria_engine.turns_in_progress import is_running
 from auth import key_class
 from db.models import (
@@ -129,7 +131,9 @@ def _on_behalf(entry: TicketQueueEntry, request: Request) -> _Actor:
 
 def _shown(entry: TicketQueueEntry, ticket: Ticket) -> dict:
     """An entry as an answer. The key of its claim is the executor's and is not shown."""
-    shown = {name: value for name, value in entry.to_dict().items() if name != "claim_key"}
+    shown = {name: value for name, value in entry.to_dict().items() if name not in ("claim_key", "work_state")}
+    if orchestration.state_of(entry).get("stop"):
+        shown["stopped"] = True
     return {**shown, "ticket": ticket.ticket_id, "title": ticket.title, "ticket_state": ticket.state}
 
 
@@ -150,6 +154,14 @@ async def _target(db: AsyncSession, body: QueueTicket, actor: _Actor) -> str:
     if await is_agent_isolated(db, actor.name) or await is_agent_isolated(db, agent):
         raise HTTPException(403, f"The executor starts no session for or of an isolated agent. {NOTHING_STORED}")
     return agent
+
+
+async def _links_to(db: AsyncSession, actor: _Actor, agent: str, *, counted: bool = True) -> list:
+    """The chain of the session that hands a ticket on; 403 with the reason when it may not go further."""
+    refused, links = await orchestration.refusal(db, actor.session, agent, counted=counted)
+    if refused:
+        raise HTTPException(403, f"{refused} {NOTHING_STORED}")
+    return links
 
 
 def _asked_move(ticket: Ticket, move_to: str | None, actor: _Actor) -> str:
@@ -230,6 +242,7 @@ async def queue_ticket(ticket_id: str, body: QueueTicket, request: Request, db: 
             f"the agent queued and chooses no work for it. {NOTHING_STORED}"))
     ticket = await _ticket(db, ticket_id, request)
     agent = await _target(db, body, actor)
+    links = await _links_to(db, actor, agent) if actor.session else []
     move_to = _asked_move(ticket, body.move_to, actor)
     _within(body.note, "note_chars", "note")
     paths = _paths(body.paths)
@@ -243,6 +256,7 @@ async def queue_ticket(ticket_id: str, body: QueueTicket, request: Request, db: 
         id=uuid.uuid4(), ticket_id=ticket.id, state=QUEUED, queued_by=actor.name, queued_by_session=actor.session,
         request_class=await calling_session_class(request), agent_id=agent, focus=(body.focus or "").strip() or None,
         move_to=move_to, note=body.note, paths=paths, attempts=0, created_at=_now(),
+        work_state=orchestration.first_state(links, wake=body.wake) if links else {},
     )
     db.add(entry)
     try:
@@ -281,6 +295,19 @@ async def list_queue(request: Request, state: str | None = None, ticket_id: str 
         "limit": size, "note": QUEUE_NOTE,
         "states": {**_settings()["entry_states"], **catalog.load_catalog()["schedule"]["entry_states"]},
     }
+
+
+@router.get("/tickets/{ticket_id}/work")
+async def work_of_ticket(ticket_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """What agents do or did for this ticket: queued entries and background work that names it. For the ticket page.
+
+    A turn reads its own work with agent_manager__list_background_delegations, inside its memory classes."""
+    if names_a_turn(request):
+        raise HTTPException(403, "On a turn, read the work you handed on with agent_manager__list_background_delegations.")
+    from delegation_view import ticket_details
+
+    ticket = await _ticket(db, ticket_id, request)
+    return {"ticket": ticket.ticket_id, "work": await ticket_details(db, ticket)}
 
 
 async def _events(db: AsyncSession, ids: list) -> dict:
@@ -384,8 +411,8 @@ async def _allowance_waits(entry: TicketQueueEntry) -> str:
     from aria_engine.allowance import AGENT, SKIP_MARK
     from routers.engine_allowance import get_allowance
 
-    if entry.request_class not in (None, AGENT):
-        return ""
+    if entry.request_class not in (None, AGENT) and not orchestration.is_long(entry):
+        return ""  # long work of any class waits for room beyond what is kept for the owner and his jobs
     answer = await get_allowance()
     if not answer.get("enforce") or answer.get("start") is not False:
         return ""
@@ -595,6 +622,10 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         db.add(child)
     if not isinstance(child.model, str) or not child.model.strip():
         return await _refuse_chat_entry(db, entry_id, "No model is set for the specialist.")
+    if said := orchestration.state_of(entry).get("mail"):  # what was said to it is read with this turn
+        payload["mail"] = said
+        entry.work_payload = dict(payload)
+        orchestration.put(entry, mail=None)
     try:
         snapshot = _claim_context(child, payload)
     except (TypeError, ValueError):
@@ -612,11 +643,11 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         )
     )
     await db.commit()
-    prompt = payload["task"] if payload.get("session_id") else _delegation().DELEGATE_RULES + payload["task"]
+    prompt = _prompt_of(payload)
     return {
         "entry_kind": "chat", "entry": str(entry.id), "agent_id": target, "session_id": str(child_id),
         "parent_session_id": str(parent_id), "request_class": entry.request_class,
-        "idempotency_key": str(entry.claim_key), "prompt": prompt, "enable_tools": True,
+        "idempotency_key": str(entry.claim_key), "prompt": prompt, "enable_tools": True, "tools_expected": bool(payload.get("tools")),
         "claim_generation": str(entry.claim_generation), "reserved_turn_id": str(entry.reserved_turn_id),
         "lease_expires_at": entry.lease_expires_at.isoformat(),
         "timeout_seconds": int(_delegation().DELEGATE_BUDGET["max_seconds"]) + int(_settings()["message_margin_seconds"]),
@@ -650,6 +681,8 @@ async def _durable_chat_final(db: AsyncSession, entry: TicketQueueEntry):
         "finish_reason": completion.get("finish_reason"),
         "tool_calls": final.tool_calls or [],
         "tool_results": final.tool_results or [],
+        "content": final.content or "",
+        "tools_expected": bool((entry.work_payload or {}).get("tools")),
     })
     return final, outcome
 
@@ -707,7 +740,7 @@ async def _finish_chat_entry(
         return {"entry": str(entry.id), "state": entry.state, "result": entry.work_result, "repeated": True}
     if entry.state not in (CLAIMED, "unknown"):
         raise HTTPException(409, "Background work is not claimed.")
-    content_source, artifacts_source = body.content or "", body.artifacts
+    content_source, artifacts_source, why = body.content or "", body.artifacts, None
     if status != "unknown":
         if entry.reservation_adopted_at is None or entry.reserved_turn_id is None:
             raise HTTPException(409, "The claimed specialist turn was not adopted.")
@@ -717,7 +750,7 @@ async def _finish_chat_entry(
         final, outcome = durable
         if outcome["status"] != status or (final.content or "") != content_source or body.error:
             raise HTTPException(409, "The reported outcome does not match the durable specialist answer.")
-        content_source, artifacts_source = final.content or "", outcome["artifacts"]
+        content_source, artifacts_source, why = final.content or "", outcome["artifacts"], outcome.get("reason")
     content = content_source[:100000]
     artifacts = _reported(artifacts_source)
     result = {
@@ -725,6 +758,7 @@ async def _finish_chat_entry(
         "artifacts": artifacts, "artifacts_truncated": artifacts != artifacts_source,
         "error": (body.error or "")[:1000] or None,
         "error_truncated": len(body.error or "") > 1000,
+        **({"reason": why} if why else {}),
     }
     entry.work_result = result
     entry.state = "unknown" if status == "unknown" else CLOSED

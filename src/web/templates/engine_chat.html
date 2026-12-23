@@ -95,12 +95,34 @@ main:has(.chat-container) > .container {
 .chat-status .dot.error { background: #ff4444; }
 
 .delegation-snapshot {
-    flex: 0 0 auto;
-    max-height: 24vh;
+    max-height: 60vh;
     overflow-y: auto;
+    margin: 0 0 16px;
+    scroll-margin-top: 48px;
     padding: 8px 14px;
-    border-bottom: 1px solid var(--border-color, #333);
+    border: 1px solid var(--border-color, #333);
+    border-radius: 8px;
+    font-size: 0.85rem;
+    overflow-wrap: anywhere;
 }
+.delegation-snapshot[hidden], .delegation-line[hidden] { display: none; }
+.delegation-line {
+    flex: 0 0 auto;
+    padding: 4px 14px;
+    border: 0;
+    border-bottom: 1px solid var(--border-color, #333);
+    background: transparent;
+    color: var(--text-secondary, #aaa);
+    font: inherit;
+    font-size: 0.78rem;
+    text-align: left;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    cursor: pointer;
+}
+.delegation-card-steps, .delegation-card-note, .delegation-card-below, .delegation-card-reason { color: var(--text-secondary, #aaa); }
+.delegation-card-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 .delegation-agent h3, .delegation-card h4, .delegation-card p { margin: 4px 0; }
 .delegation-agent + .delegation-agent { margin-top: 10px; }
 .delegation-card { padding-left: 12px; }
@@ -972,6 +994,8 @@ main:has(.chat-container) > .container {
     margin-bottom: 3px;
     line-height: 1.3;
 }
+/* The buttons of the row stand over its top right corner: the title ends before them. */
+.session-item:has(.session-item-actions) .session-item-title { padding-right: 52px; }
 
 .session-item-preview {
     font-size: 0.72rem;
@@ -1279,7 +1303,8 @@ main:has(.chat-container) > .container {
                     onclick="endPrivateSession()">End now and request message deletion</button>
         </div>
 
-        <section id="delegationSnapshot" class="delegation-snapshot" aria-label="Delegated work" hidden></section>
+        <!-- Shown while the block of delegated work, which stands in the conversation, is out of view -->
+        <button type="button" id="delegationLine" class="delegation-line" hidden></button>
 
         <!-- Messages -->
         <div class="chat-messages" id="chatMessages" style="position:relative;">
@@ -1297,6 +1322,7 @@ main:has(.chat-container) > .container {
                 <h3>Chat with Aria</h3>
                 <p>Send a message to start a conversation. Aria supports markdown, code highlighting, and tool calling.</p>
             </div>
+            <section id="delegationSnapshot" class="delegation-snapshot" aria-label="Delegated work" hidden></section>
             <button class="scroll-bottom-btn" id="scrollBottomBtn" onclick="scrollToBottom()">
                 ↓ New messages
             </button>
@@ -2088,6 +2114,35 @@ main:has(.chat-container) > .container {
     const userDisplayName = '{{ user_display_name | default("User") }}';
     let currentAgentId = 'aria';  // updated when session loads
 
+    // The block of delegated work stands after the turn that started it; out of view, one line says that it is there.
+    const workBlock = document.getElementById('delegationSnapshot');
+    const workLine = document.getElementById('delegationLine');
+    let drawnWork = [];
+    let workInView = false;
+    const workWatch = typeof IntersectionObserver === 'function' ? new IntersectionObserver(seen => {
+        workInView = seen[seen.length - 1].isIntersecting;
+        workLine.hidden = !drawnWork.length || workInView;
+    }, { root: document.getElementById('chatMessages') }) : null;
+    workWatch?.observe(workBlock);
+    workLine.onclick = () => workBlock.scrollIntoView({ block: 'nearest' });
+
+    function placeDelegatedWork() {
+        const list = document.getElementById('chatMessages');
+        const ids = new Set(drawnWork.map(entry => entry.entry_id));
+        const started = Array.from(list.querySelectorAll('.tool-call-card')).filter(card =>
+            AriaTurnActivity.isHandOver(card._call?.name) && [...ids].some(id => String(card._call.result || '').includes(id)));
+        const turn = started.length ? started[started.length - 1].closest('.message') : null;
+        const first = list.querySelector('.message');
+        if (turn ? turn.nextElementSibling !== workBlock : first && workBlock.nextElementSibling !== first) {
+            if (turn) turn.after(workBlock);
+            else first.before(workBlock);
+        } else if (!workBlock.isConnected) {
+            list.append(workBlock);
+        }
+        workLine.textContent = drawnWork.length ? AriaDelegationCards.summary(drawnWork) : '';
+        workLine.hidden = !drawnWork.length || workInView;
+    }
+
     let delegationPoll = { setSession() {}, stop() {}, erase() {} };
     try {
         delegationPoll = AriaDelegationPoll.create({
@@ -2097,6 +2152,18 @@ main:has(.chat-container) > .container {
             fetchSnapshot: (sid, signal) => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store', signal}),
             setTimer: (fn, delay) => setTimeout(fn, delay),
             clearTimer: id => clearTimeout(id),
+            onStop: AriaDelegationCards.stop,
+            onAskAgain: (agent, task) => {
+                const input = document.getElementById('chatInput');
+                if (input.disabled || input.readOnly) return;
+                input.value = `Please hand this to ${agent} again: ${task}`;
+                input.dispatchEvent(new Event('input', { bubbles: true }));
+                input.focus();
+            },
+            onDrawn: entries => {
+                drawnWork = entries;
+                placeDelegatedWork();
+            },
             onSnapshot: snapshot => {
                 if (snapshot.parent_session_id !== sessionId) return;
                 backgroundWork.clear();
@@ -2688,6 +2755,7 @@ main:has(.chat-container) > .container {
 
     function showHandOvers() {
         AriaTurnActivity.drawHandOvers(document.getElementById('chatMessages'), openChildren, backgroundWork, switchSession);
+        if (drawnWork.length) placeDelegatedWork();
         showRunningNotice();
     }
 
@@ -4050,12 +4118,16 @@ main:has(.chat-container) > .container {
         const externalParticipant = opts.participant_kind === 'external_actor';
         const actorPrincipalId = typeof opts.actor_principal_id === 'string' ? opts.actor_principal_id.trim() : '';
         if (externalParticipant) msg.classList.add('external-participant');
-        const avatarText = externalParticipant ? '↔' : role === 'user' ? '👤' : role === 'assistant' ? '🌟' : '⚙️';
+        const serverNotice = opts.participant_kind === 'server';   // the server started this turn, not the owner
+        if (serverNotice) msg.classList.add('server-notice');
+        const avatarText = externalParticipant ? '↔' : serverNotice ? '🔔' : role === 'user' ? '👤' : role === 'assistant' ? '🌟' : '⚙️';
         // Display user name for user messages, agent_id for assistant
         const recordedAgentId = typeof opts.agent_id === 'string' ? opts.agent_id.trim() : '';
         const displayAgentId = recordedAgentId || currentAgentId;
         const displayRole = externalParticipant
             ? `External peer · ${actorPrincipalId || 'identity not recorded'}`
+            : serverNotice
+            ? 'Server notice'
             : role === 'user'
             ? userDisplayName
             : (displayAgentId && displayAgentId !== 'aria'
@@ -4219,7 +4291,7 @@ main:has(.chat-container) > .container {
             panel.append(toggle, body);
         }
 
-        if (!externalParticipant) labelStarterMessage(msg, role);
+        if (!externalParticipant && !serverNotice) labelStarterMessage(msg, role);
         return msg;
     }
 
@@ -4674,7 +4746,7 @@ main:has(.chat-container) > .container {
                         sessionId: sid,
                         messageId: m.messageId,
                         scheduledMessageLabel: stype === 'cron' && m.role === 'user'
-                            && m._participant?.participant_kind !== 'external_actor' && Array.from(m._content).length >= 1000
+                            && !m._participant?.participant_kind && Array.from(m._content).length >= 1000
                             ? scheduledMessageLabel : null,
                     };
                     const key = JSON.stringify([m.role, m._content, options, m._execTrace]);

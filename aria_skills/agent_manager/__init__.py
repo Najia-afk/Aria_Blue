@@ -15,7 +15,7 @@ from typing import Any
 
 from aria_engine.limits import LIMITS
 from aria_engine.exceptions import ALLOWANCE_REFUSED
-from aria_engine.turn_outcome import TURN_CUT
+from aria_engine.turn_outcome import TURN_CUT, UNANSWERED, fault_of, only_greets, unanswered
 from aria_skills.api_client import AriaAPIClient, get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
 from aria_skills.latency import log_latency
@@ -470,6 +470,27 @@ class AgentManagerSkill(BaseSkill):
         "Answer with what you produced: the path returned by the write call and the evidence.\n\n"
         "TASK: "
     )
+    QUESTION_RULE = (
+        "If one answer of the orchestrator decides how to go on, answer 'QUESTION: <your one question>' instead: you "
+        "get another round with the answer.\n\n"
+    )
+    LONG_RULES = (
+        "You are doing ONE longer task for the orchestrator, in rounds: up to {rounds} rounds or {hours} hours. In each "
+        f"round you have at most {DELEGATE_BUDGET['max_iterations']} tool calls and about two minutes; then the next round begins in this same "
+        "session, and older messages are kept as a summary. Work step by step and save what you make as you go. End "
+        "each round with one short answer that begins with one of these words:\n"
+        "CONTINUE: what is done, and what comes next\n"
+        "DONE: the result, with paths and evidence\n"
+        "BLOCKED: the reason, when your tools cannot do it or a tool answers human_consent_required\n"
+        "QUESTION: one question, when an answer of the orchestrator decides how to go on\n"
+        "Do not look for a way around a guard, do not submit proposals and do not create or update goals. When the task "
+        "names a ticket or goal, pass its id as ticket_id and filename 'result.md' to the write call for the result; "
+        "working files go to the same ticket_id under other names.\n\nTASK: "
+    )
+    ROUND_RULES = (
+        "Round {round} of at most {rounds}. Go on with your task where the last round ended; do not start again. End "
+        "with CONTINUE:, DONE:, BLOCKED: or QUESTION: as before.\n\nTASK (unchanged): "
+    )
     # A delegation returns how it ended; this tool returns what the delegate did (S-167).
     TRANSCRIPT_TOOL = "agent_manager__read_delegate_transcript"
     ARTIFACT_WRITE_TOOL = "api_client__write_artifact"
@@ -478,6 +499,7 @@ class AgentManagerSkill(BaseSkill):
         "turn itself: content is its last text or its closing summary, and the task may be "
         "unfinished."
     )
+    NOT_ADDRESSED = "The delegate greeted and offered help instead of doing the task: it called no tool, and the task needs one."
     TRANSCRIPT_REFUSED = (
         "No transcript: no session of yours started this session, or the id names no session. "
         "A transcript is read by the agent that delegated it, in the session that delegated it "
@@ -508,12 +530,21 @@ class AgentManagerSkill(BaseSkill):
     def _delegate_outcome(self, response_data: dict[str, Any]) -> dict[str, Any]:
         """How a delegate's turn ended, in place of its transcript.
 
-        status is what the engine reports: done, or cut when it ended the tool loop itself.
+        status is what the engine reports: done, or cut when it ended the tool loop itself. failed: there is
+        no answer; or, where ``tools_expected`` says that the task needs a tool, none was called and the
+        answer is a greeting.
         """
         results = [r for r in (response_data.get("tool_results") or []) if isinstance(r, dict)]
         outcome: dict[str, Any] = {"status": "done"}
         if response_data.get("finish_reason") == TURN_CUT:
             outcome = {"status": "cut", "reason": self.CUT_REASON}
+        content = response_data.get("content")
+        if response_data.get("finish_reason") == UNANSWERED:
+            outcome = {"status": "failed", "reason": content or unanswered("the turn ended without one")}
+        elif isinstance(content, str) and (fault := fault_of(content)):
+            outcome = {"status": "failed", "reason": unanswered(fault, bool(results))}
+        elif response_data.get("tools_expected") and not response_data.get("tool_calls") and only_greets(content):
+            outcome = {"status": "failed", "reason": self.NOT_ADDRESSED}
         outcome.update(
             artifacts=self._written_paths(results),
             tool_calls_count=len(response_data.get("tool_calls") or []),
@@ -688,6 +719,11 @@ class AgentManagerSkill(BaseSkill):
                     )
 
             # 4. Return the answer and how the turn ended; the transcript stays in the session
+            outcome = self._delegate_outcome({**response_data, "tools_expected": bool(tools)})
+            if outcome["status"] == "failed":
+                failed = self._delegation_failed(outcome["reason"], session_id)
+                failed.data.update(agent_id=agent_id, artifacts=outcome["artifacts"], tool_calls_count=outcome["tool_calls_count"])
+                return failed
             return SkillResult.ok({
                 "session_id": session_id,
                 "agent_id": agent_id,
@@ -697,7 +733,7 @@ class AgentManagerSkill(BaseSkill):
                 "model": resp_model,
                 "persistent": persistent,
                 "content": content,
-                **self._delegate_outcome(response_data),
+                **outcome,
                 "total_tokens": total_tokens,
                 "cost_usd": response_data.get("cost_usd", 0),
             })
@@ -833,10 +869,15 @@ class AgentManagerSkill(BaseSkill):
                 tokens=response_data.get("total_tokens", 0),
             )
 
+            outcome = self._delegate_outcome(response_data)
+            if outcome["status"] == "failed":
+                failed = self._delegation_failed(outcome["reason"], session_id)
+                failed.data.update(artifacts=outcome["artifacts"], tool_calls_count=outcome["tool_calls_count"])
+                return failed
             return SkillResult.ok({
                 "session_id": session_id,
                 "content": response_data.get("content", ""),
-                **self._delegate_outcome(response_data),
+                **outcome,
                 "model": response_data.get("model", ""),
                 "total_tokens": response_data.get("total_tokens", 0),
                 "cost_usd": response_data.get("cost_usd", 0),
@@ -849,8 +890,9 @@ class AgentManagerSkill(BaseSkill):
     async def start_background_delegation(
         self, task: str, focus: str, agent: str | None = None, tools: list[str] | None = None,
         model: str | None = None, session_id: str | None = None, request_id: str | None = None,
+        ticket_id: str | None = None, wake: bool = True, effort: str = "normal",
     ) -> SkillResult:
-        """Queue a specialist turn without waiting; reuse request_id after an uncertain response."""
+        """Hand on work without waiting; its result comes back by itself. Reuse request_id after an uncertain response."""
         if not self._api:
             return SkillResult.fail("Not initialized")
         try:
@@ -865,6 +907,8 @@ class AgentManagerSkill(BaseSkill):
         body = {
             "request_id": request_id, "task": task, "focus": focus, "agent": agent,
             "tools": list(tools or []), "model": model, "session_id": session_id,
+            **({"ticket_id": ticket_id} if ticket_id else {}), **({} if wake else {"wake": False}),
+            **({"effort": effort} if effort != "normal" else {}),
         }
         try:
             result = await self._api.post("/engine/chat/delegations", data=body)
@@ -875,18 +919,20 @@ class AgentManagerSkill(BaseSkill):
             return SkillResult.fail(f"Request {request_id}: {detail}; reuse this request_id if checking.")
         return SkillResult.ok({**(result.data or {}), "request_id": request_id})
 
-    async def list_background_delegations(self, limit: int = 20, request_id: str | None = None) -> SkillResult:
-        """Read this parent session's recorded background progress and outcomes."""
+    async def list_background_delegations(
+        self, limit: int = 20, request_id: str | None = None, this_chat: bool = False,
+    ) -> SkillResult:
+        """What the agents are doing: the work you handed on, from any of your chats and jobs, as it is stored."""
         if not self._api:
             return SkillResult.fail("Not initialized")
-        params: dict[str, int | str] = {"limit": limit}
+        params: dict[str, int | str] = {"limit": limit, "scope": "chat" if this_chat else "all"}
         if request_id:
             params["request_id"] = request_id
         result = await self._api.get("/engine/chat/delegations", params=params)
         return result if result is not None else SkillResult.fail("No response from API")
 
     async def cancel_background_delegation(self, entry_id: str, abandon_unknown: bool = False) -> SkillResult:
-        """Withdraw queued work or explicitly abandon an uncertain outcome without stopping it."""
+        """Stop work you handed on, with everything below it; or give up an uncertain outcome without stopping it."""
         if not self._api:
             return SkillResult.fail("Not initialized")
         try:
@@ -895,13 +941,24 @@ class AgentManagerSkill(BaseSkill):
             return SkillResult.fail("entry_id must be a UUID.")
         try:
             result = await self._api.post(
-                f"/engine/chat/delegations/{entry_id}/cancel", data={"abandon_unknown": abandon_unknown}
+                f"/engine/chat/delegations/{entry_id}/cancel", data={"abandon_unknown": abandon_unknown, "stop": True}
             )
         except Exception:
             return SkillResult.fail(f"Cancellation of {entry_id} is uncertain; check status.")
         return result if result is not None else SkillResult.fail(
             f"Cancellation of {entry_id} is uncertain; check status."
         )
+
+    async def message_background_delegation(self, entry_id: str, message: str) -> SkillResult:
+        """Say something to an agent at work for you, or answer its question; it reads it at its next round."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        try:
+            entry_id = str(uuid.UUID(entry_id))
+        except (ValueError, TypeError, AttributeError):
+            return SkillResult.fail("entry_id must be a UUID.")
+        result = await self._api.post(f"/engine/chat/delegations/{entry_id}/message", data={"message": message})
+        return result if result is not None else SkillResult.fail("No response from API")
 
     async def read_delegation_events(self, limit: int = 20) -> SkillResult:
         """Read a bounded snapshot of this session's recorded delegation tool outputs."""

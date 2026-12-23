@@ -3,9 +3,65 @@
 ``finish_reason`` of a chat response is the model's own value unless the engine stopped the
 turn. A reader of the response compares it with the name below, never with a typed string.
 """
+import re
 
 # The engine ended the tool loop at the turn's budget (ChatEngine._turn_budget): the time limit
 # passed, or every allowed round called tools. The answer is the last text or a closing summary.
 TURN_CUT = "budget_exhausted"
 # The answer the engine writes itself when the model gave none; not a text of the agent.
 EMPTY_ANSWER = "I completed the requested actions, but the final summary content was empty."
+# The engine asked once more and still has no answer: the turn, its job, its delegation and its ticket
+# run are not done, and the text of the answer says why.
+UNANSWERED = "no_answer"
+EMPTY, PRINTED = "empty", "printed_call"
+# What the model is told when it is asked once more.
+ASK_AGAIN = {
+    EMPTY: "Your last answer was empty. Answer now in plain words: what you found, with the evidence, and what is missing.",
+    PRINTED: ("Your last answer was a tool call written as text. It was not run: text is never run. Make the call through "
+              "the tool interface if you still need it, or answer now in plain words what you found and what is missing."),
+}
+LAST_ROUND = (
+    "The budget of this task is used and no tool runs any more. Answer now in plain words, not with a tool call: what "
+    "you found or produced (returned paths, tool output) and what is missing.")
+LAST_ROUND_SECONDS = 40  # one try of the round after the budget; two fit the margin the caller waits
+_WHY = {
+    EMPTY: "the model gave an empty answer",
+    PRINTED: "the model wrote a tool call as text instead of making it, and text is never run",
+}
+_TIMED_OUT = "the model did not answer in time"
+
+
+def fault_of(text: str | None) -> str:
+    """What is wrong with a final answer, or "": it is empty, or a tool call printed as text."""
+    from aria_engine.seed_text import is_tool_call_text
+
+    if not (text or "").strip() or (text or "").startswith(EMPTY_ANSWER):
+        return EMPTY
+    return PRINTED if is_tool_call_text(text) else ""
+
+
+def unanswered(fault: str, tools_ran: bool = False) -> str:
+    """The text of a turn without an answer: the plain reason, and what may have happened all the same."""
+    return (f"There is no answer to this: {_WHY.get(fault, fault)}, also when it was asked once more."
+            + (" The tools it had called before did run; their results are in this session." if tools_ran else ""))
+
+
+def model_failed(error: object) -> str:
+    """A model or provider that did not answer, in plain words for the one who waits."""
+    text = str(error)
+    if "timed out" in text.lower():
+        return f"There is no answer to this: {_TIMED_OUT}, also when it was asked once more."
+    return "There is no answer to this: the model could not be reached or refused the request."
+
+
+# A greeting in place of the work. Narrow on purpose: it counts only for a task that needs a tool and used none.
+_GREETING = re.compile(
+    r"^\W*(?:hi|hello|hey|greetings|good (?:morning|afternoon|evening|day)|bonjour|salut|hallo|guten (?:morgen|tag|abend))\b", re.I)
+_OFFER = re.compile(
+    r"\b(?:how (?:can|may) i (?:help|assist)|what (?:can|may) i do for you|what would you like|how can i be of|"
+    r"comment puis-je|wie kann ich)\b", re.I)
+
+
+def only_greets(text: str | None) -> bool:
+    text = (text or "").strip()
+    return bool(_GREETING.match(text) and _OFFER.search(text)) and len(text.split()) <= 60

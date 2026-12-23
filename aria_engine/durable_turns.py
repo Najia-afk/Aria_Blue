@@ -13,6 +13,7 @@ from typing import Any
 from sqlalchemy import and_, or_, select, text
 
 from aria_engine.exceptions import SessionBusy, SessionError
+from aria_engine.turn_outcome import UNANSWERED
 
 logger = logging.getLogger("aria.engine.durable_turns")
 
@@ -31,6 +32,8 @@ INTERRUPTED_WORK = (
     "have taken effect; nothing was run again."
 )
 NOT_STARTED_WORK = "The specialist's turn did not start."
+STOPPED_ANSWER = "This work was stopped before it was finished. What it had already started may still have taken effect."
+STOPPED_WORK = "The work was stopped before its final answer. What it had already started may still have taken effect."
 
 _REQUEST_CLASSES = frozenset({"agent", "operator_chat", "operator_jobs"})
 _lifecycle: ContextVar["_TurnLifecycle | None"] = ContextVar(
@@ -77,6 +80,14 @@ class _TurnLifecycle:
     started: bool = False
     completed: bool = False
     identity_token: Any = None
+    said: str | None = None  # why it has no answer, when that is known
+
+
+def no_answer(said: str) -> None:
+    """The running turn ends without an answer, and why: its last message says these words, not "interrupted"."""
+    lifecycle = _lifecycle.get()
+    if lifecycle is not None:
+        lifecycle.said = said
 
 
 async def ensure_read_committed(db) -> None:
@@ -138,6 +149,15 @@ async def _has_unfinished_origin(db, session_id: uuid.UUID) -> bool:
         .limit(1)
     )
     return result.scalar_one_or_none() is not None
+
+
+async def _work_was_stopped(db, session_id: uuid.UUID) -> bool:
+    """Whether the claimed work of this session was stopped before its turn began."""
+    TicketQueueEntry = _require_queue_schema()
+    return (await db.execute(select(TicketQueueEntry.id).where(
+        TicketQueueEntry.session_id == session_id, TicketQueueEntry.state == "claimed",
+        TicketQueueEntry.work_state.has_key("stop"),
+    ).limit(1))).first() is not None
 
 
 async def require_idle_for_end(db, session) -> None:
@@ -280,6 +300,7 @@ async def _validate_adopted_claim(db, parent, child, entry, turn, user_message) 
             _declared_targets,
             chat_child_matches,
             claim_context,
+            prompt_of,
         )
         from aria_engine.tool_registry import is_agent_isolated
         from aria_skills.agent_manager import AgentManagerSkill
@@ -323,11 +344,7 @@ async def _validate_adopted_claim(db, parent, child, entry, turn, user_message) 
         if refusal or model != child.model:
             raise SessionError("The requested delegation model is no longer allowed or does not match.")
 
-    authoritative_prompt = (
-        payload["task"]
-        if payload.get("session_id")
-        else AgentManagerSkill.DELEGATE_RULES + payload["task"]
-    )
+    authoritative_prompt = prompt_of(payload)
     if user_message.role != "user" or user_message.content != authoritative_prompt:
         raise SessionError("The adopted turn input no longer matches its authorized task.")
 
@@ -452,6 +469,8 @@ async def track_turn(
 
     if await _has_unfinished_origin(db, sid):
         raise _session_busy("A prior turn has an unknown or unfinished outcome.")
+    if (getattr(session, "metadata_json", None) or {}).get("started_by_session") and await _work_was_stopped(db, sid):
+        raise SessionError("This work was stopped; no further turn starts for it.")
 
     if reservation is not None:
         parent = locked[reservation.parent_session_id]
@@ -603,18 +622,22 @@ async def complete_turn(
         assistant_message_id=assistant_message.id,
     ))
     session.active_turns = {}
+    if (metadata.get("turn_completion") or {}).get("finish_reason") == UNANSWERED:
+        from aria_engine.orchestration import take_back
+
+        await take_back(db, turn.turn_id)
     await db.commit()
     lifecycle = _lifecycle.get()
     if lifecycle is not None and lifecycle.turn == turn:
         lifecycle.completed = True
 
 
-async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> bool:
+async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID, said: str | None = None) -> bool:
     """Close a turn that no longer runs, so that its session takes the next message.
 
     The turn gets a final message that says it was interrupted; the work an agent handed on is closed
     as failed. Nothing is run again and nothing is said about what a provider or a tool still did.
-    False when the turn was already closed.
+    False when the turn was already closed. ``said``: the known reason, in place of "interrupted".
     """
     from db.models import (
         EngineChatMessage,
@@ -645,6 +668,9 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
             await db.rollback()
             return False
         now = datetime.now(timezone.utc)
+        from aria_engine import orchestration
+
+        stopped = _active_turns(session)[str(tid)] == orchestration.STOPPED
         origin = (await db.execute(
             select(EngineChatTurnOrigin).where(
                 EngineChatTurnOrigin.session_id == sid, EngineChatTurnOrigin.turn_id == tid,
@@ -657,11 +683,13 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
         )
         if origin is not None and completed is None:
             answer = EngineChatMessage(
-                id=uuid.uuid4(), session_id=sid, role="assistant", content=INTERRUPTED_ANSWER, created_at=now,
+                id=uuid.uuid4(), session_id=sid, role="assistant", created_at=now,
+                content=STOPPED_ANSWER if stopped else said or INTERRUPTED_ANSWER,
                 metadata_json={
                     "turn_id": str(tid), "turn_phase": "final", "turn_resolution": INTERRUPTED,
                     # what a client that sends the same message again is shown
-                    "turn_completion": {"finish_reason": INTERRUPTED, "user_message_id": str(origin.user_message_id)},
+                    "turn_completion": {"finish_reason": (orchestration.STOPPED if stopped else UNANSWERED if said else INTERRUPTED),
+                                        "user_message_id": str(origin.user_message_id)},
                 },
             )
             db.add(answer)
@@ -678,13 +706,16 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
             entry.reason = None if adopted else NOT_STARTED_WORK
             entry.work_result = {
                 "status": "failed", "content": "", "content_truncated": False, "artifacts": [],
-                "artifacts_truncated": False, "error": INTERRUPTED_WORK if adopted else NOT_STARTED_WORK,
+                "artifacts_truncated": False,
+                "error": STOPPED_WORK if stopped else said if said and adopted else INTERRUPTED_WORK if adopted else NOT_STARTED_WORK,
                 "error_truncated": False,
             }
             entry.ended_at = now
         session.active_turns = {}
         for row in locked.values():
             row.updated_at = now
+        if completed is None:
+            await orchestration.take_back(db, tid)
         await db.commit()
         return True
 
@@ -738,6 +769,7 @@ def reset_identity_after_turn(function):
                 if lifecycle is not None and lifecycle.started and not lifecycle.completed:
                     await asyncio.shield(settle_turn(
                         self._db_factory, lifecycle.turn.session_id, lifecycle.turn.turn_id,
+                        *([lifecycle.said] if lifecycle.said else []),
                     ))
             except Exception:
                 logger.exception("Could not close an unfinished turn; settle_abandoned_turns tries again")

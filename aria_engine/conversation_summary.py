@@ -370,6 +370,8 @@ def _rendered(row: _Row, stored: Any) -> str:
     who = {"user": "user", "assistant": "agent"}.get(row.role, row.role)
     if stored.participant_kind == "external_actor":
         who = "external peer (not the user)"
+    elif stored.participant_kind == "server":
+        who = "server notice (not the user)"
     parts = [f"[{_when(row.mark.at)}] {who}: {_clip(content, 5000)}"]
     parts += [f"  (file sent with it: {item.get('name')}; its content is not here)" for item in row.attachments]
     # The message that closes a turn repeats the calls of the turn, with their results.

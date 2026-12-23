@@ -8,49 +8,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
-### Fixed
-- Creative Pulse says only what is known. Its success rate counted saved rows, so a failed call was a success; "ideas=n/a" was never filled; a tool used months ago could read "none yet". It now shows the ideas and what became of them, "not said" where nobody said it, when each creative tool was last used and which agents hold it.
-- The tools of brainstorm, experiment, fact-check and community offer the arguments their code takes. Before, `quick_check` and `compare_sources` failed on every call made as described, and a verdict, a hypothesis or a conclusion could not be given.
-- Soul & Identity uses the whole window, and its text wraps: no line is cut off at the right. On a phone it shows one thing at a time: a list, the document, back.
-- The file browser no longer lists or opens a link that leads out of its folder.
-- A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
-- The user message of the running turn is never dropped. A turn with large tool results could lose its task and answer with a greeting. The tool results are shortened first, and one result takes at most an eighth of what the model takes; the stored result stays whole.
-- `memory_compression__compress_session` says what it reads: the activity log, not a conversation.
-- Direct access to a memory checks the reader's class.
-- Preserve attachment-session HTTP refusals and their response details.
-- Keep the chat's explicit agent filter independent of the selected conversation; discard obsolete navigation responses.
-- Use the available chat viewport on desktop and phone, with softer shared light surfaces and contrast checks on sampled text.
-- Discover newly running conversations and refresh their stored transcript on completion without replacing active streams or unchanged expanded activity.
-- Preserve cumulative reasoning and ordered activity boundaries for newly stored non-streamed chat turns.
-- Resolve manifest dependency edges after all skill graph nodes exist.
-- Preserve recorded local participants and participant-specific tool results; retain real swarm measurements through cache loss and archival, with honest unknowns for legacy records.
-
-- A message written in the chat while a turn runs is no longer lost: it waits under the conversation, can be edited or removed, survives a reload and is sent once when the turn ends. A refused message keeps its reason and a Retry.
-- The chat shows a running turn at work, also one started elsewhere: elapsed time, tool calls as they are stored, and the agents it handed work to with their sub-sessions. A streamed answer is drawn block by block and followed to its end.
-- A turn that fails, is cancelled or loses its process is closed with a message that says so, and the chat takes the next message. A busy session answers 409.
-- Ending a private chat deletes the work it handed on. Its helpers are private; it cannot start a roundtable or a swarm or write into a kept session.
-- Numbers in the weekday field of a job follow cron (0 and 7 are Sunday), an interval counts from the last run, and "Run now" runs a disabled job.
-- Job changes made on a page reach the engine within 30 seconds.
-- Sentiment history, cache analytics and pattern detection leave out what the reader may not see.
-- A model that does not answer within 90 seconds is asked once more.
-- `browser__snapshot` answers in seconds, with the headlines and the text, and calls a refusal a failure.
-- A sandbox file that was not written is a failure. Until now the tool answered success.
-- A roundtable is refused while its topic still holds a placeholder.
-- Pillow is 13.0.0 in the API image: 12.3.0, which reads the pictures sent in the chat, has critical security holes. The daily advisory scan is on.
-- A page that is opened while the API restarts says so and fills in by itself; it no longer shows 0 and a parse error.
-- Social > Telegram shows the conversation with Aria. The listener remembers its chat after a restart and refuses the bot's own number as the owner's.
-- The roundtable page counts discussions only. A scheduled run that got none is shown as that, with the reason.
-- The request filter no longer takes "; she" for a shell command, and leaves the text of tickets and roundtable topics alone.
-- A refused tool names the specialist that has it; a background task for an agent without the named tool is refused before it starts.
-- A goal or ticket is found by `goal-<id>` with the long id too.
-- A tool call that answers with a failure is logged as one. The pipeline `social_engagement`, which called a method that does not exist and had no editor, is removed.
-- The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
-- Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
-- Telegram without `TELEGRAM_CHAT_ID` reads no messages.
-- Activities about commits and comments are no longer copied into the social posts. A social post with an unknown platform (`auto`, `internal`) is refused with the list of the known ones.
-- Adding a knowledge graph entity whose name and type exist updates it. Until now each call made another copy.
-
 ### Added
+- `effort: long` for a background delegation: rounds that each fit the limits of a delegated turn, in one session, up to 40 rounds or 6 hours (`long_rounds`, `long_hours`), with a note after each. It survives a restart, starts only with room in the allowance and leaves one place free for short work.
+- `message_background_delegation`: a word to an agent at work, read at its next round, and the answer to its question. A question wakes the one who asked, like a result.
+- The page of a ticket shows the work agents do for it: rounds, last note, question and a stop button, as the chat page does.
+- Background delegations run at once, three by default, in turn between the chats (`delegation.parallel`); a slow one holds up no other.
+- The result of work handed on comes back once, as data, to the session that asked. A quiet chat is woken for it by a turn that begins with a server notice, on Telegram with one message; a job's work goes to the next work cycle; a goal or ticket the task names gets the event `delegation_result`. Bounds: `chain_max`, `quiet_hours`, `settle_seconds`.
+- `list_background_delegations` shows all work an agent handed on, from any of its sessions and inside the memory classes, with steps, last note and what is below it. `cancel_background_delegation` and a button on the chat page stop work with everything below it.
+- One rule for how far work is handed on (delegation, spawn, ticket queue, schedule): two steps, never back, never to an isolated agent, counted from stored records (`max_depth`, `per_task`).
+- Column `aria_data.ticket_queue.work_state` (JSONB, default `{}`), added at the next start of the API.
 - An idea can be followed: `brainstorm__follow_idea` (`POST /creative/ideas/{idea_id}/outcome`) says that it was chosen, dropped, or became a ticket, a post or a file that exists. It is an activity row, no new table, and works for old ideas. `GET /creative/ideas` reads them by period.
 - Soul & Identity begins with what a person reads: letters and souvenirs, what she likes, who she is, how she works, then all files with a search by name. Title, first sentence and date come from the document, newest first; unread is marked, and each document has an address of its own. `reading` in `aria_models/workspace.yaml` declares the groups by patterns, so a new letter appears by itself (`GET /admin/files/reading`). Letters moved there from the results page; each page links to the other.
 - `GET /admin/files/image/{root}/{path}`: the pictures of a document.
@@ -93,6 +59,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Read-only source/ticket preview into the editable chat draft, without automatic sending.
 - Session-owned text/image/PDF attachments, bounded local parsing and OCR integration, explicit provider-bound Send, history/export metadata and private/orphan/final-session cleanup.
 - Optional independently authenticated external peers, explicit task-context grants, ordered replay/cancellation and distinct chat attribution; no new supervisor or mandatory handoff.
+
+### Fixed
+- A turn that ends without an answer (empty text, or a tool call printed as text, also cut off) is asked once more, also after its budget is used, and is then recorded as not done with the plain reason: turn, job, delegation and ticket run. A printed call is never run.
+- A model that did not answer is said in those words instead of "interrupted". A provider that refuses the tool schemas (`structural_tag grammar is over 65536 bytes`) is asked again through the router.
+- The chat page shows no raw call as the answer of delegated work: it says that there is none and why, with the sub-session and "Ask again". The block of delegated work stands at the turn that started it, with one line at the top while it is out of view. Long titles in the session list end before the buttons.
+- Creative Pulse says only what is known. Its success rate counted saved rows, so a failed call was a success; "ideas=n/a" was never filled; a tool used months ago could read "none yet". It now shows the ideas and what became of them, "not said" where nobody said it, when each creative tool was last used and which agents hold it.
+- The tools of brainstorm, experiment, fact-check and community offer the arguments their code takes. Before, `quick_check` and `compare_sources` failed on every call made as described, and a verdict, a hypothesis or a conclusion could not be given.
+- Soul & Identity uses the whole window, and its text wraps: no line is cut off at the right. On a phone it shows one thing at a time: a list, the document, back.
+- The file browser no longer lists or opens a link that leads out of its folder.
+- A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
+- The user message of the running turn is never dropped. A turn with large tool results could lose its task and answer with a greeting. The tool results are shortened first, and one result takes at most an eighth of what the model takes; the stored result stays whole.
+- `memory_compression__compress_session` says what it reads: the activity log, not a conversation.
+- Direct access to a memory checks the reader's class.
+- Preserve attachment-session HTTP refusals and their response details.
+- Keep the chat's explicit agent filter independent of the selected conversation; discard obsolete navigation responses.
+- Use the available chat viewport on desktop and phone, with softer shared light surfaces and contrast checks on sampled text.
+- Discover newly running conversations and refresh their stored transcript on completion without replacing active streams or unchanged expanded activity.
+- Preserve cumulative reasoning and ordered activity boundaries for newly stored non-streamed chat turns.
+- Resolve manifest dependency edges after all skill graph nodes exist.
+- Preserve recorded local participants and participant-specific tool results; retain real swarm measurements through cache loss and archival, with honest unknowns for legacy records.
+
+- A message written in the chat while a turn runs is no longer lost: it waits under the conversation, can be edited or removed, survives a reload and is sent once when the turn ends. A refused message keeps its reason and a Retry.
+- The chat shows a running turn at work, also one started elsewhere: elapsed time, tool calls as they are stored, and the agents it handed work to with their sub-sessions. A streamed answer is drawn block by block and followed to its end.
+- A turn that fails, is cancelled or loses its process is closed with a message that says so, and the chat takes the next message. A busy session answers 409.
+- Ending a private chat deletes the work it handed on. Its helpers are private; it cannot start a roundtable or a swarm or write into a kept session.
+- Numbers in the weekday field of a job follow cron (0 and 7 are Sunday), an interval counts from the last run, and "Run now" runs a disabled job.
+- Job changes made on a page reach the engine within 30 seconds.
+- Sentiment history, cache analytics and pattern detection leave out what the reader may not see.
+- A model that does not answer within 90 seconds is asked once more.
+- `browser__snapshot` answers in seconds, with the headlines and the text, and calls a refusal a failure.
+- A sandbox file that was not written is a failure. Until now the tool answered success.
+- A roundtable is refused while its topic still holds a placeholder.
+- Pillow is 13.0.0 in the API image: 12.3.0, which reads the pictures sent in the chat, has critical security holes. The daily advisory scan is on.
+- A page that is opened while the API restarts says so and fills in by itself; it no longer shows 0 and a parse error.
+- Social > Telegram shows the conversation with Aria. The listener remembers its chat after a restart and refuses the bot's own number as the owner's.
+- The roundtable page counts discussions only. A scheduled run that got none is shown as that, with the reason.
+- The request filter no longer takes "; she" for a shell command, and leaves the text of tickets and roundtable topics alone.
+- A refused tool names the specialist that has it; a background task for an agent without the named tool is refused before it starts.
+- A goal or ticket is found by `goal-<id>` with the long id too.
+- A tool call that answers with a failure is logged as one. The pipeline `social_engagement`, which called a method that does not exist and had no editor, is removed.
+- The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
+- Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
+- Telegram without `TELEGRAM_CHAT_ID` reads no messages.
+- Activities about commits and comments are no longer copied into the social posts. A social post with an unknown platform (`auto`, `internal`) is refused with the list of the known ones.
+- Adding a knowledge graph entity whose name and type exist updates it. Until now each call made another copy.
 
 ### Removed
 - Settings that nothing read: the X cookie login, SMTP, NUC and Tor proxy names.

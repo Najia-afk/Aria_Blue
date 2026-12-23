@@ -13,13 +13,37 @@ RESULT_PREVIEW_CHARS = 200
 ARGS_PREVIEW_CHARS = 100
 OUTCOME_FIELD_CHARS = 300
 PREVIEW_KEYS = ("result_preview", "args_preview")
-# A tool call printed as text, at the start of an answer or right after the "[job]" mark of a thought.
+# The stored rows a clean-up command finds by this pattern: a call at the start of a text.
 TOOL_CALL_TEXT = re.compile(r"^\s*(\[[^\]\n]*\]\s*)?(<tool_call>|<function=)")
+# A tool call printed as text, in the forms models print one; each may be cut off in the middle.
+_CALL_TAGS = re.compile(
+    r"</?(?:tool_calls?|function|parameter)\b[^>\n]*(?:>|$)|<\|?tool_calls?(?:_begin|_end)?\|?>", re.IGNORECASE)
+_CALL_BLOCK = re.compile(
+    r"<(tool_calls?|function=[^>\n]*|parameter=[^>\n]*)>.*?(?:</(?:tool_calls?|function)>|\Z)", re.IGNORECASE | re.DOTALL)
+_CALL_BY_NAME = re.compile(r"\b[a-z][a-z0-9_]*__[a-z][a-z0-9_]*\s*\((?:\s*\{.*?\}\s*\)|[^()]*\)|\s*[\{\w].*\Z|\s*\Z)", re.DOTALL)
+_CALL_AS_JSON = re.compile(
+    r"^\[?\s*\{\s*\"(?:name|tool|tool_name|function|tool_calls)\"\s*:\s*(?:\"[\w.\-]+\"\s*(?:,\s*\"(?:arguments|parameters|args|input)\"|\Z)|[\[{])",
+    re.IGNORECASE)
+_FENCE = re.compile(r"^```[\w-]*\s*\n?(.*?)(?:\n?```)?\s*$", re.DOTALL)
+_JOB_MARK = re.compile(r"^\s*\[[^\]\n]*\]\s*(?=<|`|\{|[a-z][a-z0-9_]*__)")
+WORDS_BESIDE_A_CALL = 15  # more words than this beside the call are an explanation that quotes one
 
 
 def is_tool_call_text(text: str | None) -> bool:
-    """Whether a text is a tool call printed as text instead of an answer."""
-    return bool(TOOL_CALL_TEXT.match(text or ""))
+    """Whether a text is a tool call printed as text instead of an answer: the one definition.
+
+    Known: ``<tool_call>``, ``<function=name>`` and ``<parameter=x>``, a JSON object with a name and
+    arguments, and ``skill__tool(...)``, each also cut off, alone or after a short lead-in ("Let me look:").
+    A text that quotes a call inside an explanation, or in backticks, is an answer.
+    """
+    body = _JOB_MARK.sub("", (text or "").strip(), count=1)
+    if fenced := _FENCE.match(body):
+        body = fenced.group(1).strip()
+    if _CALL_AS_JSON.match(body):
+        return True
+    plain = re.sub(r"```.*?(?:```|\Z)|`[^`\n]*`", " quoted ", body, flags=re.DOTALL)
+    left = _CALL_BY_NAME.sub(" ", _CALL_TAGS.sub(" ", _CALL_BLOCK.sub(" ", plain)))
+    return left != plain and len(re.findall(r"\w+", left)) <= WORDS_BESIDE_A_CALL
 
 
 def thought_text(job_key: str, answer: str | None) -> str | None:

@@ -67,7 +67,7 @@ def _worker_scenario(missing_capability=""):
         else:
             await worker.start()
             try:
-                assert len(worker._tasks) == 2
+                assert len(worker._tasks) == 3
                 assert len([event for event, _ in db.events if event == "execute"]) == 5
             finally:
                 await worker.stop()

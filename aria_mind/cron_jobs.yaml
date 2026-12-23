@@ -83,6 +83,7 @@ jobs:
       research, documentation), memory (what is known or was done before, linking and tidying knowledge)>", "focus": "<the goal's focus>",
       "task": "<self-contained: the goal id and title, the criterion, exactly what to produce, and: save it
       with api_client__write_artifact, ticket_id=<goal_id>, and answer with the returned path and the evidence>"}).
+      Or start it with agent_manager__start_background_delegation and let it work: the result is given to your next cycle.
       You may instead queue the goal's ticket with tickets__queue_ticket({"ticket_id": "<goal_id>", "agent":
       "<agent>", "paths": ["<files>"], "note": "<question and requested evidence>"}). The specialist gets
       the ticket text and criteria, and the result returns as one executor_result event

@@ -42,7 +42,7 @@ from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
-from aria_engine import conversation_summary
+from aria_engine import conversation_summary, orchestration
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import make_room, running_task, shorten_result, tool_result_cap, tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
@@ -50,6 +50,7 @@ from aria_engine.exceptions import SessionBusy, SessionError, LLMError, is_allow
 from aria_engine.durable_turns import (
     DuplicateTurn,
     authorize_turn_work,
+    no_answer,
     complete_turn,
     persist_turn_message,
     reset_identity_after_turn,
@@ -58,6 +59,7 @@ from aria_engine.durable_turns import (
 from aria_engine.llm_gateway import LLMGateway, StreamChunk, unwrap_json_message_envelope
 from aria_engine.telemetry import log_model_usage, log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult, capability_refusal
+from aria_engine.turn_outcome import ASK_AGAIN, LAST_ROUND, UNANSWERED, fault_of, model_failed, unanswered
 from aria_engine.turns_in_progress import runs_a_turn
 
 logger = logging.getLogger("aria.engine.stream")
@@ -696,6 +698,8 @@ class StreamManager:
                     if trace_token is not None:
                         _stream_trace_id_ctx.reset(trace_token)
                     return
+            messages = orchestration.with_results(
+                messages, await orchestration.results_for_turn(self._db_factory, session, tracked_turn))
             # The task of this turn stays whatever happens to the rest; one tool result cannot fill the model.
             # What is stored and shown stays whole.
             task = running_task(messages)
@@ -708,6 +712,7 @@ class StreamManager:
             max_tool_iterations = 20
             max_per_tool_failures = 3
             promise_repair_used = False
+            asked_again = False
             promise_repair_triggered = False
             tool_failure_counts: dict[str, int] = {}
             delegation_failures = 0
@@ -951,9 +956,10 @@ class StreamManager:
                             _apply_tool_call_delta(chunk.tool_call_delta)
 
                 except LLMError as e:
+                    no_answer(model_failed(e))
                     await self._send_json(websocket, {
                         "type": "error",
-                        "message": f"LLM error: {e}",
+                        "message": model_failed(e),
                     })
                     stream_error = e
                 finally:
@@ -1040,9 +1046,10 @@ class StreamManager:
                                     isinstance(m.get("content"), list) for m in messages) else {}),
                             )
                         except LLMError as e:
+                            no_answer(model_failed(e))
                             await self._send_json(websocket, {
                                 "type": "error",
-                                "message": f"Tool call LLM error: {e}",
+                                "message": model_failed(e),
                             })
                             return
 
@@ -1408,16 +1415,31 @@ class StreamManager:
                     accumulator.finish_reason = ""
                     continue
 
+                fault = fault_of(accumulator.content)
+                if fault and not asked_again and iteration + 1 < max_tool_iterations:
+                    logger.warning("Streaming session %s: no answer (%s), asked once more", session_id, fault)
+                    asked_again = True
+                    messages += [{"role": "assistant", "content": accumulator.content or "(empty)"},
+                                 {"role": "user", "content": ASK_AGAIN[fault]}]
+                    accumulator.content = ""
+                    accumulator.finish_reason = ""
+                    continue
                 break
+
+            fault = fault_of(accumulator.content)
 
             if (
                 delegation_blocked_reason is not None
                 or total_tool_failures >= max_total_tool_failures
+                or (fault and not asked_again)
                 or self._looks_like_promised_action_without_execution(accumulator.content)
             ):
                 try:
                     await db.commit()
                     await authorize_turn_work(self._db_factory, tracked_turn)
+                    if fault and not delegation_blocked_reason:
+                        messages += [*([{"role": "assistant", "content": accumulator.content}] if accumulator.content else []),
+                                     {"role": "user", "content": LAST_ROUND if not accumulator.content else ASK_AGAIN[fault]}]
                     if delegation_blocked_reason:
                         messages.append({
                             "role": "system",
@@ -1460,6 +1482,10 @@ class StreamManager:
                     f"({delegation_blocked_reason}). I continued with direct tools in this session. "
                     "Please retry delegation in a new turn after the agent channel recovers."
                 )
+
+            if fault := fault_of(accumulator.content):
+                accumulator.content = unanswered(fault, bool(accumulator.tool_calls))
+                accumulator.finish_reason = UNANSWERED
 
             # ── Persist assistant message ─────────────────────────────────
             # Finalize exec trace
