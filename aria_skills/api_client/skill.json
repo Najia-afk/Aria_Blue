@@ -301,6 +301,8 @@
       "parameters": {
         "type": "object",
         "properties": {
+          "sprint": {"type": "string", "description": "Sprint name (optional)"},
+          "board_column": {"type": "string", "description": "backlog, todo, doing or on_hold (optional)"},
           "title": {
             "type": "string",
             "description": "Goal title"

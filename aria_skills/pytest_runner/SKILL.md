@@ -11,24 +11,9 @@ Run pytest in the aria workspace and return stdout/stderr with exit codes.
 ## Usage
 
 ```tool
-# (no registered tool "pytest_runner__run_pytest" - callable names are in `tools` returned by skill_guide__read)
 ```
 
 ## Functions
-
-### run_pytest
-Run pytest for the requested paths.
-
-```tool
-# (no registered tool "pytest_runner__run_pytest" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### collect_pytest
-Collect tests without executing them.
-
-```tool
-# (no registered tool "pytest_runner__collect_pytest" - callable names are in `tools` returned by skill_guide__read)
-```
 
 ## Environment
 

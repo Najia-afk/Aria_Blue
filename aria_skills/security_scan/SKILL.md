@@ -23,13 +23,6 @@ Scan a single file for security issues.
 security_scan__scan_file({"file_path": "/app/app.py"})
 ```
 
-### scan_directory
-Scan a directory recursively for security issues.
-
-```tool
-# (no registered tool "security_scan__scan_directory" - callable names are in `tools` returned by skill_guide__read)
-```
-
 ### check_dependencies
 Check Python dependencies for known vulnerabilities.
 
@@ -37,9 +30,3 @@ Check Python dependencies for known vulnerabilities.
 security_scan__check_dependencies({"dependencies": {"requests": "2.31.0"}})
 ```
 
-### audit_docker
-Audit a Dockerfile for security best practices.
-
-```tool
-# (no registered tool "security_scan__audit_docker" - callable names are in `tools` returned by skill_guide__read)
-```

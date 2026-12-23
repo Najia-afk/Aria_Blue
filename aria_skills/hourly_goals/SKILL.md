@@ -16,27 +16,6 @@ hourly_goals__<function>(<json_args>)
 
 ## Functions
 
-### hourly_create
-Create an hourly goal.
-
-```tool
-# (no registered tool "hourly_goals__hourly_create" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### hourly_list
-List hourly goals.
-
-```tool
-# (no registered tool "hourly_goals__hourly_list" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### hourly_update
-Update goal status.
-
-```tool
-# (no registered tool "hourly_goals__hourly_update" - callable names are in `tools` returned by skill_guide__read)
-```
-
 ## API Endpoints
 
 - `GET /hourly-goals` - List hourly goals
