@@ -130,6 +130,8 @@ artifacts:
     - "**/*reflection*"
     - "**/*souvenirs/**"
     - "**/*{operator}*"
+    - "**/*interview*"
+    - "**/career/**"
     - "memory/*HEARTBEAT.md*"
     - "memory/IDENTITY.md"
     - "memory/identity_*"
