@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.2.0] — 2026-12-23 — Open source, and hers to shape
+
+In short: Aria is open source and a newcomer can install her in a few steps; she shapes her own team and schedule by vote, finds who
+fits a task, and searches the web; slow answers no longer lose their connection.
+
 ### Added
 - Aria is open source under the Apache License 2.0 (decision 11), with NOTICE and the licence texts of bundled libraries.
 - A new install guide, SECURITY, CODE_OF_CONDUCT, AGENTS.md for coding assistants, llms.txt, and forms for issues and pull requests.

@@ -84,6 +84,14 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.2.0 (23 December 2026)
+
+From 4.1.0: restart API, engine, brain and web; no image has to be rebuilt.
+
+- **Settings:** nothing new is required. Rotate `LITELLM_MASTER_KEY` when yours is an old default.
+- **Personas:** the text of a stored persona is not replaced. To give the orchestrator its new one ("adaptive"), edit it under Agents, Focus profiles.
+- **Jobs:** a job switched off on the page now stays off after a restart.
+
 ### 4.1.0 (23 December 2026)
 
 From 4.0.1: everything under "Chat, delegation and memory" below, and:

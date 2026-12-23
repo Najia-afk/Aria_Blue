@@ -6,7 +6,7 @@
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml/badge.svg)](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml)
 
-Version **4.1** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
+Version **4.2** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
 
 ## A day with her
 
@@ -166,4 +166,4 @@ Before these comes decision 0: Aria is autonomous and stays so. A change is addi
 - **The model gateway** (LiteLLM) is under MIT, except for its `enterprise` folder.
 - **The role-play part** uses names from Pathfinder, which belong to Paizo Inc. The licence of Aria does not cover them.
 
-**Status, 23 December 2026, version 4.1.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
+**Status, 23 December 2026, version 4.2.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
