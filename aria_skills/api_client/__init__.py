@@ -2570,12 +2570,15 @@ class AriaAPIClient(BaseSkill):
         category: str = "memory",
         subfolder: str | None = None,
         mode: str | None = None,
+        ticket_id: str | None = None,
     ) -> SkillResult:
         """Write a file artifact (diary, plan, research, draft, etc.) to persistent storage in aria_memories/.
 
         The returned ``path`` and ``filename`` are canonical; log those, not the arguments. The answer
         is a receipt of the file on disk (size in bytes, lines, sha256, head): no read-back is needed.
         mode: 'create' refuses to overwrite, 'append' adds to the end; without it the file is overwritten.
+        ticket_id: the file goes into the folder of that ticket or goal and category is not used;
+        filename='result.md' there is the one document the operator reads.
         """
         try:
             data: dict = {"content": content, "filename": filename, "category": category}
@@ -2583,6 +2586,8 @@ class AriaAPIClient(BaseSkill):
                 data["subfolder"] = subfolder
             if mode:
                 data["mode"] = mode
+            if ticket_id:
+                data["ticket_id"] = ticket_id
             resp = await self._request_with_retry("POST", "/artifacts", json=data)
             return SkillResult.ok(resp.json())
         except Exception as e:
@@ -2680,6 +2685,21 @@ class AriaAPIClient(BaseSkill):
             return SkillResult.ok(resp.json())
         except Exception as e:
             return SkillResult.fail(self._artifact_error("delete artifact", e))
+
+    async def archive_artifact(
+        self, category: str, filename: str, reason: str | None = None, undo: bool = False,
+    ) -> SkillResult:
+        """Move one working file to archive/<YYYY-MM>/; undo=True with the same category and filename moves it back."""
+        try:
+            data: dict = {"category": category, "filename": filename}
+            if reason:
+                data["reason"] = reason
+            if undo:
+                data["undo"] = True
+            resp = await self._request_with_retry("POST", "/artifacts/archive", json=data)
+            return SkillResult.ok(resp.json())
+        except Exception as e:
+            return SkillResult.fail(self._artifact_error("archive artifact", e))
 
     async def mark_artifact(self, path: str, mark: str) -> SkillResult:
         """Mark a file of aria_memories/, or every file below a folder, as 'keep' or 'scratch'."""

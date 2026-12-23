@@ -73,7 +73,7 @@ INJECTION_PATTERNS = [
 # Markdown, SQL snippets, code fences, and prompt text, so only file-path
 # metadata should be inspected here.
 JSON_SCAN_FIELD_ALLOWLISTS: dict[str, frozenset[str]] = {
-    "/artifacts": frozenset({"filename", "category", "subfolder"}),
+    "/artifacts": frozenset({"filename", "category", "subfolder", "ticket_id"}),
     # Goal titles and descriptions are prose (acceptance criteria, blocker notes);
     # words like "update", "guidance" or "content=" tripped the patterns.
     "/goals": frozenset({

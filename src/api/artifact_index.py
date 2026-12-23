@@ -127,6 +127,13 @@ async def marks_and_reads(db) -> dict:
     return {path: (mark, read) for path, mark, read in (await db.execute(held)).all()}
 
 
+async def is_marked_keep(path: str) -> bool:
+    from db.session import AsyncSessionLocal
+
+    async with AsyncSessionLocal() as db:
+        return (await db.execute(select(ArtifactIndex.mark).where(ArtifactIndex.path == path))).scalar() == ArtifactIndex.KEEP
+
+
 async def note(path: str, read: bool = False) -> None:
     """Bring the row of one file up to date after a route wrote, read or deleted it.
 

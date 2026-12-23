@@ -38,6 +38,32 @@ retention:
   backups:
     local_keep_days: 7
     destination_keep_days: 30
+  # Machine files of aria_memories/: written by jobs and the heartbeat, read by nobody after a while.
+  # The hourly session clean-up of the API removes a file of a kind below when it is older than `days`,
+  # at most `batch` files a pass, and logs what it removed (src/api/workspace_retention.py). A file that a
+  # ticket or an open experiment names, that is marked "keep", or that `artifacts.kept` names is left.
+  # In a pattern * stays inside one folder and ** crosses folders.
+  files:
+    batch: 500
+    # A file archived with archive_artifact is removed this long after it was archived. archive/ holds
+    # older things too: a file without an entry in archive/moves.jsonl is never removed.
+    archived_working_days: 90
+    kinds:
+      # six_hour_review reads the newest six; HEARTBEAT.md the newest one of a goal.
+      work_cycle_logs:
+        days: 14
+        patterns: ["logs/**/work_cycle_[0-9]*.json", "logs/**/work_cycle_????-??-??_????",
+                   "memory/**/work_cycle_[0-9]*.json", "work/**/work_cycle_[0-9]*.json",
+                   "surface/work_cycle_[0-9]*.json"]
+      maintenance_logs:
+        days: 14
+        patterns: ["logs/maintenance_[0-9]*.json", "memory/maintenance_[0-9]*.json"]
+      # The heartbeat reads the newest 20 to make a summary (aria_mind/heartbeat.py).
+      beats: {days: 7, patterns: ["surface/beat_[0-9]*.json"]}
+      # aria_mind/memory.py removes these by the same number of days.
+      medium_summaries: {days: 14, patterns: ["medium/????-??-??/summary_[0-9]*.json"]}
+      # memory_consolidation reads three of them once a week.
+      consolidations: {days: 14, patterns: ["knowledge/consolidations/consolidation_[0-9]*.json"]}
 
 chat_attachments:
   max_file_bytes: 10485760
@@ -62,7 +88,7 @@ semantic_weighting:
 artifacts:
   # Categories a write may name (aria_memories/<category>/). lifetime is how long a file of the
   # category is meant to live: forever, heartbeat (until the next one) or a count of hours or
-  # days (24h, 30d). No job removes a file today; a job that does reads its period here.
+  # days (24h, 30d). What is removed, and when, is `retention.files` above.
   categories:
     archive: {lifetime: forever}
     bugs: {lifetime: forever}
@@ -72,6 +98,7 @@ artifacts:
     exports: {lifetime: forever}
     income_ops: {lifetime: forever}
     knowledge: {lifetime: forever}
+    letters: {lifetime: forever}
     logs: {lifetime: forever}
     medium: {lifetime: 24h}
     memory: {lifetime: forever}
@@ -89,6 +116,58 @@ artifacts:
   protected:
     - memory/HEARTBEAT.md
     - HEARTBEAT.md
+    # The record of what was moved to archive/: the clean-up trusts its dates, so only the server writes it.
+    - archive/moves.jsonl
+  # What no clean-up removes and nothing moves to archive/: people and stories, the operator's files (a name
+  # that holds the operator's name, {operator}, is one), the results, and files that code or a job reads by path.
+  kept:
+    - "README.md"
+    - "*HEARTBEAT.md*"
+    - "letters/**"
+    - "rpg/**"
+    - "tickets/*/result.md"
+    - "**/*diary*"
+    - "**/*reflection*"
+    - "**/*souvenirs/**"
+    - "**/*{operator}*"
+    - "memory/*HEARTBEAT.md*"
+    - "memory/IDENTITY.md"
+    - "memory/identity_*"
+    - "memory/SOUL.md"
+    - "memory/MEMORY.md"
+    - "memory/operator_notice_answers/**"
+    - "memory/context.json"
+    - "memory/sync/**"
+    - "memory/skills.*"
+    - "memory/short_term_checkpoint.json"
+    - "memory/active_goal_reference.json"
+    - "memory/last_cycle_summary.json"
+    - "memory/moltbook_*state.*"
+    - "memory/pending_consent_actions*"
+    - "knowledge/metacognitive_state.json"
+    - "knowledge/pheromone_scores.json"
+    - "knowledge/retrieval_eval_set.json"
+    - "deep/patterns/**"
+    - "experiments/**"
+    - "exports/**"
+    - "molt/**"
+    - "plans/sprint/**"
+    - "logs/health_watchdog*"
+    - "archive/notices/**"
+    - "archive/tidy_log.md"
+    - "archive/moves.jsonl"
+  # The page of finished results (GET /results). A ticket that is done shows one document: result.md of its
+  # folder, else the newest file named as its deliverable. `documents` are results without a ticket;
+  # needs_address: only when the text names the https address it rests on. Nothing below `not_from` is one.
+  results:
+    file: result.md
+    extensions: [.md, .txt]
+    not_from: [logs, surface, medium, exports, sandbox]
+    default_limit: 30
+    max_limit: 100
+    documents:
+      - {kind: letter, pattern: "letters/**/*.md"}
+      - {kind: news, pattern: "research/world_????-??-??.md", needs_address: true}
   # Defaults of a listing when the caller names none: the route's own, and those of her tool.
   listing:
     route: {limit: 100, sort: name}

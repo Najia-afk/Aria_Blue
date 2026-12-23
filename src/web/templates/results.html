@@ -1,0 +1,155 @@
+{% extends "base.html" %}
+{% block title %}Results to read - Aria Blue{% endblock %}
+{% block extra_css %}
+<style>
+.results-page{max-width:820px;margin:0 auto}
+.results-page h1{font-size:28px;margin:0 0 4px}
+.results-page .lead,.results-page .status{color:var(--text-secondary)}
+.results-tools{display:flex;gap:12px;align-items:center;flex-wrap:wrap;padding:12px 0;border-bottom:1px solid var(--border-subtle)}
+.results-tools select{font-size:16px;padding:8px;background:var(--bg-elevated);color:var(--text-primary);border:1px solid var(--border-subtle);border-radius:6px}
+.results-list{list-style:none;margin:0;padding:0}
+.result{padding:16px 0 16px 20px;border-bottom:1px solid var(--border-subtle);position:relative}
+.result.unread::before{content:"";position:absolute;left:2px;top:25px;width:9px;height:9px;border-radius:50%;background:var(--accent-primary,#58a6ff)}
+.result-title{display:inline;padding:0;border:0;background:none;color:var(--text-primary);font:inherit;font-size:18px;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+.result.unread .result-title{font-weight:700}
+.result-title:hover,.result-title:focus-visible{text-decoration:underline}
+.result p{margin:6px 0;overflow-wrap:anywhere}
+.result-facts{display:flex;gap:6px 14px;flex-wrap:wrap;font-size:14px;color:var(--text-secondary)}
+.result-facts button{padding:0;border:0;background:none;color:inherit;font:inherit;text-decoration:underline;cursor:pointer}
+#result-dialog{width:min(820px,94vw);max-height:90dvh;margin:auto;padding:0;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border-subtle);border-radius:8px;overflow:auto}
+#result-dialog::backdrop{background:rgba(0,0,0,.6)}
+.result-bar{position:sticky;top:0;display:flex;justify-content:space-between;gap:12px;align-items:center;padding:12px 24px;background:var(--bg-primary);border-bottom:1px solid var(--border-subtle);font-size:14px}
+#result-text{padding:8px 24px 28px;line-height:1.65;overflow-wrap:anywhere}
+#result-text pre,#result-text table{display:block;overflow-x:auto}
+#result-text th,#result-text td{padding:6px 10px;border:1px solid var(--border-subtle);text-align:left}
+#result-text img{max-width:100%}
+#result-text ul,#result-text ol{padding-left:24px}
+#result-text p,#result-text ul,#result-text ol,#result-text table{margin:12px 0}
+#result-text h1{font-size:26px}#result-text h2{font-size:21px;margin-top:24px}
+.result-bar .btn{white-space:nowrap}
+#results-more{margin-top:16px}
+</style>
+{% endblock %}
+{% block content %}
+<section class="results-page">
+  <h1>📖 {% if operator_name %}For {{ operator_name }}{% else %}Results to read{% endif %}</h1>
+  <p class="lead">What is finished: the result of each closed ticket, letters, and news with its source. Working notes and logs are not here; they are in the <a href="/memory-library">library</a>.</p>
+  <div class="results-tools">
+    <label>Show <select id="results-kind"><option value="">everything</option><option value="ticket">results of tickets</option><option value="letter">letters</option><option value="news">news</option></select></label>
+    <label><input type="checkbox" id="results-unread"> only unread on this page</label>
+    <button id="results-all-read" class="btn btn-secondary btn-sm" type="button">Mark these as read</button>
+  </div>
+  <p id="results-status" class="status" role="status" aria-live="polite">Loading…</p>
+  <ul id="results-list" class="results-list"></ul>
+  <p><button id="results-more" class="btn btn-secondary" type="button" hidden>Show older</button></p>
+</section>
+<dialog id="result-dialog" aria-label="Result">
+  <div class="result-bar"><span id="result-facts"></span><form method="dialog"><button class="btn btn-secondary btn-sm" type="submit">Close</button></form></div>
+  <article id="result-text"></article>
+</dialog>
+{% endblock %}
+{% block extra_js %}
+<script src="/static/vendor/js/marked.min.js"></script>
+<script>
+(function () {
+    'use strict';
+    const byId = id => document.getElementById(id);
+    const KEY = 'aria_results_read', KEPT = 500, PAGE = 30;
+    const state = { items: [], total: 0, asked: 0 };
+
+    // What was read is known to this browser only: path -> version of the document that was read.
+    function readMarks() {
+        try {
+            const held = JSON.parse(localStorage.getItem(KEY));
+            return held && typeof held === 'object' && !Array.isArray(held) ? held : {};
+        } catch (error) { return {}; }
+    }
+    const isRead = item => readMarks()[item.path] === item.version;
+    function mark(items, read) {
+        const marks = readMarks();
+        items.forEach(item => { delete marks[item.path]; if (read) marks[item.path] = item.version; });
+        try { localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(Object.entries(marks).slice(-KEPT)))); } catch (error) { /* private window: nothing is kept */ }
+        draw();
+    }
+
+    function node(tag, className, text) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        if (text) element.textContent = text;
+        return element;
+    }
+    function facts(item, into) {
+        into.replaceChildren(node('span', '', new Date(item.date).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })));
+        if (item.agent) into.append(node('span', '', `by ${item.agent}`));
+        if (item.ticket_id) {
+            const link = node('a', '', item.ticket_title && item.ticket_title !== item.title ? `Ticket: ${item.ticket_title}` : 'Ticket');
+            link.href = `/tickets/${encodeURIComponent(item.ticket_id)}`;
+            into.append(link);
+        } else into.append(node('span', '', item.kind));
+    }
+
+    function draw() {
+        const list = byId('results-list');
+        const shown = byId('results-unread').checked ? state.items.filter(item => !isRead(item)) : state.items;
+        list.replaceChildren(...shown.map(item => {
+            const read = isRead(item), row = node('li', `result${read ? '' : ' unread'}`);
+            const title = node('button', 'result-title', item.title);
+            title.type = 'button';
+            title.addEventListener('click', () => open(item));
+            const line = node('div', 'result-facts');
+            facts(item, line);
+            const toggle = node('button', '', read ? 'Mark as unread' : 'Mark as read');
+            toggle.type = 'button';
+            toggle.addEventListener('click', () => mark([item], !read));
+            line.append(node('span', '', read ? 'read' : 'unread'), toggle);
+            row.append(title);
+            if (item.summary) row.append(node('p', '', item.summary));
+            row.append(line);
+            return row;
+        }));
+        const unread = state.items.filter(item => !isRead(item)).length;
+        byId('results-status').textContent = state.total
+            ? `${state.items.length} of ${state.total} results, ${unread} unread.` : 'No finished result yet.';
+        byId('results-more').hidden = state.items.length >= state.total;
+    }
+
+    async function load(more) {
+        const asked = ++state.asked;
+        const query = new URLSearchParams({ limit: PAGE, offset: more ? state.items.length : 0 });
+        if (byId('results-kind').value) query.set('kind', byId('results-kind').value);
+        try {
+            const response = await fetch(`${API_BASE_URL}/results?${query}`);
+            if (!response.ok) throw new Error(`The results could not be read (${response.status}).`);
+            const answer = await response.json();
+            if (asked !== state.asked) return;
+            state.items = more ? state.items.concat(answer.items) : answer.items;
+            state.total = answer.total;
+            draw();
+        } catch (error) { if (asked === state.asked) byId('results-status').textContent = error.message; }
+    }
+
+    async function open(item) {
+        const text = byId('result-text');
+        facts(item, byId('result-facts'));
+        byId('result-facts').className = 'result-facts';
+        text.textContent = 'Loading…';
+        byId('result-dialog').showModal();
+        try {
+            const response = await fetch(`${API_BASE_URL}/artifacts/${item.path.split('/').map(encodeURIComponent).join('/')}`);
+            if (!response.ok) throw new Error(`The document could not be read (${response.status}).`);
+            const { content } = await response.json();
+            if (/\.md$/i.test(item.path)) text.innerHTML = sanitizeHtml(marked.parse(content));
+            else text.replaceChildren(node('pre', '', content));
+            text.querySelectorAll('a[href]').forEach(link => { link.target = '_blank'; link.rel = 'noopener noreferrer'; });
+            mark([item], true);
+        } catch (error) { text.textContent = error.message; }
+    }
+
+    byId('results-kind').addEventListener('change', () => load(false));
+    byId('results-unread').addEventListener('change', draw);
+    byId('results-all-read').addEventListener('click', () => mark(state.items, true));
+    byId('results-more').addEventListener('click', () => load(true));
+    load(false);
+})();
+</script>
+{% endblock %}

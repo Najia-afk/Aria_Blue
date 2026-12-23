@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 from aria_models.workspace import categories as _workspace_categories
+from aria_models.workspace import value as _workspace_value
 
 # File-based storage paths (inside container)
 ARIA_MEMORIES_PATH = os.environ.get("ARIA_MEMORIES_PATH", "/app/aria_memories")
@@ -678,8 +679,10 @@ class MemoryManager:
         self._clear_old_medium()
         return saved
 
-    def _clear_old_medium(self, keep_days: int = 14) -> None:
-        """Remove the summaries of days long past; a folder that holds anything else stays."""
+    def _clear_old_medium(self, keep_days: int | None = None) -> None:
+        """Remove the summaries of days long past (retention.files of the catalog); a folder that holds anything else stays."""
+        if keep_days is None:
+            keep_days = _workspace_value("retention", "files", "kinds", "medium_summaries", "days")
         oldest = (datetime.now(timezone.utc) - timedelta(days=keep_days)).strftime("%Y-%m-%d")
         for folder in (self._get_memories_path() / "medium").glob("????-??-??"):
             if folder.name < oldest:

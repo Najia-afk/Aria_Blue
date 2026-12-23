@@ -48,7 +48,11 @@ knowledge_graph__query({"entity_name": "aria-health", "depth": 2})
 ```
 ALWAYS use api_client__set_memory / get_memory for persistent key-value data.
 NEVER write directly to aria_memories/ files for operational state.
-Exception: file artifacts (logs, drafts, exports) → aria_memories/ subdirs via api_client__write_artifact.
+Exception: file artifacts → aria_memories/ via api_client__write_artifact.
+  Work on a ticket or goal: pass ticket_id, no category. filename="result.md" is the ONE document {{ operator.name }} reads;
+  working files go beside it under other names. One result, not several reports.
+  No ticket: category letters, knowledge, research, memory or drafts.
+A working file you no longer need: api_client__archive_artifact (no consent, undo=true brings it back). Not delete_artifact.
 ```
 
 ### Rule 2: Goal Board

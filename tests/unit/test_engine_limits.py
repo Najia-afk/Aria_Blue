@@ -44,6 +44,8 @@ DELEGATE_RULES_BEFORE = (
     "something your tools cannot do (changing source code, restarting a service, bypassing "
     "a guard), stop at once and answer 'BLOCKED: <reason>'. Do not look for another way, "
     "do not submit proposals and do not create or update goals: the orchestrator does that. "
+    "Write one result, not several reports: when the task names a ticket or goal, pass its id as ticket_id "
+    "and filename 'result.md' to the write call; working files go to the same ticket_id under other names. "
     "Answer with what you produced: the path returned by the write call and the evidence.\n\n"
     "TASK: "
 )

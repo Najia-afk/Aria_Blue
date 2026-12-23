@@ -140,7 +140,7 @@ Every document is on one map, each with the question it answers: [docs/index.md]
 | [`src/web/`](src/web/) | The dashboard: `app.py` with the one registry of its menu, [`templates/`](src/web/templates/), `static/` |
 | [`stacks/brain/`](stacks/brain/) | The stack: [`docker-compose.yml`](stacks/brain/docker-compose.yml), `.env.example`, the gateway and proxy configuration |
 | [`tests/`](tests/), [`scripts/`](scripts/) | The tests; host scripts and the generators of the reference pages and the inventory |
-| `aria_memories/` | The one place she writes: memories, logs, deliveries. Git tracks little of it |
+| `aria_memories/` | The one place she writes: ticket results, letters, notes, logs. Git tracks little of it |
 
 The rest of the layout is [STRUCTURE.md](STRUCTURE.md); the history is [CHANGELOG.md](CHANGELOG.md); the operator's commands are in `docs/OPERATOR_COMMANDS.md`.
 

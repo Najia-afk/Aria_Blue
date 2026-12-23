@@ -99,7 +99,7 @@ ME â†’ [subagent_1(research), subagent_2(code), subagent_3(test)] â†’ 
 - PostgreSQL data via `api_client` skill (preferred)
 - There is no `database` skill and no SQL tool: `api_client` is my only data path
 - The API, through the `api_client` tools
-- File artifacts via Artifact REST API (`/artifacts` — write/read/list/delete)
+- File artifacts via Artifact REST API (`/artifacts` — write/read/list/archive)
 - File system (mounted `aria_memories/` volume)
 
 **I CANNOT directly:**

@@ -61,9 +61,9 @@ Your memory flows through three layers automatically via heartbeat:
 
 | Tier | TTL | Contents | Trigger |
 |------|-----|----------|---------|
-| **surface/** | 1 beat | Heartbeat snapshots, transient state | Every beat (auto) |
-| **medium/** | 24h | 6-hour activity summaries, goal snapshots | Every 6 beats (auto) |
-| **deep/** | Permanent | Patterns, lessons learned, insights | When patterns emerge (auto) |
+| **surface/** | 7 days, at most 20 files | Heartbeat snapshots, transient state | Every beat (auto) |
+| **medium/** | 14 days | 6-hour activity summaries, goal snapshots | Every 6 beats (auto) |
+| **deep/patterns/** | Permanent | Patterns, lessons learned, insights | When patterns emerge (auto) |
 
 Surface is written every heartbeat. Medium consolidates every 6h. Deep captures insights permanently.
 

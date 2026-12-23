@@ -379,7 +379,7 @@ Model `ArtifactIndex`. One row per file under aria_memories/: what the file is a
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_artifact_index_category` (category)
-- Written by: `src/api/artifact_index.py` (update, delete)
+- Written by: `src/api/artifact_index.py` (update, delete); `src/api/workspace_retention.py` (delete)
 - Clean-up: a row goes when its file goes (the delete route, the reconcile); no row outlives its file. The mark and the time of the last read are the only values a rebuild from the files would not find again.
 
 ### aria_data.lessons_learned

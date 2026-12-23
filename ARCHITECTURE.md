@@ -289,7 +289,7 @@ Requires 2–12 agents; raises `EngineError` outside that range.
                          ▼
 ┌─────────────────────────────────────────────────────────────┐
 │                  FILE ARTIFACTS                             │
-│  aria_memories/ — logs, research, plans, drafts, exports    │
+│  aria_memories/ — tickets, letters, knowledge, notes, logs  │
 │  MemoryManager.ALLOWED_CATEGORIES enforced                  │
 └─────────────────────────────────────────────────────────────┘
 ```

@@ -7,6 +7,7 @@ Run inside the aria-api container, from /app:
     python cleanup_commands.py rate-limit-windows [--yes]
     python cleanup_commands.py request-log [--yes]            # deletes without an export; the API's writer runs it too
     python cleanup_commands.py archive-artifacts [--days N] [--yes]   # moves folders, deletes nothing
+    python cleanup_commands.py workspace-files [--yes]        # machine files past their time; the API runs it hourly
 
 Every command is a dry run unless --yes is given. A removal follows _export_then_delete of
 routers/working_memory.py: each row is appended whole to a file under aria_memories/exports/ and
@@ -36,6 +37,7 @@ from config import (
 )
 from db.models import ArtifactIndex, EngineRateLimitWindow, SemanticMemory
 import request_log
+import workspace_retention
 
 # ── What every command shares ────────────────────────────────────────────────
 
@@ -514,6 +516,12 @@ COMMANDS = {
     "archive-artifacts": (
         "move the folders of aria_memories/ nobody touched to archive/, after a notice; nothing is deleted (S-237)",
         archive_artifacts, _archive_lines, (_DAYS,),
+    ),
+    "workspace-files": (
+        "machine files of aria_memories/ past the days of retention.files in the catalog; a file that a ticket or an "
+        "open experiment names stays; deleted without an export, as the hourly clean-up of the API does",
+        workspace_retention.run, workspace_retention.lines,
+        (("--batch", {"type": _at_least_one, "default": None, "help": "files at most (default: retention.files.batch)"}),),
     ),
 }
 

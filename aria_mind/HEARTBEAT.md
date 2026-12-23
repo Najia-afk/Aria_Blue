@@ -28,7 +28,8 @@ Schedules remain in `cron_jobs.yaml` (single source of truth).
 
 1. Never expose credentials.
 2. Always log actions.
-3. Write artifacts only under `/app/aria_memories/`.
+3. Write artifacts only under `/app/aria_memories/`. Files of a goal go into its folder: `api_client__write_artifact` with
+   `ticket_id=<goal_id>` and no category; `result.md` there is the one document {{ operator.name }} reads.
 4. If API circuit breaker is open, degrade and stop (no sub-agent fallback).
 5. Session pruning is handled by `session_cleanup` cron — do NOT prune inside work_cycle.
 6. Keep heartbeat goal-centric: start from working memory `active_goal_reference` when available.
@@ -111,7 +112,7 @@ Flow:
    - If the deliverable already exists at the claimed path → do NOT recreate it.
    - Instead: extend, test, or integrate the existing deliverable.
 8. Do exactly one **productive** action toward that goal. Productive means:
-   - Write/modify a file in `aria_memories/`
+   - Write/modify a file in the goal's folder (`ticket_id=<goal_id>`); one result, not a report on a report
    - Execute a skill that produces output (research, create, analyze)
    - Draft content (document, post, code)
    - Make real progress toward a sprint ticket

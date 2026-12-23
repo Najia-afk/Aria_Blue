@@ -163,6 +163,24 @@ def entries(root: Path, path: str, limit: int) -> list[dict]:
     return found
 
 
+def last_authors(root: Path, paths: list[str]) -> dict[str, str]:
+    """path -> who wrote it last, for the paths the history knows. One call of git; never raises."""
+    found: dict[str, str] = {}
+    try:
+        if not paths or not _ready(root):
+            return found
+        out = _git(root, "log", "-n500", "--format=%x1e%an", "--name-only", "--", *paths)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning("Authors not read from the history: %s", type(exc).__name__)
+        return found
+    for block in out.stdout.split("\x1e")[1:] if out.returncode == 0 else []:
+        author, *names = block.strip().split("\n")
+        for name in filter(None, names):
+            if author != SERVER:
+                found.setdefault(name, author)
+    return found
+
+
 def change(root: Path, path: str, commit: str) -> str | None:
     """What ``commit`` changed in ``path``, as a unified diff; None when there is no such change."""
     if not _COMMIT_RE.fullmatch(commit or "") or not _ready(root):

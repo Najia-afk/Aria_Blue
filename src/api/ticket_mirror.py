@@ -155,6 +155,23 @@ async def withdraw(db, origin: str, key) -> None:
     await _safely(db, origin, _withdraw, key)
 
 
+async def _deliverable(db, origin: str, key, path: str, agent: str | None) -> None:
+    ticket = (await db.execute(select(Ticket.id).where(_named(Ticket.__table__.c, key, "ticket_id")))).first()
+    if ticket is not None:
+        event = _event(ticket[0], origin, "deliverable")
+        event.details = {**event.details, "path": path, "agent": agent}
+        db.add(event)
+
+
+async def deliverable(db, key, path: str, agent: str | None) -> None:
+    """The file a goal update named and the gate found, kept as an event of its ticket: the page of results reads it."""
+    try:
+        key = uuid.UUID(str(key).removeprefix("goal-"))  # an agent joins the long id to goal-
+    except ValueError:
+        pass
+    await _safely(db, LEGACY_GOAL, _deliverable, key, path, agent)
+
+
 # ── The reads from tickets, behind a setting that is off ─────────────────────
 
 def reads_from_tickets() -> bool:
