@@ -181,6 +181,9 @@ flow:
     - {key: database, label: Database}
     - {key: endpoints, label: Outside Aria}
     - {key: models, label: Models, outside: true}
+  # What had no traffic in the period, by the role of a box: hidden: folded into "N idle" by the switch of the page;
+  # muted: drawn faint and never hidden. A box of another role is never idle.
+  idle: {hidden: [agent, endpoint], muted: [store]}
   # The layer the agents stand in and the layer the store groups stand in.
   agents_layer: agents
   stores_layer: database
@@ -428,17 +431,31 @@ memory_flow:
   default_minutes: 1440
   max_minutes: 10080
   periods: [60, 1440, 10080]
-  refresh_seconds: 60
+  refresh_seconds: 30
   # Seconds one reading of the stores is answered again; the time one of its statements may take.
-  cache_seconds: 30
+  cache_seconds: 20
   statement_timeout_ms: 5000
   layers:
-    - {key: sources, label: Sources, what: "What happens around her and what she writes: everything a memory can come from."}
-    - {key: processing, label: Processing, what: "What turns those records into something short that can be found again, and decides who may read it."}
-    - {key: stores, label: Stores, what: "Where memory is kept. Each store has its own content and its own time to live."}
-    - {key: reading, label: Reading, what: "The ways back out of the stores: a search, a direct read, or a recall that happens by itself."}
-    - {key: users, label: Who uses it, what: "Who receives what was found, within the classes they may read."}
-    - {key: jobs, label: Jobs, outside: true, columns: 5, what: "The scheduled jobs that start the processing. A time without a city is UTC."}
+    - {key: sources, role: source, label: Sources, what: "What happens around her and what she writes: everything a memory can come from."}
+    - {key: processing, role: process, label: Processing, what: "What turns those records into something short that can be found again, and decides who may read it."}
+    - {key: stores, role: store, label: Stores, what: "Where memory is kept. Each store has its own content and its own time to live."}
+    - {key: reading, role: reader, label: Reading, what: "The ways back out of the stores: a search, a direct read, or a recall that happens by itself."}
+    - {key: users, role: user, label: Who uses it, what: "Who receives what was found, within the classes they may read."}
+    - {key: jobs, role: job, label: Jobs, outside: true, columns: 5, what: "The scheduled jobs whose text names a tool that writes or reads memory. A time without a city is UTC."}
+  # As section `flow` says it, by the role of a layer. A box whose lines are all declared is not idle: nothing counts it.
+  idle: {hidden: [source, process, reader, job], muted: [store, user]}
+  # A trace here is followed along the lines of the answer. bases: the words of its steps, as section `flow` has them.
+  trace:
+    matches: 12
+    bases:
+      measured: {label: measured in the period, what: "Counted from stored rows of the period."}
+      declared: {label: declared in the code, what: "The code goes that way; no stored row counts it."}
+    note: "A line without traffic in the period is not followed. A measured line counts everything that moved on it, not only what came from the pressed box."
+  # What is not described below appears by itself. new_stores: a table of the store group of section `flow` or with one of
+  # these words in its name that no box claims (`tables`) is a store of its own. kinds: a category of semantic memory without
+  # a label is shown by its own name when it is a plain word and holds a row that agents may read; at most this many.
+  new_stores: {group: memory, named: ["*memor*", "*knowledge*", "*lesson*"]}
+  own_names: {kinds: 8, jobs: 40}
   # The room between two columns, and the most the lanes of the lines take on one side of a phone.
   spacing: {gap: 130, lanes: 40}
   # Session types by whose turn it is (recall log, chats); every other type is work of a specialist.
@@ -453,11 +470,14 @@ memory_flow:
     - {id: tickets, layer: sources, label: Tickets, sub: goals and proposals, icon: "\U0001F3AB", link: {href: /tickets, label: Tickets},
        what: "Goals and proposals are written through to tickets, so the refresh reads tickets only."}
     - {id: thoughts, layer: sources, label: Thoughts, sub: her reflections, icon: "\U0001F4AD", link: {href: /thoughts, label: Thoughts},
-       what: "The refresh takes the result of a ticket and the summary of a day from the thoughts her jobs write. A thought itself is not copied; the unified search also finds thoughts by their words."}
+       what: "The refresh takes the result of a ticket and the summary of a day from the thoughts her jobs write. A thought itself is not copied; the unified search also finds thoughts by their words.",
+       tables: [aria_data.thoughts]}
     - {id: activities, layer: sources, label: Activities, sub: log of what she did, icon: "\u26A1", link: {href: /activities, label: Activities},
-       what: "The log of actions. It is not copied into semantic memory: only a session summary reads its newest rows."}
+       what: "The log of actions. It is not copied into semantic memory: only a summary of the last hours reads its newest rows."}
     - {id: records, layer: sources, label: Records, sub: "calls, runs, posts", icon: "\U0001F4CB", link: {href: /records, label: Records},
        what: "The rows the system writes by itself: tool calls, job runs, model calls and posts. The knowledge graph is counted from them, and failures that repeat become lessons."}
+    - {id: social, layer: sources, label: Social, sub: posts and answers, icon: "\U0001F4E3", link: {href: /social, label: Social},
+       what: "What she published and the digests of what readers answered. Drafts and simulated posts are not taken."}
     - {id: files, layer: sources, label: Souvenirs, sub: files she kept, icon: "\U0001F381", link: {href: /memory-explorer, label: Semantic memories},
        what: "Markdown files of finished work that she decided to keep. Folders that are held back are not read."}
     - {id: news, layer: sources, label: News sites, sub: sites she rated, icon: "\U0001F4F0", link: {href: /sources, label: Sources},
@@ -468,39 +488,55 @@ memory_flow:
     - {id: rules, layer: processing, label: Privacy and classes, sub: who may read what, icon: "\U0001F6E1\uFE0F", link: {href: /memory-browse, label: Memories by class},
        what: "Private sessions are left out before anything is read. Every key-value and semantic memory gets a class; a reader receives only the classes it may see, and a secret is refused. Working memory, the graph and lessons hold no class."}
     - {id: refresh, layer: processing, label: Snippet refresh, sub: short linked snippets, icon: "\u2702\uFE0F", link: {href: /memory-dashboard, label: Consolidation},
-       what: "Reads tickets, kept chats, delegated tasks, thoughts, lessons and the souvenir rows, live and archived, and writes one short snippet for each thing worth finding. Rows that a snippet replaces are deleted. It counts and cuts text; no language model writes here."}
+       written_by: ["POST /analysis/seed-memories"],
+       what: "Reads tickets, kept chats, delegated tasks, thoughts, lessons, posts and the souvenir rows, live and archived, and writes one short snippet for each thing worth finding. Rows that a snippet replaces are deleted. It counts and cuts text; no language model writes here."}
     - {id: graph_count, layer: processing, label: Graph from records, sub: counted facts, icon: "\U0001F9EE", link: {href: /knowledge, label: Knowledge graph},
+       written_by: ["POST /analysis/seed-memories"],
        what: "Runs with the snippet refresh. Counts who does what from the records and keeps that part of the graph in step. What she or the owner added stays."}
     - {id: ingest, layer: processing, label: Souvenir ingest, sub: files into rows, icon: "\U0001F4E5", link: {href: /memory-explorer, label: Semantic memories},
+       written_by: ["POST /memories/ingest-souvenirs"],
        what: "Embeds new and changed souvenir files. The next snippet refresh cuts these rows into sections."}
     - {id: lesson_count, layer: processing, label: Lessons from failures, sub: failures that repeat, icon: "\U0001F501", link: {href: /lessons, label: Lessons},
+       written_by: ["POST /lessons/derive"],
        what: "Counts failed tool calls and failed job runs; a failure that repeats becomes a lesson that names its events."}
-    - {id: compression, layer: processing, label: Compression, sub: session summaries, icon: "\U0001F5DC\uFE0F", link: {href: /memory-dashboard, label: Consolidation},
-       what: "When a turn grows too long, the newest activities are summarised, the summary replaces the middle of the conversation and is stored as a memory. The weekly job compresses a list of older entries the same way."}
+    - {id: chat_summary, layer: processing, label: Chat summary, sub: of a long chat, icon: "\U0001F5DC\uFE0F", link: {href: /chat/, label: Chat},
+       what: "When a chat nears the end of its room, its older messages are folded into one running summary by a model call. The summary lives with its session, is sent in place of those messages and goes when the session goes; the messages themselves stay."}
+    - {id: compression, layer: processing, label: Summaries, sub: of her activities, icon: "\U0001F4D1", link: {href: /memory-dashboard, label: Consolidation},
+       tools: [memory_compression__compress_memories, memory_compression__compress_session, conversation_summary__summarize_session, conversation_summary__summarize_topic],
+       written_by: ["POST /memories/summarize-session"],
+       what: "Summarises the activity log of the last hours into one memory with its decisions, or compresses a list of older entries. It reads no conversation."}
     - {id: archiving, layer: processing, label: Session archiving, sub: old sessions move, icon: "\U0001F4E6", link: {href: /sessions, label: Sessions},
+       written_by: ["POST /engine/sessions/cleanup"],
        what: "Moves still sessions with their messages to the archive. The two jobs move every kept session, chats too, that was still for half a day or a day; the API by itself moves sessions of jobs after {cron_days} day and any other after {interactive_days} days. A private session is never archived."}
     - {id: embedding, layer: processing, label: Embedding model, sub: text into numbers, icon: "\U0001F522", link: {href: /embedding-explorer, label: Embedding clusters},
        what: "Turns a text into a list of numbers so that texts of the same meaning lie close together. Its requests are not stored, so its lines are declared."}
 
     - {id: "store:working", layer: stores, label: Working memory, sub: the next hours, icon: "\U0001F4CC", link: {href: /working-memory, label: Working memory},
+       tables: [aria_data.working_memory, aria_data.working_memory_checkpoints], written_by: ["POST /working-memory", "PATCH /working-memory/{item_id}", "DELETE /working-memory/{item_id}"],
        what: "Short notes for the task at hand and the next turns.",
        kept: "Each item can state its hours; after them it is no longer read. {working_cleanup} Notes of a finished work cycle leave after {cycle_note_days} days."}
     - {id: "store:kv", layer: stores, label: Key-value, sub: one value per key, icon: "\U0001F511", link: {href: /memories, label: Memories},
+       tables: [aria_data.memories], written_by: ["POST /memories", "PATCH /memories/{key}", "DELETE /memories/{key}"],
        what: "Settings, counters and facts under a fixed name. A new value replaces the old one; the time shown is that of the first write, because a rewrite through the memory route leaves no time.",
        kept: "Until it is deleted. Notes of a finished work cycle leave after {cycle_note_days} days."}
     - {id: "store:semantic", layer: stores, label: Semantic memory, sub: found by meaning, icon: "\U0001F9E0", opens: true, open: true, link: {href: /memory-explorer, label: Semantic memories},
+       tables: [aria_data.semantic_memories], written_by: ["POST /memories/semantic"],
        what: "Short texts with their numbers, by kind. A snippet carries the date of the ticket, chat or day it tells of, not the date it was stored. The examples of the sentiment scorer live in the same table and are not counted.",
        kept: "{semantic_kept} A snippet leaves when its source says otherwise, and of two that are almost the same the newer one stays."}
     - {id: "store:graph", layer: stores, label: Knowledge graph, sub: things and links, icon: "\U0001F578\uFE0F", link: {href: /knowledge, label: Knowledge graph},
+       tables: [aria_data.knowledge_entities, aria_data.knowledge_relations], written_by: ["POST /knowledge-graph/entities", "POST /knowledge-graph/relations"],
        what: "Things and how they relate: one part counted from the records, one part added by hand or by her.",
        kept: "The counted part follows the records. The rest stays; a thing only a link created leaves when no link uses it."}
     - {id: "store:lessons", layer: stores, label: Lessons, sub: errors and fixes, icon: "\U0001F393", link: {href: /lessons, label: Lessons},
+       tables: [aria_data.lessons_learned], written_by: ["POST /lessons", "PATCH /lessons/{lesson_id}", "DELETE /lessons/{lesson_id}"],
        what: "What went wrong and, where it is known, what solved it. The refresh turns a lesson with a known fix into a snippet too.",
        kept: "Until it is deleted."}
     - {id: "store:archive", layer: stores, label: Message archive, sub: old conversations, icon: "\U0001F5C4\uFE0F", link: {href: /chat/, label: Archived conversations in the chat},
+       tables: [aria_engine.chat_messages_archive],
        what: "The messages of old sessions, word for word. The table is large: its rows are counted once a day, not for this page.",
        kept: "No job deletes it."}
     - {id: "store:notes", layer: stores, label: Her files, sub: notes and reports, icon: "\U0001F4C1", link: {href: /memory-library, label: Library},
+       tables: [aria_data.artifact_index], written_by: ["POST /artifacts", "DELETE /artifacts/{category}/{filename:path}"],
        what: "The files of her workspace, one row of the index for each. Semantic search does not know them: they are found by name or by the words in them.",
        kept: "Until she deletes them; the weekly tidying summarises old notes and removes what it summarised."}
     - {id: cache, layer: stores, label: Memory cache, sub: "in the API, minutes", icon: "\U0001F4BE", link: {href: /memory-cache, label: Memory cache},
@@ -517,15 +553,15 @@ memory_flow:
        routes: [/working-memory/context], reads: {"store:working": [aria_data.working_memory]}, used_by: [jobs, herself]}
     - {id: search_meaning, layer: reading, label: Semantic search, sub: by meaning, icon: "\U0001F50E", link: {href: /memory-explorer, label: Semantic memories},
        what: "Finds the memories whose meaning is closest to a question.",
-       routes: [/memories/search], reads: {"store:semantic": [aria_data.semantic_memories]}, used_by: [herself, specialists, pages]}
+       tools: [unified_search__semantic_search], routes: [/memories/search], reads: {"store:semantic": [aria_data.semantic_memories]}, used_by: [herself, specialists, pages]}
     - {id: search_all, layer: reading, label: Unified search, sub: many stores at once, icon: "\U0001F50D", link: {href: /memory-search, label: Memory search},
        what: "One question to semantic memory, key-value, working memory, thoughts, lessons and the archive. Her unified_search tool also asks the semantic and the graph search and merges the answers; those requests are counted there.",
-       routes: [/memory-search, /archive-search], used_by: [herself, specialists, pages],
+       tools: [unified_search__memory_search], routes: [/memory-search, /archive-search], used_by: [herself, specialists, pages],
        reads: {"store:semantic": [aria_data.semantic_memories], "store:kv": [aria_data.memories], "store:working": [aria_data.working_memory],
                "store:lessons": [aria_data.lessons_learned], "store:archive": [aria_engine.chat_messages_archive]}}
     - {id: search_graph, layer: reading, label: Graph search, sub: along the links, icon: "\U0001F9ED", link: {href: /knowledge-cache, label: Knowledge graph queries},
        what: "Finds a thing by name and walks along its links.",
-       routes: [/knowledge-graph/kg-search, /knowledge-graph/kg-traverse], used_by: [herself, specialists, pages],
+       tables: [aria_data.knowledge_query_log], routes: [/knowledge-graph/kg-search, /knowledge-graph/kg-traverse], used_by: [herself, specialists, pages],
        reads: {"store:graph": [aria_data.knowledge_entities, aria_data.knowledge_relations]}}
     - {id: direct, layer: reading, label: Direct read, sub: by key or as a list, icon: "\U0001F4D6", link: {href: /memories, label: Memories},
        what: "Reads one entry by its key, or a page of a store. No search is involved.",
@@ -551,55 +587,63 @@ memory_flow:
        what: "The turns the scheduler starts. They do not receive the owner's personal memories."}
     - {id: pages, layer: users, label: Memory pages, sub: this dashboard, icon: "\U0001F5A5\uFE0F", link: {href: /memory-search, label: Memory search},
        what: "What the pages of the dashboard asked for. A page that stays open asks again by itself."}
-  # The jobs by their name in aria_mind/cron_jobs.yaml, with the box each one starts. Schedule, state and last run are read.
+  # Which jobs are drawn, and with which boxes, is read: from the job table, by the tools the text of a job names and the
+  # routes those tools call (`tools`, `written_by` and `routes` of the boxes). Here are only the words for jobs that have some;
+  # a job without them is drawn under its own name.
   jobs:
-    - {name: memory_bridge, label: Memory bridge, starts: [refresh, graph_count], what: "Refreshes the snippets and the counted part of the knowledge graph."}
-    - {name: souvenir_ingest, label: Souvenir ingest, starts: [ingest], what: "Embeds new and changed souvenir files."}
-    - {name: memory_consolidation, label: Weekly consolidation, starts: [compression, "store:notes"], what: "Writes a summary of the week into a file and compresses older entries."}
-    - {name: weekly_lessons_reflection, label: Weekly lessons, starts: [lesson_count], what: "Counts the failures of the week and looks for the cause of the most frequent ones."}
-    - {name: world_watch, label: World watch, starts: ["store:notes"], what: "Reads a few news sites and writes what happened into a file."}
-    - {name: notes_tidy, label: Notes tidy, starts: ["store:notes"], what: "Summarises old notes of one folder and removes what it summarised. It does not touch the stores of the database."}
-    - {name: session_cleanup, label: Session cleanup, starts: [archiving], what: "Archives sessions that have been still for a day."}
-    - {name: maintenance_cycle, label: Maintenance, starts: [archiving], what: "Checks the system and archives sessions that have been still for twelve hours."}
+    - {name: memory_bridge, label: Memory bridge, what: "Refreshes the snippets and the counted part of the knowledge graph."}
+    - {name: souvenir_ingest, label: Souvenir ingest, what: "Embeds new and changed souvenir files."}
+    - {name: memory_consolidation, label: Weekly consolidation, what: "Writes a summary of the week into a file and compresses older entries."}
+    - {name: weekly_lessons_reflection, label: Weekly lessons, what: "Counts the failures of the week and looks for the cause of the most frequent ones."}
+    - {name: social_review, label: Social review, what: "Looks back at what was published today and writes down what was learned."}
+    - {name: world_watch, label: World watch, what: "Reads a few news sites and writes what happened into a file."}
+    - {name: world_check, label: World check, what: "Opens the sources of the morning's digest and writes which of its items they support."}
+    - {name: morning_letter, label: Morning letter, what: "Writes the owner a letter from the checked news and the records of yesterday."}
+    - {name: notes_tidy, label: Notes tidy, what: "Summarises old notes of one folder and removes what it summarised. It does not touch the stores of the database."}
+    - {name: session_cleanup, label: Session cleanup, what: "Archives sessions that have been still for a day."}
+    - {name: maintenance_cycle, label: Maintenance, what: "Checks the system and archives sessions that have been still for twelve hours."}
   job_icon: "\u23F1\uFE0F"
   job_link: {href: /operations/cron/, label: Cron jobs}
-  # The kinds of semantic memory a page lists. A category that is not named here is counted under `other`.
-  # from: the processing that writes the kind (its measure is written:<from>:<kind>).
+  # The kinds of semantic memory a page lists. One that is not named here: see own_names.
+  # from: the processing that writes the kind. made_of: the sources a snippet of the kind comes from (a trace follows them).
   kinds_of_memory:
-    - {key: ticket, label: Tickets, from: refresh}
-    - {key: conversation, label: Conversations, from: refresh}
-    - {key: delegation, label: Delegations, from: refresh}
-    - {key: day, label: Days, from: refresh}
-    - {key: lesson, label: Lessons, from: refresh}
-    - {key: social, label: Social, from: refresh}
-    - {key: souvenir, label: Souvenirs, from: ingest}
-    - {key: decision, label: Decisions, from: compression}
-    - {key: episodic, label: Episodes, from: compression}
+    - {key: ticket, label: Tickets, from: refresh, made_of: [tickets, thoughts]}
+    - {key: conversation, label: Conversations, from: refresh, made_of: [chats]}
+    - {key: delegation, label: Delegations, from: refresh, made_of: [delegated]}
+    - {key: day, label: Days, from: refresh, made_of: [tickets, thoughts]}
+    - {key: lesson, label: Lessons, from: refresh, made_of: ["store:lessons"]}
+    - {key: social, label: Social, from: refresh, made_of: [social]}
+    - {key: souvenir, label: Souvenirs, from: ingest, made_of: [files]}
+    - {key: decision, label: Decisions, from: compression, made_of: [activities]}
+    - {key: episodic, label: Episodes, from: compression, made_of: [activities]}
     - {key: compressed_recent, label: Compressed, from: compression}
     - {key: compressed_archive, label: Compressed archive, from: compression}
   other_kind: {key: other, label: Other kinds}
   # The writers (column source) whose rows are summaries.
   summary_writers: [conversation_summary, memory_compression, compression_api, compression_auto]
+  # stops: a trace shows such a line and does not go on behind it (a vector is a side step, not a way of a memory).
   # The kinds of line: name, heading in the table, colour token of the page, once what they count.
   kinds:
     - {key: new, label: New in the source, heading: New in the sources, colour: amber,
        what: "Records that were made or changed in the period and that the next processing can read. Not every record becomes a memory."}
     - {key: write, label: Stored, heading: Stored, colour: blue, what: "Rows of a store that date from the period."}
-    - {key: vector, label: Vector, heading: Vectors, colour: teal, what: "Text that is turned into numbers. No stored row counts it."}
+    - {key: vector, label: Vector, heading: Vectors, colour: teal, stops: true, what: "Text that is turned into numbers. No stored row counts it."}
     - {key: read, label: Read, heading: Reads, colour: green, what: "Requests the API answered in the period that read this store."}
     - {key: recall, label: Recall, heading: Recalls, colour: pink, what: "Recalls of the period from the recall log."}
     - {key: use, label: Handed over, heading: Handed over, colour: cyan, what: "Requests of the period by who asked."}
     - {key: run, label: Job run, heading: Job runs, colour: violet, what: "Runs of the job that started in the period. A skipped run is not counted."}
+  # carries: the sources whose records are on a line that others pass too; a line out of a source carries that source.
   lines:
     - {from: chats, to: rules, kind: new, count: chats, what: "Kept chats with a message in the period. Private chats are left out."}
     - {from: delegated, to: rules, kind: new, count: delegated, what: "Sessions of delegated tasks that were active in the period. Those of a private chat are left out."}
-    - {from: rules, to: refresh, kind: new, what: "The refresh reads only kept sessions and gives every snippet its class."}
+    - {from: rules, to: refresh, kind: new, carries: [chats, delegated], what: "The refresh reads only kept sessions and gives every snippet its class."}
     - {from: tickets, to: refresh, kind: new, count: tickets, what: "Tickets made or changed in the period."}
     - {from: thoughts, to: refresh, kind: new, count: thoughts, what: "Thoughts written in the period."}
+    - {from: social, to: refresh, kind: new, count: social, what: "Posts of hers and digests of what readers answered, dated in the period."}
     - {from: tickets, to: graph_count, kind: new, what: "The titles of tickets that are not private give the graph its themes and experiments."}
     - {from: records, to: graph_count, kind: new, what: "Tool calls of {skill_days} days, model calls of {model_days} days, the enabled jobs and the posts are counted."}
     - {from: records, to: lesson_count, kind: new, count: failures, what: "Failed tool calls and failed job runs of the period."}
-    - {from: activities, to: compression, kind: new, what: "A session summary reads at most the newest 100 activities of its last hours."}
+    - {from: activities, to: compression, kind: new, what: "A summary reads at most the newest 100 activities of the last hours."}
     - {from: files, to: ingest, kind: new, what: "Files whose content changed since the last ingest are embedded."}
     - {from: chats, to: archiving, kind: new, what: "A chat moves to the archive when it is old enough."}
     - {from: delegated, to: archiving, kind: new, what: "The session of a delegated task moves to the archive when it is old enough."}
@@ -609,19 +653,20 @@ memory_flow:
     - {from: own, to: "store:graph", kind: write, count: graph_own, what: "Things and links added to the graph in the period that were not counted from records."}
     - {from: own, to: "store:lessons", kind: write, count: lessons_own, what: "Lessons first stored in the period by a tool or by a skill whose call failed."}
     - {from: own, to: "store:notes", kind: write, count: notes, what: "Files of her workspace whose content changed in the period, whoever wrote them."}
-    - {from: rules, to: "store:kv", kind: write, count: kv, what: "New keys of the period. A new value under an old key leaves no time, so it is not counted."}
-    - {from: rules, to: "store:semantic", kind: write, count: "written:rules", what: "Semantic memories of the period that a tool or a page stored itself."}
+    - {from: rules, to: "store:kv", kind: write, carries: [own], count: kv, what: "New keys of the period. A new value under an old key leaves no time, so it is not counted."}
+    - {from: rules, to: "store:semantic", kind: write, carries: [own], count: "written:rules", what: "Semantic memories of the period that a tool or a page stored itself."}
     - {from: refresh, to: "store:semantic", kind: write, count: "written:refresh", what: "Snippets that tell of the period, by kind. A snippet carries the date of what it tells, so this is not the number the refresh wrote."}
     - {from: ingest, to: "store:semantic", kind: write, count: "written:ingest", what: "Souvenir sections that date from the period."}
-    - {from: compression, to: "store:semantic", kind: write, count: "written:compression", what: "Summaries and decisions of the period."}
-    - {from: compression, to: chat, kind: use, what: "The summary takes the place of the middle of a long conversation. This is not stored as a count."}
+    - {from: compression, to: "store:semantic", kind: write, count: "written:compression", what: "Summaries of activities and their decisions, of the period."}
+    - {from: chats, to: chat_summary, kind: new, what: "The older messages of a long chat, when it nears the end of its room. The model rows do not tell this summary from others, so it is not counted."}
+    - {from: chat_summary, to: chat, kind: use, what: "The running summary is sent in place of the messages it covers."}
     - {from: graph_count, to: "store:graph", kind: write, count: graph_records, what: "Counted things and links first stored in the period."}
     - {from: lesson_count, to: "store:lessons", kind: write, count: lessons_counted, what: "Lessons of repeated failures first stored in the period."}
     - {from: archiving, to: "store:archive", kind: write, count: archived, what: "Messages moved to the archive in the period."}
     - {from: refresh, to: embedding, kind: vector, what: "Every new or changed snippet gets its vector before anything is written."}
     - {from: ingest, to: embedding, kind: vector, what: "Every section of a new or changed file gets its vector."}
     - {from: compression, to: embedding, kind: vector, what: "Every summary gets its vector."}
-    - {from: rules, to: embedding, kind: vector, what: "A memory a tool stores gets its vector."}
+    - {from: rules, to: embedding, kind: vector, carries: [own], what: "A memory a tool stores gets its vector."}
     - {from: embedding, to: cache, kind: vector, what: "A vector is kept for a while, so that the same text is not turned into numbers twice."}
     - {from: embedding, to: recall, kind: vector, what: "The message of a turn is turned into numbers to find what is close to it."}
     - {from: embedding, to: search_meaning, kind: vector, what: "The question is turned into numbers to find what is close to it."}

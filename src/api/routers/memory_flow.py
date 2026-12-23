@@ -6,22 +6,27 @@ How memory works: the answers the page /memory-flow draws, in the shape of GET /
     GET /memory-flow/node/{id}   the panel of one box: its rows, its newest entry, how long it is kept;
                                  for semantic memory also its kinds, which a page draws under it
 
-Every box, line and word is declared in the workspace catalog (section `memory_flow`); this module
-reads the figures. Both routes answer from one reading of the stores, kept for ``cache_seconds``.
+Every box, line and word that is known is declared in the workspace catalog (section `memory_flow`); this
+module reads the figures, and what the catalog does not describe appears by its own name: a kind of semantic
+memory, a table that holds memory, a job of the job table whose text names a tool that writes or reads memory.
+Both routes answer from one reading of the stores, kept for ``cache_seconds``.
 A pure read: counts and times only. No text, key, title or name of a stored row is selected, and a
 private session is not counted. What cannot be read is ``null`` and named in ``unavailable``, never 0.
 """
 import asyncio
 import logging
+import re
 import time
 from collections import Counter
 from datetime import datetime, timedelta, timezone
+from fnmatch import fnmatchcase
 from types import SimpleNamespace
 
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import case, func, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import declared_map
 import request_flow
 from aria_engine import knowledge_sources, memory_cache, memory_file_ingest, memory_scope, memory_v2, private_session, recall_policy
 from aria_engine import runs as engine_runs
@@ -30,23 +35,52 @@ from aria_models.loader import get_embedding_dimensions, get_embedding_model
 from db.models import (
     ActivityLog, ArtifactIndex, DataHealthDaily, EngineChatMessageArchive, EngineChatSession, EngineChatSessionArchive,
     EngineCronJob, EngineRun, KnowledgeEntity, KnowledgeQueryLog, KnowledgeRelation, LessonLearned, Memory, RecallLog,
-    RequestLog, SemanticMemory, SkillInvocation, Thought, Ticket, WebsiteSource, WorkingMemory,
+    RequestLog, SemanticMemory, SkillInvocation, SocialPost, Thought, Ticket, WebsiteSource, WorkingMemory,
 )
 from deps import get_db
-from routers.flow import DECLARED, _child, _edge, _figure, _group, _iso, _row, _Source, _stated, _t, model_names
+from routers.flow import (
+    DECLARED, MEASURED, STORE_GROUPS, _child, _edge, _figure, _group, _iso, _row, _Source, _stated, _t, declared, model_names,
+)
 from routers.working_memory import _not_expired_clause
 
 logger = logging.getLogger("aria.api.memory_flow")
 router = APIRouter(tags=["Flow"])
 
 _MAP = workspace_catalog.value("memory_flow")
-_BOXES = {box["id"]: box for box in _MAP["boxes"]}
-_JOBS = {f"job:{job['name']}": job for job in _MAP["jobs"]}
 _KINDS = {kind["key"]: kind for kind in _MAP["kinds_of_memory"]}
 _OTHER = _MAP["other_kind"]
+_ROLES = {layer["key"]: layer["role"] for layer in _MAP["layers"]}
 SEMANTIC = "store:semantic"
-JOBS_LAYER = next(layer["key"] for layer in _MAP["layers"] if layer.get("outside"))
+STORES_LAYER = next(key for key, role in _ROLES.items() if role == "store")
+JOBS_LAYER = next(key for key, role in _ROLES.items() if role == "job")
 READERS = tuple(box for box in _MAP["boxes"] if box.get("routes"))
+_WORDS = {job["name"]: job for job in _MAP["jobs"]}
+
+
+def _in_words(name: str) -> str:
+    """The own name of something the catalog has no label for."""
+    return name.replace("_", " ").strip().capitalize()
+
+
+def new_stores(groups, rule=_MAP["new_stores"], boxes=_MAP["boxes"]) -> dict:
+    """{box id: (its box, its table, the column of its time or None)} of the tables that hold memory and that no box of
+    the catalog claims: those of the named store group, and those whose name says so."""
+    claimed = {name for box in boxes for name in box.get("tables", ())}
+    found = {}
+    for key, _, tables in groups:
+        for name, moment in tables:
+            short = name.split(".")[-1]
+            if name in claimed or not (key == rule["group"] or any(fnmatchcase(short, word) for word in rule["named"])):
+                continue
+            found[f"store:{short}"] = ({
+                "id": f"store:{short}", "layer": STORES_LAYER, "label": _in_words(short), "sub": "not described yet", "icon": "\U0001F5C3\uFE0F",
+                "tables": [name], "what": f"A table that holds memory and that the catalog does not describe yet ({name}).",
+                "kept": "Not stated: the catalog does not describe this store."}, name, moment)
+    return found
+
+
+NEW_STORES = new_stores(STORE_GROUPS)
+_BOXES = {**{box["id"]: box for box in _MAP["boxes"]}, **{key: box for key, (box, _, _) in NEW_STORES.items()}}
 NONE_YET = "none yet"
 NOT_NAMED = "not recorded"
 # The kinds of request a caller of the request log is, by who that is on the diagram; a tool by its agent.
@@ -72,6 +106,69 @@ def _limits() -> dict:
 
 def _said(words: str | None, limits: dict) -> str | None:
     return words.format(**limits) if words else None
+
+
+# ── The jobs that write or read memory ───────────────────────────────────────────────────────────
+
+_TOOL = re.compile(r"\b([a-z][a-z0-9]*(?:_[a-z0-9]+)*)__([a-z][a-z0-9_]*)")
+_CALL = re.compile(r"(?<![\w.])([a-z][a-z0-9_]*)\(")
+
+
+def tools_named(payload: str | None, payload_type: str | None, known) -> set[str]:
+    """The tools the text of a job names, as ``<skill>__<tool>``: written so, or a tool of the API client called by its
+    bare name; for a skill job the one it calls. Naming is not calling: a run need not have used the tool."""
+    text = str(payload or "")
+    if payload_type == "skill":
+        skill, _, tool = (text.split() or [""])[0].partition(".")
+        return {f"{skill}__{tool}"} & known
+    bare = {f"api_client__{name}" for name in _CALL.findall(text) if "__" not in name}
+    return ({f"{skill}__{tool}" for skill, tool in _TOOL.findall(text)} | bare) & known
+
+
+def _targets(mapped: dict) -> dict[str, list[str]]:
+    """{tool: the boxes it writes or reads}, from the routes the code of the tool calls and the boxes that name these
+    routes; a box that names the tool itself comes first. A new store is reached by the tables the route names."""
+    by_tool, by_route = {}, {}
+    for box in _MAP["boxes"]:
+        for tool in box.get("tools", ()):
+            by_tool.setdefault(tool, []).append(box["id"])
+        for route in [*box.get("written_by", ()), *(f"GET {path}" for path in box.get("routes", ()))]:
+            method, _, path = route.partition(" ")
+            by_route.setdefault(declared_map.route_key(method, path), []).append(box["id"])
+    of_table = {table: key for key, (_, table, _) in NEW_STORES.items()}
+    found = {}
+    for tool in mapped["tools"].values():
+        routes = [link["route"] for link in tool["routes"]]
+        touched = [of_table[link["table"]] for route in routes for link in mapped["routes"][route]["tables"] if link["table"] in of_table]
+        name = f"{tool['skill']}__{tool['tool']}"
+        found[name] = list(dict.fromkeys(by_tool.get(name) or [box for route in routes for box in by_route.get(route, ())] + touched))
+    return found
+
+
+_REACHED: dict = {}
+
+
+def _reached() -> dict[str, list[str]]:
+    """The boxes of every tool, read from the code once."""
+    if not _REACHED:
+        _REACHED.update(_targets(declared()))
+    return _REACHED
+
+
+def _jobs_of(rows: list[tuple] | None) -> list[dict]:
+    """The jobs of the table that belong here, those with words of the catalog first: each with the boxes it writes or
+    starts and those it reads. While the table cannot be read: the jobs the catalog has words for, without a line."""
+    order = {name: at for at, name in enumerate(_WORDS)}
+    if rows is None:
+        return [{**words, "row": None, "writes": [], "reads": []} for words in _WORDS.values()]
+    reached, found = _reached(), []
+    for name, shown, schedule, enabled, last, status, payload_type, payload in rows:
+        boxes = list(dict.fromkeys(box for tool in sorted(tools_named(payload, payload_type, reached.keys())) for box in reached[tool]))
+        if boxes:
+            reads = [box for box in boxes if _BOXES[box].get("routes")]
+            found.append({"label": shown or _in_words(name), "what": "The catalog has no words for this job.", **_WORDS.get(name, {}), "name": name,
+                          "row": (schedule, enabled, last, status), "writes": [box for box in boxes if box not in reads], "reads": reads})
+    return sorted(found, key=lambda job: (order.get(job["name"], len(order)), job["label"]))[:_MAP["own_names"]["jobs"]]
 
 
 # ── One reading of the stores ────────────────────────────────────────────────────────────────────
@@ -127,7 +224,6 @@ async def _read(db: AsyncSession, minutes: int) -> SimpleNamespace:
     records = KnowledgeEntity.properties["source"].astext == knowledge_sources.OWNED
     linked = KnowledgeRelation.properties["source"].astext == knowledge_sources.OWNED
     touched = func.coalesce(WorkingMemory.updated_at, WorkingMemory.created_at)
-    names = [job["name"] for job in _MAP["jobs"]]
     started = (EngineRun.kind == engine_runs.CRON, EngineRun.started_at >= since)
     held = {
         "semantic": ("semantic memory", _tally(SemanticMemory.created_at, since, SemanticMemory.category, SemanticMemory.source,
@@ -143,6 +239,9 @@ async def _read(db: AsyncSession, minutes: int) -> SimpleNamespace:
         "tickets": ("tickets", _tally(Ticket.updated_at, since)),
         "news": ("news sites", _tally(WebsiteSource.last_used, since)),
         "sessions": ("sessions", _sessions(since)),
+        "posts": ("posts", select(func.count(), func.max(SocialPost.posted_at)).where(
+            SocialPost.posted_at >= since, SocialPost.platform.in_([*memory_v2.PUBLISHED, *memory_v2.READER_DIGESTS]),
+            func.lower(func.coalesce(SocialPost.metadata_json["simulated"].astext, "")).notin_(("true", "1")))),
         # Large tables: the period by the index of its time, the newest moment by the same index, the rows once a day.
         "archived": ("messages archived", select(func.count()).select_from(EngineChatMessageArchive).where(
             EngineChatMessageArchive.archived_at >= since)),
@@ -157,11 +256,12 @@ async def _read(db: AsyncSession, minutes: int) -> SimpleNamespace:
                   .where(SkillInvocation.created_at >= since)),
         "failed_runs": ("failed job runs", select(func.count()).select_from(EngineRun).where(
             *started, EngineRun.outcome == engine_runs.FAILED)),
-        "jobs": ("scheduled jobs", select(EngineCronJob.id, EngineCronJob.schedule, EngineCronJob.enabled, EngineCronJob.last_run_at,
-                                          EngineCronJob.last_status).where(EngineCronJob.id.in_(names))),
+        # The text of a job is read for the tools it names (tools_named) and goes no further.
+        "job_rows": ("scheduled jobs", select(
+            EngineCronJob.id, EngineCronJob.name, EngineCronJob.schedule, EngineCronJob.enabled, EngineCronJob.last_run_at,
+            EngineCronJob.last_status, EngineCronJob.payload_type, EngineCronJob.payload).order_by(EngineCronJob.id)),
         "runs": ("job runs", select(EngineRun.job_id, EngineRun.outcome, func.count()).where(
-            *started, EngineRun.job_id.in_(names), EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED))
-            .group_by(EngineRun.job_id, EngineRun.outcome)),
+            *started, EngineRun.outcome.is_distinct_from(engine_runs.SKIPPED)).group_by(EngineRun.job_id, EngineRun.outcome)),
         "recalls": ("the recall log", select(RecallLog.session_type, RecallLog.kind, RecallLog.outcome, func.count())
                     .where(RecallLog.created_at >= since).group_by(RecallLog.session_type, RecallLog.kind, RecallLog.outcome)),
         "recall_newest": ("the newest recall", select(func.max(RecallLog.created_at))),
@@ -170,8 +270,26 @@ async def _read(db: AsyncSession, minutes: int) -> SimpleNamespace:
         "recording": ("since when requests are recorded", select(func.min(RequestLog.at))),
         "reads": ("the request log", _reads(since)),
     }
+    for key, (_, name, moment) in NEW_STORES.items():
+        held[key] = (name, _tally(moment, since) if moment is not None else select(func.count()).select_from(Memory.metadata.tables[name]))
     rows = {key: await source.rows(name, stmt) for key, (name, stmt) in held.items()}
-    return SimpleNamespace(minutes=minutes, since=since, until=until, unavailable=source.unavailable, **rows)
+    return SimpleNamespace(
+        minutes=minutes, since=since, until=until, unavailable=source.unavailable, jobs=_jobs_of(rows.pop("job_rows")),
+        kinds=_own_kinds(rows["semantic"]), new={key: rows.pop(key) for key in NEW_STORES}, **rows)
+
+
+_PLAIN = re.compile(r"[a-z][a-z0-9_]{1,39}")
+
+
+def _own_kinds(rows: list[tuple] | None) -> dict:
+    """The categories without a label that are shown by their own name: a plain word, of a memory that agents may read
+    (never one that only the owner's personal memories carry), the largest first and at most as many as the catalog says."""
+    counted: Counter = Counter()
+    shown = memory_scope.classes_for(memory_scope.AGENT_WORK)
+    for category, _, sensitivity, count, _, _ in rows or []:
+        if category not in _KINDS and _PLAIN.fullmatch(category or "") and sensitivity in shown:
+            counted[category] += int(count)
+    return {name: {"key": name, "label": _in_words(name)} for name, _ in counted.most_common(_MAP["own_names"]["kinds"])}
 
 
 _kept: dict[int, tuple[float, SimpleNamespace]] = {}
@@ -219,9 +337,9 @@ def _writer(category: str | None, source: str | None) -> str:
     return _KINDS.get(category, {}).get("from", "refresh") if source == memory_v2.SOURCE else "rules"
 
 
-def _kind(category: str | None) -> dict:
-    """The kind a page names a category by: one the catalog does not list is not shown by name."""
-    return _KINDS.get(category, _OTHER)
+def _kind(facts, category: str | None) -> dict:
+    """The kind a page names a category by: its label, its own name where that may be shown, else the other kinds."""
+    return _KINDS.get(category) or facts.kinds.get(category) or _OTHER
 
 
 def _of_period(facts, *by) -> Counter | None:
@@ -247,7 +365,7 @@ def _asker(caller: str, agent: str | None) -> str | None:
 
 
 def _measured_reads(facts) -> dict | None:
-    """{box: (its requests, by store, by who asked, by route)}; None: the request log could not be read."""
+    """{box: (its requests by store, by who asked, by route)}; None: the request log could not be read."""
     if facts.reads is None:
         return None
     of_route = {route: box for box in READERS for route in box["routes"]}
@@ -256,7 +374,8 @@ def _measured_reads(facts) -> dict | None:
         box = of_route[route]
         stores, askers, routes = counted[box["id"]]
         # The index of her files is not read for a file: every request of that box is a read of them.
-        stores.update({store: int(count) for store, names in box["reads"].items() if not names or set(names) & set(tables or ())})
+        reads = {**box["reads"], **{key: [table] for key, (_, table, _) in NEW_STORES.items()}}
+        stores.update({store: int(count) for store, names in reads.items() if not names or set(names) & set(tables or ())})
         askers[_asker(caller, agent)] += int(count)
         routes[route] += int(count)
     return counted
@@ -266,7 +385,7 @@ def _measures(facts) -> dict:
     """Every measure a line of the catalog can name: a count, a count by part, or None when it could not be read."""
     sessions = lambda who: None if facts.sessions is None else _parted(  # noqa: E731
         (kind, count) for kind, count, _ in facts.sessions if kind in _MAP["sessions"][who])
-    written = _of_period(facts, _writer, lambda category, _: _kind(category)["label"])
+    written = _of_period(facts, _writer, lambda category, _: _kind(facts, category)["label"])
     recalls = lambda pick, part: None if facts.recalls is None else _parted((part(row), row[3]) for row in facts.recalls if pick(row))  # noqa: E731
     searched = (recall_policy.SENT, recall_policy.NOTHING)
     outcome, kind = (lambda row: str(row[2]).replace("_", " ")), (lambda row: row[1])
@@ -275,7 +394,7 @@ def _measures(facts) -> dict:
     failed = facts.calls[0][1] if facts.calls else None
     return {
         "chats": sessions("chat"), "delegated": sessions("delegated"),
-        "tickets": _sum(facts.tickets, 1), "thoughts": _one(facts.thoughts),
+        "social": _one(facts.posts), "tickets": _sum(facts.tickets, 1), "thoughts": _one(facts.thoughts),
         "failures": None if failed is None or facts.failed_runs is None else {"tool calls": failed, "job runs": _one(facts.failed_runs)},
         "working": _sum(facts.working, 1), "kv": _sum(facts.kv, 2), "notes": _sum(facts.notes, 1),
         "graph_own": owned(False), "graph_records": owned(True),
@@ -302,10 +421,13 @@ def _parted(pairs) -> dict:
 def _line(line: dict, measures: dict, limits: dict) -> dict:
     """A line of the catalog: with its measure when it names one, else declared."""
     ends, what = (line["from"], line["to"], line["kind"]), _said(line["what"], limits)
+    # Whose records are on the line: what the catalog says, else, for a line out of a source, that source.
+    carries = line.get("carries") or ([line["from"]] if _ROLES[_BOXES[line["from"]]["layer"]] == "source" else None)
+    carried = {"carries": carries} if carries else {}
     if "count" not in line:
-        return _stated(*ends, what)
+        return {**_stated(*ends, what), **carried}
     held = measures[line["count"]]
-    return _edge(*ends, held, what) if isinstance(held, dict) else _edge(*ends, None, what, count=held)
+    return {**(_edge(*ends, held, what) if isinstance(held, dict) else _edge(*ends, None, what, count=held)), **carried}
 
 
 def _read_lines(facts) -> list[dict]:
@@ -314,7 +436,9 @@ def _read_lines(facts) -> list[dict]:
     counted, recorded = _measured_reads(facts), _one(facts.recording) is not None or facts.recording is None
     lines = []
     for box in READERS:
-        ways = [(store, box["id"], "read", 0, store, f"Requests of the period that read {_BOXES[store]['label'].lower()} here.") for store in box["reads"]]
+        # A new store has a line where a request of the period read it.
+        new = [store for store in NEW_STORES if counted and counted[box["id"]][0][store]]
+        ways = [(store, box["id"], "read", 0, store, f"Requests of the period that read {_BOXES[store]['label'].lower()} here.") for store in [*box["reads"], *new]]
         ways += [(box["id"], who, "use", 1, who, f"Requests of the period that {_BOXES[who]['label']} made here.") for who in box["used_by"]]
         for source, target, kind, index, key, what in ways:
             what = f"{what} Counted in the request log ({_t(RequestLog)}), answered requests only."
@@ -323,12 +447,22 @@ def _read_lines(facts) -> list[dict]:
     return lines
 
 
-def _run_lines(facts) -> list[dict]:
-    def one(job: dict, target: str) -> dict:
-        parts = None if facts.runs is None else _parted((outcome or "still open", count) for name, outcome, count in facts.runs if name == job["name"])
-        return _edge(f"job:{job['name']}", target, "run", parts, f"Runs of this job started in the period, by outcome ({_t(EngineRun)}). {job['what']}")
+def _runs(facts, name: str) -> dict | None:
+    """The runs of a job started in the period, by outcome."""
+    return None if facts.runs is None else _parted((outcome or "still open", count) for job, outcome, count in facts.runs if job == name)
 
-    return [one(job, target) for job in _MAP["jobs"] for target in job["starts"]]
+
+def _run_lines(facts) -> list[dict]:
+    """From each job to what it writes or starts; a job that only reads: to where it reads. A trace ends at a reader:
+    what others found there is not the job's."""
+    def one(job: dict, target: str, how: str) -> dict:
+        return _edge(f"job:{job['name']}", target, "run", _runs(facts, job["name"]), (
+            f"Runs of this job started in the period, by outcome ({_t(EngineRun)}). {job['what']} Its text names a tool that {how}; "
+            "a run need not have used it."))
+
+    return [line for job in facts.jobs for line in (
+        [one(job, target, "writes here or starts this step") for target in job["writes"]]
+        or [{**one(job, target, "reads here"), "stops": True} for target in job["reads"]])]
 
 
 _DAYS = ("Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
@@ -352,24 +486,28 @@ def schedule_words(schedule: str | None) -> str:
     return f"{'daily' if day == '*' else _DAYS[int(day)][:3]} {int(hour):02d}:{int(minute):02d}"
 
 
-def _job_row(facts, name: str) -> tuple | None:
-    return next((row for row in facts.jobs or [] if row[0] == name), None)
+def _moved(facts) -> dict:
+    """What moved in a box in the period, for the boxes no line counts: with it such a box is busy or idle, not unknown."""
+    moved = {"activities": _one(facts.activities), "news": _sum(facts.news, 1)}
+    for job in facts.jobs:
+        runs = _runs(facts, job["name"])
+        moved[f"job:{job['name']}"] = None if runs is None or job["row"] is None else sum(runs.values())
+    return {**moved, **{key: _sum(rows, 1) for key, rows in facts.new.items() if NEW_STORES[key][2] is not None}}
 
 
 def _nodes(facts) -> list[dict]:
-    def job(entry: dict) -> dict:
-        row = _job_row(facts, entry["name"])
-        if row is None:
-            sub = "not available" if facts.jobs is None else "not installed"
-        else:
-            sub = f"{schedule_words(row[1])} · {(row[4] or 'never run') if row[2] else 'off'}"
-        return {"id": f"job:{entry['name']}", "layer": JOBS_LAYER, "role": "job", "label": entry["label"], "sub": sub,
-                "opens": False, "icon": _MAP["job_icon"]}
+    moved = _moved(facts)
 
-    boxes = [{"id": box["id"], "layer": box["layer"], "role": "store" if box["id"].startswith("store:") else "box", "label": box["label"],
-              "sub": box["sub"], "opens": bool(box.get("opens")), "icon": box["icon"], **({"open": True} if box.get("open") else {})}
-             for box in _MAP["boxes"]]
-    return [*boxes, *(job(entry) for entry in _MAP["jobs"])]
+    def node(node_id: str, layer: str, label: str, sub: str, icon: str, **more) -> dict:
+        return {"id": node_id, "layer": layer, "role": _ROLES[layer], "label": label, "sub": sub, "opens": False, "icon": icon, **more,
+                **({"moved": moved[node_id]} if node_id in moved else {})}
+
+    def state(row: tuple | None) -> str:
+        return "not available" if row is None else f"{schedule_words(row[0])} · {(row[3] or 'never run') if row[1] else 'off'}"
+
+    boxes = [node(box["id"], box["layer"], box["label"], box["sub"], box["icon"], opens=bool(box.get("opens")),
+                  **({"open": True} if box.get("open") else {})) for box in _BOXES.values()]
+    return [*boxes, *(node(f"job:{job['name']}", JOBS_LAYER, job["label"], state(job["row"]), _MAP["job_icon"]) for job in facts.jobs)]
 
 
 @router.get("/memory-flow")
@@ -387,6 +525,12 @@ async def memory_flow(
         "refresh_seconds": _MAP["refresh_seconds"],
         "layers": _MAP["layers"],
         "spacing": _MAP["spacing"],
+        # What the page can do with this answer: which boxes the idle switch folds or mutes, how a trace is found, and
+        # that a press on a phone leads to the panel beneath this long drawing.
+        "idle": _MAP["idle"],
+        "trace": {"by": "lines", "matches": _MAP["trace"]["matches"], "note": _MAP["trace"]["note"],
+                  "bases": [{"key": key, **_MAP["trace"]["bases"][key]} for key in (MEASURED, DECLARED)]},
+        "panel_follows": True,
         "kinds": _MAP["kinds"],
         "legend": _MAP["legend"],
         "recording": {"since": _iso(recording), "words": _MAP["recording"]["since" if recording else "not_yet"]},
@@ -427,40 +571,51 @@ def _semantic_inside(facts, node_id: str) -> dict:
     """Semantic memory by kind: a child for each kind that has a row, and the lines that end on it."""
     rows, held = facts.semantic, {}
     for category, _, _, count, recent, newest in rows or []:
-        one = held.setdefault(_kind(category)["key"], [0, 0, None])
+        one = held.setdefault(_kind(facts, category)["key"], [0, 0, None])
         one[0], one[1], one[2] = one[0] + int(count), one[1] + int(recent or 0), _newest((one[2], newest))
-    ordered = [kind for kind in [*_KINDS.values(), _OTHER] if kind["key"] in held]
+    ordered = [kind for kind in [*_KINDS.values(), *facts.kinds.values(), _OTHER] if kind["key"] in held]
     ordered.sort(key=lambda kind: -held[kind["key"]][0])
-    written = _of_period(facts, _writer, lambda category, _: _kind(category)["key"]) or {}
+    written = _of_period(facts, _writer, lambda category, _: _kind(facts, category)["key"]) or {}
     what = {line["from"]: line["what"] for line in _MAP["lines"] if line["to"] == node_id and line["kind"] == "write"}
     child = lambda kind: _child(  # noqa: E731
-        f"kind:{kind['key']}", kind["label"], f"{held[kind['key']][0]:,}", held[kind["key"]][0], role="kind",
+        f"kind:{kind['key']}", kind["label"], f"{held[kind['key']][0]:,}", held[kind["key"]][1], role="kind",
         title=f"{kind['label']}: {held[kind['key']][0]:,} rows, {held[kind['key']][1]:,} from the period", groups=[_group(
             "kind", "This kind", "The rows of this kind and its newest one.",
             [_row("Rows", count=held[kind["key"]][0]), _row("From the period", count=held[kind["key"]][1]),
              _row("Newest", time=_iso(held[kind["key"]][2]), sub="" if held[kind["key"]][2] else NONE_YET)])])
+
+    def carried(who: str, kind: str) -> dict:
+        one = _KINDS.get(kind, {})
+        made = ["own"] if who == "rules" else one.get("made_of") if one.get("from") == who else None
+        return {"carries": made} if made else {}
+
     return {
         "figures": _tallied(rows, 3),
         "groups": [
-            _group("kinds", "By kind", "A kind that is not in the catalog is counted under other kinds.", None if rows is None else [
+            _group("kinds", "By kind", "The rows of each kind. A kind without a label has its own name where agents may read it; the rest are other kinds.", None if rows is None else [
                 _row(kind["label"], count=held[kind["key"]][0], time=_iso(held[kind["key"]][2])) for kind in ordered]),
             _classes(rows, 2, 3),
         ],
         "children": [child(kind) for kind in ordered],
-        "edges": [_edge(who, f"kind:{kind}", "write", None, what[who], count=count) for (who, kind), count in written.items() if count],
+        "edges": [{**_edge(who, f"kind:{kind}", "write", None, what[who], count=count), **carried(who, kind)}
+                  for (who, kind), count in written.items() if count],
     }
 
 
-def _job_inside(facts, entry: dict) -> dict:
-    row = _job_row(facts, entry["name"])
-    known = facts.jobs is not None
-    runs = _sum([(name, count) for name, _, count in facts.runs], 1, entry["name"]) if facts.runs is not None else None
-    _, schedule, enabled, last, status = row or (None, None, None, None, None)
-    if row is None:
-        return {"figures": [_figure("State", "not installed" if known else None), _figure("Runs of the period", runs)], "groups": []}
-    return {"figures": [
-        _figure("Schedule" if str(schedule or "").startswith("CRON_TZ=") else "Schedule, UTC", schedule_words(schedule)), _figure("State", "on" if enabled else "off"), _moment("Last run", last, True),
-        _figure("Last outcome", status or NONE_YET), _figure("Runs of the period", runs)], "groups": []}
+def _job_inside(facts, job: dict) -> dict:
+    runs = _runs(facts, job["name"])
+    of_period = _figure("Runs of the period", None if runs is None else sum(runs.values()))
+    if job["row"] is None:
+        return {"figures": [_figure("State", None), of_period]}
+    schedule, enabled, last, status = job["row"]
+    named = lambda key, label, what: _group(key, label, what, [_row(_BOXES[box]["label"], node=box) for box in job[key]])  # noqa: E731
+    return {
+        "figures": [
+            _figure("Schedule" if str(schedule or "").startswith("CRON_TZ=") else "Schedule, UTC", schedule_words(schedule)),
+            _figure("State", "on" if enabled else "off"), _moment("Last run", last, True), _figure("Last outcome", status or NONE_YET), of_period],
+        "groups": [named("writes", "Writes to", "Its text names a tool that writes here or starts this step."),
+                   named("reads", "Reads from", "Its text names a tool that reads here.")],
+    }
 
 
 def _reader_inside(facts, box: dict) -> dict:
@@ -530,10 +685,17 @@ def _user_inside(facts, who: str) -> dict:
             "groups": [_group("asked", "What it asked", "Answered requests of the period by where they were answered.", asked)]}
 
 
+def _job(facts, node_id: str) -> dict | None:
+    return next((job for job in facts.jobs if node_id == f"job:{job['name']}"), None)
+
+
 def _inside(facts, node_id: str) -> dict | None:
     """The figures and lists of a box; None: there is no such box."""
-    if node_id in _JOBS:
-        return _job_inside(facts, _JOBS[node_id])
+    if (job := _job(facts, node_id)) is not None:
+        return _job_inside(facts, job)
+    if node_id in NEW_STORES:
+        rows = facts.new[node_id]
+        return {"figures": _tallied(rows) if NEW_STORES[node_id][2] is not None else [_figure("Rows", _sum(rows, 0))]}
     box = _BOXES.get(node_id)
     if box is None:
         return None
@@ -552,6 +714,8 @@ def _inside(facts, node_id: str) -> dict | None:
         "activities": lambda: {"figures": [*_daily(facts, ActivityLog), _figure(period, _one(facts.activities)), newest(facts.activities_newest)]},
         "records": lambda: {"figures": [_figure("Tool calls of the period", calls[0]), _figure("Of them failed", calls[1]),
                                         _figure("Failed job runs of the period", _one(facts.failed_runs))]},
+        "social": lambda: {"figures": [_figure(period, _one(facts.posts)), _moment(
+            "Newest of the period", facts.posts[0][1] if facts.posts else None, facts.posts is not None)]},
         "news": lambda: {"figures": _tallied(facts.news, period="Used in the period")},
         "files": lambda: {"figures": [_figure("Sections in semantic memory", _sum(facts.semantic, 3, "souvenir"))]},
         "rules": lambda: {"figures": [], "groups": [{**_classes(facts.semantic, 2, 3), "key": "semantic", "label": "Semantic memory by class"},
@@ -585,13 +749,14 @@ async def memory_flow_node(
     inside = _inside(facts, node_id)
     if inside is None:
         raise HTTPException(status_code=404, detail=f"No box '{node_id}' in the memory flow.")
-    box = _BOXES.get(node_id) or {**_JOBS[node_id], "link": _MAP["job_link"], "sub": "scheduled job"}
+    job = _job(facts, node_id)
+    box = {**job, "link": _MAP["job_link"], "sub": "scheduled job"} if job else _BOXES[node_id]
+    whole = {"groups": [], "children": [], "edges": [], **inside}
     return {
-        "id": node_id, "kind": "store" if node_id.startswith("store:") else "job" if node_id in _JOBS else "box",
-        "label": box["label"], "sub": box["sub"],
-        "period": {"minutes": facts.minutes, "since": facts.since.isoformat(), "until": facts.until.isoformat()},
-        "groups": [], "children": [], "edges": [], **inside,
-        "more_children": 0, "limit": len(_KINDS) + 1, "idle": 0,
-        "what": _said(box["what"], limits), "kept": _said(box.get("kept"), limits), "link": box.get("link"),
+        "id": node_id, "kind": _ROLES[JOBS_LAYER if job else box["layer"]], "label": box["label"], "sub": box["sub"],
+        "period": {"minutes": facts.minutes, "since": facts.since.isoformat(), "until": facts.until.isoformat()}, **whole,
+        # Every kind is drawn, or folded by the idle switch of the page: idle is how many have nothing from the period.
+        "more_children": 0, "limit": len(whole["children"]), "idle": sum(1 for child in whole["children"] if child["count"] == 0),
+        "what": box["what"] if job else _said(box["what"], limits), "kept": _said(box.get("kept"), limits), "link": box.get("link"),
         "unavailable": facts.unavailable,
     }

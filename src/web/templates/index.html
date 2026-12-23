@@ -304,6 +304,7 @@
 
 {# 14-V: how she works, live, at full width under the first row; the three questions follow it. #}
 {% set flow_page_link = true %}
+{% set flow_watched = true %}
 {% include "_flow.html" %}
 
 {# S-184: the three questions the operator comes with. Every answer is read from the API. #}
@@ -386,6 +387,15 @@
         </div>
     </div>
 </section>
+
+{# How memory works, the second drawing: it is read when it comes near the screen, and on a phone when it is opened. #}
+{% set flow_id = "flow-memory" %}
+{% set flow_again = true %}
+{% set flow_lazy = true %}
+{% set flow_folds = true %}
+{% set flow_page_link = "/memory-flow" %}
+{% set flow_title = "How memory works" %}
+{% include "_memory_flow.html" %}
 
 <div class="host-stats-widget" id="host-stats-widget">
     <div class="host-stats-header">

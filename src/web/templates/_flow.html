@@ -3,10 +3,15 @@
    lines, legend, periods, the panel and the figures are the API's.
    A page that includes it includes _operator_status.html first (the card, the figure and the table styles).
    With flow_page_link set (the home page) the table of all figures is not drawn: one link leads to
-   the page of the architecture, where it lives.
-   A page that draws another answer of the same shape (How memory works) sets flow_source, the API path of that
-   answer, with flow_title, flow_intro and flow_label. It has no filter, because only the architecture can be
-   traced, and it lists the sentence of each layer. #}
+   the page of the architecture, where it lives, or to the path flow_page_link holds.
+   A block that draws another answer of the same shape (How memory works) sets flow_source, the API path of that
+   answer, with flow_title, flow_intro, flow_label, flow_items (what can be pressed) and flow_find (the filter's hint).
+   A page with two blocks gives the second its own flow_id, which begins the id of each of its parts, and flow_again:
+   the styles and the script are there already. flow_watched: the block asks again only near the screen; flow_lazy: it
+   asks for the first time then; flow_folds: on a phone it is a heading and a button until it is opened. #}
+{%- set fid = flow_id|default("flow") %}
+{%- set flow_of = ": " ~ flow_title if flow_again else "" %}
+{%- if not flow_again %}
 <style>
     .flow-card {
         margin: 0 0 20px;
@@ -351,6 +356,34 @@
     .flow-legend-note {
         flex-basis: 100%;
     }
+    /* A drawing with few layers and many lines: a caption keeps its ground, and stacked it takes the width of the
+       phone, not the height of a screen; a press leads to the panel beneath it. */
+    [data-source] .flow-caption {
+        stroke: var(--bg-primary);
+        stroke-width: 4px;
+        paint-order: stroke;
+    }
+    [data-source] .flow-panel {
+        scroll-margin-top: 80px;
+    }
+    .flow-fold {
+        display: none;
+        margin-top: 10px;
+    }
+    @media (max-width: 760px) {
+        .flow-card[data-source] .flow-svg {
+            max-height: 2800px;
+        }
+    }
+    @media (max-width: 600px) {
+        .flow-fold {
+            display: inline-block;
+        }
+        .flow-card[data-folds]:not(.is-unfolded) > *:not(.flow-header):not(.flow-fold),
+        .flow-card[data-folds]:not(.is-unfolded) .flow-tools {
+            display: none;
+        }
+    }
     .flow-figures {
         margin-top: 10px;
         font-size: 13px;
@@ -598,63 +631,65 @@
     [data-theme="light"] .flow-colour-yellow { --flow-colour: #a16207; }
     [data-theme="light"] .flow-colour-lime { --flow-colour: #4d7c0f; }
 </style>
-<section class="status-card flow-card" id="flow" aria-labelledby="flow-heading"{% if flow_source %} data-source="{{ flow_source }}"{% endif %}>
+{%- endif %}
+<section class="status-card flow-card" id="{{ fid }}" aria-labelledby="{{ fid }}-heading"{% if flow_source %} data-source="{{ flow_source }}" data-name="{{ flow_title }}"{% endif %}{% if flow_watched %} data-watched{% endif %}{% if flow_lazy %} data-lazy{% endif %}{% if flow_folds %} data-folds{% endif %}>
     <div class="flow-header">
         <div>
-            <h2 id="flow-heading">{{ flow_title|default("How she works, live") }}</h2>
-            <p class="status-source">{% if flow_source %}{{ flow_intro }}<span id="flow-period"></span>. Press a box to see its figures; hover or tap a line for its figure.{% else %}Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure. Press an item (a job, an agent, a skill, a router, a table, an endpoint) to light its relations across the layers; press empty space, or Clear, to return.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}{% endif %}</p>
+            <h2 id="{{ fid }}-heading">{{ flow_title|default("How she works, live") }}</h2>
+            <p class="status-source">{% if flow_source %}{{ flow_intro }}{% else %}Who talks to whom, and how data moves through the layers{% endif %}<span id="{{ fid }}-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure. Press an item ({{ flow_items|default("a job, an agent, a skill, a router, a table, an endpoint") }}) to light its relations across the layers; press empty space, or Clear, to return.{% if flow_page_link %} <a href="{{ "/architecture" if flow_page_link is sameas true else flow_page_link }}">All figures →</a>{% endif %}</p>
         </div>
         <div class="flow-tools">
-            <div class="flow-periods" role="group" aria-label="Reading">
-                <button type="button" class="flow-button" id="flow-refresh">Refresh</button>
-                <span class="flow-read" id="flow-read" role="status"></span>
+            <div class="flow-periods" role="group" aria-label="Reading{{ flow_of }}">
+                <button type="button" class="flow-button" id="{{ fid }}-refresh">Refresh</button>
+                <span class="flow-read" id="{{ fid }}-read" role="status"{% if flow_again %} aria-live="off"{% endif %}></span>
             </div>
-            <div class="flow-periods" id="flow-periods" role="group" aria-label="Period"></div>
-            <div class="flow-zoom" role="group" aria-label="View of the drawing">
-                <button type="button" class="flow-button" id="flow-zoom-out" aria-label="Zoom out">−</button>
-                <button type="button" class="flow-button" id="flow-zoom-in" aria-label="Zoom in">+</button>
-                <button type="button" class="flow-button" id="flow-fit">Fit</button>
-                <button type="button" class="flow-button" id="flow-full" aria-pressed="false">Full screen</button>
+            <div class="flow-periods" id="{{ fid }}-periods" role="group" aria-label="Period{{ flow_of }}"></div>
+            <div class="flow-zoom" role="group" aria-label="View of the drawing{{ flow_of }}">
+                <button type="button" class="flow-button" id="{{ fid }}-zoom-out" aria-label="Zoom out">−</button>
+                <button type="button" class="flow-button" id="{{ fid }}-zoom-in" aria-label="Zoom in">+</button>
+                <button type="button" class="flow-button" id="{{ fid }}-fit">Fit</button>
+                <button type="button" class="flow-button" id="{{ fid }}-full" aria-pressed="false">Full screen</button>
             </div>
         </div>
     </div>
-    {%- if not flow_source %}
-    <div class="flow-filter" role="search" aria-label="Trace a path through the layers">
-        <label for="flow-filter">Trace</label>
-        <div class="flow-filter-box">
-            <input type="search" id="flow-filter" class="flow-filter-input" role="combobox" aria-expanded="false"
-                   aria-controls="flow-filter-list" aria-autocomplete="list" autocomplete="off" spellcheck="false"
-                   placeholder="a job, an agent, a skill, a tool, a route or a table">
-            <ul class="flow-filter-list" id="flow-filter-list" role="listbox" aria-label="What can be traced" hidden></ul>
-        </div>
-        <button type="button" class="flow-button" id="flow-trace-clear" hidden>Clear</button>
-        <span class="flow-read" id="flow-trace-state" role="status"></span>
-        <label class="flow-idle"><input type="checkbox" id="flow-hide-idle" checked> Hide idle</label>
-    </div>
+    {%- if flow_folds %}
+    <button type="button" class="flow-button flow-fold" id="{{ fid }}-fold" aria-expanded="false" aria-controls="{{ fid }}-stage">Show the diagram</button>
     {%- endif %}
-    <div class="flow-body">
-        <div class="flow-stage" id="flow-stage">
-            <svg class="flow-svg" id="flow-svg" role="group" aria-label="{{ flow_label|default("The architecture as boxes and lines; a box is a button") }}"></svg>
-            <p class="flow-state" id="flow-state">Reading the flow…</p>
-            <div class="flow-tip" id="flow-tip" role="status" hidden></div>
+    <div class="flow-filter" role="search" aria-label="Trace a path through the layers{{ flow_of }}">
+        <label for="{{ fid }}-filter">Trace</label>
+        <div class="flow-filter-box">
+            <input type="search" id="{{ fid }}-filter" class="flow-filter-input" role="combobox" aria-expanded="false"
+                   aria-controls="{{ fid }}-filter-list" aria-autocomplete="list" autocomplete="off" spellcheck="false"
+                   placeholder="{{ flow_find|default("a job, an agent, a skill, a tool, a route or a table") }}">
+            <ul class="flow-filter-list" id="{{ fid }}-filter-list" role="listbox" aria-label="What can be traced{{ flow_of }}" hidden></ul>
         </div>
-        <aside class="flow-panel" id="flow-panel" aria-labelledby="flow-panel-title" aria-live="polite" hidden></aside>
+        <button type="button" class="flow-button" id="{{ fid }}-trace-clear" hidden>Clear</button>
+        <span class="flow-read" id="{{ fid }}-trace-state" role="status"></span>
+        <label class="flow-idle"><input type="checkbox" id="{{ fid }}-hide-idle" checked> Hide idle</label>
     </div>
-    <ul class="flow-legend" id="flow-legend" aria-label="Legend"></ul>
-    <p class="status-source" id="flow-unavailable" hidden></p>
-    {%- if flow_source %}
-    <h3 class="flow-layers-heading" id="flow-layers-heading">The layers in one sentence each</h3>
-    <dl class="flow-layers" id="flow-layers" aria-labelledby="flow-layers-heading"></dl>
+    <div class="flow-body">
+        <div class="flow-stage" id="{{ fid }}-stage">
+            <svg class="flow-svg" id="{{ fid }}-svg" role="group" aria-label="{{ flow_label|default("The architecture as boxes and lines; a box is a button") }}"></svg>
+            <p class="flow-state" id="{{ fid }}-state">Reading the flow…</p>
+            <div class="flow-tip" id="{{ fid }}-tip" role="status" hidden></div>
+        </div>
+        <aside class="flow-panel" id="{{ fid }}-panel" aria-labelledby="{{ fid }}-panel-title" aria-live="polite" hidden></aside>
+    </div>
+    <ul class="flow-legend" id="{{ fid }}-legend" aria-label="Legend{{ flow_of }}"></ul>
+    <p class="status-source" id="{{ fid }}-unavailable" hidden></p>
+    {%- if flow_source and not flow_page_link %}
+    <h3 class="flow-layers-heading" id="{{ fid }}-layers-heading">The layers in one sentence each</h3>
+    <dl class="flow-layers" id="{{ fid }}-layers" aria-labelledby="{{ fid }}-layers-heading"></dl>
     {%- endif %}
     {% if not flow_page_link %}
     <details class="flow-figures">
         <summary>All figures as a table</summary>
         <div class="status-table-wrap">
-            <table class="status-table flow-table" id="flow-table">
+            <table class="status-table flow-table" id="{{ fid }}-table">
                 <thead><tr><th scope="col">From</th><th scope="col">To</th><th scope="col" class="flow-figure">Count</th></tr></thead>
             </table>
         </div>
     </details>
     {% endif %}
 </section>
-<script src="/static/js/flow.js?v={{ build_ts }}"></script>
+{% if not flow_again %}<script src="/static/js/flow.js?v={{ build_ts }}"></script>{% endif %}
