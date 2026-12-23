@@ -126,6 +126,7 @@ def check_workspace(catalog: dict[str, Any]) -> dict[str, Any]:
             raise ValueError(f"workspace.yaml: '{dotted}' must be greater than zero")
     _check_memory_scope(catalog)
     _check_files(catalog)
+    _check_reading(catalog)
     return catalog
 
 
@@ -153,6 +154,27 @@ def _check_files(catalog: dict[str, Any]) -> None:
             raise ValueError(f"workspace.yaml: '{dotted}.patterns' must begin with a category and name its files")
     documents = _at(catalog, "artifacts.results.documents")
     _check_globs("artifacts.results.documents", [entry.get("pattern") for entry in documents])
+
+
+def _check_reading(catalog: dict[str, Any]) -> None:
+    """The page Soul & Identity: every kind stands in a declared group and every pattern begins below a root."""
+    groups = _at(catalog, "reading.groups")
+    keys = [group.get("key") for group in groups]
+    if len(set(keys)) != len(keys) or any(
+            not _NAME_RE.fullmatch(str(group.get("key"))) or not group.get("label") or group.get("sort") not in ("newest", "declared")
+            for group in groups):
+        raise ValueError("workspace.yaml: each of 'reading.groups' needs its own key, a label and sort: newest or declared")
+    _check_globs("reading.never", _at(catalog, "reading.never"))
+    for entry in _at(catalog, "reading.kinds"):
+        _check_globs(f"reading.kinds.{entry.get('kind')}", entry.get("patterns"))
+        if entry.get("group") not in keys or not entry.get("label"):
+            raise ValueError(f"workspace.yaml: 'reading.kinds.{entry.get('kind')}' needs a label and a group of 'reading.groups'")
+        if any(glob.startswith("*") for glob in entry["patterns"]):
+            raise ValueError(f"workspace.yaml: 'reading.kinds.{entry.get('kind')}' must begin each pattern with a root")
+    for group in groups:
+        kinds = {entry["kind"] for entry in _at(catalog, "reading.kinds") if entry["group"] == group["key"]}
+        if group.get("sections") is not None and set(group["sections"]) != kinds:
+            raise ValueError(f"workspace.yaml: 'reading.groups.{group['key']}.sections' must name each of its kinds: {', '.join(sorted(kinds))}")
 
 
 def _check_memory_scope(catalog: dict[str, Any]) -> None:

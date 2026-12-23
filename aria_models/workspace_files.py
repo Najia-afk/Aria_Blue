@@ -34,7 +34,8 @@ _WORD = re.compile(r"[\w][\w./:\-]*")
 
 @lru_cache(maxsize=512)
 def _compiled(glob: str) -> re.Pattern:
-    """A glob as a regular expression: * and ? stay inside one folder, ** crosses folders. Case is ignored."""
+    """A glob as a regular expression: * and ? stay inside one folder, ** crosses folders, {a,b} is one of the
+    words (a word may hold *). Case is ignored."""
     out, i = "", 0
     while i < len(glob):
         if glob.startswith("**/", i):
@@ -48,6 +49,8 @@ def _compiled(glob: str) -> re.Pattern:
         elif glob[i] == "[" and "]" in glob[i + 1:]:
             end = glob.index("]", i + 1)
             out, i = out + glob[i:end + 1], end + 1
+        elif glob[i] == "{" and "," in (words := glob[i + 1:].partition("}")[0]) and "}" in glob[i:]:
+            out, i = out + f"(?:{'|'.join(_compiled(word).pattern for word in words.split(','))})", i + len(words) + 2
         else:
             out, i = out + re.escape(glob[i]), i + 1
     return re.compile(out, re.IGNORECASE)

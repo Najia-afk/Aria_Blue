@@ -1,7 +1,7 @@
 {
   "name": "aria-fact-check",
   "version": "1.0.0",
-  "description": "🔍 Fact-checking and claim verification for Journalist",
+  "description": "🔍 Keep claims and your verdicts on them; reading the sources is your part",
   "author": "Aria Blue",
   "layer": 3,
   "status": "active",
@@ -13,58 +13,59 @@
   "tools": [
     {
       "name": "extract_claims",
-      "description": "Extract checkable claims from text",
+      "description": "List the sentences of a text that state something. It finds sentences, it does not check them; the first one becomes a ticket",
       "parameters": {
         "type": "object",
         "properties": {
-          "text": { "type": "string", "description": "The text to extract claims from" }
+          "text": { "type": "string", "description": "The text to extract claims from" },
+          "source": { "type": "string", "description": "Where the text is from" }
         },
         "required": ["text"]
       }
     },
     {
       "name": "assess_claim",
-      "description": "Assess a claim and generate verdict",
+      "description": "Keep your verdict on a claim with the evidence you read; its ticket is done then. The skill looks nothing up",
       "parameters": {
         "type": "object",
         "properties": {
           "claim_id": { "type": "string", "description": "The claim ID to assess" },
-          "evidence": { "type": "array", "description": "Optional evidence to consider" }
+          "evidence": { "type": "string", "description": "What you read and where, with addresses" },
+          "verdict": { "type": "string", "description": "Your verdict, e.g. supported, not supported, mixed, unverified" },
+          "confidence": { "type": "number", "description": "0 to 1 (default 0.5)" }
         },
-        "required": ["claim_id"]
+        "required": ["claim_id", "verdict"]
       }
     },
     {
       "name": "quick_check",
-      "description": "Quick assessment of a claim's characteristics",
+      "description": "See whether a sentence holds numbers or absolute words. It does not say whether the sentence is true",
       "parameters": {
         "type": "object",
         "properties": {
-          "claim_text": { "type": "string", "description": "The claim text to check" }
+          "statement": { "type": "string", "description": "The sentence" }
         },
-        "required": ["claim_text"]
+        "required": ["statement"]
       }
     },
     {
       "name": "compare_sources",
-      "description": "Compare how different sources report a claim",
+      "description": "Count how many of the sources you read support a claim",
       "parameters": {
         "type": "object",
         "properties": {
-          "claim_text": { "type": "string", "description": "The claim text to compare" },
-          "sources": { "type": "array", "description": "The sources to compare" }
+          "claim_id": { "type": "string", "description": "The claim ID, if it has one" },
+          "sources": { "type": "array", "description": "One object for each source you read: {\"name\": \"...\", \"supports\": true}" }
         },
-        "required": ["claim_text", "sources"]
+        "required": ["sources"]
       }
     },
     {
       "name": "get_verdict_summary",
-      "description": "Get summary of verdicts",
+      "description": "Get the claims of this run of the API and their verdicts",
       "parameters": {
         "type": "object",
-        "properties": {
-          "claim_ids": { "type": "array", "description": "Optional list of claim IDs to summarize" }
-        },
+        "properties": {},
         "required": []
       }
     }

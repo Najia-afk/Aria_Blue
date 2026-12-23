@@ -75,8 +75,12 @@ under Memory > Directions is what crosses, line by line (`aria_engine/directions
 
 ## Aria's files (`aria_memories/`)
 
-What a person should read is on the page Results (`/results`): one document for each finished ticket, letters, and news
+What a person should read is on the page Results (`/results`): one document for each finished ticket, and news
 that names its source. `artifacts.results` in `aria_models/workspace.yaml` declares what counts.
+
+Her letters, stories, reflections and souvenirs, and the files that say who she is, are on Soul & Identity (`/soul`), and
+only there. `reading` in the same catalog declares the groups by patterns, so a new letter appears by itself. The catalog is
+read once per process: restart `aria-api` after a change. What was read is kept in the browser.
 
 **Clean-up.** The API removes machine files (cycle logs, heartbeat snapshots, summaries, consolidations) every hour, by the
 days of `retention.files` in the same catalog, at most `batch` files a pass, and logs each one. A file stays when a ticket or

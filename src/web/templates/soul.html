@@ -3,239 +3,422 @@
 
 {% block extra_css %}
 <style>
-    .soul-layout { display: grid; grid-template-columns: 280px 1fr; gap: 25px; min-height: 70vh; }
-    .soul-sidebar { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; height: fit-content; max-height: calc(100vh - 130px); max-height: calc(100dvh - 130px); overflow-y: auto; position: sticky; top: 100px; }
-    .soul-sidebar h3 { font-size: 13px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 12px; letter-spacing: 0.02em; }
-    .soul-nav-item { display: block; padding: 10px 14px; border-radius: 8px; color: var(--text-secondary); text-decoration: none; font-size: 13px; cursor: pointer; transition: all 0.15s; border: none; background: none; width: 100%; text-align: left; }
-    .soul-nav-item:hover { background: var(--bg-tertiary); color: var(--text-primary); }
-    .soul-nav-item.active { background: rgba(99,102,241,0.15); color: var(--accent-primary); font-weight: 600; }
-    .soul-content { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; padding: 30px; }
-    .soul-content h1 { font-size: 24px; margin-bottom: 16px; }
-    .soul-content h2 { font-size: 20px; margin-top: 24px; margin-bottom: 12px; border-bottom: 1px solid var(--border-color); padding-bottom: 8px; }
-    .soul-content h3 { font-size: 16px; margin-top: 20px; margin-bottom: 8px; }
-    .soul-content p { color: var(--text-secondary); line-height: 1.7; margin-bottom: 12px; }
-    .soul-content code { background: var(--bg-tertiary); padding: 2px 6px; border-radius: 4px; font-size: 13px; }
-    .soul-content pre { background: var(--bg-tertiary); padding: 16px; border-radius: 8px; overflow-x: auto; margin: 12px 0; }
-    .soul-content pre code { background: none; padding: 0; }
-    .soul-content ul, .soul-content ol { color: var(--text-secondary); padding-left: 24px; margin-bottom: 12px; }
-    .soul-content blockquote { border-left: 3px solid var(--accent-primary); padding-left: 16px; color: var(--text-muted); margin: 12px 0; }
-    .soul-content table { width: 100%; border-collapse: collapse; margin: 12px 0; }
-    .soul-content th, .soul-content td { padding: 8px 12px; border: 1px solid var(--border-color); text-align: left; font-size: 13px; }
-    .soul-content th { background: var(--bg-tertiary); font-weight: 600; }
-    .read-only-badge { display: inline-block; padding: 4px 12px; background: rgba(245,158,11,0.15); color: #f59e0b; border-radius: 8px; font-size: 11px; font-weight: 600; margin-bottom: 20px; }
-    /* File browser */
-    .file-section { margin-top: 16px; }
-    .file-section-header { display: flex; align-items: center; gap: 8px; padding: 11px 12px; border-radius: 8px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-secondary); background: none; border: none; width: 100%; text-align: left; transition: all 0.15s; }
-    .file-section-header:hover { background: var(--bg-tertiary); color: var(--text-primary); }
-    .file-section-header .chevron { transition: transform 0.2s; font-size: 10px; }
-    .file-section-header.open .chevron { transform: rotate(90deg); }
-    .file-tree { display: none; padding-left: 8px; max-height: 320px; overflow-y: auto; }
-    .file-tree.open { display: block; }
-    .file-tree-item { display: flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 6px; cursor: pointer; font-size: 12px; color: var(--text-muted); border: none; background: none; width: 100%; text-align: left; transition: all 0.15s; }
-    .file-tree-item:hover { background: var(--bg-tertiary); color: var(--text-primary); }
-    .file-tree-item.active { background: rgba(99,102,241,0.15); color: var(--accent-primary); }
-    .file-tree-item .icon { font-size: 11px; width: 16px; text-align: center; }
-    .file-tree-dir { display: flex; align-items: center; gap: 4px; font-weight: 600; color: var(--text-secondary); padding: 5px 10px 3px; font-size: 12px; margin-top: 2px; cursor: pointer; border-radius: 6px; border: none; background: none; width: 100%; text-align: left; transition: all 0.15s; }
-    .file-tree-dir:hover { background: var(--bg-tertiary); color: var(--text-primary); }
-    .file-tree-dir .dir-chevron { font-size: 8px; transition: transform 0.15s; width: 10px; }
-    .file-tree-dir.collapsed .dir-chevron { transform: rotate(0deg); }
-    .file-tree-dir.expanded .dir-chevron { transform: rotate(90deg); }
-    .dir-children { display: none; }
-    .file-meta { font-size: 10px; color: var(--text-muted); margin-left: auto; }
-    .sidebar-divider { border-top: 1px solid var(--border-color); margin: 12px 0; }
-    @media (max-width: 768px) {
-        .soul-layout { grid-template-columns: 1fr; gap: 14px; }
-        .soul-sidebar { position: static; max-height: none; }
-        .file-section-header { font-size: 14px; padding: 12px; }
-        .file-tree { max-height: 220px; }
-        .soul-content { padding: 18px; }
-    }
+main:has(.soul-page){max-width:none;padding:0}
+main:has(.soul-page)>.container{max-width:none;padding:0}
+.soul-page{padding:16px 24px 24px}
+.soul-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+.soul-head h1{font-size:24px;margin:0}
+.soul-head p{margin:0;color:var(--text-secondary);font-size:14px}
+.soul-groups{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin:14px 0}
+.soul-groups a{display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px;border:1px solid var(--border-default);border-radius:22px;color:var(--text-primary);text-decoration:none;font-size:15px}
+.soul-groups a:hover{background:var(--bg-hover)}
+.soul-groups a[aria-current]{background:var(--accent-solid);border-color:var(--accent-solid);color:#fff;font-weight:600}
+.soul-count{min-width:20px;padding:0 6px;border-radius:10px;background:var(--accent-solid);color:#fff;font-size:12px;line-height:20px;text-align:center;font-weight:600}
+.soul-groups a[aria-current] .soul-count{background:#fff;color:#33348e}
+.soul-panes{display:grid;grid-template-columns:1fr;gap:0}
+.soul-list,.soul-reader{background:var(--bg-secondary);border:1px solid var(--border-default);border-radius:12px;min-width:0}
+.soul-list{padding:16px}
+.soul-what{margin:0 0 6px;color:var(--text-secondary);font-size:14px;line-height:1.5}
+.soul-tools{display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;font-size:14px;color:var(--text-secondary)}
+.soul-tools a,.soul-tools button,.soul-bar a,.soul-bar button{display:inline-flex;align-items:center;min-height:44px;padding:0;border:0;background:none;color:var(--text-primary);font:inherit;text-decoration:underline;text-underline-offset:3px;cursor:pointer}
+.soul-section>summary{display:flex;align-items:center;gap:8px;min-height:44px;margin-top:6px;font-size:14px;font-weight:600;color:var(--text-secondary);cursor:pointer;list-style:none}
+.soul-section>summary::-webkit-details-marker{display:none}
+.soul-section>summary::before,.soul-dir::before{content:"▸";width:14px;font-size:17px;line-height:1;flex:none;transition:transform .15s}
+.soul-section[open]>summary::before,.soul-dir[aria-expanded=true]::before{transform:rotate(90deg)}
+.soul-docs{list-style:none;margin:0;padding:0}
+.soul-doc{display:block;position:relative;padding:12px 12px 12px 26px;border-radius:8px;color:var(--text-primary);text-decoration:none;border-bottom:1px solid var(--border-subtle)}
+.soul-doc:hover{background:var(--bg-hover)}
+.soul-doc[aria-current],.soul-file[aria-current]{background:var(--bg-hover);box-shadow:inset 3px 0 0 var(--accent-primary)}
+.soul-doc strong{display:block;font-size:16px;font-weight:500;line-height:1.35;overflow-wrap:anywhere}
+.soul-doc.unread strong{font-weight:700}
+.soul-doc.unread::before{content:"";position:absolute;left:9px;top:19px;width:8px;height:8px;border-radius:50%;background:var(--accent-primary)}
+.soul-doc span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:3px;font-size:14px;line-height:1.45;color:var(--text-secondary);overflow-wrap:anywhere}
+.soul-doc small{display:block;margin-top:3px;font-size:13px;color:var(--text-secondary)}
+.soul-filter{width:100%;min-height:44px;padding:8px 12px;font-size:16px;background:var(--bg-primary);color:var(--text-primary);border:1px solid var(--border-default);border-radius:8px}
+.soul-dir,.soul-file{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:4px 8px;border:0;border-radius:6px;background:none;color:var(--text-primary);font:inherit;font-size:15px;text-align:left;text-decoration:none;overflow-wrap:anywhere}
+.soul-dir{font-weight:600;cursor:pointer}
+.soul-dir:hover,a.soul-file:hover{background:var(--bg-hover)}
+.soul-file span{flex:1;min-width:0}
+.soul-dir small,.soul-file small{margin-left:auto;flex:none;font-weight:400;font-size:12px;color:var(--text-secondary)}
+.soul-file.closed{color:var(--text-secondary)}
+.soul-inside{margin-left:13px;padding-left:6px;border-left:1px solid var(--border-default)}
+.soul-bar{display:flex;flex-wrap:wrap;align-items:center;gap:0 18px;min-height:52px;padding:4px 24px;border-bottom:1px solid var(--border-default);color:var(--text-secondary);font-size:14px}
+.soul-bar[hidden]{display:none}
+.soul-bar span{overflow-wrap:anywhere}
+#soul-content{max-width:76ch;margin:0 auto;padding:20px 24px 48px;font-size:17px;line-height:1.7;overflow-wrap:anywhere;outline:none;color:var(--text-primary)}
+#soul-content :is(p,li,td){color:inherit}
+#soul-content.code{max-width:none}
+#soul-content :is(h1,h2,h3,h4){line-height:1.3;margin:1.5em 0 .5em}
+#soul-content>:first-child{margin-top:0}
+#soul-content h1{font-size:28px}#soul-content h2{font-size:22px}#soul-content h3{font-size:18px}#soul-content h4{font-size:17px}
+#soul-content :is(p,ul,ol,blockquote,table,pre){margin:0 0 1em}
+#soul-content :is(ul,ol){padding-left:1.5em}
+#soul-content blockquote{border-left:3px solid var(--accent-primary);padding-left:16px;color:var(--text-secondary)}
+#soul-content code{background:var(--bg-tertiary);padding:1px 5px;border-radius:4px;font-size:.88em}
+#soul-content pre{background:var(--bg-tertiary);padding:14px 16px;border-radius:8px;overflow-x:auto;line-height:1.5;overflow-wrap:normal;font-size:15px}
+#soul-content pre code{background:none;padding:0}
+#soul-content table{display:block;overflow-x:auto;border-collapse:collapse;font-size:15px}
+#soul-content :is(th,td){min-width:7ch;padding:8px 12px;border:1px solid var(--border-default);text-align:left;vertical-align:top;overflow-wrap:break-word}
+#soul-content th{background:var(--bg-tertiary);color:inherit;font-size:inherit;text-transform:none;letter-spacing:normal}
+#soul-content img{display:block;max-width:100%;height:auto;margin:0 auto 1em;border-radius:8px}
+#soul-content hr{border:0;border-top:1px solid var(--border-default);margin:1.6em 0}
+.soul-empty{color:var(--text-secondary)}
+.soul-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+@media (min-width:900px){
+  body:has(.soul-page){height:100vh;height:100dvh;display:flex;flex-direction:column;overflow:hidden}
+  body:has(.soul-page)>header{flex-shrink:0}
+  body:has(.soul-page)>footer{display:none}
+  main:has(.soul-page){flex:1;width:100%;min-height:0;display:flex}
+  main:has(.soul-page)>.container{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column;margin:0}
+  .soul-page{flex:1;min-height:0;display:flex;flex-direction:column;padding-bottom:16px}
+  .soul-panes{flex:1;min-height:0;grid-template-columns:minmax(340px,27%) minmax(0,1fr);gap:16px}
+  .soul-list,.soul-reader{overflow-y:auto}
+  .soul-bar{position:sticky;top:0;background:var(--bg-secondary);z-index:1}
+  .soul-back{display:none!important}
+  .soul-dir,.soul-file{min-height:34px;font-size:14px}
+}
+@media (max-width:899px){
+  .soul-page{padding:14px 12px calc(24px + env(safe-area-inset-bottom))}
+  .soul-list{padding:12px}
+  .soul-page[data-shown=list] .soul-reader,.soul-page[data-shown=doc] :is(.soul-list,.soul-head,.soul-groups){display:none}
+  .soul-page[data-shown=doc]{padding:0}
+  .soul-page[data-shown=doc] .soul-reader{border:0;border-radius:0}
+  .soul-bar{padding:4px 16px}
+  .soul-back{font-weight:600}
+  #soul-content{padding:16px 16px 48px}
+}
 </style>
 {% endblock %}
 
 {% block content %}
-<h1>✨ Soul & Identity</h1>
-<span class="read-only-badge">🔒 Read-Only — Identity files cannot be modified</span>
-<div class="soul-layout">
-    <div class="soul-sidebar">
-        <h3>Workspace Roots</h3>
-
-        <div class="file-section">
-            <button id="section-memories" class="file-section-header" onclick="toggleSection('memories', this)">
-                <span class="chevron">▶</span> 💾 aria_memories
-            </button>
-            <div class="file-tree" id="tree-memories"></div>
-        </div>
-
-        <div class="file-section">
-            <button id="section-souvenirs" class="file-section-header" onclick="toggleSection('souvenirs', this)">
-                <span class="chevron">▶</span> 🎁 aria_souvenirs
-            </button>
-            <div class="file-tree" id="tree-souvenirs"></div>
-        </div>
-
-        <div class="file-section">
-            <button id="section-mind" class="file-section-header" onclick="toggleSection('mind', this)">
-                <span class="chevron">▶</span> 🧠 aria_mind
-            </button>
-            <div class="file-tree" id="tree-mind"></div>
-        </div>
-
-        <div class="file-section">
-            <button id="section-agents" class="file-section-header" onclick="toggleSection('agents', this)">
-                <span class="chevron">▶</span> 🤖 aria_agents
-            </button>
-            <div class="file-tree" id="tree-agents"></div>
-        </div>
-    </div>
-    <div class="soul-content" id="soul-content">
-        <div style="text-align:center;padding:40px;color:var(--text-muted);">Loading...</div>
-    </div>
+<div class="soul-page" id="soul-page" data-shown="list">
+  <div class="soul-head"><h1>✨ Soul & Identity</h1><p>What she writes for you, and who she is. For reading only.</p></div>
+  <nav class="soul-groups" id="soul-groups" aria-label="What to read"></nav>
+  <div class="soul-panes">
+    <section class="soul-list" id="soul-list" aria-label="List"><p class="soul-empty" role="status">Loading…</p></section>
+    <article class="soul-reader" id="soul-reader" aria-label="Document">
+      <div class="soul-bar" id="soul-bar" hidden></div>
+      <div id="soul-content" tabindex="-1"></div>
+    </article>
+  </div>
 </div>
 {% endblock %}
 
 {% block extra_js %}
 <script src="/static/vendor/js/marked.min.js"></script>
 <script>
-// ── File browser ──────────────────────────────────────────────────────
-const _treeCache = {};
-const RENDERABLE_EXTS = ['.md','.txt','.yaml','.yml','.json','.py','.sh','.toml','.cfg','.ini','.log','.csv','.html','.css','.js'];
+(function () {
+    'use strict';
+    const byId = id => document.getElementById(id);
+    const FILES = 'files', READ = 'aria_soul_read', OPEN = 'aria_soul_open', KEPT = 2000, MOST = 200;
+    const ROOTS = [['souvenirs', 'aria_souvenirs'], ['memories', 'aria_memories'], ['mind', 'aria_mind'], ['agents', 'aria_agents']];
+    const TEXT = /\.(md|txt|ya?ml|json|py|sh|toml|cfg|ini|log|csv|html|css|js)$/i, IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+    const state = { groups: [], kinds: [], items: [], group: '', doc: '', asked: 0, trees: {}, filter: '', scrolled: {} };
 
-function jsStringEscape(value) {
-    return String(value).replace(/\\/g, '\\\\').replace(/'/g, "\\'");
-}
-
-function clearActiveFile() {
-    document.querySelectorAll('.file-tree-item').forEach(b => b.classList.remove('active'));
-}
-
-function toggleSection(kind, headerBtn) {
-    const tree = document.getElementById(`tree-${kind}`);
-    const isOpen = tree.classList.contains('open');
-    tree.classList.toggle('open');
-    headerBtn.classList.toggle('open');
-    if (!isOpen && !_treeCache[kind]) {
-        loadTree(kind);
+    function node(tag, className, text) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        if (text !== undefined && text !== null) element.textContent = text;
+        return element;
     }
-}
-
-async function loadTree(kind) {
-    const tree = document.getElementById(`tree-${kind}`);
-    tree.innerHTML = '<div style="padding:8px 10px;color:var(--text-muted);font-size:12px;">Loading…</div>';
-    try {
-        const res = await fetch(`${API_BASE_URL}/admin/files/${kind}`);
-        if (!res.ok) throw new Error(`${res.status}`);
-        const items = await res.json();
-        _treeCache[kind] = items;
-        renderTree(kind, items);
-    } catch (err) {
-        tree.innerHTML = `<div style="padding:8px 10px;color:var(--danger);font-size:12px;">Error: ${escapeHtml(err.message)}</div>`;
+    function kept(key, otherwise) {
+        try { return JSON.parse(localStorage.getItem(key)) || otherwise; } catch (error) { return otherwise; }
     }
-}
+    function keep(key, value) {
+        try { localStorage.setItem(key, JSON.stringify(value)); } catch (error) { /* private window: nothing is kept */ }
+    }
 
-function renderTree(kind, items) {
-    const tree = document.getElementById(`tree-${kind}`);
-    const rootNode = { dirs: new Map(), files: [] };
+    // ── What was read, known to this browser only: id -> version of the document that was read ──
+    function isRead(item) {
+        const mark = kept(READ, {})[item.id];
+        // A letter read on the page Results, where letters were before, is not new here.
+        return mark === undefined ? item.root === 'memories' && item.path in kept('aria_results_read', {}) : mark === item.version;
+    }
+    function mark(items, read) {
+        const marks = kept(READ, {});
+        items.forEach(item => { delete marks[item.id]; marks[item.id] = read ? item.version : ''; });
+        keep(READ, Object.fromEntries(Object.entries(marks).slice(-KEPT)));
+        drawGroups(); drawList();
+    }
+    const groupOf = key => state.groups.find(group => group.key === key);
+    const itemOf = id => state.items.find(item => item.id === id);
+    const routine = item => state.kinds.some(kind => kind.kind === item.kind && kind.routine);
+    const unread = key => groupOf(key)?.unread ? state.items.filter(item => item.group === key && !routine(item) && !isRead(item)) : [];
 
-    for (const item of items) {
-        const parts = item.path.split('/').filter(Boolean);
-        let node = rootNode;
+    // ── The address: ?group= and ?doc=root/path ─────────────────────────────────────────────────
+    const address = (group, doc) => `/soul?${new URLSearchParams(doc ? { group, doc } : { group })}`.replaceAll('%2F', '/');
+    function link(className, text, group, doc) {
+        const element = node('a', className, text);
+        element.href = address(group, doc);
+        element.addEventListener('click', event => {
+            if (event.metaKey || event.ctrlKey || event.shiftKey || event.button) return;
+            event.preventDefault();
+            go(group, doc);
+        });
+        return element;
+    }
+    function go(group, doc) {
+        if (!state.doc) state.scrolled[state.group] = window.scrollY;
+        history.pushState(null, '', address(group, doc));
+        show(true);
+    }
+    function show(moved) {
+        const asked = new URLSearchParams(location.search), before = state.group;
+        state.doc = asked.get('doc') || '';
+        const named = asked.get('group');
+        state.group = named === FILES || groupOf(named) ? named : itemOf(state.doc)?.group || (state.doc ? FILES : state.groups[0]?.key || FILES);
+        byId('soul-page').dataset.shown = state.doc ? 'doc' : 'list';
+        drawGroups(); drawList();
+        if (before !== state.group) byId('soul-list').scrollTop = 0;
+        read(moved);
+        if (matchMedia('(max-width: 899px)').matches) window.scrollTo(0, state.doc ? 0 : state.scrolled[state.group] || 0);
+    }
 
-        for (let index = 0; index < parts.length - 1; index++) {
-            const part = parts[index];
-            if (!node.dirs.has(part)) {
-                node.dirs.set(part, { dirs: new Map(), files: [] });
+    // ── The lists ───────────────────────────────────────────────────────────────────────────────
+    function drawGroups() {
+        byId('soul-groups').replaceChildren(...[...state.groups, { key: FILES, label: 'All files' }].map(group => {
+            const tab = link('', group.label, group.key), count = unread(group.key).length;
+            if (group.key === state.group) tab.setAttribute('aria-current', 'page');
+            if (count) {
+                const badge = node('span', 'soul-count', count);
+                badge.append(node('span', 'soul-hidden', ' unread'));
+                tab.append(badge);
             }
-            node = node.dirs.get(part);
+            return tab;
+        }));
+    }
+    // A date a document names is a day; the time of a file is a moment, shown in the reader's own time.
+    const day = date => new Date(date.length > 10 ? date : `${date}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' });
+    function row(item, group) {
+        const line = node('li'), fresh = group.unread && !isRead(item), entry = link(`soul-doc${fresh ? ' unread' : ''}`, '', group.key, item.id);
+        entry.append(node('strong', '', item.title));
+        if (item.summary) entry.append(node('span', '', item.summary));
+        if (group.sort === 'newest') entry.append(node('small', '', `${item.date ? day(item.date) : 'No date written'}${fresh ? ' · unread' : ''}`));
+        if (item.id === state.doc) entry.setAttribute('aria-current', 'true');
+        line.append(entry);
+        return line;
+    }
+    function drawList() {
+        const list = byId('soul-list');
+        if (state.group === FILES) { drawFiles(list); return; }
+        const group = groupOf(state.group);
+        if (!group) return;
+        const mine = state.items.filter(item => item.group === group.key), fresh = unread(group.key);
+        const tools = node('div', 'soul-tools');
+        tools.append(node('span', '', `${mine.filter(item => !routine(item)).length} to read${group.unread ? `, ${fresh.length} unread` : ''}`));
+        if (fresh.length) {
+            const all = node('button', '', 'Mark all as read');
+            all.type = 'button';
+            all.addEventListener('click', () => mark(fresh, true));
+            tools.append(all);
         }
+        (group.links || []).forEach(more => { const out = node('a', '', more.label); out.href = more.href; tools.append(out); });
+        const drawn = [node('p', 'soul-what', group.what), tools];
+        const kinds = state.kinds.filter(kind => kind.group === group.key)
+            .sort((a, b) => (group.sections || []).indexOf(a.kind) - (group.sections || []).indexOf(b.kind));
+        const sections = kinds.map(kind => [kind, mine.filter(item => item.kind === kind.kind)]).filter(([, items]) => items.length);
+        if (!mine.length) drawn.push(node('p', 'soul-empty', 'Nothing here yet. What she writes appears here by itself.'));
+        for (const [kind, items] of sections) {
+            const docs = node('ul', 'soul-docs');
+            docs.append(...items.map(item => row(item, group)));
+            if (group.sort === 'declared' || sections.length === 1 && !kind.routine) { drawn.push(docs); continue; }
+            const section = node('details', 'soul-section'), closed = kept(OPEN, {})[`section:${kind.kind}`];
+            section.open = closed === undefined ? !kind.routine : closed;
+            if (items.some(item => item.id === state.doc)) section.open = true;
+            section.append(node('summary', '', `${kind.label} (${items.length})`), docs);
+            section.querySelector('summary').addEventListener('click', () => keep(OPEN, { ...kept(OPEN, {}), [`section:${kind.kind}`]: !section.open }));
+            drawn.push(section);
+        }
+        list.replaceChildren(...drawn);
+    }
 
-        const leafName = parts[parts.length - 1];
-        if (item.type === 'dir') {
-            if (!node.dirs.has(leafName)) {
-                node.dirs.set(leafName, { dirs: new Map(), files: [] });
+    // ── All files: the four trees, what was open is remembered ───────────────────────────────────
+    async function tree(root) {
+        if (state.trees[root]) return;
+        state.trees[root] = { loading: true };
+        try {
+            const response = await fetch(`${API_BASE_URL}/admin/files/${root}`);
+            if (!response.ok) throw new Error(`could not be read (${response.status})`);
+            const top = { dirs: new Map(), files: [] }, files = [];
+            for (const item of await response.json()) {
+                const parts = item.path.split('/'), name = item.type === 'dir' ? null : parts.pop();
+                let at = top;
+                for (const part of parts) {
+                    if (!at.dirs.has(part)) at.dirs.set(part, { dirs: new Map(), files: [] });
+                    at = at.dirs.get(part);
+                }
+                if (name) { at.files.push({ ...item, name }); files.push(item); }
             }
-        } else {
-            node.files.push(item);
+            state.trees[root] = { top, files };
+        } catch (error) { state.trees[root] = { error: error.message }; }
+        if (state.group === FILES) drawTrees();
+    }
+    const size = bytes => bytes >= 1048576 ? `${(bytes / 1048576).toFixed(1)} MB` : bytes >= 1024 ? `${Math.round(bytes / 1024)} KB` : `${bytes} B`;
+    function file(root, item, text) {
+        const id = `${root}/${item.path}`, opens = TEXT.test(item.path) || IMAGE.test(item.path);
+        const line = opens ? link('soul-file', '', FILES, id) : node('div', 'soul-file closed');
+        if (id === state.doc) line.setAttribute('aria-current', 'true');
+        if (!opens) line.title = 'This kind of file is not shown here';
+        line.append(node('span', '', text), node('small', '', size(item.size)));
+        return line;
+    }
+    function folder(id, label, count, inside) {
+        const open = Boolean(kept(OPEN, {})[id]), button = node('button', 'soul-dir', label), drawn = [button];
+        button.type = 'button';
+        button.dataset.id = id;
+        button.setAttribute('aria-expanded', open);
+        if (count) button.append(node('small', '', count));
+        button.addEventListener('click', () => {
+            keep(OPEN, { ...kept(OPEN, {}), [id]: !open });
+            drawTrees();
+            [...document.querySelectorAll('.soul-dir')].find(other => other.dataset.id === id)?.focus();
+        });
+        if (open) { const box = node('div', 'soul-inside'); box.append(...inside()); drawn.push(box); }
+        return drawn;
+    }
+    const byName = (a, b) => a.localeCompare(b, undefined, { numeric: true });
+    function inside(root, at, path) {
+        return [
+            ...[...at.dirs.keys()].sort(byName).flatMap(name => {
+                const held = at.dirs.get(name), here = `${path}/${name}`;
+                return folder(here, name, '', () => inside(root, held, here));
+            }),
+            ...at.files.sort((a, b) => byName(a.name, b.name)).map(item => file(root, item, item.name)),
+        ];
+    }
+    function said(text) { return node('p', 'soul-empty', text); }
+    function drawTrees() {
+        const box = byId('soul-trees'), wanted = state.filter.trim().toLowerCase();
+        if (!box) return;
+        if (wanted) {
+            ROOTS.forEach(([root]) => tree(root));
+            const found = ROOTS.flatMap(([root, name]) => (state.trees[root].files || [])
+                .filter(item => `${name}/${item.path}`.toLowerCase().includes(wanted)).map(item => file(root, item, `${name}/${item.path}`)));
+            const waits = ROOTS.some(([root]) => state.trees[root].loading), failed = ROOTS.filter(([root]) => state.trees[root].error);
+            box.replaceChildren(said(`${found.length} ${found.length === 1 ? 'file' : 'files'}${found.length > MOST ? `, the first ${MOST} are shown` : ''}${waits ? ', still loading…' : ''}`),
+                ...failed.map(([root, name]) => said(`${name} ${state.trees[root].error}`)), ...found.slice(0, MOST));
+            return;
+        }
+        box.replaceChildren(...ROOTS.flatMap(([root, name]) => {
+            const held = state.trees[root];
+            return folder(root, name, held?.files ? `${held.files.length} files` : '', () => {
+                if (!held) tree(root);
+                if (!held || held.loading) return [said('Loading…')];
+                if (held.error) return [said(`${name} ${held.error}`)];
+                return held.files.length ? inside(root, held.top, root) : [said('No files.')];
+            });
+        }));
+    }
+    function drawFiles(list) {
+        if (byId('soul-trees')) { drawTrees(); return; }
+        const label = node('label', '', ''), field = node('input', 'soul-filter'), trees = node('div');
+        field.type = 'search';
+        field.placeholder = 'Find a file by name';
+        field.setAttribute('aria-label', 'Find a file by name');
+        field.value = state.filter;
+        field.addEventListener('input', () => { state.filter = field.value; drawTrees(); });
+        trees.id = 'soul-trees';
+        label.append(field);
+        list.replaceChildren(node('p', 'soul-what', 'Everything in her four folders, as it is stored: also plans, work orders and logs.'), label, trees);
+        drawTrees();
+    }
+
+    // ── The document ────────────────────────────────────────────────────────────────────────────
+    const encoded = path => path.split('/').map(encodeURIComponent).join('/');
+    const image = (root, path) => `${API_BASE_URL}/admin/files/image/${encodeURIComponent(root)}/${encoded(path)}`;
+    function below(path, relative) {      // an address inside a document, seen from its folder; null: not a file of the root
+        if (/^([a-z][a-z0-9+.-]*:|\/|#|\?)/i.test(relative)) return null;
+        const [plain] = relative.split(/[?#]/), parts = path.split('/').slice(0, -1);
+        for (const part of plain.split('/')) {
+            if (part === '..') { if (!parts.length) return null; parts.pop(); } else if (part && part !== '.') parts.push(part);
+        }
+        try { return decodeURIComponent(parts.join('/')); } catch (error) { return null; }
+    }
+    function markdown(root, path, text, lines) {
+        const page = document.createElement('template');
+        page.innerHTML = sanitizeHtml(marked.parse(text.replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\r?\n/, ''), { breaks: lines }));
+        page.content.querySelectorAll('img').forEach(picture => {
+            const place = below(path, picture.getAttribute('src') || '');
+            if (place) picture.setAttribute('src', image(root, place));
+            picture.setAttribute('loading', 'lazy');
+        });
+        page.content.querySelectorAll('a[href]').forEach(out => {
+            const place = below(path, out.getAttribute('href'));
+            if (place) out.replaceWith(Object.assign(link('', '', itemOf(`${root}/${place}`)?.group || FILES, `${root}/${place}`), { innerHTML: out.innerHTML }));
+            else if (!out.getAttribute('href').startsWith('#')) { out.target = '_blank'; out.rel = 'noopener noreferrer'; }
+        });
+        return page.content;
+    }
+    async function read(moved) {
+        const text = byId('soul-content'), bar = byId('soul-bar'), asked = ++state.asked, group = groupOf(state.group);
+        text.className = '';
+        bar.hidden = !state.doc;
+        if (!state.doc) {
+            document.title = 'Soul & Identity';
+            const next = unread(state.group)[0];
+            text.replaceChildren(said('Choose something to read from the list.'));
+            if (next) {
+                const line = said('Newest unread: ');
+                line.append(link('', next.title, state.group, next.id));
+                text.append(line);
+            }
+            return;
+        }
+        const item = itemOf(state.doc), slash = state.doc.indexOf('/'), root = state.doc.slice(0, slash), path = state.doc.slice(slash + 1);
+        const facts = item ? [state.kinds.find(kind => kind.kind === item.kind)?.label, item.date && day(item.date)].filter(Boolean).join(' · ') : state.doc;
+        bar.replaceChildren(link('soul-back', `← ${group ? group.label : 'All files'}`, state.group), node('span', '', facts));
+        if (item && groupOf(item.group).unread) {
+            const again = node('button', '', 'Mark as unread');
+            again.type = 'button';
+            again.addEventListener('click', () => { mark([item], false); again.remove(); });
+            bar.append(again);
+        }
+        document.title = `${item?.title || path.split('/').pop()} - Soul & Identity`;
+        text.replaceChildren(said('Loading…'));
+        byId('soul-reader').scrollTop = 0;
+        if (moved) text.focus({ preventScroll: true });
+        try {
+            if (IMAGE.test(path)) {
+                const picture = node('img');
+                picture.alt = item?.title || path;
+                picture.addEventListener('error', () => { if (asked === state.asked) text.replaceChildren(said('The picture could not be read.')); });
+                picture.src = image(root, path);
+                text.replaceChildren(picture);
+            } else {
+                const isMarkdown = /\.md$/i.test(path);
+                const response = await fetch(`${API_BASE_URL}/admin/files/${encodeURIComponent(root)}/${encoded(path)}${root === 'mind' && isMarkdown ? '?names=true' : ''}`);
+                if (asked !== state.asked) return;
+                if (!response.ok) throw new Error(response.status === 404 ? 'This document is not there. It may have been moved: look in All files.' : `The document could not be read (${response.status}).`);
+                const { content } = await response.json();
+                if (asked !== state.asked) return;
+                if (isMarkdown) text.replaceChildren(markdown(root, path, content, item?.kind === 'piece'));
+                else {
+                    text.className = 'code';
+                    const block = node('pre');
+                    block.append(node('code', '', content));
+                    text.replaceChildren(block);
+                }
+            }
+            if (item && !isRead(item)) mark([item], true);
+        } catch (error) { if (asked === state.asked) text.replaceChildren(said(error.message)); }
+    }
+
+    async function load() {
+        try {
+            const response = await fetch(`${API_BASE_URL}/admin/files/reading`);
+            if (!response.ok) throw new Error(`The list could not be read (${response.status}).`);
+            const answer = await response.json();
+            Object.assign(state, { groups: answer.groups || [], kinds: answer.kinds || [], items: answer.items || [] });
+            show(false);
+        } catch (error) {
+            const again = node('button', 'btn btn-secondary', 'Try again');
+            again.type = 'button';
+            again.addEventListener('click', load);
+            byId('soul-list').replaceChildren(said(error.message), again);
         }
     }
-
-    const html = renderTreeNode(kind, rootNode, 0, 'root');
-    tree.innerHTML = html || '<div style="padding:8px 10px;color:var(--text-muted);font-size:12px;">No files</div>';
-}
-
-function renderTreeNode(kind, node, depth, pathKey) {
-    let html = '';
-    const indent = depth * 12;
-
-    const sortedDirs = Array.from(node.dirs.keys()).sort((a, b) => a.localeCompare(b));
-    for (const dirName of sortedDirs) {
-        const child = node.dirs.get(dirName);
-        const dirId = `dir-${kind}-${pathKey}-${dirName}`.replace(/[^a-zA-Z0-9_-]/g, '-');
-        html += `<button class="file-tree-dir collapsed" style="padding-left:${10 + indent}px" onclick="toggleDir('${jsStringEscape(dirId)}')">`
-            + `<span class="dir-chevron">▶</span> 📁 ${escapeHtml(dirName)}</button>`;
-        html += `<div id="${dirId}" class="dir-children">`;
-        html += renderTreeNode(kind, child, depth + 1, `${pathKey}/${dirName}`);
-        html += '</div>';
-    }
-
-    const sortedFiles = [...node.files].sort((a, b) => a.path.localeCompare(b.path));
-    for (const item of sortedFiles) {
-        const name = item.path.split('/').pop();
-        const ext = '.' + name.split('.').pop().toLowerCase();
-        const canOpen = RENDERABLE_EXTS.includes(ext);
-        const sizeStr = item.size > 1024 ? `${(item.size / 1024).toFixed(1)}k` : `${item.size}b`;
-        const icon = ext === '.md' ? '📄' : ext === '.py' ? '🐍' : ext === '.yaml' || ext === '.yml' ? '⚙️' : ext === '.json' ? '📋' : '📎';
-        if (canOpen) {
-            html += `<button class="file-tree-item" style="padding-left:${10 + indent}px" onclick="loadFile('${jsStringEscape(kind)}','${jsStringEscape(item.path)}',this)">`
-                + `<span class="icon">${icon}</span>${escapeHtml(name)}<span class="file-meta">${sizeStr}</span></button>`;
-        } else {
-            html += `<div class="file-tree-item" style="padding-left:${10 + indent}px;opacity:0.5;cursor:default;">`
-                + `<span class="icon">${icon}</span>${escapeHtml(name)}<span class="file-meta">${sizeStr}</span></div>`;
-        }
-    }
-
-    return html;
-}
-
-function toggleDir(dirId) {
-    const el = document.getElementById(dirId);
-    const btn = el?.previousElementSibling;
-    if (!el || !btn) return;
-    const hidden = el.style.display === 'none';
-    el.style.display = hidden ? 'block' : 'none';
-    btn.classList.toggle('expanded', hidden);
-    btn.classList.toggle('collapsed', !hidden);
-}
-
-async function loadFile(kind, path, btn) {
-    clearActiveFile();
-    if (btn) btn.classList.add('active');
-    const content = document.getElementById('soul-content');
-    content.innerHTML = '<div style="text-align:center;padding:40px;color:var(--text-muted);">Loading...</div>';
-    try {
-        const res = await fetch(`${API_BASE_URL}/admin/files/${kind}/${encodeURIComponent(path)}`);
-        if (!res.ok) throw new Error(`${res.status} ${res.statusText}`);
-        const data = await res.json();
-        const ext = path.split('.').pop().toLowerCase();
-        if (ext === 'md') {
-            content.innerHTML = sanitizeHtml(marked.parse(data.content));
-        } else if (['yaml','yml','json','py','sh','toml','cfg','ini','log','csv','html','css','js','txt'].includes(ext)) {
-            content.innerHTML = `<h2 style="font-size:14px;color:var(--text-muted);margin-bottom:12px;">📂 ${escapeHtml(kind)}/${escapeHtml(data.path)}</h2><pre><code>${escapeHtml(data.content)}</code></pre>`;
-        } else {
-            content.innerHTML = `<p>${escapeHtml(data.content)}</p>`;
-        }
-    } catch (err) {
-        content.innerHTML = `<p style="color:var(--danger);">Failed to load ${escapeHtml(path)}: ${escapeHtml(err.message)}</p>`;
-    }
-}
-
-// ── Init ──────────────────────────────────────────────────────────────
-(async function initSoulView() {
-    const mindHeader = document.getElementById('section-mind');
-    if (mindHeader) {
-        toggleSection('mind', mindHeader);
-    }
-    await loadFile('mind', 'SOUL.md');
+    addEventListener('popstate', () => show(true));
+    load();
 })();
 </script>
 {% endblock %}

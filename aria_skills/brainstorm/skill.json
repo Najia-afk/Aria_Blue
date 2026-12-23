@@ -1,7 +1,7 @@
 {
   "name": "aria-brainstorm",
   "version": "1.0.0",
-  "description": "🎨 Creative brainstorming and ideation for Creative Adventurer",
+  "description": "🎨 Brainstorm a question with more than one possible answer, choose, and say what became of the idea",
   "author": "Aria Blue",
   "layer": 3,
   "status": "active",
@@ -13,85 +13,98 @@
   "tools": [
     {
       "name": "start_session",
-      "description": "Start a new brainstorming session",
+      "description": "Open a brainstorm on one question. Worth it when you do not know yet how to go on and more than one way is possible; not needed when the next step is clear, or as a routine. It is kept in memory until the API restarts.",
       "parameters": {
         "type": "object",
         "properties": {
-          "topic": { "type": "string", "description": "The topic for the brainstorming session" },
-          "constraints": { "type": "array", "description": "Optional constraints for the session" }
+          "topic": { "type": "string", "description": "The question, concrete enough to answer" },
+          "goal": { "type": "string", "description": "What an idea has to achieve, if you know it" }
         },
         "required": ["topic"]
       }
     },
     {
       "name": "add_idea",
-      "description": "Add an idea to a session",
+      "description": "Keep one idea of yours in the session. The answer holds its idea_id. The skill has no ideas of its own: it keeps yours.",
       "parameters": {
         "type": "object",
         "properties": {
-          "session_id": { "type": "string", "description": "The session ID to add the idea to" },
-          "idea": { "type": "string", "description": "The idea text to add" },
-          "category": { "type": "string", "description": "Optional category for the idea" }
+          "session_id": { "type": "string", "description": "The session_id that start_session answered" },
+          "idea": { "type": "string", "description": "The idea, in one or two sentences" },
+          "category": { "type": "string", "description": "A word of your own to sort by" }
         },
         "required": ["session_id", "idea"]
       }
     },
     {
       "name": "apply_technique",
-      "description": "Apply a brainstorming technique",
+      "description": "Get the questions of a technique, to answer yourself with add_idea",
       "parameters": {
         "type": "object",
         "properties": {
-          "session_id": { "type": "string", "description": "The session ID to apply the technique to" },
-          "technique": { "type": "string", "description": "The technique to apply", "enum": ["scamper", "six_hats", "random_word", "worst_idea"] }
+          "session_id": { "type": "string", "description": "The session_id that start_session answered" },
+          "technique": { "type": "string", "description": "The technique", "enum": ["scamper", "six_hats", "reverse", "starbursting", "random_entry"] }
         },
         "required": ["session_id", "technique"]
       }
     },
     {
       "name": "get_random_prompt",
-      "description": "Get a random creative prompt",
+      "description": "Get one random question to start from",
       "parameters": {
         "type": "object",
-        "properties": {
-          "category": { "type": "string", "description": "Optional category for the prompt", "enum": ["tech", "content", "business", "design"] }
-        },
+        "properties": {},
         "required": []
       }
     },
     {
       "name": "connect_ideas",
-      "description": "Find connections between ideas",
+      "description": "Note that ideas of the session belong together, and how. Kept in memory only",
       "parameters": {
         "type": "object",
         "properties": {
-          "session_id": { "type": "string", "description": "The session ID to find connections in" },
-          "idea_ids": { "type": "array", "description": "Optional list of specific idea IDs to connect" }
+          "session_id": { "type": "string", "description": "The session_id that start_session answered" },
+          "idea_ids": { "type": "array", "description": "The numbers of the ideas, e.g. [1, 3]" },
+          "connection": { "type": "string", "description": "How they belong together" }
         },
-        "required": ["session_id"]
+        "required": ["session_id", "idea_ids"]
       }
     },
     {
       "name": "evaluate_ideas",
-      "description": "Evaluate and rank ideas",
+      "description": "Get the ideas and the criteria side by side; the rating and the choice are yours",
       "parameters": {
         "type": "object",
         "properties": {
-          "session_id": { "type": "string", "description": "The session ID to evaluate ideas from" },
-          "criteria": { "type": "array", "description": "Optional evaluation criteria" }
+          "session_id": { "type": "string", "description": "The session_id that start_session answered" },
+          "criteria": { "type": "array", "description": "What to judge by (default: feasibility, impact, novelty)" }
         },
         "required": ["session_id"]
       }
     },
     {
       "name": "summarize_session",
-      "description": "Get a summary of a brainstorming session",
+      "description": "Get the topic and the ideas of a session with their idea_ids",
       "parameters": {
         "type": "object",
         "properties": {
-          "session_id": { "type": "string", "description": "The session ID to summarize" }
+          "session_id": { "type": "string", "description": "The session_id that start_session answered" }
         },
         "required": ["session_id"]
+      }
+    },
+    {
+      "name": "follow_idea",
+      "description": "Say what became of an idea, now or weeks later, also after the session is gone: chosen, ticket, post, file or dropped. A ticket, post or file must exist. The page Creative Pulse shows it and reads the state of the ticket or post itself, so one call is enough. An offer: an idea you say nothing about is shown as not said.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "idea_id": { "type": "string", "description": "As add_idea answered it: <session_id>-<number>" },
+          "became": { "type": "string", "description": "What it became", "enum": ["chosen", "ticket", "post", "file", "dropped"] },
+          "ref": { "type": "string", "description": "For a ticket: its ticket_id or goal_id. For a post: the id of the post or draft. For a file: its path in aria_memories/" },
+          "note": { "type": "string", "description": "Why, in one sentence (optional)" }
+        },
+        "required": ["idea_id", "became"]
       }
     }
   ],

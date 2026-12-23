@@ -549,7 +549,9 @@ def logged_method(action_name: str = None):
                     asyncio.ensure_future(_post_activity(
                         action=op_name, skill=self.name,
                         details={"method": func.__name__, "duration_ms": duration_ms},
-                        success=True,
+                        # A tool that answers "it failed" did not succeed because it answered.
+                        success=getattr(result, "success", True) is not False,
+                        **({"error_message": str(result.error)[:500]} if getattr(result, "success", True) is False and getattr(result, "error", None) else {}),
                     ))
                 return result
             except Exception as e:

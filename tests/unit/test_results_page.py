@@ -79,8 +79,9 @@ def test_only_declared_results_are_listed_one_for_each_ticket_newest_first(resul
 
     answer = _listed(results, tickets, events)
     by_path = {item["path"]: item for item in answer["items"]}
-    assert set(by_path) == {"tickets/goal-1-an-older-title/result.md", "research/last.md", "letters/hello.md",
-                            "research/world_2026-12-21.md"} and answer["total"] == 4
+    # A letter is no result: it is on the page Soul & Identity.
+    assert set(by_path) == {"tickets/goal-1-an-older-title/result.md", "research/last.md",
+                            "research/world_2026-12-21.md"} and answer["total"] == 3
     assert [item["date"] for item in answer["items"]] == sorted((item["date"] for item in answer["items"]), reverse=True)
     vote = by_path["tickets/goal-1-an-older-title/result.md"]
     assert (vote["title"], vote["summary"], vote["ticket_id"], vote["agent"]) == (
@@ -88,29 +89,30 @@ def test_only_declared_results_are_listed_one_for_each_ticket_newest_first(resul
     last = by_path["research/last.md"]
     assert (last["title"], last["summary"], last["agent"]) == (
         "Title of goal-2", "No heading here, only a sentence that says it.", "creator")
-    assert by_path["letters/hello.md"]["agent"] == "creator" and by_path["letters/hello.md"]["ticket_id"] is None
-    assert [item["kind"] for item in _listed(results, tickets, events, kind="letter")["items"]] == ["letter"]
+    news = by_path["research/world_2026-12-21.md"]
+    assert news["agent"] == "creator" and news["ticket_id"] is None
+    assert [item["kind"] for item in _listed(results, tickets, events, kind="news")["items"]] == ["news"]
     assert len(_listed(results, tickets, events, limit=1, offset=1)["items"]) == 1
 
 
 ITEMS = [
     {"kind": "ticket", "path": "tickets/goal-1-vote/result.md", "title": "The next vote <b>in one page</b>", "summary": "Four proposals.",
      "ticket_id": "goal-1", "ticket_title": "Explain the vote", "agent": "creator", "date": "2026-12-22T10:00:00+00:00", "version": 5},
-    {"kind": "letter", "path": "letters/hello.md", "title": "A letter", "summary": None,
+    {"kind": "news", "path": "research/world_2026-12-20.md", "title": "The world", "summary": None,
      "ticket_id": None, "ticket_title": None, "agent": "aria", "date": "2026-12-20T10:00:00+00:00", "version": 7},
 ]
 
 
 def test_the_page_shows_the_results_opens_one_sanitised_and_remembers_what_was_read(page, dashboard, monkeypatch):
     monkeypatch.setenv("USER_DISPLAY_NAME", "Robin <i>")
-    dashboard.api["/results"] = {"items": ITEMS, "total": 2, "limit": 30, "offset": 0, "kinds": ["ticket", "letter", "news"]}
+    dashboard.api["/results"] = {"items": ITEMS, "total": 2, "limit": 30, "offset": 0, "kinds": ["ticket", "news"]}
     dashboard.api["/artifacts/tickets/goal-1-vote/result.md"] = {
         "content": "# The vote\n\n<img src=x onerror=\"window.hit=1\"><script>window.hit=1</script>[source](https://example.org) [bad](javascript:hit)"}
     seen = open_page(page, dashboard, "/results", "dark")
     page.wait_for_selector(".result")
     assert page.locator("h1").text_content() == "📖 For Robin <i>"
     assert page.locator(".result.unread").count() == 2
-    assert page.locator(".result-title").all_text_contents() == ["The next vote <b>in one page</b>", "A letter"]
+    assert page.locator(".result-title").all_text_contents() == ["The next vote <b>in one page</b>", "The world"]
     assert page.locator('.result a[href="/tickets/goal-1"]').text_content() == "Ticket: Explain the vote"
 
     page.locator(".result-title").first.click()
@@ -123,7 +125,7 @@ def test_the_page_shows_the_results_opens_one_sanitised_and_remembers_what_was_r
     assert json.loads(page.evaluate("localStorage.getItem('aria_results_read')")) == {"tickets/goal-1-vote/result.md": 5}
 
     page.locator("#results-unread").check()
-    assert page.locator(".result-title").all_text_contents() == ["A letter"]
+    assert page.locator(".result-title").all_text_contents() == ["The world"]
     page.locator("#results-all-read").click()
     assert page.locator(".result").count() == 0 and "0 unread" in page.locator("#results-status").text_content()
     dashboard.api["/results"]["items"] = [{**ITEMS[0], "version": 6}, ITEMS[1]]     # written again: unread again

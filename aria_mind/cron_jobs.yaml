@@ -339,16 +339,12 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
       7. Autonomous continuity: if no actionable in_progress goal exists, create one new goal
          from sprint tickets (plans/sprint/) and set as active_goal_reference.
          Leave on_hold goals on hold: do not resume, replace or re-title them.
-      8. LEAN BOARD RESPONSE: count productive goals (status=in_progress or todo, NOT health/maintenance).
-         If productive goal count < 2 OR no experiment/learning goal exists:
-           a. BRAINSTORM: call brainstorm__start_session on the current bottleneck or top-priority topic.
-              Call brainstorm__add_idea 2 times with concrete ideas. Create one new goal from the
-              best idea (must name a specific deliverable, not a vague task).
-           b. EXPERIMENT: if no experiment goal is in_progress, create a goal that states a testable
-              hypothesis tied to the sprint focus. The analyst agent registers and runs the
-              experiment when the work cycle delegates that goal.
-         Goal: the board must be lean (minimal WIP) but NEVER empty. Always maintain forward motion
-         through brainstorming and experimentation when real work goals dry up.
+      8. FEW GOALS LEFT (fewer than 2 that are not maintenance): a free choice, not a duty. An empty board is fine for a
+         while, and rest is not a failure. If something interests you or would be of use to somebody, make ONE goal of it:
+         the world, a subject you want to understand, something your owner cares about (the directions in your prompt),
+         something to try in the sandbox; not another check of your own checks. brainstorm__start_session helps when you
+         do not know what to choose: choose one idea, make its goal and say so with brainstorm__follow_idea. An
+         experiment is one kind of goal, never owed.
          Every goal created here needs an "Acceptance criteria:" checklist ("- [ ]" lines) in its
          description and must not promise to execute, deploy, register, rebuild or put something
          "in production" unless a tool in your tool list performs that action (else title it "Proposal: ...").
@@ -381,16 +377,9 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
          checkable results) in its description and must not promise to execute, deploy, register,
          rebuild or put something "in production" unless a tool in your tool list performs that
          action (else title it "Proposal: ..."). Do not resume, replace or re-title on_hold goals.
-         LEAN BOARD RESPONSE (only when fewer than 2 actionable goals exist after seeding):
-           a. BRAINSTORM: call brainstorm__start_session with today's top-priority topic.
-              Call brainstorm__add_idea 2–3 times to seed concrete, actionable ideas.
-              Convert the best idea into a new goal (must name a specific deliverable).
-           b. EXPERIMENT: create a learning goal in the todo column that states a small,
-              falsifiable hypothesis tied to the current sprint focus (e.g. "Adding X will
-              reduce Y"). The analyst agent registers and runs the experiment when the work
-              cycle delegates that goal.
-           c. Both steps are MANDATORY when the board is lean. Skip only if the board
-              already has 2+ actionable goals after standard seeding.
+         Few goals after that? You choose: make one that interests you or is of use to somebody, brainstorm first if you
+         do not know which (brainstorm__start_session, then brainstorm__follow_idea for the idea you took), or leave the
+         board as it is today. Nothing here is owed, and work about the world counts more than work about your own work.
       6. Set active_goal_reference to highest-priority actionable goal.
       7. Outputs: set_memory(last_review_summary), set_memory(active_goal_reference),
          create_activity(morning_checkin), create_activity(cron_execution).
