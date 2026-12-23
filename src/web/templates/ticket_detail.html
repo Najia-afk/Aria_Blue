@@ -119,7 +119,23 @@
     <div class="ticket-swot" id="ticket-swot"></div>
 </section>
 
-<section class="status-card tickets-card" aria-labelledby="children-heading">
+<section class="status-card tickets-card" id="analysis-learned" aria-labelledby="learned-heading" hidden>
+    <h2 id="learned-heading">What was learned</h2>
+    <div id="ticket-learned"></div>
+</section>
+
+<section class="status-card tickets-card" id="ticket-steps-section" aria-labelledby="steps-heading" hidden>
+    <h2 id="steps-heading">Steps</h2>
+    <p class="ticket-text ticket-steps-text" id="ticket-steps-text">-</p>
+    <div class="status-table-wrap" tabindex="0" role="region" aria-label="Steps table">
+        <table class="status-table ticket-steps">
+            <thead><tr><th scope="col">No.</th><th scope="col">Step</th><th scope="col">State</th><th scope="col">Criteria met</th><th scope="col">Who</th><th scope="col">Last result</th></tr></thead>
+            <tbody id="ticket-steps"></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="status-card tickets-card" id="children-section" aria-labelledby="children-heading">
     <h2 id="children-heading">Sub-tickets</h2>
     <p class="status-source" id="children-status" role="status">Loading sub-tickets...</p>
     <div class="status-table-wrap" tabindex="0" role="region" aria-label="Sub-tickets table">
@@ -357,12 +373,15 @@
         ++childrenTurn;
         childrenLoading();
         if (!catalog) catalog = await readTicketCatalog();
-        const [answer, history] = await Promise.all([readTicketAnswer(ticketPath(TICKET)), readApi(eventsPath())]);
+        const [answer, history, steps] = await Promise.all([
+            readTicketAnswer(ticketPath(TICKET)), readApi(eventsPath()), readApi(`${ticketPath(TICKET)}/steps`)]);
         if (turn !== loads) return;
         const ticket = answer.data && answer.data.id ? answer.data : null;
         showMarkLabels();
         Object.entries(FIELDS).forEach(([id, value]) => showTicketValue(id, value(ticket || {})));
         showTicketAnalysis(catalog, ticket);
+        // The steps say more than the plain list of sub-tickets, which stays for a ticket that has none.
+        document.getElementById('children-section').hidden = showTicketSteps(catalog, steps);
         showRows('ticket-criteria', ticketCriteria(ticket), criterionCells, 'This ticket has no criterion.');
         showRows('ticket-links', ticket && listOf(ticket.links), link => linkCells(ticket, link),
             'This ticket has no link to another ticket.');

@@ -263,3 +263,99 @@ def test_the_analysis_reaches_a_goal_and_the_daily_list_holds_only_work_nobody_h
         await one.equal()
 
     lists.run(scenario)
+
+
+LARGE = {"must": ["The list is used for a week"], "risks": [{"risk": "Sites refuse", "likelihood": "high", "impact": "low"},
+                                                             {"risk": "It bores", "likelihood": "low", "impact": "low"}],
+         "steps": [{"title": "List the sources", "criteria": ["Ten are named"]},
+                   {"title": "Read one page of each", "criteria": ["Each has a sentence"], "waits_for": [1]},
+                   {"title": "Write the short list", "criteria": ["It has five"], "waits_for": [2]}]}
+
+
+def test_a_large_goal_is_split_once_and_followed_from_its_steps_and_she_decides_at_the_end(lists):
+    async def scenario(one):
+        await one.call("POST", "/goals", {"goal_id": "goal-big", "title": "Better sources", "priority": 1, "sprint": "4.1"})
+        await one.call("POST", "/goals", {"goal_id": "goal-small", "title": "Answer a letter", "priority": 2})
+
+        async def to_do():
+            return [row["title"] for row in (await one.call("GET", "/tickets?short=true&to_do=true"))["tickets"]]
+
+        assert await to_do() == ["Better sources", "Answer a letter"]
+        made = await one.call("POST", "/tickets/goal-big/analysis", LARGE)
+        assert made["steps"]["text"] == "0 of 3 steps done" and made["steps"]["next"]["title"] == "List the sources"
+        again = await one.call("POST", "/tickets/goal-big/analysis", {**LARGE, "steps": [{**LARGE["steps"][0], "title": "list the  SOURCES"}]})
+        assert again["steps"]["total"] == 3  # the same step in other letters is no second one
+        whole, _ = await one.both("goal-big")
+        rows = (await one.call("GET", "/tickets?parent_id=goal-big"))["tickets"]
+        assert [(row["title"], row["rank"], row["priority"], row["sprint"], row["parent_id"]) for row in rows] == [
+            (step["title"], at, 1, "4.1", str(whole.id)) for at, step in enumerate(LARGE["steps"], 1)]
+        first, second, third = (row["ticket_id"] for row in rows)
+        assert (await one.both(first))[1].description == "Acceptance criteria:\n- [ ] Ten are named"  # a goal of its own
+        assert await to_do() == ["List the sources", "Answer a letter"]  # the next step stands for the whole; the others wait
+        await one.equal()
+
+        # It is a suggestion: the whole itself can be worked on, and the answer names its next step.
+        run = await one.call("POST", "/tickets/goal-big/runs", {})
+        await one.call("PATCH", f"/tickets/goal-big/runs/{run['run']['id']}", {"outcome": "released"})
+
+        # A step closed through the goal routes, as the work cycle does; a typed progress of the whole does not count.
+        await one.call("PATCH", f"/goals/{first}", {"status": "completed"})
+        whole, goal = await one.both("goal-big")
+        assert (float(whole.progress), float(goal.progress), whole.state) == (33.33, 33.33, "ready")
+        await one.call("PATCH", "/goals/goal-big", {"progress": 90})
+        assert float((await one.both("goal-big"))[1].progress) == 33.33
+        told = await one.call("PATCH", "/tickets/goal-big", {"progress": 90})
+        assert "counted from them" in told["note"] and float(told["progress"]) == 33.33
+        assert await to_do() == ["Read one page of each", "Answer a letter"]
+
+        # Dropping a step is hers: without a reason it is stored all the same, and the answer asks for one.
+        dropped = await one.call("POST", f"/tickets/{third}/transitions", {"to": "rejected"})
+        assert dropped["state"] == "rejected" and "say why in `reason`" in dropped["note"]
+        assert dropped["step_of"]["steps"]["text"] == "1 of 2 steps done"
+        last = await one.call("POST", f"/tickets/{second}/transitions", {"to": "done"})
+        assert "note" not in last and last["step_of"]["state"] == "review" and "Check the criteria" in last["step_of"]["steps"]["hint"]
+        whole, goal = await one.both("goal-big")
+        assert (whole.state, goal.status, float(goal.progress), whole.met_by_agent) == ("review", "active", 100.0, False)
+        assert "goal-big" not in [row["ticket_id"] for row in (await one.call("GET", "/tickets?short=true&analysis_missing=true"))["tickets"]]
+
+        # What was learned, then her close. A step added later goes on from there.
+        held = await one.call("POST", "/tickets/goal-big/analysis", {"learned": "Most sites refuse robots.", "risks_came_true": [1]})
+        assert [risk["came_true"] for risk in held["analysis"]["risks"]] == [True, False] and "hint" not in held["steps"]
+        await one.call("POST", "/tickets/goal-big/analysis", {"risks_came_true": [3]}, status=422)
+        more = await one.call("POST", "/tickets/goal-big/analysis", {"steps": [{"title": "Tell the owner", "criteria": ["It is sent"]}], "reason": "He asked."})
+        assert more["steps"]["text"] == "2 of 3 steps done" and (await one.both("goal-big"))[0].state == "review"
+        shut = await one.call("POST", "/tickets/goal-big/transitions", {"to": "done", "reason": "Sent by word of mouth."})
+        assert shut["state"] == "done" and "note" not in shut
+        await one.equal()
+
+    lists.run(scenario)
+
+
+def test_a_step_has_no_steps_a_call_makes_five_at_most_and_the_page_reads_who_did_what(lists):
+    async def scenario(one):
+        await one.call("POST", "/goals", {"goal_id": "goal-big", "title": "Better sources"})
+        step = lambda at: {"title": f"Step {at}", "criteria": ["Done"]}
+        refused = await one.call("POST", "/tickets/goal-big/analysis", {"steps": [step(at) for at in range(6)]}, status=422)
+        assert "steps holds 6 entries; the most is 5" in refused["detail"]
+        await one.call("POST", "/tickets/goal-big/analysis", {"steps": [{**step(1), "waits_for": [1]}]}, status=422)
+        await one.call("POST", "/tickets/goal-big/analysis", {"steps": [{"title": "No criteria", "criteria": []}]}, status=422)
+        await one.call("POST", "/tickets/goal-big/analysis", {"steps": [step(at) for at in range(1, 6)]})
+        refused = await one.call("POST", "/tickets/goal-big/analysis", {"steps": [step(6)]}, status=422)
+        assert "tickets__create_ticket" in refused["detail"]
+        answer = await one.call("GET", "/tickets/goal-big/steps")
+        first = answer["steps"][0]
+        deeper = await one.call("POST", f"/tickets/{first['ticket_id']}/analysis", {"steps": [step(1)]}, status=422)
+        assert "one level deep" in deeper["detail"]
+
+        run = await one.call("POST", f"/tickets/{first['ticket_id']}/runs", {})
+        shown = (await one.call("GET", "/tickets/goal-big/steps"))["steps"][0]
+        assert (shown["state"], shown["worked_on_by"], shown["criteria"], shown["criteria_met"]) == ("running", "aria", 1, 0)
+        criterion = (await one.call("GET", f"/tickets/{first['ticket_id']}"))["criteria"][0]
+        await one.call("PATCH", f"/tickets/{first['ticket_id']}/criteria/{criterion['id']}", {"met_by_agent": True})
+        await one.call("PATCH", f"/tickets/{first['ticket_id']}/runs/{run['run']['id']}", {"outcome": "finished", "note": "All read."})
+        shown = (await one.call("GET", "/tickets/goal-big/steps"))["steps"][0]
+        assert (shown["worked_on_by"], shown["criteria_met"], shown["last_run"]["outcome"], shown["last_run"]["note"]) == (None, 1, "finished", "All read.")
+        assert float((await one.both(first["ticket_id"]))[1].progress) == 100.0  # a small one: counted from its criteria
+        await one.equal()
+
+    lists.run(scenario)

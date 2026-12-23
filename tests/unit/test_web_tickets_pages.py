@@ -635,6 +635,39 @@ def test_a_part_the_analysis_leaves_out_is_named_in_one_line(viewer, dashboard):
         "Written by aria. Not said: opportunities, references. The description changed since then.")
 
 
+STEPS = {"summary": {"done": 1, "total": 3, "text": "1 of 3 steps done", "next": {"ticket_id": "T-b", "title": "Knead <b>it</b>", "state": "now"}}, "steps": [
+    {"number": 1, "ticket_id": "T-a", "title": "Buy flour", "state": "later", "block_kind": None, "done": True, "waits_for": [], "criteria": 2,
+     "criteria_met": 2, "worked_on_by": None, "queued_for": None, "assigned_to": None, "result": "Two <i>bags</i>", "artifacts": ["notes/flour.md"],
+     "last_run": {"agent_id": "creator", "outcome": "failed", "ended_at": None, "note": None}},
+    {"number": 2, "ticket_id": "T-b", "title": "Knead <b>it</b>", "state": "now", "block_kind": None, "done": False, "waits_for": [1], "criteria": 1,
+     "criteria_met": 0, "worked_on_by": "devops", "queued_for": None, "assigned_to": "aria", "result": None, "artifacts": [], "last_run": None},
+    {"number": 3, "ticket_id": "T-c", "title": MARKUP, "state": "later", "block_kind": "rain", "done": False, "waits_for": [1, 2], "criteria": 0,
+     "criteria_met": 0, "worked_on_by": None, "queued_for": "memory", "assigned_to": None, "result": None, "artifacts": [], "last_run": None}]}
+
+
+@pytest.mark.parametrize("theme, width", [("dark", 1280), ("light", 390)])
+def test_a_split_ticket_shows_how_many_steps_are_done_who_works_on_each_and_the_next(viewer, dashboard, theme, width):
+    learned = {**ANALYSIS, "learned": "Flour is <b>sold out</b> on Mondays.", "risks": [{**ANALYSIS["risks"][0], "came_true": True}]}
+    dashboard.api.update({"/tickets/metadata": ANALYSIS_CATALOG, "/tickets/T-1": {**TICKET, "title": "Bake", "details": {"analysis": learned}},
+                          "/tickets/T-1/events": EVENTS, "/tickets/T-1/steps": STEPS})
+    viewer.set_viewport_size({"width": width, "height": 900})
+    seen = open_page(viewer, dashboard, "/tickets/T-1", theme)
+    settle(viewer, TICKET_LOADED)
+
+    assert viewer.evaluate(PARTS)[6:10] == ["SWOT", "What was learned", "Steps", "Links"]  # in place of the plain list of sub-tickets
+    assert viewer.locator("#ticket-steps-text").text_content() == "1 of 3 steps done. Next: Knead <b>it</b>."
+    assert viewer.evaluate(TABLE_ROWS, "ticket-steps") == [
+        ["1", "Buy flour", "Kept for later", "2 of 2", "creator", "Did not work: Two <i>bags</i> flour.md"],
+        ["2", "Knead <b>it</b>after step 1", "Worked on now", "0 of 1", "devops, at work now", "not set"],
+        ["3", MARKUP + "after step 1, 2", "Kept for later: Waits for the rain", "not set", "memory, waits in the queue", "not set"]]
+    assert viewer.evaluate("[...document.querySelectorAll('#ticket-steps a')].map(a => a.getAttribute('href'))") == [
+        "/tickets/T-a", "/memory-library?open=notes%2Fflour.md", "/tickets/T-b", "/tickets/T-c"]
+    assert viewer.evaluate(TABLE_ROWS, "ticket-risks")[0][0] == "The shop is <b>closed</b> It came true."
+    assert viewer.evaluate("[window.__xss, document.querySelectorAll('#main-content img, #main-content b, #main-content i').length]") == [None, 0]
+    assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    assert seen.errors == []
+
+
 # ── What was handed on ───────────────────────────────────────────────────────
 
 QUEUE = {"limit": 50, "states": {"wait": {"label": "In the line", "open": True}, "ended": {"label": "Result is there"}}, "entries": [

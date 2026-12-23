@@ -33,6 +33,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import registry
 
+import ticket_steps
 import tickets_migrate as migration
 from aria_engine.env import env
 from aria_engine.tickets import analysis, catalog, checklist
@@ -144,6 +145,9 @@ async def _follow(db, origin: str, key, fields) -> None:
             if ticket.description != text:
                 await tick(db, ticket)
                 analysis.note_new_text(ticket, text)
+            if "progress" in (fields or ()) and await _progress_from_steps(db, ticket):
+                await _carry_goal(db, ticket)
+            await count_steps(db, ticket.parent_id)
             continue
         db.add(Ticket(**values))
         await db.flush()  # the ticket before its event
@@ -161,6 +165,7 @@ async def _withdraw(db, origin: str, key) -> None:
     ticket.details = {**(ticket.details or {}), known["mark"]: {"at": now.isoformat(), **left}}
     ticket.state, ticket.block_kind, ticket.updated_at = known["state"], None, now
     db.add(_event(ticket.id, origin, "transition", [known["mark"]], from_state=left["state"], to_state=known["state"]))
+    await count_steps(db, ticket.parent_id)
 
 
 async def _safely(db, origin: str, write, *arguments) -> None:
@@ -249,6 +254,41 @@ def _fits(origin: str, ticket: Ticket) -> None:
                 f"{f'holds at most {most} characters' if value else 'cannot be empty'}. Nothing was stored."))
 
 
+async def _progress_from_steps(db, ticket: Ticket) -> bool:
+    """The progress of a ticket with steps is counted from them, whatever a write named. Returns whether it changed."""
+    steps = await ticket_steps.of(db, ticket)
+    if not steps or float(ticket.progress or 0) == ticket_steps.progress(steps):
+        return False
+    ticket.progress = ticket_steps.progress(steps)
+    return True
+
+
+async def count_steps(db, parent_id) -> None:
+    """After a step changed: the progress of its ticket and, when every step is done, its move to review.
+
+    Review is where handed-in work waits for its holder: she checks it and closes it, or goes on. A ticket that is
+    held, being worked on or closed stays where it is.
+    """
+    if parent_id is None:
+        return
+    await db.flush()  # the step first: it is counted as it is now
+    parent = (await db.execute(select(Ticket).where(Ticket.id == parent_id))).scalar_one_or_none()
+    if parent is None or parent.id != parent_id or not ticket_steps.is_open(parent):
+        return
+    await hold(db, parent)
+    steps = await ticket_steps.of(db, parent)
+    changed, now = await _progress_from_steps(db, parent), datetime.now(timezone.utc)
+    known, was = catalog.load_catalog(), parent.state
+    review = known["run_outcomes"][known["executor"]["outcome_of_turn"]["done"]]["state"]
+    if steps and all(map(ticket_steps.is_done, steps)) and was != review and catalog.may_claim(parent.kind, was, catalog.OPERATOR_ROLE):
+        parent.state, parent.block_kind, changed = review, None, True
+        db.add(TicketEvent(ticket_id=parent.id, event="transition", from_state=was, to_state=review,
+                           details={"by": "steps", "done": len(steps), "total": len(steps)}))
+    if changed:
+        parent.updated_at = now
+        await carry(db, parent)
+
+
 async def _carry_goal(db, ticket: Ticket) -> None:
     goals = migration.SOURCES[LEGACY_GOAL].__table__
     if ticket.private:
@@ -289,13 +329,19 @@ async def _carry_proposal(db, ticket: Ticket) -> None:
         for name, value in _columns_of(LEGACY_PROPOSAL).items() if name != "id"}))
 
 
-async def carry(db, ticket: Ticket) -> None:
-    """After a ticket route created or changed a ticket, before its commit: write the same into its goal or proposal row."""
+async def carry(db, ticket: Ticket, count: bool = True) -> None:
+    """After a ticket route created or changed a ticket, before its commit: write the same into its goal or proposal row,
+
+    and count the steps it has and, unless ``count`` is false, those it is one of.
+    """
     origin = _origin_of(ticket)
+    await _progress_from_steps(db, ticket)
     if origin == LEGACY_GOAL:
         await _carry_goal(db, ticket)
     elif origin == LEGACY_PROPOSAL:
         await _carry_proposal(db, ticket)
+    if count:
+        await count_steps(db, ticket.parent_id)
 
 
 # ── The reads from tickets, behind a setting that is off ─────────────────────

@@ -83,6 +83,23 @@ tickets__analyse_ticket({"ticket_id": "<ticket_id or goal_id>", "must": ["Three 
   state, priority or word of yours, and leaves alone what you work on. An analysis is offered again only when the
   text of the ticket says something else.
 
+### Steps of a larger ticket
+
+Work of many cycles can be split in the same call, at most five parts, one level deep. Each is a ticket and a goal of
+its own, with its own criteria and useful by itself:
+
+```tool
+tickets__analyse_ticket({"ticket_id": "<ticket_id>", "steps": [{"title": "List the sources", "criteria": ["Ten are named"]}, {"title": "Rate them", "criteria": ["Each has a rating and a reason"], "waits_for": [1]}]})
+```
+
+- The same call again makes no second copy. More parts: `tickets__create_ticket` with `parent_id`.
+- `tickets__get_ticket` of the whole says in `steps` how many are done and which is next. Its progress is counted from
+  its steps. `tickets__list_tickets({"to_do": true})` suggests what to go on with and shows such a goal by its next
+  step. That is a default: work on the whole, or on another step, when you have a reason.
+- When every step is done, the whole goes to review and waits for you: check its criteria with evidence, then close
+  it, add a step or go on. In `learned` and `risks_came_true` you can say what came of it.
+- Adding or dropping a step, or closing the whole while steps are open, is yours. Say why in `reason`.
+
 ## What each goal and sprint tool becomes
 
 The source of this table is `replaces` in `skill.json`; a test keeps the two equal. Every tool on

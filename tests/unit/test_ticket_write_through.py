@@ -39,7 +39,7 @@ def api(monkeypatch):
     for name in list(sys.modules):
         if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
             monkeypatch.delitem(sys.modules, name)
-    for name in ("routers.goals", "routers.proposals", "ticket_mirror", "tickets_migrate"):
+    for name in ("routers.goals", "routers.proposals", "ticket_mirror", "ticket_steps", "tickets_migrate"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
     import auth

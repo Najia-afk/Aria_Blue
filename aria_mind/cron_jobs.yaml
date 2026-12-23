@@ -55,7 +55,12 @@ jobs:
       science, Switzerland, a story, a picture made with code, a question you are curious about. Keep it small
       enough to finish in a few cycles, and try things out in your sandbox instead of only describing them.
       A new goal must not continue the experiment ID or subject of an on_hold or rejected goal. Never pick or resume
-      an on_hold goal; only the operator does. If no goal: write {"status":"idle","reason":"no_goals"}
+      an on_hold goal; only the operator does. A goal with steps: by default work on its next step
+      (`steps.next` of tickets__get_ticket; tickets__list_tickets({"to_do": true, "limit": 5}) shows it in place of the
+      goal), a goal of its own with its own criteria; work on the whole when you have a reason and say it in the log.
+      When all its steps are done it is in review: check its criteria with evidence, then close it, add a step or go on,
+      as you judge. This cycle does the work: do not analyse or refine goals that are there. For a goal you create now,
+      one tickets__analyse_ticket call is an offer. If no goal: write {"status":"idle","reason":"no_goals"}
       artifact and STOP.
 
       4. NO LIVE-ACTION PROMISES: a goal may promise to execute, deploy, register, rebuild or put something
@@ -104,7 +109,7 @@ jobs:
       path you composed. A failed write is no deliverable.
 
       9. PROGRESS = round(100 * criteria met / criteria total); progress_before = the goal's API
-      progress. A file by itself is 0% unless it satisfies a criterion; a path credited in an earlier cycle
+      progress. The API counts the progress of a goal with steps from its steps. A file by itself is 0% unless it satisfies a criterion; a path credited in an earlier cycle
       is not credited again. Tick met criteria ("- [x]") and set progress in one api_client__update_goal
       call, with deliverable_path=<returned path> when a file is the evidence. If that call is rejected,
       the file is not there: credit nothing.

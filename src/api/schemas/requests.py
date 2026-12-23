@@ -303,6 +303,10 @@ class AnalyseTicket(_TicketBody):
     swot: Any = None
     value: Any = None
     effort: Any = None
+    steps: Any = None
+    learned: Any = None
+    risks_came_true: Any = None
+    reason: str | None = None
     not_needed: str | None = None
     remove: bool = False
 

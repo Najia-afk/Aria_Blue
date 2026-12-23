@@ -38,7 +38,7 @@ from db.models import (
 from deps import SESSION_STARTER_KEY, calling_session_class, get_db, names_a_turn, refuse_test_write
 from routers.tickets import (
     PACKET_NOTE, _Actor, _actor, _checked, _close_mode, _criteria, _enter, _event, _is_specialist, _now,
-    _private_kept_from, _saved, _ticket, _uuid, _within, _write_back,
+    _private_kept_from, _saved, _ticket, _uuid, _with_steps, _within, _write_back,
 )
 from schemas.requests import ExecutorResult, MoveTicket, QueueTicket
 from ticket_evidence import NOTHING_STORED
@@ -256,7 +256,8 @@ async def queue_ticket(ticket_id: str, body: QueueTicket, request: Request, db: 
     db.add(_event(ticket, actor, "queued", details={
         "entry": str(entry.id), "agent": agent, "focus": entry.focus, "move_to": move_to, "paths": paths}))
     await _saved(db, entry)
-    return {"entry": _shown(entry, ticket), "packet": await _packet(db, ticket, entry), "note": QUEUE_NOTE}
+    return {"entry": _shown(entry, ticket), "packet": await _packet(db, ticket, entry), "note": QUEUE_NOTE,
+            **await _with_steps(db, request, ticket)}
 
 
 @router.get("/tickets/queue")

@@ -8,7 +8,6 @@
 // A criterion written as a line of the description, as aria_engine/tickets/checklist.py reads it.
 const TICKET_CRITERION_LINE = /^\s*[-*+]\s+\[([ xX])\]\s+(\S.*?)\s*$/;
 const TICKET_CRITERIA_HEADING = /^\W*acceptance criteria\W*$/i;
-const TICKET_ANALYSIS_PARTS = ['scope', 'risks', 'opportunities', 'references', 'swot'];
 
 const sameCriterion = text => String(text || '').split(/\s+/).filter(Boolean).join(' ').toLowerCase();
 
@@ -88,7 +87,8 @@ function referenceItem(reference) {
 }
 
 function riskCells(catalog, risk) {
-    return [ticketField(risk, 'risk'), levelBadge(catalog, risk.likelihood), levelBadge(catalog, risk.impact),
+    const what = risk.came_true ? ticketElement('span', '', String(risk.risk), ticketElement('strong', '', ' It came true.')) : ticketField(risk, 'risk');
+    return [what, levelBadge(catalog, risk.likelihood), levelBadge(catalog, risk.impact),
             risk.response || TICKET_NOT_SET];
 }
 
@@ -123,6 +123,7 @@ function showTicketAnalysis(catalog, ticket) {
     showAnalysisPart('opportunities', opportunities.length ? [analysisList(opportunities)] : []);
     showAnalysisPart('references', references.length ? [ticketElement('ul', 'ticket-list', ...references.map(referenceItem))] : []);
     showAnalysisPart('swot', written ? titledLists(catalog, 'swot', held.swot) : []);
+    showAnalysisPart('learned', written && held.learned ? [ticketElement('p', 'ticket-text', String(held.learned))] : []);
     if (!written) {
         showAnalysisPart('scope', []);
         return;
@@ -135,4 +136,45 @@ function showTicketAnalysis(catalog, ticket) {
         ticketElement('div', '', ticketElement('h3', '', 'Must'),
             ticketElement('p', 'ticket-text', must ? `The ${must === 1 ? 'criterion' : `${must} criteria`} below.` : 'No criterion yet.')),
         ...scope]);
+}
+
+// ── The steps of a larger ticket (GET /tickets/<id>/steps) ──
+
+function stepWorker(step) {
+    if (step.worked_on_by) return `${step.worked_on_by}, at work now`;
+    if (step.queued_for) return `${step.queued_for}, waits in the queue`;
+    return step.assigned_to || (step.last_run && step.last_run.agent_id) || TICKET_NOT_SET;
+}
+
+// What came of the last run: its outcome, and the answer or the note.
+function stepResult(catalog, step) {
+    const run = step.last_run;
+    const outcome = run && run.outcome ? catalogLabel(catalog, 'run_outcomes', run.outcome) : '';
+    const said = step.result || (run && run.note) || '';
+    const text = [outcome, said.length > 160 ? `${said.slice(0, 160).trimEnd()}…` : said].filter(Boolean).join(': ');
+    const files = filled(step.artifacts).map(path => outsideLink(artifactPath(path), String(path).split('/').pop()));
+    if (!text && !files.length) return TICKET_NOT_SET;
+    return ticketElement('span', '', text, ...files.flatMap(file => [document.createTextNode(' '), file]));
+}
+
+function stepCells(catalog, step) {
+    const waits = filled(step.waits_for);
+    return [String(step.number),
+            ticketElement('span', '', ticketLink(step.ticket_id, step.title),
+                ...(waits.length && !step.done ? [ticketElement('div', 'ticket-why', `after step ${waits.join(', ')}`)] : [])),
+            stateBadge(catalog, step.state, step.block_kind),
+            step.criteria ? `${step.criteria_met} of ${step.criteria}` : TICKET_NOT_SET, stepWorker(step), stepResult(catalog, step)];
+}
+
+// "2 of 5 steps done", and the next one; when all are done, what the ticket waits for. Returns whether there are steps.
+function showTicketSteps(catalog, answer) {
+    const steps = answer && Array.isArray(answer.steps) ? answer.steps : [];
+    const about = (answer && answer.summary) || {};
+    document.getElementById('ticket-steps-section').hidden = !steps.length;
+    if (!steps.length) return false;
+    const next = about.next ? [document.createTextNode(' Next: '), ticketLink(about.next.ticket_id, about.next.title), document.createTextNode('.')]
+        : about.hint ? [document.createTextNode(' Aria checks the criteria of the whole and decides whether it is finished.')] : [];
+    document.getElementById('ticket-steps-text').replaceChildren(`${about.text || ''}.`, ...next);
+    showRows('ticket-steps', steps, step => stepCells(catalog, step), 'No step.');
+    return true;
 }

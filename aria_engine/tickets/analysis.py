@@ -13,6 +13,7 @@ from aria_engine.tickets import catalog, checklist
 
 KEY = "analysis"
 OUTDATED, NOT_NEEDED = "outdated", "not_needed"  # keys the server and the caller set beside the sections
+LEARNED, CAME_TRUE = "learned", "came_true"      # what the holder adds when the work is done; the second on a risk
 _COUNTER = re.compile(r"(?im)^\W*stalled cycles\s*:.*$")
 
 
@@ -137,6 +138,37 @@ def merged(held: dict | None, new: dict[str, Any]) -> dict[str, Any]:
     """The analysis after a change: a section that was sent replaces the one held, an empty one removes it."""
     whole = {**{name: value for name, value in (held or {}).items() if name not in (OUTDATED, NOT_NEEDED)}, **new}
     return {name: value for name, value in whole.items() if value not in (None, [], {}, "")}
+
+
+def came_true(held: dict, numbers: Any) -> list[dict]:
+    """The risks of an analysis, each with whether it came true. ``numbers``: their places in the list, from 1."""
+    risks = held.get("risks") or []
+    if not isinstance(numbers, list) or not all(type(at) is int and 1 <= at <= len(risks) for at in numbers):
+        raise Refused(f"risks_came_true is a list of numbers of the risks of this ticket, from 1 to {len(risks)}; empty when none did."
+                      if risks else "risks_came_true names risks, and this ticket names none.")
+    return [{**risk, CAME_TRUE: at in numbers} for at, risk in enumerate(risks, 1)]
+
+
+def checked_steps(value: Any) -> list[dict]:
+    """The parts a larger ticket is split into. Each says when it is done; one can only wait for a part named before it."""
+    steps, titles = [], set()
+    for at, item in enumerate(items(value, "steps", "analysis_steps"), 1):
+        where = f"steps[{at}]"
+        item = fields(item, where, {"title", "criteria"}, {"description", "waits_for", "assigned_to"})
+        title = text(item["title"], f"{where}.title")
+        criteria = [text(one, f"{where}.criteria[{n}]") for n, one in enumerate(items(item["criteria"], f"{where}.criteria"), 1)]
+        waits = item.get("waits_for") or []
+        if not criteria:
+            raise Refused(f"{where}.criteria names at least one result a reader can check.")
+        if not isinstance(waits, list) or not all(type(n) is int and 1 <= n < at for n in waits):
+            raise Refused(f"{where}.waits_for is a list of numbers of steps before it.")
+        if len(title) > 255 or checklist.same(title) in titles:
+            raise Refused(f"{where}.title is of at most 255 characters and names no other step.")
+        titles.add(checklist.same(title))
+        steps.append({"title": title, "criteria": criteria, "waits_for": waits,
+                      "description": text(item["description"], f"{where}.description") if "description" in item else None,
+                      "assigned_to": text(item["assigned_to"], f"{where}.assigned_to")[:100] if "assigned_to" in item else None})
+    return steps
 
 
 # ── When a ticket is to be looked at ─────────────────────────────────────────

@@ -37,8 +37,8 @@ states:
   archived: {label: Archived, colour: "#484f58", order: 8, open: false}
 initial_state: triage
 
-# The moves a ticket can make, by the state it is in. None is made by the server on its own: a
-# ticket whose runs end unfinished is reported (attention, below) and stays where it is.
+# The moves a ticket can make, by the state it is in. The server makes one on its own: a ticket whose steps are all
+# done goes to review. A ticket whose runs end unfinished is reported (attention, below) and stays where it is.
 transitions:
   triage:   [ready, blocked, done, rejected]
   ready:    [triage, blocked, done, rejected]
@@ -381,7 +381,14 @@ analysis:
   same_text: 0.6
   hint: >-
     Stored. It says nowhere when it is done. If you like, say it once and briefly with tickets__analyse_ticket:
-    must (the criteria), a risk or two, an opportunity, and the sources you really read.
+    must (the criteria), a risk or two, an opportunity, and the sources you really read. Work of many cycles can
+    also name its steps there.
+  # Steps (src/api/ticket_steps.py): the sub-tickets of a larger ticket, one level deep. Their ticket's progress is
+  # counted from them, and it goes to review when all are done; its holder closes it, adds a step or drops one.
+  steps_done_hint: >-
+    Every step is done. Check the criteria of this ticket with evidence, then close it or go on, as you judge. If you
+    like, say with tickets__analyse_ticket in one or two sentences what you learned (learned) and which of its risks
+    came true (risks_came_true).
 
 # parent is not a relation: it is the column tickets.parent_id.
 relation_kinds:
@@ -427,6 +434,7 @@ limits:
   list_about_chars: 120
   analysis_items: 8
   analysis_references: 12
+  analysis_steps: 5
   analysis_text_chars: 400
   analysis_url_chars: 1000
   analysis_words_compared: 600

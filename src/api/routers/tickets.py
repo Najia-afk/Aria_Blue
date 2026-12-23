@@ -22,6 +22,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 import ticket_evidence as evidence
 import ticket_mirror
+import ticket_steps
 from aria_engine import runs as engine_runs
 from aria_engine.tickets import analysis, catalog, checklist
 from auth import OPERATOR, key_class
@@ -186,6 +187,32 @@ def _enter(ticket: Ticket, state: str, block_kind: str | None, actor: _Actor, ma
         ticket.completed_at = None
     if mark and entry.get("met") and actor.role != catalog.OPERATOR_ROLE and not ticket.met_by_agent:
         _mark(ticket, True, actor)
+
+
+def _origin_made_by(actor: _Actor) -> str:
+    return _ORIGIN_OPERATOR if actor.role == catalog.OPERATOR_ROLE else _ORIGIN_AGENT if actor.name else _ORIGIN_API
+
+
+async def _with_steps(db: AsyncSession, request: Request, ticket: Ticket) -> dict:
+    """What an answer adds for a ticket that has steps: how many are done, the next one, and once all are, what is asked."""
+    steps = await ticket_steps.summary(db, ticket, await _private_kept_from(request, db))
+    return {"steps": steps} if steps else {}
+
+
+async def _told_of_steps(db: AsyncSession, request: Request, ticket: Ticket, reason: str | None) -> dict:
+    """After a move: the steps of the ticket, how far the ticket it is a step of has come, and a word where a reason is missing."""
+    told = await _with_steps(db, request, ticket)
+    if ticket.parent_id is not None:
+        whole = (await db.execute(select(Ticket).where(Ticket.id == ticket.parent_id))).scalar_one_or_none()
+        if whole is not None and whole.id == ticket.parent_id and not (whole.private and await _private_kept_from(request, db)):
+            told["step_of"] = {"ticket_id": whole.ticket_id, "state": whole.state, **await _with_steps(db, request, whole)}
+    closed = not catalog.state(ticket.state).get("open")
+    unfinished = closed and (told.get("steps") or {}).get("next")
+    dropped = closed and ticket.parent_id is not None and not ticket_steps.is_done(ticket)
+    if (unfinished or dropped) and not (reason or "").strip():
+        told["note"] = ("Stored. " + ("Steps of it are still open. " if unfinished else "") + "No reason was given: say why in `reason` "
+                        "next time, so that a reader of its history finds it.")
+    return told
 
 
 def _new_criterion(ticket: Ticket, position: int, criterion: str, actor: _Actor) -> TicketCriterion:
@@ -366,6 +393,7 @@ async def list_tickets(
     offset: int = 0,
     sort: Literal["priority", "newest", "oldest"] = "priority",
     analysis_missing: bool = False,
+    to_do: bool = False,
     short: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
@@ -373,6 +401,7 @@ async def list_tickets(
 
     ``short``: one line per ticket (the catalog's short_list) and how many of the tickets asked for each state holds.
     ``analysis_missing``: only work that nobody has begun and that has no analysis.
+    ``to_do``: only work to go on with, a split ticket by its next step (ticket_steps.to_do): a suggestion.
     """
     named = ((Ticket.status, status), (Ticket.state, state), (Ticket.kind, kind), (Ticket.origin, origin),
              (Ticket.assigned_to, assigned_to), (Ticket.sprint, sprint))
@@ -390,6 +419,8 @@ async def list_tickets(
         filters.append(Ticket.parent_id == parent_uuid)
     if analysis_missing:
         filters.extend(_to_analyse())
+    if to_do:
+        filters.extend(ticket_steps.to_do())
     if await _private_kept_from(request, db):
         filters.append(Ticket.private.is_(False))
     size = min(max(limit or catalog.limit("list_page"), 1), catalog.limit("list_page_max"))
@@ -424,7 +455,7 @@ async def create_ticket(body: CreateTicket, request: Request, db: AsyncSession =
     hints = await evidence.hints(db, body.title, await _private_kept_from(request, db))
     if hints["register"]:
         details["register"] = {name: hints["register"][name] for name in ("match", "entry_id")}
-    origin = _ORIGIN_OPERATOR if actor.role == catalog.OPERATOR_ROLE else _ORIGIN_AGENT if actor.name else _ORIGIN_API
+    origin = _origin_made_by(actor)
     state, now = catalog.initial_state(), _now()
     ticket = Ticket(
         id=uuid.uuid4(), ticket_id=f"T-{uuid.uuid4().hex[:10]}", kind=kind, origin=origin, state=state,
@@ -493,6 +524,7 @@ async def get_ticket(ticket_id: str, request: Request, db: AsyncSession = Depend
         "links": [link.to_dict() for link in await _links(db, ticket)],
         "checks": [evidence.shown(row) for row in await evidence.latest_checks(db, ticket)],
         "runs": await _runs_summary(db, ticket),
+        **await _with_steps(db, request, ticket),
     }
 
 
@@ -544,6 +576,7 @@ async def update_ticket(ticket_id: str, body: UpdateTicket, request: Request, db
         if value is None and not Ticket.__table__.c[name].nullable:
             raise HTTPException(422, f"{name} cannot be empty. {NOTHING_STORED}")
     _within(changes.get("description"), "description_chars", "description")
+    was_step_of = ticket.parent_id
     if "parent_id" in changes:
         changes["parent_id"] = await _parent(db, changes["parent_id"], ticket)
     if "met_by_agent" in changes:
@@ -558,8 +591,13 @@ async def update_ticket(ticket_id: str, body: UpdateTicket, request: Request, db
         analysis.note_new_text(ticket, text_before)
     ticket.updated_at = _now()
     db.add(_event(ticket, actor, "edited", details={"fields": sorted(body.model_fields_set)}))
+    if was_step_of != ticket.parent_id:
+        await ticket_mirror.count_steps(db, was_step_of)
     await _saved(db, ticket)
-    return {**_shown(ticket, actor), **deliverable}
+    counted = {}
+    if "progress" in changes and float(ticket.progress or 0) != changes["progress"]:
+        counted = {"note": "The progress of a ticket with steps is counted from them; the number you sent was not stored."}
+    return {**_shown(ticket, actor), **deliverable, **counted}
 
 
 @router.post("/tickets/{ticket_id}/transitions")
@@ -612,7 +650,7 @@ async def move_ticket(ticket_id: str, body: MoveTicket, request: Request, db: As
     if actor.role == catalog.OPERATOR_ROLE and body.to in catalog.load_catalog()["register"]["on_states"]:
         _register(db, ticket, actor, body.reason)
     await _saved(db, ticket)
-    return {**_shown(ticket, actor), **deliverable, **report}
+    return {**_shown(ticket, actor), **deliverable, **report, **await _told_of_steps(db, request, ticket, body.reason)}
 
 
 @router.post("/tickets/{ticket_id}/criteria")
@@ -652,6 +690,8 @@ async def update_criterion(ticket_id: str, criterion_id: str, body: UpdateCriter
         _mark(row, body.met_by_agent, actor)
         if not row.met_by_agent:
             await evidence.settle(db, ticket, actor, catalog.load_catalog()["disagreement"]["mark_withdrawn"], row)
+        held = await ticket_mirror.criteria_of(db, ticket)  # with steps, the count of the steps replaces this one
+        ticket.progress = round(100 * sum(bool(each.met_by_agent) for each in held) / len(held), 2) if held else ticket.progress
     ticket.updated_at = _now()
     db.add(_event(ticket, actor, "criterion_edited",
                   details={"criterion_id": str(row.id), "fields": sorted(body.model_fields_set)}))
