@@ -13,6 +13,7 @@ def editor(monkeypatch):
 
     monkeypatch.setattr(auth, "ARIA_API_KEY", "the-key")
     monkeypatch.setenv("ARIA_EDITOR_ACCESS", "true")
+    monkeypatch.delenv("ARIA_EDITOR_KEY", raising=False)
     return editor
 
 
@@ -31,18 +32,21 @@ def test_who_gets_in(editor, monkeypatch):
     assert knock(editor) == knock(editor, authorization="Bearer wrong") == knock(editor, authorization="the-key") == 401
     assert knock(editor, authorization="Bearer the-key", origin="https://a-page.example") == 403
     assert knock(editor, **{"authorization": "Bearer the-key", AGENT_HEADER: "creator"}) == 403
+    monkeypatch.setenv("ARIA_EDITOR_KEY", "door-key")  # the web address adds the API key by itself: it no longer counts
+    assert knock(editor, x_api_key="the-key") == knock(editor, authorization="Bearer the-key", x_api_key="the-key") == 401
+    assert knock(editor, authorization="Bearer door-key") == 200
     monkeypatch.setenv("ARIA_EDITOR_ACCESS", "false")
     assert knock(editor, authorization="Bearer the-key") == 404
 
 
-def test_what_the_server_says_about_her_runs(editor):
-    def ran(*codes):
-        return editor._lab_record([{"name": "browser__open", "content": "{}"}] + [
-            {"name": "sandbox__run_code", "content": '{"success": true, "data": {"exit_code": %s}}' % code} for code in codes])
+def test_what_the_server_says_about_her_runs():
+    from editor_work import said_of_runs
 
-    assert "untested" in ran() and "untested" in editor._lab_record(None)
-    assert "2 run(s)" in ran(1, 0) and "without an error" in ran(1, 0)
-    assert "not working yet" in ran(0, 1) and "not working yet" in editor._lab_record([{"name": "sandbox__run_code", "content": "refused"}])
+    def ran(*codes):
+        return said_of_runs([("browser__open", "{}")] + [("sandbox__run_code", '{"success": true, "data": {"exit_code": %s}}' % code) for code in codes])
+
+    assert "untested" in ran() and "2 run(s)" in ran(1, 0) and "without an error" in ran(1, 0)
+    assert "not working yet" in ran(0, 1) and "not working yet" in said_of_runs([("sandbox__run_code", "refused")])
 
 
 def test_what_of_a_conversation_reaches_her(editor):

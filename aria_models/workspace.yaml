@@ -316,8 +316,8 @@ flow:
   # route from where it is held (agents, jobs, skill manifests, the application's routes, the ORM's tables).
   # The layers in the order a page draws them; outside: beside the layers, not one of them.
   layers:
-    # triggers: who starts a turn. turn: where a turn runs, the chat engine the API builds (16-U).
-    - {key: triggers, label: Triggers}
+    # triggers: the ways in, who or what starts a turn. turn: where a turn runs, the chat engine the API builds (16-U).
+    - {key: triggers, label: Ways in}
     - {key: turn, label: Turn}
     - {key: agents, label: Agents}
     - {key: skills, label: Skills}
@@ -349,12 +349,20 @@ flow:
        what: "The moltbook skill calls the Moltbook API itself: posts, comments, votes and searches."}
     - {key: telegram, label: Telegram, sub: "messages sent, updates read", icon: "\u2708\uFE0F", skills: [telegram],
        receives: "Telegram sends what is written to the bot to the API's webhook route; it enters through security and guards. Declared: no count of it is read here.",
-       what: "The telegram skill calls the Telegram Bot API itself: it sends messages and asks for updates. Telegram also sends to the API, on its webhook route."}
+       what: "The telegram skill calls the Telegram Bot API itself: it sends messages and asks for updates. What you write to her there becomes a turn in the chat engine, and her answer goes back. It arrives by her asking for updates, or on the webhook route when that is switched on."}
+  # The way a message came in, read from its chat: the box it is drawn from, and what marks such a chat (holds: a
+  # name in its metadata; channel: the value of that name; title). A chat without a mark is one of entry_else.
+  entries:
+    - {box: editor, holds: editor_conversation}
+    - {box: "endpoint:telegram", channel: telegram, title: Telegram}
+  entry_else: operator
   # The fixed boxes, in the order of their layer: label, sub-line, icon; opens: it has an inside to draw;
   # what: the words of its panel, what the code does there.
   boxes:
-    - {id: operator, layer: triggers, label: Operator, sub: "dashboard, chat", icon: "\U0001F464",
-       what: "The operator starts chat sessions and reads the dashboard. A chat turn enters the API at its chat endpoint and runs in the chat engine there. Page loads are not stored: the line to the API is declared, not counted."}
+    - {id: operator, layer: triggers, label: Chat page, sub: "you, with the dashboard", icon: "\U0001F464",
+       what: "You, in the browser: you write to her on the chat page and read the dashboard. A message enters the API at its chat endpoint and becomes a turn in the chat engine; her answer comes back the same way. Page loads are not stored by the chat: the line to the API carries what the request log holds."}
+    - {id: editor, layer: triggers, label: Your editor, sub: "MCP, chat model", icon: "\u2328\uFE0F",
+       what: "Another assistant or your code editor, off until it is switched on (docs/operations/editor.md). Two ways in with one key: MCP, where the assistant hands her work and follows it by its session number, and a chat model in the list of the editor. Both open a chat of hers, which runs as a turn in the chat engine. A private one is erased and is not counted."}
     - {id: engine, layer: triggers, label: Engine, sub: "scheduler, allowance check, runs", icon: "\u2699\uFE0F", opens: true,
        what: "The scheduler, in its own container. For a job it asks the allowance, records a skipped run or opens a run row itself, then posts a prompt job as a scheduled session and its message to the API's chat endpoint: the turn runs in the API, as a turn of the operator's chat does. A skill or pipeline job calls its skill in the scheduler's process."}
     - {id: chat_engine, layer: turn, label: Chat engine, sub: "in the API: a turn", icon: "\U0001F4AC",
@@ -382,8 +390,8 @@ flow:
   # The kinds of line: the name on a line, the heading of its lines in the table, once what they count,
   # and the colour token of the page (templates/_flow.html holds the colours, by token).
   kinds:
-    - {key: chat, label: "Operator's chat", heading: "Operator's chat", colour: purple,
-       what: "Provider requests made for the operator's chat."}
+    - {key: chat, label: Message to Aria, heading: Messages to Aria, colour: purple, both: true,
+       what: "Messages people and their assistants wrote to her, by the way they came in; each starts a turn, and her answer goes back the same way. What the server writes into a chat is not one."}
     - {key: schedule, label: Scheduled run, heading: Scheduled runs, colour: amber,
        what: "Runs of scheduled jobs the scheduler started for an agent. A skipped cycle was not started and is not counted."}
     - {key: delegation, label: Delegation, heading: Delegations, colour: pink,
@@ -533,6 +541,7 @@ flow:
     # their order, back: drawn back from its target (a read comes back from the database), and both: a
     # request and its answer, a head at each end.
     kinds:
+      - {key: chat, label: Message to Aria, colour: purple, through: chat_engine, both: true}
       - {key: schedule, label: Scheduled run, colour: amber, through: chat_engine}
       - {key: delegation, label: Delegation, colour: pink}
       - {key: tool, label: Tool call, colour: cyan, both: true}
@@ -545,6 +554,7 @@ flow:
       - {key: read, label: "Read: back from the database", colour: green, through: orm, back: true}
     # The groups of a path in the order a page lists them, by the kind of their nodes.
     path:
+      - {key: entry, label: Way in}
       - {key: job, label: Jobs}
       - {key: agent, label: Agents}
       - {key: tool, label: Tools}

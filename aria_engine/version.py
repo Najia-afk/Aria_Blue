@@ -5,4 +5,4 @@ aria_skills, the API, the engine's health answer, its build_info metric and its 
 import it. A released change set changes this line and gets a section in UPGRADING.md.
 """
 
-__version__ = "4.3.1"
+__version__ = "4.4.0"

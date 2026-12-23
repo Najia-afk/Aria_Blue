@@ -124,6 +124,7 @@ GRAFANA_PASS=$(generate_secret)
 PGADMIN_PASS=$(generate_secret)
 API_KEY=$(generate_secret)
 ADMIN_KEY=$(generate_secret)
+EDITOR_KEY=$(generate_secret)
 
 # Use sed to fill in required values
 if [[ "$OSTYPE" == "darwin"* ]]; then
@@ -145,6 +146,7 @@ fill_env "GRAFANA_PASSWORD" "$GRAFANA_PASS"
 fill_env "PGADMIN_PASSWORD" "$PGADMIN_PASS"
 fill_env "ARIA_API_KEY" "$API_KEY"
 fill_env "ARIA_ADMIN_KEY" "$ADMIN_KEY"
+fill_env "ARIA_EDITOR_KEY" "$EDITOR_KEY"
 
 ADMIN_TOKEN=$(generate_secret)
 BROWSER_TOKEN=$(generate_secret)

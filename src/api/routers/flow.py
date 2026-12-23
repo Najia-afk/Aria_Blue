@@ -26,7 +26,7 @@ from pathlib import Path
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.routing import APIRoute
-from sqlalchemy import String, cast, column, func, literal, or_, select, table, union_all
+from sqlalchemy import String, case, cast, column, func, literal, or_, select, table, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
@@ -284,6 +284,43 @@ def _grouped(columns, *where):
     return select(*columns, func.count()).where(*where).group_by(*columns)
 
 
+def _messages_in(since=None, session=None) -> list:
+    """Two reads, the live and the archived chats: the messages written to her, by the box they came in by."""
+    def one(message, chat):
+        held = chat.metadata_json
+        marks = [(or_(*[held[entry["holds"]].astext.isnot(None)] if "holds" in entry else [],
+                      *[held["channel"].astext == entry["channel"]] if "channel" in entry else [],
+                      *[chat.title == entry["title"]] if "title" in entry else []), entry["box"]) for entry in _FLOW["entries"]]
+        door = case(*[(mark, literal(box)) for mark, box in marks], else_=literal(_FLOW["entry_else"]))
+        inner = (select(door.label("door")).select_from(message).join(chat, chat.id == message.session_id).where(
+            message.role == "user", chat.session_type == "interactive",
+            *([message.participant_kind.is_(None)] if hasattr(message, "participant_kind") else []),
+            *([message.created_at >= since] if since is not None else []), *([chat.id == session] if session is not None else [])).subquery())
+        return select(inner.c.door, func.count()).group_by(inner.c.door)
+
+    return [one(EngineChatMessage, EngineChatSession), one(EngineChatMessageArchive, EngineChatSessionArchive)]
+
+
+async def _entries(source: _Source, **asked) -> Counter | None:
+    found: Counter = Counter()
+    for statement in _messages_in(**asked):
+        rows = await source.rows("messages written to her", statement)
+        if rows is None:
+            return None
+        for door, count in rows:
+            found[door] += int(count)
+    return found
+
+
+async def _entry_edges(source: _Source, since: datetime) -> list[dict]:
+    """The ways a message reaches her: one line for each, all into the chat engine."""
+    found = await _entries(source, since=since)
+    what = (f"Messages written to her this way in the period ({_t(EngineChatMessage)} of her chats, live and archived; an erased private "
+            "chat is not in it). Each starts a turn in the chat engine, and her answer goes back the same way.")
+    return [_edge(door, TURN, "chat", None, what, count=None if found is None else found[door])
+            for door in (_FLOW["entry_else"], *(entry["box"] for entry in _FLOW["entries"]))]
+
+
 async def _schedule_edges(source: _Source, since: datetime, agents: _Agents) -> list[dict]:
     rows = await source.rows("scheduled runs", _grouped(
         (EngineRun.agent_id, EngineRun.outcome), EngineRun.kind == engine_runs.CRON, EngineRun.started_at >= since,
@@ -400,11 +437,7 @@ async def _model_edges(source: _Source, since: datetime) -> list[dict]:
     kinds = (f"by request class where one is stored, else by the kind of the row as stored, else \"{KIND_NOT_RECORDED}\""
              + (f": the kind of a row is recorded since {recorded}" if recorded else ""))
     route = "The line follows the route the catalog of models gives each model: through the model service, or straight to its provider."
-    chat = None if rows is None else sum(int(row[-1]) for row in rows if row[1] == allowance.OPERATOR_CHAT and row[0] in PROVIDER_REQUEST_KINDS)
     return [
-        _edge("operator", TURN, "chat", None,
-              f"Provider requests made for the operator's chat ({table}, request class {allowance.OPERATOR_CHAT}, the kinds counted "
-              "against her allowance). A chat turn enters the API at its chat endpoint and runs in the chat engine there.", count=chat),
         _edge(TURN, "gateway", "model", of(through, by_part),
               f"Every model row of the period whose call entered her gateway ({table}; a skill's own record is no model call), {kinds}. "
               "The requests counted against her allowance are a part of them: her gateway's box names that figure."),
@@ -600,7 +633,7 @@ async def _request_lines(requests: _Requests, edges: list[dict]) -> list[dict]:
     seconds = (
         (("schedule", "engine", TURN), "Requests of the scheduler the API served on the chat endpoint",
          None if callers is None else total([row for row in of("scheduler") if row["route"].startswith(chat)])),
-        (("chat", "operator", TURN), "Requests of the operator's chat the API served", None if callers is None else total(of("operator_chat"))),
+        (("chat", _FLOW["entry_else"], TURN), "Requests of the chat page the API served", None if callers is None else total(of("operator_chat"))),
     )
     for key, label, count in seconds:
         if key in lines:
@@ -644,6 +677,7 @@ async def flow(
     minutes, since, until = _period(minutes)
     source, agents = _Source(db), _Agents(listed)
     edges = [
+        *await _entry_edges(source, since),
         *await _model_edges(source, since),
         *await _schedule_edges(source, since, agents),
         *await _trigger_edges(source, since),
@@ -1500,6 +1534,9 @@ _WHAT = {
     "tool": f"Calls of this tool stored with the messages of the sessions ({_t(EngineChatMessage)} and its archive).",
     "gone": f"Calls of this tool by this agent between the start and the end of the runs ({_t(SkillInvocation)}). "
             "The messages of the session are gone and the row names the agent, not the session: this is by agent and time.",
+    "chat": f"Messages written to her in this conversation ({_t(EngineChatMessage)}); her answer goes back the same way.",
+    "model_answers": f"Answers of the model stored in this conversation ({_t(EngineChatMessage)}): one for each step of hers. A request that "
+                     "failed leaves none.",
     "holds": "The agent's row lists the skill of this tool (the agent list). Not a call.",
     "job": f"The job is scheduled for this agent ({_t(EngineCronJob)}). Not a run.",
     "request": "The tool's handler calls this route (read from the code of the skill). The request log holds no row of the period for it.",
@@ -1588,6 +1625,15 @@ def _run_models(since, *where):
             .group_by(ModelUsage.call_kind, ModelUsage.provider, ModelUsage.model, ModelUsage.response_model).limit(_TRACE["runs"]))
 
 
+def _model_answers(sessions):
+    """The answers of the model in these chats, as _run_models answers its rows: for a chat turn, whose model rows name no run."""
+    message = EngineChatMessage
+    return (select(literal(None), literal(None), message.model, literal(None), func.count(), literal(0),
+                   func.coalesce(func.sum(message.tokens_input), 0), func.coalesce(func.sum(message.tokens_output), 0))
+            .where(message.session_id.in_(sessions), message.role == "assistant", message.model.isnot(None), message.tokens_input > 0)
+            .group_by(message.model).limit(_TRACE["runs"]))
+
+
 async def untied_model_rows(source: _Source, since: datetime, until: datetime | None = None) -> int | None:
     """The model rows of that time that have no run (an operator's chat turn, a row older than the runs): they cannot be tied to an item."""
     rows = await source.rows("model rows without a run", select(func.count()).select_from(ModelUsage).where(
@@ -1667,6 +1713,7 @@ class _Trace:
         # The sessions on the way down (those of the item and those they started), and the time of one conversation.
         self.sessions: set = set()
         self.span: tuple | None = None
+        self._counted_calls: set = set()
 
     # The nodes of a path: each names the boxes of the drawing it stands in, nearest first.
     def node(self, node_id: str, kind: str, label, sub: str = "", at=(), **more) -> str:
@@ -1708,6 +1755,21 @@ class _Trace:
             self.cut.append(f"{name}: the first {limit} rows")
         return rows or []
 
+    def _once(self, session_id, tool_calls):
+        """The calls of a message that no other message named: the last message of a turn holds all calls of the turn again."""
+        if isinstance(tool_calls, str):
+            try:
+                tool_calls = json.loads(tool_calls)
+            except ValueError:
+                return []
+        fresh = []
+        for call in tool_calls if isinstance(tool_calls, list) else []:
+            key = (str(session_id), call["id"]) if isinstance(call, dict) and call.get("id") else None
+            if key is None or key not in self._counted_calls:
+                fresh.append(call)
+                self._counted_calls.add(key)
+        return fresh
+
     def _tool_guards(self, tool_id: str) -> list:
         return (self.mapped["tools"].get(tool_id) or {}).get("guards", [])
 
@@ -1719,7 +1781,7 @@ class _Trace:
             "messages with tool calls", _tool_messages(self.since, ids, agent, text)), _TRACE["messages"])
         seen = {}
         for session_id, agent_id, tool_calls in rows:
-            tools = [tool for tool in map(_tool_id, _called(tool_calls)) if wanted is None or wanted(tool)]
+            tools = [tool for tool in map(_tool_id, _called(self._once(session_id, tool_calls))) if wanted is None or wanted(tool)]
             if not tools:
                 continue
             caller = self.agent(agent_id) if agent_id else (sessions or {}).get(str(session_id)) or self.agent(None)
@@ -1823,6 +1885,9 @@ class _Trace:
         self.span = (began, last)
         sessions = {str(ids[0]): self.agent(agent_id)}
         self.label = f"Conversation of {self.agents.name(agent_id)}"
+        for door, count in (await _entries(self.source, session=ids[0]) or {}).items():
+            box = next((end for end in _FLOW["endpoints"] if _endpoint(end["key"]) == door), None) or _box(door)
+            self.step(self.node(door, "entry", box["label"], sub=box["sub"], at=(door,)), sessions[str(ids[0])], "chat", MEASURED, _WHAT["chat"], count)
         await self.up(sessions)
         await self.down(sessions, [])
         # Whether a call failed is stored by agent, not by session (the rows of the tool calls).
@@ -1901,7 +1966,7 @@ class _Trace:
                 self.step(self.job(job_id), node, "schedule", DECLARED, _WHAT["job"])
 
     # ── The model calls of the runs (16-X) ──
-    def models(self, rows: list[tuple] | None) -> None:
+    def models(self, rows: list[tuple] | None, words: str = "model") -> None:
         """A trace ends with its model calls: the model rows of its runs, from the turn to her gateway, on to the
         model service, the provider and the model, measured. As in the layers: a call her gateway kept back stops at
         her gateway, a model the catalog routes otherwise goes from her gateway straight to its provider, and a kind
@@ -1913,11 +1978,12 @@ class _Trace:
             gate, entry = beside.get(kind), _name(model)
             start = box(gate["from"], "box") if gate else box(TURN, "turn")
             door = box(MODEL_SERVICE, "service") if gate else box("gateway", "gateway")
-            self._model_step(start, door, count, failed, () if gate else _TURN_GUARDS)
+            step = lambda *way, words=words: self._model_step(*way, words=words)  # noqa: E731
+            step(start, door, count, failed, () if gate else _TURN_GUARDS)
             if kind in _UNSENT:
                 continue
             if not gate and _via_service(entry, routes):  # her gateway hands the call to the model service, as the catalog routes its model
-                self._model_step(door, box(MODEL_SERVICE, "service"), count, failed)
+                step(door, box(MODEL_SERVICE, "service"), count, failed)
                 door = MODEL_SERVICE
             behind = providers.get(entry) or _name(provider)
             there = self.node(f"provider:{behind}", "provider", behind, at=(f"provider:{behind}", "provider"))
@@ -1925,13 +1991,13 @@ class _Trace:
             key, label, sub = (answered, answered, behind) if answered else (entry, names.get(entry, entry), f"{behind} · {ANSWER_NOT_RECORDED}")
             model_node = self.node(f"model:{key}", "model", label, sub=sub, at=(f"model:{key}", MODELS_BOX), tokens_in=0, tokens_out=0,
                                    short=label.rsplit("/", 1)[-1] if answered else label)
-            self._model_step(door, there, count, failed)
-            self._model_step(there, model_node, count, failed)
+            step(door, there, count, failed)
+            step(there, model_node, count, failed)
             held = self.nodes[model_node]
             held["tokens_in"], held["tokens_out"] = held["tokens_in"] + int(tokens_in), held["tokens_out"] + int(tokens_out)
 
-    def _model_step(self, source: str, target: str, count, failed, guards=()) -> None:
-        self.step(source, target, "model", MEASURED, _WHAT["model"], count, guards)
+    def _model_step(self, source: str, target: str, count, failed, guards=(), words: str = "model") -> None:
+        self.step(source, target, "model", MEASURED, _WHAT[words], count, guards)
         if failed:
             held = self.steps[("model", source, target, MEASURED)]
             held.update(failures=held.get("failures", 0) + int(failed), failures_by=BY_MODEL_ROW)
@@ -1946,7 +2012,8 @@ class _Trace:
             key = declared_code.route_key(method, route)
             if key not in self.mapped["routes"]:
                 continue
-            entry, tool_id = self.mapped["routes"][key], f"tool:{skill}:{tool}" if skill and tool else None
+            # The log names a tool as the model called it, with its skill before it.
+            entry, tool_id = self.mapped["routes"][key], f"tool:{skill}:{tool.removeprefix(f'{skill}__')}" if skill and tool else None
             if tool_id not in self.nodes and entry["id"] not in self.nodes:
                 continue
             self.route(key)
@@ -2135,11 +2202,17 @@ async def flow_trace(
     if kind in ("job", "agent", "session"):
         of_item = {"job": [EngineRun.job_id == rest], "agent": [EngineRun.agent_id == rest]}.get(kind, [])
         sessions = _uuids(sorted(trace.sessions)[:_TRACE["sessions"]])
+        of_chat = False
         if of_item or sessions:
-            trace.models(await source.rows("model rows of the runs", _run_models(
-                None if one else since, or_(*of_item, *([EngineRun.session_id.in_(sessions)] if sessions else [])))))
+            of_runs = await source.rows("model rows of the runs", _run_models(
+                None if one else since, or_(*of_item, *([EngineRun.session_id.in_(sessions)] if sessions else []))))
+            trace.models(of_runs)
+            if one and of_runs == []:
+                answers = await source.rows("answers of the model", _model_answers(sessions))
+                trace.models(answers, "model_answers")
+                of_chat = bool(answers)
         began, last = trace.span if one and trace.span else (since, None)
-        count = await untied_model_rows(source, began, last)
+        count = None if of_chat else await untied_model_rows(source, began, last)
         if count:
             untied = {"count": count, "words": f"{count} model rows of {'the time of this conversation' if one else 'the period'} "
                                                "have no run and cannot be tied to an item."}

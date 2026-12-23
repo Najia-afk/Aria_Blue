@@ -84,6 +84,11 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.4.0 (23 December 2026)
+
+From 4.3.1: recreate `traefik` and `aria-api` with the new compose file, and restart engine and brain. If you use the editor access, set
+`ARIA_EDITOR_KEY` (`openssl rand -hex 32`) and give it to your editor.
+
 ### 4.3.1 (23 December 2026)
 
 From 4.3.0: recreate `aria-api`. `ARIA_EDITOR_REMEMBER` is not read any more: choose the model `aria` or `aria-private` in the editor.

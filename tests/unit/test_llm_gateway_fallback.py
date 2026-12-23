@@ -546,6 +546,25 @@ async def test_usage_row_that_cannot_be_written_never_fails_the_call(usage, monk
 
 
 @pytest.mark.asyncio
+async def test_a_longer_answer_gets_more_time(monkeypatch):
+    import asyncio
+
+    gateway = LLMGateway(EngineConfig(default_max_tokens=4096))
+    gateway.LLM_TIMEOUT = 0.1
+    monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: [])
+
+    async def writes_long(**kwargs):
+        await asyncio.sleep(0.15)
+        return _fake_response("a script")
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=writes_long):
+        ask = {"messages": [{"role": "user", "content": "hi"}], "model": "selected", "strict_model": True}
+        assert (await gateway.complete(**ask, max_tokens=8192)).content == "a script"
+        with pytest.raises(Exception, match="timed out after 0.1s"):
+            await gateway.complete(**ask, max_tokens=1000)
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_a_model_that_did_not_answer_in_time_is_asked_once_more(monkeypatch, streaming):
     import asyncio

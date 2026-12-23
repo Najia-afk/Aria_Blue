@@ -7,8 +7,9 @@
 Off unless ARIA_EDITOR_ACCESS is on. She answers with her own memory and tools, on the server. The tools an editor
 offers are not hers: she never calls them, so she changes no file on the caller's machine (docs/operations/editor.md
 says what that would need). A chat with "aria" is kept like one of the chat page, so she can learn from it; a chat with
-"aria-private" is erased once it is answered. The person chooses for each chat. What goes out to an editor may reach the company behind the editor's own model: the memory search here gives
-no row of class personal, and her prompt says who reads the answer.
+"aria-private" is erased once it is answered. The person chooses for each chat. How she does her work is hers; whoever asked
+gets her last word (src/api/editor_work.py). What goes out to an editor may reach the company behind the editor's own
+model: the memory search here gives no row of class personal, and her prompt says who reads the answer.
 """
 import asyncio
 import hashlib
@@ -27,8 +28,10 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
 
 import auth
+import editor_work
 from aria_engine.tickets import catalog
 from deps import get_db, names_a_turn
+from editor_work import CONVERSATION_KEY, LAB_TASK
 from routers import engine_chat, memories, tickets
 
 logger = logging.getLogger("aria.api.editor")
@@ -37,30 +40,45 @@ AGENT = "aria"
 MODELS = {"aria": True, "aria-private": False}  # name: whether the chat is kept
 HISTORY_MESSAGES, HISTORY_CHARS, QUESTION_CHARS = 20, 60_000, 90_000
 KEEP_ALIVE_SECONDS = 10
-CONVERSATION_KEY = "editor_conversation"
+LAB_ANSWER_TOKENS = 8192  # a whole script with its tests, and the thinking before it; what the free models allow
 CUT = "[The beginning was left out: too long.]\n"
 NOTE = (
     "## You are asked from a code editor\n"
-    "This question comes from the owner's code editor. Answer in this turn, in Markdown, with code where it helps. You see only "
-    "what the message holds: you cannot open, change or run files on that computer, so give the change as a code block and say "
-    "where it goes. Do not hand work on in the background from here: nobody would read the result. The editor may pass your "
-    "answer to a model of another company: leave out keys and personal facts about the owner."
+    "This question comes from the owner's code editor, often through another assistant. Work as you like: alone, in your lab, or with your "
+    "agents in the background; this session goes on until what you handed on is back. Whoever asked sees nothing of how you work, "
+    "only two things. First, on the way, the newest line you wrote: before a longer step, and whenever you hand work on, write one short "
+    "sentence for them, such as 'I am testing it in my lab with two of my agents, look again in about five minutes.' Second, when nothing goes "
+    "on any more, your last message here: make that one the whole answer, in Markdown, with complete code. When you "
+    "are asked something while work goes on, say what you want. You see only what the message holds: you cannot open, change or run files "
+    "on that computer, so say where the code goes. The editor may pass your answer to a model of another company: leave out keys and "
+    "personal facts about the owner."
 )
+
+
+OFF = "Editor access is off. ARIA_EDITOR_ACCESS=true in stacks/brain/.env turns it on."
+
+
+def _is_on() -> bool:
+    return os.getenv("ARIA_EDITOR_ACCESS", "").strip().lower() in ("1", "true", "yes", "on")
 
 
 async def require_editor(request: Request) -> None:
     """The feature is on, the key is good (as X-API-Key or as Bearer, which editors send), and it is no web page and no turn."""
-    if os.getenv("ARIA_EDITOR_ACCESS", "").strip().lower() not in ("1", "true", "yes", "on"):
-        raise HTTPException(404, "Editor access is off. ARIA_EDITOR_ACCESS=true in stacks/brain/.env turns it on.")
+    if not _is_on():
+        raise HTTPException(404, OFF)
     if request.headers.get("origin", "").lower().startswith(("http://", "https://")):
         raise HTTPException(403, "A web page may not use the editor access.")
     if names_a_turn(request):
         raise HTTPException(403, "This door is for a code editor, not for a turn of an agent.")
+    scheme, _, bearer = request.headers.get("authorization", "").partition(" ")
+    bearer, own = bearer.strip() if scheme.lower() == "bearer" else "", os.getenv("ARIA_EDITOR_KEY", "").strip()
+    if own:  # the web address adds the API key to every request, so only the key of this door says who asks
+        if not (bearer and auth._same_key(bearer, own)):
+            raise HTTPException(401, "The key of the editor access is missing or wrong. Send it as 'Authorization: Bearer <key>'.")
+        return
     if not auth.ARIA_API_KEY:
         raise HTTPException(503, "API key not configured on server")
-    scheme, _, bearer = request.headers.get("authorization", "").partition(" ")
-    presented = [request.headers.get("x-api-key", ""), bearer.strip() if scheme.lower() == "bearer" else ""]
-    if not any(key and auth._same_key(key, auth.ARIA_API_KEY) for key in presented):
+    if not any(key and auth._same_key(key, auth.ARIA_API_KEY) for key in (request.headers.get("x-api-key", ""), bearer)):
         raise HTTPException(401, "Invalid or missing API key")
 
 
@@ -112,7 +130,8 @@ def _conversation(messages: list[ChatMessage]) -> tuple[list[tuple[str, str]], s
     return before[::-1], question, mark
 
 
-async def _open_chat(request: Request, engine, assembler, before: list[tuple[str, str]], mark: str, keep: bool) -> str:
+async def _open_chat(request: Request, engine, assembler, before: list[tuple[str, str]], mark: str, keep: bool,
+                     max_tokens: int | None) -> str:
     from db.models import EngineChatMessage, EngineChatSession as Session
 
     if keep:
@@ -124,7 +143,7 @@ async def _open_chat(request: Request, engine, assembler, before: list[tuple[str
             return str(going_on)
     opened = await engine_chat.create_session(
         engine_chat.CreateSessionRequest(
-            agent_id=AGENT, private=not keep,
+            agent_id=AGENT, private=not keep, max_tokens=max_tokens,
             **({"title": f"From the editor, {datetime.now(timezone.utc):%d %B %H:%M}", "metadata": {CONVERSATION_KEY: mark}} if keep else {})),
         engine, assembler, request)
     session_id, start = uuid.UUID(opened.id), datetime.now(timezone.utc) - timedelta(seconds=len(before))
@@ -139,14 +158,37 @@ async def _open_chat(request: Request, engine, assembler, before: list[tuple[str
 
 
 async def ask(request: Request, messages: list[ChatMessage], keep: bool, engine, assembler) -> engine_chat.SendMessageResponse:
-    """One turn of Aria on what the editor sent; a chat that is not kept is erased when it ends, however it ends."""
+    """Aria's answer to what the editor sent; a chat that is not kept is erased when it ends, however it ends."""
     before, question, mark = _conversation(messages)
-    session_id = await _open_chat(request, engine, assembler, before, mark, keep)
+    session_id = await _open_chat(request, engine, assembler, before, mark, keep, None)
     try:
-        return await engine_chat.send_message(session_id, engine_chat.SendMessageRequest(content=question), engine, request)
+        answer = await engine_chat.send_message(session_id, engine_chat.SendMessageRequest(content=question), engine, request)
+        last = await editor_work.last_word(engine, session_id)  # what she handed on comes back first
+        return answer.model_copy(update={"content": last.words or answer.content})
     finally:
         if not keep:
             await asyncio.shield(_forget(engine, session_id))
+
+
+async def start(request: Request, words: str, engine, assembler, *, session: str | None, keep: bool) -> tuple[str, bool]:
+    """Give her a question or a task: (the session number, whether work was going on there already)."""
+    question = _conversation([ChatMessage(role="user", content=words)])[1]
+    going_on = False
+    if session:
+        chat = await editor_work.chat_of_editor(engine, session)
+        session_id, keep = str(chat.id), True
+        if chat.status != "active":
+            raise HTTPException(409, "This session has ended. Start a new one.")
+        seen = await editor_work.look(engine, session_id)
+        if seen.writing:
+            raise HTTPException(409, "She is writing in this session at this moment. Look with follow_aria, then ask.")
+        going_on = seen.state == "working"
+    else:
+        session_id = await _open_chat(request, engine, assembler, [], uuid.uuid4().hex, keep, LAB_ANSWER_TOKENS)
+    editor_work.begin(
+        engine, session_id, lambda: engine_chat.send_message(session_id, engine_chat.SendMessageRequest(content=question), engine, request),
+        keep=keep, forget=lambda number: _forget(engine, number))
+    return session_id, going_on
 
 
 async def _forget(engine, session_id: str) -> None:
@@ -222,21 +264,28 @@ def _tool(description: str, read_only: bool, required: tuple[str, ...], /, **pro
 
 
 _WORDS, _NUMBER = {"type": "string", "minLength": 1}, {"type": "integer", "minimum": 1, "maximum": 20, "default": 5}
-_PRIVATE = {"type": "boolean", "default": False, "description": "true for sensitive code or when the owner asks: the chat is erased after the answer. "
-            "Otherwise it is kept on her chat page and she can learn from it"}
+_PRIVATE = {"type": "boolean", "default": False, "description": "true for sensitive code or when the owner asks: the chat is erased after the answer "
+            "and cannot be continued. Otherwise it is kept on her chat page and she can learn from it"}
+_SESSION = {"type": "string", "description": "The session number of an earlier answer, to go on in the same chat: she knows what was said there"}
+_WAIT = {"type": "integer", "minimum": 0, "maximum": 600, "default": 45, "description": "Seconds to wait for the answer; she works on after that"}
+_GOES_ON = ("Answers with a session number. How she works is her own affair: while her session goes on, look later with follow_aria until her "
+            "final answer is there; give the number as `session` to ask or add something in the same chat. ")
 TOOLS = {
     "ask_aria": _tool(
         "Ask Aria, the owner's autonomous agent. She thinks with her own memory, tools and web access on her server and answers in "
-        "words. Takes from seconds to minutes and spends her limited daily model requests: search_memory and find_tickets are free.",
+        f"words. {_GOES_ON}Spends her limited daily model requests: search_memory and find_tickets are free.",
         False, ("question",), question=_WORDS,
         context={"type": "string", "description": "Code or text she needs; she cannot see the editor's files"},
-        private=_PRIVATE),
+        session=_SESSION, private=_PRIVATE, wait=_WAIT),
     "build_in_lab": _tool(
         "Have Aria write code and try it in her lab, an isolated Python sandbox: she writes it, runs it with tests, repairs it, and answers "
-        "with the code and what the runs showed. It changes no file here: you put the code in place. Takes minutes and spends her "
-        "limited daily model requests.",
+        f"with the code and what the runs showed. It changes no file here: you put the code in place. {_GOES_ON}Takes minutes and spends "
+        "her limited daily model requests.",
         False, ("task",), task=_WORDS, code={"type": "string", "description": "Code to start from, complete enough to run"},
-        private=_PRIVATE),
+        session=_SESSION, private=_PRIVATE, wait=_WAIT),
+    "follow_aria": _tool(
+        "Look at work you gave Aria: her final answer, or that her session is still going on. Costs no model request. With `stop` she ends it.",
+        False, ("session",), session=_WORDS, wait=_WAIT, stop={"type": "boolean", "default": False}),
     "run_in_lab": _tool(
         "Run Python code in Aria's lab and get its output. No model is asked. The lab has no access to the files or the network of this "
         "computer; it keeps files in its working folder between runs.",
@@ -257,28 +306,6 @@ TOOLS = {
 }
 
 
-LAB_TASK = (
-    "Do this task in your lab: write the code, run it there with sandbox__run_code together with tests of the normal case and the edges, "
-    "and repair it until the tests pass. Then answer with the complete final code in one block, the tests, and what the last run printed. "
-    "If something does not work or was not tried, say so.\n\nTASK: "
-)
-
-
-def _lab_record(results: list[dict[str, Any]] | None) -> str:
-    """What the server saw of the runs, so that "tested" does not rest on her word."""
-    codes = []
-    for result in results or []:
-        if str(result.get("name", "")).startswith("sandbox__run"):
-            try:
-                codes.append((json.loads(result.get("content") or "{}").get("data") or {}).get("exit_code"))
-            except (ValueError, AttributeError):
-                codes.append(None)
-    if not codes:
-        return "Server record: nothing was run in the lab for this answer, so the code is untested."
-    ending = "ended without an error" if codes[-1] == 0 else "did not end well: treat the code as not working yet"
-    return f"Server record: {len(codes)} run(s) in the lab; the last one {ending}."
-
-
 async def _run_in_lab(code: str, timeout: int) -> dict[str, Any]:
     try:
         async with httpx.AsyncClient(timeout=timeout + 10) as http:
@@ -291,15 +318,15 @@ async def _run_in_lab(code: str, timeout: int) -> dict[str, Any]:
 async def use_tool(name: str, given: dict[str, Any], request: Request, db, engine, assembler) -> Any:
     from aria_engine import memory_scope
 
-    if name == "ask_aria":
+    if name in ("ask_aria", "build_in_lab"):
+        lab = name == "build_in_lab"
+        code = f"\n\nSTART FROM THIS CODE:\n{given['code']}" if given.get("code") else ""
         context = f"{given['context']}\n\n" if given.get("context") else ""
-        return (await ask(request, [ChatMessage(role="user", content=context + given["question"])],
-                          not given.get("private", False), engine, assembler)).content
-    if name == "build_in_lab":
-        start = f"\n\nSTART FROM THIS CODE:\n{given['code']}" if given.get("code") else ""
-        answer = await ask(request, [ChatMessage(role="user", content=LAB_TASK + given["task"] + start)],
-                           not given.get("private", False), engine, assembler)
-        return f"{answer.content}\n\n{_lab_record(answer.tool_results)}"
+        words = LAB_TASK + given["task"] + code if lab else context + given["question"]
+        number, going_on = await start(request, words, engine, assembler, session=given.get("session"), keep=not given.get("private", False))
+        return await editor_work.follow(engine, number, given.get("wait", 45), reply=going_on)
+    if name == "follow_aria":
+        return await editor_work.follow(engine, given["session"], given.get("wait", 45), stop=given.get("stop", False))
     if name == "run_in_lab":
         return await _run_in_lab(given["code"], given.get("timeout", 30))
     if name == "search_memory":

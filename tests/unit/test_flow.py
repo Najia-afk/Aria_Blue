@@ -38,6 +38,8 @@ ROWS = {
     "aria_data.model_usage": [("final", "operator_chat", "p1", None, 5), ("final", "agent", "p1", None, 6), ("final", None, "p2", None, 1)],
     "aria_engine.recall_log": [("semantic", "sent", 3), ("semantic", "nothing_found", 1),
                                ("semantic", "off_by_policy", 9), ("archive", "sent", 2)],
+    "aria_engine.chat_messages": [("operator", 4), ("editor", 2)],
+    "aria_engine.chat_messages_archive": [("operator", 1), ("endpoint:telegram", 3)],
     "aria_data.social_posts": [("moltbook", 1)],
     "queued": [("aria", 2)],
     "results": [("analyst", 1)],
@@ -50,7 +52,7 @@ ROWS = {
 
 
 def _reads(sql: str) -> str:
-    table = re.search(r"FROM (\S+)", sql).group(1)
+    table = re.search(r"FROM ([^(\s]\S*)", sql).group(1)
     # The newest moment of an agent: of its sessions, live and archived, and of its tool calls.
     if "max(" in sql:
         return "newest sessions" if "chat_sessions" in sql else "newest calls"
@@ -150,8 +152,12 @@ def test_every_edge_carries_the_count_of_its_rows_and_says_what_it_counts(api):
     assert count("agent:aria", "agent:analyst", "delegation") == 2 and count("agent:none", "agent:analyst", "delegation") == 1
     assert count("agent:aria", "skills", "tool") == 7 and count("agent:publisher", "skills", "tool") == 0
     assert count("skills", "api_client", "tool") == count("api_client", "guards", "tool") == count("guards", "api", "tool") == 11
-    # Provider requests by class and by provider; the operator's chat is its class.
-    assert count("operator", "chat_engine", "chat") == 5 and count("chat_engine", "gateway", "model") == 12
+    # What was written to her, live and archived, by the way it came in; each way has one line into the chat engine.
+    assert [count(door, "chat_engine", "chat") for door in ("operator", "editor", "endpoint:telegram")] == [5, 2, 3]
+    read = next(sql for sql, _ in api[1].sent if "FROM aria_engine.chat_messages JOIN" in sql)
+    assert "participant_kind IS NULL" in read and "created_at >=" in read
+    # Provider requests by class and by provider.
+    assert count("chat_engine", "gateway", "model") == 12
     assert edges["provider", "models", "model"]["parts"] == [{"label": "p1", "count": 11}, {"label": "p2", "count": 1}]
     # 16-Z: every model call passes the model service, as the catalog of models routes it: no line goes round it.
     assert count("gateway", "model_service", "model") == count("model_service", "provider", "model") == 12 and ("gateway", "provider", "model") not in edges
@@ -185,7 +191,7 @@ def test_the_route_only_reads_and_the_period_is_bounded_by_the_catalog(api):
     body = client.get("/flow", params={"minutes": 10 ** 7}).json()
     assert body["period"]["minutes"] == FLOW["max_minutes"] and body["periods"] == FLOW["periods"]
     assert body["refresh_seconds"] == FLOW["refresh_seconds"]
-    assert 8 <= len(session.sent) <= 16 and all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent)
+    assert 8 <= len(session.sent) <= 18 and all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent)
     oldest = before - timedelta(minutes=FLOW["max_minutes"], seconds=5)
     times = [value for _, params in session.sent for value in params.values() if isinstance(value, datetime)]
     assert len(times) >= len(session.sent) and all(value >= oldest for value in times)
@@ -407,16 +413,16 @@ def test_a_table_that_is_not_counted_is_a_dash_with_its_reason_and_idle_and_a_ro
     assert routers["idle"] == 0 and all(child["no_count"] and child["count"] is None for child in routers["children"])
 
 
-def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_through_security_and_guards(api):
+def test_every_way_in_starts_a_turn_in_the_chat_engine_and_the_api_is_entered_through_security_and_guards(api):
     client, session, _, flow = api
     body = client.get("/flow").json()
     by_layer = {}
     for node in body["nodes"]:
         by_layer.setdefault(node["layer"], []).append(node["id"])
-    assert by_layer["triggers"] == ["operator", "engine"] and by_layer["turn"] == ["chat_engine"] and by_layer["api"] == ["guards", "api"]
+    assert by_layer["triggers"] == ["operator", "editor", "engine"] and by_layer["turn"] == ["chat_engine"] and by_layer["api"] == ["guards", "api"]
     edges = _edges(body)
-    # 16-U: neither trigger points at an agent: both start a turn, which runs in the chat engine of the API.
-    assert not [key for key in edges if key[0] in ("operator", "engine") and key[1].startswith("agent:")]
+    # 16-U: no way in points at an agent: each starts a turn, which runs in the chat engine of the API.
+    assert not [key for key in edges if key[0] in ("operator", "editor", "engine") and key[1].startswith("agent:")]
     assert edges["operator", "chat_engine", "chat"]["count"] == 5 and edges["engine", "chat_engine", "schedule"]["count"] == 7
     assert edges["engine", "store:sessions", "write"]["count"] == 7
     # What the code declares and nothing counts says so: no count, no parts.
@@ -426,9 +432,9 @@ def test_two_triggers_start_a_turn_in_the_chat_engine_and_the_api_is_entered_thr
                            *((f"endpoint:{end['key']}", "guards", "webhook") for end in FLOW["endpoints"] if end.get("receives"))}
     assert all(edge["count"] is None and edge["parts"] == [] and edge["what"] for edge in stated.values())
     # A tool call is a request and its answer, in the layers and in a trace, which enters the API through the guards.
-    assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["tool", "request"] and body["legend"] == FLOW["legend"]
+    assert [kind["key"] for kind in body["kinds"] if kind["both"]] == ["chat", "tool", "request"] and body["legend"] == FLOW["legend"]
     steps = {kind["key"]: kind for kind in FLOW["trace"]["kinds"]}
-    assert steps["request"]["through"] == ["api_client", "guards"] and {key for key, kind in steps.items() if kind.get("both")} == {"tool", "request", "leaves"}
+    assert steps["request"]["through"] == ["api_client", "guards"] and {key for key, kind in steps.items() if kind.get("both")} == {"chat", "tool", "request", "leaves"}
     assert not steps["read"].get("both") and steps["read"]["back"] is True and steps["schedule"]["through"] == "chat_engine"
     # The box of the guards: the refusals of the period by guard, with the reading of GET /security-events/guards.
     from aria_engine import guard_events
@@ -737,7 +743,6 @@ def test_every_model_row_of_the_period_is_on_a_model_line_and_an_id_the_agent_li
     assert routed["gateway", "provider", "model"]["parts"] == [{"label": "p1", "count": 5}]
     monkeypatch.undo()
     monkeypatch.setattr(flow, "kind_recorded_since", since_when)
-    assert edges["operator", "chat_engine", "chat"]["count"] == 2
     read = next(sql for sql, _ in session.sent if "GROUP BY aria_data.model_usage.call_kind" in sql)
     assert "NOT LIKE" in read and "call_kind IN" not in read and "created_at >=" in read and read.lstrip().startswith("SELECT")
     # Her gateway's box: the rows that entered it; the requests against her allowance are named and are a part, not the total.
@@ -926,7 +931,8 @@ MAP = {
     "skills": {"goals": ["tool:goals:a", "tool:goals:b"], "tickets": ["tool:tickets:t"]},
     "tables": ["aria_data.goals"], "sizes": {}, "unavailable": [],
 }
-_CALL = lambda *names: [{"id": "c", "type": "function", "function": {"name": name, "arguments": "{}"}} for name in names]  # noqa: E731
+_IDS = iter(range(10_000))
+_CALL = lambda *names: [{"id": f"c{next(_IDS)}", "type": "function", "function": {"name": name, "arguments": "{}"}} for name in names]  # noqa: E731
 TRACE_ROWS = {
     "jobs": [("job-1", "Morning", "aria", True), ("job-2", "Evening", "analyst", True), ("job-3", "Off", "aria", False)],
     "runs": [("job-1", "aria", S1, "cron", T0, T0 + timedelta(minutes=5), 3)],
@@ -1018,8 +1024,8 @@ def test_a_job_is_traced_to_its_agent_its_tools_its_delegations_and_on_to_routes
         "allowance", "consent_gate", "signed_identity"}
     assert steps["request", "tool:goals:b", "route:GET /goals"]["via"] == "api_client.get_goals"
     # The path in the order of the layers; a node names the boxes of the drawing it stands in.
-    assert [group["key"] for group in body["groups"]] == ["job", "agent", "tool", "model", "route", "table", "endpoint"]
-    assert [(row["id"], row.get("count")) for row in body["groups"][2]["rows"]] == [
+    assert [group["key"] for group in body["groups"]] == ["entry", "job", "agent", "tool", "model", "route", "table", "endpoint"]
+    assert [(row["id"], row.get("count")) for row in body["groups"][3]["rows"]] == [
         ("tool:goals:a", 2), ("tool:goals:b", 1), ("tool:tickets:t", 1)]
     assert [group["bases"] for group in body["groups"] if group["key"] in ("job", "agent", "tool", "route", "table")] == [["measured", "declared"], ["measured"], ["measured"], ["declared"], ["declared"]]
     at = {node["id"]: node["at"] for node in body["nodes"]}
@@ -1148,6 +1154,45 @@ def test_one_conversation_is_traced_from_its_own_rows_whatever_the_period(traced
         if _trace_reads(sql) in ("messages", "runs", "started"):
             assert "created_at >=" not in sql and "started_at >=" not in sql and "LIMIT" in sql, sql
     assert not any(step["basis"] == "declared" and step["kind"] == "schedule" for step in body["steps"])
+
+
+def test_the_trace_of_a_chat_begins_with_its_way_in_and_shows_the_model_that_thought(traced, monkeypatch):
+    client, session, _, flow = traced
+    session.rows.update({"session": [("aria", T0, T0 + timedelta(minutes=1), False)], "delegations": [("editor", 1)]})
+    monkeypatch.setattr(flow, "model_names", lambda: {"m-1": "Model One"})
+    monkeypatch.setattr(flow, "_run_models", lambda *_: "of the runs")
+    monkeypatch.setattr(flow, "_model_answers", lambda _: "of the chat")
+    read = flow._Source.rows
+
+    async def rows(self, name, statement):
+        if isinstance(statement, str):
+            return [] if statement == "of the runs" else [(None, None, "m-1", None, 4, 0, 400, 40)]
+        return await read(self, name, statement)
+
+    monkeypatch.setattr(flow._Source, "rows", rows)
+    body = client.get("/flow/trace", params={"from": f"session:{S1}"}).json()
+    steps = _steps(body)
+    assert steps["chat", "editor", "agent:aria"]["count"] == 2  # live and archived, one each in this stand-in
+    assert steps["model", "chat_engine", "gateway"]["count"] == 4 and steps["model", "gateway", "model_service"]["count"] == 4
+    assert body["groups"][0]["key"] == "entry" and body["groups"][0]["rows"][0]["id"] == "editor" and body["model_rows"] is None
+    assert next(node for node in body["nodes"] if node["kind"] == "model")["label"] == "Model One"
+
+
+def test_a_call_that_the_last_message_of_a_turn_repeats_is_counted_once(traced):
+    client, session, _, _ = traced
+    first, second = _CALL("goals__a"), _CALL("goals__b")
+    session.rows.update({"session": [("aria", T0, T0 + timedelta(minutes=1), False)], "started": [],
+                         "messages": [(S1, "aria", first), (S1, "aria", second), (S1, "aria", [*first, *second])]})
+    steps = _steps(client.get("/flow/trace", params={"from": f"session:{S1}"}).json())
+    assert steps["tool", "agent:aria", "tool:goals:a"]["count"] == steps["tool", "agent:aria", "tool:goals:b"]["count"] == 1
+
+
+def test_a_tool_the_log_names_with_its_skill_is_the_same_tool(traced):
+    _, _, _, flow = traced
+    trace = flow._Trace(None, flow._Agents(AGENTS), MAP, None, {})
+    trace.tool("tool:goals:b")
+    trace.measure([("goals", "goals__b", "aria", "GET", "/goals", [], [], 2, 0, 5)])
+    assert [step["source"] for step in trace.steps.values()] == ["tool:goals:b"] and trace.steps["request", "tool:goals:b", "route:GET /goals", "measured"]["count"] == 2
 
 
 def test_a_private_or_unknown_session_is_404_and_none_of_its_messages_is_read(traced):

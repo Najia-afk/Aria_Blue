@@ -94,3 +94,11 @@ def test_the_stream_asks_once_more_and_then_says_that_there_is_no_answer(streami
     assert row.content == "The date is 8 March 2027."
     frames, row = _run_turn(streaming, [said(SEEN), said(SEEN)])
     assert row.content.startswith("There is no answer") and row.metadata_json["turn_completion"]["finish_reason"] == "no_answer"
+
+
+def test_a_used_up_day_is_named_with_its_end():
+    from aria_engine.turn_outcome import model_failed
+
+    for error in ("All configured LLM candidates are in quota cooldown", "RateLimitError: Rate limit exceeded: free-models-per-day"):
+        assert "used up" in model_failed(error) and "midnight UTC" in model_failed(error)
+    assert "used up" not in model_failed("RateLimitError: 20 requests a minute")

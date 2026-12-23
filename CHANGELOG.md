@@ -8,8 +8,26 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.4.0] — 2026-12-23 — A copilot for your copilot
+
 ### Added
+- Aria as a copilot of your copilot: work given to her through MCP has a session number. She does it in her own way, also with her agents in
+  the background, and whoever asked gets her last word when nothing goes on any more (`follow_aria`). `session` asks or adds something in the
+  same chat. A dropped connection or a restart no longer loses her work.
+- `ARIA_EDITOR_KEY`: a key that opens only this door. A new settings file gets one; without it the door is as open as the dashboard.
 - The editor guide says how an assistant such as Copilot or Claude Code asks Aria by itself, as its sub-agent, with one rule in its instructions.
+
+- The architecture diagram shows the ways in, each with one box and its real count: the chat page, your editor (MCP and chat model), Telegram
+  and the schedule. The trace of a chat begins with the way it came in and shows the model that thought.
+
+### Fixed
+- An answer that took longer than two minutes was cut off by the proxy, so longer jobs in her lab never came back. The limit is now 30 minutes.
+- A script written in her lab had no more room and time than a chat answer, so a longer one came back empty or not at all. A lab job now has
+  8,192 tokens for an answer, and a model call gets more time when it may answer longer.
+- When her free requests of the day are used up, she says that and when they come back, not only that the model could not be reached.
+- The trace of a chat listed a tool twice, once with the name of its skill, and counted each call twice.
 
 ---
 

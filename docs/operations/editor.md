@@ -1,5 +1,7 @@
 # Aria in your code editor
 
+*What it looks like, with pictures: [A copilot for your copilot](../copilot.md). This page is the set-up.*
+
 You can use your own Aria from VS Code, Continue and other editors. It is optional and off at first. There are two ways, and you can use both.
 
 | Way | What you get | Good for |
@@ -15,9 +17,9 @@ You can use your own Aria from VS Code, Continue and other editors. It is option
 2. Recreate the API: `docker compose --env-file stacks/brain/.env -f stacks/brain/docker-compose.yml up -d aria-api`.
 3. Look: `http://localhost:8088/api/editor/v1/models` shows two models, `aria` and `aria-private`.
 
-**The address.** `http://localhost:8088` is the web address of a new installation. When Aria runs on another machine of your network, write that machine's address and port. This way needs no key, like the dashboard: whoever reaches the address can use her. Never make it reachable from the internet ([SECURITY.md](../../SECURITY.md)).
+**The address.** `http://localhost:8088` is the web address of a new installation. When Aria runs on another machine of your network, write that machine's address and port. Never make it reachable from the internet ([SECURITY.md](../../SECURITY.md)).
 
-**The key.** An editor asks for one all the same: write any word. Only when you go to the API itself (port 8000) it must be your `ARIA_API_KEY`.
+**The key.** `ARIA_EDITOR_KEY` in the same file, made for you by `make check-env`. It opens only this door. Every program sends it as `Authorization: Bearer <key>`; an editor calls it the API key. An older settings file has none: add one, `openssl rand -hex 32` makes it. While it is empty, whoever reaches the address can ask her, as with the dashboard. The dashboard itself has no login, so the key protects this door and not the house.
 
 ## Aria as a chat model
 
@@ -32,7 +34,7 @@ Both send the words to her model provider, as every chat does: `aria-private` is
 
 ### VS Code
 
-1. Run **Chat: Manage Language Models**, then **Add Models**, **Custom Endpoint**. Choose a name, any word as key, and **Chat Completions**.
+1. Run **Chat: Manage Language Models**, then **Add Models**, **Custom Endpoint**. Choose a name, your key, and **Chat Completions**.
 2. VS Code opens `chatLanguageModels.json`. Fill in the model:
 
 ```json
@@ -83,13 +85,13 @@ models:
     provider: openai
     model: aria
     apiBase: http://localhost:8088/api/editor/v1
-    apiKey: any
+    apiKey: YOUR_ARIA_EDITOR_KEY
     roles: [chat]
   - name: Aria (private)
     provider: openai
     model: aria-private
     apiBase: http://localhost:8088/api/editor/v1
-    apiKey: any
+    apiKey: YOUR_ARIA_EDITOR_KEY
     roles: [chat]
 ```
 
@@ -107,6 +109,7 @@ The address is `http://localhost:8088/api/editor/mcp`, of the type "streamable H
 |---|---|:---:|
 | `ask_aria` | Asks her; she thinks with her own tools and answers. The chat is kept on her chat page; with `private` it is erased after the answer | yes |
 | `build_in_lab` | She writes code, runs it with tests in her lab, repairs it, and answers with the code. The server adds how many runs there were and whether the last one worked | yes, several |
+| `follow_aria` | Her final answer, or that her session is still going on; also stops her | no |
 | `run_in_lab` | Runs your Python code in her lab and gives back the output | no |
 | `search_memory` | Searches her memory by meaning, without personal memories | no |
 | `find_tickets`, `read_ticket` | Shows her tickets and goals | no |
@@ -115,10 +118,19 @@ The address is `http://localhost:8088/api/editor/mcp`, of the type "streamable H
 **VS Code:** run **MCP: Add Server**, choose **HTTP**, give the address and the name `aria`. Or in `.vscode/mcp.json`:
 
 ```json
-{ "servers": { "aria": { "type": "http", "url": "http://localhost:8088/api/editor/mcp" } } }
+{
+  "inputs": [{ "id": "ariaKey", "type": "promptString", "description": "ARIA_EDITOR_KEY", "password": true }],
+  "servers": {
+    "aria": {
+      "type": "http",
+      "url": "http://localhost:8088/api/editor/mcp",
+      "headers": { "Authorization": "Bearer ${input:ariaKey}" }
+    }
+  }
+}
 ```
 
-**Claude Code:** `claude mcp add --transport http aria http://localhost:8088/api/editor/mcp`
+**Claude Code:** `claude mcp add --transport http aria http://localhost:8088/api/editor/mcp --header "Authorization: Bearer $ARIA_KEY"`
 
 **Continue**, in `config.yaml`:
 
@@ -127,9 +139,21 @@ mcpServers:
   - name: Aria
     type: streamable-http
     url: http://localhost:8088/api/editor/mcp
+    requestOptions:
+      headers:
+        Authorization: Bearer YOUR_ARIA_EDITOR_KEY
 ```
 
 Then try: *"Search Aria's memory for what we decided about the database."* Or: *"Let Aria build a parser for this format in her lab, then put it into my project."*
+
+**She works on her own, and you get her last word.** Think of her as a copilot of your copilot:
+
+1. Your assistant gives her a task and gets a **session number**.
+2. She does it as she likes: alone, in her lab, or with her own agents. When she handed something on, her engine wakes her as soon as it is back, and she finishes.
+3. Your assistant sees none of that. `follow_aria` gives it the short line she left on the way, such as *"I am testing it with my agents, look again in five minutes"*, and at the end her **final answer**.
+4. With the number as `session` it can ask her something in between, or go on later: she knows what was said.
+
+A dropped connection changes nothing. The call answers after `wait` seconds at the latest (45 unless set), so an assistant can do other things meanwhile. You see the whole way on her chat page and can write there too. A private chat is erased when everything is done; its answer is given once.
 
 **Let your assistant ask her by itself.** One rule in the instructions of your assistant is enough, and she works like its sub-agent: it leads and edits your files, she writes and tests in her lab. For GitHub Copilot on your machine the file is `~/.copilot/copilot-instructions.md`, for Claude Code `~/.claude/CLAUDE.md`, for one project `AGENTS.md` in its folder:
 
@@ -137,7 +161,8 @@ Then try: *"Search Aria's memory for what we decided about the database."* Or: *
 - Before you create a script, call `build_in_lab` of the MCP server `aria`: send the task and all she needs to know, for she sees no file.
   She writes and tests it; you read her code, put it in place and check it there. Small edits do not need her.
 - When I say "ask Aria", pass my question to `ask_aria` and show me her answer.
-- One call for a task. If she does not answer, do it yourself and say so. Never send her keys; set `private` for sensitive code.
+- She answers with a session number and works in her own way. While her session goes on, look with `follow_aria`; never give the same work twice.
+  Use the number to ask or add something. If there is no answer in the end, do it yourself and say so. Never send her keys; set `private` for sensitive code.
 ```
 
 **Her lab** is a container of its own ([stacks/sandbox](../../stacks/sandbox/README.md)): Python with common packages, no key, no way into the database or your network, and the internet only through a filter. Code that holds a key or a password is refused there.
@@ -154,7 +179,7 @@ Then try: *"Search Aria's memory for what we decided about the database."* Or: *
 | You see | Do this |
 |---|---|
 | 404 "Editor access is off" | Set `ARIA_EDITOR_ACCESS=true` and recreate `aria-api`: a restart does not read the file |
-| 401 | You are on port 8000: give `ARIA_API_KEY` as the key |
+| 401 | The key is missing or wrong: `ARIA_EDITOR_KEY` of `stacks/brain/.env`. Without one, port 8000 wants `ARIA_API_KEY` |
 | 403 "A web page may not…" | The program runs inside a web page; only editors and programs may use this |
 | An answer about the allowance | Her free requests are used up; they come back at midnight UTC |
 

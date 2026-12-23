@@ -747,6 +747,10 @@ class LLMGateway:
     # the last candidate is asked a second time when it did not: another provider often answers.
     LLM_TIMEOUT: float = 90.0
 
+    def _time_for(self, max_tokens: int) -> float:
+        """Seconds for one answer of at most ``max_tokens``: a longer answer than the usual gets more, in proportion."""
+        return self.LLM_TIMEOUT * max(1.0, max_tokens / self.config.default_max_tokens)
+
     async def complete(
         self,
         messages: list[dict[str, str]],
@@ -817,11 +821,12 @@ class LLMGateway:
                 kwargs.update(thinking_params)
 
             via_service = self._through_service(candidate, kwargs)
+            time_limit = self._time_for(max_tokens or self.config.default_max_tokens)
             start = time.monotonic()
             try:
                 response = await asyncio.wait_for(
                     acompletion(**kwargs),
-                    timeout=self.LLM_TIMEOUT,
+                    timeout=time_limit,
                 )
                 elapsed_ms = int((time.monotonic() - start) * 1000)
                 self._cb.record_success()
@@ -933,7 +938,7 @@ class LLMGateway:
                         e,
                     )
                 if isinstance(e, asyncio.TimeoutError):
-                    raise LLMError(f"LLM completion timed out after {self.LLM_TIMEOUT}s")
+                    raise LLMError(f"LLM completion timed out after {time_limit:g}s")
                 raise LLMError(f"LLM completion failed: {e}") from e
 
         if isinstance(last_error, asyncio.TimeoutError):

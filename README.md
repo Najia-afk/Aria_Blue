@@ -6,7 +6,7 @@
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml/badge.svg)](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml)
 
-Version **4.3** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
+Version **4.4** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
 
 ## A day with her
 
@@ -26,9 +26,9 @@ The dashboard draws these from live figures (Operations, *How she works*). A sol
 
 ### 1. The way of a request
 
-![Architecture diagram: you or the schedule start a turn; the agents use skills; every skill goes through the API and its guards to the database; model calls take their own path](docs/images/architecture.png)
+![Architecture diagram: the chat page, your code editor, Telegram or the schedule start a turn in the chat engine; the agents use skills; every skill goes through the API and its guards to the database; model calls take their own path](docs/images/architecture.png)
 
-You or her schedule start a turn. Aria does the work with her skills, or shares it with other agents: that is her choice. Every skill goes through one API, where the guards stand, to one database.
+You start a turn on the chat page, on Telegram or [from your code editor](docs/copilot.md); her schedule starts one by itself. All ways lead into the same chat engine. Aria does the work with her skills, or shares it with other agents: that is her choice. Every skill goes through one API, where the guards stand, to one database.
 
 ### 2. How she remembers
 
@@ -52,7 +52,7 @@ Her soul and identity are files she reads and cannot change. The rest guides her
 | **Remember** | Search by meaning, a knowledge graph, lessons from mistakes, and directions she shares between her chats |
 | **Read the world** | A real browser, rated news sources, and a second agent that checks what the first one wrote |
 | **Try things** | A sandbox for code, experiments and a test runner |
-| **Sit in your code editor** | As a chat model in VS Code or Continue, or as a toolbox (MCP) for the agent you code with: [how](docs/operations/editor.md) |
+| **Sit in your code editor** | As a chat model in VS Code or Continue, or as a copilot of the agent you code with (MCP): it hands her work, she does it with her own team and lab and gives back the answer: [see it](docs/copilot.md) |
 | **Speak** | Chat with files, Telegram, and social platforms, with a check before anything is published |
 | **Stay safe** | Signed requests, a consent gate, private chats, a log of every refusal |
 
@@ -168,4 +168,4 @@ Before these comes decision 0: Aria is autonomous and stays so. A change is addi
 - **The model gateway** (LiteLLM) is under MIT, except for its `enterprise` folder.
 - **The role-play part** uses names from Pathfinder, which belong to Paizo Inc. The licence of Aria does not cover them.
 
-**Status, 23 December 2026, version 4.3.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
+**Status, 23 December 2026, version 4.4.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).

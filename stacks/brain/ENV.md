@@ -138,6 +138,7 @@ old constraint back either: v2 stores a text that was said twice. The database r
 |---|---|:---:|---|
 | `ARIA_BACKGROUND_DELEGATION_ENABLED` | `true` | — | Agents work in the background on tasks they hand each other; `false`: the delegation endpoints answer 503. See [configuration](../../docs/operations/configuration.md#background-delegation) |
 | `ARIA_EDITOR_ACCESS` | `false` | — | `true`: Aria can be used from a code editor, as a chat model and as an MCP server. See [Aria in your editor](../../docs/operations/editor.md) |
+| `ARIA_EDITOR_KEY` | generated | — | The key an editor or assistant sends as `Authorization: Bearer`; it opens only that access. Empty: no key is asked on the web address |
 | `ENGINE_DEBUG` | `false` | — | Enable verbose engine debug logging |
 | `ENGINE_MEM_LIMIT` | `1024m` | — | Docker memory limit for aria-engine container |
 | `ENGINE_CPU_LIMIT` | `1.0` | — | Docker CPU limit for aria-engine container |
