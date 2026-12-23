@@ -2,7 +2,7 @@
 
 The isolated agent reads text written by strangers and writes to public platforms.
 The engine puts nothing of Aria's memory into its context (working memory, recall,
-goal titles, the activity summary of a compressed context), and neither the update
+goal titles), a long session is summarized from its own messages only, and neither the update
 route nor the sync lets the ``isolated`` flag or its skills drift from
 aria_mind/AGENTS.md. Agents that are not isolated receive what they received before.
 
@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import copy
 import inspect
-import json
 import logging
 import os
 import sys
@@ -37,7 +36,7 @@ from aria_engine.prompts import PromptAssembler
 from aria_engine.roundtable import Roundtable
 from aria_engine.scheduler import EngineScheduler
 from aria_engine.streaming import StreamManager
-from aria_engine.tool_registry import ToolRegistry, ToolResult, is_agent_isolated
+from aria_engine.tool_registry import ToolRegistry, is_agent_isolated
 
 ROOT = Path(__file__).resolve().parents[2]
 ENGINES = [ChatEngine, StreamManager]
@@ -289,47 +288,41 @@ def _long_session():
     return messages + [{"role": "assistant", "content": "so far"}]
 
 
-async def _compress(engine, db, agent_id="an-agent"):
-    summary = ToolResult("call", "memory_compression__compress_session", json.dumps({"summary": "EVERY AGENT'S ACTIVITY"}))
-    tools = SimpleNamespace(execute=AsyncMock(return_value=summary))
-    session = SimpleNamespace(id="session", agent_id=agent_id)
-    with patch("sqlalchemy.select", MagicMock()):
-        messages = await engine._maybe_compress_context(
-            SimpleNamespace(tools=tools), db=db, session=session,
-            messages=_long_session(), token_count=2, soft_threshold=1,
-        )
-    return messages, tools.execute
-
-
 @pytest.mark.asyncio
 @pytest.mark.parametrize("engine", ENGINES, ids=lambda engine: engine.__name__)
-@pytest.mark.parametrize("database, agent_id", [
-    (lambda: _database(ISOLATED), "an-agent"),
-    (_broken_database, "an-agent"),
-    (lambda: _database(NOT_ISOLATED), ""),
-], ids=["isolated", "failed lookup", "no agent"])
-async def test_isolated_agents_long_session_is_cut_without_a_summary(engine, database, agent_id):
+@pytest.mark.parametrize("made", [True, False], ids=["made", "failed"])
+async def test_the_summary_of_a_long_session_is_of_that_session_and_reads_no_activities(engine, made, monkeypatch):
+    """Isolated or not: the text comes from the session's own messages, and no tool is called for it."""
+    from datetime import datetime, timezone
+    from uuid import uuid4
+
+    from aria_engine import conversation_summary as summaries
+
+    asked = []
+
+    async def run(_engine, session_id, _seconds, **plan):
+        asked.append((session_id, plan))
+        mark = summaries.Mark(datetime.now(timezone.utc), uuid4())
+        summary = summaries.Summary("THIS CHAT", mark, None, 31, mark.at)
+        return summaries.Fold(summary) if made else summaries.Fold(complete=False, error="The model call failed.")
+
+    monkeypatch.setattr(summaries, "_run", run)
+    tools = SimpleNamespace(execute=AsyncMock())
     before = _long_session()
 
-    messages, summarise = await _compress(engine, database(), agent_id)
+    messages = await engine._maybe_compress_context(
+        SimpleNamespace(tools=tools), db=None, session=SimpleNamespace(id="session", agent_id="an-agent"),
+        messages=_long_session(), token_count=2, soft_threshold=1,
+    )
 
-    summarise.assert_not_awaited()
-    notice = "[11 earlier messages of this session were dropped to stay within the context limit. No summary was added.]"
-    assert messages[:3] == before[:2] + [{"role": "system", "content": notice}]
+    tools.execute.assert_not_awaited()
+    assert asked == [("session", {"keep": None})]
+    if not made:
+        assert messages == before
+        return
+    assert messages[0] == before[0] and messages[2] == before[1]  # the prompt and the task stay
+    assert messages[1]["content"].startswith(summaries.LABEL) and messages[1]["content"].endswith("THIS CHAT")
     assert messages[3:] == before[14:]  # the last 20, without the result whose call was dropped
-
-
-@pytest.mark.asyncio
-@pytest.mark.parametrize("engine", ENGINES, ids=lambda engine: engine.__name__)
-@pytest.mark.parametrize("agent_row", [NOT_ISOLATED, None], ids=["row", "no row"])
-async def test_other_agents_long_session_keeps_its_summary(engine, agent_row):
-    before = _long_session()
-
-    messages, summarise = await _compress(engine, _database(agent_row))
-
-    assert summarise.await_args.kwargs["function_name"] == "memory_compression__compress_session"
-    summary = "[CONVERSATION SUMMARY — earlier context compressed]\nEVERY AGENT'S ACTIVITY"
-    assert messages == before[:2] + [{"role": "system", "content": summary}] + before[13:]
 
 
 # ── The flag and the skills survive an edit ──────────────────────────────────

@@ -202,7 +202,7 @@ social__source_add({"url": "https://example.com", "name": "Example", "category":
 social__source_list({"rating": "preferred"})
 health__check_system({})
 knowledge_graph__add_entity({"name": "Python", "entity_type": "concept"})
-memory_compression__compress_session({"hours_back": 6})
+memory_compression__compress_session({"hours_back": 6})  # the activity log of all agents, not this conversation
 unified_search__search({"query": "security"})
 ```
 

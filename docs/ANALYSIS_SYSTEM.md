@@ -170,7 +170,7 @@ Messages are scored by importance before compression:
 
 | Function | Description |
 |----------|-------------|
-| `compress_session()` | Compress memories from a time window |
+| `compress_session()` | Summarize the activity log of a time window into an episodic memory; reads no conversation |
 | `compress_all()` | Run full three-tier compression pipeline |
 | `get_compression_stats()` | Get compression metrics and token savings |
 

@@ -29,13 +29,13 @@
     },
     {
       "name": "compress_session",
-      "description": "Compress recent session activity via api_client.summarize_session().",
+      "description": "Summarize the activity log of the last hours, of all agents, into one episodic memory. It does not read or compress a conversation: a chat keeps its own summary, and the user sees it with /summary.",
       "input_schema": {
         "type": "object",
         "properties": {
           "hours_back": {
             "type": "integer",
-            "description": "Hours of activity to compress (1-48, default: 6)",
+            "description": "Hours of the activity log to read (1-48, default: 6)",
             "default": 6
           }
         }

@@ -23,6 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from aria_engine import private_session
 from aria_engine.config import EngineConfig
+from aria_engine.conversation_summary import without_summary
 from aria_engine.exceptions import EngineError
 from db.models import EngineChatSession, EngineChatMessage
 
@@ -144,7 +145,7 @@ class AgentSessionScope:
             "message_count": obj.message_count,
             "total_tokens": obj.total_tokens,
             "total_cost": float(obj.total_cost) if obj.total_cost else 0,
-            "metadata": dict(obj.metadata_json) if obj.metadata_json else {},
+            "metadata": without_summary(obj.metadata_json) or {},
             "created_at": obj.created_at.isoformat() if obj.created_at else None,
             "updated_at": obj.updated_at.isoformat() if obj.updated_at else None,
             "ended_at": obj.ended_at.isoformat() if obj.ended_at else None,

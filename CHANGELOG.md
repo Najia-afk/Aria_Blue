@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
+- The user message of the running turn is never dropped. A turn with large tool results could lose its task and answer with a greeting. The tool results are shortened first, and one result takes at most an eighth of what the model takes; the stored result stays whole.
+- `memory_compression__compress_session` says what it reads: the activity log, not a conversation.
 - Direct access to a memory checks the reader's class.
 - Preserve attachment-session HTTP refusals and their response details.
 - Keep the chat's explicit agent filter independent of the selected conversation; discard obsolete navigation responses.
@@ -52,6 +55,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   supports. A link it does not support does not go out in the letter.
 - `deliver_to: owner_telegram`: a job's answer is sent to the owner's chat.
 - A job's schedule may name a time zone: `CRON_TZ=Europe/Zurich 0 30 7 * * *`. Without one it is UTC, as before.
+- `/summary`, `/compact` and `/help` in every chat, Telegram included.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.

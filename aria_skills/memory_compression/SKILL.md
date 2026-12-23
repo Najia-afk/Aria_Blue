@@ -30,7 +30,7 @@ SemanticMemory (category: compressed_recent / compressed_archive)
 # Compress a batch of memories through the pipeline
 memory_compression__compress_memories({"memories": [{"content": "...", "category": "task", "timestamp": "2026-02-16T10:00:00Z"}]})
 
-# Compress recent session (last N hours)
+# Summarize the activity log of the last N hours (not a conversation)
 memory_compression__compress_session({"hours_back": 6})
 
 # Get working context within token budget
@@ -48,8 +48,10 @@ groups by tier, LLM-summarizes each group, stores in semantic memory.
 Returns compression ratio, tokens saved, and summaries.
 
 ### compress_session
-Quick compress of recent session activity via `api_client.summarize_session()`.
-Useful for end-of-session cleanup.
+Summarizes the activity log of the last hours, of all agents, into one episodic
+memory (`api_client.summarize_session()`). It does not read or compress a
+conversation: the engine keeps a summary of each long chat by itself
+(`aria_engine/conversation_summary.py`), and the user sees it with `/summary`.
 
 ### get_context_budget
 Retrieve working memory context within a token budget. Includes both raw
