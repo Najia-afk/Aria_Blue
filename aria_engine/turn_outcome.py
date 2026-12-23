@@ -16,13 +16,14 @@ UNANSWERED = "no_answer"
 EMPTY, PRINTED = "empty", "printed_call"
 # What the model is told when it is asked once more.
 ASK_AGAIN = {
-    EMPTY: "Your last answer was empty. Answer now in plain words: what you found, with the evidence, and what is missing.",
+    EMPTY: ("Your last answer was empty. Give now the answer this task asks for, in the form it asks for (a letter stays a "
+            "letter): from what you have read, with nothing about this notice or the job. Say in it what you could not find."),
     PRINTED: ("Your last answer was a tool call written as text. It was not run: text is never run. Make the call through "
-              "the tool interface if you still need it, or answer now in plain words what you found and what is missing."),
+              "the tool interface if you still need it, or give now the answer this task asks for, in the form it asks for."),
 }
 LAST_ROUND = (
-    "The budget of this task is used and no tool runs any more. Answer now in plain words, not with a tool call: what "
-    "you found or produced (returned paths, tool output) and what is missing.")
+    "The budget of this task is used and no tool runs any more. Give now the answer this task asks for, in "
+    "the form it asks for, not a tool call: from what you found or produced (returned paths, tool output), and say what is missing.")
 LAST_ROUND_SECONDS = 40  # one try of the round after the budget; two fit the margin the caller waits
 _WHY = {
     EMPTY: "the model gave an empty answer",

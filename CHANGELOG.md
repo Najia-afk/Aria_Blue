@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.1.0] — 2026-12-23 — She leads her agents, and you can see how she works
+
+In short: agents work side by side and wake her when they are done; three diagrams show her architecture, memory and
+identity; goals, tickets, results and directions have pages of their own; news is checked before the morning letter.
+
 ### Added
 - `effort: long` for a background delegation: rounds that each fit the limits of a delegated turn, in one session, up to 40 rounds or 6 hours (`long_rounds`, `long_hours`), with a note after each. It survives a restart, starts only with room in the allowance and leaves one place free for short work.
 - `message_background_delegation`: a word to an agent at work, read at its next round, and the answer to its question. A question wakes the one who asked, like a result.
@@ -61,6 +68,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Optional independently authenticated external peers, explicit task-context grants, ordered replay/cancellation and distinct chat attribution; no new supervisor or mandatory handoff.
 
 ### Fixed
+- The README begins with what Aria is and three pictures; the details moved to ARCHITECTURE.md. It no longer says that the pages
+  load scripts from public CDNs: they ask no other host. The diagrams write "every 6 h" where a raw schedule stood.
+- An answer that was empty is asked for again in the form the task wants. The first morning letter had become a report on the
+  job, because the question asked "what you found and what is missing".
 - A turn that ends without an answer (empty text, or a tool call printed as text, also cut off) is asked once more, also after its budget is used, and is then recorded as not done with the plain reason: turn, job, delegation and ticket run. A printed call is never run.
 - A model that did not answer is said in those words instead of "interrupted". A provider that refuses the tool schemas (`structural_tag grammar is over 65536 bytes`) is asked again through the router.
 - The chat page shows no raw call as the answer of delegated work: it says that there is none and why, with the sub-session and "Ask again". The block of delegated work stands at the turn that started it, with one line at the top while it is out of view. Long titles in the session list end before the buttons.
@@ -106,6 +117,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Adding a knowledge graph entity whose name and type exist updates it. Until now each call made another copy.
 
 ### Removed
+- Eleven old pictures in `images/`: posters made by an AI and dashboard pages of February that no longer look like this.
 - Settings that nothing read: the X cookie login, SMTP, NUC and Tor proxy names.
 
 ### Changed

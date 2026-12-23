@@ -1,6 +1,6 @@
 # Deployment and operations
 
-This guide was split on 2026-12-19. How to run, deploy, back up and restore Aria is one folder, [`docs/operations/`](docs/operations/), with one page for each question. This page stays for one sprint as a pointer, for the notes that name it.
+This guide was split on 2026-12-19. How to run, deploy, back up and restore Aria is one folder, [`docs/operations/`](docs/operations/), with one page for each question. This page is a pointer, for the notes that name it.
 
 | Question | Page |
 |---|---|

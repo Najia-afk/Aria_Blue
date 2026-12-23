@@ -61,14 +61,14 @@ One guide tells how: [aria_skills/HOW_TO_ADD_A_SKILL.md](aria_skills/HOW_TO_ADD_
 
 ## Self-Healing Error Recovery
 
-Aria's resilience is built in four phases across the Skills layer.
+Aria's resilience was built in five phases across the Skills layer.
 
 ### Phase 1 — API Client Circuit Breaker (pre-sprint)
 - `aria_skills/api_client/__init__.py` has `_is_circuit_open()`, `_record_failure()`, `_record_success()`, `_request_with_retry()` with exponential backoff + jitter.
 - Generic HTTP verbs `get`, `post`, `patch`, `put`, `delete` call `_request_with_retry`.
 
 ### Phase 2 — All Endpoint Methods Use Retry (S-45)
-- **All 112 specific endpoint methods** (e.g. `create_activity`, `get_goals`, `create_heartbeat`) now delegate to `self._request_with_retry()` — zero methods bypass the retry/circuit-breaker.
+- **All specific endpoint methods** (e.g. `create_activity`, `get_goals`, `create_heartbeat`) now delegate to `self._request_with_retry()` — zero methods bypass the retry/circuit-breaker.
 - `get_memory()` handles 404 via exception inspection instead of status-code branch.
 - Invariant: `grep "self._client.(get|post|patch|put|delete)" aria_skills/api_client/__init__.py` → 0 matches.
 

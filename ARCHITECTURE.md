@@ -1,8 +1,6 @@
 # Aria Blue ⚡️ — Architecture
 
-> **Last updated:** March 2026 | Reflects aria_engine v3.0.0
->
-> **19 December 2026:** her work items are tickets (a goal or a proposal is written through to one), her daily requests are an allowance, and the dashboard draws this architecture live on its Architecture page, from `GET /flow`. The [README](README.md#what-she-can-do) sums up what exists today and the [CHANGELOG](CHANGELOG.md) what changed; the sections below on how she thinks were written in March 2026.
+> **Version 4.1, 23 December 2026.** Three live diagrams on the dashboard (Operations, *How she works*) show the system as it runs; [the README](README.md#how-she-works-in-three-pictures) has pictures of them. "How Aria Thinks" and the drawing of her memory below are her own words of February 2026, kept as she wrote them.
 
 ## Overview
 
@@ -184,7 +182,7 @@ User Request
 └─────────────────────────────────────────────────────────┘
 ```
 
-When a task spans multiple domains, Aria runs a **roundtable** — all relevant agents run in parallel via `asyncio.gather`, then the Orchestrator synthesizes. See `aria_agents/coordinator.py` for the implementation.
+When a task spans multiple domains, Aria runs a **roundtable** — the agents discuss one topic in rounds and one synthesis is written (`agent_manager__start_roundtable`). Separate tasks she hands on in the background: see [Leading agents](#what-she-can-do-in-detail).
 
 ---
 
@@ -193,6 +191,68 @@ When a task spans multiple domains, Aria runs a **roundtable** — all relevant 
 Aria switches between specialized focus personas depending on the task. Each focus modifies her approach, prioritizes different skills, and selects the optimal model. Every focus ADD traits — they never replace her core values or boundaries.
 
 Focuses are defined in `aria_mind/soul/focus.py`. Agent roles and delegation patterns are defined in `aria_agents/base.py`.
+
+---
+
+## What she can do, in detail
+
+**Memory.** Key-value memories, semantic memories searched by vector, a working memory with checkpoints and a knowledge graph, all in PostgreSQL.
+
+- Text is embedded in one place, `aria_engine/embeddings.py`, by a local model. A failed embedding is reported, never replaced by an empty vector.
+- A memory can be marked as superseded by a correction. It stays readable, shows the mark, and the mark can be contested. Nothing is deleted.
+- Recall follows a policy by session type and agent (`aria_engine/recall_policy.py`), and a recall log keeps for 30 days what was put into a turn, by ids.
+- A memory says whose it is, how sensitive it is (public, internal, personal or secret) and who wrote it. One filter decides what a reader gets, and an answer says how many rows were withheld.
+- The operator can open a private session: it is not archived, scored or used as a source of memories. When it ends, its messages and the work it handed to other agents are deleted.
+- What the owner says in a chat stays there. One exception, line by line: a direction, one short sentence she notes and he can delete, is read by all her sessions but the isolated publisher ([how it works](docs/operations/runbook.md#directions)).
+- Tickets, conversations and days become short snippets that link to their source; the longer rows they replace are hidden from search, not deleted.
+- The dashboard has a review queue and browse pages for memory. An operator command removes exact copies of a semantic memory, after exporting them.
+
+**Tickets.** A ticket is the unit of work. States, kinds, checks and limits are one catalog, `aria_engine/tickets/tickets.yaml`.
+
+- A goal or a proposal she writes is also a ticket, written in the same transaction. Experiments and fact-check claims are ticket kinds too.
+- A ticket carries criteria with two marks: met according to the agent, and verified by a check that only the server writes.
+- An executor runs the tickets she queues, and nothing else. She can put a ticket on her own schedule: every day, every week, or once.
+- `GET /tickets/<id>/cost` says what a ticket cost in provider requests and tokens.
+
+**Skills.** A skill is a folder under `aria_skills/` with a manifest, its code and a guide she can read. Among them: tickets, goals, working memory, knowledge graph, search over all her stores, delegation to specialist agents and roundtables, a headless browser, fact-checking, experiments, security scans, a test runner, posting to the social platforms she is given keys for. She can read her own source, and she writes only under `aria_memories/`. The full list with every argument: [docs/reference/tools.md](docs/reference/tools.md).
+
+**The model gateway and her allowance.** The free models of the provider are limited to a number of requests per day. The engine reads that limit from the provider and shares it out, as the `allowance:` block of `aria_models/models.yaml` says: a tenth is reserved for the operator's chat, a fifth for the jobs the operator scheduled, and the rest is hers. A quarter of her share is there at 00:00 UTC and the rest refills evenly through the day. She can move requests inside her own share: hold some back for a larger task, or bring part of the day's refill forward. A work cycle that has no room is skipped, not failed.
+
+**Leading agents.** `agent_manager__start_background_delegation` hands a task to a specialist and returns at once.
+
+- Three tasks run side by side by default; the others wait. The limits are the `delegation` block of `aria_engine/tickets/tickets.yaml`.
+- The result comes back once, as data. A quiet chat is woken for it; the result of a job is given to the next work cycle.
+- A specialist may ask one other specialist: two steps deep at most, never back in a circle.
+- Long work runs in rounds, can ask one question at a time, and can be stopped with everything it handed on.
+
+**Guards and security events.** The guards are code, not instructions in a prompt:
+
+- every request of a turn is signed with the identity of its agent (`aria_engine/turn_signing.py`);
+- a consent gate holds a high-impact call, such as a change to the job schedule, until the operator agrees;
+- the allowance, the memory scopes, the private session and the limit of her writes to `aria_memories/` each refuse what they must;
+- the skill `input_guard` and the middleware of the API scan what comes in.
+
+A refusal is stored as one security event under the name of its guard, and the Security page lists the guards with their events. Schema changes are numbered steps that each run once. One generated inventory lists every package, image, model and front-end library with its licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The daily job `advisory_watch` looks the inventory up in a public advisory database.
+
+**The dashboard.** The header shows Home, Chat and five menus: Memory, Work, Agents, Operations and Settings. Pages that belong together form a family, and each page of a family shows the others as a strip of tabs.
+
+In scheduled-session chat transcripts (including archives), user messages of at least 1,000 Unicode code points have a manual disclosure named for the job recorded in the session metadata, or “Scheduled message” when no name is recorded. They start fully visible: click the header, or focus it and press Enter or Space, to collapse or expand the message. The choice is retained for recently toggled, identified messages while the page remains open. This is a display-only control, not a claim that the message was generated by a job; existing rows do not record that provenance. Ordinary interactive chat is unchanged, and no prompts, stored messages or job results are modified.
+
+- A chat takes files: text, Markdown, CSV, JSON, PDF, PNG, JPEG and WebP. Work handed to another agent shows as a card.
+- Home opens with headline figures, the ticket activity chart and the live architecture diagram.
+- Tickets is the one work page: the activity chart first, then views by kind, and proposals are decided there.
+- The dashboard serves its own scripts, styles and fonts: its pages ask no other host for them.
+- Architecture draws the live diagram from `GET /flow`; a box opens with its own figures, read from `GET /flow/node/{id}`.
+- How memory works (Operations, How she works) draws the way of a memory by the same rules, from `GET /memory-flow`: sources, processing, stores, reading and who uses it. A new kind of memory, store or job appears by itself. Home shows it too.
+- Soul and identity (Operations, How she works) draws from `GET /identity-flow` which files, guidance and additions each agent gets, what comes back, and the hard rules held by code.
+- Agents is one page with tabs, and Models is one page with tabs.
+- Patterns ranks what recurs in her tickets, job runs, tool calls and memories, read from its own store. Performance shows each run of her review jobs.
+
+**Built, and switched off until a maintenance window.**
+
+- Deferred loading of tools and reference sections (`aria_engine/deferred.py`): off unless `ARIA_DEFERRED_LOADING` is set.
+- Reading goals and proposals from ticket rows: the setting `GOALS_READ_FROM_TICKETS` is unset. Today a goal is written to both stores and read from the goal table.
+- A history of the files of her workspace: it needs the git program in the API image and the setting `ARIA_WORKSPACE_GIT_DIR`. Until then the tool answers that history is not available.
 
 ---
 

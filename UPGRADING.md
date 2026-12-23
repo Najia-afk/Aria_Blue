@@ -84,6 +84,16 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.1.0 (23 December 2026)
+
+From 4.0.1: everything under "Chat, delegation and memory" below, and:
+
+- **Rebuild:** API, engine, brain, web and sandbox; their locked packages changed.
+- **Schema:** the column `aria_data.ticket_queue.work_state` (JSONB, default `{}`), added at the first start of the API.
+- **Tailscale:** `TAILNET_NAME` in `.env` (the part between machine name and `.ts.net`) lets the pages work under that
+  name. Recreate `traefik` after setting it. Empty: nothing changes.
+- **Souvenirs:** the pages read `ARIA_SOUVENIRS_DIR`; set it to `../../aria_souvenirs` to show those of the repository.
+
 ### Chat, delegation and memory (22 December 2026)
 
 In use since 22 December 2026. Make a backup before the first start: the schema steps run then

@@ -38,14 +38,15 @@ Which directory holds what. Counts, file lists and module lists are not kept her
 | `Makefile` | Shortcuts; `make help` lists them |
 | `Dockerfile`, `pyproject.toml` | The engine image and the Python project |
 
-## Added on 18 and 19 December 2026
+## Where each area lives
 
-Where the work of these two days lives, by area. [CHANGELOG.md](CHANGELOG.md) says what each does.
+The parts added in December 2026, by area. [CHANGELOG.md](CHANGELOG.md) says what each does.
 
 | Area | Where |
 |---|---|
 | Tickets | `aria_engine/tickets/`; `aria_skills/tickets/`; `src/api/routers/tickets.py`, `ticket_reads.py`, `ticket_checks.py`, `ticket_queue.py`, `ticket_schedule.py` and `ticket_analysis.py`; `src/api/ticket_mirror.py` (tickets, goals and proposals as one list) and `ticket_steps.py`; `src/web/templates/tickets.html` and `ticket_detail.html` |
 | Memory | `aria_engine/embeddings.py`, `recall_policy.py`, `memory_scope.py` and `private_session.py`; `src/api/routers/memory_validity.py`, `memory_scope.py`, `memory_review.py`, `recall_log.py` and `data_health.py`; `src/web/templates/memory_area.html` |
+| Leading agents | `aria_engine/orchestration.py` (the rules) and `turn_outcome.py`; `src/api/background_delegation.py`, `delegation_wake.py`, `delegation_rounds.py`, `delegation_control.py` and `delegation_view.py`; `aria_skills/agent_manager/`; `src/web/static/js/delegation-cards.js` |
 | Allowance | `aria_engine/allowance.py`; `src/api/routers/engine_allowance.py` and `allowance_moves.py`; `src/web/templates/engine_allowance.html` |
 | Guards and security | `aria_engine/turn_signing.py`, `aria_skills/turn_identity.py`, `aria_engine/guard_events.py`; `src/api/advisory_watch.py` and `src/api/routers/advisories.py`; `src/api/data/` |
 | Live architecture | `src/api/routers/flow.py`; `src/api/declared_map.py` (what a tool, a route and a table can reach, read from the code); `src/api/request_log.py` (every request recorded: caller, route template, tables read and written) and `src/api/request_flow.py` with `routers/flow_measured.py` (what was measured); the catalog section `flow` in `aria_models/workspace.yaml`; `src/web/templates/architecture.html` and `_flow.html`; `src/web/static/js/flow.js` |

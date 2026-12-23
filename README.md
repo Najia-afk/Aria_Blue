@@ -1,25 +1,69 @@
 # Aria Blue
 
-<img src="aria_mind/aria-profile-v1.png" alt="Aria Blue" width="140" align="right">
+<img src="src/web/static/aria-avatar.jpg" alt="Aria Blue" width="220" align="right">
 
-Aria is an autonomous AI agent. She runs on her owner's machine as a set of Docker services and works without being asked: a scheduled work cycle starts every 15 minutes, and in it she chooses work from her goals and tickets, does each step with her own tools or hands it to a specialist agent, and records the result. She has her own memory, her own tickets and schedule, a daily allowance of model requests, and guards that refuse what she may not do and record each refusal. An operator talks to her in a chat and follows her work on a dashboard.
+**Aria is an autonomous AI agent that lives on her owner's machine.** Nobody has to ask her to start: she has goals, a memory, a schedule and a team of specialist agents, and she keeps working while you sleep. You talk to her in a chat or on Telegram, and you can see everything she does on a dashboard.
 
-This repository holds what she is made of: the engine that runs her agents, her skills (the tools she calls), the API with its database schema, the dashboard, the files that tell each agent who it is, the Docker Compose stack, the tests and the documents.
+Version **4.1** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
 
-![The live architecture diagram of the dashboard over seven days: the two triggers, the chat engine, the agents and their delegations, the skills, the API client, the security and guards at the API's entrance, the ORM, the stores of the database, the endpoints outside, and the model path beneath](docs/images/architecture.png)
+## A day with her
 
-*The Architecture page of the dashboard, seven days of a running instance. Every box and every figure is read from the API (`GET /flow`): who triggered a turn, which agent called which skill or delegated to which agent, what went through the API's guards to which store, what left for the web, the code sandbox or a social platform, and every model call. A solid line with a figure was measured; a dashed line is declared in the code. Pressing an item lights its path across the layers (`GET /flow/trace`).*
+| When | What she does |
+|---|---|
+| Every 15 minutes | Takes the next step of a goal, alone or with a specialist agent, when her daily allowance has room |
+| Every 6 hours | Looks back at her work; when no goal is left, she looks for a new idea |
+| In the morning | Reads the news, has another agent check each source, and writes you a letter on Telegram |
+| In the evening | Writes a post, has it checked, publishes it, and reads what people answered |
+| At night | Runs her tests, tidies her files and memories, and looks for known weaknesses in her packages |
+
+She decides herself what to work on. Jobs and guides are help, not orders: she may do otherwise and say why. A few hard rules are held by code, whatever a text says.
+
+## How she works, in three pictures
+
+The dashboard draws these from live figures (Operations, *How she works*). A solid line with a number was measured in the last seven days; a dashed line is known from the code. In the dashboard you can press any box.
+
+### 1. The way of a request
+
+![Architecture diagram: you or the schedule start a turn; the agents use skills; every skill goes through the API and its guards to the database; model calls take their own path](docs/images/architecture.png)
+
+You or her schedule start a turn. Aria uses her skills or hands work to other agents. Every skill goes through one API, where the guards stand, to one database.
+
+### 2. How she remembers
+
+![Memory diagram: sources, processing, stores, reading and who uses it, with the jobs beneath](docs/images/memory-flow.png)
+
+Chats, tickets and results become short memories with a link to where they came from. Before an answer she is given what fits. Every reader sees only the classes of memory it may see.
+
+### 3. Who she is, and what holds her
+
+![Identity diagram: who she is, how she works, what is added, one session, who receives it, what comes back, and the hard rules beneath](docs/images/identity-flow.png)
+
+Her soul and identity are files she reads and cannot change. The rest guides her. The bottom row shows the hard rules: private chats, consent, the daily allowance, what may leave the machine.
+
+## What she can do
+
+| | |
+|---|---|
+| **Work on goals** | Goals, tickets and proposals in one list, with criteria that say when something is done |
+| **Lead agents** | Up to three tasks side by side. She stays free, looks how it goes, stops them, and is woken when they are done |
+| **Remember** | Search by meaning, a knowledge graph, lessons from mistakes, and directions she shares between her chats |
+| **Read the world** | A real browser, rated news sources, and a second agent that checks what the first one wrote |
+| **Try things** | A sandbox for code, experiments and a test runner |
+| **Speak** | Chat with files, Telegram, and social platforms, with a check before anything is published |
+| **Stay safe** | Signed requests, a consent gate, private chats, a log of every refusal |
+
+Each point in detail: [ARCHITECTURE.md](ARCHITECTURE.md#what-she-can-do-in-detail). All her tools: [docs/reference/tools.md](docs/reference/tools.md).
 
 ![The activity chart of the Tickets page: tickets by day and state, as stacked bars](docs/images/tickets-activity.png)
 
-*The chart that opens the Tickets page, the one page for her work: tickets by day and state.*
+*The Tickets page opens with her work by day.*
 
 ## How it is built
 
 Data moves along one path, and each layer talks only to the one next to it:
 
 ```
-   The operator (dashboard and chat, src/web/)      The scheduler (jobs, her own ticket schedule)
+   You (dashboard, chat, Telegram)                  The scheduler (jobs, her own ticket schedule)
                           │                                        │
                           ▼                                        ▼
 5  Mind and agents   aria_mind/, aria_agents/     who she is, which agents exist, what each is told
@@ -30,65 +74,7 @@ Data moves along one path, and each layer talks only to the one next to it:
    Database          PostgreSQL with pgvector     the service aria-db of stacks/brain/docker-compose.yml
 ```
 
-- **The engine**, `aria_engine/`, runs the agents: chat turns, the scheduler, the ticket executor, tool calls, the allowance.
-- **A skill holds no SQL and no ORM.** It reaches the database only through `api_client`; `tests/check_architecture.py` checks it. The skills are also sorted in five levels of their own, L0 to L4: [SKILLS.md](SKILLS.md).
-- **Every model call goes through one gateway**, the LiteLLM proxy (the service `litellm`), configured from the catalog `aria_models/models.yaml`. Reasoning runs on free models of one provider; two local models on the host serve embeddings and sentiment.
-- **The dashboard**, `src/web/`, is a Flask application that shows what the API answers.
-
-The pages of [docs/reference/](docs/reference/) are generated from the live code and catalogs, and a test fails when they are out of date. Read those pages for the current routes, tables, tools, jobs and models; do not treat a historical count as a limit or a version. The longer explanation is [ARCHITECTURE.md](ARCHITECTURE.md), which also lists [what she is built with](ARCHITECTURE.md#built-with).
-
-## What she can do
-
-**Memory.** Key-value memories, semantic memories searched by vector, a working memory with checkpoints and a knowledge graph, all in PostgreSQL.
-
-- Text is embedded in one place, `aria_engine/embeddings.py`, by a local model. A failed embedding is reported, never replaced by an empty vector.
-- A memory can be marked as superseded by a correction. It stays readable, shows the mark, and the mark can be contested. Nothing is deleted.
-- Recall follows a policy by session type and agent (`aria_engine/recall_policy.py`), and a recall log keeps for 30 days what was put into a turn, by ids.
-- A memory says whose it is, how sensitive it is (public, internal, personal or secret) and who wrote it. One filter decides what a reader gets, and an answer says how many rows were withheld.
-- The operator can open a private session: it is not archived, scored or used as a source of memories. When it ends, its messages and the work it handed to other agents are deleted.
-- What the owner says in a chat stays there. One exception, line by line: a direction, one short sentence she notes and he can delete, is read by all her sessions but the isolated publisher ([how it works](docs/operations/runbook.md#directions)).
-- Tickets, conversations and days become short snippets that link to their source; the longer rows they replace are hidden from search, not deleted.
-- The dashboard has a review queue and browse pages for memory. An operator command removes exact copies of a semantic memory, after exporting them.
-
-**Tickets.** A ticket is the unit of work. States, kinds, checks and limits are one catalog, `aria_engine/tickets/tickets.yaml`.
-
-- A goal or a proposal she writes is also a ticket, written in the same transaction. Experiments and fact-check claims are ticket kinds too.
-- A ticket carries criteria with two marks: met according to the agent, and verified by a check that only the server writes.
-- An executor runs the tickets she queues, and nothing else. She can put a ticket on her own schedule: every day, every week, or once.
-- `GET /tickets/<id>/cost` says what a ticket cost in provider requests and tokens.
-
-**Skills.** A skill is a folder under `aria_skills/` with a manifest, its code and a guide she can read. Among them: tickets, goals, working memory, knowledge graph, search over all her stores, delegation to specialist agents and roundtables, a headless browser, fact-checking, experiments, security scans, a test runner, posting to the social platforms she is given keys for. She can read her own source, and she writes only under `aria_memories/`. The full list with every argument: [docs/reference/tools.md](docs/reference/tools.md).
-
-**The model gateway and her allowance.** The free models of the provider are limited to a number of requests per day. The engine reads that limit from the provider and shares it out, as the `allowance:` block of `aria_models/models.yaml` says: a tenth is reserved for the operator's chat, a fifth for the jobs the operator scheduled, and the rest is hers. A quarter of her share is there at 00:00 UTC and the rest refills evenly through the day. She can move requests inside her own share: hold some back for a larger task, or bring part of the day's refill forward. A work cycle that has no room is skipped, not failed.
-
-**Guards and security events.** The guards are code, not instructions in a prompt:
-
-- every request of a turn is signed with the identity of its agent (`aria_engine/turn_signing.py`);
-- a consent gate holds a high-impact call, such as a change to the job schedule, until the operator agrees;
-- the allowance, the memory scopes, the private session and the limit of her writes to `aria_memories/` each refuse what they must;
-- the skill `input_guard` and the middleware of the API scan what comes in.
-
-A refusal is stored as one security event under the name of its guard, and the Security page lists the guards with their events. Schema changes are numbered steps that each run once. One generated inventory lists every package, image, model and front-end library with its licence: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). A job that looks the inventory up in a public advisory database is built and ships disabled.
-
-**The dashboard.** The header shows Home, Chat and five menus: Memory, Work, Agents, Operations and Settings. Pages that belong together form a family, and each page of a family shows the others as a strip of tabs.
-
-In scheduled-session chat transcripts (including archives), user messages of at least 1,000 Unicode code points have a manual disclosure named for the job recorded in the session metadata, or “Scheduled message” when no name is recorded. They start fully visible: click the header, or focus it and press Enter or Space, to collapse or expand the message. The choice is retained for recently toggled, identified messages while the page remains open. This is a display-only control, not a claim that the message was generated by a job; existing rows do not record that provenance. Ordinary interactive chat is unchanged, and no prompts, stored messages or job results are modified.
-
-- A chat takes files: text, Markdown, CSV, JSON, PDF, PNG, JPEG and WebP. Work handed to another agent shows as a card.
-- Home opens with headline figures, the ticket activity chart and the live architecture diagram.
-- Tickets is the one work page: the activity chart first, then views by kind, and proposals are decided there.
-- Architecture draws the live diagram from `GET /flow`; a box opens with its own figures, read from `GET /flow/node/{id}`.
-- How memory works (Operations, How she works) draws the way of a memory by the same rules, from `GET /memory-flow`: sources, processing, stores, reading and who uses it. A new kind of memory, store or job appears by itself. Home shows it too.
-- Soul and identity (Operations, How she works) draws from `GET /identity-flow` which files, guidance and additions each agent gets, what comes back, and the hard rules held by code.
-- Agents is one page with tabs, and Models is one page with tabs.
-- Patterns ranks what recurs in her tickets, job runs, tool calls and memories, read from its own store. Performance shows each run of her review jobs.
-
-**Built, and switched off until a maintenance window.**
-
-- Deferred loading of tools and reference sections (`aria_engine/deferred.py`): off unless `ARIA_DEFERRED_LOADING` is set.
-- Reading goals and proposals from ticket rows: the setting `GOALS_READ_FROM_TICKETS` is unset. Today a goal is written to both stores and read from the goal table.
-- A history of the files of her workspace: it needs the git program in the API image and the setting `ARIA_WORKSPACE_GIT_DIR`. Until then the tool answers that history is not available.
-- Front-end libraries served by the dashboard itself (`src/web/static/vendor/`): the pages still load them from public CDNs.
+Every model call goes through one gateway (LiteLLM). She thinks with free models of one provider; local models on the machine turn text into vectors and read its mood. The pages of [docs/reference/](docs/reference/) are generated from the code, and a test fails when they are out of date. More: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Quick Start
 
@@ -117,12 +103,12 @@ She then starts working on her own: the first work cycle runs 15 minutes after t
 | Moonshot | A call to a paid model chosen by name, with its key set | The same |
 | Moltbook | When the publishing agent posts or reads there, with its key set | The text of the post or comment |
 | Molt Church | When a tool of that skill is called, with its key set | The text sent there |
-| Telegram | When the bot token is set | The messages she sends to the configured chat |
+| Telegram | When the bot token is set | Her messages to the configured chat, and what you write to her there |
 | X | When its credentials are set; a paid API with its own budget setting | The text she posts |
 | CoinGecko | When a market-data tool is called | The symbols asked for |
 | httpbin.org | When the health skill tests the way out | A request without content; the answer is the public address of the machine |
 | The web sites she opens | When a browser tool is called | Page requests from the headless browser |
-| Public CDNs (jsDelivr, cdnjs, unpkg, Google Fonts, Plotly) | When a person opens the dashboard | That person's browser asks them for script, style and font files |
+| api.osv.dev | Once a day, by the job `advisory_watch` | Names and versions of the installed packages, to look up known weaknesses |
 
 Keys, tokens and the names of these settings: `stacks/brain/.env.example`.
 
@@ -167,4 +153,4 @@ Before these comes decision 0: Aria is autonomous and stays so. A change is addi
 
 **Licence.** Source Available License. Use for learning, teaching, academic research, personal non-commercial projects and portfolio demonstration is free. Commercial use needs a licence from the owner. [LICENSE](LICENSE) holds the terms and says how to ask.
 
-**Status, 20 December 2026.** Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust, and publish none of its ports.
+**Status, 23 December 2026, version 4.1.** Aria is one operator's running system and is not yet offered for installation by others. If you run it, keep it on a machine and a network you trust. The dashboard has no login: never make its ports reachable from the internet. Your own devices can reach it over a private network such as Tailscale (`TAILNET_NAME` in `stacks/brain/.env.example`).

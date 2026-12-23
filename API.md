@@ -1,6 +1,6 @@
 # Aria Blue ⚡️ — API & Dashboard
 
-## API — FastAPI v3.0
+## API — FastAPI
 
 Aria's backend is a FastAPI application with async SQLAlchemy 2.0 ORM, psycopg 3 driver, and Strawberry GraphQL.
 
@@ -96,17 +96,17 @@ The Flask app includes a reverse proxy for seamless `/api/*` forwarding.
 
 ### Pages
 
-The header shows Home, Chat and five menus. Pages that belong together form a family: the header shows a family as one entry, and each of its pages shows the others as a strip of tabs. As of 19 December 2026:
+The header shows Home, Chat and five menus. Pages that belong together form a family: the header shows a family as one entry, and each of its pages shows the others as a strip of tabs. As of version 4.1:
 
 | Menu | Families and pages |
 |---|---|
-| Home | Headline figures, the ticket activity chart, the live architecture diagram |
+| Home | Headline figures, the ticket activity chart, the three live diagrams |
 | Chat | The chat with Aria and the list of sessions |
-| Memory | Search; Browse (Memories, Semantic, Working, By class, Library, Records); Journal (Activities, Thoughts, Timeline); Graphs (Knowledge graph, Memory graph, Embedding clusters); Health (Memory health, Review queue, Consolidation, Memory cache, Knowledge graph queries) |
-| Work | Tickets (Tickets, Sprint board, Proposals); Insights (Lessons, Patterns, Sentiment); Creative Pulse; Social (Social, Sources, Roundtable, RPG) |
-| Agents | Agents; Sessions; Focus profiles; Skills (Health, Graph, Stats) |
-| Operations | Architecture; Schedule (Cron jobs, Queue manager, Allowance and failed jobs); Health (System health, Heartbeat, Performance); API docs |
-| Settings | Models; Security; Soul & Identity |
+| Memory | Search; Browse (Memories, Semantic, Working, By class, Library, Records, Activities, Thoughts, Directions); Graphs (Knowledge graph, Memory graph, Embedding clusters, Timeline); Health (Memory health, Review queue, Consolidation, Memory cache, Knowledge graph queries) |
+| Work | Results to read; Tickets (Tickets, Sprint board, Proposals); Insights (Lessons, Patterns, Sentiment); Creative Pulse; Social (Social, Sources, Roundtable, RPG) |
+| Agents | Agents; Models; Sessions; Focus profiles; Skills (Health, Graph, Stats) |
+| Operations | How she works (Architecture, How memory works, Soul and identity); Schedule (Cron jobs, Allowance and failed jobs); Health (System health, Heartbeat, Self-reviews); API docs |
+| Settings | Security; Soul & Identity |
 
 Tickets is the one work page. Agents is one page with tabs, and so is Models. The Operations Hub and the Services page were folded in on 19 December 2026: `/operations` leads to Home and `/services` to the Architecture page.
 

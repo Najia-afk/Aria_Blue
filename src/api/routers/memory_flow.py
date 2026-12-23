@@ -482,6 +482,10 @@ def schedule_words(schedule: str | None) -> str:
     fields = str(schedule or "").split()
     if len(fields) == 1 and fields[0][:-1].isdigit() and fields[0][-1] in "mh":
         return f"every {fields[0][:-1]} {'min' if fields[0][-1] == 'm' else 'h'}"
+    if len(fields) == 6 and fields[3:] == ["*"] * 3 and "," in fields[2] and fields[2].replace(",", "").isdigit():
+        hours = [int(hour) for hour in fields[2].split(",") if hour]
+        if hours == list(range(0, 24, 24 // len(hours))):
+            return f"every {24 // len(hours)} h"
     if len(fields) != 6 or not fields[1].isdigit() or fields[3:5] != ["*", "*"]:
         return str(schedule or "")
     minute, hour, day = fields[1], fields[2], fields[5]
