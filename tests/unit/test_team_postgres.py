@@ -2,11 +2,12 @@
 import asyncio
 import hashlib
 import uuid
+from datetime import datetime, timezone
 from types import SimpleNamespace
 
 import httpx
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 
 from tests.unit.test_chat_delegation_real_postgres import real_database  # noqa: F401
 from tests.unit.test_memory_refresh_postgres import factory  # noqa: F401
@@ -150,6 +151,7 @@ def test_an_agent_gets_no_skill_that_no_delegate_holds(world):
 
 def test_her_jobs_and_the_core_that_stays(world, monkeypatch):
     import cron_sync
+    from db.models import EngineCronJob
 
     async def switch(name, on, reason):
         return await world.call("PATCH", f"/jobs/{name}", {"on": on, "reason": reason})
@@ -173,7 +175,22 @@ def test_her_jobs_and_the_core_that_stays(world, monkeypatch):
         assert paused.enabled is False and paused.metadata_json["paused"]["reason"] == "Brings nothing this week"
         assert (await world.job("work_cycle")).metadata_json["core"] == "True"
 
+        async def start(name, agent="aria"):
+            answer = await world.call("POST", f"/jobs/{name}/run", {}, agent)
+            return answer.status_code, answer.json().get("detail", "")
+
+        assert "switched off" in (await start("browser_research"))[1]
         assert (await switch("browser_research", True, "Curious again")).json()["enabled"] is True
+        assert (await start("browser_research", agent="creator"))[0] == 403 and "core job" in (await start("work_cycle"))[1]
+        assert (await start("browser_research"))[0] == 202
+        assert (await world.job("browser_research")).metadata_json["run_requested"]
+        assert "at work already" in (await start("browser_research"))[1]
+        async with world.factory() as db:  # the scheduler took it and it ended
+            await db.execute(update(EngineCronJob).where(EngineCronJob.id == "browser_research").values(
+                metadata_json={}, last_run_at=datetime.now(timezone.utc), last_status="success"))
+            await db.commit()
+        assert "less than an hour ago" in (await start("browser_research"))[1]
+
         assert (await world.call("DELETE", "/jobs/weekly_museum")).status_code == 200
         assert await world.job("weekly_museum") is None
     asyncio.run(run())

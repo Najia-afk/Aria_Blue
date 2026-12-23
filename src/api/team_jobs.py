@@ -5,7 +5,7 @@ hers needs a roundtable that voted for it, runs at most once an hour on her own 
 compared by meaning with the jobs that exist. A pause outlives a restart: the sync of the file keeps it.
 """
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from fastapi import HTTPException
@@ -14,6 +14,7 @@ from sqlalchemy import select
 import agents_sync
 from aria_engine.allowance import CLASS_KEY
 from aria_engine.job_attributes import CORE_KEY, ICON_KEY, PAUSED_KEY
+from aria_engine.scheduler import RUN_REQUESTED_KEY
 from db.models import ActivityLog, EngineCronJob
 from team_members import ALIKE, _nearest, _vote, slug
 
@@ -91,6 +92,22 @@ async def switch_job(db, job_id: str, on: bool, reason: str) -> dict[str, Any]:
                        details={"job": job_id, "reason": reason.strip()[:300]}))
     await db.commit()
     return _shown(row)
+
+
+async def run_job(db, job_id: str) -> dict[str, Any]:
+    """Start a job now, beside its schedule: not a core one, not one that is off, and at most once an hour."""
+    row = await _job(db, job_id)
+    held, now = _held(row), datetime.now(timezone.utc)
+    if not row.enabled:
+        raise HTTPException(409, f"{job_id} is switched off, so it was not started. schedule__switch_job lets it run again if you paused it.")
+    if held.get(RUN_REQUESTED_KEY) or row.last_status == "running":
+        raise HTTPException(409, f"{job_id} is starting or at work already. Nothing was added.")
+    if row.last_run_at and now - row.last_run_at < timedelta(hours=1):
+        raise HTTPException(409, f"{job_id} ran at {row.last_run_at:%H:%M} UTC, less than an hour ago. It was not started again.")
+    row.metadata_json = {**held, RUN_REQUESTED_KEY: now.isoformat()}
+    db.add(ActivityLog(action="team.job_started", skill="schedule", success=True, details={"job": job_id}))
+    await db.commit()
+    return {**_shown(row), "starts": "Within a minute, in a session of its own. How it went: schedule__list_jobs (last_run_at, last_status)."}
 
 
 async def delete_job(db, job_id: str) -> dict[str, Any]:

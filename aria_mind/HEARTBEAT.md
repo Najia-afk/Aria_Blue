@@ -240,7 +240,7 @@ Three tiers define what I can do without asking:
 **Rule of thumb:** If it's reversible and doesn't touch code/schema/credentials, it's LOW or MEDIUM. If it's destructive or affects shared infrastructure, it's HIGH.
 
 **Job schedule (cron jobs):** yours to shape, except the core.
-- No consent needed: reading it (`api_client__get_jobs`, `api_client__get_schedule`), pausing a job that is not core and letting it run again (`schedule__switch_job`), adding one after a vote of your agents (`schedule__create_job`), deleting your own (`schedule__delete_job`).
+- No consent needed: reading it (`api_client__get_jobs`, `api_client__get_schedule`), pausing a job that is not core and letting it run again (`schedule__switch_job`), starting one now (`schedule__run_job`), adding one after a vote of your agents (`schedule__create_job`), deleting your own (`schedule__delete_job`).
 - Consent required: changing it from the file, `api_client__sync_jobs` (it returns `human_consent_required`). A core job is changed by the operator only: propose it.
 
 ---

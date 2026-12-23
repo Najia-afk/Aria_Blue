@@ -16,7 +16,7 @@ UNANSWERED = "no_answer"
 EMPTY, PRINTED = "empty", "printed_call"
 # What the model is told when it is asked once more.
 ASK_AGAIN = {
-    EMPTY: ("Your last answer was empty. Give now the answer this task asks for, in the form it asks for (a letter stays a "
+    EMPTY: ("Your last answer was empty. If a tool result asks for a next step you have not taken, take it first with its tool. Then give the answer this task asks for, in the form it asks for (a letter stays a "
             "letter): from what you have read, with nothing about this notice or the job. Say in it what you could not find."),
     PRINTED: ("Your last answer was a tool call written as text. It was not run: text is never run. Make the call through "
               "the tool interface if you still need it, or give now the answer this task asks for, in the form it asks for."),

@@ -84,6 +84,12 @@ async def switch_job(job_id: str, body: JobSwitch, db: AsyncSession = Depends(ge
     return await team_jobs.switch_job(db, job_id, body.on, body.reason)
 
 
+@router.post("/jobs/{job_id}/run", status_code=202, dependencies=[Depends(_may_change_the_team)])
+async def run_job(job_id: str, db: AsyncSession = Depends(get_db)):
+    """Start a job that is not core now, at most once an hour."""
+    return await team_jobs.run_job(db, job_id)
+
+
 @router.delete("/jobs/{job_id}", dependencies=[Depends(_may_change_the_team)])
 async def delete_job(job_id: str, db: AsyncSession = Depends(get_db)):
     """Delete a job she added; one of the project can only be paused."""

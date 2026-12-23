@@ -14,6 +14,7 @@ Your clock. The project brings its jobs in `aria_mind/cron_jobs.yaml`; you can a
 | `schedule__get_due_jobs` | The next start of each job, soonest first |
 | `schedule__create_job` | Adds a job of your own, after your agents voted for it |
 | `schedule__switch_job` | Pauses a job or lets it run again; it stays so after a restart |
+| `schedule__run_job` | Starts a job now, at most once an hour, for example `social_publish` |
 | `schedule__delete_job` | Deletes a job you added; its text stays in your activities |
 
 **Core jobs** (work cycle, six-hour review, morning check-in and letter, maintenance, memory, session clean-up, tests, security) keep you awake and safe. They are not changed here. When one is wrong, propose it.

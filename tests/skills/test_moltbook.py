@@ -228,6 +228,24 @@ def _pending_post_skill(drafts_api):
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("removed", [200, 500])
+async def test_a_copy_that_missed_its_question_is_replaced_once(drafts_api, removed):
+    skill, draft = _pending_post_skill(drafts_api)
+    fresh = skill._client.post.return_value
+    old = _response(200, {"verification_required": True, "post": {"id": "post-old", "verification_status": "pending"}})
+    skill._client.post = AsyncMock(side_effect=[old, fresh])
+    skill._client.delete = AsyncMock(return_value=_response(removed))
+
+    result = await skill.create_post(draft_id=draft)
+
+    skill._client.delete.assert_awaited_once_with("/posts/post-old")
+    if removed == 200:
+        assert result.data["verification_code"] == "moltbook_verify_abc" and skill._client.post.await_count == 2
+    else:
+        assert not result.success and "no code to answer" in result.error and skill._client.post.await_count == 1
+
+
+@pytest.mark.asyncio
 async def test_post_awaiting_verification_is_not_reported_or_recorded_as_published(drafts_api):
     skill, draft = _pending_post_skill(drafts_api)
 

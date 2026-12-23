@@ -8,6 +8,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- `schedule__run_job` (`POST /engine/team/jobs/{id}/run`): Aria starts a job that is not core now, at most once an hour. This is how she has the
+  isolated publisher post without waiting for its time.
+- `scripts/x_authorize.py` serves a small PowerShell script, so X can be connected from a browser on a Windows PC with one pasted line.
+
+### Fixed
+- A post stayed hidden on Moltbook when the model ended its turn with an empty answer before it answered the verification question. The turn
+  that is asked once more is now told to take an open next step first.
+- Such a hidden post could never go out again, because Moltbook answers the same text with the old copy and no new question. The `moltbook`
+  skill now deletes its own never-visible copy and sends the post once more.
+
 ---
 
 ## [4.2.0] — 2026-12-23 — Open source, and hers to shape

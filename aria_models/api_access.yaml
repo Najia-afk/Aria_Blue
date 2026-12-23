@@ -113,5 +113,5 @@ closed:
   - {start: /admin/, why: "Files of the owner's pages. Yours: api_client__read_artifact, api_client__read_source."}
   - {start: /activities/, why: "What happened is not rewritten. Add a new activity that corrects it."}
   - {start: /thoughts/, why: "What you thought is not rewritten. Add a new thought."}
-  - {start: /engine/cron, why: "Jobs have their own tools: schedule__create_job, schedule__switch_job, schedule__delete_job."}
+  - {start: /engine/cron, why: "Jobs have their own tools: schedule__create_job, schedule__switch_job, schedule__run_job, schedule__delete_job."}
   - {start: /engine/focus, why: "Personas have their own tools: focus__activate, agent_manager__create_persona."}

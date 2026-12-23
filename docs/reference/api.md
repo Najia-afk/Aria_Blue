@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-423 routes. Every path is below the root path `/api` of the app.
+424 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -668,6 +668,7 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/engine/team/agents` | `add_agent` | api + _may_change_the_team |
 | POST | `/engine/team/jobs` | `add_job` | api + _may_change_the_team |
 | PATCH | `/engine/team/jobs/{job_id}` | `switch_job` | api + _may_change_the_team |
+| POST | `/engine/team/jobs/{job_id}/run` | `run_job` | api + _may_change_the_team |
 | DELETE | `/engine/team/jobs/{job_id}` | `delete_job` | api + _may_change_the_team |
 | DELETE | `/engine/team/{name}` | `retire` | api + _may_change_the_team |
 

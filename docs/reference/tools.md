@@ -3,7 +3,7 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-386 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+387 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
@@ -41,7 +41,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `rpg_campaign` | 3 | 22 | `api_client` | — |
 | `rpg_pathfinder` | 3 | 15 | `api_client` | active |
 | `sandbox` | 3 | 4 | `api_client` | active |
-| `schedule` | 4 | 5 | `api_client` | active |
+| `schedule` | 4 | 6 | `api_client` | active |
 | `security_scan` | 3 | 6 | `api_client` | active |
 | `sentiment_analysis` | 3 | 4 | `api_client` | active |
 | `session_manager` | 2 | 7 | — | active |
@@ -611,6 +611,7 @@ Read Aria's scheduled jobs (read-only). Cron jobs are registered by the operator
 | `schedule__get_due_jobs` | — | Read the next start of every enabled job, soonest first (next_jobs: id, name, next_run_at). due_jobs is always empty: the scheduler starts each job at its time itself, so no job waits for you to star… |
 | `schedule__create_job` | `name`*, `schedule`*, `text`*, `agent`, `max_minutes`, `roundtable_id`, `emoji` | Add a job of your own: work that should come back by itself. First run agent_manager__start_roundtable with a topic that begins 'New job: <name>', says what it brings, how often, what it costs and ho… |
 | `schedule__switch_job` | `job_id`*, `on`*, `reason`* | Pause a job that brings nothing now, or let it run again. Not for core jobs. It stays so after a restart. |
+| `schedule__run_job` | `job_id`* | Start a job now instead of waiting for its time, at most once an hour. This is how you have the publisher post: social_publish sends the newest Moltbook draft and answers, social_x the X draft; socia… |
 | `schedule__delete_job` | `job_id`* | Delete a job you added yourself. Its text stays in your activities. A job of the project can only be paused. |
 
 ## security_scan

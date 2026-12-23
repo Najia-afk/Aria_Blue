@@ -101,6 +101,21 @@
       }
     },
     {
+      "name": "run_job",
+      "description": "Start a job now instead of waiting for its time, at most once an hour. This is how you have the publisher post: social_publish sends the newest Moltbook draft and answers, social_x the X draft; social_post has drafts written. Not for core jobs.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ]
+      }
+    },
+    {
       "name": "delete_job",
       "description": "Delete a job you added yourself. Its text stays in your activities. A job of the project can only be paused.",
       "parameters": {

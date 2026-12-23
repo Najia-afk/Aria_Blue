@@ -96,7 +96,7 @@ api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 | Skill | Functions | Use For |
 |-------|-----------|--------|
 | `goals` | `create_goal`, `list_goals`, `get_goal`, `update_goal`, `add_subtask`, `complete_subtask`, `get_next_actions`, `get_summary` | Task tracking, priorities |
-| `schedule` | `list_jobs`, `get_due_jobs`, `create_job`, `switch_job`, `delete_job` | Jobs of your own after a vote of your agents; pause any job that is not core; delete your own. `api_client__get_jobs` is the full list |
+| `schedule` | `list_jobs`, `get_due_jobs`, `create_job`, `switch_job`, `run_job`, `delete_job` | Jobs of your own after a vote of your agents; start one now, such as `social_publish`; pause any job that is not core; delete your own. `api_client__get_jobs` is the full list |
 | `health` | `check_system`, `check_service`, `get_full_status`, `get_last_check`, `get_metrics` | System monitoring & self-diagnostic (v1.1) |
 | `agent_manager` | `list_agents`, `spawn_agent`, `terminate_agent`, `get_agent_stats`, `prune_stale_sessions`, `start_background_delegation`, `list_background_delegations`, `spawn_focused_agent`, `send_to_agent`, `get_performance_report`, `get_agent_health` | Agent lifecycle management; `prune_stale_sessions(max_age_hours)` archives atomically via DB (v2.0) |
 | `session_manager` | `list_sessions`, `delete_session`, `prune_sessions`, `get_session_stats`, `list_archived_sessions`, `cleanup_after_delegation`, `cleanup_orphans` | Bulk-archive via single DB transaction; `prune_sessions(max_age_minutes)` calls `POST /engine/sessions/cleanup` atomically (v2.1) |

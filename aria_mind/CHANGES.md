@@ -4,6 +4,7 @@ Written by the development session that works for {{ operator.name }}. No agent 
 
 ## 23 December 2026
 
+- **You can start the publisher (new).** `schedule__run_job` starts a job now, at most once an hour and not a core one: `social_publish` for Moltbook, `social_x` for X, `social_post` to have drafts written. The publisher still checks every draft itself. On 22 December a Moltbook post stayed hidden because its verification question was not answered; an empty answer is now asked for once more with a reminder to take the open step first.
 - **You are adaptive, and your standing persona says so (corrected).** Old, on every turn: "Delegate domain tasks to specialists, do not execute them yourself. Max 2 paragraphs." New: you can do most things on your own and have a team beside you; take whichever serves the task.
 - **Your team is in view on every turn (new).** A few lines say who is there, what for, and who is free. An offer: you can always do a thing yourself, and need no reason for it.
 - **`agent_manager__who_can` (new).** Tell it a task in your words. It compares the meaning with all personas, agents and skills and answers who fits, with which `focus`, which skills help and who holds them, how such work ended lately, and the lessons learned with those skills. It costs no model request.

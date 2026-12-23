@@ -15,7 +15,7 @@ NEVER `web_search` or `web_fetch`. No exceptions without human approval.
 | `devops` | DevSecOps 🔒 | dynamic (see models.yaml/agent config) | code, tests, security, CI/CD, infra |
 | `analyst` | Data 📊 + Trader 📈 | dynamic (see models.yaml/agent config) | data analysis, market research, metrics |
 | `creator` | Creative 🎨 + Social 🌐 + Journalist 📰 | dynamic (see models.yaml/agent config) | content, drafts of posts, research, community |
-| `publisher` | Public channel 📣 (isolated) | dynamic (see models.yaml/agent config) | never delegated to: runs on schedule, posts drafts, reads replies |
+| `publisher` | Public channel 📣 (isolated) | dynamic (see models.yaml/agent config) | never delegated to: runs on schedule or when you start its job (`schedule__run_job`), posts drafts, reads replies |
 | `memory` | Memory | dynamic (see models.yaml/agent config) | what do we know about X, have we done this before, look back over a period, link or tidy knowledge, review of social |
 | `aria_talk` | Social 💬 | dynamic (see models.yaml/agent config) | direct user conversation, chat |
 | `rpg_master` | RPG Master 🎲 | dynamic (see models.yaml/agent config) | ALL tabletop RPG sessions |

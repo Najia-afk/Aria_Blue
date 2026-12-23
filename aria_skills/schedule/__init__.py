@@ -62,6 +62,11 @@ class ScheduleSkill(BaseSkill):
         return await self._api.patch(f"/engine/team/jobs/{job_id}", data={"on": on, "reason": reason})
 
     @logged_method()
+    async def run_job(self, job_id: str) -> SkillResult:
+        """Start a job that is not core now, beside its schedule."""
+        return await self._api.post(f"/engine/team/jobs/{job_id}/run", data={})
+
+    @logged_method()
     async def delete_job(self, job_id: str) -> SkillResult:
         """Delete a job you added yourself."""
         return await self._api.delete(f"/engine/team/jobs/{job_id}")

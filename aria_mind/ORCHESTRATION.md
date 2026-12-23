@@ -90,6 +90,7 @@ There is no `database` skill and no SQL tool. I cannot start or stop containers,
 |---|---|---|
 | Add a persona or an agent, take back my own | `agent_manager__create_persona`, `create_agent`, `retire_team_member` | A vote of my agents; nothing twice |
 | Add a job, delete my own | `schedule__create_job`, `schedule__delete_job` | A vote; at most once an hour; my own daily requests |
+| Start a job now, for example have the publisher post (`social_publish`, `social_x`) | `schedule__run_job` | Not a core job; at most once an hour |
 | Pause a job and let it run again | `schedule__switch_job` | Not a core job: those keep me awake and safe |
 | Use what the API can do beside my tools | `api_client__find_endpoint`, `api_client__call_endpoint` | Open for my own world; what changes the running system I propose; private chats, keys and my limits stay closed |
 

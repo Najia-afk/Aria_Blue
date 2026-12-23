@@ -241,6 +241,11 @@ class MoltbookSkill(BaseSkill):
                 payload["url"] = url
 
             resp = await self._client.post("/posts", json=payload)
+            hidden = self._hidden_copy(resp)
+            if hidden:
+                removed = await self._client.delete(f"/posts/{hidden}")
+                if removed.status_code in (200, 204):
+                    resp = await self._client.post("/posts", json=payload)
 
             if resp.status_code in (200, 201):
                 data = resp.json()
@@ -701,6 +706,20 @@ class MoltbookSkill(BaseSkill):
     # Verification Challenge Solver
     # ------------------------------------------------------------------
 
+    @staticmethod
+    def _hidden_copy(resp) -> str | None:
+        """The id of an earlier copy of this post that was never confirmed, or None.
+
+        Moltbook answers a post it knows with the copy it has. When that one missed its question it stays
+        hidden and gets no new question, so the text could never be published.
+        """
+        if resp.status_code not in (200, 201):
+            return None
+        post = resp.json().get("post") or {}
+        if post.get("verification_status") not in ("pending", "failed") or (post.get("verification") or {}).get("challenge_text"):
+            return None
+        return post.get("id")
+
     def _hold_for_verification(self, data: dict, item: dict, pending: dict) -> SkillResult | None:
         """Moltbook hides new content until an arithmetic question is answered.
 
@@ -714,7 +733,8 @@ class MoltbookSkill(BaseSkill):
         code = verification.get("verification_code")
         raw = verification.get("challenge_text", "")
         if not code or not raw:
-            return SkillResult.fail("Moltbook asked for verification but sent no question; nothing is visible.")
+            return SkillResult.fail("Moltbook asked for verification but sent no question, so there is no code to answer: do not call "
+                                    "moltbook__verify_challenge. Nothing is visible; leave the draft and report this.")
         self._pending[code] = pending
         readable = " ".join(t for t in (re.sub(r"[^a-zA-Z0-9]", "", w).lower() for w in raw.split()) if t)
         return SkillResult.ok({
