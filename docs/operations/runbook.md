@@ -38,10 +38,12 @@ vectors are at least 88 % alike (`src/api/memory_links.py`). A memory without a 
 
 - A change made on the Cron Jobs page reaches the engine within 30 seconds, without a restart. `aria_mind/cron_jobs.yaml`
   is read when `aria-api` starts and by `POST /jobs/sync`.
-- Times are UTC. In the weekday field 0 and 7 are Sunday.
+- Times are UTC, unless the schedule begins with a time zone: `CRON_TZ=Europe/Zurich 0 30 7 * * *`. In the weekday field 0 and 7 are Sunday.
 - An interval such as `12h` counts from the last run, so a restart does not begin it again.
 - A job with `catch_up: true` runs once after a start when its time went by while nothing ran.
 - "Run now" also runs a disabled job.
+- A job with `deliver_to: owner_telegram` sends its answer to the owner's chat once a day. The day is marked before the
+  message goes out (`delivered_day` in the metadata of its row), so a crash loses a letter and never sends two.
 
 ## Interrupted answers
 

@@ -157,7 +157,7 @@ def _compute_next_run_at(
         if next_dt is not None:
             if next_dt.tzinfo is None:
                 return next_dt.replace(tzinfo=timezone.utc)
-            return next_dt
+            return next_dt.astimezone(timezone.utc)
     except Exception:
         pass
 
@@ -167,7 +167,7 @@ def _compute_next_run_at(
         if next_dt is not None:
             if next_dt.tzinfo is None:
                 return next_dt.replace(tzinfo=timezone.utc)
-            return next_dt
+            return next_dt.astimezone(timezone.utc)
     except Exception:
         return None
 

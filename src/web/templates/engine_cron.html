@@ -111,7 +111,7 @@
             <div class="row-3">
                 <div>
                     <label>Schedule</label>
-                    <input type="text" id="jobSchedule" required placeholder="15m, 1h, or 0 0 6 * * *">
+                    <input type="text" id="jobSchedule" required placeholder="15m, 1h, 0 0 6 * * * (UTC), or CRON_TZ=Europe/Zurich 0 30 7 * * *">
                 </div>
                 <div>
                     <label>Session Mode</label>
@@ -179,13 +179,6 @@
 {% block extra_js %}
 <script>
 const API_BASE = API_BASE_URL + '/engine/cron';
-function humanSchedule(schedule) {
-    if (schedule.endsWith('m')) return `Every ${schedule.slice(0, -1)} min`;
-    if (schedule.endsWith('h')) return `Every ${schedule.slice(0, -1)} hr`;
-    if (schedule.endsWith('s')) return `Every ${schedule.slice(0, -1)} sec`;
-    return schedule;
-}
-
 function statusBadge(status) {
     const cls = {
         success: 'status-success', failed: 'status-failed',
@@ -247,7 +240,7 @@ async function refreshJobs() {
                            onchange="toggleJob('${j.id}', this.checked)">
                 </td>
                 <td><strong>${j.name}</strong><br><small style="color:var(--text-muted);">${j.id}</small>${j.payload ? `<br><small class="job-payload" style="color:#888;font-size:0.71rem;font-style:italic;" title="${j.payload.replace(/"/g, '&quot;')}">${j.payload.slice(0, 90)}${j.payload.length > 90 ? '…' : ''}</small>` : ''}</td>
-                <td>${j.schedule}<br><small class="schedule-human">${humanSchedule(j.schedule)}</small></td>
+                <td>${escapeHtml(j.schedule)}<br><small class="schedule-human">${escapeHtml(scheduleText(j.schedule))}</small></td>
                 <td><code>${j.agent_id}</code></td>
                 <td><small>${timeAgo(j.last_run_at)}</small></td>
                 <td>${statusBadge(j.last_status)}</td>

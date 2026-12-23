@@ -37,8 +37,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
+- The owner's Telegram chat is not archived within 72 hours of its last message; the clean-up jobs took it after 12.
+- The check of outgoing text sees a private address at the end of a sentence.
 
 ### Added
+- Job `morning_letter` (07:30 in Zurich): Aria writes to the owner on Telegram: up to three checked news items, her
+  yesterday and one question. Sent once a day, not when it is more than three hours late, and stored in the Telegram chat.
+- Job `world_check` (06:50 in Zurich): another agent opens each address of the news digest and writes what the page
+  supports. A link it does not support does not go out in the letter.
+- `deliver_to: owner_telegram`: a job's answer is sent to the owner's chat.
+- A job's schedule may name a time zone: `CRON_TZ=Europe/Zurich 0 30 7 * * *`. Without one it is UTC, as before.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.
@@ -56,6 +64,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Settings that nothing read: the X cookie login, SMTP, NUC and Tor proxy names.
 
 ### Changed
+- `world_watch` runs at 06:15 in Zurich instead of 07:30 UTC, and after a start when its time was missed. Each day it adds
+  AI policy, security or sustainability, in turn.
 - The knowledge graph query log is kept for 90 days.
 - A turn started by an external peer has no tools and no slash commands.
 - Entity and traversal caches default to 24 hours, with scoped keys, source-age metadata, refresh race guards and immediate local invalidation. Other processes can remain stale until expiry or explicit refresh.

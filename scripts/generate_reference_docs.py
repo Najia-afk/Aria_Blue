@@ -255,12 +255,12 @@ def jobs_page(root: Path) -> str:
     jobs = _jobs(root)
     rows = [[f"`{job['name']}`", f"every {job['every']}" if job.get("every") else f"`{job.get('cron', '')}`",
              f"`{job.get('agent', '')}`", job.get("request_class", ""), "yes" if job.get("enabled", True) else "no",
-             job.get("session", ""), job.get("delivery", ""), job.get("max_duration_seconds", "")]
+             job.get("session", ""), job.get("deliver_to", "none"), job.get("max_duration_seconds", "")]
             for job in jobs]
     body = [
-        f"{len(jobs)} jobs, {sum(row[4] == 'yes' for row in rows)} enabled. Times are UTC; a schedule in code "
-        "form has six fields: second, minute, hour, day of month, month, day of week. The text each job sends "
-        "is in the file itself.", "",
+        f"{len(jobs)} jobs, {sum(row[4] == 'yes' for row in rows)} enabled. Times are UTC unless the "
+        "schedule names a time zone (`CRON_TZ=`); a schedule in code form has six fields: second, minute, hour, "
+        "day of month, month, day of week. The text each job sends is in the file itself.", "",
         *_table(["Job", "Schedule", "Agent", "Request class", "Enabled", "Session", "Delivery", "Limit (s)"], rows),
     ]
     return _page("Scheduled jobs", "`aria_mind/cron_jobs.yaml`", "../index.md", body)

@@ -647,6 +647,44 @@ def test_an_interval_counts_from_the_last_run_not_from_the_start(schedule, last,
         assert parse_schedule(schedule, first_run=first).get_next_fire_time(None, NOW) == first
 
 
+ZURICH = "CRON_TZ=Europe/Zurich 0 30 7 * * *"
+
+
+@pytest.mark.parametrize("after, due", [
+    ((2026, 3, 27, 12), (2026, 3, 28, 6, 30)),    # winter: UTC+1
+    ((2026, 3, 28, 12), (2026, 3, 29, 5, 30)),    # the day summer time begins
+    ((2026, 7, 1, 0), (2026, 7, 1, 5, 30)),
+    ((2026, 10, 24, 12), (2026, 10, 25, 6, 30)),  # the day it ends
+    ((2026, 10, 25, 12), (2026, 10, 26, 6, 30)),
+])
+def test_a_schedule_with_a_time_zone_keeps_its_hour_over_both_clock_changes(after, due):
+    from routers import operations
+
+    after, due = datetime(*after, tzinfo=timezone.utc), datetime(*due, tzinfo=timezone.utc)
+    assert parse_schedule(ZURICH).get_next_fire_time(None, after) == due
+    for compute in (EngineScheduler._compute_next_run_at, operations._compute_next_run_at):
+        shown = compute(ZURICH, None, after)
+        assert shown == due and shown.utcoffset() == timedelta(0)
+    assert _missed_run(ZURICH, after, due + timedelta(minutes=2)) and not _missed_run(ZURICH, after, due)
+    assert not _missed_run(ZURICH, due + timedelta(seconds=1), due + timedelta(hours=12))
+
+
+@pytest.mark.parametrize("schedule, says", [
+    ("CRON_TZ=Europe/Zurch 0 30 7 * * *", "Unknown time zone 'Europe/Zurch'"),
+    ("CRON_TZ= 0 30 7 * * *", "Unknown time zone ''"),
+    ("CRON_TZ=../../etc/passwd 0 30 7 * * *", "Unknown time zone"),
+    ("CRON_TZ=Europe/Zurich 15m", "An interval has no time zone"),
+    ("CRON_TZ=Europe/Zurich", "Cannot parse schedule"),
+])
+def test_a_wrong_time_zone_is_refused_in_words_also_by_the_route(schedule, says):
+    from routers.engine_cron import CronJobUpdate
+
+    with pytest.raises(SchedulerError, match=says):
+        parse_schedule(schedule)
+    with pytest.raises(ValueError, match=says):
+        CronJobUpdate(schedule=schedule)
+
+
 @pytest.mark.parametrize("schedule, last, missed", [
     ("0 0 3 * * *", NOW - timedelta(days=1, hours=18), True),
     ("0 0 3 * * *", NOW - timedelta(hours=18), False),

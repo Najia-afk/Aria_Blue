@@ -1016,7 +1016,7 @@ function cronToFrequency(expr) {
         '0 0 * * 0': 'Weekly (Sunday)',
         '0 0 1 * *': 'Monthly'
     };
-    return patterns[expr] || expr;
+    return scheduleText(expr, patterns);
 }
 
 async function loadHeartbeatData() {
@@ -1308,7 +1308,7 @@ function renderJobsGrid() {
                 <div class="job-meta">
                     <div class="job-meta-item">
                         <span class="job-meta-label">Frequency</span>
-                        <span class="job-meta-value">${job.frequency}</span>
+                        <span class="job-meta-value">${escapeHtml(job.frequency)}</span>
                     </div>
                     <div class="job-meta-item">
                         <span class="job-meta-label">Last Run</span>

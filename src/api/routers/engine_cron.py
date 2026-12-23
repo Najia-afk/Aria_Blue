@@ -49,7 +49,7 @@ class CronJobCreate(BaseModel):
     )
     schedule: str = Field(
         ...,
-        description="Cron expression (5 or 6 field) or interval shorthand (15m, 1h)",
+        description="Cron expression (5 or 6 field, UTC unless it starts with CRON_TZ=<IANA zone>) or interval shorthand (15m, 1h)",
         max_length=100,
     )
     agent_id: str = Field(

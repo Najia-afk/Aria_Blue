@@ -415,12 +415,29 @@ def _tg_load_sessions() -> dict:
     return {}
 
 
+_tg_unsaved = False  # the last change is not in the file: what is in memory is newer
+
+
 def _tg_save_sessions(sessions: dict) -> None:
+    global _tg_unsaved
     try:
         _TG_SESSIONS_FILE.parent.mkdir(parents=True, exist_ok=True)
-        _TG_SESSIONS_FILE.write_text(json.dumps(sessions, indent=2))
+        fresh = _TG_SESSIONS_FILE.with_name(f"{_TG_SESSIONS_FILE.name}.brain")
+        fresh.write_text(json.dumps(sessions, indent=2))
+        os.replace(fresh, _TG_SESSIONS_FILE)
+        _tg_unsaved = False
     except Exception as exc:
+        _tg_unsaved = True
         logger.warning(f"[telegram] could not save sessions: {exc}")
+
+
+def _tg_refresh(session_map: dict) -> None:
+    """Take over what the file says now: the engine opens the owner's chat there when it delivers the
+    morning letter to a chat that has none (aria_engine/owner_delivery.py)."""
+    if _tg_unsaved or not (known := _tg_load_sessions()):
+        return
+    session_map.clear()
+    session_map.update(known)
 
 
 def _tg_api_headers() -> dict:
@@ -431,6 +448,7 @@ def _tg_api_headers() -> dict:
 
 async def _tg_ask(chat_id: str, text: str, session_map: dict, engine_base: str, client: "_httpx.AsyncClient") -> str:
     """The answer to one message. A session that was archived or ended since is replaced once."""
+    _tg_refresh(session_map)
     for _ in range(2):
         sid = await _tg_get_or_create_session(chat_id, session_map, engine_base, client)
         answer = await client.post(
@@ -559,6 +577,7 @@ async def telegram_poll_loop() -> None:
 
                     # /reset — start a fresh session
                     if text.lower() in ("/reset", "/new", "/start"):
+                        _tg_refresh(session_map)
                         if chat_id in session_map:
                             del session_map[chat_id]
                             _tg_save_sessions(session_map)
