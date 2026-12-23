@@ -2,6 +2,7 @@
 import ast
 import asyncio
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -128,3 +129,117 @@ def test_the_manager_leaves_out_the_sessions_whose_metadata_holds_the_key(real_m
 
     assert asyncio.run(manager.list_sessions(exclude_metadata_key="started_by_session"))["sessions"] == []
     assert len(statements) == 2 and all("chat_sessions.metadata ->> " in sql and " IS NULL" in sql for sql in statements)
+
+
+def test_one_session_and_its_sub_sessions_say_whether_and_how_long_a_turn_runs(monkeypatch):
+    import routers.engine_sessions as engine_sessions
+
+    asked = []
+
+    class Manager:
+        async def get_session(self, session_id):
+            return {"session_id": session_id, "created_at": "2026-12-19T01:20:00+00:00"}
+
+        async def get_messages(self, session_id, **how):
+            asked.append(how)
+            return []
+
+        async def list_sessions_started_by(self, parents, metadata_key):
+            return {"children": [{"session_id": "s-run"}, {"session_id": "s-idle"}], "truncated": False}
+
+    async def manager():
+        return Manager()
+
+    monkeypatch.setattr(engine_sessions, "_get_manager", manager)
+    app = FastAPI()
+    app.include_router(engine_sessions.router)
+    client = TestClient(app)
+    with turns_in_progress.turn_running("s-run"):
+        monkeypatch.setitem(turns_in_progress._started, "s-run", turns_in_progress._started["s-run"] - 127)
+        detail = client.get("/engine/sessions/s-run").json()
+        children = client.get("/engine/sessions/children?parent=11111111-2222-3333-4444-555555555555").json()["children"]
+    idle = client.get("/engine/sessions/s-run").json()
+    assert (detail["turn_running"], detail["turn_seconds"]) == (True, 127)
+    assert [(c["turn_running"], c["turn_seconds"]) for c in children] == [(True, 127), (False, None)]
+    assert (idle["turn_running"], idle["turn_seconds"]) == (False, None) and not turns_in_progress._started
+
+    client.get("/engine/sessions/s-run/messages?limit=200&latest=true")
+    client.get("/engine/sessions/s-run/messages?limit=200")
+    assert asked[-2]["latest"] is True and "latest" not in asked[-1]
+
+
+def test_the_newest_messages_of_a_long_session_come_in_the_order_they_were_written(real_models):
+    from sqlalchemy.dialects import postgresql
+
+    from aria_engine.session_manager import NativeSessionManager
+
+    statements = []
+    rows = [SimpleNamespace(id=n, session_id="s", role="user", content=str(n), metadata_json=None,
+                            created_at=datetime(2026, 12, 19, 1, n, tzinfo=timezone.utc)) for n in (3, 2)]
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def execute(self, statement):
+            statements.append(str(statement.compile(dialect=postgresql.dialect())))
+            return SimpleNamespace(scalars=lambda: SimpleNamespace(all=lambda: rows))
+
+    manager = NativeSessionManager.__new__(NativeSessionManager)
+    manager._async_session = Session
+    messages = asyncio.run(manager.get_messages("11111111-2222-3333-4444-555555555555", limit=2, latest=True))
+    assert [m["content"] for m in messages] == ["2", "3"] and "created_at DESC" in statements[0]
+
+
+@pytest.mark.parametrize("held_by", ["a turn of another connection", "a turn started through the API"])
+def test_a_busy_session_answers_a_socket_message_at_once_and_keeps_the_socket_open(held_by):
+    import json
+
+    from starlette.websockets import WebSocketDisconnect, WebSocketState
+
+    from aria_engine.exceptions import SessionBusy
+    from aria_engine.streaming import StreamManager
+
+    said, taken = [], []
+
+    class Socket:
+        client_state = WebSocketState.CONNECTED
+        incoming = [{"type": "message", "content": "hello", "client_message_id": "m-1"}, {"type": "ping"}]
+
+        async def accept(self):
+            pass
+
+        async def receive_text(self):
+            if not self.incoming:
+                raise WebSocketDisconnect()
+            return json.dumps(self.incoming.pop(0))
+
+        async def send_text(self, text):
+            said.append(json.loads(text))
+
+    manager = StreamManager.__new__(StreamManager)
+    manager._active_connections, manager._session_locks = {}, {}
+    manager.config = SimpleNamespace(ws_ping_interval=60)
+
+    async def valid(_session_id):
+        pass
+
+    async def turn(**message):
+        taken.append(message["content"])
+        raise SessionBusy("A turn is already active or uncertain in this session.")
+
+    manager._validate_session, manager._handle_message = valid, turn
+
+    async def run():
+        if held_by == "a turn of another connection":
+            manager._session_locks["s-1"] = asyncio.Lock()
+            await manager._session_locks["s-1"].acquire()
+        await asyncio.wait_for(manager.handle_connection(Socket(), "s-1"), 5)
+
+    asyncio.run(run())
+    assert [(m["type"], m.get("code"), m.get("client_message_id")) for m in said] == [
+        ("error", "session_busy", "m-1"), ("pong", None, None)]
+    assert taken == ([] if held_by == "a turn of another connection" else ["hello"])

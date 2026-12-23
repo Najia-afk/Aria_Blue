@@ -687,6 +687,7 @@ class NativeSessionManager:
         limit: int = 100,
         offset: int = 0,
         since: datetime | None = None,
+        latest: bool = False,
     ) -> list[dict[str, Any]]:
         """
         Get messages for a session, ordered chronologically.
@@ -696,6 +697,7 @@ class NativeSessionManager:
             limit: Max messages to return.
             offset: Offset for pagination.
             since: Only return messages after this datetime.
+            latest: Take the newest ``limit`` messages, not the oldest; ``offset`` counts back from the newest.
 
         Returns:
             List of message dicts.
@@ -707,7 +709,7 @@ class NativeSessionManager:
         stmt = (
             select(EngineChatMessage)
             .where(and_(*filters))
-            .order_by(EngineChatMessage.created_at.asc())
+            .order_by(EngineChatMessage.created_at.desc() if latest else EngineChatMessage.created_at.asc())
             .limit(min(limit, 500))
             .offset(offset)
         )
@@ -719,7 +721,7 @@ class NativeSessionManager:
         archive_stmt = (
             select(EngineChatMessageArchive)
             .where(and_(*archive_filters))
-            .order_by(EngineChatMessageArchive.created_at.asc())
+            .order_by(EngineChatMessageArchive.created_at.desc() if latest else EngineChatMessageArchive.created_at.asc())
             .limit(min(limit, 500))
             .offset(offset)
         )
@@ -737,6 +739,8 @@ class NativeSessionManager:
                     archive_result = await session.execute(archive_stmt)
                     messages = archive_result.scalars().all()
 
+        if latest:
+            messages = list(reversed(messages))
         return [
             {
                 "id": str(m.id),

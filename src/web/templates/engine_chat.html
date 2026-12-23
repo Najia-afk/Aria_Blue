@@ -3,6 +3,7 @@
 
 {% block extra_css %}
 <link rel="stylesheet" href="/static/vendor/css/highlight-github-dark.min.css">
+<link rel="stylesheet" href="/static/css/chat-activity.css?v={{ build_ts }}">
 <style>
 /* ── Chat Layout ─────────────────────────────────────────────── */
 body:has(.chat-container) {
@@ -1259,7 +1260,7 @@ main:has(.chat-container) > .container {
             </div>
             <div class="chat-status">
                 <span class="dot" id="statusDot"></span>
-                <span id="statusText">Disconnected</span>
+                <span id="statusText">Idle</span>
             </div>
             <div style="display:flex;align-items:center;gap:8px;">
                 <select id="modelSelector" class="page-limit-select" title="Select model" aria-label="Model">
@@ -1301,6 +1302,11 @@ main:has(.chat-container) > .container {
             </button>
         </div>
 
+        <!-- The turn that runs, and what was written meanwhile -->
+        <div id="runningTurnNotice" class="turn-line" role="status"></div>
+        <section id="chatQueue" class="chat-queue" aria-label="Messages waiting to be sent" hidden><ol></ol></section>
+        <div id="chatQueueStatus" class="chat-says" role="status"></div>
+
         <!-- Input -->
         <div class="chat-input-area">
             <details id="chatContext">
@@ -1321,6 +1327,7 @@ main:has(.chat-container) > .container {
                 <p id="chatContextStatus" role="status">Nothing is sent until you press Send.</p>
                 <a href="/tickets" target="_blank" rel="noopener noreferrer">Open tickets</a>
             </details>
+            <p id="chatQueueNote" class="chat-queue-note" role="status"></p>
             <div id="chatAttachmentTray" aria-label="Attachments to send"></div>
             <div id="chatAttachmentStatus" role="status" style="font-size:.8rem;"></div>
             <div class="chat-input-wrapper">
@@ -1363,6 +1370,11 @@ main:has(.chat-container) > .container {
 <script src="/static/js/session-children.js?v={{ build_ts }}"></script>
 <script src="/static/js/chat-context.js?v={{ build_ts }}"></script>
 <script src="/static/js/chat-attachments.js?v={{ build_ts }}"></script>
+<script src="/static/js/chat-queue.js?v={{ build_ts }}"></script>
+<script src="/static/js/chat-queue-view.js?v={{ build_ts }}"></script>
+<script src="/static/js/turn-watch.js?v={{ build_ts }}"></script>
+<script src="/static/js/turn-activity.js?v={{ build_ts }}"></script>
+<script src="/static/js/stream-render.js?v={{ build_ts }}"></script>
 
 <!-- S6-02: Thinking Token Display -->
 <script>
@@ -1414,10 +1426,13 @@ main:has(.chat-container) > .container {
             if (!panel) return;
 
             const contentEl = panel.querySelector('.thinking-content');
-            contentEl.textContent += text;
+            const node = contentEl.lastChild || contentEl.appendChild(document.createTextNode(''));
+            // A word cut in two by the stream is counted once.
+            const joined = /\S$/.test(node.data) && /^\S/.test(text) ? 1 : 0;
+            node.appendData(text);
 
             const counts = this.tokenCounts.get(messageId) || { thinking: 0, response: 0 };
-            counts.thinking = this._countTokens(contentEl.textContent);
+            counts.thinking += this._countTokens(text) - (joined && this._countTokens(text) ? 1 : 0);
             this.tokenCounts.set(messageId, counts);
 
             const countEl = panel.querySelector('.thinking-token-count');
@@ -1498,16 +1513,17 @@ main:has(.chat-container) > .container {
             const card = document.createElement('div');
             card.className = 'tool-call-card';
             card.id = `tool-${toolCall.id}`;
+            card._call = { name: toolCall.name, arguments: toolCall.arguments, result: null, running: true, startedAt: Date.now() };
 
             const argsFormatted = this._formatJSON(toolCall.arguments);
 
             card.innerHTML = `
-                <div class="tool-call-header" onclick="this.parentElement.classList.toggle('expanded')">
+                <div class="tool-call-header" role="button" tabindex="0" onclick="this.parentElement.classList.toggle('expanded')">
                     <span class="tool-icon">🔧</span>
                     <span class="tool-name">${this._escapeHtml(toolCall.name)}</span>
                     <span class="tool-call-status executing">
                         <span class="tool-spinner"></span>
-                        executing
+                        running
                     </span>
                 </div>
                 <div class="tool-call-body">
@@ -1545,6 +1561,10 @@ main:has(.chat-container) > .container {
 
             const card = toolData.el;
             const isError = result.error || result.status === 'error';
+            Object.assign(card._call, {
+                result: result.result ?? result.output ?? {}, failed: !!isError, running: false,
+                seconds: (result.duration_ms || Date.now() - toolData.startTime) / 1000,
+            });
 
             const statusEl = card.querySelector('.tool-call-status');
             statusEl.className = `tool-call-status ${isError ? 'error' : 'complete'}`;
@@ -1571,6 +1591,17 @@ main:has(.chat-container) > .container {
             }
 
             this.activeTools.delete(result.id);
+        }
+
+        /** The turn is over: a call without an answer will get none. */
+        settle() {
+            this.activeTools.forEach(({ el }) => {
+                el._call.running = false;
+                const statusEl = el.querySelector('.tool-call-status');
+                statusEl.className = 'tool-call-status pending';
+                statusEl.textContent = 'no result';
+            });
+            this.activeTools.clear();
         }
 
         _formatJSON(data) {
@@ -2019,6 +2050,14 @@ main:has(.chat-container) > .container {
     let initialHistoryRequest = 0;
     let listRequest = 0;
     let observedRunningSession = '';
+    let turnSince = null;        // when the turn that runs began, by the clock of this browser
+    let abandonedTurn = '';      // the session whose answer was stopped here: its turn may still be ending
+    let transcriptRetries = 0;
+    let shownMessageCount = null;
+    let replaying = false;       // the server repeats an answer it has stored
+    let booted = false;
+    let openChildren = [];       // the sub-sessions of the open chat, as last read
+    const backgroundWork = new Map();   // entry id → background work of the open chat
     let runRevision = 0;
     let pendingTranscriptRefresh = '';
     let refreshingTranscript = false;
@@ -2058,6 +2097,12 @@ main:has(.chat-container) > .container {
             fetchSnapshot: (sid, signal) => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store', signal}),
             setTimer: (fn, delay) => setTimeout(fn, delay),
             clearTimer: id => clearTimeout(id),
+            onSnapshot: snapshot => {
+                if (snapshot.parent_session_id !== sessionId) return;
+                backgroundWork.clear();
+                snapshot.entries.forEach(entry => backgroundWork.set(entry.entry_id, entry));
+                showHandOvers();
+            },
         });
     } catch (_) { /* a browser without AbortController: the chat works, the cards stay hidden */ }
     function composerSnapshot() {
@@ -2066,6 +2111,7 @@ main:has(.chat-container) > .container {
             sessionId, epoch: chatRevision, model: currentModel, private: sessionPrivate,
             persistentGraphAllowed: graphPersistAllowed,
             editable: !input.disabled && !input.readOnly && !isStreaming,
+            writable: !input.disabled && !input.readOnly,
             sending: isStreaming,
         };
     }
@@ -2246,8 +2292,10 @@ main:has(.chat-container) > .container {
         loadModelsEnhanced();
         loadAgents();
         watchRunningSessions();
-        await loadSessions();  // await so allSessions is populated before auto-select
         setupInput();
+        drawQueue();
+        await loadSessions();  // await so allSessions is populated before auto-select
+        booted = true;
         updateComposerControls();
         setupScrollDetection();
         if (sessionId) {
@@ -2483,16 +2531,7 @@ main:has(.chat-container) > .container {
             const selected = allSessions.find(s => s.id === sessionId);
             if (selected?.privacy_mode === 'private' && selected.status === 'ended'
                 && !privateEndBlocked.has(sessionId)) markEndedPrivateSession(sessionId);
-            if (selected?.turn_running === true) {
-                if (observedRunningSession !== sessionId) runRevision++;
-                observedRunningSession = sessionId;
-                if (pendingTranscriptRefresh === sessionId) pendingTranscriptRefresh = '';
-            } else if (selected?.turn_running === false && observedRunningSession === sessionId) {
-                observedRunningSession = '';
-                if (!isStreaming && !streamingMessageEl) pendingTranscriptRefresh = sessionId;
-            }
-            showRunningNotice();
-            refreshFinishedTranscript();
+            noteTurn(sessionId, selected?.turn_running, selected?.turn_seconds);
         } catch(e) {
             if (request !== listRequest) return;
             console.error('Failed to load sessions:', e);
@@ -2517,29 +2556,226 @@ main:has(.chat-container) > .container {
         }, RUNNING_SESSIONS_POLL_MS);
     }
 
-    function showRunningNotice() {
-        const messages = document.getElementById('chatMessages');
-        let notice = document.getElementById('runningTurnNotice');
-        if (!notice) {
-            notice = document.createElement('div');
-            notice.id = 'runningTurnNotice';
-            notice.setAttribute('role', 'status');
-            notice.style.cssText = 'padding:6px 16px;color:var(--text-muted,#888);font-size:11px;text-align:center;border-bottom:1px solid var(--border-color,#333);';
-            messages.parentNode.insertBefore(notice, messages);
+    // ── The turn of the open chat ───────────────────────────────
+    const turnOpen = () => isStreaming || !!streamingMessageEl || (!!sessionId && observedRunningSession === sessionId);
+    const turnSeconds = () => (turnSince === null ? NaN : (Date.now() - turnSince) / 1000);
+
+    const turnWatch = AriaTurnWatch.create({
+        ask: askTurn,
+        running: () => turnOpen() || openChildren.some(child => child.turn_running === true),
+        seconds: () => turnSeconds() || 0,
+        hidden: () => document.hidden,
+        setTimer: (fn, delay) => setTimeout(fn, delay),
+        clearTimer: id => clearTimeout(id),
+    });
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) turnWatch.sleep();
+        else if (booted) {
+            turnWatch.wake();
+            sender.pump();
         }
-        notice.textContent = 'Turn running — live steps from other sessions are not available here. Stored messages may appear when the turn ends.';
-        notice.hidden = !allSessions.some(s => s.id === sessionId && s.turn_running === true);
+    });
+
+    // What the server says about a turn started elsewhere, or one that was stopped here and is still ending.
+    function noteTurn(sid, running, seconds) {
+        if (!sid || sid !== sessionId) return;
+        const ours = isStreaming || streamingMessageEl || sender.inFlight();
+        if (typeof running === 'boolean' && !ours) {
+            const before = observedRunningSession === sid;
+            if (running) {
+                if (!before) runRevision++;
+                observedRunningSession = sid;
+                if (pendingTranscriptRefresh === sid) pendingTranscriptRefresh = '';
+                if (Number.isFinite(seconds)) turnSince = Date.now() - seconds * 1000;
+                else if (!before) turnSince = null;
+                if (!before) turnWatch.wake();
+            } else {
+                observedRunningSession = '';
+                turnSince = null;
+                // What was streamed until the stop stays on the page: the stored turn holds less.
+                if (before && abandonedTurn !== sid) pendingTranscriptRefresh = sid;
+                abandonedTurn = '';
+                if (before) sender.release();
+            }
+            if (before !== running) {
+                const listed = allSessions.find(s => s.id === sid);
+                if (listed && listed.turn_running !== running) {
+                    listed.turn_running = running;
+                    filterSessions();
+                }
+                drawQueue();
+            }
+        }
+        showRunningNotice();
+        refreshFinishedTranscript();
+    }
+
+    function showRunningNotice() {
+        const running = turnOpen();
+        AriaTurnActivity.drawLine(document.getElementById('runningTurnNotice'), {
+            running, seconds: turnSeconds(), text: abandonedTurn === sessionId ? 'Stopping' : 'Aria is working',
+        });
+        AriaTurnActivity.keepTime(document.getElementById('chatContainer'));
+        showStatus();
+    }
+
+    // One question of the watch: does the turn run, what was stored since, what did it hand over.
+    async function askTurn(sid) {
+        const resp = await fetch(`/api/engine/sessions/${encodeURIComponent(sid)}`, { cache: 'no-store' });
+        if (resp.ok) {
+            const detail = await resp.json();
+            if (sid !== sessionId) return;
+            if (detail.privacy_mode) messageQueue.keep(sid, detail.privacy_mode === 'normal');
+            noteTurn(sid, detail.turn_running, detail.turn_seconds);
+            const count = detail.message_count;
+            if (observedRunningSession === sid && abandonedTurn !== sid && Number.isInteger(count) && count !== shownMessageCount
+                && await refreshRunningTranscript(sid)) shownMessageCount = count;
+        }
+        if (sid === sessionId) await readOpenChildren(sid);
+    }
+
+    const transcriptIsBusy = () => refreshingTranscript || initialHistoryRequest || isStreaming || streamingMessageEl
+        || attachmentSend || sender.inFlight();
+
+    async function refreshRunningTranscript(sid) {
+        if (transcriptIsBusy()) return false;
+        refreshingTranscript = true;
+        try {
+            return await loadSession(sid, { refresh: 'live' });
+        } finally {
+            refreshingTranscript = false;
+            refreshFinishedTranscript();
+        }
     }
 
     async function refreshFinishedTranscript() {
         const sid = pendingTranscriptRefresh;
-        if (!sid || sid !== sessionId || refreshingTranscript || initialHistoryRequest || isStreaming || streamingMessageEl) return;
+        if (!sid || sid !== sessionId || transcriptIsBusy()) return;
         refreshingTranscript = true;
+        let done = false;
         try {
-            if (await loadSession(sid, { refresh: true }) && pendingTranscriptRefresh === sid) pendingTranscriptRefresh = '';
+            done = await loadSession(sid, { refresh: true });
         } finally {
             refreshingTranscript = false;
         }
+        if (pendingTranscriptRefresh !== sid || sid !== sessionId) return;
+        if (done || ++transcriptRetries >= 3) {
+            pendingTranscriptRefresh = '';
+            transcriptRetries = 0;
+            sender.release();
+        } else {
+            setTimeout(refreshFinishedTranscript, 3000);
+        }
+    }
+
+    async function readOpenChildren(sid) {
+        let children;
+        try {
+            children = (await AriaSessionChildren.read([sid])).byParent[sid] || [];
+        } catch (e) {
+            return;   // what is shown stays
+        }
+        if (sid !== sessionId) return;
+        const facts = list => JSON.stringify((list || []).map(c => [c.session_id, c.title, c.archived, c.message_count, c.turn_running]));
+        const changed = facts(children) !== facts(subSessions[sid]);
+        openChildren = children;
+        showHandOvers();
+        if (!changed) return;
+        if (children.length) subSessions[sid] = children;
+        else delete subSessions[sid];
+        if (shownSessions.length) renderSessionList(shownSessions);
+    }
+
+    function showHandOvers() {
+        AriaTurnActivity.drawHandOvers(document.getElementById('chatMessages'), openChildren, backgroundWork, switchSession);
+        showRunningNotice();
+    }
+
+    // ── Messages that wait for their turn ───────────────────────
+    let keptStorage = null;
+    try { keptStorage = window.sessionStorage; } catch (_) { /* storage refused: in memory only */ }
+    const messageQueue = AriaChatQueue.createStore({ storage: keptStorage });
+    const sender = AriaChatQueue.createSender({
+        store: messageQueue,
+        setTimer: (fn, delay) => setTimeout(fn, delay),
+        clearTimer: id => clearTimeout(id),
+        page: {
+            session: () => sessionId,
+            free: () => booted && !turnOpen() && !transcriptIsBusy() && pendingTranscriptRefresh !== sessionId
+                && !privateEndBlocked.has(sessionId) && !document.getElementById('chatInput').disabled,
+            online: () => !!ws && ws.readyState === WebSocket.OPEN,
+            connect: connectWS,
+            transmit: message => ws.send(JSON.stringify({
+                type: 'message', content: message.text, model: message.model || undefined, client_message_id: message.id,
+            })),
+            stored: isStored,
+            sent(message) {
+                chatRevision++;
+                showNote('');
+                const bubble = addMessage('user', message.text, { sessionId, quiet: true });
+                bubble._clientId = message.id;
+                bubble.querySelector('.message-header').append(sessionLabel('span', 'message-sending', 'Sending…'));
+            },
+            back: message => sentBubble(message)?.remove(),
+            taken(message, found) {
+                sentBubble(message)?.querySelector('.message-sending')?.remove();
+                if (!found) return;
+                pendingTranscriptRefresh = sessionId;
+                refreshFinishedTranscript();
+                turnWatch.look();
+            },
+            busy: () => turnWatch.look(),
+            changed: drawQueue,
+        },
+    });
+    const queueView = AriaChatQueueView.create({
+        host: document.getElementById('chatQueue'),
+        status: document.getElementById('chatQueueStatus'),
+        onEditing: (message, on) => messageQueue.holdForEdit(message.id, on),
+        onEdit(message, text) {
+            messageQueue.edit(sessionId, message.id, text);
+            sender.pump();
+            drawQueue();
+        },
+        onRemove(message) {
+            messageQueue.remove(sessionId, message.id);
+            sender.pump();
+            drawQueue();
+        },
+        onRetry(message) {
+            messageQueue.set(sessionId, message.id, { state: 'queued' });
+            if (sessionId) sender.release();
+            else createSession();
+            drawQueue();
+        },
+        focusComposer: () => document.getElementById('chatInput').focus(),
+    });
+
+    const sentBubble = message => Array.from(document.querySelectorAll('#chatMessages .message.user'))
+        .find(el => el._clientId === message.id);
+
+    function drawQueue() {
+        const readOnly = booted && document.getElementById('chatInput').disabled;
+        const online = !sessionId || (!!ws && ws.readyState === WebSocket.OPEN);
+        const running = turnOpen() || sender.waiting();
+        queueView.render(messageQueue.list(sessionId).filter(message => message.state !== 'sending'), message => ({
+            running, online, readOnly, behindFailure: messageQueue.isBehindFailure(sessionId, message),
+        }));
+        showStatus();
+    }
+
+    // Whether the transcript holds the message: asked before one whose fate is unknown is sent again.
+    async function isStored(sid, message) {
+        const resp = await fetch(messagesUrl(sid), { cache: 'no-store' });
+        if (resp.status === 404) throw Object.assign(new Error('This session no longer exists.'), { gone: true });
+        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        const data = await resp.json();
+        const rows = Array.isArray(data) ? data : (data.messages || []);
+        return rows.some(row => row.role === 'user' && row.client_message_id === message.id);
+    }
+
+    function showNote(text) {
+        document.getElementById('chatQueueNote').textContent = text;
     }
 
     // The toggle states how many sessions it hides: those the API left out of the list (scheduled and
@@ -2648,6 +2884,9 @@ main:has(.chat-container) > .container {
 
     function renderSessionList(sessions) {
         const container = document.getElementById('sessionList');
+        const focused = container.contains(document.activeElement) ? document.activeElement : null;
+        const focusOn = focused?.dataset.parent ? `[data-parent="${CSS.escape(focused.dataset.parent)}"]`
+            : focused?.matches('.session-item') ? `.session-item[data-id="${CSS.escape(focused.dataset.id)}"]` : '';
         shownSessions = sessions;
         sessions = withoutFoldedSubSessions(sessions);
 
@@ -2679,6 +2918,7 @@ main:has(.chat-container) > .container {
         container.innerHTML = html;
         if (named) named.draw(container);
         showSubSessions(container, sessions);
+        if (focusOn) container.querySelector(focusOn)?.focus({ preventScroll: true });
     }
 
     // ── Sub-sessions: what a session started is folded under it, with a count ──
@@ -2717,6 +2957,7 @@ main:has(.chat-container) > .container {
         meta.append(sessionLabel('span', 'agent-badge', child.agent_id || 'main'),
             sessionLabel('span', 'session-type-badge', TYPE_LABELS[child.session_type] || child.session_type || 'sub'));
         if (child.archived) meta.append(sessionLabel('span', 'session-type-badge archived', 'archived'));
+        if (child.turn_running === true) meta.append(sessionLabel('span', 'session-type-badge running', 'running'));
         const job = AriaSessionChildren.jobName(child);
         if (job) meta.append(sessionLabel('span', 'session-type-badge', `job: ${job}`));
         meta.append(sessionLabel('span', 'msg-count', child.message_count ? `${child.message_count} msg` : ''),
@@ -2982,7 +3223,9 @@ main:has(.chat-container) > .container {
         }
 
         delegationPoll.setSession(sid);
+        sender.leave();   // what is on its way is looked up when this session is opened again
         closeWsIntentional();
+        closeTurn();
 
         sessionEpoch++;
         isStreaming = false;
@@ -2999,7 +3242,13 @@ main:has(.chat-container) > .container {
         graphPersistAllowed = false;
         sessionId = sid;
         signalComposerChange('switch');
-        observedRunningSession = allSessions.some(s => s.id === sid && s.turn_running === true) ? sid : '';
+        const listed = allSessions.find(s => s.id === sid) || knownSubSession(sid);
+        observedRunningSession = listed?.turn_running === true ? sid : '';
+        turnSince = observedRunningSession && Number.isFinite(listed.turn_seconds) ? Date.now() - listed.turn_seconds * 1000 : null;
+        openChildren = subSessions[sid] || [];
+        autoScroll = true;
+        initialHistoryRequest = -1;   // from here to the end of loadSession nothing is sent
+        drawQueue();
         const revision = chatRevision;
         showRunningNotice();
         wsAttempts = 0;  // reset retry counter for new session
@@ -3022,6 +3271,7 @@ main:has(.chat-container) > .container {
             if (detailResp.ok) {
                 const detail = await detailResp.json();
                 if (sid !== sessionId || revision !== chatRevision) return;
+                noteTurn(sid, detail.turn_running, detail.turn_seconds);
                 document.getElementById('chatTitle').textContent = detail.title || 'Untitled';
                 // Track agent_id for message labels
                 currentAgentId = detail.agent_id || 'aria';
@@ -3052,7 +3302,9 @@ main:has(.chat-container) > .container {
 
     async function createNewSession() {
         delegationPoll.stop();
+        sender.leave();
         closeWsIntentional();
+        closeTurn();
         sessionEpoch++;
         chatRevision++;
         historySnapshot = null;
@@ -3069,6 +3321,10 @@ main:has(.chat-container) > .container {
         streamingMessageEl = null;
         streamingMessageId = '';
         isStreaming = false;
+        openChildren = [];
+        autoScroll = true;
+        turnWatch.open('');
+        showRunningNotice();
         graphPath.reset();  // clear graph path for fresh session
 
         document.getElementById('chatMessages').innerHTML = `
@@ -3099,6 +3355,7 @@ main:has(.chat-container) > .container {
         document.getElementById('chatInput').disabled = false;
         document.getElementById('chatInput').placeholder = 'Send a message to Aria…';
         updateComposerControls();
+        drawQueue();
         document.getElementById('chatInput').focus();
     }
 
@@ -3161,6 +3418,8 @@ main:has(.chat-container) > .container {
     function hidePrivateSession(sid) {
         privateEndBlocked.add(sid);
         delegationPoll.erase(sid);
+        if (sid === sessionId) sender.leave();
+        messageQueue.drop(sid);   // what was not sent goes with the session
         if (sid !== sessionId) return null;
         sessionEpoch++;
         chatRevision++;
@@ -3183,6 +3442,10 @@ main:has(.chat-container) > .container {
         try { window._thinkingDisplay?.toggleStates?.clear(); } catch (_) { /* visualization unavailable */ }
         try { window._thinkingDisplay?.tokenCounts?.clear(); } catch (_) { /* visualization unavailable */ }
         document.getElementById('chatMessages').querySelectorAll('.message').forEach(el => el.remove());
+        closeTurn();
+        turnWatch.open('');
+        showRunningNotice();
+        drawQueue();
         const input = document.getElementById('chatInput');
         input.value = '';
         input.disabled = true;
@@ -3229,6 +3492,8 @@ main:has(.chat-container) > .container {
         delegationPoll.erase(sid);
         try {
             await fetch(`/api/engine/sessions/${sid}`, { method: 'DELETE' });
+            if (sid === sessionId) sender.leave();
+            messageQueue.drop(sid);
             allSessions = allSessions.filter(s => s.id !== sid);
             filterSessions();
 
@@ -3274,7 +3539,10 @@ main:has(.chat-container) > .container {
         if (!input || !sendBtn || !stopBtn) return;
 
         const isReadOnly = input.disabled;
-        sendBtn.disabled = isReadOnly || isStreaming;
+        const queues = turnOpen();
+        sendBtn.disabled = isReadOnly;
+        sendBtn.title = queues ? 'Send when Aria has finished (Enter)' : 'Send (Enter)';
+        sendBtn.setAttribute('aria-label', queues ? 'Send when Aria has finished' : 'Send');
         stopBtn.disabled = !isStreaming;
         stopBtn.classList.toggle('visible', isStreaming);
         signalComposerChange('state');
@@ -3288,6 +3556,7 @@ main:has(.chat-container) > .container {
         abortStreamingMessage('Response stopped by user');
         setStatus('connecting');
         connectWS();
+        turnWatch.look();   // the server ends the turn after the step it is in
     }
 
     function startWsPing() {
@@ -3324,6 +3593,14 @@ main:has(.chat-container) > .container {
         return [...new Set(urls)];
     }
 
+    function reconnectLater() {
+        wsAttempts++;
+        if (!sessionId) return;
+        const delay = Math.min(1000 * (2 ** Math.min(wsAttempts - 1, 4)), WS_MAX_BACKOFF_MS);
+        if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
+        wsReconnectTimer = setTimeout(() => connectWS(), delay);
+    }
+
     async function connectWS() {
         if (ws && ws.readyState <= 1) return;
         if (!sessionId || privateEndBlocked.has(sessionId)) return;
@@ -3344,6 +3621,7 @@ main:has(.chat-container) > .container {
         if (sessionId !== targetSession || sessionEpoch !== epoch || (ws && ws.readyState <= 1)) return;
         if (!token) {
             setStatus('disconnected');
+            reconnectLater();
             return;
         }
         const urls = buildWsUrls(sessionId, token);
@@ -3373,6 +3651,8 @@ main:has(.chat-container) > .container {
                     showError('Could not send message: ' + error.message);
                 }
             }
+            sender.pump();
+            drawQueue();
         };
 
         ws.onmessage = (event) => {
@@ -3391,27 +3671,38 @@ main:has(.chat-container) > .container {
             // Don't auto-retry if the close was intentional (switchSession / createNewSession)
             if (e.target._intentionalClose) return;
             failAttachmentSend();
-            abortStreamingMessage('Connection lost while streaming');
+            connectionLost('Connection lost while streaming');
             setStatus('disconnected');
-            wsAttempts++;
-            if (!sessionId) return;
-            const delay = Math.min(1000 * (2 ** Math.min(wsAttempts - 1, 4)), WS_MAX_BACKOFF_MS);
-            wsReconnectTimer = setTimeout(() => connectWS(), delay);
+            reconnectLater();
+            sender.pump();
         };
 
         ws.onerror = (e) => {
             if (ws !== socket) return;
             failAttachmentSend();
             console.error('WebSocket error:', e);
-            abortStreamingMessage('Connection error while streaming');
+            connectionLost('Connection error while streaming');
         };
+    }
+
+    function connectionLost(reason) {
+        replaying = false;
+        sender.interrupted();
+        if (!turnOpen()) return;
+        abortStreamingMessage(reason);
+        turnWatch.look();
     }
 
     function handleWSMessage(msg) {
         switch(msg.type) {
             case 'stream_start':
+                sender.accepted();   // the server stores a message before it starts to answer
                 startStreamingMessage();
                 window._execGraph.reset();
+                break;
+            case 'idempotent_replay':
+                // The server had this message already: its stored answer is read, not answered again.
+                if (sender.accepted(true)) replaying = true;
                 break;
             case 'content':
                 appendStreamContent(msg.content || '');
@@ -3431,6 +3722,8 @@ main:has(.chat-container) > .container {
                     window._toolVisualizer.createToolCard(body, _tc);
                     // Thinking that follows a tool card belongs to a new block below it
                     streamThinkingPanelId = '';
+                    if (AriaTurnActivity.isHandOver(_tc.name)) showHandOvers();
+                    if (autoScroll) followStream();
                 }
                 window._execGraph.addToolCall(_tc);
                 graphPath.addFromToolCall(_tc.name);
@@ -3446,6 +3739,7 @@ main:has(.chat-container) > .container {
                     duration_ms: msg.duration_ms,
                 };
                 window._toolVisualizer.completeToolCall(_tr);
+                showHandOvers();
                 window._execGraph.completeToolCall(_tr);
                 break;
             }
@@ -3456,12 +3750,17 @@ main:has(.chat-container) > .container {
                     streamThinkingPanelId = '';
                     if (streamContent) {
                         streamContent = '';
-                        renderStreamContent();
+                        streamView.write('');
                     }
                 }
                 window._execGraph.addLLMCall(msg.iteration || 1);
                 break;
             case 'stream_end':
+                if (replaying) {
+                    replaying = false;
+                    sender.release();
+                    break;
+                }
                 finalizeStreamingMessage(msg);
                 break;
             case 'attachments_accepted':
@@ -3476,6 +3775,21 @@ main:has(.chat-container) > .container {
                 }
                 break;
             case 'error':
+                if (replaying) {   // the answer to that message is still being written
+                    replaying = false;
+                    turnWatch.look();
+                    break;
+                }
+                if (sender.refused({
+                    busy: AriaChatQueue.isBusy(msg),
+                    reason: msg.content || msg.message || msg.error || 'the server gave no reason',
+                })) break;
+                if (attachmentSend && !isStreaming && AriaChatQueue.isBusy(msg)) {
+                    failAttachmentSend();
+                    showNote(FILES_WAIT);
+                    turnWatch.look();
+                    break;
+                }
                 if (attachmentSend) {
                     failAttachmentSend();
                     abortStreamingMessage('Attachment send failed');
@@ -3495,8 +3809,42 @@ main:has(.chat-container) > .container {
     }
 
     // ── Streaming ───────────────────────────────────────────────
+    const streamView = AriaStreamRender.create({
+        toHtml: text => sanitizeHtml(marked.parse(text)),
+        split: text => (typeof marked.lexer === 'function'
+            ? marked.lexer(text).filter(token => token.type !== 'space').map(token => token.raw) : [text]),
+        finish: node => node.querySelectorAll('pre code').forEach(block => {
+            hljs.highlightElement(block);
+            addCopyButton(block.closest('pre'));
+        }),
+        onPaint: () => { if (autoScroll) followStream(); },
+        frame: paint => requestAnimationFrame(paint),
+    });
+
+    // At once: an animated scroll that starts again with every word never reaches the end.
+    function followStream() {
+        const container = document.getElementById('chatMessages');
+        container.scrollTo({ top: container.scrollHeight, behavior: 'instant' });
+    }
+
+    function closeTurn() {
+        observedRunningSession = '';
+        turnSince = null;
+        abandonedTurn = '';
+        transcriptRetries = 0;
+        shownMessageCount = null;
+        replaying = false;
+        backgroundWork.clear();
+        streamView.start(null);
+        window._toolVisualizer?.settle?.();
+    }
+
     function startStreamingMessage() {
         chatRevision++;
+        observedRunningSession = '';
+        abandonedTurn = '';
+        replaying = false;
+        turnSince = Date.now();
         pendingTranscriptRefresh = '';
         isStreaming = true;
         streamContent = '';
@@ -3520,16 +3868,19 @@ main:has(.chat-container) > .container {
 
         container.appendChild(msgEl);
         streamingMessageEl = msgEl;
-        scrollToBottom();
+        streamView.start(msgEl.querySelector('.message-content'));
+        if (autoScroll) followStream();
 
         updateComposerControls();
+        drawQueue();
+        showRunningNotice();
+        turnWatch.wake();
     }
 
     function appendStreamContent(text) {
         if (!streamingMessageEl) return;
         streamContent += text;
-        renderStreamContent();
-        if (autoScroll) scrollToBottom();
+        streamView.write(streamContent);
     }
 
     function appendStreamThinking(text) {
@@ -3546,20 +3897,7 @@ main:has(.chat-container) > .container {
             );
         }
         window._thinkingDisplay.appendThinking(streamThinkingPanelId, text);
-        if (autoScroll) scrollToBottom();
-    }
-
-    function renderStreamContent() {
-        if (!streamingMessageEl) return;
-        const contentEl = streamingMessageEl.querySelector('.message-content');
-        const indicator = document.getElementById('streamIndicator');
-        const html = sanitizeHtml(marked.parse(streamContent));
-        contentEl.innerHTML = html;
-        if (indicator) contentEl.appendChild(indicator);
-        contentEl.querySelectorAll('pre code').forEach(block => {
-            hljs.highlightElement(block);
-            addCopyButton(block.closest('pre'));
-        });
+        streamView.write(streamContent);   // follows the end of the page, once per frame
     }
 
     function finalizeStreamingMessage(msg) {
@@ -3584,7 +3922,8 @@ main:has(.chat-container) > .container {
             streamingMessageEl.classList.remove('streaming');
             const indicator = document.getElementById('streamIndicator');
             if (indicator) indicator.remove();
-            renderStreamContent();
+            streamView.end(streamContent);
+            window._toolVisualizer.settle();
 
             // The row of this answer is stored now, and stream_end carries no time of its own:
             // the message takes this moment, so that a reload shows the same time (S-185).
@@ -3631,17 +3970,35 @@ main:has(.chat-container) > .container {
             window._execGraph.attachToMessage(_elBeforeClear);
         }
         // S-190: what recall put into this turn
-        if (_elBeforeClear && sessionId) RecallSources.ofAnswer(sessionId, _elBeforeClear);
+        if (_elBeforeClear && sessionId) {
+            Promise.resolve(RecallSources.ofAnswer(sessionId, _elBeforeClear)).then(() => { if (autoScroll) followStream(); });
+        }
 
         streamingMessageEl = null;
         streamingMessageId = '';
         streamContent = '';
         streamThinking = '';
-        updateComposerControls();
-        document.getElementById('chatInput').focus();
+        turnEnded();
+        if (autoScroll) followStream();
 
         // Auto-generate title after first assistant response
         autoGenerateTitle();
+        setTimeout(() => sender.release(), 0);   // after what else this answer shows
+    }
+
+    function turnEnded() {
+        observedRunningSession = '';
+        turnSince = null;
+        shownMessageCount = null;
+        updateComposerControls();
+        // Only from the composer or from nowhere: a reader elsewhere on the page keeps the focus.
+        const active = document.activeElement;
+        if (!active || active === document.body || active.closest('.chat-input-actions')) {
+            document.getElementById('chatInput').focus();
+        }
+        showNote('');
+        drawQueue();
+        showHandOvers();
     }
 
     function abortStreamingMessage(reason = 'Stream interrupted') {
@@ -3658,15 +4015,16 @@ main:has(.chat-container) > .container {
             } else {
                 streamContent += `\n\n⚠️ ${reason}.`;
             }
-            renderStreamContent();
+            streamView.end(streamContent);
+            window._toolVisualizer.settle();
         }
 
         streamingMessageEl = null;
         streamingMessageId = '';
         streamContent = '';
         streamThinking = '';
-        updateComposerControls();
-        document.getElementById('chatInput').focus();
+        turnEnded();
+        abandonedTurn = sessionId;
     }
 
     // ── Messages ────────────────────────────────────────────────
@@ -3676,7 +4034,8 @@ main:has(.chat-container) > .container {
         const container = document.getElementById('chatMessages');
         const msgEl = createMessageElement(role, content, opts);
         container.appendChild(msgEl);
-        scrollToBottom();
+        if (!opts.quiet) scrollToBottom();
+        else if (autoScroll && !opts.still) followStream();
         return msgEl;
     }
 
@@ -3736,14 +4095,16 @@ main:has(.chat-container) > .container {
                         </div>`;
                 }
                 // A call is only "complete" when its result is known
-                const statusHTML = tc._result == null
+                const statusHTML = tc._result == null && tc._running
+                    ? '<span class="tool-call-status executing"><span class="tool-spinner"></span>running</span>'
+                    : tc._result == null
                     ? '<span class="tool-call-status pending">no result</span>'
                     : tc._failed
                         ? '<span class="tool-call-status error">✗ error</span>'
                         : '<span class="tool-call-status complete">✓ complete</span>';
                 return `
                 <div class="tool-call-card" onclick="this.classList.toggle('expanded')">
-                    <div class="tool-call-header">
+                    <div class="tool-call-header" role="button" tabindex="0">
                         <span class="tool-icon">🔧</span>
                         <span class="tool-name">${escapeHtml(tc.function?.name || tc.name || 'tool')}</span>
                         ${statusHTML}
@@ -3803,6 +4164,14 @@ main:has(.chat-container) > .container {
             </div>
         `;
 
+        msg.querySelectorAll('.tool-call-card').forEach((card, i) => {
+            const tc = opts.tool_calls[i];
+            card._call = {
+                name: tc.function?.name || tc.name, arguments: tc.function?.arguments ?? tc.arguments,
+                result: tc._result ?? null, failed: !!tc._failed, running: !!tc._running,
+                seconds: tc._seconds, startedAt: tc._running ? tc._startedAt : null,
+            };
+        });
         msg.querySelectorAll('pre code').forEach(block => {
             hljs.highlightElement(block);
             addCopyButton(block.closest('pre'));
@@ -3899,16 +4268,47 @@ main:has(.chat-container) > .container {
         attachmentSend = null;
     }
 
+    const FILES_WAIT = 'Files cannot wait in the queue. Your text and files stay here: send them when Aria has finished.';
+
+    // A text is written down before the composer is cleared, and leaves the queue when the server has it.
+    function queueMessage(text) {
+        const input = document.getElementById('chatInput');
+        signalComposerChange('send');
+        graphPath.addFromContent(text);
+        messageQueue.add(sessionId, text, currentModel);
+        input.value = '';
+        autoResizeInput();
+        showNote('');
+        autoScroll = true;
+        if (sessionId) sender.pump();
+        else createSession();
+        drawQueue();
+    }
+
+    // With files: they stay in the composer until the server has taken them.
     async function sendMessage() {
         const input = document.getElementById('chatInput');
         const rawText = input.value;
         const text = rawText.trim();
         const attachments = window.AriaChatAttachments;
-        if ((!text && !attachments.hasFiles()) || input.disabled || input.readOnly || isStreaming) return;
+        if ((!text && !attachments.hasFiles()) || input.disabled || input.readOnly) return;
         if (attachments.busy()) {
-            showError('Wait for attachment processing to finish.');
+            showNote(attachmentSend || isStreaming ? FILES_WAIT : 'Wait until your files are read.');
             return;
         }
+        if (!attachments.hasFiles()) {
+            queueMessage(text);
+            return;
+        }
+        if (initialHistoryRequest) {
+            showNote('Wait until the conversation is loaded.');
+            return;
+        }
+        if (turnOpen() || sender.inFlight() || messageQueue.list(sessionId).some(m => m.state === 'queued')) {
+            showNote(FILES_WAIT);
+            return;
+        }
+        showNote('');
         let turn;
         try {
             turn = attachments.begin(text);
@@ -4009,9 +4409,14 @@ main:has(.chat-container) > .container {
                 if (requestedPrivate && createdId) {
                     await fetch(`/api/engine/chat/sessions/${encodeURIComponent(createdId)}`, { method: 'DELETE' });
                 }
+                messageQueue.list('').filter(message => message.state === 'queued').forEach(message =>
+                    messageQueue.set('', message.id, { state: 'failed', reason: 'another chat was opened first' }));
+                drawQueue();
                 return null;
             }
             sessionId = createdId;
+            messageQueue.move('', createdId);
+            messageQueue.keep(createdId, data.privacy_mode === 'normal');
             graphPersistAllowed = data.privacy_mode === 'normal';
             if (data.privacy_mode === 'private') graphPath.forget();
             delegationPoll.setSession(createdId);
@@ -4024,12 +4429,17 @@ main:has(.chat-container) > .container {
             document.getElementById('chatTitle').textContent = data.title || 'New Chat';
             history.replaceState(null, '', `/chat/${sessionId}`);
             connectWS();
+            turnWatch.open(sessionId);
+            drawQueue();
             // Refresh sidebar session list
             loadSessions();
             return sessionId;
           } catch(e) {
             pendingMessage = null;  // discard buffered message so it doesn't leak into the next session
-            showError('Failed to create session: ' + e.message);
+            const waiting = messageQueue.list('').filter(message => message.state === 'queued');
+            waiting.forEach(message => messageQueue.set('', message.id, { state: 'failed', reason: `no session was created (${e.message})` }));
+            if (waiting.length) drawQueue();
+            else showError('Failed to create session: ' + e.message);
             return null;
           }
         })();
@@ -4040,6 +4450,7 @@ main:has(.chat-container) > .container {
 
     // The most rows of a session the page asks for.
     const HISTORY_ROWS = 200;
+    const messagesUrl = sid => `/api/engine/sessions/${encodeURIComponent(sid)}/messages?limit=${HISTORY_ROWS}&latest=true`;
 
     async function loadSession(sid, { refresh = false } = {}) {
         if (privateEndBlocked.has(sid)) return false;
@@ -4056,6 +4467,7 @@ main:has(.chat-container) > .container {
             return false;
         }
         graphPersistAllowed = sessMeta?.privacy_mode === 'normal';
+        if (sessMeta?.privacy_mode) messageQueue.keep(sid, graphPersistAllowed);
         if (sessMeta?.privacy_mode === 'private') graphPath.forget();
         const stype = sessMeta?.session_type || 'interactive';
         const recordedJobName = stype === 'cron' ? AriaSessionChildren.jobName(sessMeta) : '';
@@ -4087,17 +4499,19 @@ main:has(.chat-container) > .container {
 
         try {
             // Use the NativeSessionManager endpoint (direct DB) — never 404s for valid sessions
-            const resp = await fetch(`/api/engine/sessions/${sid}/messages?limit=${HISTORY_ROWS}`);
+            const resp = await fetch(messagesUrl(sid));
             if (resp.ok) {
                 const data = await resp.json();
                 // engine_sessions returns list directly, engine_chat wraps in {messages:[]}
                 const messages = Array.isArray(data) ? data : (data.messages || []);
                 if (sid !== sessionId || request !== historyRequest || revision !== chatRevision || isStreaming || streamingMessageEl
-                    || (refresh && (run !== runRevision || pendingTranscriptRefresh !== sid))) return false;
-                const snapshot = JSON.stringify(messages);
+                    || (refresh && (run !== runRevision || (refresh !== 'live' && pendingTranscriptRefresh !== sid)))) return false;
+                const turnRuns = observedRunningSession === sid;
+                const snapshot = JSON.stringify([turnRuns, messages]);
                 if (refresh && historySnapshot === snapshot) return true;
                 const container = document.getElementById('chatMessages');
                 const oldScrollTop = container.scrollTop;
+                const wasAtEnd = !refresh || container.scrollHeight - oldScrollTop - container.clientHeight < 100;
                 const existingMessages = refresh ? Array.from(container.querySelectorAll(':scope > .message')) : [];
                 let rebuilding = false;
                 if (messages.length) {
@@ -4126,7 +4540,7 @@ main:has(.chat-container) > .container {
                     const participantKey = JSON.stringify(participant);
                     if (m.role === 'tool') {
                         // tool results are shown inside their cards
-                        if (m.tool_call_id) toolResultMap.set(m.tool_call_id, contentText(m.content));
+                        if (m.tool_call_id) toolResultMap.set(m.tool_call_id, { text: contentText(m.content), at: m.created_at });
                         continue;
                     }
                     if (m.role === 'assistant') {
@@ -4146,6 +4560,7 @@ main:has(.chat-container) > .container {
                                     ...tc,
                                     _result: result.content == null ? null : contentText(result.content),
                                     _failed: result.success === false,
+                                    _seconds: Number.isFinite(result.duration_ms) ? result.duration_ms / 1000 : undefined,
                                 };
                             })
                             : null;
@@ -4156,13 +4571,13 @@ main:has(.chat-container) > .container {
                             if (seenToolCallIds.has(tc.id)) return false;
                             seenToolCallIds.add(tc.id);
                             return true;
-                        });
+                        }).map(tc => ({ ...tc, _askedAt: m.created_at }));
                         // Merge into previous assistant if it exists (consecutive assistant msgs)
                         let prev = mergedMessages.length ? mergedMessages[mergedMessages.length - 1] : null;
                         if (!prev || prev.role !== 'assistant' || prev._closed || prev._participantKey !== participantKey) {
                             // Start new merged entry
                             if (!content && !dedupedTcs.length && !turnCalls?.length && !m.thinking) continue;  // skip empty
-                            prev = { role: 'assistant', _participant: participant, _participantKey: participantKey, _content: '', _toolCalls: [], _results: toolResultMap, _execTrace: null };
+                            prev = { role: 'assistant', rowId: m.id, _participant: participant, _participantKey: participantKey, _content: '', _toolCalls: [], _results: toolResultMap, _execTrace: null };
                             mergedMessages.push(prev);
                         }
                         // Answer: the closing row is authoritative (even when empty),
@@ -4206,20 +4621,47 @@ main:has(.chat-container) > .container {
                         const content = contentText(m.content);
                         mergedMessages.push({ role: m.role, _participant: participant, _participantKey: participantKey,
                                               _content: content, model: m.model, created_at: m.created_at,
-                                              messageId: m.id,
+                                              messageId: m.id, rowId: m.id,
                                               attachments: m.metadata?.attachments });
                     }
                 }
 
+                // The rows read are the newest of the session. Older messages already on the page stay
+                // above them: the first row that is there too says where the two meet.
+                let shift = 0;
+                if (existingMessages.length && messages.length >= HISTORY_ROWS) {
+                    const at = new Map(existingMessages.map((el, i) => [el._rowId, i]).filter(pair => pair[0]));
+                    const first = mergedMessages.findIndex(m => m.rowId && at.has(m.rowId));
+                    if (first >= 0) {
+                        mergedMessages.splice(0, first);
+                        shift = at.get(mergedMessages[0].rowId);
+                    }
+                }
+
+                // The calls of an exchange run one after the other: each began when the one before had answered.
+                const withResults = (m, open) => {
+                    let begun = NaN;
+                    return m._toolCalls.map(tc => {
+                        if ('_result' in tc) return tc;
+                        const answer = m._results.get(tc.id);
+                        const start = Math.max(Date.parse(tc._askedAt) || 0, begun || 0);
+                        const end = answer ? Date.parse(answer.at) : NaN;
+                        if (end) begun = end;
+                        return {
+                            ...tc, _result: answer?.text ?? null,
+                            _failed: !!answer && AriaTurnActivity.saysFailed(answer.text),
+                            _running: open && !answer, _startedAt: start || null,
+                            _seconds: start && end >= start ? (end - start) / 1000 : undefined,
+                        };
+                    });
+                };
+
                 // S-190: the stored answers, for their Sources drawers
                 const answers = [];
-                mergedMessages.forEach((m, index) => {
-                    const toolCallsWithResults = m._toolCalls && m._toolCalls.length
-                        ? m._toolCalls.map(tc => '_result' in tc ? tc : ({
-                            ...tc,
-                            _result: m._results.get(tc.id) ?? null
-                          }))
-                        : undefined;
+                mergedMessages.forEach((m, position) => {
+                    const index = position + shift;
+                    const open = turnRuns && position === mergedMessages.length - 1 && m.role === 'assistant' && !m._closed;
+                    const toolCallsWithResults = m._toolCalls && m._toolCalls.length ? withResults(m, open) : undefined;
                     const options = {
                         ...m._participant,
                         thinking: m.thinking,
@@ -4242,21 +4684,30 @@ main:has(.chat-container) > .container {
                         if (m.role === 'assistant') answers.push({ el: existing, at: m.created_at });
                         return;
                     }
-                    if (!rebuilding) {
-                        existingMessages.slice(index).forEach(el => el.remove());
-                        rebuilding = true;
+                    let drawn;
+                    // The same message with more in it, or the one this page drew before it was stored:
+                    // it is replaced where it stands, and what was opened in it stays open.
+                    if (!rebuilding && existing?.classList.contains(m.role)
+                        && (existing._rowId ? existing._rowId === m.rowId : true)) {
+                        drawn = createMessageElement(m.role, m._content || '', options);
+                        const restore = AriaTurnActivity.carryView(existing, drawn);
+                        existing.replaceWith(drawn);
+                        restore();
+                    } else {
+                        if (!rebuilding) {
+                            existingMessages.slice(index).forEach(el => el.remove());
+                            rebuilding = true;
+                        }
+                        drawn = addMessage(m.role, m._content || '', { ...options, quiet: true, still: true });
                     }
-                    addMessage(m.role, m._content || '', options);
-                    container.lastElementChild._historyKey = key;
-                    if (m.role === 'assistant') {
-                        answers.push({ el: document.getElementById('chatMessages').lastElementChild, at: m.created_at });
-                    }
+                    drawn._historyKey = key;
+                    drawn._rowId = m.rowId;
+                    if (m.role === 'assistant') answers.push({ el: drawn, at: m.created_at });
 
                     // Rebuild execution graph from DB exec_trace if available
                     if (m._execTrace && window.vis) {
                         const trace = m._execTrace;
-                        const container = document.getElementById('chatMessages');
-                        const msgEl = container.lastElementChild;
+                        const msgEl = drawn;
                         if (msgEl && trace.nodes && trace.nodes.length) {
                             const panel = document.createElement('div');
                             panel.className = 'execution-graph-panel';
@@ -4297,10 +4748,14 @@ main:has(.chat-container) > .container {
                         }
                     }
                 });
-                existingMessages.slice(mergedMessages.length).forEach(el => el.remove());
-                if (refresh) container.scrollTop = oldScrollTop;
+                existingMessages.slice(mergedMessages.length + shift).forEach(el => el.remove());
+                showHandOvers();
+                container.scrollTo({ top: wasAtEnd ? container.scrollHeight : oldScrollTop, behavior: 'instant' });
                 historySnapshot = snapshot;
-                RecallSources.ofHistory(sid, answers, messages.length >= HISTORY_ROWS ? messages[0].created_at : null);
+                if (refresh === 'live') return true;   // the rest is for a turn that is over
+                // Its lines make every answer longer after the page went to the end.
+                Promise.resolve(RecallSources.ofHistory(sid, answers, messages.length >= HISTORY_ROWS ? messages[0].created_at : null))
+                    .then(() => { if (autoScroll && sid === sessionId) followStream(); });
 
                 // Rebuild graphPath from loaded history if no meaningful data stored
                 let _gpRaw = null;
@@ -4360,7 +4815,12 @@ main:has(.chat-container) > .container {
                 connectWS();
             }
         } finally {
-            if (initialHistoryRequest === request) initialHistoryRequest = 0;
+            if (initialHistoryRequest === request) {
+                initialHistoryRequest = 0;
+                turnWatch.open(sid);
+                sender.pump();
+                drawQueue();
+            }
         }
     }
 
@@ -4394,6 +4854,12 @@ main:has(.chat-container) > .container {
             const btn = document.getElementById('scrollBottomBtn');
             if (btn) btn.classList.toggle('visible', !atBottom);
         });
+        // A card opened by the reader moves the end away without a scroll: the page then stays with the card.
+        container.addEventListener('click', () => {
+            autoScroll = container.scrollHeight - container.scrollTop - container.clientHeight < 100;
+        });
+        // The queue and the running line take room from the conversation: its end stays in view.
+        new ResizeObserver(() => { if (autoScroll) followStream(); }).observe(container);
     }
 
     /** Re-inject the scroll-to-bottom button after innerHTML wipes */
@@ -4414,11 +4880,21 @@ main:has(.chat-container) > .container {
     }
 
     // ── Status ──────────────────────────────────────────────────
+    let connection = 'idle';
+
     function setStatus(status) {
-        const dot = document.getElementById('statusDot');
-        const text = document.getElementById('statusText');
-        dot.className = `dot ${status}`;
-        text.textContent = status.charAt(0).toUpperCase() + status.slice(1);
+        connection = status;
+        showStatus();
+    }
+
+    // The socket of a chat at rest may close and opens again by itself: that is no fault, and is not shown as one.
+    function showStatus() {
+        const waits = messageQueue.list(sessionId).some(message => message.state !== 'failed') || !!pendingMessage;
+        const [look, text] = turnOpen() ? ['connected', 'Working']
+            : connection === 'connected' ? ['connected', 'Connected']
+            : waits ? ['connecting', 'Connecting…'] : ['idle', 'Idle'];
+        document.getElementById('statusDot').className = `dot ${look}`;
+        document.getElementById('statusText').textContent = text;
     }
 
     // ── Errors ──────────────────────────────────────────────────

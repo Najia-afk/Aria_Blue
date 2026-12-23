@@ -1,0 +1,54 @@
+/* The running line, the queued messages and the work handed to other agents (engine_chat.html). */
+.turn-line { flex-shrink: 0; display: flex; align-items: center; padding: 0 20px; font-size: 0.8rem; color: var(--text-secondary); }
+.turn-line.running { padding: 6px 20px; border-top: 1px solid var(--border-color); }
+.turn-line.running::before {
+    content: ''; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--success);
+    animation: pulse 1.4s ease-in-out infinite;
+}
+.turn-line-time { font-variant-numeric: tabular-nums; }
+.turn-line.running .turn-line-time:not(:empty)::before { content: '\00a0· '; }
+
+.chat-queue { flex-shrink: 0; max-height: 32vh; max-height: 32dvh; overflow-y: auto; padding: 6px 20px; border-top: 1px solid var(--border-color); }
+.chat-queue ol { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.chat-queue-item { padding: 6px 10px; border: 1px dashed var(--border-default); border-radius: 8px; background: var(--bg-tertiary); }
+.chat-queue-item.failed { border: 1px solid var(--danger); }
+.chat-queue-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.chat-queue-state { flex: 1 1 8rem; min-width: 0; font-size: 0.72rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.chat-queue-item.failed .chat-queue-state { color: var(--on-light-red, #ff8a8a); }
+.chat-queue-text { margin-top: 2px; max-height: 6.5em; overflow-y: auto; font-size: 0.88rem; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-primary); }
+.chat-queue-edit {
+    display: block; width: 100%; box-sizing: border-box; margin: 6px 0; padding: 8px; font: inherit; font-size: 0.9rem; resize: vertical;
+    color: var(--text-primary); background: var(--bg-primary); border: 1px solid var(--border-default); border-radius: 6px;
+}
+.chat-queue-btn {
+    padding: 3px 10px; font: inherit; font-size: 0.75rem; cursor: pointer;
+    color: var(--text-primary); background: var(--bg-elevated); border: 1px solid var(--border-default); border-radius: 6px;
+}
+.chat-queue-btn:hover { background: var(--bg-hover); }
+.chat-queue-btn:focus-visible, .handed-over-title:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: 1px; }
+.chat-queue-note { margin: 0 0 6px; font-size: 0.8rem; color: var(--text-secondary); }
+.chat-queue-note:empty { display: none; }
+.chat-says { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.message-sending { font-size: 0.7rem; color: var(--text-secondary); }
+
+.stream-block { display: contents; }
+
+.handed-over { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; padding: 0 12px 8px; font-size: 0.78rem; color: var(--text-secondary); }
+.handed-over-title { flex: 1 1 12rem; min-width: 0; color: var(--text-primary); overflow-wrap: anywhere; }
+.handed-over-title:not([href]) { text-decoration: none; }
+.handed-over-state { font-weight: 600; }
+.handed-over[data-state="running"] .handed-over-state { color: var(--on-light-green, #00d26a); }
+.handed-over[data-state="failed"] .handed-over-state { color: var(--on-light-red, #ff8a8a); }
+.handed-over-time { font-variant-numeric: tabular-nums; }
+.sub-session .session-item-meta { flex-wrap: wrap; }
+.sub-session .msg-count, .sub-session .time-label { white-space: nowrap; }
+
+@media (max-width: 768px) {
+    .turn-line, .turn-line.running, .chat-queue { padding-left: 12px; padding-right: 12px; }
+    .handed-over-title { order: 1; flex-basis: 100%; }
+    .chat-queue-btn { min-height: 36px; padding: 6px 14px; font-size: 0.85rem; }
+    .chat-queue-edit { font-size: 16px; }   /* iOS zooms into a smaller field */
+}
+@media (prefers-reduced-motion: reduce) {
+    .turn-line.running::before { animation: none; }
+}

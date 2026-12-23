@@ -6,6 +6,7 @@
  */
 const AriaSessionChildren = (function () {
     const PARENTS_PER_READ = 50;   // a page of a list; keeps the address short
+    const opened = new Set();      // parents whose block was opened: it stays open when the list is drawn again
 
     async function readChunk(ids) {
         const query = ids.map(id => `parent=${encodeURIComponent(id)}`).join('&');
@@ -33,6 +34,8 @@ const AriaSessionChildren = (function () {
 
     /** A folded block: a button with the count; the sub-sessions are drawn by `draw` when it is first opened. */
     function fold(children, draw) {
+        const parent = children[0].parent_session_id;
+        const running = children.filter(child => child.turn_running === true).length;
         const block = document.createElement('div');
         block.className = 'session-children';
         const button = document.createElement('button');
@@ -41,15 +44,21 @@ const AriaSessionChildren = (function () {
         const list = document.createElement('div');
         list.className = 'session-children-list';
         list.hidden = true;
-        const label = () => `${list.hidden ? '▸' : '▾'} ${children.length} sub-session${children.length === 1 ? '' : 's'}`;
-        button.textContent = label();
-        button.setAttribute('aria-expanded', 'false');
+        const label = () => `${list.hidden ? '▸' : '▾'} ${children.length} sub-session${children.length === 1 ? '' : 's'}`
+            + (running ? ` · ${running} running` : '');
+        const show = open => {
+            if (open && !list.childElementCount) list.append(...children.map(draw));
+            list.hidden = !open;
+            button.setAttribute('aria-expanded', String(open));
+            button.textContent = label();
+        };
+        if (parent) button.dataset.parent = parent;
+        show(opened.has(parent));
         button.addEventListener('click', event => {
             event.stopPropagation();
-            if (!list.childElementCount) list.append(...children.map(draw));
-            list.hidden = !list.hidden;
-            button.setAttribute('aria-expanded', String(!list.hidden));
-            button.textContent = label();
+            const open = list.hidden;
+            if (parent && open) opened.add(parent); else opened.delete(parent);
+            show(open);
         });
         block.append(button, list);
         return block;

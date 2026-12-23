@@ -25,7 +25,7 @@ from pydantic import BaseModel, Field, computed_field
 
 from aria_engine.config import EngineConfig
 from aria_engine.session_manager import NativeSessionManager
-from aria_engine.turns_in_progress import is_running
+from aria_engine.turns_in_progress import is_running, running_seconds
 from deps import SESSION_STARTER_KEY, calling_session_id, started_by_calling_session, verified_caller
 
 logger = logging.getLogger("aria.api.sessions")
@@ -55,8 +55,10 @@ class SessionResponse(BaseModel):
     privacy_mode: str = "normal"
     # S-175: the class of the session; what is written from it starts with this class.
     sensitivity: str | None = None
-    # True while this process runs a turn of the session: the turn's messages are stored when it ends.
+    # True while this process runs a turn of the session. Its calls and results are stored one by one, its answer at the end.
     turn_running: bool = False
+    # How long that turn has been running, by the clock of this process. None when none runs.
+    turn_seconds: int | None = None
 
     @computed_field  # type: ignore[prop-decorator]
     @property
@@ -139,6 +141,11 @@ async def _get_manager() -> NativeSessionManager:
     return _cached_manager
 
 
+def _turn_state(session_id: Any) -> dict[str, Any]:
+    """Whether a turn of the session is running now, and for how long."""
+    return {"turn_running": is_running(session_id), "turn_seconds": running_seconds(session_id)}
+
+
 # ── Endpoints ─────────────────────────────────────────────────
 
 @router.get("", response_model=SessionListResponse)
@@ -207,7 +214,7 @@ async def list_sessions(
         order=order,
     )
     for item in result["sessions"]:
-        item["turn_running"] = is_running(item.get("session_id"))
+        item.update(_turn_state(item.get("session_id")))
     if exclude_agent_sessions and not (date_from or date_to):
         everything = await mgr.list_sessions(agent_id=agent_id, session_type=session_type, search=search, limit=1)
         result["hidden_count"] = max(0, everything["total"] - result["total"])
@@ -296,7 +303,8 @@ async def list_child_sessions(
     List the sessions that the given sessions started (sub-sessions), working and archived.
 
     A session that another session started keeps that session's id in its metadata. The lists
-    show the answer folded under each parent. Reads only: nothing stored changes.
+    show the answer folded under each parent. Each says whether its turn is running now. Reads
+    only: nothing stored changes.
     """
     if not 1 <= len(parent) <= MAX_PARENTS_PER_READ:
         raise HTTPException(400, f"Give 1 to {MAX_PARENTS_PER_READ} parent session ids")
@@ -305,7 +313,10 @@ async def list_child_sessions(
     except ValueError:
         raise HTTPException(400, "parent must be a session id")
     mgr = await _get_manager()
-    return await mgr.list_sessions_started_by(parents, metadata_key=SESSION_STARTER_KEY)
+    answer = await mgr.list_sessions_started_by(parents, metadata_key=SESSION_STARTER_KEY)
+    for child in answer["children"]:
+        child.update(_turn_state(child.get("session_id")))
+    return answer
 
 
 @router.get("/{session_id}", response_model=SessionDetailResponse)
@@ -322,6 +333,7 @@ async def get_session(session_id: str):
 
     return SessionDetailResponse(
         **session,
+        **_turn_state(session_id),
         recent_messages=[
             MessageResponse(**m) for m in messages
         ],
@@ -339,6 +351,10 @@ async def get_session_messages(
     since: str | None = Query(
         default=None,
         description="Only messages after this ISO datetime",
+    ),
+    latest: bool = Query(
+        default=False,
+        description="The newest `limit` messages instead of the oldest, still in the order they were written",
     ),
 ):
     """
@@ -365,6 +381,7 @@ async def get_session_messages(
         limit=limit,
         offset=offset,
         since=since_dt,
+        **({"latest": True} if latest else {}),
     )
 
     return [MessageResponse(**m) for m in messages]

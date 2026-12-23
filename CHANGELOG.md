@@ -21,6 +21,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Resolve manifest dependency edges after all skill graph nodes exist.
 - Preserve recorded local participants and participant-specific tool results; retain real swarm measurements through cache loss and archival, with honest unknowns for legacy records.
 
+- A message written in the chat while a turn runs is no longer lost: it waits under the conversation, can be edited or removed, survives a reload and is sent once when the turn ends. A refused message keeps its reason and a Retry.
+- The chat shows a running turn at work, also one started elsewhere: elapsed time, tool calls as they are stored, and the agents it handed work to with their sub-sessions. A streamed answer is drawn block by block and followed to its end.
 - A turn that fails, is cancelled or loses its process is closed with a message that says so, and the chat takes the next message. A busy session answers 409.
 - Ending a private chat deletes the work it handed on. Its helpers are private; it cannot start a roundtable or a swarm or write into a kept session.
 - Numbers in the weekday field of a job follow cron (0 and 7 are Sunday), an interval counts from the last run, and "Run now" runs a disabled job.

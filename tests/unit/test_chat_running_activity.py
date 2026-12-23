@@ -184,7 +184,7 @@ def test_discovers_running_and_refreshes_once_on_completion(page):
     poll(page)
     notice = page.locator("#runningTurnNotice")
     assert notice.is_visible()
-    assert "live steps" in notice.text_content()
+    assert "Aria is working" in notice.text_content()
     assert page.locator("#chatMessages .message").count() == 0
 
     state["history"] = [{"role": "assistant", "content": "finished"}]
