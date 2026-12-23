@@ -811,7 +811,9 @@ def test_reserved_claim_validation_reconstructs_prompt_and_fails_closed(api, mon
     monkeypatch.setattr(guard, "is_agent_isolated", AsyncMock(return_value=change == "isolated"))
     coroutine = guard.validate_reserved_claim(object(), parent, child, entry, datetime.now(timezone.utc))
     if change in ("none", "continuation"):
-        expected = payload["task"] if change == "continuation" else AgentManagerSkill.DELEGATE_RULES + payload["task"]
+        expected = payload["task"]
+        if change != "continuation":
+            expected = AgentManagerSkill.DELEGATE_RULES.replace("TASK: ", AgentManagerSkill.QUESTION_RULE + "TASK: ") + payload["task"]
         assert asyncio.run(coroutine) == expected
     else:
         with pytest.raises(guard.ReservationRefused):

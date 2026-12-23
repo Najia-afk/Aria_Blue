@@ -51,6 +51,10 @@ def sessions_not_held():
     open_chat = (
         TicketQueueEntry.entry_kind == "chat",
         or_(TicketQueueEntry.state.in_(("queued", "claimed", "unknown")),
+            # Between two rounds, and while it waits for the answer to its question.
+            and_(TicketQueueEntry.state == "closed", TicketQueueEntry.work_state.has_key("return_to"),
+                 or_(TicketQueueEntry.work_state.has_key("asks"), ~TicketQueueEntry.work_state.has_key("settled")),
+                 ~TicketQueueEntry.work_state.has_key("continued"), ~TicketQueueEntry.work_state.has_key("stop")),
             and_(TicketQueueEntry.state == "abandoned", abandoned_active)),
     )
     chat_parents = select(TicketQueueEntry.queued_by_session).where(

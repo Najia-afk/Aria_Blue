@@ -6,7 +6,7 @@ not receive the class of the chat the work came from learns that it exists and h
 """
 import uuid
 
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, false, or_, select
 
 from aria_engine import orchestration
 from aria_engine.turns_in_progress import running_seconds
@@ -80,6 +80,12 @@ def _shown(entry, caller, joined, steps: dict, origins: dict) -> dict:
         result=entry.work_result if entry.entry_kind == "chat" else (event.details if event is not None else None),
         reason=entry.reason,
     )
+    if orchestration.is_long(entry) or orchestration.round_of(entry) > 1:
+        payload = entry.work_payload
+        told.update(effort=payload.get("effort"), round=orchestration.round_of(entry), rounds=payload.get("rounds"),
+                    until=held.get("until"), last_note=held.get("note") or told.get("last_note"))
+    told.update(question=held.get("asks"), said_and_not_read=len(held.get("mail") or []) or None,
+                reason=held.get("bound") or told.get("reason"))
     if state == "running" and told.get("last_sign_of_life") is None:
         told["last_sign_of_life"] = "none yet"
     return {name: value for name, value in told.items() if value is not None}
@@ -106,7 +112,8 @@ async def _below(db, entries) -> dict[uuid.UUID, list]:
     found, frontier, seen = {}, {entry.session_id for entry in entries if entry.session_id}, set()
     while frontier := frontier - seen:
         seen |= frontier
-        rows = (await db.execute(select(Entry).where(Entry.queued_by_session.in_(frontier)).order_by(Entry.created_at)
+        rows = (await db.execute(select(Entry).where(
+            Entry.queued_by_session.in_(frontier), ~Entry.work_state.has_key("continued")).order_by(Entry.created_at)
                                  .limit(200))).scalars().all()
         for row in rows:
             found.setdefault(row.queued_by_session, []).append(row)
@@ -118,6 +125,9 @@ def turns_of(entries) -> dict:
     turns: dict = {}
     for entry in entries:
         if entry.session_id:
+            if orchestration.round_of(entry) > 1:
+                turns[entry.session_id] = set()  # the steps of all its rounds
+                continue
             held = turns.setdefault(entry.session_id, set())
             if entry.reserved_turn_id:
                 held.add(str(entry.reserved_turn_id))
@@ -150,10 +160,12 @@ async def _waited_for(db, caller) -> list[dict]:
 
 async def overview(db, caller, *, limit: int, request_id=None) -> dict:
     """The newest work ``caller``'s agent handed on, what is open first, each with what was handed on below it."""
-    is_open = or_(Entry.state.in_((*orchestration.OPEN_STATES, "unknown")))
+    is_open = or_(Entry.state.in_((*orchestration.OPEN_STATES, "unknown")), Entry.work_state.has_key("asks"))
     mine = and_(Entry.queued_by == caller.agent_id, ~Entry.work_state.has_key("continued"), Entry.state != "skipped")
     if request_id is not None:
-        mine = and_(mine, Entry.work_request_id == request_id)
+        asked = (await db.execute(select(Entry).where(
+            Entry.queued_by == caller.agent_id, Entry.work_request_id == request_id).limit(1))).scalar_one_or_none()
+        mine = and_(mine, Entry.id == (await orchestration.newest_round(db, asked)).id if asked is not None else false())
     rows = (await db.execute(select(Entry).where(mine).order_by(
         is_open.desc(), Entry.created_at.desc(), Entry.id.desc()).limit(limit * 2 + 1))).scalars().all()
     origins, private = await _origins(db, rows)
@@ -195,3 +207,19 @@ async def page_details(db, parent, entry_ids: list[str]) -> dict[str, dict]:
         return {**told, **({"below": parts} if parts else {})}
 
     return {str(entry.id): tree(entry) for entry in top}
+
+
+async def ticket_details(db, ticket) -> list[dict]:
+    """The newest work for one ticket, for its page: nothing of a private chat, the words of the others as stored."""
+    rows = (await db.execute(select(Entry).where(
+        or_(Entry.ticket_id == ticket.id, Entry.work_state["tickets"].contains([ticket.ticket_id])),
+        ~Entry.work_state.has_key("continued"), Entry.state != "skipped",
+    ).order_by(Entry.created_at.desc()).limit(10))).scalars().all()
+    told = []
+    for row in rows:
+        asked = await db.get(EngineChatSession, row.queued_by_session) if row.queued_by_session else None
+        if asked is not None and asked.privacy_mode != "normal":
+            continue
+        reader = asked or EngineChatSession(id=row.queued_by_session, sensitivity=orchestration.state_of(row).get("class"))
+        told += (await page_details(db, reader, [str(row.id)])).values()
+    return told

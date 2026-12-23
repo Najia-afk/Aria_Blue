@@ -7,7 +7,7 @@ whatever process it runs. What a tool already does is not undone.
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import select
+from sqlalchemy import or_, select
 
 from aria_engine import orchestration
 from db.models import EngineChatSession, TicketEvent, TicketQueueEntry as Entry
@@ -23,6 +23,10 @@ async def _stop_entry(db, entry_id: uuid.UUID, by: str) -> tuple[str, uuid.UUID 
     if entry is None:
         raise HTTPException(status_code=404, detail="Background work not found.")
     session_id = entry.session_id
+    if orchestration.state_of(entry).get("asks") and not orchestration.state_of(entry).get("stop"):
+        orchestration.put(entry, stop={"by": by, "at": orchestration.now().isoformat()}, wake=False)
+        await db.commit()
+        return "withdrawn", session_id
     if entry.state not in orchestration.OPEN_STATES:
         await db.rollback()
         return "over", session_id
@@ -53,6 +57,9 @@ async def _fence(db, session_id: uuid.UUID) -> bool:
 async def stop_work(db_factory, entry_id: uuid.UUID, *, by: str) -> dict:
     """Stop an entry and, from the top down, all work below it. Asked again, it answers the same."""
     async with db_factory() as db:
+        entry = await db.get(Entry, entry_id)
+        entry_id = (await orchestration.newest_round(db, entry)).id if entry is not None else entry_id
+        await db.rollback()
         said, session_id = await _stop_entry(db, entry_id, by)
     below, sessions, seen = 0, [session_id] if session_id else [], set()
     while sessions:
@@ -63,7 +70,8 @@ async def stop_work(db_factory, entry_id: uuid.UUID, *, by: str) -> dict:
         async with db_factory() as db:
             await _fence(db, current)
             entries = (await db.execute(select(Entry.id, Entry.session_id).where(
-                Entry.queued_by_session == current, Entry.state.in_(orchestration.OPEN_STATES)))).all()
+                Entry.queued_by_session == current, or_(
+                    Entry.state.in_(orchestration.OPEN_STATES), Entry.work_state.has_key("asks"))))).all()
             opened = (await db.execute(select(EngineChatSession.id).where(
                 EngineChatSession.metadata_json[orchestration.STARTER_KEY].astext == str(current),
                 EngineChatSession.active_turns != {}))).scalars().all()

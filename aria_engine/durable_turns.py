@@ -300,6 +300,7 @@ async def _validate_adopted_claim(db, parent, child, entry, turn, user_message) 
             _declared_targets,
             chat_child_matches,
             claim_context,
+            prompt_of,
         )
         from aria_engine.tool_registry import is_agent_isolated
         from aria_skills.agent_manager import AgentManagerSkill
@@ -343,11 +344,7 @@ async def _validate_adopted_claim(db, parent, child, entry, turn, user_message) 
         if refusal or model != child.model:
             raise SessionError("The requested delegation model is no longer allowed or does not match.")
 
-    authoritative_prompt = (
-        payload["task"]
-        if payload.get("session_id")
-        else AgentManagerSkill.DELEGATE_RULES + payload["task"]
-    )
+    authoritative_prompt = prompt_of(payload)
     if user_message.role != "user" or user_message.content != authoritative_prompt:
         raise SessionError("The adopted turn input no longer matches its authorized task.")
 

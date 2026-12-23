@@ -230,6 +230,15 @@ test('terminal entries without known times are explicitly labeled, not ranked', 
     for (const card of renderedCards.slice(1)) assert.match(text(card), /Terminal time unknown\./);
 });
 
+test('a long task shows its round, note and question, and the owner can stop it', () => {
+    const stopped = [];
+    const row = cards.workOf({entry, agent: 'creator', state: 'asks', task: 'Map the lakes', round: 3, rounds: 40, last_note: 'Ten read',
+        question: 'Which canton first?'}, {onStop: id => stopped.push(id)});
+    assert.match(text(row), /Waits for an answer.*Map the lakes.*Round 3 of at most 40.*Asks: Which canton first\?/);
+    row.children.at(-1).onclick();
+    assert.deepEqual(stopped, [entry]);
+});
+
 test('work without an answer says so in plain words, offers the sub-session and a draft, and never shows a call', () => {
     const asked = [];
     const card = cards.render(parent, {entry_id: entry, agent_id: 'creator', state: 'cut', identity, no_answer: true,

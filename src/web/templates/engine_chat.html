@@ -2152,11 +2152,7 @@ main:has(.chat-container) > .container {
             fetchSnapshot: (sid, signal) => fetch(`/api/engine/chat/delegation-snapshot/${encodeURIComponent(sid)}`, {cache: 'no-store', signal}),
             setTimer: (fn, delay) => setTimeout(fn, delay),
             clearTimer: id => clearTimeout(id),
-            onStop: async entry => {
-                const answer = await fetch(`${API}/engine/chat/delegations/${encodeURIComponent(entry)}/stop`, { method: 'POST' })
-                    .catch(() => null);
-                if (!answer?.ok && answer?.status !== 409) showToast('Not stopped. Try again.', 'error');
-            },
+            onStop: AriaDelegationCards.stop,
             onAskAgain: (agent, task) => {
                 const input = document.getElementById('chatInput');
                 if (input.disabled || input.readOnly) return;

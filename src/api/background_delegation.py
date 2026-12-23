@@ -57,9 +57,11 @@ class BackgroundDelegationWorker:
         self._tasks = []
         self._late_tasks = set()
         self._running = {}  # entry -> (its task, the chat that asked)
+        self._long = set()  # the entries among them that are rounds of long work
         self._waker = None
         self._news = asyncio.Event()
         self._place = asyncio.Event()
+        self._waiting_long = set()
 
     async def start(self):
         if not self._tasks:
@@ -143,13 +145,15 @@ class BackgroundDelegationWorker:
         place = func.row_number().over(partition_by=entry.queued_by_session, order_by=(entry.created_at, entry.id))
         async with self._sessions() as db:
             rows = (await db.execute(
-                select(entry.id, entry.queued_by_session, entry.created_at, place.label("place"))
+                select(entry.id, entry.queued_by_session, entry.created_at, place.label("place"),
+                       entry.work_payload["effort"].astext.label("effort"))
                 .where(entry.entry_kind == "chat", entry.state == ticket_queue.QUEUED)
                 .order_by(place, entry.created_at, entry.id).limit(_WAITING)
             )).all()
         at_work = [chat for _, chat in self._running.values()]
-        return [(entry_id, chat) for entry_id, chat, *_ in sorted(
-            rows, key=lambda row: (at_work.count(row[1]) + row[3], row[2], str(row[0])))]
+        rows = sorted(rows, key=lambda row: (row[4] == "long", at_work.count(row[1]) + row[3], row[2], str(row[0])))
+        self._waiting_long = {row[0] for row in rows if row[4] == "long"}
+        return [(row[0], row[1]) for row in rows]
 
     async def _batch(self):
         cursor = self._recovery_cursor
@@ -179,15 +183,30 @@ class BackgroundDelegationWorker:
 
     async def tick(self):
         """Start what there is a place for. The next look is at once when work was started or ended."""
-        started = False
-        while self._free() > 0 and await self._start_one():
-            started = True
+        started, again = False, 3
+        while self._free() > 0:
+            one = await self._start_one()
+            started = started or bool(one)
+            if one:
+                continue
+            if one is None or not started or not again:
+                break
+            again -= 1  # the turn just started holds the chat for a moment: its other work follows at once
+            await asyncio.sleep(0.2)
         return started
 
     async def _start_one(self):
-        for entry_id, chat in await self._waiting():
+        """True: one was started. False: what waits cannot start now. None: nothing waits."""
+        waiting = await self._waiting()
+        if not waiting:
+            return None
+        for entry_id, chat in waiting:
             if entry_id in self._running:
                 continue
+            is_long = entry_id in self._waiting_long
+            if is_long and len(self._long) >= max(1, orchestration.parallel(
+                    getattr(self._engine.config, "max_concurrent_agents", None)) - 1):
+                continue  # one place stays for work that is over soon
             try:
                 async with self._sessions() as db:
                     claim = await ticket_queue._claim_chat_entry(db, entry_id, self._engine, self._assembler)
@@ -199,12 +218,15 @@ class BackgroundDelegationWorker:
             if claim is not None:
                 task = asyncio.create_task(self._execute(claim), name=f"delegation-{entry_id}")
                 self._running[entry_id] = (task, chat)
+                if is_long:
+                    self._long.add(entry_id)
                 task.add_done_callback(lambda done, entry=entry_id: self._ended(entry, done))
                 return True
         return False
 
     def _ended(self, entry_id, task):
         self._running.pop(entry_id, None)
+        self._long.discard(entry_id)
         self._news.set()
         self._place.set()
         if not task.cancelled() and task.exception() is not None:

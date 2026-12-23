@@ -389,6 +389,9 @@ def test_a_goal_the_task_names_gets_the_result_as_one_event(world):
         answers = [row.details.get("answer") for row in told]
         assert sorted(answers, key=str) == ["None", "Result of find the public date"] or set(answers) == {None, "Result of find the public date"}
         assert "private date" not in json.dumps([row.details for row in told])
+        page = await one.call("GET", "/tickets/goal-votes/work", None)  # the owner's page shows both
+        assert {item["state"] for item in page["work"]} == {"done"} and len(page["work"]) == 2
+        await one.call("GET", "/tickets/goal-votes/work", job, status=403)
     world.run(scenario)
 
 
@@ -556,4 +559,104 @@ def test_a_printed_call_is_never_done_and_the_page_gets_the_reason_instead_of_th
         assert shown["details"][key]["task"] == "find the vote"
         await one.look()
         assert "failed" in one.model.words() and "not done" in (await one.messages(chat))[0].content
+    world.run(scenario)
+
+
+# ── Long work, a word to it, and its question ────────────────────────────────
+
+async def _rounds(one, times=12):
+    for _ in range(times):
+        await one.work()
+        await one.look()
+
+
+def test_long_work_goes_on_in_rounds_of_one_session_until_it_says_done_and_wakes_her_once(world):
+    async def scenario(one):
+        chat = await one.session()
+        one.model.script["map the lakes"] = ["CONTINUE: ten lakes read; next the other ten", "CONTINUE: all read; next the table", "DONE: table.md holds 20 lakes"]
+        key = (await one.hand_on(chat, "map the lakes", effort="long"))["entry"]
+        await one.work()
+        await one.look()
+        shown = (await one.call("GET", "/engine/chat/delegations", chat, scope="all"))["entries"]
+        assert [(item["round"], item["rounds"], item["last_note"]) for item in shown] == [(2, 40, "ten lakes read; next the other ten")]
+        assert await one.messages(chat) == []
+        page = await one.call("GET", f"/engine/chat/delegation-snapshot/{chat}", None)
+        assert len(page["entries"]) == 1 and page["details"][page["entries"][0]["entry_id"]]["round"] == 2
+        await _rounds(one)
+        first = await one.entry(key)
+        said = await one.messages(first.session_id, "user")
+        assert len(said) == 3 and "TASK: map the lakes" in said[0].content and said[1].content.startswith("Round 2 of at most 40")
+        assert len(await one.messages(chat, "user")) == 1 and "table.md holds 20 lakes" in one.model.words() and '"rounds": 3' in one.model.words()
+    world.run(scenario)
+
+
+def test_long_work_ends_at_its_bound_and_after_two_failed_rounds_and_leaves_a_place_free(world):
+    from aria_engine.exceptions import LLMError
+    world.settings["long_rounds"] = 3
+
+    async def scenario(one):
+        chat = await one.session()
+        one.model.script["endless"] = ["CONTINUE: more"] * 9
+        one.model.script["broken"] = [LLMError("timed out")] * 9
+        await one.hand_on(chat, "endless", effort="long", wake=False)
+        await one.hand_on(chat, "broken", effort="long", wake=False)
+        await _rounds(one)
+        assert len(one.model.script["endless"]) == 6 and len(one.model.script["broken"]) == 6
+        await one.engine.send_message(chat, "How far are they?")
+        assert "bound of 3 rounds" in one.model.words() and "did not answer in time" in one.model.words()
+        for task in "abc":
+            await one.hand_on(chat, f"{SLOW} {task}", effort="long")
+        quick = (await one.hand_on(chat, f"{SLOW} quick"))["entry"]
+        await one.worker.tick()
+        assert len(one.worker._running) == 3 and len(one.worker._long) == 2 and uuid.UUID(quick) in one.worker._running
+        one.model.release.set()
+        await one.worker.stop()
+    world.run(scenario)
+
+
+def test_a_question_wakes_her_like_a_result_and_her_answer_lets_it_go_on(world):
+    from aria_engine.tickets.kept import sessions_not_held
+    from db.models import EngineChatSession
+
+    async def scenario(one):
+        chat = await one.session()
+        one.model.script["book the train"] = ["QUESTION: Morning or evening?", "DONE: booked for the morning"]
+        key = (await one.hand_on(chat, "book the train"))["entry"]
+        await one.work()
+        await one.look()
+        assert "has a question" in (await one.messages(chat))[0].content and "Morning or evening?" in one.model.words()
+        entry = await one.entry(key)
+        async with one.factory() as db:  # no clean-up takes the session that waits
+            free = (await db.execute(select(EngineChatSession.id).where(sessions_not_held()))).scalars().all()
+        assert entry.session_id not in free and chat not in free
+        assert (await one.call("GET", "/engine/chat/delegations", chat, scope="all"))["entries"][0]["state"] == "asks"
+        stranger = await one.session("creator")
+        await one.call("POST", f"/engine/chat/delegations/{key}/message", stranger, "creator", status=404, message="x")
+        await one.call("POST", f"/engine/chat/delegations/{key}/message", chat, message="In the morning.")
+        await _rounds(one, 3)
+        assert (await one.messages(entry.session_id, "user"))[-1].content.endswith("- In the morning.")
+        assert "booked for the morning" in one.model.words()
+        ended = await one.call("POST", f"/engine/chat/delegations/{key}/message", chat, status=409, message="thanks")
+        assert "has ended" in ended["detail"]
+    world.run(scenario)
+
+
+def test_a_word_to_running_work_is_read_at_its_next_round_and_a_question_can_be_stopped(world):
+    async def scenario(one):
+        chat = await one.session()
+        key = (await one.hand_on(chat, f"{SLOW} write the page"))["entry"]
+        await one.worker.tick()
+        while (await one.entry(key)).reservation_adopted_at is None:
+            await asyncio.sleep(0.01)
+        await one.call("POST", f"/engine/chat/delegations/{key}/message", chat, message="In French, please.")
+        one.model.release.set()
+        await _rounds(one, 3)
+        session = (await one.entry(key)).session_id
+        assert [("French" in row.content) for row in await one.messages(session, "user")] == [False, True]
+        one.model.script["paint"] = ["QUESTION: Red or blue?"]
+        asks = (await one.hand_on(chat, "paint the wall", wake=False))["entry"]
+        await one.work()
+        await one.look()
+        assert (await one.call("POST", f"/engine/chat/delegations/{asks}/cancel", chat, stop=True))["state"] == "withdrawn"
+        await one.call("POST", f"/engine/chat/delegations/{asks}/message", chat, status=409, message="Red")
     world.run(scenario)

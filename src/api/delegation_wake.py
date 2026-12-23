@@ -15,11 +15,13 @@ import logging
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 
 from aria_engine import memory_scope, orchestration
 from aria_engine.turn_outcome import UNANSWERED
 from db.models import EngineChatMessage, EngineChatSession, Ticket, TicketEvent, TicketQueueEntry as Entry
+
+from delegation_rounds import next_rounds
 
 logger = logging.getLogger("aria.api.delegation_wake")
 _BATCH = 100
@@ -60,6 +62,9 @@ class Waker:
 
     async def look(self) -> bool:
         """One pass. False: there is nothing to do again at once."""
+        if await next_rounds(self._sessions):
+            from background_delegation import look_now
+            look_now()
         await self._tell_tickets()
         for session_id, entry_ids in (await self._route()).items():
             if session_id not in self._turns:
@@ -76,7 +81,7 @@ class Waker:
                 select(Entry).where(
                     Entry.entry_kind == "chat", orchestration.has_ended(), Entry.state != "unknown",
                     Entry.work_state.has_key("tickets"), ~Entry.work_state.has_key("told"),
-                    ~Entry.work_state.has_key("continued"),
+                    ~Entry.work_state.has_key("continued"), ~Entry.work_state.has_key("asks"),
                 ).order_by(Entry.ended_at).limit(_BATCH).with_for_update(skip_locked=True)
             )).scalars().all()
             for entry in entries:
@@ -142,7 +147,9 @@ class Waker:
 
     async def _has_open_work(self, db, session_id) -> bool:
         return (await db.execute(select(Entry.id).where(
-            Entry.session_id == session_id, Entry.state.in_(orchestration.OPEN_STATES)).limit(1))).first() is not None
+            Entry.session_id == session_id, or_(
+                Entry.state.in_(orchestration.OPEN_STATES),
+                and_(Entry.work_state.has_key("asks"), ~Entry.work_state.has_key("stop")))).limit(1))).first() is not None
 
     # ── 3. The wake-up ───────────────────────────────────────────────────────
 

@@ -188,6 +188,20 @@ def comes_back(session: Any, wake: bool) -> str:
     return "You are told in this chat when it ends; you need not wait. You may look or stop it at any time."
 
 
+def long_bounds() -> dict[str, Any]:
+    """What a long task may use, written into its request: a later change of the settings leaves it as it is."""
+    known = settings()
+    return {"effort": "long", "rounds": int(known["long_rounds"]), "hours": float(known["long_hours"])}
+
+
+def is_long(entry: Any) -> bool:
+    return (getattr(entry, "work_payload", None) or {}).get("effort") == "long"
+
+
+def round_of(entry: Any) -> int:
+    return int((getattr(entry, "work_payload", None) or {}).get("round") or 1)
+
+
 def first_state(links: list[Link], *, wake: bool = True, tickets: list[str] | None = None) -> dict[str, Any]:
     """The work_state of a new entry of the caller at links[0]."""
     return {
@@ -218,7 +232,9 @@ def has_ended():
     from db.models import TicketQueueEntry as Entry
 
     return or_(
-        Entry.state.in_(("closed", "not_started", "expired")),
+        # A background task is over once it is clear that no further round follows (src/api/delegation_rounds.py).
+        and_(Entry.state == "closed", or_(Entry.entry_kind == "ticket", Entry.work_state.has_key("settled"))),
+        Entry.state.in_(("not_started", "expired")),
         and_(Entry.state == "unknown", Entry.lease_expires_at < now() - timedelta(minutes=1)),
         # Taken back by the owner or from another chat; what she takes back in this one she knows.
         and_(Entry.state.in_(("withdrawn", "abandoned")), Entry.work_state["stop"]["by"].astext.in_(("owner", "elsewhere"))),
@@ -241,10 +257,36 @@ def outcome_of(entry: Any, event: Any = None) -> str:
     """One word for how the work stands, as stored; never a guess."""
     if state_of(entry).get("stop") and entry.state not in OPEN_STATES:
         return STOPPED
+    if state_of(entry).get("asks"):
+        return "asks"
     if entry.state == "closed":
         told = (event.details or {}).get("turn") if event is not None else (entry.work_result or {}).get("status")
+        if told == "done" and entry.entry_kind == "chat" and word_of(entry)[0] == "BLOCKED":
+            return "blocked"
         return str(told or "unknown")
     return {"claimed": "running"}.get(entry.state, entry.state)
+
+
+_WORD = re.compile(r"^\W*(CONTINUE|DONE|BLOCKED|QUESTION)\W*:\W*", re.IGNORECASE)
+
+
+def word_of(entry: Any) -> tuple[str, str]:
+    """The word a round ended with, and what follows it; ("", the text) without one."""
+    text = str((entry.work_result or {}).get("content") or "").strip()
+    found = _WORD.match(text)
+    return (found.group(1).upper(), text[found.end():].strip()) if found else ("", text)
+
+
+async def newest_round(db, entry: Any) -> Any:
+    """The entry that holds the task now: a long one is a row of entries, each a round of the same session."""
+    from db.models import TicketQueueEntry as Entry
+
+    for _ in range(500):
+        following = state_of(entry).get("continued")
+        if not following:
+            break
+        entry = await db.get(Entry, uuid.UUID(following), populate_existing=True) or entry
+    return entry
 
 
 def subject_of(entry: Any, ticket: Any = None, limit: int = 160) -> str:
@@ -289,13 +331,20 @@ def _line(entry: Any, ticket: Any, event: Any, session: Any, chars: int) -> dict
     told.update(agent=entry.agent_id, task=subject_of(entry, ticket), session_id=str(entry.session_id) if entry.session_id else None)
     if ticket is not None:
         told["ticket"] = ticket.ticket_id
+    if round_of(entry) > 1 or is_long(entry):
+        told["rounds"] = round_of(entry)
+    if state_of(entry).get("asks"):
+        told["question"], text = state_of(entry)["asks"], ""
+        told["answer_it_with"] = "agent_manager__message_background_delegation"
+    if state_of(entry).get("bound"):
+        told["reason"] = state_of(entry)["bound"]
     if state_of(entry).get("tickets"):
         told["tickets"] = state_of(entry)["tickets"]
     if entry.queued_by_session and str(entry.queued_by_session) != str(session.id) and entry.queued_by != session.agent_id:
         told["asked_by"] = entry.queued_by
     reason = result.get("error") or details.get("error") or entry.reason or result.get("reason")
     if reason:
-        told["reason"] = str(reason)[:500]
+        told.setdefault("reason", str(reason)[:500])
     artifacts = details.get("artifacts") or result.get("artifacts")
     if artifacts:
         told["artifacts"] = artifacts[:20]

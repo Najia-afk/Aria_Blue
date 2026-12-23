@@ -91,7 +91,7 @@ def _snapshot_statement(parent_id):
                 order_by=(terminal.ended_at.desc().nullslast(), terminal.id.desc()),
             ).label("position"),
         )
-        .where(terminal.queued_by_session == parent_id, terminal.entry_kind == "chat",
+        .where(terminal.queued_by_session == parent_id, terminal.entry_kind == "chat", terminal.work_state["continued"].astext.is_(None),
                terminal.state.not_in(_ACTIVE_STATES), terminal.ended_at.is_not(None))
         .subquery()
     )
@@ -101,7 +101,7 @@ def _snapshot_statement(parent_id):
         .select_from(parent)
         .outerjoin(entry, and_(
             entry.queued_by_session == parent.id,
-            entry.entry_kind == "chat",
+            entry.entry_kind == "chat", entry.work_state["continued"].astext.is_(None),
             or_(entry.state.in_(_ACTIVE_STATES), entry.ended_at.is_(None), entry.id.in_(
                 select(ranked_terminal.c.id).where(ranked_terminal.c.position <= _TERMINAL_PER_AGENT),
             )),

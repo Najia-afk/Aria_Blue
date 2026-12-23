@@ -38,18 +38,22 @@ const AriaDelegationCards = (() => {
         const nodes = [];
         if (about.task) nodes.push(line('delegation-card-task', about.task));
         const running = about.state === 'running';
+        if (Number.isInteger(about.round)) {
+            nodes.push(line('delegation-card-round', `Round ${about.round}${about.rounds ? ` of at most ${about.rounds}` : ''}`));
+        }
+        if (about.question) nodes.push(line('delegation-card-question', `Asks: ${about.question}`));
         if (running && Number.isInteger(about.steps)) {
             const tools = Array.isArray(about.tools) && about.tools.length ? `, last ${about.tools[about.tools.length - 1]}` : '';
             nodes.push(line('delegation-card-steps', `${about.steps} ${about.steps === 1 ? 'step' : 'steps'} so far${tools}`));
         }
-        if (running && about.last_note) nodes.push(line('delegation-card-note', about.last_note));
+        if (about.last_note && (running || about.round) && !about.question) nodes.push(line('delegation-card-note', about.last_note));
         if (about.reason) nodes.push(line('delegation-card-reason', about.reason));
         for (const part of Array.isArray(about.below) ? about.below : []) {
             nodes.push(line('delegation-card-below', `↳ ${part.agent || 'agent'}: ${part.task || ''} — ${part.state}`));
         }
         if (about.stopping) {
             nodes.push(line('delegation-card-stopping', 'Stopping: it ends before its next step.'));
-        } else if (card.onStop && ['queued', 'running'].includes(about.state)) {
+        } else if (card.onStop && ['queued', 'running', 'asks'].includes(about.state)) {
             const stop = document.createElement('button');
             stop.type = 'button';
             stop.className = 'page-btn delegation-card-stop';
@@ -78,6 +82,7 @@ const AriaDelegationCards = (() => {
         const showResult = final && hasIdentity(parent, card) && typeof card.content === 'string';
         status.className = 'delegation-card-state';
         status.textContent = final && !showResult ? 'Result unavailable — lineage not established.'
+            : card.about?.state === 'asks' ? 'Waits for an answer to its question'
             : LABELS[card.no_answer === true ? 'no_answer' : card.state];
         article.append(heading, status);
         const about = card.about;
@@ -87,7 +92,7 @@ const AriaDelegationCards = (() => {
             note.textContent = 'Terminal time unknown.';
             article.append(note);
         }
-        if (showResult) {
+        if (showResult && about?.state !== 'asks') {
             const content = document.createElement('p');
             content.className = 'delegation-card-content';
             content.style.whiteSpace = 'pre-wrap';
@@ -262,7 +267,26 @@ const AriaDelegationCards = (() => {
         return `Delegated work: ${[open ? `${open} at work` : '', over ? `${over} ended` : ''].filter(Boolean).join(', ')} · ${agents}`;
     }
 
-    return { render, requestGuard, snapshotView, summary };
+    const STATES = { running: 'In progress', queued: 'Queued', done: 'Completed', cut: 'Cut short', failed: 'Not done', blocked: 'Blocked',
+        asks: 'Waits for an answer to its question', stopped: 'Stopped', not_started: 'Not started', unknown: 'Status unknown' };
+
+    /** The same facts on the page of a ticket. */
+    function workOf(about, { onStop = null } = {}) {
+        const article = document.createElement('article');
+        article.className = 'delegation-card';
+        const heading = document.createElement('h3');
+        heading.textContent = `${about.agent || 'agent'} — ${STATES[about.state] || about.state}`;
+        article.append(heading, ...aboutNodes({ entry_id: about.entry, onStop }, about));
+        return article;
+    }
+
+    /** The owner stops a piece of work: the one thing a card sends. Work that ended meanwhile is no error. */
+    async function stop(entry) {
+        const answer = await fetch(`/api/engine/chat/delegations/${encodeURIComponent(entry)}/stop`, { method: 'POST' }).catch(() => null);
+        if (!answer?.ok && answer?.status !== 409) showToast('Not stopped. Try again.', 'error');
+    }
+
+    return { render, requestGuard, snapshotView, summary, workOf, stop };
 })();
 
 if (typeof module !== 'undefined') module.exports = AriaDelegationCards;

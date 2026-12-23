@@ -94,6 +94,12 @@ class BackgroundDelegationRequest(BaseModel):
     session_id: UUID | None = None
     ticket_id: str | None = Field(default=None, max_length=200)
     wake: bool = Field(default=True, description="Wake the chat that asks when the work ends")
+    effort: str = Field(default="normal", pattern="^(normal|long)$")
+
+
+class DelegationMessageRequest(BaseModel):
+    """A word to a delegate at work, or the answer to its question."""
+    message: str = Field(min_length=1, max_length=8000)
 
 
 class BackgroundCancellationRequest(BaseModel):
@@ -275,6 +281,7 @@ async def enqueue_delegation(
     payload = {
         "task": task, "focus": focus, "tools": body.tools, "model": model,
         "session_id": str(body.session_id) if body.session_id else None,
+        **(orchestration.long_bounds() if body.effort == "long" else {}),
     }
 
     async with engine._db_factory() as db:
@@ -315,7 +322,9 @@ async def enqueue_delegation(
                 )
             )).scalar_one_or_none()
             if existing is not None:
-                if (existing.agent_id != target or existing.work_payload != payload
+                asked = {name: value for name, value in existing.work_payload.items() if name not in ("mail", "rounds", "hours")}
+                if (existing.agent_id != target
+                        or asked != {name: value for name, value in payload.items() if name not in ("rounds", "hours")}
                         or existing.request_class != request_class):
                     raise HTTPException(status_code=409, detail="Request ID already names different work.")
                 return {"entry": str(existing.id), "state": existing.state, "repeated": True}
@@ -544,6 +553,11 @@ async def cancel_background_delegation(
                 return await _stop_from_elsewhere(engine, db, entry_id, parent_id, caller.agent)
             if candidate is None:
                 raise HTTPException(status_code=404, detail="Background work not found.")
+            if body and body.stop and candidate.state == "closed" and {"continued", "asks"} & set(candidate.work_state or {}):
+                await db.rollback()
+                from delegation_control import stop_work
+
+                return await stop_work(engine._db_factory, entry_id, by="caller")
             child_id = candidate.session_id
             ids = sorted({parent_id, *([child_id] if child_id else [])})
             sessions = (await db.execute(
@@ -605,24 +619,51 @@ async def cancel_background_delegation(
             )
 
 
-async def _stop_from_elsewhere(engine, db, entry_id: UUID, session_id: UUID, agent: str) -> dict:
-    """Stop work the same agent handed on in another chat or job, or that was handed on below it.
+async def _own_work(db, entry_id: UUID, session_id: UUID, agent: str) -> None:
+    """404 unless the agent handed this work on, in this session or in one whose work this session may read.
 
-    Only where the session may read that work; work of a private chat is stopped in that chat."""
+    Work of a private chat is steered in that chat only."""
     from aria_engine import orchestration
     from aria_engine.tool_registry import is_agent_isolated
     from db.models import EngineChatSession, TicketQueueEntry
-    from delegation_control import stop_work
 
     entry, session = await db.get(TicketQueueEntry, entry_id), await db.get(EngineChatSession, session_id)
     asked = await db.get(EngineChatSession, entry.queued_by_session) if entry is not None and entry.queued_by_session else None
     links = await orchestration.chain(db, entry.queued_by_session) if entry is not None and entry.queued_by_session else []
     if (session is None or session.agent_id != agent or session.status != "active" or await is_agent_isolated(db, agent)
             or agent not in {link.agent for link in links} or not orchestration.readable(entry, session)
-            or (asked is not None and asked.privacy_mode != "normal")):
+            or (asked is not None and asked.privacy_mode != "normal" and asked.id != session_id)):
         raise HTTPException(status_code=404, detail="Background work not found.")
+
+
+async def _stop_from_elsewhere(engine, db, entry_id: UUID, session_id: UUID, agent: str) -> dict:
+    """Stop work the same agent handed on in another chat or job, or that was handed on below it."""
+    from delegation_control import stop_work
+
+    await _own_work(db, entry_id, session_id, agent)
     await db.rollback()
     return await stop_work(engine._db_factory, entry_id, by="elsewhere")
+
+
+@router.post("/delegations/{entry_id}/message")
+async def message_background_delegation(
+    entry_id: UUID, body: DelegationMessageRequest, request: Request, engine: ChatEngine = Depends(_get_engine),
+):
+    """Say something to a delegate at work, or answer its question: it reads it at its next round."""
+    if not _BACKGROUND_DELEGATION_ENABLED:
+        raise HTTPException(status_code=503, detail="Background delegation is not available.")
+    from background_delegation import look_now
+    from delegation_rounds import say
+    from deps import verified_caller
+
+    caller = await verified_caller(request)
+    if caller.operator or not caller.agent or not caller.session:
+        raise HTTPException(status_code=403, detail="A verified agent session is required.")
+    async with engine._db_factory() as db:
+        await _own_work(db, entry_id, UUID(caller.session), caller.agent)
+        told = await say(db, entry_id, body.message.strip())
+    look_now()
+    return told
 
 
 @router.post("/delegations/{entry_id}/stop")

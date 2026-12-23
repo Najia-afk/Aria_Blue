@@ -160,6 +160,15 @@ delegation:
   cycle_job: work_cycle
   # No wake-up in the owner's Telegram chat between these times; from == to: no quiet hours.
   quiet_hours: {from: "22:00", to: "07:00", time_zone: Europe/Zurich}
+  # effort: long. Rounds that each fit the limits of a delegated turn, in one session; the task ends when the
+  # delegate says so, when it is blocked, at one of these bounds, or when it is stopped. Such work starts only
+  # while the allowance has room beyond what is kept for the owner and his jobs, and leaves one place free.
+  long_rounds: 40
+  long_hours: 6
+  # Rounds in a row that fail (no answer, a restart) before the task ends as not done; and the further
+  # rounds a normal task can get from messages and answers.
+  failed_rounds: 2
+  extra_rounds: 5
   # What a turn is given of the results that came back; the rest is read with the tools.
   result_chars: 6000
   results_per_turn: 8

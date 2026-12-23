@@ -470,6 +470,27 @@ class AgentManagerSkill(BaseSkill):
         "Answer with what you produced: the path returned by the write call and the evidence.\n\n"
         "TASK: "
     )
+    QUESTION_RULE = (
+        "If one answer of the orchestrator decides how to go on, answer 'QUESTION: <your one question>' instead: you "
+        "get another round with the answer.\n\n"
+    )
+    LONG_RULES = (
+        "You are doing ONE longer task for the orchestrator, in rounds: up to {rounds} rounds or {hours} hours. In each "
+        f"round you have at most {DELEGATE_BUDGET['max_iterations']} tool calls and about two minutes; then the next round begins in this same "
+        "session, and older messages are kept as a summary. Work step by step and save what you make as you go. End "
+        "each round with one short answer that begins with one of these words:\n"
+        "CONTINUE: what is done, and what comes next\n"
+        "DONE: the result, with paths and evidence\n"
+        "BLOCKED: the reason, when your tools cannot do it or a tool answers human_consent_required\n"
+        "QUESTION: one question, when an answer of the orchestrator decides how to go on\n"
+        "Do not look for a way around a guard, do not submit proposals and do not create or update goals. When the task "
+        "names a ticket or goal, pass its id as ticket_id and filename 'result.md' to the write call for the result; "
+        "working files go to the same ticket_id under other names.\n\nTASK: "
+    )
+    ROUND_RULES = (
+        "Round {round} of at most {rounds}. Go on with your task where the last round ended; do not start again. End "
+        "with CONTINUE:, DONE:, BLOCKED: or QUESTION: as before.\n\nTASK (unchanged): "
+    )
     # A delegation returns how it ended; this tool returns what the delegate did (S-167).
     TRANSCRIPT_TOOL = "agent_manager__read_delegate_transcript"
     ARTIFACT_WRITE_TOOL = "api_client__write_artifact"
@@ -869,7 +890,7 @@ class AgentManagerSkill(BaseSkill):
     async def start_background_delegation(
         self, task: str, focus: str, agent: str | None = None, tools: list[str] | None = None,
         model: str | None = None, session_id: str | None = None, request_id: str | None = None,
-        ticket_id: str | None = None, wake: bool = True,
+        ticket_id: str | None = None, wake: bool = True, effort: str = "normal",
     ) -> SkillResult:
         """Hand on work without waiting; its result comes back by itself. Reuse request_id after an uncertain response."""
         if not self._api:
@@ -887,6 +908,7 @@ class AgentManagerSkill(BaseSkill):
             "request_id": request_id, "task": task, "focus": focus, "agent": agent,
             "tools": list(tools or []), "model": model, "session_id": session_id,
             **({"ticket_id": ticket_id} if ticket_id else {}), **({} if wake else {"wake": False}),
+            **({"effort": effort} if effort != "normal" else {}),
         }
         try:
             result = await self._api.post("/engine/chat/delegations", data=body)
@@ -926,6 +948,17 @@ class AgentManagerSkill(BaseSkill):
         return result if result is not None else SkillResult.fail(
             f"Cancellation of {entry_id} is uncertain; check status."
         )
+
+    async def message_background_delegation(self, entry_id: str, message: str) -> SkillResult:
+        """Say something to an agent at work for you, or answer its question; it reads it at its next round."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        try:
+            entry_id = str(uuid.UUID(entry_id))
+        except (ValueError, TypeError, AttributeError):
+            return SkillResult.fail("entry_id must be a UUID.")
+        result = await self._api.post(f"/engine/chat/delegations/{entry_id}/message", data={"message": message})
+        return result if result is not None else SkillResult.fail("No response from API")
 
     async def read_delegation_events(self, limit: int = 20) -> SkillResult:
         """Read a bounded snapshot of this session's recorded delegation tool outputs."""

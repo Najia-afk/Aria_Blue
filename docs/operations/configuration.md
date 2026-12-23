@@ -31,6 +31,9 @@ How handed-on work runs and comes back is set in `delegation` of `aria_engine/ti
 | `wake_tries` | 3 | Tries of a wake-up that fails; then the next turn gets the result |
 | `cycle_job` | `work_cycle` | The job whose next cycle gets what a job handed on |
 | `quiet_hours` | 22:00–07:00, Europe/Zurich | No wake-up in the owner's Telegram chat |
+| `long_rounds`, `long_hours` | 40, 6 | Bounds of a task with `effort: long` |
+| `failed_rounds` | 2 | Failed rounds in a row before such a task ends as not done |
+| `extra_rounds` | 5 | Further rounds a normal task gets from messages and answers |
 | `result_chars`, `results_per_turn` | 6000, 8 | What one turn is given of the results |
 
 A specialist's turn that fails or is interrupted is reported as `failed`. Work that can never start ends as

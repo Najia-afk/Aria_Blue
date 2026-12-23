@@ -9,6 +9,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Added
+- `effort: long` for a background delegation: rounds that each fit the limits of a delegated turn, in one session, up to 40 rounds or 6 hours (`long_rounds`, `long_hours`), with a note after each. It survives a restart, starts only with room in the allowance and leaves one place free for short work.
+- `message_background_delegation`: a word to an agent at work, read at its next round, and the answer to its question. A question wakes the one who asked, like a result.
+- The page of a ticket shows the work agents do for it: rounds, last note, question and a stop button, as the chat page does.
 - Background delegations run at once, three by default, in turn between the chats (`delegation.parallel`); a slow one holds up no other.
 - The result of work handed on comes back once, as data, to the session that asked. A quiet chat is woken for it by a turn that begins with a server notice, on Telegram with one message; a job's work goes to the next work cycle; a goal or ticket the task names gets the event `delegation_result`. Bounds: `chain_max`, `quiet_hours`, `settle_seconds`.
 - `list_background_delegations` shows all work an agent handed on, from any of its sessions and inside the memory classes, with steps, last note and what is below it. `cancel_background_delegation` and a button on the chat page stop work with everything below it.

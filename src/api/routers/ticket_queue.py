@@ -31,6 +31,7 @@ from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_engine.tickets import catalog
 from aria_engine.tickets.delegation_guard import chat_child_matches as _chat_child_matches
 from aria_engine.tickets.delegation_guard import claim_context as _claim_context
+from aria_engine.tickets.delegation_guard import prompt_of as _prompt_of
 from aria_engine.turns_in_progress import is_running
 from auth import key_class
 from db.models import (
@@ -296,6 +297,19 @@ async def list_queue(request: Request, state: str | None = None, ticket_id: str 
     }
 
 
+@router.get("/tickets/{ticket_id}/work")
+async def work_of_ticket(ticket_id: str, request: Request, db: AsyncSession = Depends(get_db)):
+    """What agents do or did for this ticket: queued entries and background work that names it. For the ticket page.
+
+    A turn reads its own work with agent_manager__list_background_delegations, inside its memory classes."""
+    if names_a_turn(request):
+        raise HTTPException(403, "On a turn, read the work you handed on with agent_manager__list_background_delegations.")
+    from delegation_view import ticket_details
+
+    ticket = await _ticket(db, ticket_id, request)
+    return {"ticket": ticket.ticket_id, "work": await ticket_details(db, ticket)}
+
+
 async def _events(db: AsyncSession, ids: list) -> dict:
     if not ids:
         return {}
@@ -397,8 +411,8 @@ async def _allowance_waits(entry: TicketQueueEntry) -> str:
     from aria_engine.allowance import AGENT, SKIP_MARK
     from routers.engine_allowance import get_allowance
 
-    if entry.request_class not in (None, AGENT):
-        return ""
+    if entry.request_class not in (None, AGENT) and not orchestration.is_long(entry):
+        return ""  # long work of any class waits for room beyond what is kept for the owner and his jobs
     answer = await get_allowance()
     if not answer.get("enforce") or answer.get("start") is not False:
         return ""
@@ -608,6 +622,10 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         db.add(child)
     if not isinstance(child.model, str) or not child.model.strip():
         return await _refuse_chat_entry(db, entry_id, "No model is set for the specialist.")
+    if said := orchestration.state_of(entry).get("mail"):  # what was said to it is read with this turn
+        payload["mail"] = said
+        entry.work_payload = dict(payload)
+        orchestration.put(entry, mail=None)
     try:
         snapshot = _claim_context(child, payload)
     except (TypeError, ValueError):
@@ -625,7 +643,7 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         )
     )
     await db.commit()
-    prompt = payload["task"] if payload.get("session_id") else _delegation().DELEGATE_RULES + payload["task"]
+    prompt = _prompt_of(payload)
     return {
         "entry_kind": "chat", "entry": str(entry.id), "agent_id": target, "session_id": str(child_id),
         "parent_session_id": str(parent_id), "request_class": entry.request_class,

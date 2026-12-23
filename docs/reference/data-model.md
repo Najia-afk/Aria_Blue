@@ -475,7 +475,7 @@ Model `TicketQueueEntry`. One ticket an agent queued for the executor (S-226): w
 - Foreign keys: `ticket_id` → `aria_data.tickets.id`; `run_id` → `aria_data.ticket_runs.id`
 - Unique: none
 - Indexes: `uq_ticket_queue_open_ticket` (ticket_id), `idx_ticket_queue_state` (state, created_at), `uq_ticket_queue_chat_request` (queued_by_session, work_request_id)
-- Written by: `aria_engine/durable_turns.py` (update); `aria_engine/private_session.py` (delete); `src/api/delegation_control.py` (update); `src/api/delegation_view.py` (insert); `src/api/routers/engine_chat.py` (insert, update); `src/api/routers/ticket_queue.py` (insert, update); `src/api/routers/ticket_schedule.py` (insert, update)
+- Written by: `aria_engine/durable_turns.py` (update); `aria_engine/private_session.py` (delete); `src/api/delegation_control.py` (update); `src/api/delegation_rounds.py` (insert); `src/api/delegation_view.py` (insert); `src/api/routers/engine_chat.py` (insert, update); `src/api/routers/ticket_queue.py` (insert, update); `src/api/routers/ticket_schedule.py` (insert, update)
 - Clean-up: none. An entry ends (the states: the catalog's executor.entry_states) and is kept with its ticket; an expired lease returns it to the queue or ends it as expired. Nothing removes a row.
 
 ### aria_data.ticket_schedules
@@ -693,7 +693,7 @@ Model `EngineChatSession`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_ecs_agent` (agent_id), `idx_ecs_status` (status), `idx_ecs_created` (created_at), `idx_ecs_updated_desc` (updated_at), `idx_ecs_session_type` (session_type), `idx_ecs_status_updated` (status, updated_at)
-- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/conversation_summary.py` (update); `aria_engine/private_session.py` (update, delete); `aria_engine/roundtable.py` (insert, update); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert, update); `src/api/delegation_control.py` (update); `src/api/routers/engine_chat.py` (update); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (insert, update)
+- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/conversation_summary.py` (update); `aria_engine/private_session.py` (update, delete); `aria_engine/roundtable.py` (insert, update); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert, update); `src/api/delegation_control.py` (update); `src/api/delegation_view.py` (insert); `src/api/routers/engine_chat.py` (update); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (insert, update)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/session_isolation.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
 
 ### aria_engine.chat_turn_origins

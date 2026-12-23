@@ -3,11 +3,11 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-374 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+375 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
-| `agent_manager` | 3 | 15 | `api_client`, `session_manager` | — |
+| `agent_manager` | 3 | 16 | `api_client`, `session_manager` | — |
 | `api_client` | 1 | 79 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
@@ -72,9 +72,10 @@ Runtime agent lifecycle management — spawn, monitor, terminate, prune sessions
 | `agent_manager__spawn_focused_agent` | `task`*, `focus`*, `agent`, `tools`, `model`, `persistent` | Delegate one task to a specialist and WAIT for the answer: your turn stands still until it is done, and several calls run one after another. When you do not need the answer to go on, or have more tha… |
 | `agent_manager__start_roundtable` | `topic`*, `agent_ids`*, `rounds` | Run a discussion between 2 to 4 specialist agents (devops, analyst, creator, memory) on a topic and return the synthesis. Participants have no tools and see only the topic: write the facts they need… |
 | `agent_manager__send_to_agent` | `session_id`*, `message`*, `enable_tools` | Send a follow-up message to a persistent sub-agent session created by spawn_focused_agent(persistent=true). Returns the sub-agent's answer in full (content), status, artifacts, tool_calls_count, iter… |
-| `agent_manager__start_background_delegation` | `task`*, `focus`*, `agent`, `tools`, `model`, `session_id`, `request_id`, `ticket_id`, `wake` | Hand a task to a specialist and go on at once: the usual way to delegate, and the way to start several. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing, resea… |
+| `agent_manager__start_background_delegation` | `task`*, `focus`*, `agent`, `tools`, `model`, `session_id`, `request_id`, `ticket_id`, `effort`, `wake` | Hand a task to a specialist and go on at once: the usual way to delegate, and the way to start several. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing, resea… |
 | `agent_manager__list_background_delegations` | `limit`, `request_id`, `this_chat` | What your agents are doing: all work you handed on, from any chat or job of yours, open work first. Each with the agent, the task, its goal or ticket, the state, since when, the last sign of life, th… |
 | `agent_manager__cancel_background_delegation` | `entry_id`*, `abandon_unknown` | Stop work you handed on, with everything that was handed on below it. Waiting work is taken back; work under way ends before its next step, and what a tool already did is not undone. After an unknown… |
+| `agent_manager__message_background_delegation` | `entry_id`*, `message`* | Say something to an agent at work for you: it reads it at its next round, or at its start when it still waits. When it asks (state `asks`, with the question), this is your answer and it goes on. Work… |
 | `agent_manager__read_delegation_events` | `limit` | Read a bounded recent snapshot of recorded delegation tool outputs in your current verified, non-private session; isolated agents are refused. The returned event_id is stable for deduplication. Conte… |
 | `agent_manager__read_delegate_transcript` | `session_id`*, `offset`, `limit` | Read what a session you delegated did: its task, its intermediate answers, each tool call with its arguments and each tool result, in order, as stored. Works for a session_id that spawn_focused_agent… |
 
