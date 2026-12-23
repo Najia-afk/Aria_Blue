@@ -23,6 +23,28 @@ A specialist's turn that fails or is interrupted is reported as `failed`. Work t
 `not_started`, with its reason. Nothing is run a second time.
 The dashboard has no login: whoever can reach it sees these cards, as they see the chats.
 
+### Long chats
+
+A request to the model holds the latest messages of a chat, at most its `context_window` (50 unless set when
+the session is created) and what the model takes. Before older messages leave it, one model call folds them into
+the summary of that chat, which stands before the messages from then on. No message is changed or deleted.
+
+- This normally happens after an answer, when the chat has filled about 80% of its messages or 70% of its tokens.
+  An answer waits for it (12 seconds at most) only when messages would otherwise be left out.
+- The default model makes the summary, in the chat's own share of the daily allowance. A chat on a local model, a
+  private chat and a chat with files stay with their own model.
+- When it fails the chat goes on with its latest messages, the API log says so, and it is tried again after two minutes.
+- The summary is kept in the session's metadata (`conversation_summary`): archived and deleted with the session,
+  erased when a private chat ends, never written to memory. Lists of sessions do not show it.
+
+| Command | Answer |
+|---------|--------|
+| `/summary` | The summary of the whole chat, brought up to date first |
+| `/compact` | Folds everything but the latest messages now, and says how many that were |
+| `/help` | The commands of this chat |
+
+They work on the chat page, through the API and on Telegram. With other words after it, a command is a normal message.
+
 ### Private chats
 
 Ending a private chat deletes its messages and the work it handed on: the helper sessions with their messages

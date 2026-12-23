@@ -3,7 +3,7 @@ Context Window Manager — Sliding window with importance-based eviction.
 
 Builds an optimal message list within a token budget by:
 1. Always including: system prompt, first user message (establishes identity)
-2. Always including: last N messages (recent context)
+2. Always including: the latest user message (the task of the turn) and the last N messages
 3. Scoring middle messages by importance and keeping highest-scored within budget
 4. Token counting via litellm.token_counter (model-aware)
 
@@ -11,10 +11,13 @@ The goal: maximize context quality within the token budget.
 """
 import json
 import logging
+import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from aria_engine.config import EngineConfig
+from aria_engine.transcript import normalize_tool_transcript
 
 logger = logging.getLogger("aria.engine.context")
 
@@ -33,6 +36,109 @@ MIN_RECENT_MESSAGES = 4
 
 # Fallback tokens-per-message estimate when counting fails
 FALLBACK_TOKENS_PER_MESSAGE = 150
+
+# One tool result fills at most this part of what the model takes, counted at three characters a token.
+TOOL_RESULT_SHARE = 1 / 8
+CHARACTERS_OF_A_TOKEN = 3
+# What stays of a tool result when a turn outgrows its model: of this turn, and of earlier ones.
+SHORTEST_RESULT = 1500
+SHORTEST_OLD_RESULT = 500
+
+_LEFT_OUT = re.compile(r"\n\[… (\d+) characters of this result are left out here[^\]]*…\]\n")
+
+
+def tool_result_cap(limit_tokens: int) -> int:
+    """The characters of one tool result that go into a request to a model that takes ``limit_tokens``."""
+    return max(SHORTEST_RESULT, int(limit_tokens * TOOL_RESULT_SHARE) * CHARACTERS_OF_A_TOKEN)
+
+
+def shorten_result(text: str, limit: int) -> str:
+    """The head and the tail of a tool result, and between them how much is missing and how to ask for less.
+
+    The stored result is whole. A result that was shortened before says the sum.
+    """
+    if len(text) <= limit:
+        return text
+    before = 0
+    if found := _LEFT_OUT.search(text):
+        before = int(found.group(1))
+        text = text[:found.start()] + text[found.end():]
+    head, tail = limit * 2 // 3, limit // 4
+    missing = before + len(text) - head - tail
+    return (
+        f"{text[:head]}\n[… {missing} characters of this result are left out here, it was too long for one request. "
+        "To see them ask for less at a time: a filter, a smaller limit, the next page or a single item …]\n"
+        f"{text[-tail:]}"
+    )
+
+
+def running_task(messages: list[dict[str, Any]]) -> dict[str, Any] | None:
+    """The user message a request ends with: when a turn starts, that is its task."""
+    return next((message for message in reversed(messages) if message.get("role") == "user"), None)
+
+
+async def make_room(
+    messages: list[dict[str, Any]],
+    limit: int,
+    count: Callable[[list[dict[str, Any]]], int],
+    *,
+    task: dict[str, Any] | None = None,
+    summarize: Callable[[list[dict[str, Any]], int], Awaitable[list[dict[str, Any]]]] | None = None,
+) -> tuple[list[dict[str, Any]], int]:
+    """Bring the messages of a running turn down to ``limit`` tokens, what costs least first.
+
+    1. the largest tool results of this turn are shortened, then those of earlier turns;
+    2. ``summarize`` puts the summary of the chat in the place of its older messages;
+    3. the oldest exchanges before the task are left out, then the oldest tool rounds of this turn.
+
+    The system messages, the task and the latest round always stay. The task is never shortened: when
+    it does not fit even so, the answer is still over ``limit`` and the caller ends the turn.
+    """
+    current = list(messages)
+    task = task or running_task(current)
+    tokens = count(current)
+
+    def place() -> int:
+        return next((index for index, message in enumerate(current) if message is task), -1)
+
+    for this_turn, shortest in ((True, SHORTEST_RESULT), (False, SHORTEST_OLD_RESULT)):
+        start = place()
+        results = [
+            index for index, message in enumerate(current)
+            if message.get("role") == "tool" and (index > start) is this_turn and isinstance(message.get("content"), str)
+        ]
+        longest = max((len(current[index]["content"]) for index in results), default=0)
+        while tokens > limit and longest > shortest:
+            longest = max(shortest, longest * 3 // 5)
+            for index in results:
+                if len(current[index]["content"]) > longest:
+                    current[index] = {**current[index], "content": shorten_result(current[index]["content"], longest)}
+            tokens = count(current)
+
+    if tokens > limit and summarize is not None:
+        current = await summarize(current, tokens)
+        tokens = count(current)
+
+    left_out = 0
+    while tokens > limit:
+        start = place()
+        older = [index for index, message in enumerate(current[:max(start, 0)]) if message.get("role") != "system"]
+        rounds = [index for index in range(start + 1, len(current)) if current[index].get("role") == "assistant"]
+        if older:
+            end = next((index for index in older[1:] if current[index].get("role") == "user"), start)
+            gone = [index for index in older if index < end]
+        elif len(rounds) > 1:
+            gone = [index for index in range(rounds[0], rounds[1]) if current[index].get("role") in ("assistant", "tool")]
+        else:
+            break
+        current = [message for index, message in enumerate(current) if index not in gone]
+        left_out += len(gone)
+        tokens = count(current)
+    if left_out:
+        logger.warning("%d messages were left out of a running turn to fit its model", left_out)
+
+    current = normalize_tool_transcript(current)
+    return current, count(current)
 
 
 def tool_schema_tokens(gateway: Any, model: str | None, tools: list[dict[str, Any]] | None) -> int:
@@ -115,16 +221,18 @@ class ContextManager:
 
         budget = max_tokens - reserve_tokens
         if budget <= 0:
-            logger.warning("Token budget <= 0 after reserve. Returning system prompt only.")
-            return [m for m in all_messages if m.get("role") == "system"][:1]
+            logger.warning("Token budget <= 0 after reserve. Returning system prompt and task only.")
+            task = running_task(all_messages)
+            return [m for m in all_messages if m.get("role") == "system"][:1] + ([task] if task else [])
 
         # ── Score and tokenize all messages ───────────────────────────────
+        task = running_task(all_messages)
         scored: list[ScoredMessage] = []
         for i, msg in enumerate(all_messages):
             role = msg.get("role", "user")
             tokens = self._count_tokens(msg, model)
             importance = self._compute_importance(msg, i, len(all_messages))
-            is_pinned = self._is_pinned(msg, i, len(all_messages))
+            is_pinned = msg is task or self._is_pinned(msg, i, len(all_messages))
 
             scored.append(ScoredMessage(
                 index=i,
@@ -142,19 +250,19 @@ class ContextManager:
         pinned_tokens = sum(s.tokens for s in pinned)
 
         if pinned_tokens >= budget:
-            # Even pinned messages exceed budget — include what fits
+            # Even pinned messages exceed budget — the task whatever it weighs, then the
+            # system messages, then the latest of the others that fit
             logger.warning(
                 "Pinned messages (%d tokens) exceed budget (%d). Truncating.",
                 pinned_tokens, budget,
             )
+            pinned.sort(key=lambda s: (s.message is not task, s.role != "system", s.index if s.role == "system" else -s.index))
             result: list[ScoredMessage] = []
             used = 0
             for s in pinned:
-                if used + s.tokens <= budget:
+                if s.message is task or used + s.tokens <= budget:
                     result.append(s)
                     used += s.tokens
-                else:
-                    break
             result.sort(key=lambda s: s.index)
             return [s.message for s in result]
 

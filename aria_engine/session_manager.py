@@ -24,6 +24,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from aria_engine.config import EngineConfig
+from aria_engine.conversation_summary import without_summary
 from aria_engine.exceptions import EngineError, SessionBusy
 from aria_engine import private_session
 from aria_engine.session_titles import resolve_session_title
@@ -291,7 +292,7 @@ class NativeSessionManager:
                     "session_type": s.session_type,
                     "model": s.model,
                     "status": s.status or "active",
-                    "metadata": dict(s.metadata_json) if s.metadata_json else None,
+                    "metadata": without_summary(s.metadata_json) or None,
                     "message_count": row.message_count,
                     "created_at": s.created_at.isoformat(),
                     "updated_at": s.updated_at.isoformat() if s.updated_at else None,
@@ -324,7 +325,7 @@ class NativeSessionManager:
             "session_type": s.session_type,
             "model": s.model,
             "status": s.status or "archived",
-            "metadata": dict(s.metadata_json) if s.metadata_json else None,
+            "metadata": without_summary(s.metadata_json) or None,
             "message_count": archive_row.message_count,
             "created_at": s.created_at.isoformat() if s.created_at else None,
             "updated_at": s.updated_at.isoformat() if s.updated_at else None,
@@ -455,7 +456,7 @@ class NativeSessionManager:
                 "status": s.status or "active",
                 "privacy_mode": s.privacy_mode or private_session.NORMAL,
                 "sensitivity": s.sensitivity,
-                "metadata": dict(s.metadata_json) if s.metadata_json else None,
+                "metadata": without_summary(s.metadata_json) or None,
                 "message_count": row.message_count,
                 "created_at": s.created_at.isoformat(),
                 "updated_at": s.updated_at.isoformat() if s.updated_at else None,

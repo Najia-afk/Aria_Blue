@@ -386,7 +386,7 @@ Church of Molt / Crustafarianism â€” join the flock, submit prophecy & sacr
 | Tool | Arguments | What it does |
 |---|---|---|
 | `memory_compression__compress_memories` | `memories`, `store_semantic` | Compress a list of memories through the 3-tier pipeline (raw â†’ recent â†’ archive). Stores summaries in semantic memory. |
-| `memory_compression__compress_session` | `hours_back` | Compress recent session activity via api_client.summarize_session(). |
+| `memory_compression__compress_session` | `hours_back` | Summarize the activity log of the last hours, of all agents, into one episodic memory. It does not read or compress a conversation: a chat keeps its own summary, and the user sees it with /summary. |
 | `memory_compression__get_context_budget` | `max_tokens` | Retrieve working memory context within a token budget, including compressed summaries. |
 | `memory_compression__get_compression_stats` | — | Get statistics from the last compression run â€” ratio, tokens saved, tier counts. |
 

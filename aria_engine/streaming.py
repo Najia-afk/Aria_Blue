@@ -40,8 +40,9 @@ from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
+from aria_engine import conversation_summary
 from aria_engine.config import EngineConfig
-from aria_engine.context_manager import tool_schema_tokens
+from aria_engine.context_manager import make_room, running_task, shorten_result, tool_result_cap, tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
 from aria_engine.exceptions import SessionError, LLMError, is_allowance_refusal_tool_result, safe_fire_and_forget
 from aria_engine.durable_turns import (
@@ -252,83 +253,12 @@ class StreamManager:
         token_count: int,
         soft_threshold: int,
         turn=None,
+        task: dict[str, Any] | None = None,
     ) -> list[dict[str, Any]]:
-        """Compress middle conversation history when approaching token limits.
-
-        If token_count > soft_threshold (70% of model limit):
-        1. Identify the "middle" messages (skip system + first user + last 20)
-        2. Call memory_compression__compress_session via ToolRegistry
-        3. Replace middle messages with a single summary system message
-        4. Summary is stored in aria_memories/ by the compression skill
-
-        Returns the (possibly compressed) messages list.
-        """
+        """Put the summary of this chat in the place of the older messages of a turn that outgrew its model."""
         if token_count <= soft_threshold:
             return messages
-
-        TAIL_SIZE = EngineConfig.limits.tail_size
-        head_end = 0
-        for i, m in enumerate(messages):
-            if m.get("role") == "system" or (i <= 1 and m.get("role") == "user"):
-                head_end = i + 1
-
-        if len(messages) <= head_end + TAIL_SIZE + 2:
-            logger.debug("Context: not enough middle messages to compress (skipping)")
-            return messages
-
-        tail_start = max(head_end + 1, len(messages) - TAIL_SIZE)
-        head_messages = messages[:head_end]
-        middle_messages = messages[head_end:tail_start]
-        tail_messages = messages[tail_start:]
-
-        if not middle_messages:
-            return messages
-
-        # An isolated agent gets no summary: it is built from the activity log of every
-        # agent. The oldest middle messages are cut instead, and the conversation says so.
-        from aria_engine.tool_registry import is_agent_isolated
-        if await is_agent_isolated(db, session.agent_id):
-            from aria_engine.transcript import normalize_tool_transcript
-            logger.info("Context cut, no summary: session=%s, %d messages dropped", session.id, len(middle_messages))
-            notice = f"[{len(middle_messages)} earlier messages of this session were dropped to stay within the context limit. No summary was added.]"
-            return normalize_tool_transcript(head_messages + [{"role": "system", "content": notice}] + tail_messages)
-
-        try:
-            import time as _time
-            if turn is not None:
-                await db.commit()
-                await authorize_turn_work(self._db_factory, turn)
-            compression_result = await self.tools.execute(
-                tool_call_id=f"compress_{getattr(session, 'id', getattr(session, 'session_id', 'session'))}_{int(_time.monotonic())}",
-                function_name="memory_compression__compress_session",
-                arguments={"hours_back": 6},
-                scope_id=str(getattr(session, "id", getattr(session, "session_id", "")) or ""),
-            )
-            if compression_result.success:
-                import json as _json
-                summary_data = _json.loads(compression_result.content) if isinstance(compression_result.content, str) else {}
-                summary_text = summary_data.get("summary") or summary_data.get("compressed") or ""
-                if summary_text:
-                    summary_message = {
-                        "role": "system",
-                        "content": (
-                            "[CONVERSATION SUMMARY — earlier context compressed]\n"
-                            f"{summary_text}"
-                        ),
-                    }
-                    compressed = head_messages + [summary_message] + tail_messages
-                    logger.info(
-                        "Context compression applied: session=%s "
-                        "middle=%d msgs compressed, new total=%d msgs",
-                        session.id, len(middle_messages), len(compressed),
-                    )
-                    return compressed
-        except SessionError:
-            raise
-        except Exception as exc:
-            logger.warning("Context compression failed (non-fatal): %s", exc)
-
-        return messages
+        return await conversation_summary.shorten(self, db, session, messages, turn, task)
 
     async def _shrink_context_to_fit_hard_limit(
         self,
@@ -338,73 +268,29 @@ class StreamManager:
         hard_limit: int,
         token_count: int,
         turn=None,
+        task: dict[str, Any] | None = None,
     ) -> tuple[list[dict[str, Any]], int]:
-        """Emergency context reduction for oversized iterative streaming turns."""
-        model_name = session.model or self.config.default_model
-        current = list(messages)
-        current_tokens = token_count
+        """Make room in a turn that outgrew its model while it ran (context_manager.make_room)."""
+        if token_count <= hard_limit:
+            return list(messages), token_count
 
-        if current_tokens <= hard_limit:
-            return current, current_tokens
-
-        try:
-            current = await self._maybe_compress_context(
-                db=db,
-                session=session,
-                messages=current,
-                token_count=current_tokens,
-                soft_threshold=int(hard_limit * 0.70),
-                turn=turn,
+        async def summarize(current, tokens):
+            return await self._maybe_compress_context(
+                db=db, session=session, messages=current, token_count=tokens,
+                soft_threshold=int(hard_limit * 0.70), turn=turn, task=task,
             )
-            current_tokens = self.gateway.estimate_tokens_for_messages(
-                model=model_name,
-                messages=current,
-            )
-            if current_tokens <= hard_limit:
-                return current, current_tokens
-        except SessionError:
-            raise
-        except Exception as exc:
-            logger.warning("Emergency compression pass failed (non-fatal): %s", exc)
 
-        reserve = min(
-            int(session.max_tokens or self.config.default_max_tokens),
-            max(512, hard_limit // 8),
+        # An eighth below the limit when the answer may be long: the next tool result fits without another pass.
+        reserve = min(int(session.max_tokens or self.config.default_max_tokens), hard_limit // 8)
+        return await make_room(
+            messages,
+            hard_limit - reserve,
+            lambda current: self.gateway.estimate_tokens_for_messages(
+                model=session.model or self.config.default_model, messages=current,
+            ),
+            task=task,
+            summarize=summarize,
         )
-        try:
-            current = self._ctx_manager.build_context(
-                all_messages=current,
-                max_tokens=hard_limit,
-                model=model_name,
-                reserve_tokens=reserve,
-            )
-            current_tokens = self.gateway.estimate_tokens_for_messages(
-                model=model_name,
-                messages=current,
-            )
-            if current_tokens <= hard_limit:
-                return current, current_tokens
-        except Exception as exc:
-            logger.warning("Emergency context manager pass failed (non-fatal): %s", exc)
-
-        while current_tokens > hard_limit and len(current) > 3:
-            drop_idx = next(
-                (
-                    i
-                    for i, msg in enumerate(current)
-                    if msg.get("role") != "system"
-                ),
-                None,
-            )
-            if drop_idx is None or drop_idx >= len(current) - 1:
-                break
-            current.pop(drop_idx)
-            current_tokens = self.gateway.estimate_tokens_for_messages(
-                model=model_name,
-                messages=current,
-            )
-
-        return current, current_tokens
 
     async def handle_connection(
         self,
@@ -668,7 +554,7 @@ class StreamManager:
                 from aria_engine import chat_attachments
                 from aria_models.loader import normalize_model_id
                 try:
-                    if content.strip().lower().startswith(("/roundtable", "/swarm")):
+                    if content.strip().lower().startswith(("/roundtable", "/swarm")) or conversation_summary.command_of(content):
                         raise chat_attachments.AttachmentError("Send slash commands separately from attachments.")
                     selected = session.model or self.config.default_model
                     if requested_model and normalize_model_id(requested_model) != normalize_model_id(selected):
@@ -755,6 +641,12 @@ class StreamManager:
             await authorize_turn_work(self._db_factory, tracked_turn)
             await self._send_json(websocket, {"type": "stream_start"})
 
+            command = None if attachments else conversation_summary.command_of(content)
+            if command:
+                await self._answer_command(db, websocket, session, tracked_turn, command, accumulator)
+                _stream_trace_id_ctx.reset(trace_token)
+                return
+
             # Per-agent skill filtering (mirrors ChatEngine logic)
             allowed_skills = None
             if enable_tools and session.agent_id:
@@ -789,6 +681,10 @@ class StreamManager:
                     if trace_token is not None:
                         _stream_trace_id_ctx.reset(trace_token)
                     return
+            # The task of this turn stays whatever happens to the rest; one tool result cannot fill the model.
+            # What is stored and shown stays whole.
+            task = running_task(messages)
+            result_cap = tool_result_cap(self._get_model_token_limits(session.model or self.config.default_model)[1])
             turn_state = TurnStateMachine()
             turn_state.transition("streaming")
             context_compaction_meta: dict[str, Any] | None = None
@@ -929,6 +825,7 @@ class StreamManager:
                         hard_limit=_model_hard_limit - _tool_tokens,  # what the schemas leave to the messages
                         token_count=iteration_input_tokens - _tool_tokens,
                         turn=tracked_turn,
+                        task=task,
                     )
                     iteration_input_tokens += _tool_tokens
                     if iteration_input_tokens > _model_hard_limit:
@@ -941,7 +838,7 @@ class StreamManager:
                             "message": (
                                 "This conversation has grown too long for me to continue reliably "
                                 f"({iteration_input_tokens:,} tokens). Please start a new session "
-                                "or ask me to summarize and compress this conversation first."
+                                "or send /compact to fold its older part into a summary."
                             ),
                         })
                         break
@@ -1447,7 +1344,7 @@ class StreamManager:
                         messages.append({
                             "role": "tool",
                             "tool_call_id": tool_result.tool_call_id,
-                            "content": tool_result.content,
+                            "content": shorten_result(tool_result.content, result_cap),
                         })
 
                     # Reset accumulator content for next stream
@@ -1646,6 +1543,7 @@ class StreamManager:
                 assistant_msg,
                 update_session=update_final,
             )
+            conversation_summary.after_turn(self, session, messages, tools_for_llm, shrunk=bool(context_compaction_meta))
             if attachments:
                 await self._send_json(websocket, {
                     "type": "attachments_accepted", "client_message_id": client_message_id,
@@ -1709,6 +1607,54 @@ class StreamManager:
             })
             if trace_token is not None:
                 _stream_trace_id_ctx.reset(trace_token)
+
+    async def _answer_command(self, db, websocket: WebSocket, session, turn, command: str, accumulator) -> None:
+        """Answer /summary, /compact or /help and store the exchange, as ChatEngine does for its slash commands."""
+        from db.models import EngineChatMessage
+
+        await db.commit()  # no connection is held while a model answers
+        accumulator.content = await conversation_summary.answer_command(self, session, command)
+        accumulator.model, accumulator.finish_reason = "orchestration", "slash_command"
+        answer = EngineChatMessage(
+            id=uuid.uuid4(),
+            session_id=turn.session_id,
+            role="assistant",
+            content=accumulator.content,
+            model=accumulator.model,
+            latency_ms=accumulator.latency_ms,
+            metadata_json={
+                "turn_id": str(turn.turn_id),
+                "turn_phase": "final",
+                "turn_completion": {
+                    "user_message_id": str(turn.user_message_id),
+                    "finish_reason": accumulator.finish_reason,
+                },
+            },
+            created_at=datetime.now(timezone.utc),
+        )
+
+        def count(locked_session):
+            locked_session.message_count = (locked_session.message_count or 0) + 1
+            locked_session.updated_at = datetime.now(timezone.utc)
+
+        await complete_turn(db, turn, answer, update_session=count)
+        await self._send_json(websocket, {"type": "content", "content": accumulator.content})
+        await self._send_json(websocket, {
+            "type": "stream_end",
+            "message_id": str(answer.id),
+            "finish_reason": accumulator.finish_reason,
+            "model": accumulator.model,
+            "tokens_input": 0,
+            "tokens_output": 0,
+            "cost": 0.0,
+            "repair_applied": False,
+            "usage_estimated": False,
+            "corrected_content": None,
+            "context_compacted": False,
+            "context_notice": None,
+            "context_tokens_before": None,
+            "context_tokens_after": None,
+        })
 
     async def _replay_existing_turn(
         self,
@@ -1885,12 +1831,17 @@ class StreamManager:
         except Exception:
             pass
 
+        # What the messages said that are not sent any more.
+        summary = await conversation_summary.before_turn(self, db, session, messages, tool_tokens, turn)
+        if summary:
+            messages.append(summary.as_message())
+
         window = session.context_window or 50
         MIN_CONVERSATION_TURNS = EngineConfig.limits.min_conversation_turns  # always keep at least this many user+assistant msgs
         fetch_limit = max(window * 3, 200)  # over-fetch so we have room to pick
         result = await db.execute(
             select(EngineChatMessage)
-            .where(EngineChatMessage.session_id == session.id)
+            .where(EngineChatMessage.session_id == session.id, *conversation_summary.still_sent(summary))
             .order_by(EngineChatMessage.created_at.desc())
             .limit(fetch_limit)
         )
@@ -1911,9 +1862,10 @@ class StreamManager:
         keep_tool_ids = {id(m) for m in keep_tools}
 
         # Merge back in original chronological order
+        # What fits the window is sent whole; the choice is for a chat whose summary could not be made.
         db_messages = [
             m for m in all_db_messages
-            if id(m) in keep_conv_ids or id(m) in keep_tool_ids
+            if len(all_db_messages) <= window or id(m) in keep_conv_ids or id(m) in keep_tool_ids
         ]
 
         if len(all_db_messages) > window:
@@ -1924,6 +1876,7 @@ class StreamManager:
                 window, fetch_limit,
             )
 
+        result_cap = tool_result_cap(self._get_model_token_limits(session.model or self.config.default_model)[1])
         for msg in db_messages:
             entry: dict[str, Any] = {"role": msg.role, "content": msg.content or ""}
             if msg.role == "user" and (getattr(msg, "metadata_json", None) or {}).get("attachments"):
@@ -1942,6 +1895,7 @@ class StreamManager:
                 tc_id = (msg.tool_results or {}).get("tool_call_id", "") if msg.tool_results else ""
                 if tc_id:
                     entry["tool_call_id"] = tc_id
+                    entry["content"] = shorten_result(entry["content"], result_cap)
                 else:
                     continue  # Skip orphan / corrupt tool messages
             messages.append(entry)
@@ -1960,16 +1914,7 @@ class StreamManager:
         # cleanup above so that the final context fits within the model's limit.
         model_name = session.model or self.config.default_model
         reserve = session.max_tokens or self.config.default_max_tokens
-        try:
-            from aria_models.loader import load_catalog, normalize_model_id
-            catalog = load_catalog()
-            model_def = catalog.get("models", {}).get(normalize_model_id(model_name), {})
-            safe_tokens = model_def.get("safe_prompt_tokens", 0)
-            max_prompt_tokens = safe_tokens if safe_tokens > 0 else max(
-                4096, (session.context_window or 50) * 3000
-            )
-        except Exception:
-            max_prompt_tokens = max(4096, (session.context_window or 50) * 3000)
+        max_prompt_tokens = conversation_summary.prompt_limit(session, model_name)
         messages = self._ctx_manager.build_context(
             all_messages=messages,
             max_tokens=max_prompt_tokens,
@@ -1981,25 +1926,7 @@ class StreamManager:
             session.id, model_name, max_prompt_tokens, reserve, len(messages),
         )
 
-        # ── Auto-compress if approaching soft token limit ──────────────────
-        # Resolve compression threshold (70% of hard limit)
-        _soft, _hard = self._get_model_token_limits(model_name)
-        _compression_threshold = int(_hard * 0.70)
-        estimated_tokens = self.gateway.estimate_tokens_for_messages(
-            model=model_name,
-            messages=messages,
-        ) + tool_tokens
-        if estimated_tokens > _compression_threshold:
-            messages = await self._maybe_compress_context(
-                db=db,
-                session=session,
-                messages=messages,
-                token_count=estimated_tokens,
-                soft_threshold=_compression_threshold,
-                turn=turn,
-            )
-
-        # Last step: eviction and compression above can separate tool calls from results.
+        # Last step: eviction above can separate tool calls from results.
         return normalize_tool_transcript(messages)
 
     # ── ARIA-REV-001: Semantic Memory Retrieval ─────────────────────────────

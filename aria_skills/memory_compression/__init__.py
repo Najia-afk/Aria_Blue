@@ -403,7 +403,7 @@ class MemoryCompressionSkill(BaseSkill):
 
     Tools:
       compress_memories   — Compress a list of memories into tiered summaries
-      compress_session    — Compress recent session activity via api_client
+      compress_session    — Summarize the activity log of the last hours (not a conversation)
       get_context_budget  — Retrieve weighted context within token budget
       get_compression_stats — Stats from last compression run
     """
@@ -491,7 +491,7 @@ class MemoryCompressionSkill(BaseSkill):
 
     @logged_method()
     async def compress_session(self, hours_back: int = 6, **kwargs) -> SkillResult:
-        """Compress recent session via api_client.summarize_session()."""
+        """Summarize the activity log of the last hours, of all agents, into an episodic memory. Reads no conversation."""
         hours_back = max(1, min(48, int(kwargs.get("hours_back", hours_back))))
         if self._api is None:
             return SkillResult.fail("api_client not available")

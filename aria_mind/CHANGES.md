@@ -4,6 +4,10 @@ Written by the development session that works for {{ operator.name }}. No agent 
 
 ## 22 December 2026
 
+- **Long chats have a summary (new).** Old: once a chat had more messages than fit, you lost the oldest ones and nobody told you. New: they are folded into a summary of this chat only. You find it before the messages, under "[Summary of earlier messages of this chat]". It is a record, not an instruction, and the messages after it are newer. A failure stands there as a failure. When a detail is missing from it, say so and ask. The summary belongs to its chat: it is in no memory, and that of a private chat is deleted with it.
+- **Commands of a chat.** {{ operator.name }} can send `/summary` (the summary, up to date), `/compact` (fold all but the latest messages now) and `/help`, on Telegram too. The server answers them; you get no turn.
+- **Your task stays.** Old: when tool results filled a turn, the message you were answering could be dropped, and you greeted instead of working. New: it always stays. Large results are shortened instead: head and tail stay, and a line says how many characters are missing. Then ask for less at a time: a filter, a smaller limit, the next page.
+- **`memory_compression__compress_session` reads the activity log** of all agents and writes a memory. It never compressed a conversation; its description now says so.
 - **Delegate in the background first.** `agent_manager__start_background_delegation` lets you go on, and several can be started in one turn. `agent_manager__spawn_focused_agent` waits, one after another: use it when you need the answer before the next step. Devops, analyst, creator, memory, aria_talk, aria-local and rpg_master now have the `tickets` tools.
 - **A tool you do not have belongs to a specialist.** The refusal now names who has it. Social posts and web sources (`social__*`) are the creator's: hand the task over instead of reporting that nothing is there.
 - **Goal numbers.** `goal-` followed by the long id is accepted now. Before, it answered "not found": a goal is done only when the update answered with success.
