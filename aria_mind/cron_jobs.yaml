@@ -412,7 +412,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     best_effort_deliver: true
 
   - name: advisory_watch
-    enabled: false   # held by the operator: once on, the API asks api.osv.dev about package names and versions every day (S-214)
+    # On since 2026-12-22, by the operator: the API asks api.osv.dev about package names and versions once a day (S-214).
     cron: "0 20 4 * * *"
     payload_type: skill
     text: 'api_client.run_advisory_scan {"timeout_seconds": 280}'

@@ -201,11 +201,11 @@ def test_the_list_is_current_only_under_a_recent_complete_run(watch):
     assert watch.freshness(NOW - timedelta(hours=3), NOW, 36) == {"state": "current", "last_ok_age_hours": 3.0}
 
 
-def test_the_job_is_added_disabled_and_calls_a_method_the_client_has():
+def test_the_daily_job_is_on_and_calls_a_method_the_client_has():
     import yaml
     root = API.parents[1]
     job = [entry for entry in yaml.safe_load((root / "aria_mind" / "cron_jobs.yaml").read_text(encoding="utf-8"))["jobs"]
            if entry["name"] == "advisory_watch"][0]
-    assert job["enabled"] is False and job["payload_type"] == "skill"
+    assert job.get("enabled", True) is True and job["payload_type"] == "skill"
     assert job["text"].split(" ")[0] == "api_client.run_advisory_scan"
     assert "async def run_advisory_scan(" in (root / "aria_skills" / "api_client" / "__init__.py").read_text(encoding="utf-8")

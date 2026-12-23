@@ -2095,20 +2095,10 @@
    "licence": "MIT-CMU",
    "licence_source": "installed metadata (License-Expression)",
    "name": "pillow",
-   "version": "12.3.0",
-   "where": [
-    "aria-api",
-    "aria-ci"
-   ]
-  },
-  {
-   "digest": "",
-   "kind": "pypi",
-   "licence": "MIT-CMU",
-   "licence_source": "installed metadata (License-Expression)",
-   "name": "pillow",
    "version": "13.0.0",
    "where": [
+    "aria-api",
+    "aria-ci",
     "aria-mlx-mac",
     "aria-sandbox"
    ]

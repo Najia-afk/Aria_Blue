@@ -145,8 +145,7 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | pathspec | 1.1.1 | aria-dev | – | to confirm | to confirm |
 | peewee | 3.19.0 | aria-dev | – | to confirm | to confirm |
 | pgvector | 0.5.1 | aria-api, aria-brain, aria-ci, aria-dev, aria-engine | MIT | installed metadata (License-Expression) | allowed |
-| pillow | 12.3.0 | aria-api, aria-ci | MIT-CMU | installed metadata (License-Expression) | allowed |
-| pillow | 13.0.0 | aria-mlx-mac, aria-sandbox | MIT-CMU | installed metadata (License-Expression) | allowed |
+| pillow | 13.0.0 | aria-api, aria-ci, aria-mlx-mac, aria-sandbox | MIT-CMU | installed metadata (License-Expression) | allowed |
 | pip | 26.3.1 | aria-dev | – | to confirm | to confirm |
 | pip-api | 0.0.35 | aria-dev | – | to confirm | to confirm |
 | pip-audit | 2.10.1 | aria-dev | – | to confirm | to confirm |

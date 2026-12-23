@@ -27,6 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `browser__snapshot` answers in seconds, with the headlines and the text, and calls a refusal a failure.
 - A sandbox file that was not written is a failure. Until now the tool answered success.
 - A roundtable is refused while its topic still holds a placeholder.
+- Pillow is 13.0.0 in the API image: 12.3.0, which reads the pictures sent in the chat, has critical security holes. The daily advisory scan is on.
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
