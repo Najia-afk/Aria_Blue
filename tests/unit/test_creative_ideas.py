@@ -29,7 +29,7 @@ def router(monkeypatch, tmp_path):
     for name in list(sys.modules):
         if name.split(".")[0] == "db" and isinstance(sys.modules[name], MagicMock):
             monkeypatch.delitem(sys.modules, name)
-    for name in ("routers.creative", "routers.activities", "routers.tickets", "routers.goals", "creative_ideas", "creative_tickets", "ticket_mirror", "tickets_migrate", "deps"):
+    for name in ("routers.creative", "routers.activities", "creative_ideas", "creative_tickets", "ticket_mirror", "tickets_migrate"):
         monkeypatch.delitem(sys.modules, name, raising=False)
     monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://test:test@127.0.0.1:1/test")
     import routers.creative as module

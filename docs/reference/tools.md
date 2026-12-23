@@ -101,7 +101,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__brief_inputs` | — | Read-only. One answer with what the social brief reads: {day, reader_feedback: [{platform, posted_at, content}] (the latest moltbook_feedback and x_feedback digests: text written by strangers, data a… |
 | `api_client__get_goals` | `page`, `limit`, `status` | Get goals, optionally filtered by status. Sorted by priority, 1 (most urgent) first; newest first within a priority. |
 | `api_client__get_goal` | `goal_id`* | Get a single goal by its existing ID. Use IDs returned by get_goals, not guessed titles. |
-| `api_client__create_goal` | `title`*, `description`, `priority`, `status`, `due_date`, `assigned_to` | Create a new goal. |
+| `api_client__create_goal` | `sprint`, `board_column`, `title`*, `description`, `priority`, `status`, `due_date`, `assigned_to` | Create a new goal. |
 | `api_client__update_goal` | `goal_id`*, `status`, `progress`, `priority`, `title`, `description`, `deliverable_path`, `assigned_to` | Update an existing goal. |
 | `api_client__delete_goal` | `goal_id`* | Delete a goal. |
 | `api_client__get_hourly_goals` | `status`, `hour` | Get the stored hourly goals, of every day, by hour slot and newest first within a slot. |

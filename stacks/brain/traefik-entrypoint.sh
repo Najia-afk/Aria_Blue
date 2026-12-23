@@ -10,6 +10,7 @@ echo "Rendering traefik-dynamic.yaml from template via sed..."
 sed \
   -e "s|\${SERVICE_HOST}|${SERVICE_HOST}|g" \
   -e "s|\${CORS_ALLOWED_ORIGINS}|${CORS_ALLOWED_ORIGINS}|g" \
+  -e "s|\${TAILNET_NAME}|${TAILNET_NAME:-tailnet-not-set}|g" \
   -e "s|\${ARIA_API_KEY}|${ARIA_API_KEY}|g" \
   -e "s|\${TRAEFIK_HTTP_PORT}|${TRAEFIK_HTTP_PORT}|g" \
   -e "s|\${TRAEFIK_HTTPS_PORT}|${TRAEFIK_HTTPS_PORT}|g" \
