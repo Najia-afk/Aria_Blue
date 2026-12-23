@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- Creative Pulse says only what is known. Its success rate counted saved rows, so a failed call was a success; "ideas=n/a" was never filled; a tool used months ago could read "none yet". It now shows the ideas and what became of them, "not said" where nobody said it, when each creative tool was last used and which agents hold it.
+- The tools of brainstorm, experiment, fact-check and community offer the arguments their code takes. Before, `quick_check` and `compare_sources` failed on every call made as described, and a verdict, a hypothesis or a conclusion could not be given.
 - Soul & Identity uses the whole window, and its text wraps: no line is cut off at the right. On a phone it shows one thing at a time: a list, the document, back.
 - The file browser no longer lists or opens a link that leads out of its folder.
 - A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
@@ -48,6 +50,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Adding a knowledge graph entity whose name and type exist updates it. Until now each call made another copy.
 
 ### Added
+- An idea can be followed: `brainstorm__follow_idea` (`POST /creative/ideas/{idea_id}/outcome`) says that it was chosen, dropped, or became a ticket, a post or a file that exists. It is an activity row, no new table, and works for old ideas. `GET /creative/ideas` reads them by period.
 - Soul & Identity begins with what a person reads: letters and souvenirs, what she likes, who she is, how she works, then all files with a search by name. Title, first sentence and date come from the document, newest first; unread is marked, and each document has an address of its own. `reading` in `aria_models/workspace.yaml` declares the groups by patterns, so a new letter appears by itself (`GET /admin/files/reading`). Letters moved there from the results page; each page links to the other.
 - `GET /admin/files/image/{root}/{path}`: the pictures of a document.
 - Job `social_review` (daily, 19:15 UTC, agent `memory`): what the day's posts and reader digests taught, people and subjects in the knowledge graph, and a note that `social_brief` reads.

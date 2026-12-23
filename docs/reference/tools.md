@@ -3,13 +3,13 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-374 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+375 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 15 | `api_client`, `session_manager` | — |
 | `api_client` | 1 | 79 | — | — |
-| `brainstorm` | 3 | 7 | `api_client` | active |
+| `brainstorm` | 3 | 8 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
 | `community` | 3 | 7 | `api_client`, `social` | active |
@@ -166,17 +166,18 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 
 ## brainstorm
 
-🎨 Creative brainstorming and ideation for Creative Adventurer
+🎨 Brainstorm a question with more than one possible answer, choose, and say what became of the idea
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `brainstorm__start_session` | `topic`*, `constraints` | Start a new brainstorming session |
-| `brainstorm__add_idea` | `session_id`*, `idea`*, `category` | Add an idea to a session |
-| `brainstorm__apply_technique` | `session_id`*, `technique`* | Apply a brainstorming technique |
-| `brainstorm__get_random_prompt` | `category` | Get a random creative prompt |
-| `brainstorm__connect_ideas` | `session_id`*, `idea_ids` | Find connections between ideas |
-| `brainstorm__evaluate_ideas` | `session_id`*, `criteria` | Evaluate and rank ideas |
-| `brainstorm__summarize_session` | `session_id`* | Get a summary of a brainstorming session |
+| `brainstorm__start_session` | `topic`*, `goal` | Open a brainstorm on one question. Worth it when you do not know yet how to go on and more than one way is possible; not needed when the next step is clear, or as a routine. It is kept in memory unti… |
+| `brainstorm__add_idea` | `session_id`*, `idea`*, `category` | Keep one idea of yours in the session. The answer holds its idea_id. The skill has no ideas of its own: it keeps yours. |
+| `brainstorm__apply_technique` | `session_id`*, `technique`* | Get the questions of a technique, to answer yourself with add_idea |
+| `brainstorm__get_random_prompt` | — | Get one random question to start from |
+| `brainstorm__connect_ideas` | `session_id`*, `idea_ids`*, `connection` | Note that ideas of the session belong together, and how. Kept in memory only |
+| `brainstorm__evaluate_ideas` | `session_id`*, `criteria` | Get the ideas and the criteria side by side; the rating and the choice are yours |
+| `brainstorm__summarize_session` | `session_id`* | Get the topic and the ideas of a session with their idea_ids |
+| `brainstorm__follow_idea` | `idea_id`*, `became`*, `ref`, `note` | Say what became of an idea, now or weeks later, also after the session is gone: chosen, ticket, post, file or dropped. A ticket, post or file must exist. The page Creative Pulse shows it and reads th… |
 
 ## browser
 
@@ -202,17 +203,17 @@ Headless browser for web access — navigate, snapshot, screenshot, and scrape p
 
 ## community
 
-🌐 Community management and growth for Social Architect
+🌐 Keep community members, engagements and campaigns as notes
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `community__track_member` | `username`*, `tags` | Add or update a community member |
-| `community__record_engagement` | `username`*, `engagement_type`*, `content_id` | Record member engagement activity |
-| `community__get_community_health` | — | Get overall community health metrics |
-| `community__identify_champions` | `limit` | Identify top community champions |
-| `community__create_campaign` | `name`*, `goal`*, `duration_days` | Create a community campaign |
-| `community__get_growth_strategies` | `current_size` | Get community growth strategies |
-| `community__generate_content_calendar` | `days`, `posts_per_day` | Generate a content calendar |
+| `community__track_member` | `name`*, `member_id`, `platform`, `role` | Keep a community member. Kept in memory until the API restarts, with one activity row |
+| `community__record_engagement` | `member_id`*, `action`*, `content`, `platform` | Keep that a member did something |
+| `community__get_community_health` | — | Get the counts of the members and engagements kept since the API started |
+| `community__identify_champions` | `top_n` | List the kept members with the most engagements |
+| `community__create_campaign` | `name`*, `goal`*, `description`, `target_metric` | Keep a campaign. It is a note, not a ticket: nothing runs from it |
+| `community__get_growth_strategies` | `focus` | Get a fixed list of growth strategies |
+| `community__generate_content_calendar` | `weeks`, `platform` | Get an empty weekly plan with a content type for each weekday |
 
 ## conversation_summary
 
@@ -237,28 +238,28 @@ Headless browser for web access — navigate, snapshot, screenshot, and scrape p
 
 ## experiment
 
-🧪 ML experiment tracking and model management for Data Architect
+🧪 Register experiments with a hypothesis, log their metrics, and say what came out
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `experiment__create_experiment` | `name`*, `parameters`*, `tags` | Create a new ML experiment |
+| `experiment__create_experiment` | `name`*, `hypothesis`, `description`, `tags` | Register an experiment. It becomes a ticket, which shows its state |
 | `experiment__log_metrics` | `experiment_id`*, `metrics`*, `step` | Log metrics to an experiment |
-| `experiment__complete_experiment` | `experiment_id`*, `status` | Mark experiment as completed |
-| `experiment__compare_experiments` | `experiment_ids`*, `metrics` | Compare multiple experiments |
-| `experiment__register_model` | `name`*, `experiment_id`*, `metrics`*, `path` | Register a model version |
-| `experiment__promote_model` | `name`*, `version`*, `stage`* | Promote model to a new stage |
+| `experiment__complete_experiment` | `experiment_id`*, `conclusion` | End an experiment with what came out; its ticket is done then |
+| `experiment__compare_experiments` | `experiment_ids`*, `metric` | Compare one metric across experiments |
+| `experiment__register_model` | `name`*, `experiment_id`, `version`, `metadata` | Note a model version that came out of an experiment. Kept in memory until the API restarts |
+| `experiment__promote_model` | `model_id`*, `stage`* | Change the stage noted for a model. It deploys nothing |
 
 ## fact_check
 
-🔍 Fact-checking and claim verification for Journalist
+🔍 Keep claims and your verdicts on them; reading the sources is your part
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `fact_check__extract_claims` | `text`* | Extract checkable claims from text |
-| `fact_check__assess_claim` | `claim_id`*, `evidence` | Assess a claim and generate verdict |
-| `fact_check__quick_check` | `claim_text`* | Quick assessment of a claim's characteristics |
-| `fact_check__compare_sources` | `claim_text`*, `sources`* | Compare how different sources report a claim |
-| `fact_check__get_verdict_summary` | `claim_ids` | Get summary of verdicts |
+| `fact_check__extract_claims` | `text`*, `source` | List the sentences of a text that state something. It finds sentences, it does not check them; the first one becomes a ticket |
+| `fact_check__assess_claim` | `claim_id`*, `evidence`, `verdict`*, `confidence` | Keep your verdict on a claim with the evidence you read; its ticket is done then. The skill looks nothing up |
+| `fact_check__quick_check` | `statement`* | See whether a sentence holds numbers or absolute words. It does not say whether the sentence is true |
+| `fact_check__compare_sources` | `claim_id`, `sources`* | Count how many of the sources you read support a claim |
+| `fact_check__get_verdict_summary` | — | Get the claims of this run of the API and their verdicts |
 
 ## focus
 

@@ -33,6 +33,7 @@ CREATIVE_SKILL_TARGETS = [
 CREATIVE_DOMAIN_ACTION_TO_METHOD = {
     "brainstorm_session_started": "start_session",
     "brainstorm_idea_added": "add_idea",
+    "brainstorm_idea_followed": "follow_idea",
     "community_member_tracked": "track_member",
     "community_engagement_recorded": "record_engagement",
     "community_campaign_created": "create_campaign",
