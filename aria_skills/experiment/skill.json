@@ -1,7 +1,7 @@
 {
   "name": "aria-experiment",
   "version": "1.0.0",
-  "description": "🧪 ML experiment tracking and model management for Data Architect",
+  "description": "🧪 Register experiments with a hypothesis, log their metrics, and say what came out",
   "author": "Aria Blue",
   "layer": 3,
   "dependencies": ["api_client"],
@@ -12,15 +12,16 @@
   "tools": [
     {
       "name": "create_experiment",
-      "description": "Create a new ML experiment",
+      "description": "Register an experiment. It becomes a ticket, which shows its state",
       "parameters": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "description": "The name of the experiment" },
-          "parameters": { "type": "object", "description": "The experiment parameters" },
-          "tags": { "type": "array", "description": "Optional tags for the experiment" }
+          "name": { "type": "string", "description": "A short name" },
+          "hypothesis": { "type": "string", "description": "What you expect, so that it can turn out wrong" },
+          "description": { "type": "string", "description": "What you do and how you measure it" },
+          "tags": { "type": "array", "description": "Optional tags" }
         },
-        "required": ["name", "parameters"]
+        "required": ["name"]
       }
     },
     {
@@ -38,53 +39,52 @@
     },
     {
       "name": "complete_experiment",
-      "description": "Mark experiment as completed",
+      "description": "End an experiment with what came out; its ticket is done then",
       "parameters": {
         "type": "object",
         "properties": {
           "experiment_id": { "type": "string", "description": "The experiment ID to complete" },
-          "status": { "type": "string", "description": "The completion status (default: completed)" }
+          "conclusion": { "type": "string", "description": "What was measured, and whether the hypothesis held" }
         },
         "required": ["experiment_id"]
       }
     },
     {
       "name": "compare_experiments",
-      "description": "Compare multiple experiments",
+      "description": "Compare one metric across experiments",
       "parameters": {
         "type": "object",
         "properties": {
           "experiment_ids": { "type": "array", "description": "List of experiment IDs to compare" },
-          "metrics": { "type": "array", "description": "Optional list of metrics to compare" }
+          "metric": { "type": "string", "description": "The name of the metric" }
         },
         "required": ["experiment_ids"]
       }
     },
     {
       "name": "register_model",
-      "description": "Register a model version",
+      "description": "Note a model version that came out of an experiment. Kept in memory until the API restarts",
       "parameters": {
         "type": "object",
         "properties": {
           "name": { "type": "string", "description": "The name of the model" },
           "experiment_id": { "type": "string", "description": "The experiment ID the model is from" },
-          "metrics": { "type": "object", "description": "The model metrics" },
-          "path": { "type": "string", "description": "Optional path to the model" }
+          "version": { "type": "string", "description": "The version (default: 1.0.0)" },
+          "metadata": { "type": "object", "description": "Metrics, a path, anything worth keeping with it" }
         },
-        "required": ["name", "experiment_id", "metrics"]
+        "required": ["name"]
       }
     },
     {
       "name": "promote_model",
-      "description": "Promote model to a new stage",
+      "description": "Change the stage noted for a model. It deploys nothing",
       "parameters": {
         "type": "object",
         "properties": {
-          "name": { "type": "string", "description": "The name of the model" },
-          "version": { "type": "integer", "description": "The version of the model" },
-          "stage": { "type": "string", "description": "The stage to promote to", "enum": ["development", "staging", "production"] }
+          "model_id": { "type": "string", "description": "The model_id that register_model answered" },
+          "stage": { "type": "string", "description": "The stage", "enum": ["development", "staging", "production"] }
         },
-        "required": ["name", "version", "stage"]
+        "required": ["model_id", "stage"]
       }
     }
   ],

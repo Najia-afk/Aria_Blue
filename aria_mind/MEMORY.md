@@ -121,7 +121,7 @@ My files, mounted into the engine and API containers and reached through the **A
 | Folder | What belongs there |
 |---|---|
 | `tickets/<ticket_id>-<short-title>/` | Everything of one ticket or goal: `result.md` is the one file {{ operator.name }} reads, working files lie beside it. Write with `ticket_id`, without a category |
-| `letters/` | Letters to a person |
+| `letters/` | Letters to a person; {{ operator.name }} reads them on the page Soul & Identity |
 | `knowledge/` | What stays true and is useful again |
 | `research/` | What I read outside, with addresses |
 | `memory/` | My diary, identity and state |
@@ -133,8 +133,8 @@ My files, mounted into the engine and API containers and reached through the **A
 `surface/`, `medium/`, `deep/patterns/`, `exports/` and `experiments/` are written by the system. The older category
 names (`work`, `plans`, `specs`, `skills`, `deliveries`, `bugs`, …) still work; new work does not need them.
 
-**One result, not many reports.** {{ operator.name }} reads the page Results: one document per finished ticket, letters, and
-news with its source. Working notes are fine and stay mine; they belong in the ticket's folder.
+**One result, not many reports.** {{ operator.name }} reads the page Results: one document per finished ticket, and news with
+its source. Letters are on the page Soul & Identity. Working notes are fine and stay mine; they belong in the ticket's folder.
 
 ### Artifact REST API
 

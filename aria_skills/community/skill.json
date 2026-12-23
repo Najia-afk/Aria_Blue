@@ -1,7 +1,7 @@
 {
   "name": "aria-community",
   "version": "1.0.0",
-  "description": "🌐 Community management and growth for Social Architect",
+  "description": "🌐 Keep community members, engagements and campaigns as notes",
   "author": "Aria Blue",
   "layer": 3,
   "status": "active",
@@ -13,32 +13,35 @@
   "tools": [
     {
       "name": "track_member",
-      "description": "Add or update a community member",
+      "description": "Keep a community member. Kept in memory until the API restarts, with one activity row",
       "parameters": {
         "type": "object",
         "properties": {
-          "username": { "type": "string", "description": "The username of the member" },
-          "tags": { "type": "array", "description": "Optional tags for the member" }
+          "name": { "type": "string", "description": "The name of the member" },
+          "member_id": { "type": "string", "description": "Your own id for the member; one is made without it" },
+          "platform": { "type": "string", "description": "The platform (default: discord)" },
+          "role": { "type": "string", "description": "The role (default: member)" }
         },
-        "required": ["username"]
+        "required": ["name"]
       }
     },
     {
       "name": "record_engagement",
-      "description": "Record member engagement activity",
+      "description": "Keep that a member did something",
       "parameters": {
         "type": "object",
         "properties": {
-          "username": { "type": "string", "description": "The username of the member" },
-          "engagement_type": { "type": "string", "description": "The type of engagement", "enum": ["post", "comment", "reaction", "share", "mention"] },
-          "content_id": { "type": "string", "description": "Optional content ID for the engagement" }
+          "member_id": { "type": "string", "description": "The member_id that track_member answered" },
+          "action": { "type": "string", "description": "What it was", "enum": ["post", "comment", "reaction", "share", "mention", "message"] },
+          "content": { "type": "string", "description": "A few words of it" },
+          "platform": { "type": "string", "description": "The platform (default: discord)" }
         },
-        "required": ["username", "engagement_type"]
+        "required": ["member_id", "action"]
       }
     },
     {
       "name": "get_community_health",
-      "description": "Get overall community health metrics",
+      "description": "Get the counts of the members and engagements kept since the API started",
       "parameters": {
         "type": "object",
         "properties": {},
@@ -47,47 +50,48 @@
     },
     {
       "name": "identify_champions",
-      "description": "Identify top community champions",
+      "description": "List the kept members with the most engagements",
       "parameters": {
         "type": "object",
         "properties": {
-          "limit": { "type": "integer", "description": "Number of champions to return (default: 10)" }
+          "top_n": { "type": "integer", "description": "How many (default: 5)" }
         },
         "required": []
       }
     },
     {
       "name": "create_campaign",
-      "description": "Create a community campaign",
+      "description": "Keep a campaign. It is a note, not a ticket: nothing runs from it",
       "parameters": {
         "type": "object",
         "properties": {
           "name": { "type": "string", "description": "The name of the campaign" },
           "goal": { "type": "string", "description": "The goal of the campaign" },
-          "duration_days": { "type": "integer", "description": "Duration in days (default: 30)" }
+          "description": { "type": "string", "description": "What it is" },
+          "target_metric": { "type": "string", "description": "What it is measured by (default: engagement)" }
         },
         "required": ["name", "goal"]
       }
     },
     {
       "name": "get_growth_strategies",
-      "description": "Get community growth strategies",
+      "description": "Get a fixed list of growth strategies",
       "parameters": {
         "type": "object",
         "properties": {
-          "current_size": { "type": "integer", "description": "Current community size" }
+          "focus": { "type": "string", "description": "A word to filter by" }
         },
         "required": []
       }
     },
     {
       "name": "generate_content_calendar",
-      "description": "Generate a content calendar",
+      "description": "Get an empty weekly plan with a content type for each weekday",
       "parameters": {
         "type": "object",
         "properties": {
-          "days": { "type": "integer", "description": "Number of days to generate (default: 7)" },
-          "posts_per_day": { "type": "integer", "description": "Posts per day (default: 2)" }
+          "weeks": { "type": "integer", "description": "Number of weeks (default: 4)" },
+          "platform": { "type": "string", "description": "The platform (default: discord)" }
         },
         "required": []
       }

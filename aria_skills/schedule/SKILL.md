@@ -25,55 +25,6 @@ schedule__<function>(<json_args>)
 
 ## Functions
 
-### schedule_list
-List scheduled jobs.
-
-```tool
-# (no registered tool "schedule__schedule_list" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### schedule_tick
-Get current tick status.
-
-```tool
-# (no registered tool "schedule__schedule_tick" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### schedule_trigger
-Manually trigger schedule.
-
-```tool
-# (no registered tool "schedule__schedule_trigger" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### schedule_sync
-Sync jobs from aria.
-
-```tool
-# (no registered tool "schedule__schedule_sync" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### task_create
-Create a pending complex task.
-
-```tool
-# (no registered tool "schedule__task_create" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### task_list
-List pending tasks.
-
-```tool
-# (no registered tool "schedule__task_list" - callable names are in `tools` returned by skill_guide__read)
-```
-
-### task_update
-Update task status.
-
-```tool
-# (no registered tool "schedule__task_update" - callable names are in `tools` returned by skill_guide__read)
-```
-
 ## API Endpoints
 
 - `GET /schedule` - Current tick status

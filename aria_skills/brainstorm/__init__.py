@@ -3,12 +3,14 @@
 Creative brainstorming and ideation skill.
 
 Provides structured brainstorming sessions with creative techniques
-for Aria's Creative Adventurer persona. Fully in-memory sessions.
+for Aria's Creative Adventurer persona. A session lives in memory until the API restarts; the session,
+each idea and what became of it are kept as activity rows, so ``follow_idea`` works at any later time.
 """
 import random
 import uuid
 from datetime import datetime, timezone
 from typing import Any
+from urllib.parse import quote
 
 from aria_skills.api_client import get_api_client
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
@@ -162,8 +164,10 @@ class BrainstormSkill(BaseSkill):
         if not idea:
             return SkillResult.fail("No idea provided")
 
+        number = len(self._sessions[session_id]["ideas"]) + 1
         idea_entry = {
-            "id": len(self._sessions[session_id]["ideas"]) + 1,
+            "id": number,
+            "idea_id": f"{session_id}-{number}",
             "text": idea,
             "category": category,
             "added_at": datetime.now(timezone.utc).isoformat(),
@@ -177,8 +181,23 @@ class BrainstormSkill(BaseSkill):
 
         return SkillResult.ok({
             "idea": idea_entry,
+            "idea_id": idea_entry["idea_id"],
             "total_ideas": len(self._sessions[session_id]["ideas"]),
         })
+
+    @logged_method()
+    async def follow_idea(
+        self, idea_id: str = "", became: str = "", ref: str = "", note: str = "", **kwargs
+    ) -> SkillResult:
+        """Say what became of an idea: chosen, ticket, post, file or dropped. The API checks that it is there."""
+        if not idea_id or not became:
+            return SkillResult.fail("idea_id and became are needed. An idea_id is <session_id>-<number>, as add_idea answers it.")
+        if not self._api:
+            self._api = await get_api_client()
+        if not self._api:
+            return SkillResult.fail("The API is not reachable: what became of the idea was not stored.")
+        return await self._api.post(f"/creative/ideas/{quote(idea_id.strip(), safe='')}/outcome",
+                                    data={"became": became, "ref": ref or "", "note": note or ""})
 
     @logged_method()
     async def apply_technique(
@@ -252,6 +271,7 @@ class BrainstormSkill(BaseSkill):
 
         return SkillResult.ok({
             "ideas": [i["text"] for i in ideas],
+            "idea_ids": [i["idea_id"] for i in ideas],
             "criteria": criteria,
             "instructions": (
                 f"Rate each of the {len(ideas)} ideas on a 1-5 scale for each criterion: "
@@ -274,6 +294,7 @@ class BrainstormSkill(BaseSkill):
             "goal": s["goal"],
             "total_ideas": len(s["ideas"]),
             "ideas": [i["text"] for i in s["ideas"]],
+            "idea_ids": [i["idea_id"] for i in s["ideas"]],
             "techniques_used": s["techniques_used"],
             "connections": len(s["connections"]),
             "created_at": s["created_at"],

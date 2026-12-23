@@ -1,4 +1,4 @@
-"""S-187: /soul and /swarm-recap. No live service, no network.
+"""S-187: /swarm-recap, and the key /soul reads with (the page itself: test_soul_page.py). No live service, no network.
 
 The web proxy is called through Flask's test client with the upstream call recorded, so the tests see
 which key would leave the proxy. The pages are rendered by the same client and opened in a headless
@@ -201,16 +201,6 @@ def test_swarm_recap_shows_unknown_for_unrecorded_outcomes(page, dashboard):
     assert page.locator(".vote-badge").text_content() == "unknown"
     assert "Vote rows (8 recorded)" in page.locator("#recap-stats").text_content()
     assert "50%" not in page.locator(".vote-card").text_content()
-    assert seen.errors == []
-
-
-def test_soul_lists_the_files_of_a_root_and_shows_the_first_file(page, dashboard):
-    dashboard.api.update({"/admin/files/mind": [{"path": "SOUL.md", "type": "file", "size": 2048, "mtime": 0}],
-                          "/admin/files/mind/SOUL.md": {"path": "SOUL.md", "content": "# Soul\n\nfirst line of the file"}})
-    seen = open_page(page, dashboard, "/soul", "light")
-    page.wait_for_function("document.getElementById('soul-content').textContent.includes('first line of the file')", timeout=5000)
-    assert page.locator("#tree-mind .file-tree-item").all_text_contents() == ["📄SOUL.md2.0k"]
-    assert {"/api/admin/files/mind", "/api/admin/files/mind/SOUL.md"} <= set(seen.requests)
     assert seen.errors == []
 
 

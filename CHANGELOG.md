@@ -17,11 +17,57 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `list_background_delegations` shows all work an agent handed on, from any of its sessions and inside the memory classes, with steps, last note and what is below it. `cancel_background_delegation` and a button on the chat page stop work with everything below it.
 - One rule for how far work is handed on (delegation, spawn, ticket queue, schedule): two steps, never back, never to an isolated agent, counted from stored records (`max_depth`, `per_task`).
 - Column `aria_data.ticket_queue.work_state` (JSONB, default `{}`), added at the next start of the API.
+- An idea can be followed: `brainstorm__follow_idea` (`POST /creative/ideas/{idea_id}/outcome`) says that it was chosen, dropped, or became a ticket, a post or a file that exists. It is an activity row, no new table, and works for old ideas. `GET /creative/ideas` reads them by period.
+- Soul & Identity begins with what a person reads: letters and souvenirs, what she likes, who she is, how she works, then all files with a search by name. Title, first sentence and date come from the document, newest first; unread is marked, and each document has an address of its own. `reading` in `aria_models/workspace.yaml` declares the groups by patterns, so a new letter appears by itself (`GET /admin/files/reading`). Letters moved there from the results page; each page links to the other.
+- `GET /admin/files/image/{root}/{path}`: the pictures of a document.
+- Job `social_review` (daily, 19:15 UTC, agent `memory`): what the day's posts and reader digests taught, people and subjects in the knowledge graph, and a note that `social_brief` reads.
+- Semantic memory holds what was really published and the digests of what readers said, in the category `social`. A digest is marked as readers' words.
+- Social > Never posted: texts that were written but never published. No list of posts, brief or review shows them, and none can become a draft.
+- The owner's Telegram chat is not archived within 72 hours of its last message; the clean-up jobs took it after 12.
+- The check of outgoing text sees a private address at the end of a sentence.
+- Job `morning_letter` (07:30 in Zurich): Aria writes to the owner on Telegram: up to three checked news items, her
+  yesterday and one question. Sent once a day, not when it is more than three hours late, and stored in the Telegram chat.
+- Job `world_check` (06:50 in Zurich): another agent opens each address of the news digest and writes what the page
+  supports. A link it does not support does not go out in the letter.
+- `deliver_to: owner_telegram`: a job's answer is sent to the owner's chat.
+- A job's schedule may name a time zone: `CRON_TZ=Europe/Zurich 0 30 7 * * *`. Without one it is UTC, as before.
+- `/summary`, `/compact` and `/help` in every chat, Telegram included.
+- Operations > How she works > How memory works: her memory as boxes and lines from the sources to who uses it, with the counts of a period, the state of the jobs and how long each store keeps its rows (`GET /memory-flow`).
+- How memory works follows the rules of the architecture diagram: Hide idle, "N idle", Trace and Clear, a refresh every 30 seconds. Kinds, jobs and stores follow the data: a new one appears under its own name. It stands on Home too, read when it comes near the screen and folded on a phone.
+- Operations > How she works > Soul and identity: how her files, her guidance and what the server adds become a session, which agent gets what, what comes back, and the hard rules she cannot change apart from the guidance she may leave (`GET /identity-flow`). Sizes, last changes, sessions, turns and refusals; no text of a file. Also on Home, after How memory works.
+- Directions: a short list all of Aria's sessions read at every turn. One sentence of what the owner wants, noted from his chat or added on the page Memory > Directions, crosses to her scheduled and delegated sessions; her own intentions are kept apart. The chats stay private. New table `aria_data.directions`.
+- Page Results (`/results`, Work menu) and `GET /results`: one document for each finished ticket, letters, and news with its source, newest first, with one sentence each. Read and unread are kept in the browser.
+- One folder per ticket: `api_client__write_artifact` takes `ticket_id` and writes to `tickets/<ticket_id>-<short-title>/`; `result.md` is the one file to read. Work cycle, delegates and the ticket queue use it. New category `letters`.
+- `api_client__archive_artifact` moves a working file to `archive/<year-month>/` without consent; the old path still reads it, `undo` brings it back, and it is removed after 90 days.
+- Machine files of `aria_memories/` clean themselves: `retention.files` of the workspace catalog, run hourly by the API; `cleanup_commands.py workspace-files` shows the next pass.
+- `scripts/tidy_workspace.py` brings an older `aria_memories/` into the short set of folders: dry run by default, with a manifest that undoes it.
+- `tickets__list_tickets` answers one short line per ticket with `total` and `by_state`; a list with every description had filled a whole turn. `full: true` gives every field.
+- Tickets and goals are one list: a change of a ticket is written on its goal or proposal in the same transaction, and a new ticket is a goal too. Private tickets are not in the goal list. Criteria of a ticket stand in the goal's text, where the work cycle ticks them.
+- The analysis of a ticket: scope by MoSCoW (its "must" items are the criteria), risks, opportunities, references and, for larger work, SWOT. `tickets__analyse_ticket` and `POST /tickets/{id}/analysis` write it; the ticket page shows it. A help, not a gate. The job `ticket_analysis` (daily, analyst) fills it in for at most three tickets nobody has begun.
+- A larger ticket can be split into at most five steps in the call that analyses it. Each is a sub-ticket and a goal; the ticket's progress is counted from them, it goes to review when all are done, and its page shows each step with its state, who works on it, the last result and its files. `tickets__list_tickets({"to_do": true})` suggests the next work.
+- Semantic memory holds what the analysis of a ticket says (risks, opportunities, references, and what was learned once it is closed) as a snippet of its own that links to the ticket's; steps link to the ticket they belong to.
+- The Tickets page shows the executor's queue, the last results and Aria's own schedule.
+- Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
+- The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
+- The RPG page reads the party, the sessions and what was said; its graph stops at the story.
+- Background delegation: an agent hands a task on and continues; the chat page shows the task as a card.
+- Memory v2: semantic memory as short linked snippets (`scripts/memory_v2.py`). The rows they replace are deleted; test chats, work papers and near-copies are not kept.
+- Knowledge graph counted from the records every three hours, and a memory graph of recorded links instead of shared categories.
+- Sentiment sync v2: a queue instead of a comparison of texts (`SENTIMENT_ENGINE_SYNC_V2`).
+- `catch_up: true` runs a job once after a start when its time was missed.
+- The backup holds `.env` and the login tokens in `private_config.tar.gz`, not encrypted. An export leaves that file out.
+- Read-only source/ticket preview into the editable chat draft, without automatic sending.
+- Session-owned text/image/PDF attachments, bounded local parsing and OCR integration, explicit provider-bound Send, history/export metadata and private/orphan/final-session cleanup.
+- Optional independently authenticated external peers, explicit task-context grants, ordered replay/cancellation and distinct chat attribution; no new supervisor or mandatory handoff.
 
 ### Fixed
 - A turn that ends without an answer (empty text, or a tool call printed as text, also cut off) is asked once more, also after its budget is used, and is then recorded as not done with the plain reason: turn, job, delegation and ticket run. A printed call is never run.
 - A model that did not answer is said in those words instead of "interrupted". A provider that refuses the tool schemas (`structural_tag grammar is over 65536 bytes`) is asked again through the router.
 - The chat page shows no raw call as the answer of delegated work: it says that there is none and why, with the sub-session and "Ask again". The block of delegated work stands at the turn that started it, with one line at the top while it is out of view. Long titles in the session list end before the buttons.
+- Creative Pulse says only what is known. Its success rate counted saved rows, so a failed call was a success; "ideas=n/a" was never filled; a tool used months ago could read "none yet". It now shows the ideas and what became of them, "not said" where nobody said it, when each creative tool was last used and which agents hold it.
+- The tools of brainstorm, experiment, fact-check and community offer the arguments their code takes. Before, `quick_check` and `compare_sources` failed on every call made as described, and a verdict, a hypothesis or a conclusion could not be given.
+- Soul & Identity uses the whole window, and its text wraps: no line is cut off at the right. On a phone it shows one thing at a time: a list, the document, back.
+- The file browser no longer lists or opens a link that leads out of its folder.
 - A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
 - The user message of the running turn is never dropped. A turn with large tool results could lose its task and answer with a greeting. The tool results are shortened first, and one result takes at most an eighth of what the model takes; the stored result stays whole.
 - `memory_compression__compress_session` says what it reads: the activity log, not a conversation.
@@ -52,50 +98,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The request filter no longer takes "; she" for a shell command, and leaves the text of tickets and roundtable topics alone.
 - A refused tool names the specialist that has it; a background task for an agent without the named tool is refused before it starts.
 - A goal or ticket is found by `goal-<id>` with the long id too.
+- A tool call that answers with a failure is logged as one. The pipeline `social_engagement`, which called a method that does not exist and had no editor, is removed.
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
 - Activities about commits and comments are no longer copied into the social posts. A social post with an unknown platform (`auto`, `internal`) is refused with the list of the known ones.
 - Adding a knowledge graph entity whose name and type exist updates it. Until now each call made another copy.
-
-### Added
-- Job `social_review` (daily, 19:15 UTC, agent `memory`): what the day's posts and reader digests taught, people and subjects in the knowledge graph, and a note that `social_brief` reads.
-- Semantic memory holds what was really published and the digests of what readers said, in the category `social`. A digest is marked as readers' words.
-- Social > Never posted: texts that were written but never published. No list of posts, brief or review shows them, and none can become a draft.
-- The owner's Telegram chat is not archived within 72 hours of its last message; the clean-up jobs took it after 12.
-- The check of outgoing text sees a private address at the end of a sentence.
-- Job `morning_letter` (07:30 in Zurich): Aria writes to the owner on Telegram: up to three checked news items, her
-  yesterday and one question. Sent once a day, not when it is more than three hours late, and stored in the Telegram chat.
-- Job `world_check` (06:50 in Zurich): another agent opens each address of the news digest and writes what the page
-  supports. A link it does not support does not go out in the letter.
-- `deliver_to: owner_telegram`: a job's answer is sent to the owner's chat.
-- A job's schedule may name a time zone: `CRON_TZ=Europe/Zurich 0 30 7 * * *`. Without one it is UTC, as before.
-- `/summary`, `/compact` and `/help` in every chat, Telegram included.
-- Memory > Graphs > How memory works: her memory as boxes and lines from the sources to who uses it, with the counts of a period, the state of the jobs and how long each store keeps its rows (`GET /memory-flow`).
-- Directions: a short list all of Aria's sessions read at every turn. One sentence of what the owner wants, noted from his chat or added on the page Memory > Directions, crosses to her scheduled and delegated sessions; her own intentions are kept apart. The chats stay private. New table `aria_data.directions`.
-- Page Results (`/results`, Work menu) and `GET /results`: one document for each finished ticket, letters, and news with its source, newest first, with one sentence each. Read and unread are kept in the browser.
-- One folder per ticket: `api_client__write_artifact` takes `ticket_id` and writes to `tickets/<ticket_id>-<short-title>/`; `result.md` is the one file to read. Work cycle, delegates and the ticket queue use it. New category `letters`.
-- `api_client__archive_artifact` moves a working file to `archive/<year-month>/` without consent; the old path still reads it, `undo` brings it back, and it is removed after 90 days.
-- Machine files of `aria_memories/` clean themselves: `retention.files` of the workspace catalog, run hourly by the API; `cleanup_commands.py workspace-files` shows the next pass.
-- `scripts/tidy_workspace.py` brings an older `aria_memories/` into the short set of folders: dry run by default, with a manifest that undoes it.
-- `tickets__list_tickets` answers one short line per ticket with `total` and `by_state`; a list with every description had filled a whole turn. `full: true` gives every field.
-- Tickets and goals are one list: a change of a ticket is written on its goal or proposal in the same transaction, and a new ticket is a goal too. Private tickets are not in the goal list. Criteria of a ticket stand in the goal's text, where the work cycle ticks them.
-- The analysis of a ticket: scope by MoSCoW (its "must" items are the criteria), risks, opportunities, references and, for larger work, SWOT. `tickets__analyse_ticket` and `POST /tickets/{id}/analysis` write it; the ticket page shows it. A help, not a gate. The job `ticket_analysis` (daily, analyst) fills it in for at most three tickets nobody has begun.
-- A larger ticket can be split into at most five steps in the call that analyses it. Each is a sub-ticket and a goal; the ticket's progress is counted from them, it goes to review when all are done, and its page shows each step with its state, who works on it, the last result and its files. `tickets__list_tickets({"to_do": true})` suggests the next work.
-- Semantic memory holds what the analysis of a ticket says (risks, opportunities, references, and what was learned once it is closed) as a snippet of its own that links to the ticket's; steps link to the ticket they belong to.
-- The Tickets page shows the executor's queue, the last results and Aria's own schedule.
-- Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
-- The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
-- The RPG page reads the party, the sessions and what was said; its graph stops at the story.
-- Background delegation: an agent hands a task on and continues; the chat page shows the task as a card.
-- Memory v2: semantic memory as short linked snippets (`scripts/memory_v2.py`). The rows they replace are deleted; test chats, work papers and near-copies are not kept.
-- Knowledge graph counted from the records every three hours, and a memory graph of recorded links instead of shared categories.
-- Sentiment sync v2: a queue instead of a comparison of texts (`SENTIMENT_ENGINE_SYNC_V2`).
-- `catch_up: true` runs a job once after a start when its time was missed.
-- The backup holds `.env` and the login tokens in `private_config.tar.gz`, not encrypted. An export leaves that file out.
-- Read-only source/ticket preview into the editable chat draft, without automatic sending.
-- Session-owned text/image/PDF attachments, bounded local parsing and OCR integration, explicit provider-bound Send, history/export metadata and private/orphan/final-session cleanup.
-- Optional independently authenticated external peers, explicit task-context grants, ordered replay/cancellation and distinct chat attribution; no new supervisor or mandatory handoff.
 
 ### Removed
 - Settings that nothing read: the X cookie login, SMTP, NUC and Tor proxy names.

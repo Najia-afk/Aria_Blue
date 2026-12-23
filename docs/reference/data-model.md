@@ -55,7 +55,7 @@ Model `ActivityLog`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_activity_action` (action), `idx_activity_skill` (skill), `idx_activity_created` (created_at), `idx_activity_action_created` (action, created_at), `idx_activity_skill_created` (skill, created_at), `idx_activity_details_gin` (details)
-- Written by: `aria_mind/startup.py` (insert); `src/api/gql/resolvers.py` (insert, delete); `src/api/memory_guard.py` (insert); `src/api/routers/activities.py` (insert, update, delete); `src/api/routers/sentiment.py` (insert)
+- Written by: `aria_mind/startup.py` (insert); `src/api/gql/resolvers.py` (insert, delete); `src/api/memory_guard.py` (insert); `src/api/routers/activities.py` (insert, update, delete); `src/api/routers/creative.py` (insert); `src/api/routers/sentiment.py` (insert)
 - Clean-up: not stated in the model; rows are deleted by `src/api/gql/resolvers.py`, `src/api/routers/activities.py`
 
 ### aria_data.social_posts

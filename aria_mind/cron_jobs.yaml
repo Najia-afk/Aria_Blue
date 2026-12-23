@@ -348,6 +348,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
            b. EXPERIMENT: if no experiment goal is in_progress, create a goal that states a testable
               hypothesis tied to the sprint focus. The analyst agent registers and runs the
               experiment when the work cycle delegates that goal.
+         Say which idea you chose with brainstorm__follow_idea. If you would rather not this time, say why in one line.
          Goal: the board must be lean (minimal WIP) but NEVER empty. Always maintain forward motion
          through brainstorming and experimentation when real work goals dry up.
          Every goal created here needs an "Acceptance criteria:" checklist ("- [ ]" lines) in its
@@ -392,6 +393,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
               cycle delegates that goal.
            c. Both steps are MANDATORY when the board is lean. Skip only if the board
               already has 2+ actionable goals after standard seeding.
+              Say which idea you chose with brainstorm__follow_idea. If you would rather not today, say why in one line.
       6. Set active_goal_reference to highest-priority actionable goal.
       7. Outputs: set_memory(last_review_summary), set_memory(active_goal_reference),
          create_activity(morning_checkin), create_activity(cron_execution).
