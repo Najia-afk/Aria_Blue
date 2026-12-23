@@ -193,7 +193,6 @@ async def lifespan(app: FastAPI):
         except ImportError:
             from db import AsyncSessionLocal as _AgentSessionLocal
         agent_stats = await sync_agents_from_markdown(_AgentSessionLocal)
-        from routers.engine_focus import seed_when_empty
         if personas := await seed_when_empty(_AgentSessionLocal):
             print(f"✅ Personas of a new installation: {personas}")
         import agents_sync
@@ -796,7 +795,7 @@ from routers.chat_attachments import router as chat_attachments_router
 from routers.engine_agents import router as engine_agents_router
 from routers.engine_agent_metrics import router as engine_agent_metrics_router
 from routers.agents_crud import router as agents_crud_router
-from routers.engine_focus import router as engine_focus_router
+from routers.engine_focus import router as engine_focus_router, seed_when_empty
 from routers.team import router as team_router
 from routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
 from routers.engine_chat import register_engine_chat, configure_engine
