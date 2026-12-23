@@ -1261,6 +1261,8 @@ class ChatEngine:
         )
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
+        from aria_engine import directions
+        messages += await directions.context(db, session)
 
         # ── Semantic memory injection (shared with streaming path) ────────
         try:

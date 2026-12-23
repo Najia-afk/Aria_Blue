@@ -3,12 +3,12 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-368 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+372 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 15 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 74 | — | — |
+| `api_client` | 1 | 78 | — | — |
 | `brainstorm` | 3 | 7 | `api_client` | active |
 | `browser` | 2 | 4 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
@@ -149,6 +149,10 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__supersede_memory` | `memory_id`*, `correction`, `superseded_by`, `reason` | Mark a semantic memory as superseded by a correction. The memory is kept and stays readable; every search result of it shows superseded_by; recall sends the correction in its place. Give correction (… |
 | `api_client__contest_memory_mark` | `memory_id`*, `evidence`* | Contest the superseded mark on a semantic memory, with your evidence. The mark stays and reads as contested; recall sends the memory to you again, labelled; every contest and its evidence is kept in… |
 | `api_client__manage_memory_weight` | `memory_id`*, `action`*, `weight`, `reason` | Inspect, set or reset the recall weight of a semantic memory. Inspect shows its base importance, current override, derived weight and reversible history. Set or reset needs a reason; the base importa… |
+| `api_client__note_direction` | `text`*, `replaces`, `ends_on` | Note what the owner wants from you beyond this chat, so that your other sessions know it too. Works only in his own chat, on a turn he started; refused in scheduled, delegated, isolated and private s… |
+| `api_client__note_intention` | `text`*, `replaces` | Keep one line of your own for your other sessions: something you intend, or a question you have not answered. It is yours and is shown as yours, never as the owner's word. Works in every session that… |
+| `api_client__list_directions` | — | The shared list with ids: directions (what the owner cares about) and own (what you carry yourself), newest first. The lines in force are in your prompt already; read this for an id, a last day or ho… |
+| `api_client__withdraw_direction` | `line_id`* | Take a line off the list: no session reads it from its next turn on. A direction of the owner only in his own chat, when he says it no longer holds; tell him so. A line of your own whenever it is set… |
 | `api_client__get_recall_log` | `limit`, `session_id`, `kind` | Read the recall log: what was put into the context of recent turns before you answered, newest first. One row per recall: kind (semantic memories or archive, the archived conversations), outcome (sen… |
 | `api_client__detect_patterns` | `category`, `limit` | Have the API find what recurs in the last weeks: ticket kinds that get blocked or reopened, ticket titles made again, a job that fails again with the same error, a tool that fails or answers no rows… |
 | `api_client__derive_lessons` | `days` | Have the API count the failures that repeat in your stored events (failed tool calls and failed runs of scheduled jobs) and store each as a lesson. No model is involved: it is a count. Returns {perio… |

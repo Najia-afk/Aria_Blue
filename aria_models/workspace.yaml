@@ -314,7 +314,8 @@ flow:
     - key: memory
       label: Memory
       tables: [aria_data.memories, aria_data.semantic_memories, aria_data.working_memory, aria_data.thoughts,
-               aria_data.knowledge_entities, aria_data.knowledge_relations, aria_data.lessons_learned]
+               aria_data.knowledge_entities, aria_data.knowledge_relations, aria_data.lessons_learned,
+               aria_data.directions]
       also: ["aria_data.working_memory_*", "aria_data.knowledge_*"]
     - key: tickets_goals
       label: Tickets and goals
@@ -453,6 +454,22 @@ memory_scope:
     operator: [public, internal, personal]     # no turn: the dashboard, the operator key
     agent_work: [public, internal]             # a turn of a scheduled or a delegated session
     public_post: [public]                      # an isolated agent: what it reads can be published
+  # THE ONE EXCEPTION to "a turn never lowers a class" (memory_scope.class_of_direction): one short
+  # sentence of what the owner wants, noted in his own chat or added by him on the Directions page.
+  # That line alone gets this class, so her other sessions read it. The chat keeps its own class.
+  direction:
+    class: internal
+    noted_by: [owner_chat, operator]
+
+# The list on the Directions page (aria_engine/directions.py): what the owner cares about, and the
+# lines Aria carries herself from one session to the others. Background for a turn, never a trigger.
+directions:
+  max_chars: 200
+  # Active lines of both kinds together; of these, her own at most max_own, so his always find room.
+  max_active: 20
+  max_own: 10
+  # Days a withdrawn or ended line stays on the page; the next write after that removes it.
+  inactive_days: 30
 
 # 16-R: one row per request the API served, in aria_engine.request_log (src/api/request_log.py):
 # route template, status, duration, who called, the tables the ORM read and wrote. Never a real

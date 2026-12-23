@@ -1868,6 +1868,8 @@ class StreamManager:
         )
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
+        from aria_engine import directions
+        messages += await directions.context(db, session)
 
         # ── ARIA-REV-001: Inject semantic memory into context ────────────
         # Shared retrieval function — same cache for REST + WS paths.

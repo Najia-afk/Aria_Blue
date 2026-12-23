@@ -34,6 +34,31 @@ experiments and themes from the records (`aria_engine/knowledge_sources.py`). Th
 **Memory graph.** Its lines are recorded facts (same day, ticket, chat, file or experiment) or, dashed, two memories whose
 vectors are at least 88 % alike (`src/api/memory_links.py`). A memory without a link is counted, not drawn.
 
+## Directions
+
+Aria's scheduled and delegated sessions do not receive what is said in the owner's chats (class `personal`). The list
+under Memory > Directions is what crosses, line by line (`aria_engine/directions.py`, table `aria_data.directions`).
+
+| | A direction | A line of her own |
+|---|---|---|
+| What | what the owner cares about, one sentence | her intention or open question |
+| Written | on a turn the owner started in his own chat, or by him on the page | on a turn of any session |
+| Never from | a scheduled, delegated, isolated or private session; a turn that another turn or a peer started in his chat | an isolated or private session |
+| Class | `internal`, whatever the chat holds: the one exception to "a turn never lowers a class" (`memory_scope.direction` in `aria_models/workspace.yaml`) | the class of its session: from his chat `personal`, so only his chats read it |
+| Read | every turn of every session, except those of an isolated agent and those an external peer started | the same, within its class |
+
+- **What crosses:** the sentence, its date, who wrote it and its state. The id of the session is stored and shown to the owner
+  only. No title and no text of the chat goes with it.
+- **What is refused:** secrets, contact data, addresses, health, finances, somebody's private data, content of a file, an
+  attempt to set rules aside. This is a net of shapes and words: it does not recognise a name or a private fact said in
+  other words. Read the list now and then.
+- **No trigger:** a line creates no goal, ticket, job or run. It is background, and she decides what to do with it.
+- **Bound:** 20 active lines, at most 10 of them hers (`directions` in `workspace.yaml`). When it is full she merges or withdraws.
+- **Removal:** Withdraw stops a line from the next turn on; Delete removes the row. A withdrawn or ended line leaves the table
+  with the first write after 30 days. A backup made before keeps its copy. What a session already wrote because of a line stays.
+- A session that is marked `personal` by hand (`PATCH /memory-scope/session/{id}`) does not become a chat of the owner: it
+  cannot write a direction.
+
 ## Scheduled jobs
 
 - A change made on the Cron Jobs page reaches the engine within 30 seconds, without a restart. `aria_mind/cron_jobs.yaml`

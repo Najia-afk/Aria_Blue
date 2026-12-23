@@ -23,6 +23,10 @@ from aria_models import workspace
 OWNER_CHAT, OPERATOR, AGENT_WORK, PUBLIC_POST = "owner_chat", "operator", "agent_work", "public_post"
 SERVER = "server"  # provenance of a row a seeder or a background job writes
 REFUSED = "A memory of class {name!r} is not stored. Leave the secret out and write the rest."
+NOT_A_DIRECTION = (
+    "Not noted: a direction is what the owner says in his own chat. It cannot be written from a scheduled, "
+    "delegated, isolated or private session. What you want to carry yourself: note_intention."
+)
 WITHHELD = "Withheld from this session: class {name}."
 
 
@@ -107,6 +111,19 @@ def class_of_write(scope: Scope, asked: str | None = None, held: str | None = No
     if wanted in _catalog("refused_at_write"):
         raise ValueError(REFUSED.format(name=wanted))
     return wanted
+
+
+def class_of_direction(scope: Scope) -> str:
+    """THE ONE EXCEPTION to class_of_write: the class of a direction of the owner (aria_engine/directions.py).
+
+    It is lower than the class of the chat it is noted in, so that her other sessions
+    receive it. It holds for that one line and only for the callers the catalog names; the route
+    also checks that he started the turn. PermissionError for every other caller.
+    """
+    rule = _catalog("direction")
+    if scope.reader not in rule["noted_by"]:
+        raise PermissionError(NOT_A_DIRECTION)
+    return rule["class"]
 
 
 def is_public_key(key: str) -> bool:

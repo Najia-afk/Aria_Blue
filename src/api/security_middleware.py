@@ -85,6 +85,8 @@ JSON_SCAN_FIELD_ALLOWLISTS: dict[str, frozenset[str]] = {
         "ticket_id", "kind", "state", "to", "block_kind", "sprint", "assigned_to", "parent_id",
         "agent", "focus", "paths", "deliverable_path", "due_date", "every", "at", "weekday",
     }),
+    # A direction is a sentence; the route reads it itself (aria_engine.directions.refusal).
+    "/directions": frozenset({"kind", "ends_on"}),
     "/engine/roundtable": frozenset({"session_id", "agent_ids", "synthesizer_id"}),
 }
 

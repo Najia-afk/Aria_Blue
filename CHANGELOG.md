@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
 
 ### Added
+- Directions: a short list all of Aria's sessions read at every turn. One sentence of what the owner wants, noted from his chat or added on the page Memory > Directions, crosses to her scheduled and delegated sessions; her own intentions are kept apart. The chats stay private. New table `aria_data.directions`.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.

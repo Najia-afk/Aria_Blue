@@ -46,6 +46,7 @@ The pages of [docs/reference/](docs/reference/) are generated from the live code
 - Recall follows a policy by session type and agent (`aria_engine/recall_policy.py`), and a recall log keeps for 30 days what was put into a turn, by ids.
 - A memory says whose it is, how sensitive it is (public, internal, personal or secret) and who wrote it. One filter decides what a reader gets, and an answer says how many rows were withheld.
 - The operator can open a private session: it is not archived, scored or used as a source of memories. When it ends, its messages and the work it handed to other agents are deleted.
+- What the owner says in a chat stays there. One exception, line by line: a direction, one short sentence she notes and he can delete, is read by all her sessions but the isolated publisher ([how it works](docs/operations/runbook.md#directions)).
 - Tickets, conversations and days become short snippets that link to their source; the longer rows they replace are hidden from search, not deleted.
 - The dashboard has a review queue and browse pages for memory. An operator command removes exact copies of a semantic memory, after exporting them.
 
