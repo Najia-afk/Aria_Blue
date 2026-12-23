@@ -1,13 +1,13 @@
 """Aria in a code editor: a chat model for VS Code, Continue and the like, and an MCP server with a few of her tools.
 
-  GET  /editor/v1/models             the one model: aria
+  GET  /editor/v1/models             aria (the chat is kept) and aria-private (it is erased)
   POST /editor/v1/chat/completions   OpenAI chat format, streamed or not
   POST /editor/mcp                   Model Context Protocol, streamable HTTP, no session kept
 
 Off unless ARIA_EDITOR_ACCESS is on. She answers with her own memory and tools, on the server. The tools an editor
 offers are not hers: she never calls them, so she changes no file on the caller's machine (docs/operations/editor.md
-says what that would need). A chat from an editor is private, deleted once it is answered, unless ARIA_EDITOR_REMEMBER
-is on. What goes out to an editor may reach the company behind the editor's own model: the memory search here gives
+says what that would need). A chat with "aria" is kept like one of the chat page, so she can learn from it; a chat with
+"aria-private" is erased once it is answered. The person chooses for each chat. What goes out to an editor may reach the company behind the editor's own model: the memory search here gives
 no row of class personal, and her prompt says who reads the answer.
 """
 import asyncio
@@ -20,6 +20,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
+import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -32,7 +33,8 @@ from routers import engine_chat, memories, tickets
 
 logger = logging.getLogger("aria.api.editor")
 
-MODEL = "aria"
+AGENT = "aria"
+MODELS = {"aria": True, "aria-private": False}  # name: whether the chat is kept
 HISTORY_MESSAGES, HISTORY_CHARS, QUESTION_CHARS = 20, 60_000, 90_000
 KEEP_ALIVE_SECONDS = 10
 CONVERSATION_KEY = "editor_conversation"
@@ -46,13 +48,9 @@ NOTE = (
 )
 
 
-def _on(name: str) -> bool:
-    return os.getenv(name, "").strip().lower() in ("1", "true", "yes", "on")
-
-
 async def require_editor(request: Request) -> None:
     """The feature is on, the key is good (as X-API-Key or as Bearer, which editors send), and it is no web page and no turn."""
-    if not _on("ARIA_EDITOR_ACCESS"):
+    if os.getenv("ARIA_EDITOR_ACCESS", "").strip().lower() not in ("1", "true", "yes", "on"):
         raise HTTPException(404, "Editor access is off. ARIA_EDITOR_ACCESS=true in stacks/brain/.env turns it on.")
     if request.headers.get("origin", "").lower().startswith(("http://", "https://")):
         raise HTTPException(403, "A web page may not use the editor access.")
@@ -86,6 +84,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     """What an editor sends. Tools, temperature and the rest are its own affair and are not used."""
     model_config = ConfigDict(extra="ignore")
+    model: str = "aria"
     messages: list[ChatMessage] = Field(min_length=1)
     stream: bool = False
     stream_options: dict[str, Any] | None = None
@@ -125,7 +124,7 @@ async def _open_chat(request: Request, engine, assembler, before: list[tuple[str
             return str(going_on)
     opened = await engine_chat.create_session(
         engine_chat.CreateSessionRequest(
-            agent_id=MODEL, private=not keep,
+            agent_id=AGENT, private=not keep,
             **({"title": f"From the editor, {datetime.now(timezone.utc):%d %B %H:%M}", "metadata": {CONVERSATION_KEY: mark}} if keep else {})),
         engine, assembler, request)
     session_id, start = uuid.UUID(opened.id), datetime.now(timezone.utc) - timedelta(seconds=len(before))
@@ -139,9 +138,8 @@ async def _open_chat(request: Request, engine, assembler, before: list[tuple[str
     return opened.id
 
 
-async def ask(request: Request, messages: list[ChatMessage], engine, assembler) -> engine_chat.SendMessageResponse:
+async def ask(request: Request, messages: list[ChatMessage], keep: bool, engine, assembler) -> engine_chat.SendMessageResponse:
     """One turn of Aria on what the editor sent; a chat that is not kept is erased when it ends, however it ends."""
-    keep = _on("ARIA_EDITOR_REMEMBER")
     before, question, mark = _conversation(messages)
     session_id = await _open_chat(request, engine, assembler, before, mark, keep)
     try:
@@ -162,8 +160,8 @@ async def _forget(engine, session_id: str) -> None:
 
 @router.get("/v1/models")
 async def models():
-    """The models an editor can choose: Aria."""
-    return {"object": "list", "data": [{"id": MODEL, "object": "model", "created": 0, "owned_by": "aria"}]}
+    """What an editor can choose: Aria who remembers the chat, and Aria who does not."""
+    return {"object": "list", "data": [{"id": name, "object": "model", "created": 0, "owned_by": "aria"} for name in MODELS]}
 
 
 def _usage(answer) -> dict[str, int]:
@@ -178,10 +176,13 @@ def _error(status: int, words: Any) -> dict[str, Any]:
 async def chat_completions(body: ChatRequest, request: Request, engine=Depends(engine_chat._get_engine),
                            assembler=Depends(engine_chat._get_prompt_assembler)):
     """One answer of Aria. Streamed: a sign of life while she works, then the whole answer; her steps are not shown."""
-    head = {"id": f"chatcmpl-{uuid.uuid4().hex}", "created": int(time.time()), "model": MODEL}
+    if body.model not in MODELS:
+        return JSONResponse(_error(404, f"There is no model {body.model}. Choose one of: {', '.join(MODELS)}."), 404)
+    keep = MODELS[body.model]
+    head = {"id": f"chatcmpl-{uuid.uuid4().hex}", "created": int(time.time()), "model": body.model}
     if not body.stream:
         try:
-            answer = await ask(request, body.messages, engine, assembler)
+            answer = await ask(request, body.messages, keep, engine, assembler)
         except HTTPException as exc:
             return JSONResponse(_error(exc.status_code, exc.detail), exc.status_code)
         return {**head, "object": "chat.completion", "usage": _usage(answer), "choices": [
@@ -192,7 +193,7 @@ async def chat_completions(body: ChatRequest, request: Request, engine=Depends(e
         return f"data: {json.dumps(chunk)}\n\n"
 
     async def events():
-        turn = asyncio.create_task(ask(request, body.messages, engine, assembler))
+        turn = asyncio.create_task(ask(request, body.messages, keep, engine, assembler))
         try:
             yield event({"role": "assistant", "content": ""})
             while not (await asyncio.wait({turn}, timeout=KEEP_ALIVE_SECONDS))[0]:
@@ -221,12 +222,26 @@ def _tool(description: str, read_only: bool, required: tuple[str, ...], /, **pro
 
 
 _WORDS, _NUMBER = {"type": "string", "minLength": 1}, {"type": "integer", "minimum": 1, "maximum": 20, "default": 5}
+_PRIVATE = {"type": "boolean", "default": False, "description": "true for sensitive code or when the owner asks: the chat is erased after the answer. "
+            "Otherwise it is kept on her chat page and she can learn from it"}
 TOOLS = {
     "ask_aria": _tool(
         "Ask Aria, the owner's autonomous agent. She thinks with her own memory, tools and web access on her server and answers in "
         "words. Takes from seconds to minutes and spends her limited daily model requests: search_memory and find_tickets are free.",
         False, ("question",), question=_WORDS,
-        context={"type": "string", "description": "Code or text she needs; she cannot see the editor's files"}),
+        context={"type": "string", "description": "Code or text she needs; she cannot see the editor's files"},
+        private=_PRIVATE),
+    "build_in_lab": _tool(
+        "Have Aria write code and try it in her lab, an isolated Python sandbox: she writes it, runs it with tests, repairs it, and answers "
+        "with the code and what the runs showed. It changes no file here: you put the code in place. Takes minutes and spends her "
+        "limited daily model requests.",
+        False, ("task",), task=_WORDS, code={"type": "string", "description": "Code to start from, complete enough to run"},
+        private=_PRIVATE),
+    "run_in_lab": _tool(
+        "Run Python code in Aria's lab and get its output. No model is asked. The lab has no access to the files or the network of this "
+        "computer; it keeps files in its working folder between runs.",
+        False, ("code",), code={**_WORDS, "maxLength": 50_000},
+        timeout={"type": "integer", "minimum": 1, "maximum": 120, "default": 30, "description": "Seconds"}),
     "search_memory": _tool(
         "Search Aria's long-term memory by meaning: decisions, lessons, results of her work. Personal memories are left out.",
         True, ("query",), query=_WORDS, limit=_NUMBER),
@@ -242,12 +257,51 @@ TOOLS = {
 }
 
 
+LAB_TASK = (
+    "Do this task in your lab: write the code, run it there with sandbox__run_code together with tests of the normal case and the edges, "
+    "and repair it until the tests pass. Then answer with the complete final code in one block, the tests, and what the last run printed. "
+    "If something does not work or was not tried, say so.\n\nTASK: "
+)
+
+
+def _lab_record(results: list[dict[str, Any]] | None) -> str:
+    """What the server saw of the runs, so that "tested" does not rest on her word."""
+    codes = []
+    for result in results or []:
+        if str(result.get("name", "")).startswith("sandbox__run"):
+            try:
+                codes.append((json.loads(result.get("content") or "{}").get("data") or {}).get("exit_code"))
+            except (ValueError, AttributeError):
+                codes.append(None)
+    if not codes:
+        return "Server record: nothing was run in the lab for this answer, so the code is untested."
+    ending = "ended without an error" if codes[-1] == 0 else "did not end well: treat the code as not working yet"
+    return f"Server record: {len(codes)} run(s) in the lab; the last one {ending}."
+
+
+async def _run_in_lab(code: str, timeout: int) -> dict[str, Any]:
+    try:
+        async with httpx.AsyncClient(timeout=timeout + 10) as http:
+            answer = await http.post(os.getenv("SANDBOX_URL", "http://aria-sandbox:9999") + "/exec", json={"code": code, "timeout": timeout})
+        return answer.json()
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, f"The lab did not answer ({type(exc).__name__}). Nothing is known about the run.") from exc
+
+
 async def use_tool(name: str, given: dict[str, Any], request: Request, db, engine, assembler) -> Any:
     from aria_engine import memory_scope
 
     if name == "ask_aria":
         context = f"{given['context']}\n\n" if given.get("context") else ""
-        return (await ask(request, [ChatMessage(role="user", content=context + given["question"])], engine, assembler)).content
+        return (await ask(request, [ChatMessage(role="user", content=context + given["question"])],
+                          not given.get("private", False), engine, assembler)).content
+    if name == "build_in_lab":
+        start = f"\n\nSTART FROM THIS CODE:\n{given['code']}" if given.get("code") else ""
+        answer = await ask(request, [ChatMessage(role="user", content=LAB_TASK + given["task"] + start)],
+                           not given.get("private", False), engine, assembler)
+        return f"{answer.content}\n\n{_lab_record(answer.tool_results)}"
+    if name == "run_in_lab":
+        return await _run_in_lab(given["code"], given.get("timeout", 30))
     if name == "search_memory":
         found = await memories.search_memories(
             query=given["query"], limit=given.get("limit", 5), category=None, source=None, origin=None, min_importance=0.0,

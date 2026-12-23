@@ -4,7 +4,7 @@ You can use your own Aria from VS Code, Continue and other editors. It is option
 
 | Way | What you get | Good for |
 |---|---|---|
-| **A chat model** | "Aria" stands in the list of models. You talk to her as on the chat page: she answers with her memory, her tools and her web access. | Asking her about your code, your project, her work |
+| **A chat model** | Aria stands in the list of models, twice: once she remembers the chat, once she does not. You talk to her as on the chat page: she answers with her memory, her tools and her web access. | Asking her about your code, your project, her work |
 | **A toolbox** (MCP) | The agent of your editor keeps its own model and can ask Aria, search her memory, and read or create tickets. | Coding with a strong model that knows what Aria knows |
 
 **What she does not do:** she does not edit files or run commands on your computer. The editor offers her its tools, and she leaves them alone. Why, and how it could be built: [the last part](#full-agent-mode-not-built-yet).
@@ -13,13 +13,22 @@ You can use your own Aria from VS Code, Continue and other editors. It is option
 
 1. In `stacks/brain/.env` set `ARIA_EDITOR_ACCESS=true`.
 2. Recreate the API: `docker compose --env-file stacks/brain/.env -f stacks/brain/docker-compose.yml up -d aria-api`.
-3. Look: `http://localhost:8088/api/editor/v1/models` shows one model, `aria`.
+3. Look: `http://localhost:8088/api/editor/v1/models` shows two models, `aria` and `aria-private`.
 
 **The address.** `http://localhost:8088` is the web address of a new installation. When Aria runs on another machine of your network, write that machine's address and port. This way needs no key, like the dashboard: whoever reaches the address can use her. Never make it reachable from the internet ([SECURITY.md](../../SECURITY.md)).
 
 **The key.** An editor asks for one all the same: write any word. Only when you go to the API itself (port 8000) it must be your `ARIA_API_KEY`.
 
 ## Aria as a chat model
+
+You choose for each chat what she keeps:
+
+| Model | The chat | For |
+|---|---|---|
+| `aria` | Is kept on your machine, like one of the chat page. You find it there and can go on; she can learn from it and remember it later | Coding together, decisions, how you like things done |
+| `aria-private` | Is erased after each answer. Only the fact and the time stay | Sensitive code, work of a customer |
+
+Both send the words to her model provider, as every chat does: `aria-private` is about what stays with her, not about what leaves the machine.
 
 ### VS Code
 
@@ -37,6 +46,15 @@ You can use your own Aria from VS Code, Continue and other editors. It is option
       {
         "id": "aria",
         "name": "Aria",
+        "url": "http://localhost:8088/api/editor/v1/chat/completions",
+        "toolCalling": true,
+        "vision": false,
+        "maxInputTokens": 32000,
+        "maxOutputTokens": 8000
+      },
+      {
+        "id": "aria-private",
+        "name": "Aria (private)",
         "url": "http://localhost:8088/api/editor/v1/chat/completions",
         "toolCalling": true,
         "vision": false,
@@ -67,13 +85,19 @@ models:
     apiBase: http://localhost:8088/api/editor/v1
     apiKey: any
     roles: [chat]
+  - name: Aria (private)
+    provider: openai
+    model: aria-private
+    apiBase: http://localhost:8088/api/editor/v1
+    apiKey: any
+    roles: [chat]
 ```
 
 Keep the role `chat` only. With `autocomplete` every pause in your typing would ask her.
 
 ### Any other program
 
-Everything that speaks the OpenAI chat format works: base address `http://localhost:8088/api/editor/v1`, model `aria`.
+Everything that speaks the OpenAI chat format works: base address `http://localhost:8088/api/editor/v1`, model `aria` or `aria-private`.
 
 ## Aria as a toolbox (MCP)
 
@@ -81,7 +105,9 @@ The address is `http://localhost:8088/api/editor/mcp`, of the type "streamable H
 
 | Tool | What it does | Costs a model request |
 |---|---|:---:|
-| `ask_aria` | Asks her; she thinks with her own tools and answers | yes |
+| `ask_aria` | Asks her; she thinks with her own tools and answers. The chat is kept on her chat page; with `private` it is erased after the answer | yes |
+| `build_in_lab` | She writes code, runs it with tests in her lab, repairs it, and answers with the code. The server adds how many runs there were and whether the last one worked | yes, several |
+| `run_in_lab` | Runs your Python code in her lab and gives back the output | no |
 | `search_memory` | Searches her memory by meaning, without personal memories | no |
 | `find_tickets`, `read_ticket` | Shows her tickets and goals | no |
 | `create_ticket` | Gives her work for later | no, not at once |
@@ -103,14 +129,16 @@ mcpServers:
     url: http://localhost:8088/api/editor/mcp
 ```
 
-Then try: *"Search Aria's memory for what we decided about the database."*
+Then try: *"Search Aria's memory for what we decided about the database."* Or: *"Let Aria build a parser for this format in her lab, then put it into my project."*
+
+**Her lab** is a container of its own ([stacks/sandbox](../../stacks/sandbox/README.md)): Python with common packages, no key, no way into the database or your network, and the internet only through a filter. Code that holds a key or a password is refused there.
 
 ## Good to know
 
 - **She is slow compared with a coding model.** One question is a whole turn of hers, with her own tools: from some seconds to a few minutes. While she works the connection is kept alive; you see the answer when it is complete. If your editor gives up on `ask_aria`, raise its time limit for MCP tools.
 - **Every question uses her free requests of the day**, from the share of your own chat ([how it is shared](configuration.md#api-keys)). Some editors also ask the chosen model for a title of each chat. Choose another model for such small tasks where the editor lets you.
 - **Stop works:** when you press stop, her turn ends.
-- **Chats are not kept.** Each question opens a private chat with what the editor sent, and it is erased after the answer. `ARIA_EDITOR_REMEMBER=true` keeps them: the conversation is then one chat on her pages and can enter her memory. The first message of a conversation is its mark, so two conversations that begin with the same words become one.
+- **One conversation is one chat** with the model `aria`, also when the editor sends it anew each time. Its first message is its mark, so two conversations that begin with the same words become one.
 - **Where your code goes.** What you ask her goes to the model provider she uses, as in every chat. What the toolbox gives your editor goes to the provider of your editor's model. That is why `search_memory` leaves personal memories out. Tickets are shown as they are: put nothing private in them.
 - **What she gets of a conversation:** the last 20 messages up to 60,000 characters, and of a very long question the last 90,000. The editor's own instructions, its tools and pictures are left out.
 

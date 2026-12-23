@@ -33,10 +33,10 @@ def desk(world, monkeypatch):  # noqa: F811
     return run
 
 
-async def chat(one, *said, **more):
+async def chat(one, *said, model="aria-private", **more):
     messages = [{"role": role, "content": words} for role, words in said]
     return await one.http.post("/editor/v1/chat/completions", headers=KEY, json={
-        "model": "aria", "messages": messages, "tools": [{"type": "function", "function": {"name": "edit_file"}}], **more})
+        "model": model, "messages": messages, "tools": [{"type": "function", "function": {"name": "edit_file"}}], **more})
 
 
 async def rows(one):
@@ -49,7 +49,7 @@ async def rows(one):
 
 def test_a_chat_is_answered_with_what_was_said_before_and_then_erased(desk):
     async def scenario(one, _):
-        assert (await one.http.get("/editor/v1/models", headers=KEY)).json()["data"][0]["id"] == "aria"
+        assert (await one.http.get("/editor/v1/models", headers=KEY)).json()["data"][1]["id"] == "aria-private"
         assert (await one.http.get("/editor/v1/models")).status_code == 401
         answer = (await chat(one, ("system", "Use edit_file."), ("user", "My name is Blue"), ("assistant", "Hello Blue"), ("user", "Who am I?"))).json()
         assert answer["choices"][0]["message"] == {"role": "assistant", "content": "Understood."}
@@ -96,13 +96,12 @@ def test_a_failure_is_an_error_the_editor_can_show(desk):
     desk(scenario)
 
 
-def test_a_kept_conversation_goes_on_in_one_chat(desk, monkeypatch):
-    monkeypatch.setenv("ARIA_EDITOR_REMEMBER", "true")
-
+def test_a_kept_conversation_goes_on_in_one_chat(desk):
     async def scenario(one, _):
-        await chat(one, ("user", "One"))
-        await chat(one, ("user", "One"), ("assistant", "Understood."), ("user", "Two"))
-        await chat(one, ("user", "Another"))
+        await chat(one, ("user", "One"), model="aria")
+        await chat(one, ("user", "One"), ("assistant", "Understood."), ("user", "Two"), model="aria")
+        await chat(one, ("user", "Another"), model="aria")
+        assert (await chat(one, ("user", "x"), model="gpt")).status_code == 404
         sessions, messages = await rows(one)
         assert [(row.privacy_mode, row.status) for row in sessions] == [("normal", "active")] * 2 and messages == 6
         assert sessions[0].title.startswith("From the editor")
@@ -113,7 +112,7 @@ def test_the_tools_through_the_real_mcp_client(desk, monkeypatch):
     from mcp import ClientSession
     from mcp.client.streamable_http import streamablehttp_client
 
-    from routers import memories
+    from routers import editor, memories
 
     asked = {}
 
@@ -122,6 +121,11 @@ def test_the_tools_through_the_real_mcp_client(desk, monkeypatch):
         return {"memories": [{"content": "We chose PostgreSQL", "category": "decision", "embedding": "x"}]}
 
     monkeypatch.setattr(memories, "search_memories", search)
+
+    async def lab(code, timeout):
+        return {"stdout": f"ran {code} in {timeout}", "exit_code": 0}
+
+    monkeypatch.setattr(editor, "_run_in_lab", lab)
 
     async def scenario(one, app):
         @asynccontextmanager
@@ -139,7 +143,7 @@ def test_the_tools_through_the_real_mcp_client(desk, monkeypatch):
                 return told.isError, told.content[0].text
 
             offered = {tool.name: tool.annotations.readOnlyHint for tool in (await session.list_tools()).tools}
-            assert offered == {"ask_aria": False, "search_memory": True, "find_tickets": True, "read_ticket": True, "create_ticket": False}
+            assert offered == {"ask_aria": False, "build_in_lab": False, "run_in_lab": False, "search_memory": True, "find_tickets": True, "read_ticket": True, "create_ticket": False}
 
             wrong, told = await use("search_memory", query="database")
             assert not wrong and "PostgreSQL" in told and "embedding" not in told and asked["scope"].reader == "agent_work"
@@ -150,7 +154,12 @@ def test_the_tools_through_the_real_mcp_client(desk, monkeypatch):
             assert "It reads an empty file" in (await use("read_ticket", ticket_id=made))[1]
             assert (await use("read_ticket", ticket_id="T-none"))[0] and (await use("create_ticket"))[0]
 
-            wrong, told = await use("ask_aria", question="What is this?", context="def f(): pass")
+            assert "ran print(1) in 30" in (await use("run_in_lab", code="print(1)"))[1]
+            wrong, told = await use("build_in_lab", task="A parser", code="def parse(): ...", private=True)
+            assert not wrong and "untested" in told and "sandbox__run_code" in one.model.words() and "def parse()" in one.model.words()
+            wrong, told = await use("ask_aria", question="What is this?", context="def f(): pass", private=True)
             assert (wrong, told) == (False, "Understood.") and "def f(): pass" in one.model.words()
             assert (await rows(one))[1] == 0
+            await use("ask_aria", question="Our rule: tests first.")
+            assert (await rows(one))[1] == 2
     desk(scenario)

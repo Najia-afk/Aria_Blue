@@ -10,6 +10,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [4.3.1] — 2026-12-23 — You choose what she remembers from your editor
+
+### Added
+- `build_in_lab`: the agent of your editor hands Aria a task; she writes the code, runs it with tests in her sandbox and answers with it. The
+  server adds from its own record whether anything was run and how the last run ended. `run_in_lab` runs code there without a model.
+
+### Changed
+- An editor shows two models: with `aria` the chat is kept like one of the chat page, so she can learn from it and you can go on with it there;
+  with `aria-private` it is erased after the answer. Questions through the toolbox are kept too, unless `private` is set. The setting `ARIA_EDITOR_REMEMBER` of
+  4.3.0 is gone.
+
+---
+
 ## [4.3.0] — 2026-12-23 — Aria in your code editor
 
 In short: plug your own Aria into VS Code, Continue or any program that speaks the OpenAI chat format or MCP; she can start her publisher

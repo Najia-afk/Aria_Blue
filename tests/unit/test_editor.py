@@ -35,6 +35,16 @@ def test_who_gets_in(editor, monkeypatch):
     assert knock(editor, authorization="Bearer the-key") == 404
 
 
+def test_what_the_server_says_about_her_runs(editor):
+    def ran(*codes):
+        return editor._lab_record([{"name": "browser__open", "content": "{}"}] + [
+            {"name": "sandbox__run_code", "content": '{"success": true, "data": {"exit_code": %s}}' % code} for code in codes])
+
+    assert "untested" in ran() and "untested" in editor._lab_record(None)
+    assert "2 run(s)" in ran(1, 0) and "without an error" in ran(1, 0)
+    assert "not working yet" in ran(0, 1) and "not working yet" in editor._lab_record([{"name": "sandbox__run_code", "content": "refused"}])
+
+
 def test_what_of_a_conversation_reaches_her(editor):
     def read(*said):
         return editor._conversation([editor.ChatMessage(role=role, content=content) for role, content in said])
