@@ -240,10 +240,10 @@ async def enqueue_delegation(
 
     from aria_engine import memory_scope
     from aria_engine.allowance import CLASSES
-    from aria_engine.tool_registry import is_agent_isolated
+    from aria_engine.tool_registry import is_agent_isolated, specialists_with
     from aria_models import workspace
     from aria_skills.agent_manager import AgentManagerSkill
-    from db.models import EngineChatSession, TicketQueueEntry
+    from db.models import EngineAgentState, EngineChatSession, TicketQueueEntry
     from deps import calling_session_class, verified_caller
     from routers.ticket_queue import _agent_of_focus, _chat_child_matches
 
@@ -288,6 +288,15 @@ async def enqueue_delegation(
                 raise HTTPException(status_code=404, detail="Originating session is not available.")
             if await is_agent_isolated(db, caller.agent) or await is_agent_isolated(db, target):
                 raise HTTPException(status_code=403, detail="An isolated agent cannot delegate this work.")
+            named = {tool.split("__")[0] for tool in body.tools if "__" in tool}
+            held = (await db.execute(
+                select(EngineAgentState.skills).where(EngineAgentState.agent_id == target)
+            )).scalar_one_or_none() if named else None
+            for skill in sorted(named - set(held)) if held else []:
+                holders = await specialists_with(db, skill)
+                raise HTTPException(status_code=422, detail=(
+                    f"'{target}' does not have the skill '{skill}', so it could not do this. "
+                    + (f"Hand the task to: {', '.join(holders)}." if holders else "No specialist has it.")))
             sensitivity = parent.sensitivity
             if (sensitivity not in memory_scope.classes()
                     or sensitivity in workspace.value("memory_scope", "refused_at_write")

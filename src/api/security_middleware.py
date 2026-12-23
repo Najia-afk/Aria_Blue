@@ -66,7 +66,7 @@ INJECTION_PATTERNS = [
     (re.compile(r"\.\./|\.\.\\", re.I), "path_traversal"),
     
     # Command injection
-    (re.compile(r"[;&|`$]\s*(cat|ls|rm|wget|curl|bash|sh|python)", re.I), "command_injection"),
+    (re.compile(r"[;&|`$]\s*(cat|ls|rm|wget|curl|bash|sh|python[\d.]*)\b", re.I), "command_injection"),
 ]
 
 # Endpoint-specific JSON scan allowlists. Artifact content intentionally stores
@@ -80,6 +80,12 @@ JSON_SCAN_FIELD_ALLOWLISTS: dict[str, frozenset[str]] = {
         "goal_id", "status", "board_column", "sprint", "assigned_to",
         "deliverable_path", "due_date",
     }),
+    # A ticket and the topic of a roundtable are prose too, as a goal and a chat message are.
+    "/tickets": frozenset({
+        "ticket_id", "kind", "state", "to", "block_kind", "sprint", "assigned_to", "parent_id",
+        "agent", "focus", "paths", "deliverable_path", "due_date", "every", "at", "weekday",
+    }),
+    "/engine/roundtable": frozenset({"session_id", "agent_ids", "synthesizer_id"}),
 }
 
 # Endpoints that should be exempt from body scanning

@@ -317,7 +317,6 @@
                 <label>Platform</label>
                 <select id="post-platform">
                     <option value="moltbook">🦎 Moltbook</option>
-                    <option value="telegram">✈️ Telegram</option>
                 </select>
             </div>
             <div class="form-group">
@@ -352,11 +351,14 @@ let postsPager;
 
 async function loadPosts(page = 1, limit = 25) {
     try {
-        let url = currentPlatform === 'all' 
+        let url = currentPlatform === 'telegram'
+            ? `${API_BASE}/social/telegram?limit=${limit}&page=${page}`
+            : currentPlatform === 'all'
             ? `${API_BASE}/social?limit=${limit}&page=${page}`
             : `${API_BASE}/social?platform=${currentPlatform}&limit=${limit}&page=${page}`;
         
         const response = await fetch(url);
+        if (!response.ok) throw new Error(`The server answered ${response.status}.`);
         const data = await response.json();
         
         allPosts = data.items || data.posts || [];
@@ -378,6 +380,15 @@ async function loadPosts(page = 1, limit = 25) {
 function renderPosts() {
     const container = document.getElementById('posts-list');
     
+    if (allPosts.length === 0 && currentPlatform === 'telegram') {
+        container.innerHTML = `
+            <div class="empty-state">
+                <h3>No message yet</h3>
+                <p>What you and Aria write to each other on Telegram is shown here.</p>
+            </div>
+        `;
+        return;
+    }
     if (allPosts.length === 0) {
         container.innerHTML = `
             <div class="empty-state">
@@ -391,7 +402,7 @@ function renderPosts() {
     container.innerHTML = allPosts.map(post => `
         <div class="post-card">
             <div class="post-header">
-                <span class="post-platform ${post.platform}">${getPlatformIcon(post.platform)} ${post.platform}</span>
+                <span class="post-platform ${post.platform}">${getPlatformIcon(post.platform)} ${post.platform}${post.author ? ` · ${escapeHtml(post.author)}` : ''}</span>
                 <div style="display:flex; gap:0.4rem; align-items:center;">
                     ${isSimulated(post) ? '<span class="post-simulated">SIMULATED</span>' : ''}
                     <span class="post-visibility ${post.visibility}">${getVisibilityIcon(post.visibility)} ${post.visibility}</span>

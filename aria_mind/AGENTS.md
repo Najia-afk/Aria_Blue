@@ -362,8 +362,10 @@ timeout: 300s
 ## Coordination Rules (Extended)
 
 1. **aria** coordinates all sub-agents: she chooses the goal and, for each step, does it
-   herself with her own tools or delegates it with `agent_manager__spawn_focused_agent`
-   (`agent`: `devops`, `analyst`, `creator` or `memory`), checks what came back and records
+   herself with her own tools or delegates it (`agent`: `devops`, `analyst`, `creator` or `memory`):
+   with `agent_manager__start_background_delegation` she goes on at once, with
+   `agent_manager__spawn_focused_agent` she waits for the answer. A tool she does not have belongs
+   to a specialist: she hands the task over. She checks what came back and records
    progress. Scheduled jobs run as the agent that owns the work, never as `aria` by default.
 2. Max 5 concurrent sub-agents
 3. Each agent has its own context window

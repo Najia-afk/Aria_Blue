@@ -9,10 +9,13 @@ import uuid
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, union_all
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.models import EngineAgentState, SocialPost
+from db.models import (
+    EngineAgentState, EngineChatMessage, EngineChatMessageArchive, EngineChatSession,
+    EngineChatSessionArchive, SocialPost,
+)
 from deps import get_db, refuse_test_write, registered_caller
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateSocialPost, SocialCleanup, SocialDedupe, ImportMoltbook, UpdateSocialPost
@@ -143,6 +146,41 @@ async def get_social_posts(
     stmt, _ = paginate_query(base, page, limit)
     rows = (await db.execute(stmt)).scalars().all()
     items = [p.to_dict() for p in rows]
+    return build_paginated_response(items, total, page, limit)
+
+
+def _telegram_messages(session_model, message_model):
+    """What the owner and Aria wrote to each other on Telegram, from one pair of tables."""
+    return (
+        select(message_model.id, message_model.role, message_model.content, message_model.created_at,
+               message_model.session_id)
+        .join(session_model, session_model.id == message_model.session_id)
+        .where(
+            or_(session_model.metadata_json["channel"].astext == "telegram",
+                session_model.title == "Telegram"),
+            message_model.role.in_(("user", "assistant")),
+            func.length(func.trim(func.coalesce(message_model.content, ""))) > 0,
+        )
+    )
+
+
+@router.get("/social/telegram")
+async def get_telegram_conversation(page: int = 1, limit: int = 25, db: AsyncSession = Depends(get_db)):
+    """The Telegram conversation, newest message first. It is a chat with the owner, never a public post."""
+    page, limit = max(1, page), min(max(1, limit), 100)
+    both = union_all(
+        _telegram_messages(EngineChatSession, EngineChatMessage),
+        _telegram_messages(EngineChatSessionArchive, EngineChatMessageArchive),
+    ).subquery()
+    total = (await db.execute(select(func.count()).select_from(both))).scalar() or 0
+    rows = (await db.execute(
+        select(both).order_by(both.c.created_at.desc(), both.c.id).limit(limit).offset((page - 1) * limit)
+    )).all()
+    items = [{
+        "id": str(row.id), "platform": "telegram", "visibility": "private", "content": row.content,
+        "posted_at": row.created_at.isoformat() if row.created_at else None,
+        "author": "you" if row.role == "user" else "Aria", "session_id": str(row.session_id),
+    } for row in rows]
     return build_paginated_response(items, total, page, limit)
 
 

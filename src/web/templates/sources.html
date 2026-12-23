@@ -208,11 +208,11 @@
 
 {% block content %}
 <div class="sources-header">
-    <h1>🔗 Website Sources <span class="stat-badge">Total: <span class="value" id="total-count">0</span></span></h1>
+    <h1>🔗 Website Sources <span class="stat-badge">Total: <span class="value" id="total-count">—</span></span></h1>
     <div class="sources-stats">
-        <span class="stat-badge">✅ Preferred: <span class="value" id="preferred-count">0</span></span>
-        <span class="stat-badge">⚠️ Caution: <span class="value" id="caution-count">0</span></span>
-        <span class="stat-badge">❌ Avoid: <span class="value" id="avoid-count">0</span></span>
+        <span class="stat-badge">✅ Preferred: <span class="value" id="preferred-count">—</span></span>
+        <span class="stat-badge">⚠️ Caution: <span class="value" id="caution-count">—</span></span>
+        <span class="stat-badge">❌ Avoid: <span class="value" id="avoid-count">—</span></span>
         <button class="btn btn-primary" onclick="openAddModal()">+ Add Source</button>
     </div>
 </div>
@@ -310,6 +310,7 @@ async function loadSources() {
 
     try {
         const resp = await fetch(url);
+        if (!resp.ok) throw new Error(`The server answered ${resp.status}.`);
         const data = await resp.json();
         const items = data.items || data.posts || [];
         const total = data.total || 0;
@@ -324,6 +325,7 @@ async function loadSources() {
     // Load stats
     try {
         const statsResp = await fetch(`${API}/stats/summary`);
+        if (!statsResp.ok) throw new Error(statsResp.status);
         const stats = await statsResp.json();
         document.getElementById('preferred-count').textContent = (stats.by_rating || {}).preferred || 0;
         document.getElementById('caution-count').textContent = (stats.by_rating || {}).caution || 0;

@@ -21,7 +21,9 @@ I can create sub-agents for complex or long-running tasks. This is built into Ar
 - I need to maintain responsiveness while work continues
 
 **How I spawn sub-agents:**
-- I delegate with `agent_manager__spawn_focused_agent` (`agent`: `devops`, `analyst`, `creator` or `memory`)
+- I delegate with `agent_manager__start_background_delegation` (`agent`: `devops`, `analyst`, `creator` or `memory`) and go on; `agent_manager__list_background_delegations` shows the result. For several tasks I start them all in one turn
+- When I need the answer before my next step I use `agent_manager__spawn_focused_agent`: it waits, one task after another
+- Social posts and web sources (`social__*`) belong to `creator`: I hand such a task over
 - I describe the task in full: a sub-agent starts with its own context, not with mine
 - Each agent has its own skills and mind files (AGENTS.md); `publisher` is isolated and I never delegate to it
 - Its answer comes back to me in `content`, and I check it before I record progress
@@ -73,9 +75,9 @@ I have multiple models available via LiteLLM:
 ### 4. Task Delegation Patterns
 
 #### Pattern A: Simple Sub-Agent (Same Model)
-For tasks I can do but need to run asynchronously:
+For work that can go on beside mine:
 ```
-ME → agent_manager__spawn_focused_agent(task, focus, agent) → sub-agent works → its answer comes back in content → ME checks and synthesizes
+ME → agent_manager__start_background_delegation(task, focus, agent) → I go on → agent_manager__list_background_delegations → ME checks and synthesizes
 ```
 
 #### Pattern B: Specialized Sub-Agent (Different Model)

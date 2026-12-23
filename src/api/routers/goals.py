@@ -67,6 +67,12 @@ def _deliverable_problem(claimed: str) -> tuple[str | None, Path | None, int]:
     return problem, target, size
 
 
+def _goal_uuid(goal_id: str) -> uuid.UUID:
+    """The row id a caller means. Answers carry both ``id`` and ``goal_id``, and agents join them to
+    ``goal-<id>``: that names the same row. Raises ValueError for a plain ``goal_id``."""
+    return uuid.UUID(goal_id.removeprefix("goal-"))
+
+
 def _verify_deliverable_path(goal_id: str, claimed: str, what: str = "Goal") -> dict:
     """Return {"path", "size"} for a non-empty file under aria_memories, else raise 422.
 
@@ -494,7 +500,7 @@ async def get_goal(goal_id: str, db: AsyncSession = Depends(get_db)):
     Goal = _goals()
     goal = None
     try:
-        uid = uuid.UUID(goal_id)
+        uid = _goal_uuid(goal_id)
         result = await db.execute(select(Goal).where(Goal.id == uid))
         goal = result.scalars().first()
     except ValueError:
@@ -525,7 +531,7 @@ async def get_goal(goal_id: str, db: AsyncSession = Depends(get_db)):
 @router.delete("/goals/{goal_id}")
 async def delete_goal(goal_id: str, db: AsyncSession = Depends(get_db)):
     try:
-        uid = uuid.UUID(goal_id)
+        uid = _goal_uuid(goal_id)
         result = await db.execute(delete(Goal).where(Goal.id == uid))
     except ValueError:
         result = await db.execute(delete(Goal).where(Goal.goal_id == goal_id))
@@ -543,7 +549,7 @@ async def _goal_state(db: AsyncSession, goal_id: str) -> tuple[str | None, str |
     """(status, board_column) of a goal, or None if it does not exist."""
     columns = select(Goal.status, Goal.board_column)
     try:
-        query = columns.where(Goal.id == uuid.UUID(goal_id))
+        query = columns.where(Goal.id == _goal_uuid(goal_id))
     except ValueError:
         query = columns.where(Goal.goal_id == goal_id)
     row = (await db.execute(query)).first()
@@ -608,7 +614,7 @@ async def update_goal(
             db, goal_id, request, values.get("status"), values.get("board_column"),
         )
         try:
-            uid = uuid.UUID(goal_id)
+            uid = _goal_uuid(goal_id)
             result = await db.execute(update(Goal).where(Goal.id == uid).values(**values))
         except ValueError:
             result = await db.execute(update(Goal).where(Goal.goal_id == goal_id).values(**values))
@@ -670,7 +676,7 @@ async def move_goal(
         values["completed_at"] = None
 
     try:
-        uid = uuid.UUID(goal_id)
+        uid = _goal_uuid(goal_id)
         result = await db.execute(update(Goal).where(Goal.id == uid).values(**values))
     except ValueError:
         result = await db.execute(update(Goal).where(Goal.goal_id == goal_id).values(**values))

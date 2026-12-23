@@ -419,11 +419,11 @@
     <h1>🔄 Roundtable & Swarm</h1>
     <div class="rt-stats">
         <div class="stat-box">
-            <div class="value" id="stat-total">0</div>
+            <div class="value" id="stat-total">—</div>
             <div class="label">Roundtables</div>
         </div>
         <div class="stat-box">
-            <div class="value" id="stat-swarms">0</div>
+            <div class="value" id="stat-swarms">—</div>
             <div class="label">Swarms</div>
         </div>
         <div class="stat-box">
@@ -579,7 +579,7 @@
 
         <!-- Synthesis -->
         <div class="synthesis-box" id="synthesis-box" style="display: none;">
-            <h4>🧬 Synthesis</h4>
+            <h4 id="synthesis-title">🧬 Synthesis</h4>
             <div class="content" id="synthesis-content"></div>
         </div>
 
@@ -599,7 +599,7 @@
             </div>
         </div>
 
-        <h4 style="margin: 0 0 0.75rem 0;">🕐 Turn-by-Turn Timeline</h4>
+        <h4 id="turn-timeline-title" style="margin: 0 0 0.75rem 0;">🕐 Turn-by-Turn Timeline</h4>
         <div class="timeline" id="turn-timeline"></div>
     </div>
 </div>
@@ -608,7 +608,9 @@
 <div class="tab-panel" id="panel-history">
     <div class="toolbar" style="margin-bottom: 0.75rem;">
         <div class="actions" style="display:flex; gap:0.5rem; flex-wrap:wrap;">
-            <button type="button" class="btn-secondary active" data-history-filter="all" onclick="setHistoryFilter('all')">All</button>
+            <button type="button" class="btn-secondary active" data-history-filter="discussions" onclick="setHistoryFilter('discussions')">Discussions</button>
+            <button type="button" class="btn-secondary" data-history-filter="jobs" onclick="setHistoryFilter('jobs')">Weekly job runs</button>
+            <button type="button" class="btn-secondary" data-history-filter="all" onclick="setHistoryFilter('all')">All</button>
             <button type="button" class="btn-secondary" data-history-filter="working" onclick="setHistoryFilter('working')">Working</button>
             <button type="button" class="btn-secondary" data-history-filter="archive" onclick="setHistoryFilter('archive')">Archive</button>
         </div>
@@ -646,7 +648,7 @@ let rtNetwork = null;
 let charts = {};
 let currentMode = 'roundtable';  // 'roundtable' or 'swarm'
 let historyItems = [];
-let historyFilter = 'all';
+let historyFilter = 'discussions';
 
 // ── Mode Toggle ──────────────────────────────────────────────────────────
 
@@ -768,7 +770,9 @@ function renderDetailHead(rt, turns, participants) {
 
     let text = '';
     if (!turns.length) {
-        if (swarm && counted === 0) text = 'No votes were recorded.';
+        if (rt.kind === 'job' && rt.held === false) {
+            text = 'No discussion took place.' + (rt.failure ? ` ${rt.failure}` : '');
+        } else if (swarm && counted === 0) text = 'No votes were recorded.';
         else if (swarm && counted == null) text = 'No vote rows are available; the recorded total is unknown.';
         else text = counted > 0
                 ? `The ${noun}s of this ${kind} were not kept: it ran ${figure}, and none of them is stored.`
@@ -783,6 +787,8 @@ function renderDetailHead(rt, turns, participants) {
     notice.style.display = text ? 'block' : 'none';
     document.getElementById('rt-graph-box').style.display = turns.length ? '' : 'none';
     document.getElementById('rt-charts-row').style.display = turns.length ? '' : 'none';
+    document.getElementById('turn-timeline-title').style.display = turns.length ? '' : 'none';
+    document.getElementById('turn-timeline').style.display = turns.length ? '' : 'none';
 }
 
 function renderChunkNotice(rt) {
@@ -1022,7 +1028,8 @@ function renderRoundtableDetail(rt) {
         return `<div class="legend-item"><span class="legend-dot" style="background:${c}"></span> ${esc(a)}</div>`;
     }).join('');
 
-    // Synthesis
+    // Synthesis: of a discussion. A scheduled run has a report, with or without a discussion.
+    document.getElementById('synthesis-title').textContent = rt.kind === 'job' ? '📋 What the job reported' : '🧬 Synthesis';
     if (rt.synthesis) {
         document.getElementById('synthesis-box').style.display = 'block';
         document.getElementById('synthesis-content').innerHTML = written(rt.synthesis);
@@ -1362,12 +1369,9 @@ async function loadHistory() {
         const data = await r.json();
         historyItems = data.items || [];
 
-        document.getElementById('stat-total').textContent = data.total || historyItems.length;
+        showApiFigure('stat-total', data.counts?.roundtable);
+        showApiFigure('stat-swarms', data.counts?.swarm);
         showApiFigure('stat-turns', data.total_turns);
-
-        // Count swarms for stat box
-        const swarmCount = historyItems.filter(i => (i.session_type || '').includes('swarm')).length;
-        document.getElementById('stat-swarms').textContent = swarmCount;
 
         renderHistoryRows();
 
@@ -1383,17 +1387,23 @@ function renderHistoryRows() {
     const body = document.getElementById('history-body');
     const items = historyFilter === 'all'
         ? historyItems
+        : historyFilter === 'jobs' ? historyItems.filter(item => item.kind === 'job')
+        : historyFilter === 'discussions' ? historyItems.filter(item => item.kind !== 'job')
         : historyItems.filter(item => String(item.source || '').toLowerCase() === historyFilter);
 
     if (!items.length) {
-        const label = historyFilter === 'all' ? 'roundtables yet. Start one!' : `${historyFilter} items.`;
+        const label = historyFilter === 'jobs' ? 'run of the weekly job is stored.'
+            : ['all', 'discussions'].includes(historyFilter) ? 'roundtables yet. Start one!' : `${historyFilter} items.`;
         body.innerHTML = `<tr><td colspan="6" class="empty-state">No ${label}</td></tr>`;
         return;
     }
 
     body.innerHTML = items.map(item => {
             const isSwarm = (item.session_type || '').includes('swarm');
-            const typeBadge = isSwarm
+            const isJob = item.kind === 'job';
+            const typeBadge = isJob
+                ? '<span class="status-badge" style="background:rgba(148,163,184,0.2);color:var(--on-light-grey, #cbd5e1);">⏱ Job run</span>'
+                : isSwarm
                 ? '<span class="status-badge" style="background:rgba(245,158,11,0.2);color:var(--on-light-amber, #f59e0b);">🐝 Swarm</span>'
                 : '<span class="status-badge" style="background:rgba(139,92,246,0.2);color:var(--on-light-violet, #a78bfa);">🔄 Roundtable</span>';
             const sourceRaw = String(item.source || '').toLowerCase();
@@ -1407,10 +1417,10 @@ function renderHistoryRows() {
                 <td>${(item.participants || []).map(a =>
                     `<span style="color:${agentColor(a)}">${esc(a)}</span>`
                 ).join(', ')}</td>
-                <td>${item.message_count || 0}</td>
+                <td>${isJob ? '—' : item.message_count || 0}</td>
                 <td>${fmtDate(item.created_at)}</td>
                 <td>
-                    <button class="btn-secondary" onclick="event.stopPropagation(); deleteRoundtable('${esc(item.session_id)}')">
+                    <button class="btn-secondary"${isJob ? ' hidden' : ''} onclick="event.stopPropagation(); deleteRoundtable('${esc(item.session_id)}')">
                         🗑
                     </button>
                 </td>

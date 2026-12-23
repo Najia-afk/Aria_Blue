@@ -19,7 +19,7 @@ from datetime import datetime, timezone
 from typing import Any
 from uuid import uuid4
 
-from sqlalchemy import select, func, and_
+from sqlalchemy import select, func, and_, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
 
 from db.models import EngineChatSession, EngineChatMessage, EngineAgentState
@@ -871,6 +871,11 @@ class SwarmOrchestrator:
                     metadata_json=msg_meta,
                 )
                 session.add(msg)
+                await session.execute(
+                    update(EngineChatSession)
+                    .where(EngineChatSession.id == session_id)
+                    .values(message_count=EngineChatSession.message_count + 1, updated_at=func.now())
+                )
 
     async def list_swarms(
         self,

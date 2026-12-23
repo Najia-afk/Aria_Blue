@@ -403,7 +403,7 @@ async def run_startup():
 # ---------------------------------------------------------------------------
 
 _TG_API = "https://api.telegram.org/bot"
-_TG_SESSIONS_FILE = Path("/aria_memories/memory/telegram_sessions.json")
+_TG_SESSIONS_FILE = Path(os.environ.get("ARIA_MEMORIES_PATH", "/app/aria_memories")) / "memory" / "telegram_sessions.json"
 
 
 def _tg_load_sessions() -> dict:
@@ -457,7 +457,7 @@ async def _tg_get_or_create_session(
     try:
         r = await client.post(
             f"{engine_base}/api/engine/chat/sessions",
-            json={"agent_id": "aria", "title": "Telegram"},
+            json={"agent_id": "aria", "title": "Telegram", "metadata": {"channel": "telegram"}},
             headers=_tg_api_headers(),
             timeout=15,
         )
@@ -486,6 +486,11 @@ async def telegram_poll_loop() -> None:
                      os.environ.get("TELEGRAM_CHAT_ID", ""))
     if not allowed_id:
         logger.error("[telegram] TELEGRAM_CHAT_ID not set — polling disabled: anyone could write to the bot")
+        return
+    if allowed_id == token.split(":", 1)[0]:
+        logger.error(
+            "[telegram] TELEGRAM_CHAT_ID is the number of the bot itself — polling disabled: "
+            "set it to the number of your own chat with the bot")
         return
     engine_base = os.environ.get("ENGINE_API_BASE_URL", "http://aria-api:8000")
     tg_base = f"{_TG_API}{token}"

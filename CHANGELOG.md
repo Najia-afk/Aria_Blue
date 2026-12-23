@@ -28,6 +28,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A sandbox file that was not written is a failure. Until now the tool answered success.
 - A roundtable is refused while its topic still holds a placeholder.
 - Pillow is 13.0.0 in the API image: 12.3.0, which reads the pictures sent in the chat, has critical security holes. The daily advisory scan is on.
+- A page that is opened while the API restarts says so and fills in by itself; it no longer shows 0 and a parse error.
+- Social > Telegram shows the conversation with Aria. The listener remembers its chat after a restart and refuses the bot's own number as the owner's.
+- The roundtable page counts discussions only. A scheduled run that got none is shown as that, with the reason.
+- The request filter no longer takes "; she" for a shell command, and leaves the text of tickets and roundtable topics alone.
+- A refused tool names the specialist that has it; a background task for an agent without the named tool is refused before it starts.
+- A goal or ticket is found by `goal-<id>` with the long id too.
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.

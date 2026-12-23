@@ -54,3 +54,18 @@
     min-width: 6em;
     font-weight: 600;
 }
+
+/* Shown by aria-common.js while the API restarts. */
+#api-restart-note {
+    position: fixed;
+    left: 50%;
+    bottom: 1.5rem;
+    transform: translateX(-50%);
+    z-index: 1000;
+    max-width: calc(100vw - 2rem);
+    padding: 0.75rem 1.25rem;
+    border: 1px solid var(--border-color);
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    color: var(--text-primary);
+}

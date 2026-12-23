@@ -19,6 +19,58 @@ function escapeHtml(str) {
 window.escapeHtml = escapeHtml;
 
 /**
+ * While the API restarts, the gateway answers 502 or 504 in its place, as text. A read is asked
+ * again until the API is back, and the page says what it waits for. Only reads: a write that may
+ * have arrived is never repeated. The health checks are left out, they report the outage itself.
+ */
+const API_RESTART = { every: 3000, tries: 20 };
+
+function apiIsRestarting(response) {
+    return response.status === 502 || response.status === 504;
+}
+
+function showRestartNote(show) {
+    let note = document.getElementById('api-restart-note');
+    if (!show) {
+        if (note) note.remove();
+        return;
+    }
+    if (note || !document.body) return;
+    note = document.createElement('div');
+    note.id = 'api-restart-note';
+    note.setAttribute('role', 'status');
+    note.textContent = 'Aria is restarting. This page fills in by itself in a moment.';
+    document.body.appendChild(note);
+}
+
+function waitForApi(plainFetch, settings = API_RESTART) {
+    let waiting = 0;
+    return async function (input, options) {
+        const url = typeof input === 'string' ? input : String(input?.url || input);
+        const method = String(options?.method || input?.method || 'GET').toUpperCase();
+        const path = new URL(url, window.location.href).pathname;
+        let response = await plainFetch(input, options);
+        if (method !== 'GET' || !path.startsWith('/api/') || path.includes('/health') || !apiIsRestarting(response)) {
+            return response;
+        }
+        waiting += 1;
+        showRestartNote(true);
+        try {
+            for (let attempt = 0; attempt < settings.tries && apiIsRestarting(response); attempt++) {
+                await new Promise(resolve => setTimeout(resolve, settings.every));
+                response = await plainFetch(input, options);
+            }
+        } finally {
+            waiting -= 1;
+            if (!waiting) showRestartNote(false);
+        }
+        if (apiIsRestarting(response)) throw new Error('Aria does not answer right now. Reload the page in a minute.');
+        return response;
+    };
+}
+window.fetch = waitForApi(window.fetch.bind(window));
+
+/**
  * CSRF-aware fetch wrapper (S-17).
  * Automatically attaches X-CSRFToken header for mutating requests (POST/PUT/DELETE/PATCH).
  * @param {string} url

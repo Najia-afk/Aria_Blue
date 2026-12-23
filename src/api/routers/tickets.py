@@ -88,9 +88,9 @@ def _uuid(value, what: str) -> uuid.UUID:
 
 
 def _by_id(value: str):
-    """A ticket is named by its id or by its ticket_id (a copied goal keeps its goal_id there)."""
+    """A ticket is named by its id or by its ticket_id (a copied goal keeps its goal_id there), or by both joined."""
     try:
-        return Ticket.id == uuid.UUID(value)
+        return Ticket.id == uuid.UUID(value.removeprefix("goal-"))
     except ValueError:
         return Ticket.ticket_id == value
 

@@ -390,7 +390,7 @@ async def test_vote_metadata_reaches_message_store_with_agent_id(monkeypatch):
     from types import SimpleNamespace
     import aria_engine.swarm as swarm
 
-    stored = []
+    stored, counted = [], []
 
     class Session:
         async def __aenter__(self):
@@ -405,14 +405,18 @@ async def test_vote_metadata_reaches_message_store_with_agent_id(monkeypatch):
         def add(self, message):
             stored.append(message)
 
+        async def execute(self, statement):
+            counted.append(statement)
+
     orch = _make_orchestrator()
     orch._async_session = Session
     monkeypatch.setattr(swarm, "EngineChatMessage", lambda **kwargs: SimpleNamespace(**kwargs))
+    monkeypatch.setattr(swarm, "update", MagicMock())
     orch._pool.process_with_agent = AsyncMock(return_value={"content": "[VOTE: disagree] [CONFIDENCE: 0.0]"})
 
     vote = await orch._get_agent_vote("session", "agent", "prompt", 1, 5)
 
-    assert len(stored) == 1
+    assert len(stored) == len(counted) == 1
     assert (stored[0].role, stored[0].session_id) == ("swarm-1", "session")
     assert stored[0].metadata_json == {
         "agent_id": "agent", "iteration": 1, "vote": "disagree", "confidence": 0.0, "duration_ms": vote.duration_ms,

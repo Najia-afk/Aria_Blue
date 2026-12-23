@@ -157,6 +157,16 @@ def test_a_roundtable_whose_session_is_gone_keeps_the_figures_its_job_recorded_a
     assert answer["participants"] == ["analyst", "devops", "memory"]
 
 
+def test_a_job_that_got_no_roundtable_says_so_and_names_the_reason(roundtable):
+    refusal = message("tool", json.dumps({"success": False, "data": None, "error": "Roundtable failed: no response"}))
+
+    failed = detail(roundtable, Stores({}), [refusal, message("assistant", LONG)])
+    retried = detail(roundtable, Stores({}), [refusal, tool_answer(session_id=str(uuid4()), rounds=2, turn_count=6)])
+
+    assert (failed["kind"], failed["held"], failed["failure"]) == ("job", False, "Roundtable failed: no response")
+    assert (retried["held"], retried["failure"], retried["discussion_id"]) == (True, None, None)
+
+
 class Counts:
     def __init__(self, by_table):
         self.by_table, self.sql = by_table, []

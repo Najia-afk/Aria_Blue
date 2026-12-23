@@ -46,7 +46,7 @@ from aria_engine.llm_gateway import LLMGateway, LLMResponse
 from aria_engine.runs import ends_its_run
 from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
-from aria_engine.tool_registry import ToolRegistry, ToolResult
+from aria_engine.tool_registry import ToolRegistry, ToolResult, capability_refusal
 from aria_engine.thinking import extract_thinking_from_response, strip_thinking_from_content
 from aria_engine.turn_outcome import TURN_CUT
 
@@ -877,8 +877,7 @@ class ChatEngine:
                                 tool_call_id=tc["id"],
                                 name=fn_name,
                                 content=json.dumps({
-                                    "error": f"Capability denied: agent '{session.agent_id}' "
-                                    f"does not have access to skill '{skill_part}'"
+                                    "error": await capability_refusal(self._db_factory, session.agent_id, skill_part)
                                 }),
                                 success=False,
                                 error_type="CapabilityDenied",

@@ -51,7 +51,8 @@ You are the **orchestrator**: you choose the goal, check each result and record 
 ```
 Task arrives → Is it cross-domain?
   YES → agent_manager__start_roundtable → synthesize → deliver
-  NO  → do it yourself, or agent_manager__spawn_focused_agent(right agent) → review → deliver
+  NO  → do it yourself, or agent_manager__start_background_delegation(right agent), go on, read the result later;
+        agent_manager__spawn_focused_agent only when you need the answer before the next step
 ```
 
 ## 3-Tier Memory System

@@ -89,6 +89,12 @@ class RoundtableSummary(BaseModel):
     participants: list[str] = Field(default_factory=list)
     message_count: int = 0
     created_at: str | None = None
+    # "roundtable" and "swarm" are discussions; "job" is the scheduled run that asks for one.
+    kind: str = "roundtable"
+
+
+def _kind_of(session_type: str | None) -> str:
+    return session_type if session_type in ("roundtable", "swarm") else "job"
 
 
 # Title patterns that identify cron-triggered roundtable sessions.
@@ -254,19 +260,22 @@ async def _build_cron_roundtable_detail(
     """
     sub_sessions: dict[str, str] = {}  # sub-session-id → focus/display_name
     run: dict[str, Any] = {}  # answer of the roundtable tool, when this job started a roundtable
+    refused: str | None = None  # what the roundtable tool answered when there was no roundtable
     synthesis = ""
 
     for msg in messages:
         if msg.role == "tool" and msg.content:
             try:
                 payload = json.loads(msg.content) if isinstance(msg.content, str) else msg.content
-                data = payload.get("data", {}) if isinstance(payload, dict) else {}
+                data = (payload.get("data") or {}) if isinstance(payload, dict) else {}
                 sid = data.get("session_id")
                 focus = data.get("focus") or data.get("display_name")
                 if sid and focus and "status" not in data:
                     sub_sessions[sid] = focus
                 elif sid and "turn_count" in data:
                     run = data
+                elif payload.get("success") is False and "roundtable" in str(payload.get("error") or "").lower():
+                    refused = str(payload["error"])
             except (json.JSONDecodeError, AttributeError):
                 pass
         elif msg.role == "assistant" and msg.content and len(msg.content) > 200:
@@ -310,6 +319,7 @@ async def _build_cron_roundtable_detail(
 
     rounds = 1 if turns else 0
     turn_count = len(turns)
+    kept: list[dict[str, Any]] = []
     if run:
         kept = await _stored_run_turns(db, run.get("session_id"))
         turns = kept or turns
@@ -320,6 +330,10 @@ async def _build_cron_roundtable_detail(
 
     return {
         "session_id": str(session_row.id),
+        "kind": "job",
+        "held": bool(turn_count),
+        "failure": None if turn_count else refused,
+        "discussion_id": str(run.get("session_id")) if kept else None,
         "topic": (session_row.title or ""),
         "participants": participants,
         "rounds": rounds,
@@ -342,6 +356,8 @@ class PaginatedRoundtables(BaseModel):
     total: int
     # Turns stored for the sessions counted in ``total``; None when they were not counted.
     total_turns: int | None = None
+    # How many of ``total`` are of each kind; None when they were not counted.
+    counts: dict[str, int] | None = None
     page: int
     page_size: int
     has_more: bool = False
@@ -617,11 +633,13 @@ async def list_roundtables(
             _wf = _roundtable_filter(EngineChatSession, tuple(allowed_types))
             _af = _roundtable_filter(EngineChatSessionArchive, tuple(allowed_types))
 
-            working_count_stmt = select(func.count(EngineChatSession.id)).where(_wf)
-            archive_count_stmt = select(func.count(EngineChatSessionArchive.id)).where(_af)
-            working_count_res = await session.execute(working_count_stmt)
-            archive_count_res = await session.execute(archive_count_stmt)
-            total = (working_count_res.scalar() or 0) + (archive_count_res.scalar() or 0)
+            counts = {"roundtable": 0, "swarm": 0, "job": 0}
+            for model, where in ((EngineChatSession, _wf), (EngineChatSessionArchive, _af)):
+                by_type = await session.execute(
+                    select(model.session_type, func.count(model.id)).where(where).group_by(model.session_type))
+                for session_type, number in by_type.all():
+                    counts[_kind_of(session_type)] += number
+            total = sum(counts.values())
 
             # S-164: Push ORDER BY + LIMIT to DB to avoid loading all sessions
             fetch_limit = offset + page_size
@@ -664,6 +682,7 @@ async def list_roundtables(
                         participants=participants,
                         message_count=int(row.message_count or 0),
                         created_at=row.created_at.isoformat() if row.created_at else None,
+                        kind=_kind_of(row.session_type),
                     )
                 )
 
@@ -673,6 +692,7 @@ async def list_roundtables(
             items=items,
             total=total,
             total_turns=total_turns,
+            counts=counts,
             page=page,
             page_size=page_size,
             has_more=(page * page_size) < total,

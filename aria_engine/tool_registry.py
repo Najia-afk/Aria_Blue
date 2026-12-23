@@ -126,6 +126,36 @@ def isolation_refusal(
     return f"{what} not changed here: {DECLARED_ISOLATED}. Nothing was saved."
 
 
+async def specialists_with(db: Any, skill: str) -> list[str]:
+    """The agents a task can be handed to that hold ``skill``; an isolated agent is never one."""
+    from agents_sync import declared_agents
+    from db.models import EngineAgentState
+    from sqlalchemy import select
+
+    targets = [agent_id for agent_id, declared in declared_agents().items()
+               if declared.get("delegate_focus") and not declared.get("isolated")]
+    rows = await db.execute(
+        select(EngineAgentState.agent_id, EngineAgentState.skills)
+        .where(EngineAgentState.agent_id.in_(targets), EngineAgentState.enabled.is_(True)))
+    return sorted(agent_id for agent_id, skills in rows.all() if skill in (skills or []))
+
+
+async def capability_refusal(db_factory: Any, agent_id: str, skill: str) -> str:
+    """Why a tool was refused, and which specialist has it: a refusal without that ends the work there."""
+    refusal = f"Capability denied: agent '{agent_id}' does not have access to skill '{skill}'"
+    try:
+        async with db_factory() as db:
+            holders = await specialists_with(db, skill)
+    except Exception as exc:
+        logger.warning("Specialists with skill %s not read: %s", skill, exc)
+        return refusal
+    if not holders:
+        return f"{refusal}. No specialist you can hand a task to has it."
+    return (f"{refusal}. It belongs to: {', '.join(holders)}. The orchestrator hands such a task to one of them with "
+            f"agent_manager__start_background_delegation (goes on without waiting) or "
+            f"agent_manager__spawn_focused_agent (waits for the answer).")
+
+
 async def is_agent_isolated(db: Any, agent_id: str | None) -> bool:
     """Whether ``agent_id`` is declared isolated. Isolated agents are given no memory.
 

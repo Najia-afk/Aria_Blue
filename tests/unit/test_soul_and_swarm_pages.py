@@ -221,7 +221,7 @@ def open_roundtable(page, dashboard, detail, **listing):
     dashboard.api["/engine/roundtable"] = {"items": [
         {"session_id": "c-1", "session_type": "cron", "source": "archive", "title": "Roundtable Architecture Review",
          "participants": [], "message_count": 14, "created_at": "2026-12-14T10:00:00+00:00"},
-    ], "total": 22, "page": 1, "page_size": 50, "has_more": False, **listing}
+    ], "total": 22, "counts": {"roundtable": 4, "swarm": 1, "job": 17}, "page": 1, "page_size": 50, "has_more": False, **listing}
     dashboard.api["/engine/roundtable/c-1"] = {"session_id": "c-1", "topic": "Roundtable Architecture Review",
                                                "created_at": "2026-12-14T10:00:00+00:00", **detail}
     seen = open_page(page, dashboard, "/roundtable", "dark")
@@ -240,7 +240,16 @@ def test_a_roundtable_whose_turns_were_not_kept_says_so_in_place_of_an_empty_gra
     assert page.locator("#rt-detail-title").text_content() == "Roundtable Architecture Review"
     assert page.locator("#synthesis-content").text_content().strip() == "Six turns, two rounds."
     # The header's total is the figure of the list route; the roundtable on view does not replace it.
-    assert page.locator("#stat-total").text_content() == "22" and page.locator("#stat-turns").text_content() == "41"
+    assert page.locator("#stat-total").text_content() == "4" and page.locator("#stat-turns").text_content() == "41"
+    assert seen.errors == []
+
+
+def test_a_job_that_got_no_roundtable_is_shown_as_that(page, dashboard):
+    seen = open_roundtable(page, dashboard, {"kind": "job", "held": False, "failure": "Roundtable failed: no response",
+                                             "participants": [], "rounds": 0, "turn_count": 0, "synthesis": "It failed.", "turns": []})
+    assert page.locator("#turns-notice").text_content() == "No discussion took place. Roundtable failed: no response"
+    assert page.locator("#synthesis-title").text_content() == "📋 What the job reported"
+    assert not page.locator("#turn-timeline-title").is_visible()
     assert seen.errors == []
 
 
