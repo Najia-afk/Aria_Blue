@@ -1,0 +1,53 @@
+{% extends "base.html" %}
+{% block title %}How memory works{% endblock %}
+
+{% block extra_css %}
+{% include "_operator_status.html" %}
+<style>
+    /* The lines run close here: a caption keeps its ground. */
+    .flow-caption {
+        stroke: var(--bg-primary);
+        stroke-width: 4px;
+        paint-order: stroke;
+    }
+    /* Stacked, the drawing is long: it takes the width of the phone, not the height of a screen. */
+    @media (max-width: 760px) {
+        .flow-card .flow-svg {
+            max-height: 2800px;
+        }
+    }
+    .flow-panel {
+        scroll-margin-top: 80px;
+    }
+    .flow-layers-heading {
+        margin: 18px 0 8px;
+    }
+    .flow-layers {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
+        gap: 10px 24px;
+        margin: 0;
+        font-size: 13px;
+    }
+    .flow-layers dt {
+        font-weight: 600;
+        color: var(--text-primary);
+    }
+    .flow-layers dd {
+        margin: 2px 0 0;
+        color: var(--text-secondary);
+    }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="page-header">
+    <h1>How memory works</h1>
+    <p class="status-source">From what happens to what she remembers, and back into an answer. Read from <code>GET /memory-flow</code> and, for a box that is pressed, <code>GET /memory-flow/node</code>: counts and times only, never the text of a memory.</p>
+</div>
+{% set flow_source = "/memory-flow" %}
+{% set flow_title = "From the sources to an answer" %}
+{% set flow_intro = "What becomes a memory, where it is kept, how it is found again and who receives it" %}
+{% set flow_label = "The way of a memory as boxes and lines; a box is a button" %}
+{% include "_flow.html" %}
+{% endblock %}

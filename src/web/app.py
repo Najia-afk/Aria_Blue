@@ -64,6 +64,7 @@ NAVIGATION = (
         ),
         _family(
             '🕸️ Graphs',
+            _link('🧭 How memory works', '/memory-flow'),
             _link('🕸️ Knowledge graph', '/knowledge'),
             _link('🔗 Memory graph', '/memory-graph'),
             _link('🌌 Embedding clusters', '/embedding-explorer'),
@@ -530,6 +531,11 @@ def create_app():
     @app.route('/memory-library')
     def memory_library():
         return render_template('memory_library.html')
+
+    @app.route('/memory-flow')
+    def memory_flow():
+        """How memory works: the drawing of the architecture page, read from GET /memory-flow."""
+        return render_template('memory_flow.html')
 
     @app.route('/memory-graph')
     def memory_graph():

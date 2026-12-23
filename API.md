@@ -30,6 +30,7 @@ Key endpoints:
 | `/tickets` | Ticket core (S-221) — catalog at `/tickets/metadata`, tickets, criteria, links, runs, events, packet. List order defaults to rank and priority; `GET /tickets?sort=newest` orders by creation time, newest first. `parent_id` filters direct children by UUID or accessible human-readable ticket ID. Unknown or inaccessible non-UUID IDs return 422; UUID filtering, including nonexistent UUIDs, is unchanged. For isolated turns private children are filtered, and a private parent's human ID is inaccessible even though its UUID can still filter public children as before. |
 | `/tickets/activity` | Tickets by day and state: what the activity chart of the Tickets page draws |
 | `/flow`, `/flow/node/{id}` | The architecture as nodes and edges with the counts of a period, and the inside of one node: what the Architecture page draws |
+| `/memory-flow`, `/memory-flow/node/{id}` | How memory works, in the same shape: sources, processing, stores, reading and who uses it, with counts and times only: what the How memory works page draws |
 | `/analysis/patterns` | Pattern detection over tickets, job runs, tool calls and memories, and the store of its findings |
 | `/engine/chat` | Engine chat sessions — create, message, export, history |
 | `/engine/chat/sessions/{session_id}/attachments` | Files of a chat: upload, check, read, delete. Limits and types: `GET /engine/chat/attachments/capabilities` |

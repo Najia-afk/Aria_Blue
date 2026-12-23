@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-397 routes. Every path is below the root path `/api` of the app.
+399 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -394,6 +394,13 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/memory-cache/analytics` | `memory_cache_analytics` | api |
 | POST | `/memory-cache/invalidate` | `invalidate_memory_cache` | api |
 | POST | `/memory-cache/warmup` | `warmup_memory_cache` | api |
+
+## src/api/routers/memory_flow.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/memory-flow` | `memory_flow` | api |
+| GET | `/memory-flow/node/{node_id}` | `memory_flow_node` | api |
 
 ## src/api/routers/memory_guard.py
 

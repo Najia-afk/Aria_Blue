@@ -3,7 +3,10 @@
    lines, legend, periods, the panel and the figures are the API's.
    A page that includes it includes _operator_status.html first (the card, the figure and the table styles).
    With flow_page_link set (the home page) the table of all figures is not drawn: one link leads to
-   the page of the architecture, where it lives. #}
+   the page of the architecture, where it lives.
+   A page that draws another answer of the same shape (How memory works) sets flow_source, the API path of that
+   answer, with flow_title, flow_intro and flow_label. It has no filter, because only the architecture can be
+   traced, and it lists the sentence of each layer. #}
 <style>
     .flow-card {
         margin: 0 0 20px;
@@ -595,11 +598,11 @@
     [data-theme="light"] .flow-colour-yellow { --flow-colour: #a16207; }
     [data-theme="light"] .flow-colour-lime { --flow-colour: #4d7c0f; }
 </style>
-<section class="status-card flow-card" id="flow" aria-labelledby="flow-heading">
+<section class="status-card flow-card" id="flow" aria-labelledby="flow-heading"{% if flow_source %} data-source="{{ flow_source }}"{% endif %}>
     <div class="flow-header">
         <div>
-            <h2 id="flow-heading">How she works, live</h2>
-            <p class="status-source">Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure. Press an item (a job, an agent, a skill, a router, a table, an endpoint) to light its relations across the layers; press empty space, or Clear, to return.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}</p>
+            <h2 id="flow-heading">{{ flow_title|default("How she works, live") }}</h2>
+            <p class="status-source">{% if flow_source %}{{ flow_intro }}<span id="flow-period"></span>. Press a box to see its figures; hover or tap a line for its figure.{% else %}Who talks to whom, and how data moves through the layers<span id="flow-period"></span>. Press a box to open it and see its figures; hover or tap a line for its figure. Press an item (a job, an agent, a skill, a router, a table, an endpoint) to light its relations across the layers; press empty space, or Clear, to return.{% if flow_page_link %} <a href="/architecture">All figures →</a>{% endif %}{% endif %}</p>
         </div>
         <div class="flow-tools">
             <div class="flow-periods" role="group" aria-label="Reading">
@@ -615,6 +618,7 @@
             </div>
         </div>
     </div>
+    {%- if not flow_source %}
     <div class="flow-filter" role="search" aria-label="Trace a path through the layers">
         <label for="flow-filter">Trace</label>
         <div class="flow-filter-box">
@@ -627,9 +631,10 @@
         <span class="flow-read" id="flow-trace-state" role="status"></span>
         <label class="flow-idle"><input type="checkbox" id="flow-hide-idle" checked> Hide idle</label>
     </div>
+    {%- endif %}
     <div class="flow-body">
         <div class="flow-stage" id="flow-stage">
-            <svg class="flow-svg" id="flow-svg" role="group" aria-label="The architecture as boxes and lines; a box is a button"></svg>
+            <svg class="flow-svg" id="flow-svg" role="group" aria-label="{{ flow_label|default("The architecture as boxes and lines; a box is a button") }}"></svg>
             <p class="flow-state" id="flow-state">Reading the flow…</p>
             <div class="flow-tip" id="flow-tip" role="status" hidden></div>
         </div>
@@ -637,6 +642,10 @@
     </div>
     <ul class="flow-legend" id="flow-legend" aria-label="Legend"></ul>
     <p class="status-source" id="flow-unavailable" hidden></p>
+    {%- if flow_source %}
+    <h3 class="flow-layers-heading" id="flow-layers-heading">The layers in one sentence each</h3>
+    <dl class="flow-layers" id="flow-layers" aria-labelledby="flow-layers-heading"></dl>
+    {%- endif %}
     {% if not flow_page_link %}
     <details class="flow-figures">
         <summary>All figures as a table</summary>
