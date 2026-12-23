@@ -34,8 +34,10 @@ def _edge(source, target, kind, count, parts=()):
             "what": f"What {kind} counts.", "parts": [{"label": label, "count": n} for label, n in parts]}
 
 
+# What GET /flow states the page can do with its answer (section `flow` of the catalog).
+ABILITIES = {"idle": {"hidden": ["agent", "endpoint"], "muted": ["store"]}, "trace": {"by": "route"}}
 FLOW = {
-    "period": {"minutes": 60}, "periods": [60, 360, 1440], "refresh_seconds": 30,
+    "period": {"minutes": 60}, "periods": [60, 360, 1440], "refresh_seconds": 30, **ABILITIES,
     "layers": [{"key": key, "label": key} for key in ("operator", "engine", "agents", "skills", "api", "database")]
               + [{"key": "models", "label": "Models", "outside": True}],
     "kinds": [{"key": key, "label": label, "heading": heading, "what": f"What {heading.lower()} count."} for key, label, heading in (
@@ -83,7 +85,7 @@ def test_the_block_is_one_script_and_one_partial_that_write_no_markup_and_name_n
     partial = (WEB / "templates/_flow.html").read_text(encoding="utf-8")
     assert "innerHTML" not in script and "insertAdjacentHTML" not in script and "document.write" not in script
     assert re.findall(r"https?://[^'\"\s]+", script + partial) == ["http://www.w3.org/2000/svg"]
-    assert "pollWhenVisible(load" in script and "prefers-reduced-motion" in script
+    assert "pollWhenVisible(again" in script and "prefers-reduced-motion" in script
     # No agent, store, kind or figure is typed in the partial: it holds headings and empty holders.
     assert not re.search(r"Aria\b|Memory|Tickets|Tool call|\d+ h\b", partial)
 
@@ -171,7 +173,7 @@ def test_an_api_that_does_not_answer_the_flow_reads_not_available_and_draws_noth
 
 NODE = shutil.which("node") or next((path for path in ("/opt/homebrew/bin/node", "/usr/local/bin/node") if os.path.exists(path)), None)
 TREE = {
-    "period": {"minutes": 60, "until": "2026-12-19T10:00:00+00:00"}, "periods": [60, 1440, 10080], "refresh_seconds": 30,
+    "period": {"minutes": 60, "until": "2026-12-19T10:00:00+00:00"}, "periods": [60, 1440, 10080], "refresh_seconds": 30, **ABILITIES,
     "layers": [{"key": key, "label": key} for key in ("engine", "agents", "skills", "api", "database")]
               + [{"key": "models", "label": "Models", "outside": True}],
     "kinds": [{"key": key, "label": label, "heading": f"{label}s", "what": f"What a {label.lower()} counts."} for key, label in (

@@ -148,6 +148,9 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/tickets", "/tickets", "/tickets", "Work"),
     ("/tickets/T-abc", "/tickets", "/tickets", "Work"),
     ("/operations/cron/", "/operations/cron/", "/operations/cron/", "Operations"),
+    ("/architecture", "/architecture", "/architecture", "Operations"),
+    ("/memory-flow", "/architecture", "/memory-flow", "Operations"),
+    ("/identity-flow", "/architecture", "/identity-flow", "Operations"),
     ("/performance", "/operations/health/", "/performance", "Operations"),
     ("/skill-stats", "/skill-health", "/skill-stats", "Agents"),
     ("/models", "/models", "", "Agents"),
@@ -174,7 +177,7 @@ def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_r
         "/activities", "/thoughts", "/directions"]
     [graphs] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Graphs")]
     assert [page["href"] for page in graphs["pages"]] == [
-        "/memory-flow", "/knowledge", "/memory-graph", "/embedding-explorer", "/memory-timeline"]
+        "/knowledge", "/memory-graph", "/embedding-explorer", "/memory-timeline"]
     strip = _strip(dashboard.client.get("/memory-explorer").get_data(as_text=True))
     assert f'class="family-tabs" role="navigation" aria-label="Memory: {browse["label"]}"' in strip
     assert re.findall(r'<a href="([^"]+)" class="family-tab"[^>]*>([^<]+)</a>', strip) == [
@@ -343,10 +346,10 @@ def test_in_a_browser_the_family_tabs_lie_under_the_header_keep_the_width_and_an
         page.locator(".family-tab").first.focus()
         page.keyboard.press("Tab")
         focused = page.evaluate("[document.activeElement.getAttribute('href'), getComputedStyle(document.activeElement).outlineStyle]")
-        assert focused[0] == "/memory-explorer" and focused[1] != "none"
+        assert focused[0] == browse["pages"][1]["href"] and focused[1] != "none"
         page.keyboard.press("Enter")
-        page.wait_for_url(f"{ORIGIN}/memory-explorer", wait_until="domcontentloaded")
-        assert page.locator('.family-tab[aria-current="page"]').text_content().strip().endswith(" Semantic")
+        page.wait_for_url(f"{ORIGIN}{browse['pages'][1]['href']}", wait_until="domcontentloaded")
+        assert page.locator('.family-tab[aria-current="page"]').text_content().strip() == browse["pages"][1]["label"]
     finally:
         page.close()
 

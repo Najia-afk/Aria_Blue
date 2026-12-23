@@ -65,7 +65,6 @@ NAVIGATION = (
         ),
         _family(
             '🕸️ Graphs',
-            _link('🧭 How memory works', '/memory-flow'),
             _link('🕸️ Knowledge graph', '/knowledge'),
             _link('🔗 Memory graph', '/memory-graph'),
             _link('🌌 Embedding clusters', '/embedding-explorer'),
@@ -119,7 +118,12 @@ NAVIGATION = (
     ),
     _group(
         'Operations',
-        _link('🗺️ Architecture', '/architecture'),
+        _family(
+            '🗺️ How she works',
+            _link('🗺️ Architecture', '/architecture'),
+            _link('🧠 How memory works', '/memory-flow'),
+            _link('✨ Soul and identity', '/identity-flow'),
+        ),
         _family(
             '⏰ Schedule',
             _link('⏰ Cron jobs', '/operations/cron/'),
@@ -538,6 +542,11 @@ def create_app():
     def memory_flow():
         """How memory works: the drawing of the architecture page, read from GET /memory-flow."""
         return render_template('memory_flow.html')
+
+    @app.route('/identity-flow')
+    def identity_flow():
+        """How what she is becomes a session: the same drawing, read from GET /identity-flow."""
+        return render_template('identity_flow.html')
 
     @app.route('/memory-graph')
     def memory_graph():

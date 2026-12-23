@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-411 routes. Every path is below the root path `/api` of the app.
+413 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -337,6 +337,13 @@ Included without a route of its own in `src/api/routers/`:
 | Method | Path | Handler | Key |
 |---|---|---|---|
 | GET | `/workspace/history` | `artifact_history` | api |
+
+## src/api/routers/identity_flow.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/identity-flow` | `identity_flow` | api |
+| GET | `/identity-flow/node/{node_id}` | `identity_flow_node` | api |
 
 ## src/api/routers/knowledge.py
 

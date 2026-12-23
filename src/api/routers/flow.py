@@ -667,6 +667,9 @@ async def flow(
         "kinds": [{"key": key, "label": label, "heading": heading, "what": what, "colour": _COLOUR[key], "both": key in _BOTH}
                   for key, label, heading, what in KINDS],
         "legend": _FLOW["legend"],
+        # What the page can do with this answer: which boxes the idle switch folds or mutes, and that GET /flow/trace answers a trace.
+        "idle": _FLOW["idle"],
+        "trace": {"by": "route"},
         # Since when requests are measured, and the sentence of a page about it ({since}: that time).
         "recording": {"since": recording, "words": _MEASURED["since"] if recording else _MEASURED["not_yet"]},
         "nodes": _nodes(agents),

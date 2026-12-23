@@ -10,6 +10,7 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -33,27 +34,35 @@ ROWS = {
                  ("day", "memory_v2", "internal", 95, 1, AGO(hours=12)), ("lesson", "memory_v2", "internal", 24, 0, AGO(days=9)),
                  ("souvenir", "memory_v2", "internal", 640, 0, AGO(days=20)), ("decision", "memory_v2", "internal", 130, 2, AGO(hours=6)),
                  ("episodic", "conversation_summary", "internal", 3, 3, AGO(hours=4)),
-                 (SECRET, "agent", "internal", 7, 2, AGO(hours=5))],
+                 (SECRET, "agent", "internal", 7, 2, AGO(hours=5)),
+                 ("dream_journal", "agent", "internal", 5, 0, AGO(days=3)), ("family_matters", "agent", "personal", 2, 0, AGO(days=3))],
     "kv": [("internal", 180, 3, AGO(hours=2)), ("public", 2, 0, AGO(days=11))],
     "working": [(64, 21, AGO(minutes=20), 38)],
     "entities": [(True, 140, 1, AGO(hours=3)), (False, 60, 2, AGO(hours=8))],
     "relations": [(True, 410, 6, AGO(hours=3)), (False, 75, 0, AGO(days=4))],
     "lessons": [(True, 12, 0, AGO(days=8)), (False, 31, 2, AGO(hours=7))],
     "notes": [(1240, 18, AGO(minutes=50))],
+    "directions": [(9, 2, AGO(hours=2))],
     "tickets": [(860, 14, AGO(minutes=35))],
     "news": [(26, 4, AGO(hours=5))],
     "sessions": [("interactive", 6, AGO(minutes=12)), ("scoped", 48, AGO(minutes=30)), ("cron", 90, AGO(minutes=8)), ("scoped", 5, AGO(hours=20))],
+    "posts": [(3, AGO(hours=6))],
     "archived": [(1830,)], "archive_newest": [(AGO(minutes=40),)],
     "thoughts": [(33,)], "thoughts_newest": [(AGO(hours=1),)],
     "activities": [(412,)], "activities_newest": [(AGO(minutes=4),)],
     "daily": [({"aria_engine.chat_messages_archive": 245000, "aria_data.thoughts": 5400, "aria_data.activity_log": 61000,
                 "aria_engine.recall_log": 5200}, AGO(hours=11))],
     "calls": [(1500, 9)], "failed_runs": [(2,)],
-    "jobs": [("memory_bridge", "0 0 */3 * * *", True, AGO(hours=3), "success"), ("souvenir_ingest", "0 40 */3 * * *", False, None, None),
-             ("memory_consolidation", "0 0 5 * * 0", True, AGO(days=2), "success"), ("weekly_lessons_reflection", "0 30 2 * * 1", False, None, None),
-             ("world_watch", "0 30 7 * * *", True, AGO(hours=4), "failed"), ("notes_tidy", "0 0 6 * * 6", True, AGO(days=3), "success"),
-             ("session_cleanup", "0 0 5 * * *", True, AGO(hours=7), "success"), ("maintenance_cycle", "12h", True, AGO(hours=6), "success")],
-    "runs": [("memory_bridge", "success", 7), ("memory_bridge", "failed", 1), ("world_watch", "failed", 1), ("session_cleanup", "success", 1),
+    "jobs": [
+        ("maintenance_cycle", "Maintenance Cycle", "12h", True, AGO(hours=6), "success", "prompt", "session_manager__prune_sessions({})"),
+        ("memory_bridge", "Memory Bridge", "0 0 */3 * * *", True, AGO(hours=3), "success", "prompt", "1. api_client__seed_memories({\"limit\": 100})."),
+        ("nightly_tests", "Nightly Tests", "0 0 3 * * *", True, AGO(hours=9), "success", "skill", "pytest_runner.run_tests_isolated {}"),
+        ("notes_tidy", "Notes Tidy", "0 0 6 * * 6", True, AGO(days=3), "success", "prompt", "api_client__read_artifact then api_client__delete_artifact"),
+        ("quiet_reader", "Quiet Reader", "0 0 6 * * *", True, None, None, "prompt", "knowledge_graph__query({}) and nothing else"),
+        ("souvenir_ingest", "Souvenir Ingest", "0 40 */3 * * *", False, None, None, "skill", "api_client.ingest_souvenirs {\"max_files\": 40}"),
+        ("tea_time", "Tea Time", "0 0 16 * * *", True, AGO(hours=1), "success", "prompt", f"Outputs = set_memory(tea). {SECRET}"),
+        ("world_watch", "World Watch", "CRON_TZ=Europe/Zurich 0 30 7 * * *", True, AGO(hours=4), "failed", "prompt", "api_client__write_artifact({})")],
+    "runs": [("memory_bridge", "success", 7), ("memory_bridge", "failed", 1), ("world_watch", "failed", 1), ("tea_time", "success", 1),
              ("maintenance_cycle", None, 2)],
     "recalls": [("interactive", "semantic", "sent", 11), ("interactive", "archive", "nothing_found", 11), ("interactive", "archive", "sent", 1),
                 ("cron", "semantic", "sent", 70), ("cron", "semantic", "nothing_found", 20), ("cron", "archive", "off_by_policy", 90),
@@ -73,9 +82,9 @@ ROWS = {
 _OF_TABLE = {
     "aria_data.semantic_memories": "semantic", "aria_data.memories": "kv", "aria_data.working_memory": "working",
     "aria_data.knowledge_entities": "entities", "aria_data.knowledge_relations": "relations", "aria_data.lessons_learned": "lessons",
-    "aria_data.artifact_index": "notes", "aria_data.tickets": "tickets", "aria_data.website_sources": "news",
+    "aria_data.artifact_index": "notes", "aria_data.directions": "directions", "aria_data.tickets": "tickets", "aria_data.website_sources": "news",
     "aria_engine.chat_sessions": "sessions", "aria_data.data_health_daily": "daily", "aria_data.skill_invocations": "calls",
-    "aria_engine.cron_jobs": "jobs", "aria_data.knowledge_query_log": "queries",
+    "aria_engine.cron_jobs": "jobs", "aria_data.social_posts": "posts", "aria_data.knowledge_query_log": "queries",
 }
 
 
@@ -157,7 +166,7 @@ def test_the_answer_has_the_shape_of_the_architectures_and_every_line_joins_two_
     assert [layer["key"] for layer in body["layers"]] == ["sources", "processing", "stores", "reading", "users", "jobs"]
     assert all(re.fullmatch(r"[A-Z][^\n]+\.", layer["what"]) for layer in body["layers"])
     ids = [node["id"] for node in body["nodes"]]
-    assert len(set(ids)) == len(ids) == len(MAP["boxes"]) + len(MAP["jobs"])
+    assert len(set(ids)) == len(ids) == len(MAP["boxes"]) + 7
     assert {node["layer"] for node in body["nodes"]} == {layer["key"] for layer in body["layers"]}
     assert all(edge["source"] in ids and edge["target"] in ids and edge["what"] for edge in body["edges"])
     assert len({edge["id"] for edge in body["edges"]}) == len(body["edges"])
@@ -181,6 +190,7 @@ def test_each_measured_line_carries_its_rows_and_a_declared_one_no_figure(api):
     written = {box: count(box, "store:semantic", "write") for box in ("refresh", "ingest", "compression", "rules")}
     assert written == {"refresh": 24, "ingest": 0, "compression": 5, "rules": 2}
     assert sum(written.values()) == sum(row[4] for row in ROWS["semantic"])
+    assert count("social", "refresh", "new") == 3
     assert (count("own", "store:graph", "write"), count("graph_count", "store:graph", "write")) == (2, 7)
     assert (count("own", "store:lessons", "write"), count("lesson_count", "store:lessons", "write")) == (2, 0)
     assert count("archiving", "store:archive", "write") == 1830 and count("own", "store:working", "write") == 21
@@ -218,7 +228,7 @@ def test_a_store_says_its_rows_its_newest_one_how_long_it_is_kept_and_where_its_
     assert [child["id"] for child in body["children"]][:3] == ["kind:ticket", "kind:souvenir", "kind:conversation"]
     assert {(edge["source"], edge["target"]): edge["count"] for edge in body["edges"]}["refresh", "kind:ticket"] == 13
     _, figures = _panel(client, "job:world_watch")
-    assert figures == {"Schedule, UTC": "daily 07:30", "State": "on", "Last run": AGO(hours=4).isoformat(), "Last outcome": "failed", "Runs of the period": 1}
+    assert figures == {"Schedule": "daily 07:30 Zurich", "State": "on", "Last run": AGO(hours=4).isoformat(), "Last outcome": "failed", "Runs of the period": 1}
     _, figures = _panel(client, "job:souvenir_ingest")
     assert (figures["State"], figures["Last run"], figures["Runs of the period"]) == ("off", module.NONE_YET, 0)
     assert client.get("/memory-flow/node/store:other").status_code == 404
@@ -229,9 +239,11 @@ def test_what_cannot_be_read_is_not_available_and_never_zero(api):
     session.broken = {"semantic", "archived", "daily", "reads", "runs", "jobs"}
     body = client.get("/memory-flow").json()
     edges = _edges(body)
+    # Not available is never idle: a job says so itself, a box by its lines.
+    assert {node["moved"] for node in body["nodes"] if node["role"] == "job"} == {None}
     assert set(body["unavailable"]) == {"semantic memory", "messages archived", "the daily row counts", "the request log", "job runs", "scheduled jobs"}
     for key in (("refresh", "store:semantic", "write"), ("archiving", "store:archive", "write"), ("store:kv", "direct", "read"),
-                ("direct", "pages", "use"), ("job:memory_bridge", "refresh", "run")):
+                ("direct", "pages", "use")):
         assert edges[key]["count"] is None and "basis" not in edges[key], key
     assert edges["own", "store:working", "write"]["count"] == 21
     assert next(node for node in body["nodes"] if node["id"] == "job:memory_bridge")["sub"] == "not available"
@@ -254,9 +266,10 @@ def test_an_empty_store_has_no_newest_row_and_reads_are_declared_until_requests_
 def test_nothing_a_row_says_is_selected_or_answered_and_private_chats_are_left_out(api):
     client, session, _ = api
     answers = [client.get("/memory-flow").text, *(client.get(f"/memory-flow/node/{node_id}").text for node_id in [
-        *BOXES, *(f"job:{job['name']}" for job in MAP["jobs"])])]
-    assert not any(SECRET in answer or "analyst" in answer for answer in answers)
-    selected = " ".join(sql.split(" FROM ")[0] for sql, _ in session.sent)
+        *BOXES, *(f"job:{job[0]}" for job in ROWS["jobs"] if job[0] != "nightly_tests")])]
+    assert not any(SECRET in answer or "analyst" in answer or "family" in answer or "max_files" in answer for answer in answers)
+    # The name and the text of a job are read, the text for the tools it names only: it is in no answer (above).
+    selected = " ".join(sql.split(" FROM ")[0] for sql, _ in session.sent if _reads(sql) != "jobs")
     assert not re.search(r"\.(content|summary|value|key|title|name|error_pattern|resolution|description|path|url|items|session_id|payload|last_error)\b", selected)
     [sessions] = [sql for sql, _ in session.sent if _reads(sql) == "sessions"]
     assert "chat_sessions.privacy_mode !=" in sessions.split("UNION ALL")[0]
@@ -266,13 +279,13 @@ def test_one_reading_answers_both_routes_and_a_large_table_is_only_read_by_its_t
     client, session, module = api
     client.get("/memory-flow")
     read = len(session.sent)
-    assert all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent) and read <= 30
+    assert all(sql.lstrip().startswith("SELECT") for sql, _ in session.sent) and read <= 32
     _panel(client, "store:semantic")
     client.get("/memory-flow")
     assert len(session.sent) == read
     for sql, _ in session.sent:
-        if re.search(r"FROM aria_(engine\.(chat_messages_archive|request_log|recall_log|runs)|data\.(activity_log|thoughts|skill_invocations|knowledge_query_log))", sql):
-            assert re.search(r"(archived_at|created_at|started_at|\.at) >=", sql) or re.match(r"SELECT (max|min)\(", sql), sql
+        if re.search(r"FROM aria_(engine\.(chat_messages_archive|request_log|recall_log|runs)|data\.(activity_log|thoughts|skill_invocations|knowledge_query_log|social_posts))", sql):
+            assert re.search(r"(archived_at|created_at|started_at|posted_at|\.at) >=", sql) or re.match(r"SELECT (max|min)\(", sql), sql
     # Another period is another reading, within the catalog's maximum.
     assert client.get("/memory-flow", params={"minutes": 10 ** 7}).json()["period"]["minutes"] == MAP["max_minutes"]
     assert len(session.sent) == 2 * read and client.get("/memory-flow", params={"minutes": 0}).status_code == 422
@@ -299,12 +312,18 @@ def test_every_link_opens_a_page_every_job_is_in_the_job_file_and_every_route_an
     assert all(BOXES[box_id].get("link") for box_id in BOXES if BOXES[box_id]["layer"] == "stores")
     jobs = {job["name"] for job in yaml.safe_load((ROOT / "aria_mind/cron_jobs.yaml").read_text(encoding="utf-8"))["jobs"]}
     assert {job["name"] for job in MAP["jobs"]} <= jobs
-    assert {target for job in MAP["jobs"] for target in job["starts"]} <= set(BOXES)
+    # The box a rule of the catalog names a tool or a route for: both exist.
+    module = api[2]
+    known = set(module._reached())
+    assert {tool for box in MAP["boxes"] for tool in box.get("tools", ())} <= known
+    from routers import flow
+    served = set(flow.declared()["routes"])
+    assert {module.declared_map.route_key(*route.split(" ", 1)) for box in MAP["boxes"] for route in box.get("written_by", ())} <= served
     routes = {route for path in (ROOT / "src/api/routers").glob("*.py")
               for route in re.findall(r'@\w*router\.get\(\s*"([^"]+)"', path.read_text(encoding="utf-8"))}
     asked = [route for box in MAP["boxes"] for route in box.get("routes", ())]
     assert set(asked) <= routes and len(set(asked)) == len(asked)
-    tables = {name for box in MAP["boxes"] for names in box.get("reads", {}).values() for name in names}
+    tables = {name for box in MAP["boxes"] for names in [*box.get("reads", {}).values(), box.get("tables", ())] for name in names}
     assert tables <= set(Memory.metadata.tables)
     # The colour tokens of the lines are those of the drawing.
     style = (ROOT / "src/web/templates/_flow.html").read_text(encoding="utf-8")
@@ -319,3 +338,86 @@ def test_the_writers_and_kinds_the_catalog_names_are_those_of_the_code():
     snippets = {kind["key"] for kind in MAP["kinds_of_memory"] if not kind["key"].startswith("compressed_")}
     assert all(f'"{kind}"' in source for kind in snippets) and 'f"compressed_{cm.tier}"' in source
     assert json.dumps(MAP)  # the catalog is served as it is by GET /workspace/config
+
+
+# ── The same rules as the architecture, and what is new appears by itself ────────────────────────
+
+def test_the_answer_states_its_abilities_and_the_idle_rule_names_roles_that_exist(api):
+    client, _, _ = api
+    body = client.get("/memory-flow").json()
+    roles = {node["role"] for node in body["nodes"]}
+    assert body["idle"] == {"hidden": ["source", "process", "reader", "job"], "muted": ["store", "user"]}
+    assert {*body["idle"]["hidden"], *body["idle"]["muted"]} == roles
+    assert body["trace"]["by"] == "lines" and [basis["key"] for basis in body["trace"]["bases"]] == ["measured", "declared"]
+    assert body["refresh_seconds"] == workspace_catalog.value("flow")["refresh_seconds"] > MAP["cache_seconds"]
+    # A box whose lines are all declared says what moved in it where it is counted; else it says nothing.
+    nodes = {node["id"]: node for node in body["nodes"]}
+    assert nodes["activities"]["moved"] == 412 and nodes["news"]["moved"] == 4
+    lines = {}
+    for edge in body["edges"]:
+        for end in (edge["source"], edge["target"]):
+            lines.setdefault(end, set()).add(edge.get("basis"))
+    assert {node_id for node_id, bases in lines.items() if bases == {"declared"} and "moved" not in nodes[node_id]} == {"files", "chat_summary", "embedding", "cache"}
+
+
+def test_a_kind_without_a_label_has_its_own_name_unless_only_the_owner_may_read_it(api):
+    client, session, module = api
+    body, _ = _panel(client, "store:semantic")
+    children = {child["id"]: child for child in body["children"]}
+    assert children["kind:dream_journal"]["label"] == "Dream journal"
+    # A phrase and a word that only personal memories carry stay together under other kinds.
+    assert children["kind:other"]["sub"] == "9"
+    # A child shows its rows and counts those of the period: at 0 it is idle.
+    assert (children["kind:dream_journal"]["sub"], children["kind:dream_journal"]["count"]) == ("5", 0)
+    assert body["idle"] == sum(1 for child in body["children"] if child["count"] == 0) == 3 and body["limit"] == len(children)
+    session.rows["semantic"] = [(f"kind_{index:02d}", "agent", "internal", 50 - index, 1, AGO(hours=1)) for index in range(30)]
+    module._kept.clear()
+    body, _ = _panel(client, "store:semantic")
+    assert len(body["children"]) == MAP["own_names"]["kinds"] + 1 and body["children"][0]["label"] in ("Kind 00", "Other kinds")
+
+
+def test_a_job_is_drawn_for_the_tools_its_text_names_and_a_new_one_under_its_own_name(api):
+    client, _, module = api
+    body = client.get("/memory-flow").json()
+    jobs = {node["id"]: node for node in body["nodes"] if node["role"] == "job"}
+    assert "job:nightly_tests" not in jobs and jobs["job:tea_time"]["label"] == "Tea Time" and jobs["job:memory_bridge"]["label"] == "Memory bridge"
+    runs = {}
+    for edge in body["edges"]:
+        if edge["kind"] == "run":
+            runs.setdefault(edge["source"], {})[edge["target"]] = (edge["count"], edge.get("stops"))
+    assert runs == {
+        "job:memory_bridge": {"refresh": (8, None), "graph_count": (8, None)}, "job:souvenir_ingest": {"ingest": (0, None)},
+        "job:world_watch": {"store:notes": (1, None)}, "job:notes_tidy": {"store:notes": (0, None)}, "job:maintenance_cycle": {"archiving": (2, None)},
+        "job:tea_time": {"store:kv": (1, None)},
+        # A job that writes nothing: where it reads, and a trace ends there.
+        "job:quiet_reader": {"direct": (0, True), "search_graph": (0, True)}}
+    panel, _ = _panel(client, "job:notes_tidy")
+    assert {group["key"]: [row["node"] for row in group["rows"]] for group in panel["groups"]} == {"writes": ["store:notes"], "reads": ["read_files"]}
+    # The job file as it is: each job that is known to work on memory is found by its text.
+    file = yaml.safe_load((ROOT / "aria_mind/cron_jobs.yaml").read_text(encoding="utf-8"))["jobs"]
+    found = {job["name"]: set(job["writes"]) for job in module._jobs_of([
+        (job["name"], job["name"], "", True, None, None, job.get("payload_type", "prompt"), job["text"]) for job in file])}
+    assert set(module._WORDS) <= set(found)
+    assert found["social_review"] == {"store:notes", "store:graph", "store:lessons", "store:kv"}
+    assert found["memory_consolidation"] == {"compression", "store:notes"} and found["world_check"] == found["morning_letter"] == {"store:notes"}
+
+
+def test_a_table_that_holds_memory_and_is_not_described_is_a_store_of_its_own(api):
+    module = api[2]
+    # A described store that is counted by its table alone goes the same way.
+    assert list(module.NEW_STORES) == ["store:directions"] and module.NEW_STORES["store:directions"][0] is BOXES["store:directions"]
+    edges = _edges(api[0].get("/memory-flow").json())
+    assert edges["own", "store:directions", "write"]["count"] == 2 and edges["store:directions", "jobs", "use"]["basis"] == "declared"
+    groups = (("memory", "Memory", (("aria_data.memories", None), ("aria_data.dreams", "column"))), ("other", "Other", (("aria_data.memory_palace", None), ("aria_data.weather", None))))
+    found = module.new_stores(groups)
+    assert module._moved(SimpleNamespace(activities=None, news=None, jobs=[], new={"store:directions": [(9, 0, None)]}))["store:directions"] == 0
+    assert {key: (box["label"], table, moment) for key, (box, table, moment) in found.items()} == {
+        "store:dreams": ("Dreams", "aria_data.dreams", "column"), "store:memory_palace": ("Memory palace", "aria_data.memory_palace", None)}
+
+
+def test_a_line_names_the_sources_it_carries(api):
+    edges = _edges(api[0].get("/memory-flow").json())
+    assert edges["chats", "rules", "new"]["carries"] == ["chats"] and edges["rules", "refresh", "new"]["carries"] == ["chats", "delegated"]
+    assert edges["rules", "store:kv", "write"]["carries"] == ["own"] and "carries" not in edges["store:kv", "direct", "read"]
+    inner = {(edge["source"], edge["target"]): edge.get("carries") for edge in _panel(api[0], "store:semantic")[0]["edges"]}
+    assert inner["refresh", "kind:ticket"] == ["tickets", "thoughts"] and inner["rules", "kind:other"] == ["own"]
