@@ -2,8 +2,8 @@
 Results API — the few documents a person should read, and nothing else.
 
 GET /results lists finished results, newest first: one document for each ticket that is done
-(result.md of its folder, else the newest file named as its deliverable), the letters and the news
-that name their source. What counts is declared in `artifacts.results` of the workspace catalog.
+(result.md of its folder, else the newest file named as its deliverable) and the news that name their
+source. Her letters and souvenirs are not results: GET /admin/files/reading lists them. What counts is declared in `artifacts.results` of the workspace catalog.
 Logs and working notes are never listed. Read-only; the document itself is read with
 GET /artifacts/{category}/{filename}.
 """
@@ -24,6 +24,7 @@ from aria_models import workspace as workspace_catalog
 from aria_models import workspace_files
 from db.models import Ticket, TicketCheck, TicketEvent
 from deps import get_db
+from document_head import title_and_sentence
 from routers import artifacts
 from routers.tickets import _private_kept_from
 
@@ -34,7 +35,6 @@ TICKET = "ticket"
 KINDS = (TICKET, *(entry["kind"] for entry in _RESULTS["documents"]))
 _TICKETS_READ = 300        # done tickets looked at, the newest first
 _HEAD_BYTES = 8000         # what is read of a document for its title and its sentence
-_SENTENCE_CHARS = 220
 _ADDRESS = re.compile(r"https://[^\s)>\]]+\.[^\s)>\]]+")
 
 
@@ -45,44 +45,6 @@ def _when(seconds: float) -> datetime:
 def _head(root: Path, path: str) -> str:
     with (root / path).open("rb") as file:
         return file.read(_HEAD_BYTES).decode("utf-8", "replace")
-
-
-def title_and_sentence(text: str) -> tuple[str | None, str | None]:
-    """The first heading of a document and the first sentence of its prose, as plain text."""
-    text = re.sub(r"\A---\n.*?\n---\n", "", text.replace("\r\n", "\n"), flags=re.S)
-    text = re.sub(r"^```.*?(?:^```|\Z)", "", text, flags=re.S | re.M)
-    title, prose, listed = None, [], None
-    for raw in text.split("\n"):
-        line = raw.strip()
-        if title is None and (heading := re.match(r"#{1,3}\s+(.+)", line)):
-            title = _plain(heading[1])
-            continue
-        data = re.match(r"\**[\w /-]{1,30}:\**\s|\**[\w /-]{1,30}\**:\s", line)  # **Date:** ..., Ticket: ...
-        if not line or line[0] in "#|<>" or re.fullmatch(r"[-*_=\s]+", line) or data:
-            if prose and not prose[-1].endswith(":"):  # "What was done:" says nothing by itself
-                break
-            prose = []
-            continue
-        if item := re.match(r"(?:[-*+]|\d+[.)])\s+(.+)", line):
-            if prose and not prose[-1].endswith(":"):
-                break
-            prose = []
-            listed = listed or item[1]
-            continue
-        prose.append(line)
-    said = _plain(" ".join(prose) or listed or "")
-    sentence = re.match(r".{15,}?[.!?](?=\s|$)", said)
-    said = sentence[0] if sentence else said
-    if len(said) > _SENTENCE_CHARS:
-        said = said[:_SENTENCE_CHARS].rpartition(" ")[0] + " …"
-    return title, said or None
-
-
-def _plain(text: str) -> str:
-    text = re.sub(r"!?\[([^\]]*)\]\([^)]*\)", r"\1", text)
-    text = re.sub(r"(\*{1,3})(?=\S)([^*]+)\1", r"\2", text.replace("`", ""))
-    text = re.sub(r"(?<!\w)_([^_]+)_(?!\w)", r"\1", text)
-    return re.sub(r"\s+", " ", re.sub(r"^\[[ xX]\]\s+", "", text)).strip(" #")
 
 
 def _readable(root: Path, path: str) -> tuple[str, float] | None:
@@ -99,7 +61,7 @@ def _readable(root: Path, path: str) -> tuple[str, float] | None:
 
 
 def _documents(root: Path) -> list[dict]:
-    """The results without a ticket: letters and news. News without the address it rests on is left out."""
+    """The results without a ticket. News without the address it rests on is left out."""
     found = []
     for path, info in workspace_files.walk(root):
         entry = next((entry for entry in _RESULTS["documents"] if workspace_files.matches(path, [entry["pattern"]])), None)

@@ -159,14 +159,14 @@ artifacts:
   # The page of finished results (GET /results). A ticket that is done shows one document: result.md of its
   # folder, else the newest file named as its deliverable. `documents` are results without a ticket;
   # needs_address: only when the text names the https address it rests on. Nothing below `not_from` is one.
+  # A letter is not a result: letters are on the page Soul & Identity (`reading` below), and only there.
   results:
     file: result.md
     extensions: [.md, .txt]
-    not_from: [logs, surface, medium, exports, sandbox]
+    not_from: [logs, surface, medium, exports, sandbox, letters]
     default_limit: 30
     max_limit: 100
     documents:
-      - {kind: letter, pattern: "letters/**/*.md"}
       - {kind: news, pattern: "research/world_????-??-??.md", needs_address: true}
   # Defaults of a listing when the caller names none: the route's own, and those of her tool.
   listing:
@@ -191,6 +191,71 @@ artifacts:
     max_entries: 50
     diff_chars: 8000
     seconds: 5.0
+
+# The page Soul & Identity (/soul, GET /admin/files/reading): which documents a person reads there, in which
+# group. A pattern begins with the root as the page names it: souvenirs (aria_souvenirs/), memories
+# (aria_memories/), mind (aria_mind/). A new file that a pattern names appears by itself. A document stands
+# once: `never` is asked first, then the first entry of `kinds` that names it. Every other file is reachable
+# under "All files".
+reading:
+  # The groups in the order of the page. sort: newest (by date), or declared (the order of `kinds`).
+  # unread: a document not opened yet in this browser is marked. sections: the order of its kinds on the page.
+  # links: pages that show more of the same.
+  groups:
+    - key: letters
+      label: Letters and souvenirs
+      what: "What she wrote for a person to read: letters, stories, puns, songs, reflections, and the souvenir of a day."
+      sort: newest
+      unread: true
+      sections: [letter, reflection, piece, souvenir, diary]
+      links: [{label: Results to read, href: /results}]
+    - key: likes
+      label: What she likes
+      what: "What she wishes for and enjoys, in her words. Her current intentions and her games have their own pages."
+      sort: newest
+      unread: true
+      links: [{label: Her intentions, href: /directions}, {label: Her games, href: /rpg}]
+    - key: who
+      label: Who she is
+      what: "Her soul, identity and values, and what she keeps about herself in her own memory."
+      sort: declared
+    - key: how
+      label: How she works
+      what: "The other files she works by: memory, goals, tools, safety, and what changed for her."
+      sort: declared
+  # Plans, work orders, logs, reports and copies of code are no letters, whatever their name says.
+  never:
+    - "**/INDEX.md"
+    - "**/README.md"
+    - "souvenirs/**/{sprint*,plans,specs,research,work,logs,bugs,audit,exports,backups,prototypes,council,reviews}/**"
+    - "souvenirs/aria_v*/SP*-*"
+    - "souvenirs/*policy*"
+    - "souvenirs/*report*"
+    - "souvenirs/reply_*"
+    - "souvenirs/heartbeat_*"
+    - "memories/{archive,backups,bugs,exports,logs,plans,sandbox,specs,surface,tickets,work}/**"
+  # The date of a document is the one it names (a Date line, its file name, its dated folder). Where it names
+  # none, the time of the file counts only for these roots: the others are copied when she is installed.
+  dated_by_file: [memories]
+  # routine: written by a job each day; its section is closed until a reader opens it.
+  # title, what: for a file that has no heading of its own.
+  kinds:
+    - {kind: wish, group: likes, label: Wishes, patterns: ["souvenirs/*wish*.md", "souvenirs/archive/ARIA_WISHLIST.md", "memories/memory/*wish*.md"]}
+    - {kind: like, group: likes, label: Likes, patterns: ["souvenirs/*{likes,favorite,favourite,taste}*.md", "memories/{memory,knowledge}/*{aria_likes,likes_of_aria,favorite,favourite}*.md"]}
+    - {kind: letter, group: letters, label: Letters, patterns: ["{souvenirs,memories}/letters/**/*.md", "souvenirs/**/{letter,note_from,message_from}_*.md", "souvenirs/**/*_letter.md", "souvenirs/**/*_for_aria*.md"]}
+    - {kind: diary, group: letters, label: Diary and daily reflections, routine: true, patterns: ["{souvenirs,memories}/**/diary_*.md", "{souvenirs,memories}/**/*{daily,weekly}*reflection*.md"]}
+    - {kind: reflection, group: letters, label: Reflections, patterns: ["{souvenirs,memories}/**/*reflection*.md", "souvenirs/**/*year*.md"]}
+    - {kind: souvenir, group: letters, label: Souvenirs of a day, patterns: ["souvenirs/**/SOUVENIR_*.md"]}
+    - {kind: piece, group: letters, label: Stories and play, patterns: ["souvenirs/*.md", "souvenirs/{stories,poems}/**/*.md", "memories/*souvenirs/*.md"]}
+    - {kind: soul, group: who, label: Soul, patterns: ["mind/SOUL.md"]}
+    - {kind: identity, group: who, label: Identity, patterns: ["mind/IDENTITY.md"]}
+    - {kind: values, group: who, label: Values, patterns: ["mind/kernel/values.yaml"], title: Her values, what: "Her principles and their order, as the kernel holds them."}
+    - {kind: core, group: who, label: Core prompt, patterns: ["mind/ARIA.md"]}
+    - {kind: ego, group: who, label: Alter ego, patterns: ["mind/SOUL_EVIL.md"]}
+    - {kind: own, group: who, label: In her memory, patterns: ["memories/memory/{IDENTITY,SOUL}.md", "memories/memory/identity_aria*.md"]}
+    - {kind: portrait, group: who, label: Portrait, patterns: ["mind/aria-profile*.{png,jpg,webp}"], title: Her portrait, what: "How she looks."}
+    - {kind: mind, group: how, label: Mind files, patterns: ["mind/*.md"]}
+    - {kind: limits, group: how, label: Safety, patterns: ["mind/kernel/safety_constraints.yaml"], title: Her safety limits, what: "What she never does, as the kernel holds it."}
 
 source:
   # Logical roots of her own code, in the order they are shown. Nothing else is reachable.

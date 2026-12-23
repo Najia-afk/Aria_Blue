@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- Soul & Identity uses the whole window, and its text wraps: no line is cut off at the right. On a phone it shows one thing at a time: a list, the document, back.
+- The file browser no longer lists or opens a link that leads out of its folder.
 - A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
 - The user message of the running turn is never dropped. A turn with large tool results could lose its task and answer with a greeting. The tool results are shortened first, and one result takes at most an eighth of what the model takes; the stored result stays whole.
 - `memory_compression__compress_session` says what it reads: the activity log, not a conversation.
@@ -46,6 +48,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Adding a knowledge graph entity whose name and type exist updates it. Until now each call made another copy.
 
 ### Added
+- Soul & Identity begins with what a person reads: letters and souvenirs, what she likes, who she is, how she works, then all files with a search by name. Title, first sentence and date come from the document, newest first; unread is marked, and each document has an address of its own. `reading` in `aria_models/workspace.yaml` declares the groups by patterns, so a new letter appears by itself (`GET /admin/files/reading`). Letters moved there from the results page; each page links to the other.
+- `GET /admin/files/image/{root}/{path}`: the pictures of a document.
 - Job `social_review` (daily, 19:15 UTC, agent `memory`): what the day's posts and reader digests taught, people and subjects in the knowledge graph, and a note that `social_brief` reads.
 - Semantic memory holds what was really published and the digests of what readers said, in the category `social`. A digest is marked as readers' words.
 - Social > Never posted: texts that were written but never published. No list of posts, brief or review shows them, and none can become a draft.
