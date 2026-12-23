@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The editor guide says how an assistant such as Copilot or Claude Code asks Aria by itself, as its sub-agent, with one rule in its instructions.
+
 ---
 
 ## [4.3.1] — 2026-12-23 — You choose what she remembers from your editor

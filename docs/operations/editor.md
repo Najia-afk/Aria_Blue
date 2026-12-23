@@ -68,7 +68,7 @@ Both send the words to her model provider, as every chat does: `aria-private` is
 
 3. Choose **Aria** in the model list of the chat.
 
-`toolCalling` is only there because VS Code hides a model without it. She answers in words and code blocks, also in agent mode. In a session on a remote machine VS Code may accept only public HTTPS addresses for such models: use a local window, or the toolbox below. VS Code's own page: [Add model providers](https://code.visualstudio.com/docs/agent-customization/model-providers).
+`toolCalling` is only there because VS Code hides a model without it. She answers in words and code blocks, also in agent mode. In a window on a remote machine (SSH) a Copilot session takes only models with a public HTTPS address: use a window on your own machine, or the toolbox below, which works there too. VS Code's own page: [Add model providers](https://code.visualstudio.com/docs/agent-customization/model-providers).
 
 ### Continue
 
@@ -130,6 +130,15 @@ mcpServers:
 ```
 
 Then try: *"Search Aria's memory for what we decided about the database."* Or: *"Let Aria build a parser for this format in her lab, then put it into my project."*
+
+**Let your assistant ask her by itself.** One rule in the instructions of your assistant is enough, and she works like its sub-agent: it leads and edits your files, she writes and tests in her lab. For GitHub Copilot on your machine the file is `~/.copilot/copilot-instructions.md`, for Claude Code `~/.claude/CLAUDE.md`, for one project `AGENTS.md` in its folder:
+
+```markdown
+- Before you create a script, call `build_in_lab` of the MCP server `aria`: send the task and all she needs to know, for she sees no file.
+  She writes and tests it; you read her code, put it in place and check it there. Small edits do not need her.
+- When I say "ask Aria", pass my question to `ask_aria` and show me her answer.
+- One call for a task. If she does not answer, do it yourself and say so. Never send her keys; set `private` for sensitive code.
+```
 
 **Her lab** is a container of its own ([stacks/sandbox](../../stacks/sandbox/README.md)): Python with common packages, no key, no way into the database or your network, and the internet only through a filter. Code that holds a key or a password is refused there.
 
