@@ -292,6 +292,7 @@ def test_sentiment_history_shows_agent_work_no_message_of_the_owners_chats(api):
 
 
 def test_memory_graph_reads_only_what_its_reader_may_see(api, monkeypatch):
+    pytest.importorskip("numpy")
     from aria_engine import memory_cache
 
     monkeypatch.setattr(memory_cache, "get_memory_cache", memory_cache.MemoryCacheManager)
