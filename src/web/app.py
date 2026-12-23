@@ -54,7 +54,6 @@ NAVIGATION = (
         _family(
             '🗂️ Browse',
             _link('🧠 Memories', '/memories'),
-            _link('🧭 Directions', '/directions'),
             _link('🧬 Semantic', '/memory-explorer'),
             _link('📌 Working', '/working-memory'),
             _link('🗂️ By class', '/memory-browse'),
@@ -62,6 +61,7 @@ NAVIGATION = (
             _link('📋 Records', '/records'),
             _link('⚡ Activities', '/activities'),
             _link('💭 Thoughts', '/thoughts'),
+            _link('🧭 Directions', '/directions'),
         ),
         _family(
             '🕸️ Graphs',

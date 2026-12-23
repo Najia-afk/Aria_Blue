@@ -173,8 +173,8 @@ def test_one_entry_is_marked_in_the_header_with_its_group_and_one_tab_in_the_fam
 def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_registry(dashboard):
     [browse] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Browse")]
     assert [page["href"] for page in browse["pages"]] == [
-        "/memories", "/directions", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records",
-        "/activities", "/thoughts"]
+        "/memories", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records",
+        "/activities", "/thoughts", "/directions"]
     [graphs] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Graphs")]
     assert [page["href"] for page in graphs["pages"]] == [
         "/knowledge", "/memory-graph", "/embedding-explorer", "/memory-timeline"]
