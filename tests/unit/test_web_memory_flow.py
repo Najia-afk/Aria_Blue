@@ -179,7 +179,7 @@ def test_the_home_page_holds_the_diagram_between_the_figures_and_the_host_with_i
     assert [name for name in set(ids) if ids.count(name) > 1] == []
     # Every part a label, a control or a heading points at is a part of the page.
     named = [name for names in re.findall(r'(?:for|aria-controls|aria-labelledby)="([^"]+)"', main) for name in names.split()]
-    assert {name for name in named if name.startswith("flow")} <= {*ids, "flow-panel-title", "flow-memory-panel-title"}
+    assert {name for name in named if name.startswith("flow")} <= {*ids, "flow-panel-title", "flow-memory-panel-title", "flow-identity-panel-title"}
     assert main.count('<a href="/memory-flow">All figures →</a>') == 1 and main.count("/static/js/flow.js?v=") == 1
     assert 'id="flow-memory-table"' not in main and 'id="flow-memory-layers"' not in main
 

@@ -150,6 +150,7 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/operations/cron/", "/operations/cron/", "/operations/cron/", "Operations"),
     ("/architecture", "/architecture", "/architecture", "Operations"),
     ("/memory-flow", "/architecture", "/memory-flow", "Operations"),
+    ("/identity-flow", "/architecture", "/identity-flow", "Operations"),
     ("/performance", "/operations/health/", "/performance", "Operations"),
     ("/skill-stats", "/skill-health", "/skill-stats", "Agents"),
     ("/models", "/models", "", "Agents"),

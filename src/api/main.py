@@ -801,6 +801,7 @@ from routers.workspace import router as workspace_router
 from routers.digests import router as digests_router
 from routers.flow import router as flow_router
 from routers.memory_flow import router as memory_flow_router
+from routers.identity_flow import router as identity_flow_router
 from routers.history import router as history_router
 from routers.rpg import router as rpg_router
 from routers.telegram import router as telegram_router, admin_router as telegram_admin_router, telegram_enabled
@@ -884,6 +885,7 @@ app.include_router(history_router, dependencies=_api_deps)  # S-228: history of 
 app.include_router(digests_router, dependencies=_api_deps)  # S-235: review and brief digests (pure reads)
 app.include_router(flow_router, dependencies=_api_deps)  # 14-V: the architecture's nodes and edges (pure read)
 app.include_router(memory_flow_router, dependencies=_api_deps)  # how memory works, as boxes and lines (pure read)
+app.include_router(identity_flow_router, dependencies=_api_deps)  # how what she is becomes a session (pure read)
 app.include_router(rpg_router, dependencies=_api_deps)
 # Telegram is mounted only when a bot token AND a webhook secret are configured.
 # /webhook takes no API key (Telegram calls it) and is guarded by the secret;

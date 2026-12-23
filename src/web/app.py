@@ -122,6 +122,7 @@ NAVIGATION = (
             '🗺️ How she works',
             _link('🗺️ Architecture', '/architecture'),
             _link('🧠 How memory works', '/memory-flow'),
+            _link('✨ Soul and identity', '/identity-flow'),
         ),
         _family(
             '⏰ Schedule',
@@ -541,6 +542,11 @@ def create_app():
     def memory_flow():
         """How memory works: the drawing of the architecture page, read from GET /memory-flow."""
         return render_template('memory_flow.html')
+
+    @app.route('/identity-flow')
+    def identity_flow():
+        """How what she is becomes a session: the same drawing, read from GET /identity-flow."""
+        return render_template('identity_flow.html')
 
     @app.route('/memory-graph')
     def memory_graph():

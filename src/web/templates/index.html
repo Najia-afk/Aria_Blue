@@ -388,7 +388,7 @@
     </div>
 </section>
 
-{# How memory works, the second drawing: it is read when it comes near the screen, and on a phone when it is opened. #}
+{# How memory works, and soul and identity: each is read when it comes near the screen, and on a phone when it is opened. #}
 {% set flow_id = "flow-memory" %}
 {% set flow_again = true %}
 {% set flow_lazy = true %}
@@ -397,6 +397,11 @@
 {% set flow_page_link = "/memory-flow" %}
 {% set flow_title = "How memory works" %}
 {% include "_memory_flow.html" %}
+
+{% set flow_id = "flow-identity" %}
+{% set flow_page_link = "/identity-flow" %}
+{% set flow_title = "Soul and identity" %}
+{% include "_identity_flow.html" %}
 
 <div class="host-stats-widget" id="host-stats-widget">
     <div class="host-stats-header">

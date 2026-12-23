@@ -18,7 +18,7 @@
  * "Hide idle" is put off; then it is drawn muted after what moved. Her choice is kept in the browser.
  *
  * A block can draw another answer of the same shape: it names its path in `data-source` (How memory works, GET
- * /memory-flow and /memory-flow/node/{id}). What a block can do is stated by its answer, each thing by itself:
+ * /memory-flow and /memory-flow/node/{id}; Soul and identity, GET /identity-flow). What a block can do is stated by its answer, each thing by itself:
  *   idle            the roles of boxes that are folded into "N idle" when nothing moved, and those only muted;
  *   trace.by        "route": a trace is read from <path>/trace; "lines": it is followed along the lines at hand;
  *   panel_follows   stacked, a press leads to the panel and closing it leads back;
@@ -189,6 +189,9 @@ function drawFlow(card) {
             held.of += 1;
             held.count = total(held.count, edge.count);
             held.parts = joined(held.parts, edge.parts);
+            // One line for several carries what each of them carries; one that names nothing carries anything.
+            if (held.carries && edge.carries) held.carries = [...new Set([...held.carries, ...edge.carries])];
+            else delete held.carries;
         });
         return { nodes, edges: [...merged.values()] };
     }
@@ -235,10 +238,10 @@ function drawFlow(card) {
                 const key = `${at}|${sources ? [...sources].sort().join() : ''}`;
                 if (met.has(key)) continue;
                 met.add(key);
-                // What leaves a child leaves its box; what reaches a box reaches its children.
+                // What leaves a child leaves its box; what reaches or leaves a box does so through its children too.
                 const node = byId.get(at);
-                const ends = new Set(forward ? [at, ...(node && node.child ? [node.under] : [])]
-                    : [at, ...drawing.nodes.filter(other => other.child && other.under === at).map(other => other.id)]);
+                const ends = new Set([at, ...(forward && node && node.child ? [node.under] : []),
+                    ...drawing.nodes.filter(other => other.child && other.under === at).map(other => other.id)]);
                 lines.filter(edge => ends.has(forward ? edge.source : edge.target)).forEach(edge => {
                     const carried = Array.isArray(edge.carries) ? edge.carries.filter(source => !sources || sources.has(source)) : null;
                     if (carried && !carried.length) return;
@@ -1517,7 +1520,7 @@ function drawFlow(card) {
         if (answer) {
             state.answer = answer;
             if (state.fresh) {
-                answer.nodes.filter(node => (node.role === 'agent' && node.opens) || (node.open && !card.hasAttribute('data-compact'))).forEach(node => state.open.add(node.id));
+                answer.nodes.filter(node => !card.hasAttribute('data-compact') && ((node.role === 'agent' && node.opens) || node.open)).forEach(node => state.open.add(node.id));
                 state.fresh = false;
             }
             await readInsides();

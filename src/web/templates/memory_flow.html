@@ -3,26 +3,6 @@
 
 {% block extra_css %}
 {% include "_operator_status.html" %}
-<style>
-    .flow-layers-heading {
-        margin: 18px 0 8px;
-    }
-    .flow-layers {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(min(280px, 100%), 1fr));
-        gap: 10px 24px;
-        margin: 0;
-        font-size: 13px;
-    }
-    .flow-layers dt {
-        font-weight: 600;
-        color: var(--text-primary);
-    }
-    .flow-layers dd {
-        margin: 2px 0 0;
-        color: var(--text-secondary);
-    }
-</style>
 {% endblock %}
 
 {% block content %}
