@@ -531,6 +531,7 @@ memory_flow:
       measured: {label: measured in the period, what: "Counted from stored rows of the period."}
       declared: {label: declared in the code, what: "The code goes that way; no stored row counts it."}
     note: "A line without traffic in the period is not followed. A measured line counts everything that moved on it, not only what came from the pressed box."
+  # A store with `rows: read` is counted by the time of its first table, without code of its own.
   # What is not described below appears by itself. new_stores: a table of the store group of section `flow` or with one of
   # these words in its name that no box claims (`tables`) is a store of its own. kinds: a category of semantic memory without
   # a label is shown by its own name when it is a plain word and holds a row that agents may read; at most this many.
@@ -611,6 +612,10 @@ memory_flow:
        tables: [aria_data.lessons_learned], written_by: ["POST /lessons", "PATCH /lessons/{lesson_id}", "DELETE /lessons/{lesson_id}"],
        what: "What went wrong and, where it is known, what solved it. The refresh turns a lesson with a known fix into a snippet too.",
        kept: "Until it is deleted."}
+    - {id: "store:directions", layer: stores, label: Directions, sub: shared by sessions, icon: "\U0001F9ED", link: {href: /directions, label: Directions},
+       tables: [aria_data.directions], rows: read, written_by: ["POST /directions", "POST /directions/{line_id}/withdraw", "DELETE /directions/{line_id}"],
+       what: "The short list all her sessions share: what the owner cares about, one sentence each, and the intentions and open questions she carries herself. Background for a turn; nothing starts from a line.",
+       kept: "Until it is withdrawn or its last day is over; {directions_days} days later the next write removes it."}
     - {id: "store:archive", layer: stores, label: Message archive, sub: old conversations, icon: "\U0001F5C4\uFE0F", link: {href: /chat/, label: Archived conversations in the chat},
        tables: [aria_engine.chat_messages_archive],
        what: "The messages of old sessions, word for word. The table is large: its rows are counted once a day, not for this page.",
@@ -645,10 +650,11 @@ memory_flow:
        reads: {"store:graph": [aria_data.knowledge_entities, aria_data.knowledge_relations]}}
     - {id: direct, layer: reading, label: Direct read, sub: by key or as a list, icon: "\U0001F4D6", link: {href: /memories, label: Memories},
        what: "Reads one entry by its key, or a page of a store. No search is involved.",
-       routes: [/memories, "/memories/{key}", /memories/semantic, /working-memory, /knowledge-graph, /knowledge-graph/entities, /knowledge-graph/relations, /lessons, /memory-graph],
+       routes: [/memories, "/memories/{key}", /memories/semantic, /working-memory, /knowledge-graph, /knowledge-graph/entities, /knowledge-graph/relations, /lessons, /directions, /memory-graph],
        used_by: [herself, specialists, pages],
        reads: {"store:semantic": [aria_data.semantic_memories], "store:kv": [aria_data.memories], "store:working": [aria_data.working_memory],
-               "store:lessons": [aria_data.lessons_learned], "store:graph": [aria_data.knowledge_entities, aria_data.knowledge_relations]}}
+               "store:lessons": [aria_data.lessons_learned], "store:directions": [aria_data.directions],
+               "store:graph": [aria_data.knowledge_entities, aria_data.knowledge_relations]}}
     - {id: known_error, layer: reading, label: Known error check, sub: after a failure, icon: "\U0001F6A7", link: {href: /lessons, label: Lessons},
        what: "When a tool fails, its skill asks whether a lesson knows this error. An unknown one is stored as a new lesson.",
        routes: [/lessons/check], reads: {"store:lessons": [aria_data.lessons_learned]}, used_by: [herself, specialists]}
@@ -732,6 +738,7 @@ memory_flow:
     - {from: own, to: "store:working", kind: write, count: working, what: "Items of working memory written in the period, the latest write of each."}
     - {from: own, to: "store:graph", kind: write, count: graph_own, what: "Things and links added to the graph in the period that were not counted from records."}
     - {from: own, to: "store:lessons", kind: write, count: lessons_own, what: "Lessons first stored in the period by a tool or by a skill whose call failed."}
+    - {from: own, to: "store:directions", kind: write, count: "rows:store:directions", what: "Lines first noted in the period, by her in a turn or by the owner on the page. A line said again keeps its first date, so it is not counted twice."}
     - {from: own, to: "store:notes", kind: write, count: notes, what: "Files of her workspace whose content changed in the period, whoever wrote them."}
     - {from: rules, to: "store:kv", kind: write, carries: [own], count: kv, what: "New keys of the period. A new value under an old key leaves no time, so it is not counted."}
     - {from: rules, to: "store:semantic", kind: write, carries: [own], count: "written:rules", what: "Semantic memories of the period that a tool or a page stored itself."}
@@ -757,6 +764,9 @@ memory_flow:
     - {from: recall, to: chat, kind: recall, count: "sent:chat", what: "Recalls that added something to a turn of the owner's chat."}
     - {from: recall, to: jobs, kind: recall, count: "sent:jobs", what: "Recalls that added something to a turn of a job."}
     - {from: recall, to: specialists, kind: recall, count: "sent:specialists", what: "Recalls that added something to a delegated turn, a roundtable or a swarm."}
+    - {from: "store:directions", to: chat, kind: use, what: "Every turn of the owner's chat gets the active lines."}
+    - {from: "store:directions", to: jobs, kind: use, what: "Every turn of a job gets the active lines its class may read, unless its agent is isolated."}
+    - {from: "store:directions", to: specialists, kind: use, what: "Every delegated turn gets the active lines its class may read, unless the agent is isolated."}
   legend:
     - "A box is a store, a step or a reader; press it for its rows, its newest entry and how long it is kept. Counts and times only: no text of a memory leaves the database for this page."
   recording:

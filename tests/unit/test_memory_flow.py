@@ -10,6 +10,7 @@ import json
 import re
 import sys
 from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -41,6 +42,7 @@ ROWS = {
     "relations": [(True, 410, 6, AGO(hours=3)), (False, 75, 0, AGO(days=4))],
     "lessons": [(True, 12, 0, AGO(days=8)), (False, 31, 2, AGO(hours=7))],
     "notes": [(1240, 18, AGO(minutes=50))],
+    "directions": [(9, 2, AGO(hours=2))],
     "tickets": [(860, 14, AGO(minutes=35))],
     "news": [(26, 4, AGO(hours=5))],
     "sessions": [("interactive", 6, AGO(minutes=12)), ("scoped", 48, AGO(minutes=30)), ("cron", 90, AGO(minutes=8)), ("scoped", 5, AGO(hours=20))],
@@ -80,7 +82,7 @@ ROWS = {
 _OF_TABLE = {
     "aria_data.semantic_memories": "semantic", "aria_data.memories": "kv", "aria_data.working_memory": "working",
     "aria_data.knowledge_entities": "entities", "aria_data.knowledge_relations": "relations", "aria_data.lessons_learned": "lessons",
-    "aria_data.artifact_index": "notes", "aria_data.tickets": "tickets", "aria_data.website_sources": "news",
+    "aria_data.artifact_index": "notes", "aria_data.directions": "directions", "aria_data.tickets": "tickets", "aria_data.website_sources": "news",
     "aria_engine.chat_sessions": "sessions", "aria_data.data_health_daily": "daily", "aria_data.skill_invocations": "calls",
     "aria_engine.cron_jobs": "jobs", "aria_data.social_posts": "posts", "aria_data.knowledge_query_log": "queries",
 }
@@ -402,9 +404,13 @@ def test_a_job_is_drawn_for_the_tools_its_text_names_and_a_new_one_under_its_own
 
 def test_a_table_that_holds_memory_and_is_not_described_is_a_store_of_its_own(api):
     module = api[2]
-    assert module.NEW_STORES == {}
+    # A described store that is counted by its table alone goes the same way.
+    assert list(module.NEW_STORES) == ["store:directions"] and module.NEW_STORES["store:directions"][0] is BOXES["store:directions"]
+    edges = _edges(api[0].get("/memory-flow").json())
+    assert edges["own", "store:directions", "write"]["count"] == 2 and edges["store:directions", "jobs", "use"]["basis"] == "declared"
     groups = (("memory", "Memory", (("aria_data.memories", None), ("aria_data.dreams", "column"))), ("other", "Other", (("aria_data.memory_palace", None), ("aria_data.weather", None))))
     found = module.new_stores(groups)
+    assert module._moved(SimpleNamespace(activities=None, news=None, jobs=[], new={"store:directions": [(9, 0, None)]}))["store:directions"] == 0
     assert {key: (box["label"], table, moment) for key, (box, table, moment) in found.items()} == {
         "store:dreams": ("Dreams", "aria_data.dreams", "column"), "store:memory_palace": ("Memory palace", "aria_data.memory_palace", None)}
 

@@ -63,13 +63,17 @@ def _in_words(name: str) -> str:
 
 
 def new_stores(groups, rule=_MAP["new_stores"], boxes=_MAP["boxes"]) -> dict:
-    """{box id: (its box, its table, the column of its time or None)} of the tables that hold memory and that no box of
-    the catalog claims: those of the named store group, and those whose name says so."""
+    """{box id: (its box, its table, the column of its time or None)} of the stores that are counted by their table alone:
+    the boxes of the catalog that say so, then the tables that hold memory and that no box claims: those of the named store
+    group, and those whose name says so."""
     claimed = {name for box in boxes for name in box.get("tables", ())}
+    described = {box["tables"][0]: box for box in boxes if box.get("rows") == "read"}
     found = {}
     for key, _, tables in groups:
         for name, moment in tables:
             short = name.split(".")[-1]
+            if name in described:
+                found[described[name]["id"]] = (described[name], name, moment)
             if name in claimed or not (key == rule["group"] or any(fnmatchcase(short, word) for word in rule["named"])):
                 continue
             found[f"store:{short}"] = ({
@@ -98,6 +102,7 @@ def _limits() -> dict:
         "semantic_kept": "There is no age limit." if kept["memories"]["semantic"] == "forever" else f"{kept['memories']['semantic']}.",
         "cycle_note_days": memory_v2.CYCLE_NOTE_DAYS, "interactive_days": kept["sessions"]["interactive_days"],
         "cron_days": kept["sessions"]["cron_days"], "recall_log_days": recall_policy.RECALL_LOG_KEEP_DAYS,
+        "directions_days": workspace_catalog.value("directions", "inactive_days"),
         "recall_limit": memory_cache.SEMANTIC_MEMORY_LIMIT, "skill_days": knowledge_sources.SKILL_DAYS,
         "model_days": knowledge_sources.MODEL_DAYS, "embedding_minutes": cache["embedding_cache"]["ttl_seconds"] // 60,
         "semantic_seconds": cache["semantic_cache"]["ttl_seconds"], "graph_seconds": cache["graph_cache"]["ttl_seconds"],
@@ -400,6 +405,7 @@ def _measures(facts) -> dict:
         "graph_own": owned(False), "graph_records": owned(True),
         "lessons_own": _sum(facts.lessons, 2, False), "lessons_counted": _sum(facts.lessons, 2, True),
         "archived": _one(facts.archived),
+        **{f"rows:{key}": _sum(rows, 1) for key, rows in facts.new.items() if NEW_STORES[key][2] is not None},
         **{f"written:{box}": None if written is None else _parted((part, count) for (who, part), count in written.items() if who == box)
            for box in ("rules", "refresh", "ingest", "compression")},
         "recalled:semantic": recalls(lambda row: row[1] == recall_policy.SEMANTIC and row[2] in searched, outcome),
@@ -437,7 +443,7 @@ def _read_lines(facts) -> list[dict]:
     lines = []
     for box in READERS:
         # A new store has a line where a request of the period read it.
-        new = [store for store in NEW_STORES if counted and counted[box["id"]][0][store]]
+        new = [store for store in NEW_STORES if store not in box["reads"] and counted and counted[box["id"]][0][store]]
         ways = [(store, box["id"], "read", 0, store, f"Requests of the period that read {_BOXES[store]['label'].lower()} here.") for store in [*box["reads"], *new]]
         ways += [(box["id"], who, "use", 1, who, f"Requests of the period that {_BOXES[who]['label']} made here.") for who in box["used_by"]]
         for source, target, kind, index, key, what in ways:
@@ -487,12 +493,13 @@ def schedule_words(schedule: str | None) -> str:
 
 
 def _moved(facts) -> dict:
-    """What moved in a box in the period, for the boxes no line counts: with it such a box is busy or idle, not unknown."""
+    """What moved in a box in the period, for the boxes no line counts: with it such a box is busy or idle, not unknown.
+    None: it could not be read, or nothing dates its rows; such a box is never idle."""
     moved = {"activities": _one(facts.activities), "news": _sum(facts.news, 1)}
     for job in facts.jobs:
         runs = _runs(facts, job["name"])
         moved[f"job:{job['name']}"] = None if runs is None or job["row"] is None else sum(runs.values())
-    return {**moved, **{key: _sum(rows, 1) for key, rows in facts.new.items() if NEW_STORES[key][2] is not None}}
+    return {**moved, **{key: _sum(rows, 1) if NEW_STORES[key][2] is not None else None for key, rows in facts.new.items()}}
 
 
 def _nodes(facts) -> list[dict]:

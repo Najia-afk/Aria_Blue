@@ -65,7 +65,6 @@ NAVIGATION = (
         ),
         _family(
             '🕸️ Graphs',
-            _link('🧭 How memory works', '/memory-flow'),
             _link('🕸️ Knowledge graph', '/knowledge'),
             _link('🔗 Memory graph', '/memory-graph'),
             _link('🌌 Embedding clusters', '/embedding-explorer'),
@@ -119,7 +118,11 @@ NAVIGATION = (
     ),
     _group(
         'Operations',
-        _link('🗺️ Architecture', '/architecture'),
+        _family(
+            '🗺️ How she works',
+            _link('🗺️ Architecture', '/architecture'),
+            _link('🧠 How memory works', '/memory-flow'),
+        ),
         _family(
             '⏰ Schedule',
             _link('⏰ Cron jobs', '/operations/cron/'),

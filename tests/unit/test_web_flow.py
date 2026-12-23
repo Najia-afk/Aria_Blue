@@ -85,7 +85,7 @@ def test_the_block_is_one_script_and_one_partial_that_write_no_markup_and_name_n
     partial = (WEB / "templates/_flow.html").read_text(encoding="utf-8")
     assert "innerHTML" not in script and "insertAdjacentHTML" not in script and "document.write" not in script
     assert re.findall(r"https?://[^'\"\s]+", script + partial) == ["http://www.w3.org/2000/svg"]
-    assert "pollWhenVisible(load" in script and "prefers-reduced-motion" in script
+    assert "pollWhenVisible(again" in script and "prefers-reduced-motion" in script
     # No agent, store, kind or figure is typed in the partial: it holds headings and empty holders.
     assert not re.search(r"Aria\b|Memory|Tickets|Tool call|\d+ h\b", partial)
 

@@ -25,7 +25,8 @@
  *   spacing         the room between columns and for the lanes.
  * A page can hold several blocks: each has the ids of its own card (`<id>-stage`), its state and its choices. The
  * idle switch is one choice of hers for all. `data-watched`: the block asks again only while it is near the
- * screen; `data-lazy`: it asks for the first time then; `data-folds`: on a phone it opens with a press.
+ * screen; `data-lazy`: it asks for the first time then; `data-folds`: on a phone it opens with a press;
+ * `data-compact`: no box opens by itself, and the sentences of the legend are left to the first block.
  */
 function drawFlow(card) {
     // `main` runs along the layers (x in columns, y when stacked), `cross` across them.
@@ -884,7 +885,10 @@ function drawFlow(card) {
             keep(OPEN_CHOICE, JSON.stringify([...state.open]));
         }
         state.focus = node.id;
-        await Promise.all([select(id), lights ? trace(id) : null]);
+        const shown = select(id);
+        // A trace along the lines needs no request: it waits for the inside of the box, whose children are part of the way.
+        if (lights && traceBy() === 'lines') await shown;
+        await Promise.all([shown, lights ? trace(id) : null]);
         bring(panel, 'start');
     }
 
@@ -1513,7 +1517,7 @@ function drawFlow(card) {
         if (answer) {
             state.answer = answer;
             if (state.fresh) {
-                answer.nodes.filter(node => (node.role === 'agent' && node.opens) || node.open).forEach(node => state.open.add(node.id));
+                answer.nodes.filter(node => (node.role === 'agent' && node.opens) || (node.open && !card.hasAttribute('data-compact'))).forEach(node => state.open.add(node.id));
                 state.fresh = false;
             }
             await readInsides();

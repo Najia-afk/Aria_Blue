@@ -29,7 +29,7 @@ def test_every_figure_is_read_and_private_chats_and_examples_are_not_counted(fac
                 ArtifactIndex(path="work/a.md", category="work", size_bytes=1, modified_at=NOW, sha256="0" * 64),
                 EngineChatSession(session_type="interactive", updated_at=NOW), EngineChatSession(session_type="interactive", updated_at=NOW, privacy_mode="private"),
                 EngineChatSessionArchive(id=old, agent_id="aria", session_type="interactive", status="ended", created_at=NOW, updated_at=NOW),
-                EngineCronJob(id="memory_bridge", name="Memory Bridge", schedule="0 0 */3 * * *", payload="x", last_status="success", last_run_at=NOW),
+                EngineCronJob(id="memory_bridge", name="Memory Bridge", schedule="0 0 */3 * * *", payload="api_client__seed_memories({})", last_status="success", last_run_at=NOW),
                 EngineRun(kind="cron", job_id="memory_bridge", agent_id="memory", outcome="success", started_at=NOW),
                 RecallLog(session_type="cron", kind="semantic", outcome="sent"),
                 *(RequestLog(method=method, route="/memories", status=status, duration_ms=1, caller="dashboard", tables_read=["aria_data.memories"])
@@ -49,7 +49,7 @@ def test_every_figure_is_read_and_private_chats_and_examples_are_not_counted(fac
         assert (measures["lessons_counted"], measures["lessons_own"], measures["kv"], measures["notes"]) == (1, 0, 1, 1)
         assert facts.working[0][0] == 1 and facts.working[0][3] == 0   # its hour is over: kept, not valid
         assert measures["sent:jobs"] == {"semantic": 1} and memory_flow._measured_reads(facts)["direct"][0]["store:kv"] == 1
-        assert facts.runs == [("memory_bridge", "success", 1)] and facts.jobs[0][0] == "memory_bridge"
+        assert facts.runs == [("memory_bridge", "success", 1)] and [job["name"] for job in facts.jobs] == ["memory_bridge"]
         # A statement that takes longer than the catalog allows is a missing figure, and the next one is read.
         async with factory() as db:
             from sqlalchemy import func, select

@@ -8,7 +8,8 @@
    answer, with flow_title, flow_intro, flow_label, flow_items (what can be pressed) and flow_find (the filter's hint).
    A page with two blocks gives the second its own flow_id, which begins the id of each of its parts, and flow_again:
    the styles and the script are there already. flow_watched: the block asks again only near the screen; flow_lazy: it
-   asks for the first time then; flow_folds: on a phone it is a heading and a button until it is opened. #}
+   asks for the first time then; flow_folds: on a phone it is a heading and a button until it is opened; flow_compact: no
+   box opens by itself and the legend holds the kinds of line only. #}
 {%- set fid = flow_id|default("flow") %}
 {%- set flow_of = ": " ~ flow_title if flow_again else "" %}
 {%- if not flow_again %}
@@ -366,6 +367,9 @@
     [data-source] .flow-panel {
         scroll-margin-top: 80px;
     }
+    .flow-card[data-compact] .flow-legend-note {
+        display: none;
+    }
     .flow-fold {
         display: none;
         margin-top: 10px;
@@ -632,7 +636,7 @@
     [data-theme="light"] .flow-colour-lime { --flow-colour: #4d7c0f; }
 </style>
 {%- endif %}
-<section class="status-card flow-card" id="{{ fid }}" aria-labelledby="{{ fid }}-heading"{% if flow_source %} data-source="{{ flow_source }}" data-name="{{ flow_title }}"{% endif %}{% if flow_watched %} data-watched{% endif %}{% if flow_lazy %} data-lazy{% endif %}{% if flow_folds %} data-folds{% endif %}>
+<section class="status-card flow-card" id="{{ fid }}" aria-labelledby="{{ fid }}-heading"{% if flow_source %} data-source="{{ flow_source }}" data-name="{{ flow_title }}"{% endif %}{% if flow_watched %} data-watched{% endif %}{% if flow_lazy %} data-lazy{% endif %}{% if flow_folds %} data-folds{% endif %}{% if flow_compact %} data-compact{% endif %}>
     <div class="flow-header">
         <div>
             <h2 id="{{ fid }}-heading">{{ flow_title|default("How she works, live") }}</h2>

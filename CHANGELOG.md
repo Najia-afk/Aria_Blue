@@ -58,7 +58,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - `deliver_to: owner_telegram`: a job's answer is sent to the owner's chat.
 - A job's schedule may name a time zone: `CRON_TZ=Europe/Zurich 0 30 7 * * *`. Without one it is UTC, as before.
 - `/summary`, `/compact` and `/help` in every chat, Telegram included.
-- Memory > Graphs > How memory works: her memory as boxes and lines from the sources to who uses it, with the counts of a period, the state of the jobs and how long each store keeps its rows (`GET /memory-flow`).
+- Operations > How she works > How memory works: her memory as boxes and lines from the sources to who uses it, with the counts of a period, the state of the jobs and how long each store keeps its rows (`GET /memory-flow`).
+- How memory works follows the rules of the architecture diagram: Hide idle, "N idle", Trace and Clear, a refresh every 30 seconds. Kinds, jobs and stores follow the data: a new one appears under its own name. It stands on Home too, read when it comes near the screen and folded on a phone.
 - Directions: a short list all of Aria's sessions read at every turn. One sentence of what the owner wants, noted from his chat or added on the page Memory > Directions, crosses to her scheduled and delegated sessions; her own intentions are kept apart. The chats stay private. New table `aria_data.directions`.
 - Page Results (`/results`, Work menu) and `GET /results`: one document for each finished ticket, letters, and news with its source, newest first, with one sentence each. Read and unread are kept in the browser.
 - One folder per ticket: `api_client__write_artifact` takes `ticket_id` and writes to `tickets/<ticket_id>-<short-title>/`; `result.md` is the one file to read. Work cycle, delegates and the ticket queue use it. New category `letters`.
