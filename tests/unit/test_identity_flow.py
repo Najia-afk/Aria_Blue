@@ -49,7 +49,7 @@ ROWS = {
     "briefing": [(41,)],
     "summaries": [(2,)],
     "notes": [(3, 5400, AGO(days=12))],
-    "refused": [(2, 5, 0, 1, 0, 3, 0, 1, 0)],
+    "refused": [(2, 5, 0, 1, 0, 3, 0, 0, 1, 0)],
     "recording": [(AGO(days=6),)],
     "written": [("aria", "POST", "/artifacts", [], 5), ("aria", "PATCH", "/goals/{goal_id}", ["aria_data.goals", "aria_data.tickets"], 8),
                 ("analyst", "POST", "/memories/semantic", ["aria_data.semantic_memories"], 2), ("publisher", "PATCH", "/social/{post_id}", ["aria_data.social_posts"], 1),

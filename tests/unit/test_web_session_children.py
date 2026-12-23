@@ -89,7 +89,7 @@ def test_in_a_session_another_started_the_task_is_not_shown_as_written_by_the_op
     assert "return agent || 'the agent that started this session';" in block
     assert "if (role !== 'user' || !sessionStarter) return;" in block and "if (label) label.textContent = starterName();" in block
     drawn = CHAT[CHAT.index("    function createMessageElement(role, content, opts = {}) {"):]
-    assert "        if (!externalParticipant) labelStarterMessage(msg, role);\n        return msg;\n    }\n" in drawn[:drawn.index("\n    function ", 10)]
+    assert "        if (!externalParticipant && !serverNotice) labelStarterMessage(msg, role);\n        return msg;\n    }\n" in drawn[:drawn.index("\n    function ", 10)]
     assert "? userDisplayName" in drawn                                    # every other session: as it was
     # One line above the conversation leads to the parent; it is set whenever a session is opened.
     assert "line.replaceChildren(...(parentId ? [startedByLink(parentId, 'Started by', '')] : []));" in block

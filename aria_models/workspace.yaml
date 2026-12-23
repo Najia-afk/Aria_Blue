@@ -963,6 +963,8 @@ identity_flow:
        what: "A private chat is not archived, not found again later and not counted here."}
     - {id: "rule:isolated", guard: isolated_session, label: Isolation, sub: the public channel, icon: "\U0001F6A7", holds: ["@isolated"], link: {href: /agents, label: Agents},
        what: "An isolated agent gets no goal, no memory, no direction and no notice, and only the skills AGENTS.md lists. No turn opens or drives a session of it."}
+    - {id: "rule:hand_on", guard: hand_on, label: Handing on, sub: how far work goes, icon: "\U0001F91D", holds: [turn], link: {href: /agents, label: Agents},
+       what: "She hands work to an agent, and that agent hands on parts of it to one other at most: never back up the chain, never to an isolated agent. What goes further is refused. Counted from stored records."}
     - {id: "rule:outbound", label: Outbound guard, sub: before a post leaves, icon: "\U0001F4E4", holds: ["result:posts"],
        what: "A post with a key, a private address or a path of the machine is not sent (aria_skills/outbound_guard.py). It answers the tool; its refusals are not stored."}
     - {id: "rule:screening", guard: chat_screening, label: Message screening, sub: patterns of an attack, icon: "\U0001F6AB", holds: [turn], link: {href: /security, label: Security},

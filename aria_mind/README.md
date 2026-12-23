@@ -20,12 +20,12 @@ Boot check: `startup.py` refuses to start without the file.
 | `AGENTS.md` | 14.4 KB | `aria` | yes | — |
 | `ARIA.md` | 3.4 KB | no agent | no | — |
 | `AWAKENING.md` | 3.5 KB | no agent | yes | — |
-| `CHANGES.md` | 49.1 KB | no agent | no | — |
+| `CHANGES.md` | 51.1 KB | no agent | no | — |
 | `GOALS.md` | 8.0 KB | `aria`, `aria_talk` | no | — |
 | `HEARTBEAT.md` | 13.6 KB | no agent | no | `work_cycle`, `six_hour_review`, `morning_checkin`, `daily_reflection` |
 | `IDENTITY.md` | 2.7 KB | `aria`, `devops`, `analyst`, `creator`, `publisher`, `memory`, `aria_talk`, `aria-local`, `rpg_master`, `rpg_npc`, `rpg_boss`, `rpg_paladin` | yes | — |
 | `MEMORY.md` | 10.6 KB | `aria`, `analyst`, `memory`, `aria_talk` | yes | — |
-| `ORCHESTRATION.md` | 11.1 KB | no agent | yes | — |
+| `ORCHESTRATION.md` | 11.4 KB | no agent | yes | — |
 | `RPG.md` | 11.6 KB | `rpg_master`, `rpg_npc`, `rpg_boss`, `rpg_paladin` | no | — |
 | `SECURITY.md` | 15.5 KB | `aria`, `devops` | yes | — |
 | `SKILLS.md` | 13.7 KB | `aria`, `creator`, `aria_talk`, `aria-local` | yes | — |

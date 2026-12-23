@@ -115,7 +115,21 @@ async def _schema_step(monkeypatch):
     return ran, list(schema._schema_report["failed"])
 
 
+async def _hand_on(monkeypatch):
+    from contextlib import nullcontext
+
+    from aria_engine import orchestration
+
+    async def too_far(*_args, **_kwargs):
+        return "Refused: this task was handed on 2 times already.", []
+
+    monkeypatch.setattr(deps, "AsyncSessionLocal", lambda: nullcontext())
+    monkeypatch.setattr(orchestration, "refusal", too_far)
+    return await _refused(lambda: deps.refuse_hand_on(_request({SESSION_HEADER: str(uuid.uuid4())}), agent_id="analyst"))
+
+
 REFUSALS = {
+    "hand_on": _hand_on,
     "consent_gate": _consent_gate, "signed_identity": _signed_identity, "isolated_session": _isolated_session,
     "allowance": _allowance, "memory_scope": _memory_scope, "private_session": _private_session,
     "memory_path": _memory_path, "schema_step": _schema_step,

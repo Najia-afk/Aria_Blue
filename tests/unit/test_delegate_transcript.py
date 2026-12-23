@@ -130,8 +130,9 @@ def _read(client, session_id, caller=CALLER, **params):
 # ── Who started a session ─────────────────────────────────────────────────────
 
 @pytest.fixture
-def created():
+def created(monkeypatch):
     """The session route on an app of its own; returns the metadata the engine was given."""
+    monkeypatch.setattr(deps, "refuse_hand_on", AsyncMock())  # how far work goes: test_orchestration_postgres.py
     engine = SimpleNamespace(create_session=AsyncMock(return_value={
         "id": DELEGATE, "agent_id": "creator", "status": "active", "session_type": "scoped",
     }))
@@ -337,6 +338,7 @@ async def _on_a_turn_of(session_id, call):
 @pytest.mark.asyncio
 async def test_a_delegate_is_read_on_a_turn_of_the_session_that_delegated_it_and_nowhere_else(sessions, monkeypatch):
     monkeypatch.setattr(deps, "_class_of_session", AsyncMock(return_value="agent"))  # S-147: test_allowance.py
+    monkeypatch.setattr(deps, "refuse_hand_on", AsyncMock())  # how far work goes: test_orchestration_postgres.py
     app = FastAPI()
     app.include_router(engine_chat.router)
     app.include_router(engine_sessions.router)

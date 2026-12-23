@@ -39,6 +39,7 @@ def modes(monkeypatch):
     monkeypatch.setattr(deps, "AsyncSessionLocal", Db)
     monkeypatch.setattr(deps, "_is_isolated_session", AsyncMock(return_value=False))
     monkeypatch.setattr(deps, "_class_of_session", AsyncMock(return_value="operator_chat"))
+    monkeypatch.setattr(deps, "refuse_hand_on", AsyncMock())  # how far work goes: test_orchestration_postgres.py
 
 
 def _on_a_turn_of(session):

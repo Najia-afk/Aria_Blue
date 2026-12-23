@@ -152,7 +152,11 @@ def test_chat_engine_labels_each_guardrail_decision_in_telemetry(monkeypatch):
     assert executed == EXPECTED_EXECUTED
 
 
-def test_chat_engine_writes_no_usage_row_and_names_its_summary_call(monkeypatch):
+@pytest.mark.parametrize("budget, named", [
+    ({}, [None, None]),  # asked again as a round like any other, with its tools: the gateway names it by its answer
+    ({"max_iterations": 1}, [None, "summary"]),  # no round is left: a plain last one without tools
+])
+def test_chat_engine_writes_no_usage_row_and_names_its_summary_call(monkeypatch, budget, named):
     """S-166: the gateway records each attempt; a row from its caller would count a request twice."""
     module = _load(monkeypatch, "aria_engine.chat_engine", [])
     from aria_engine.llm_gateway import LLMResponse
@@ -164,7 +168,7 @@ def test_chat_engine_writes_no_usage_row_and_names_its_summary_call(monkeypatch)
         return asyncio.sleep(0)
 
     monkeypatch.setattr(module, "log_model_usage", _model_telemetry, raising=False)
-    replies = [LLMResponse(content=""), LLMResponse(content="Done.")]  # an empty answer forces the summary
+    replies = [LLMResponse(content=""), LLMResponse(content="Done.")]  # an empty answer is asked for once more
 
     async def _complete(**kwargs):
         kinds.append(kwargs.get("call_kind"))
@@ -177,6 +181,7 @@ def test_chat_engine_writes_no_usage_row_and_names_its_summary_call(monkeypatch)
     )
     engine.tools = _fake_tools(module.ToolResult, [])
     session = _session()
+    session.metadata_json = {"tool_budget": budget} if budget else {}
     db = _FakeDb(session)
     engine._db_factory = lambda: db
     engine._protector = None
@@ -188,7 +193,7 @@ def test_chat_engine_writes_no_usage_row_and_names_its_summary_call(monkeypatch)
     ))
 
     assert response.content == "Done."
-    assert kinds == [None, "summary"]
+    assert kinds == named
     assert usage_rows == []
 
 
