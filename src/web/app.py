@@ -51,10 +51,10 @@ NAVIGATION = (
     _group(
         'Memory',
         _link('🔎 Search', '/memory-search'),
-        _link('🧭 Directions', '/directions'),
         _family(
             '🗂️ Browse',
             _link('🧠 Memories', '/memories'),
+            _link('🧭 Directions', '/directions'),
             _link('🧬 Semantic', '/memory-explorer'),
             _link('📌 Working', '/working-memory'),
             _link('🗂️ By class', '/memory-browse'),
