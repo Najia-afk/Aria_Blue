@@ -101,6 +101,7 @@ ask:
   - /rate-limits/
 closed:
   - {start: /engine/chat/, why: "Chats, some of them private. What you may read of them comes with your turn; your agents' sessions with agent_manager__read_delegate_transcript."}
+  - {start: /editor/, why: "The door for the owner's code editor. It would ask you yourself."}
   - {start: /engine/sessions/, why: "The words of a session stay in it."}
   - {start: /export, why: "It holds everything, private chats too."}
   - {start: /social/telegram, why: "The owner's chat."}

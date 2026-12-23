@@ -693,7 +693,7 @@ Model `EngineChatSession`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_ecs_agent` (agent_id), `idx_ecs_status` (status), `idx_ecs_created` (created_at), `idx_ecs_updated_desc` (updated_at), `idx_ecs_session_type` (session_type), `idx_ecs_status_updated` (status, updated_at)
-- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/conversation_summary.py` (update); `aria_engine/private_session.py` (update, delete); `aria_engine/roundtable.py` (insert, update); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert, update); `src/api/delegation_control.py` (update); `src/api/delegation_view.py` (insert); `src/api/routers/engine_chat.py` (update); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (insert, update)
+- Written by: `aria_engine/auto_session.py` (update); `aria_engine/chat_engine.py` (insert, update); `aria_engine/conversation_summary.py` (update); `aria_engine/private_session.py` (update, delete); `aria_engine/roundtable.py` (insert, update); `aria_engine/session_isolation.py` (insert, update, delete); `aria_engine/session_manager.py` (insert, update, delete); `aria_engine/streaming.py` (update); `aria_engine/swarm.py` (insert, update); `src/api/delegation_control.py` (update); `src/api/delegation_view.py` (insert); `src/api/routers/editor.py` (update); `src/api/routers/engine_chat.py` (update); `src/api/routers/engine_roundtable.py` (delete); `src/api/routers/engine_sessions.py` (update); `src/api/routers/ticket_queue.py` (insert, update)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/session_isolation.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
 
 ### aria_engine.chat_turn_origins
@@ -717,7 +717,7 @@ Model `EngineChatMessage`.
 - Foreign keys: `session_id` → `aria_engine.chat_sessions.id` (on delete CASCADE)
 - Unique: (`session_id`, `id`)
 - Indexes: `idx_ecm_agent` (agent_id), `uq_ecm_session_client_message_id_user` (session_id, client_message_id), `idx_ecm_session` (session_id), `idx_ecm_role` (role), `idx_ecm_created` (created_at), `idx_ecm_client_message_id` (client_message_id), `idx_ecm_session_created` (session_id, created_at)
-- Written by: `aria_engine/chat_engine.py` (insert); `aria_engine/durable_turns.py` (insert); `aria_engine/private_session.py` (delete); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert); `aria_engine/session_manager.py` (insert, delete); `aria_engine/streaming.py` (insert); `aria_engine/swarm.py` (insert); `src/api/routers/engine_roundtable.py` (delete)
+- Written by: `aria_engine/chat_engine.py` (insert); `aria_engine/durable_turns.py` (insert); `aria_engine/private_session.py` (delete); `aria_engine/roundtable.py` (insert); `aria_engine/session_isolation.py` (insert); `aria_engine/session_manager.py` (insert, delete); `aria_engine/streaming.py` (insert); `aria_engine/swarm.py` (insert); `src/api/routers/editor.py` (insert); `src/api/routers/engine_roundtable.py` (delete)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/private_session.py`, `aria_engine/session_manager.py`, `src/api/routers/engine_roundtable.py`
 
 ### aria_engine.chat_turn_completions

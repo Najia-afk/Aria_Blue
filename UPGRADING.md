@@ -84,6 +84,12 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.3.0 (23 December 2026)
+
+From 4.2.0: restart API, engine and brain; no image has to be rebuilt and nothing is required.
+
+- **Editor access** is new and off. To use it, set `ARIA_EDITOR_ACCESS=true` and recreate `aria-api` ([guide](docs/operations/editor.md)).
+
 ### 4.2.0 (23 December 2026)
 
 From 4.1.0: restart API, engine, brain and web; no image has to be rebuilt.

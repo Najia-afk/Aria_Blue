@@ -105,6 +105,7 @@ EXEMPT_ENDPOINTS = {
 # All /api/* routes are internal — called by Aria's own skills from within
 # the Docker network.  External input is validated by Pydantic schemas.
 EXEMPT_PREFIXES = (
+    "/editor",  # code, which the scan takes for an attack
     "/engine/cron",
     "/engine/chat",
     "/engine/sessions",

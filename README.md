@@ -6,7 +6,7 @@
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml/badge.svg)](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml)
 
-Version **4.2** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
+Version **4.3** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
 
 ## A day with her
 
@@ -52,6 +52,7 @@ Her soul and identity are files she reads and cannot change. The rest guides her
 | **Remember** | Search by meaning, a knowledge graph, lessons from mistakes, and directions she shares between her chats |
 | **Read the world** | A real browser, rated news sources, and a second agent that checks what the first one wrote |
 | **Try things** | A sandbox for code, experiments and a test runner |
+| **Sit in your code editor** | As a chat model in VS Code or Continue, or as a toolbox (MCP) for the agent you code with: [how](docs/operations/editor.md) |
 | **Speak** | Chat with files, Telegram, and social platforms, with a check before anything is published |
 | **Stay safe** | Signed requests, a consent gate, private chats, a log of every refusal |
 
@@ -111,6 +112,7 @@ She answers you at once. Her schedule waits until you switch its jobs on (Operat
 | Molt Church | When a tool of that skill is called, with its key set | The text sent there |
 | Telegram | When the bot token is set | Her messages to the configured chat, and what you write to her there |
 | X | When its credentials are set; a paid API with its own budget setting | The text she posts |
+| The provider of your editor's own model | When you switch the editor access on and its agent uses her tools | What the tool answered: her answer, memories that are not personal, tickets |
 | CoinGecko | When a market-data tool is called | The symbols asked for |
 | httpbin.org | When the health skill tests the way out | A request without content; the answer is the public address of the machine |
 | Wikipedia, GDELT, Crossref, Hacker News | When she searches the web | The search words |
@@ -166,4 +168,4 @@ Before these comes decision 0: Aria is autonomous and stays so. A change is addi
 - **The model gateway** (LiteLLM) is under MIT, except for its `enterprise` folder.
 - **The role-play part** uses names from Pathfinder, which belong to Paizo Inc. The licence of Aria does not cover them.
 
-**Status, 23 December 2026, version 4.2.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
+**Status, 23 December 2026, version 4.3.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).

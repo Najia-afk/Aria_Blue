@@ -799,6 +799,7 @@ from routers.engine_focus import router as engine_focus_router, seed_when_empty
 from routers.team import router as team_router
 from routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
 from routers.engine_chat import register_engine_chat, configure_engine
+from routers.editor import router as editor_router
 from routers.artifacts import router as artifacts_router
 from routers.artifact_index import router as artifact_index_router
 from routers.results import router as results_router
@@ -878,6 +879,8 @@ app.include_router(engine_sessions_router, dependencies=_api_deps)
 # keys, while peer operations use only their scoped actor credential.
 app.include_router(engine_actors_router)
 app.include_router(chat_attachments_router, dependencies=_api_deps)
+# Its own door (require_editor): off unless switched on; editors send the key as Bearer.
+app.include_router(editor_router, dependencies=[Depends(log_operator_action)])
 app.include_router(engine_agent_metrics_router, dependencies=_api_deps)
 app.include_router(engine_agents_router, dependencies=_api_deps)
 app.include_router(engine_focus_router, dependencies=_api_deps)

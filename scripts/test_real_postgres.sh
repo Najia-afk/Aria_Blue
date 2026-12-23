@@ -41,7 +41,7 @@ export PGHOST="${DIR}/socket" PGPORT=56479 PGUSER=aria_fixture_admin PGDATABASE=
 cd "${ROOT}"
 export ARIA_PROVENANCE_TEST_SOCKET="${DIR}/socket" PYTHONDONTWRITEBYTECODE=1
 # --noconftest: the conftest of the host suite puts stand-ins in the place of the database package.
-FILES="test_chat_turn_provenance_postgres test_chat_delegation_queue_postgres test_chat_delegation_real_postgres test_memory_refresh_postgres test_conversations_postgres test_conversation_summary_postgres test_memory_flow_postgres test_directions_postgres test_team_postgres test_one_list_postgres test_orchestration_postgres"
+FILES="test_chat_turn_provenance_postgres test_chat_delegation_queue_postgres test_chat_delegation_real_postgres test_memory_refresh_postgres test_conversations_postgres test_conversation_summary_postgres test_memory_flow_postgres test_directions_postgres test_team_postgres test_one_list_postgres test_orchestration_postgres test_editor_postgres"
 for file in ${ARIA_PG_FILES:-${FILES}}; do
     "${PYTHON}" -m pytest -q --noconftest -p no:cacheprovider -W ignore "tests/unit/${file}.py" "$@"
 done

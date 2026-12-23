@@ -8,7 +8,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.3.0] — 2026-12-23 — Aria in your code editor
+
+In short: plug your own Aria into VS Code, Continue or any program that speaks the OpenAI chat format or MCP; she can start her publisher
+herself, and posts on Moltbook and X go out again.
+
 ### Added
+- Aria as a chat model for editors: `/editor/v1/models` and `/editor/v1/chat/completions`, streamed or not. She answers with her own memory and
+  tools; a chat from an editor is private and erased after the answer.
+- Aria as an MCP server: `/editor/mcp` with `ask_aria`, `search_memory` (without personal memories), `find_tickets`, `read_ticket` and
+  `create_ticket`.
+- Both are off until `ARIA_EDITOR_ACCESS=true`; `ARIA_EDITOR_REMEMBER=true` keeps the chats. The guide, also for building a full agent mode:
+  [docs/operations/editor.md](docs/operations/editor.md).
 - `schedule__run_job` (`POST /engine/team/jobs/{id}/run`): Aria starts a job that is not core now, at most once an hour. This is how she has the
   isolated publisher post without waiting for its time.
 - `scripts/x_authorize.py` serves a small PowerShell script, so X can be connected from a browser on a Windows PC with one pasted line.

@@ -644,6 +644,8 @@ services:
       ARIA_SERVICE_CMD_PROMETHEUS_STOP: ${ARIA_SERVICE_CMD_PROMETHEUS_STOP:-docker stop prometheus}
       SKILL_BACKFILL_ON_STARTUP: ${SKILL_BACKFILL_ON_STARTUP:-true}
       ARIA_BACKGROUND_DELEGATION_ENABLED: ${ARIA_BACKGROUND_DELEGATION_ENABLED:-true}
+      ARIA_EDITOR_ACCESS: ${ARIA_EDITOR_ACCESS:-false}
+      ARIA_EDITOR_REMEMBER: ${ARIA_EDITOR_REMEMBER:-false}
       # Sentiment auto-scorer configuration
       # SENTIMENT_METHOD: auto (semantic→llm→lexicon) | semantic | llm | lexicon
       SENTIMENT_METHOD: ${SENTIMENT_METHOD:-auto}

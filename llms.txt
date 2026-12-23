@@ -6,6 +6,7 @@ Good to know:
 
 - Built with Python 3.14, FastAPI, Flask, PostgreSQL with pgvector, and LiteLLM. She thinks with free models through OpenRouter; memory search uses a local model.
 - The dashboard has no login. It must never be reachable from the internet.
+- She can be used from a code editor, as an OpenAI-compatible chat model and as an MCP server; off by default: docs/operations/editor.md
 - After a vote of her agents she can add personas, agents and scheduled jobs. Tools and guides are offers; hard rules are only what the code holds.
 - On a new installation the scheduled jobs are off, to protect the owner's free requests. The owner switches them on.
 - `aria_souvenirs/` and `docs/archive/` are old records. They do not describe the present state.

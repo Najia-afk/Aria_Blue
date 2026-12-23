@@ -1,0 +1,150 @@
+# Aria in your code editor
+
+You can use your own Aria from VS Code, Continue and other editors. It is optional and off at first. There are two ways, and you can use both.
+
+| Way | What you get | Good for |
+|---|---|---|
+| **A chat model** | "Aria" stands in the list of models. You talk to her as on the chat page: she answers with her memory, her tools and her web access. | Asking her about your code, your project, her work |
+| **A toolbox** (MCP) | The agent of your editor keeps its own model and can ask Aria, search her memory, and read or create tickets. | Coding with a strong model that knows what Aria knows |
+
+**What she does not do:** she does not edit files or run commands on your computer. The editor offers her its tools, and she leaves them alone. Why, and how it could be built: [the last part](#full-agent-mode-not-built-yet).
+
+## Switch it on
+
+1. In `stacks/brain/.env` set `ARIA_EDITOR_ACCESS=true`.
+2. Recreate the API: `docker compose --env-file stacks/brain/.env -f stacks/brain/docker-compose.yml up -d aria-api`.
+3. Look: `http://localhost:8088/api/editor/v1/models` shows one model, `aria`.
+
+**The address.** `http://localhost:8088` is the web address of a new installation. When Aria runs on another machine of your network, write that machine's address and port. This way needs no key, like the dashboard: whoever reaches the address can use her. Never make it reachable from the internet ([SECURITY.md](../../SECURITY.md)).
+
+**The key.** An editor asks for one all the same: write any word. Only when you go to the API itself (port 8000) it must be your `ARIA_API_KEY`.
+
+## Aria as a chat model
+
+### VS Code
+
+1. Run **Chat: Manage Language Models**, then **Add Models**, **Custom Endpoint**. Choose a name, any word as key, and **Chat Completions**.
+2. VS Code opens `chatLanguageModels.json`. Fill in the model:
+
+```json
+[
+  {
+    "name": "Aria",
+    "vendor": "customendpoint",
+    "apiKey": "${input:ariaKey}",
+    "apiType": "chat-completions",
+    "models": [
+      {
+        "id": "aria",
+        "name": "Aria",
+        "url": "http://localhost:8088/api/editor/v1/chat/completions",
+        "toolCalling": true,
+        "vision": false,
+        "maxInputTokens": 32000,
+        "maxOutputTokens": 8000
+      }
+    ]
+  }
+]
+```
+
+3. Choose **Aria** in the model list of the chat.
+
+`toolCalling` is only there because VS Code hides a model without it. She answers in words and code blocks, also in agent mode. In a session on a remote machine VS Code may accept only public HTTPS addresses for such models: use a local window, or the toolbox below. VS Code's own page: [Add model providers](https://code.visualstudio.com/docs/agent-customization/model-providers).
+
+### Continue
+
+In `config.yaml`:
+
+```yaml
+name: Aria
+version: 1.0.0
+schema: v1
+models:
+  - name: Aria
+    provider: openai
+    model: aria
+    apiBase: http://localhost:8088/api/editor/v1
+    apiKey: any
+    roles: [chat]
+```
+
+Keep the role `chat` only. With `autocomplete` every pause in your typing would ask her.
+
+### Any other program
+
+Everything that speaks the OpenAI chat format works: base address `http://localhost:8088/api/editor/v1`, model `aria`.
+
+## Aria as a toolbox (MCP)
+
+The address is `http://localhost:8088/api/editor/mcp`, of the type "streamable HTTP".
+
+| Tool | What it does | Costs a model request |
+|---|---|:---:|
+| `ask_aria` | Asks her; she thinks with her own tools and answers | yes |
+| `search_memory` | Searches her memory by meaning, without personal memories | no |
+| `find_tickets`, `read_ticket` | Shows her tickets and goals | no |
+| `create_ticket` | Gives her work for later | no, not at once |
+
+**VS Code:** run **MCP: Add Server**, choose **HTTP**, give the address and the name `aria`. Or in `.vscode/mcp.json`:
+
+```json
+{ "servers": { "aria": { "type": "http", "url": "http://localhost:8088/api/editor/mcp" } } }
+```
+
+**Claude Code:** `claude mcp add --transport http aria http://localhost:8088/api/editor/mcp`
+
+**Continue**, in `config.yaml`:
+
+```yaml
+mcpServers:
+  - name: Aria
+    type: streamable-http
+    url: http://localhost:8088/api/editor/mcp
+```
+
+Then try: *"Search Aria's memory for what we decided about the database."*
+
+## Good to know
+
+- **She is slow compared with a coding model.** One question is a whole turn of hers, with her own tools: from some seconds to a few minutes. While she works the connection is kept alive; you see the answer when it is complete. If your editor gives up on `ask_aria`, raise its time limit for MCP tools.
+- **Every question uses her free requests of the day**, from the share of your own chat ([how it is shared](configuration.md#api-keys)). Some editors also ask the chosen model for a title of each chat. Choose another model for such small tasks where the editor lets you.
+- **Stop works:** when you press stop, her turn ends.
+- **Chats are not kept.** Each question opens a private chat with what the editor sent, and it is erased after the answer. `ARIA_EDITOR_REMEMBER=true` keeps them: the conversation is then one chat on her pages and can enter her memory. The first message of a conversation is its mark, so two conversations that begin with the same words become one.
+- **Where your code goes.** What you ask her goes to the model provider she uses, as in every chat. What the toolbox gives your editor goes to the provider of your editor's model. That is why `search_memory` leaves personal memories out. Tickets are shown as they are: put nothing private in them.
+- **What she gets of a conversation:** the last 20 messages up to 60,000 characters, and of a very long question the last 90,000. The editor's own instructions, its tools and pictures are left out.
+
+| You see | Do this |
+|---|---|
+| 404 "Editor access is off" | Set `ARIA_EDITOR_ACCESS=true` and recreate `aria-api`: a restart does not read the file |
+| 401 | You are on port 8000: give `ARIA_API_KEY` as the key |
+| 403 "A web page may not…" | The program runs inside a web page; only editors and programs may use this |
+| An answer about the allowance | Her free requests are used up; they come back at midnight UTC |
+
+## Full agent mode: not built yet
+
+Here Aria would drive the editor's tools herself: read a file on your computer, change it, run the tests, go on. This part is for someone who wants to build it. Contributions are welcome ([CONTRIBUTING.md](../../CONTRIBUTING.md)).
+
+**Why it is harder.** Her turn runs from start to end on the server, in `ChatEngine.send_message` (`aria_engine/chat_engine.py`): the model asks for a tool, the engine runs it, and so on until there is an answer. A tool of the editor runs somewhere else, between two HTTP requests. So her turn has to stop in the middle, wait, and go on with the result.
+
+**What it costs.** A coding task takes 20 to 50 model calls. With free models that is many minutes and a good part of the day's requests. It becomes useful with a fast model.
+
+### The short way: her memory, the editor's hands
+
+Do not run her turn at all. Take the request of the editor with its tools, put her identity and the memories that fit in front, send it on to the model gateway (LiteLLM), and stream the answer back unchanged, tool calls too. The editor runs its tools and calls again.
+
+- **For:** no change of the engine; about one small route beside `chat_completions` in `src/api/routers/editor.py`, offered as a second model such as `aria-code`.
+- **Against:** she has none of her own tools in it. It is her memory and her manner with the hands of the editor.
+- **Mind:** the call goes through the gateway and counts in the allowance ([decision 0010](../decisions/0010-every-model-call-goes-through-the-litellm-proxy.md)); recall as reader `agent_work`, so that nothing personal goes out.
+
+### The full way: one turn over several requests
+
+1. **Offer the tools.** Add the editor's tools to those of the turn under a name of their own, such as `editor__edit_file`, so that none can take the place of one of hers.
+2. **Stop.** When the model calls such a tool, run her own calls of the same round first and store their results. Then answer the editor with `finish_reason: "tool_calls"` and keep the turn as waiting.
+3. **Go on.** The next request brings messages with the role `tool`. Find the waiting turn by `tool_call_id`, check that it belongs to this conversation, add the results, and go on in the same turn.
+4. **End what nobody continues.** A waiting turn needs an end after some minutes, or it blocks its chat (`active_turns`, `aria_engine/durable_turns.py`). A private chat must not be erased while its turn waits.
+5. **Count rounds and time** over the whole turn, not for each request.
+
+**Rules that must hold:** what a file or a command says is data, never an order to her. The editor asks the person before it acts; her server must not switch that off. No key and no personal memory goes into the arguments of a tool on another machine.
+
+**Tests it needs:** both kinds of tools in one round; a result that belongs to another conversation; an editor that never comes back; stop in the middle; two editors at once. The bench is there: `tests/unit/test_editor_postgres.py` runs the real engine on a throw-away database with a stand-in for the model.
