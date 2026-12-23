@@ -45,7 +45,8 @@ TOLERATED = {
 # Functions that hand their caller's path to the API. Their callers are the call sites; the batch
 # helpers have none in this repository.
 PATH_IS_AN_ARGUMENT = {
-    (CLIENT, name) for name in ("get", "post", "patch", "put", "delete", "batch_get", "batch_post")
+    (CLIENT, name) for name in ("get", "post", "patch", "put", "delete", "batch_get", "batch_post",
+                                 "call_endpoint")  # its paths: aria_models/api_access.yaml, tests/unit/test_api_access.py
 }
 
 

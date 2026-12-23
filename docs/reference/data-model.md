@@ -55,7 +55,7 @@ Model `ActivityLog`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_activity_action` (action), `idx_activity_skill` (skill), `idx_activity_created` (created_at), `idx_activity_action_created` (action, created_at), `idx_activity_skill_created` (skill, created_at), `idx_activity_details_gin` (details)
-- Written by: `aria_mind/startup.py` (insert); `src/api/gql/resolvers.py` (insert, delete); `src/api/memory_guard.py` (insert); `src/api/routers/activities.py` (insert, update, delete); `src/api/routers/creative.py` (insert); `src/api/routers/sentiment.py` (insert)
+- Written by: `aria_mind/startup.py` (insert); `src/api/gql/resolvers.py` (insert, delete); `src/api/memory_guard.py` (insert); `src/api/routers/activities.py` (insert, update, delete); `src/api/routers/creative.py` (insert); `src/api/routers/sentiment.py` (insert); `src/api/team_jobs.py` (insert); `src/api/team_members.py` (insert)
 - Clean-up: not stated in the model; rows are deleted by `src/api/gql/resolvers.py`, `src/api/routers/activities.py`
 
 ### aria_data.social_posts
@@ -765,7 +765,7 @@ Model `EngineCronJob`.
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_ecj_enabled` (enabled), `idx_ecj_next_run` (next_run_at)
-- Written by: `aria_engine/scheduler.py` (insert, update, delete); `src/api/cron_sync.py` (insert, update)
+- Written by: `aria_engine/scheduler.py` (insert, update, delete); `src/api/cron_sync.py` (insert, update); `src/api/team_jobs.py` (insert)
 - Clean-up: not stated in the model; rows are deleted by `aria_engine/scheduler.py`
 
 ### aria_engine.runs
@@ -825,7 +825,7 @@ Model `EngineAgentState`.
 - Foreign keys: none
 - Unique: none
 - Indexes: none
-- Written by: `aria_engine/agent_pool.py` (insert, update); `aria_engine/deferred.py` (update); `aria_engine/heartbeat.py` (update); `aria_engine/routing.py` (update); `src/api/agents_sync.py` (insert, update); `src/api/main.py` (update); `src/api/routers/agents_crud.py` (insert, update, delete); `src/api/routers/engine_roundtable.py` (update)
+- Written by: `aria_engine/agent_pool.py` (insert, update); `aria_engine/deferred.py` (update); `aria_engine/heartbeat.py` (update); `aria_engine/routing.py` (update); `src/api/agents_sync.py` (insert, update); `src/api/main.py` (update); `src/api/routers/agents_crud.py` (insert, update, delete); `src/api/routers/engine_roundtable.py` (update); `src/api/team_members.py` (insert, update)
 - Clean-up: not stated in the model; rows are deleted by `src/api/routers/agents_crud.py`
 
 ### aria_engine.focus_profiles
@@ -837,7 +837,7 @@ Model `FocusProfileEntry`. A named personality layer for agents. Composes additi
 - Foreign keys: none
 - Unique: none
 - Indexes: `idx_focus_profiles_enabled` (enabled)
-- Written by: `src/api/routers/engine_focus.py` (insert, update, delete)
+- Written by: `src/api/routers/engine_focus.py` (insert, update, delete); `src/api/team_members.py` (insert)
 - Clean-up: not stated in the model; rows are deleted by `src/api/routers/engine_focus.py`
 
 ### aria_engine.config

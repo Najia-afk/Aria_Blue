@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-416 routes. Every path is below the root path `/api` of the app.
+423 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -362,6 +362,7 @@ Included without a route of its own in `src/api/routers/`:
 | DELETE | `/knowledge-graph/auto-generated` | `delete_auto_generated` | api |
 | GET | `/knowledge-graph/traverse` | `graph_traverse` | api |
 | GET | `/knowledge-graph/search` | `graph_search` | api |
+| GET | `/knowledge-graph/who-can` | `who_can_do` | api |
 | GET | `/knowledge-graph/skill-for-task` | `find_skill_for_task` | api |
 | GET | `/knowledge-graph/query-log` | `get_query_log` | api |
 | GET | `/knowledge-graph/kg-traverse` | `kg_traverse` | api |
@@ -658,6 +659,17 @@ Included without a route of its own in `src/api/routers/`:
 | POST | `/sources` | `create_source` | api |
 | PATCH | `/sources/{source_id}` | `update_source` | api |
 | DELETE | `/sources/{source_id}` | `delete_source` | api |
+
+## src/api/routers/team.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| POST | `/engine/team/personas` | `add_persona` | api + _may_change_the_team |
+| POST | `/engine/team/agents` | `add_agent` | api + _may_change_the_team |
+| POST | `/engine/team/jobs` | `add_job` | api + _may_change_the_team |
+| PATCH | `/engine/team/jobs/{job_id}` | `switch_job` | api + _may_change_the_team |
+| DELETE | `/engine/team/jobs/{job_id}` | `delete_job` | api + _may_change_the_team |
+| DELETE | `/engine/team/{name}` | `retire` | api + _may_change_the_team |
 
 ## src/api/routers/telegram.py
 

@@ -48,11 +48,8 @@ SCHEDULE = ['api_client__get_jobs({})',
             'api_client__propose_improvement({"title": "<the job>", "description": "<what it runs, when, and why>"})']
 # No manifest registers these: a pipeline or code that calls one gets the same kind of answer.
 NOT_REGISTERED = [
-    (ScheduleSkill, "create_job", {"name": "nightly", "schedule": "every 1 hours", "action": "health_check"},
-     "create_job" + NOT_RUN + THE_OPERATORS, SCHEDULE),
     (ScheduleSkill, "enable_job", {"job_id": "job_1"}, "enable_job" + NOT_RUN + THE_OPERATORS, SCHEDULE),
     (ScheduleSkill, "disable_job", {"job_id": "job_1"}, "disable_job" + NOT_RUN + THE_OPERATORS, SCHEDULE),
-    (ScheduleSkill, "delete_job", {"job_id": "job_1"}, "delete_job" + NOT_RUN + THE_OPERATORS, SCHEDULE),
     (ScheduleSkill, "mark_job_run", {"job_id": "job_1", "success": True},
      "mark_job_run" + NOT_RUN + "the scheduler records each run itself; no route lets a skill mark a job as run.",
      ['api_client__get_jobs({})']),

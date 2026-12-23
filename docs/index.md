@@ -10,12 +10,17 @@ One row for every document of the repository, with the question it answers.
 
 | Document | The question it answers |
 |---|---|
-| [README.md](../README.md) | What is Aria, how is she built, what can she do, how do I start, what does she need and cost, where does my data go, and how do I change her safely? Its two screenshots are `docs/images/architecture.png` and `docs/images/tickets-activity.png`. |
-| [docs/operations/quickstart.md](operations/quickstart.md) | How do I get from a clone to a running instance and a first chat? The one procedure. |
+| [README.md](../README.md) | What is Aria, what can she do, how do I start, what does she need and cost, where does my data go, and under which licence? |
+| [docs/operations/quickstart.md](operations/quickstart.md) | How do I install her, step by step, and what do I do when something goes wrong? Also local models, Telegram, phone, update and removal. |
 | [CHANGELOG.md](../CHANGELOG.md) | What changed, and when? |
 | [UPGRADING.md](../UPGRADING.md) | What must I do when I move to a newer version? Schema steps, rebuilds and changed variables of each change set. |
 | [docs/OPERATOR_COMMANDS.md](OPERATOR_COMMANDS.md) | Which commands does the operator run: doctor, env generator, export, uninstall? |
-| [CONTRIBUTING.md](../CONTRIBUTING.md) | How do I set up for development, run the tests and propose a change? |
+| [CONTRIBUTING.md](../CONTRIBUTING.md) | How can I help? Set-up for development, tests, pull requests, licence of a contribution. |
+| [SECURITY.md](../SECURITY.md) | What are the known limits, and how do I report a security problem? |
+| [CODE_OF_CONDUCT.md](../CODE_OF_CONDUCT.md) | How do we treat each other here? |
+| [AGENTS.md](../AGENTS.md) | I am a coding assistant: what are the hard rules, and how do I test? Not to be confused with `aria_mind/AGENTS.md`, which defines Aria's own agents. |
+| [llms.txt](../llms.txt) | The short overview for language models that read this repository. |
+| [.github/PULL_REQUEST_TEMPLATE.md](../.github/PULL_REQUEST_TEMPLATE.md) | What does a pull request say? |
 
 ## Running it
 
@@ -29,7 +34,6 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [docs/operations/services.md](operations/services.md) | Which services run, from which images, on which ports? |
 | [docs/operations/host-services.md](operations/host-services.md) | Which model servers run on the host, how do they start at login, and how are their launchd or systemd units rendered? |
 | [docs/operations/runbook.md](operations/runbook.md) | Which command checks health, restarts a service, finds an error, exports an instance or uninstalls it? |
-| [docs/operations/ticket-agent-access.md](operations/ticket-agent-access.md) | What must be verified before propagating ticket skill access to existing agents? |
 | [DEPLOYMENT.md](../DEPLOYMENT.md) | Where did the deployment guide go? A pointer to the pages above. |
 | [deploy/README.md](../deploy/README.md) | Which host files are in the `deploy/` folder? |
 | [deploy/mac/MLX_SETUP.md](../deploy/mac/MLX_SETUP.md) | How do I run the local MLX model server on an Apple Silicon host? |
@@ -43,11 +47,9 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [ARCHITECTURE.md](../ARCHITECTURE.md) | How does Aria think, and how do the parts fit: layers, data path, memory, safety? |
 | [STRUCTURE.md](../STRUCTURE.md) | Which directory holds what? |
 | [API.md](../API.md) | How are the REST API, GraphQL and the dashboard organised, and which page is in which menu? |
-| [docs/API_ENDPOINT_INVENTORY.md](API_ENDPOINT_INVENTORY.md) | Which endpoints existed on 2026-02-26? A snapshot, superseded on 19 December 2026 by [docs/reference/api.md](reference/api.md). |
 | [src/api/db/MODELS.md](../src/api/db/MODELS.md) | What did the ORM models hold in February 2026? Superseded on 19 December 2026 by [docs/reference/data-model.md](reference/data-model.md). |
 | [MODELS.md](../MODELS.md) | How are models chosen and routed? |
 | [aria_models/README.md](../aria_models/README.md) | How does code load the model catalog? |
-| [docs/ANALYSIS_SYSTEM.md](ANALYSIS_SYSTEM.md) | How do sentiment analysis and memory compression work? Its part on pattern recognition is superseded: the note at its top says by what. |
 | [docs/RPG_SYSTEM.md](RPG_SYSTEM.md) | How does the role-play engine work? |
 | [docs/external-actor-contract.md](external-actor-contract.md) | How do independently authenticated peers discover scoped tasks, exchange/replay events, request Aria explicitly and retain attributable records without gaining operator authority? |
 
@@ -67,6 +69,7 @@ Written by `scripts/generate_reference_docs.py` from the owners named at the top
 | [docs/legal/third-party/images.md](legal/third-party/images.md) | Which container images are used, with which tags or digests and licence state? |
 | [docs/legal/third-party/models.md](legal/third-party/models.md) | Which local and hosted models are declared in the catalog? |
 | [docs/legal/third-party/front-end.md](legal/third-party/front-end.md) | Which vendored or remote front-end libraries are used? |
+| [docs/legal/vendored-licences.md](legal/vendored-licences.md) | What are the full licence texts of the JavaScript libraries kept in this repository? |
 | [docs/reference/data-model.md](reference/data-model.md) | Which tables exist, with which columns and keys, which code writes each, and what removes its rows? |
 
 ## Decisions
@@ -81,6 +84,7 @@ What the owner decided, written down once.
 | [docs/decisions/0008-modular-one-source-of-truth-nothing-hardcoded.md](decisions/0008-modular-one-source-of-truth-nothing-hardcoded.md) | Where does a fact live, and may it be typed twice? |
 | [docs/decisions/0009-every-store-states-its-retention-and-clean-up.md](decisions/0009-every-store-states-its-retention-and-clean-up.md) | What must a ticket that adds a store say? |
 | [docs/decisions/0010-every-model-call-goes-through-the-litellm-proxy.md](decisions/0010-every-model-call-goes-through-the-litellm-proxy.md) | May code call a model provider directly? |
+| [docs/decisions/0011-aria-is-published-under-apache-2-0.md](decisions/0011-aria-is-published-under-apache-2-0.md) | Under which licence is Aria published, and under which does a contribution come in? |
 
 ## Skills
 
@@ -107,7 +111,7 @@ Run-time input, not documentation: what the agents are told. They change only un
 
 ## Session prompts
 
-For development sessions, not for Aria. The review and audit prompts carry project facts of March 2026: take facts from the owners named at the top of this page.
+For development sessions with a coding assistant, not for Aria.
 
 | Document | The question it answers |
 |---|---|
@@ -119,15 +123,11 @@ For development sessions, not for Aria. The review and audit prompts carry proje
 | [prompts/sprint/working-with-aria.md](../prompts/sprint/working-with-aria.md) | When may a session ask Aria, and what does it read instead? |
 | [prompts/agent-workflow.md](../prompts/agent-workflow.md) | How does a session plan, verify and record lessons? |
 | [tasks/lessons.md](../tasks/lessons.md) | What did earlier sessions learn? Grouped by theme. |
-| [prompts/ARIA_AAA_SYSTEM_REVIEW_SWARM.md](../prompts/ARIA_AAA_SYSTEM_REVIEW_SWARM.md) | How is the whole system reviewed? |
-| [prompts/ARIA_PROJECT_REVIEW_SWARM.md](../prompts/ARIA_PROJECT_REVIEW_SWARM.md) | The shorter full-project review. |
-| [prompts/ARIA_P0_ARCHITECTURE_REVIEW_COMPLETE.md](../prompts/ARIA_P0_ARCHITECTURE_REVIEW_COMPLETE.md) | The deep architecture review. |
-| [prompts/SKILL_AUDIT_SPRINT.md](../prompts/SKILL_AUDIT_SPRINT.md) | How are the skills audited? |
-| [prompts/PO_DOC_IMPLEMENTATION_GAP_ANALYSIS.md](../prompts/PO_DOC_IMPLEMENTATION_GAP_ANALYSIS.md) | How are the documents compared with the implementation? |
-| [prompts/PO_MEGA_REPO_CLEANUP_PROMPT_V2.md](../prompts/PO_MEGA_REPO_CLEANUP_PROMPT_V2.md) | How is the repository cleaned up? |
 | `prompts/rpg/*.md` | What is each role-play agent told? |
 
 ## Published texts
+
+They tell of their date. The `.html` files in `articles/` are web pages: open them in a browser.
 
 | Document | The question it answers |
 |---|---|
@@ -151,5 +151,8 @@ Records. Nothing here is maintained; each says so in its first line and points b
 | [docs/archive/SKILL_CREATION_GUIDE.md](archive/SKILL_CREATION_GUIDE.md) | The skill tutorial written before auto-wiring | [aria_skills/HOW_TO_ADD_A_SKILL.md](../aria_skills/HOW_TO_ADD_A_SKILL.md) |
 | [docs/archive/DEPLOYMENT_2026-12-18.md](archive/DEPLOYMENT_2026-12-18.md) | The parts of the deployment guide that no page took over: the deploy to a remote host, the variable tables, the script runner, the checklists | [docs/operations/deploy.md](operations/deploy.md) |
 | [docs/archive/STRUCTURE_2026-02-24.md](archive/STRUCTURE_2026-02-24.md) | The full directory tree with counts and module lists, last checked against the files on 2026-02-24 | [STRUCTURE.md](../STRUCTURE.md) |
+| [docs/archive/API_ENDPOINT_INVENTORY.md](archive/API_ENDPOINT_INVENTORY.md) | The API routes of 26 February 2026 | [docs/reference/api.md](reference/api.md) |
+| [docs/archive/ANALYSIS_SYSTEM.md](archive/ANALYSIS_SYSTEM.md) | Sentiment, patterns and memory compression as they worked in February 2026 | [docs/reference/tools.md](reference/tools.md) |
+| [docs/archive/ticket-agent-access.md](archive/ticket-agent-access.md) | The plan of one operation on the maintainer's system, December 2026 | no longer needed |
 
 `docs/archive/system_prompt.txt` is a prompt of February 2026 that nothing reads.

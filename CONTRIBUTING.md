@@ -1,8 +1,15 @@
-# Contributing to Aria Blue ⚡️
+# Contributing
 
-Thank you for your interest in contributing to Aria Blue. This guide covers development setup, architecture rules, and contribution standards.
+Thank you for wanting to help. You do not have to be an expert. A clear report of a problem, a better sentence in a document, or a test on a system we do not have (Linux, Windows with WSL, Ollama) is real help.
 
----
+- **Something does not work, or you have an idea:** open an [issue](https://github.com/Najia-afk/Aria_Blue/issues).
+- **A security problem:** not in public, please. See [SECURITY.md](SECURITY.md).
+- **A small change:** send a pull request.
+- **A big change:** open an issue first, so that nobody works for nothing. Aria has a direction of her own, and some ideas do not fit: [the decisions](docs/decisions/README.md).
+
+One person looks at everything in their free time. It may take a while. Please be kind: [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
+
+**Licence of your work.** What comes in goes out under the same licence. With a pull request you give your work under [Apache-2.0](LICENSE), and you say that you have the right to do so. There is nothing to sign. Do not bring in code, text or pictures of others without saying where they come from and under which licence. If an AI helped you, that is fine: you are still the one who has read it and answers for it.
 
 ## Development Setup
 
@@ -11,13 +18,12 @@ Thank you for your interest in contributing to Aria Blue. This guide covers deve
 | Requirement | Version | Notes |
 |-------------|---------|-------|
 | **Python** | 3.14+ | Required for all engine and skill code |
-| **Docker** & **Docker Compose** | Latest stable | Full stack runs in containers |
-| **PostgreSQL** | the `aria-db` image in `stacks/brain/docker-compose.yml` | Via Docker (aria-db service) |
+| **Docker** with Compose | Latest stable | Only to run Aria herself |
 | **Git** | 2.x+ | Version control |
 
 ### Quick Start
 
-Start from a clone with the stack running: both are the [quick start](docs/operations/quickstart.md), the one page that holds those steps. Then, for development on the host:
+Getting the files and starting Aria is the [quick start](docs/operations/quickstart.md). The host suite needs no running Aria. For development on your computer:
 
 ```bash
 # 1. Create virtual environment
@@ -81,18 +87,12 @@ One guide tells how to write a skill: [aria_skills/HOW_TO_ADD_A_SKILL.md](aria_s
 - [ ] The host suite passes locally ([Running Tests](#running-tests))
 - [ ] Architecture rules respected (no cross-layer imports)
 - [ ] New skills follow `SKILL_STANDARD.md`
-- [ ] Documentation updated (SKILLS.md, TOOLS.md, API.md as needed)
+- [ ] Documents updated, and the generated pages made again (`python scripts/generate_reference_docs.py`)
 - [ ] No hardcoded model names or secrets
 - [ ] Type annotations on all public functions
 - [ ] Docstrings on all public classes and methods
 
-### PR Size Guidelines
-
-| Size | Lines Changed | Review Time |
-|------|--------------|-------------|
-| Small | < 100 | Quick review |
-| Medium | 100–500 | Standard review |
-| Large | 500+ | Split if possible |
+Small pull requests are read sooner. Split a change of more than about 500 lines if you can.
 
 ---
 
@@ -190,7 +190,7 @@ Which directory holds what: [STRUCTURE.md](STRUCTURE.md). Every document, with t
 
 - **Architecture questions**: See `ARCHITECTURE.md`
 - **Skill development**: See `aria_skills/HOW_TO_ADD_A_SKILL.md` and `aria_skills/SKILL_STANDARD.md`
-- **API reference**: See `API.md` and `docs/API_ENDPOINT_INVENTORY.md`
+- **API reference**: See `API.md` and `docs/reference/api.md`
 - **Running and deploying**: See `docs/operations/`
 - **Decisions and standing rules**: See `docs/decisions/`
 - **Model routing**: See `MODELS.md`

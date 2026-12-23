@@ -131,7 +131,7 @@ def test_every_process_start_gives_the_same_list_at_a_limit_that_cuts():
 
     assert len(lists) == 1
     wired = json.loads(lists.pop())
-    assert len(wired[ORCHESTRATOR]) == 25 and set(ORCHESTRATOR_SKILLS) - set(wired[ORCHESTRATOR]) == {"hourly_goals", "tickets"}
+    assert len(wired[ORCHESTRATOR]) == 25 and set(ORCHESTRATOR_SKILLS) - set(wired[ORCHESTRATOR]) == {"schedule", "tickets"}
 
 
 @pytest.mark.parametrize("value", [None, 25])
@@ -151,8 +151,8 @@ def test_a_second_start_from_the_stored_list_changes_nothing(limit, value):
 
 @pytest.mark.parametrize("value, falls_off", [
     (26, ["tickets"]),                                                   # what she held before S-225, whole
-    (25, ["hourly_goals", "tickets"]),                                   # the limit until S-292
-    (23, ["hourly_goals", "performance", "pipeline_skill", "tickets"]),  # most tools first; `schedule` has the fewest
+    (25, ["schedule", "tickets"]),                                       # the limit until S-292
+    (23, ["hourly_goals", "performance", "schedule", "tickets"]),        # most tools first
 ])
 def test_at_a_lower_limit_the_skills_of_the_highest_layer_with_the_most_tools_fall_off(limit, caplog, value, falls_off):
     limit(value)

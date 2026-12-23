@@ -698,7 +698,7 @@ CREATE TABLE kg_relationships (
 
 ```bash
 # Clone repo
-git clone https://github.com/Najia-afk/Aria_moltbot.git
+git clone https://github.com/Najia-afk/Aria_Blue.git
 cd Aria_moltbot
 
 # Create .env

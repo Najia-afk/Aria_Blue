@@ -8,7 +8,7 @@ Every 15 min: **check → select → act → log → complete**. How many steps 
 |------|-----------|-----------|
 | **Step 1** – Check | Get active goals | `api_client__get_goals({"status":"in_progress","limit":5})` |
 | **Step 2** – Select | nearest deadline → highest priority (1=urgent) → most progress; if blocked → next goal | — |
-| **Step 3** – Act | One step at a time on the unmet criteria: do it yourself with your own tools, or delegate it and wait for the answer | — |
+| **Step 3** – Act | One step at a time on the unmet criteria: ask whose craft it is, hand it to that agent in the background and go on, or do it yourself with your own tools | — |
 | **Step 4** – Log | Update progress + log activity | `update_goal({...,"progress":50})` + `create_activity({"action":"goal_work",...})` |
 | **Step 5** – Complete | if progress ≥ 100 → mark complete → create new goal immediately | `update_goal({...,"status":"completed"})` |
 

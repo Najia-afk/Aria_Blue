@@ -13,7 +13,7 @@ Endpoints:
 """
 import logging
 import os
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any
 
 import httpx
@@ -328,8 +328,23 @@ async def update_cron_job(
     if not updated:
         raise HTTPException(status_code=404, detail=f"Job {job_id!r} not found")
 
+    if "enabled" in updates:
+        await _keep_switch(job_id, bool(updates["enabled"]))
     job = await scheduler.get_job(job_id)
     return _as_response(job)
+
+
+async def _keep_switch(job_id: str, on: bool) -> None:
+    """The switch pressed on the page outlives a restart, where the file would decide again."""
+    from aria_engine.job_attributes import PAUSED_KEY
+    from db import AsyncSessionLocal
+    from db.models import EngineCronJob
+
+    async with AsyncSessionLocal() as db:
+        if (row := await db.get(EngineCronJob, job_id)) is not None:
+            held = {key: value for key, value in (row.metadata_json or {}).items() if key != PAUSED_KEY}
+            row.metadata_json = held if on else {**held, PAUSED_KEY: {"by": "owner", "at": datetime.now(timezone.utc).isoformat()}}
+            await db.commit()
 
 
 @router.delete("/{job_id}", status_code=204)

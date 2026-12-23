@@ -49,18 +49,23 @@ class ScheduleSkill(BaseSkill):
         return self._status
     
     @logged_method()
-    async def create_job(
-        self,
-        name: str,
-        schedule: str,  # cron-like or "every X minutes/hours"
-        action: str | None = None,
-        params: dict | None = None,
-        enabled: bool = True,
-        **kwargs,
-    ) -> SkillResult:
-        """Create a scheduled job. Not available: cron jobs are registered by the operator."""
-        return SkillResult.fail(AriaAPIClient._schedule_not_changed("create_job"))
-    
+    async def create_job(self, name: str, schedule: str, text: str, agent: str = "aria", max_minutes: int = 5,
+                         roundtable_id: str | None = None, emoji: str = "🗓️") -> SkillResult:
+        """Add a job of your own, after a roundtable voted for it."""
+        return await self._api.post("/engine/team/jobs", data={
+            "name": name, "schedule": schedule, "text": text, "agent": agent, "max_minutes": max_minutes,
+            "roundtable_id": roundtable_id, "emoji": emoji})
+
+    @logged_method()
+    async def switch_job(self, job_id: str, on: bool, reason: str) -> SkillResult:
+        """Pause a job that is not core, or let it run again."""
+        return await self._api.patch(f"/engine/team/jobs/{job_id}", data={"on": on, "reason": reason})
+
+    @logged_method()
+    async def delete_job(self, job_id: str) -> SkillResult:
+        """Delete a job you added yourself."""
+        return await self._api.delete(f"/engine/team/jobs/{job_id}")
+
     @logged_method()
     async def get_job(self, job_id: str) -> SkillResult:
         """Get a specific job."""
@@ -115,11 +120,6 @@ class ScheduleSkill(BaseSkill):
     async def disable_job(self, job_id: str) -> SkillResult:
         """Disable a job. Not available: cron jobs are registered by the operator."""
         return SkillResult.fail(AriaAPIClient._schedule_not_changed("disable_job"))
-    
-    @logged_method()
-    async def delete_job(self, job_id: str) -> SkillResult:
-        """Delete a job. Not available: cron jobs are registered by the operator."""
-        return SkillResult.fail(AriaAPIClient._schedule_not_changed("delete_job"))
     
     @logged_method()
     async def get_due_jobs(self) -> SkillResult:

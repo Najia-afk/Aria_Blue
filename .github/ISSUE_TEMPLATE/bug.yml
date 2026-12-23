@@ -1,0 +1,33 @@
+name: Something does not work
+description: Tell us what went wrong
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. Please take keys, passwords and private chats out of everything you paste.
+        A security problem? Do not write it here: use Security, then "Report a vulnerability".
+  - type: textarea
+    id: what
+    attributes:
+      label: What did you do, and what happened?
+      description: If you were installing, say which step of the quick start.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What did you expect?
+  - type: input
+    id: system
+    attributes:
+      label: Your system
+      placeholder: macOS 15 with Apple chip, Docker Desktop, 16 GB, Aria 4.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: log
+    attributes:
+      label: Messages
+      description: "For example the end of: docker logs --tail 50 aria-api"
+      render: text

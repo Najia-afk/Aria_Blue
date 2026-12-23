@@ -128,6 +128,8 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
             "rate_limit": rate_limit if isinstance(rate_limit, dict) else {},
             "mind_files": mind_files,
             "isolated": data.get("isolated") is True,
+            # What it is asked for, in words: read by who_can.py and by the line about the team (aria_engine/team.py)
+            "good_for": " ".join(str(data.get("good_for") or "").split()),
             # The focuses whose tasks are delegated to this agent; none: never a delegate (S-255)
             "delegate_focus": [str(f).lower() for f in delegate_focus] if isinstance(delegate_focus, list) else [],
         })
@@ -136,6 +138,9 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
 
 
 _declared: tuple[Path, float, dict[str, dict[str, Any]]] | None = None
+# What she added to her team herself (src/api/team_members.py), read from the table by load_added().
+_added_agents: dict[str, dict[str, Any]] = {}
+_added_focus: dict[str, list[str]] = {}
 
 
 def declared_agents() -> dict[str, dict[str, Any]]:
@@ -150,7 +155,35 @@ def declared_agents() -> dict[str, dict[str, Any]]:
     if _declared is None or _declared[:2] != (md_path, changed):
         agents = _parse_agents_md(md_path.read_text(encoding="utf-8"))
         _declared = (md_path, changed, {a["agent_id"]: a for a in agents})
-    return _declared[2]
+    if not _added_agents and not _added_focus:
+        return _declared[2]
+    team = {**_added_agents, **_declared[2]}  # the file wins: an added agent never replaces a declared one
+    for agent_id, focuses in _added_focus.items():
+        if (agent := team.get(agent_id)) and agent.get("delegate_focus") and not agent.get("isolated"):
+            team[agent_id] = {**agent, "added_focus": focuses,
+                              "delegate_focus": list(dict.fromkeys([*agent["delegate_focus"], *focuses]))}
+    return team
+
+
+async def load_added(db) -> None:
+    """Read the personas and agents she added, at the start and after each change."""
+    global _added_agents, _added_focus
+    from db.models import EngineAgentState
+
+    rows = (await db.execute(select(EngineAgentState).where(EngineAgentState.enabled.is_(True)))).scalars().all()
+    agents, focuses = {}, {}
+    for row in rows:
+        held = row.metadata_json if isinstance(row.metadata_json, dict) else {}
+        if added := held.get("added"):
+            agents[row.agent_id] = {
+                "agent_id": row.agent_id, "display_name": row.display_name or row.agent_id, "agent_type": "sub_agent",
+                "parent_agent_id": "aria", "focus_type": row.focus_type, "skills": list(row.skills or []), "capabilities": [],
+                "mind_files": held.get("mind_files", []), "isolated": False, "added": True,
+                "good_for": added.get("good_for", ""), "delegate_focus": [row.agent_id],
+            }
+        if names := [one["focus"] for one in held.get("added_focus", [])]:
+            focuses[row.agent_id] = names
+    _added_agents, _added_focus = agents, focuses
 
 
 async def sync_agents_from_markdown(

@@ -102,11 +102,9 @@ SEED_PROFILES: list[dict[str, Any]] = [
         "temperature_delta": -0.1,
         "expertise_keywords": ["strategy", "plan", "coordinate", "orchestrate", "decide", "priority", "goal", "overview"],
         "system_prompt_addon": (
-            "You are in ORCHESTRATOR focus. Be strategic and concise. "
-            "Prioritise decisions over explanation. Every response should "
-            "surface the single most important next action. Delegate domain "
-            "tasks to specialists — do not execute them yourself. "
-            "Max verbosity: 2 paragraphs."
+            "You are in ORCHESTRATOR focus: yourself, adaptive. You can do most things on your own and have a "
+            "team beside you; take whichever serves the task. Keep the whole in view, prefer deciding to explaining, "
+            "and say what comes next. As long as it needs to be, no longer."
         ),
         "model_override": None,
         "auto_skills": ["goals", "schedule", "api_client", "agent_manager"],

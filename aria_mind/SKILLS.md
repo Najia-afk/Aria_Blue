@@ -96,7 +96,7 @@ api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 | Skill | Functions | Use For |
 |-------|-----------|--------|
 | `goals` | `create_goal`, `list_goals`, `get_goal`, `update_goal`, `add_subtask`, `complete_subtask`, `get_next_actions`, `get_summary` | Task tracking, priorities |
-| `schedule` | `list_jobs`, `get_due_jobs` | Read-only schedule status; `api_client__get_jobs` is the authoritative job list (an empty `list_jobs` result does not mean no jobs exist). Cron jobs are registered by the operator: to request a new or changed job, write a proposal (TOOLS.md Rule 3). |
+| `schedule` | `list_jobs`, `get_due_jobs`, `create_job`, `switch_job`, `delete_job` | Jobs of your own after a vote of your agents; pause any job that is not core; delete your own. `api_client__get_jobs` is the full list |
 | `health` | `check_system`, `check_service`, `get_full_status`, `get_last_check`, `get_metrics` | System monitoring & self-diagnostic (v1.1) |
 | `agent_manager` | `list_agents`, `spawn_agent`, `terminate_agent`, `get_agent_stats`, `prune_stale_sessions`, `start_background_delegation`, `list_background_delegations`, `spawn_focused_agent`, `send_to_agent`, `get_performance_report`, `get_agent_health` | Agent lifecycle management; `prune_stale_sessions(max_age_hours)` archives atomically via DB (v2.0) |
 | `session_manager` | `list_sessions`, `delete_session`, `prune_sessions`, `get_session_stats`, `list_archived_sessions`, `cleanup_after_delegation`, `cleanup_orphans` | Bulk-archive via single DB transaction; `prune_sessions(max_age_minutes)` calls `POST /engine/sessions/cleanup` atomically (v2.1) |
@@ -231,7 +231,7 @@ When I switch focus, I should prioritize these skills:
 
 ### Proposal Loop Rule (MUST)
 
-- Propose changes with `api_client__propose_improvement(...)` (see TOOLS.md Rule 3) before any change to your code, config, cron jobs or scope; the operator answers on the Proposals page.
+- Propose changes with `api_client__propose_improvement(...)` (see TOOLS.md Rule 3) before any change to your code, config, core jobs or scope; the operator answers on the Proposals page.
 - Respect risk model: `low` (quick impl), `medium` (needs approval), `high` (approval + extra review).
 - Never propose modifications under `soul/` paths.
 - After implementation, log the outcome via activity.

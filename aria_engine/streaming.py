@@ -1848,15 +1848,16 @@ class StreamManager:
 
         # Active focus (persona) of the session's agent, re-read every turn so a
         # focus switch takes effect on the next message.
-        from aria_engine.focus_overlay import apply_focus_addon, resolve_focus_addon
+        from aria_engine.focus_overlay import apply_focus_addon, session_addon
         system_prompt = apply_focus_addon(
             session.system_prompt or "",
-            await resolve_focus_addon(db, session.agent_id),
+            await session_addon(db, session),
         )
         if system_prompt:
             messages.append({"role": "system", "content": system_prompt})
-        from aria_engine import directions
+        from aria_engine import directions, team
         messages += await directions.context(db, session)
+        messages += await team.context(db, session)
 
         # ── ARIA-REV-001: Inject semantic memory into context ────────────
         # Shared retrieval function — same cache for REST + WS paths.

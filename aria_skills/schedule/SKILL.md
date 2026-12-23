@@ -1,62 +1,36 @@
 ---
 name: aria-schedule
-description: Manage Aria's scheduled jobs, tasks, and background operations.
-metadata: {"aria": {"emoji": "📅", "requires": {"env": ["DATABASE_URL"]}}}
+description: Read the scheduled jobs, add jobs of your own, pause what is not core.
+metadata: {"aria": {"emoji": "⏰"}}
 ---
 
 # aria-schedule
 
-Manage scheduled jobs, background tasks, and complex pending operations.
+Your clock. The project brings its jobs in `aria_mind/cron_jobs.yaml`; you can add your own beside them.
 
-> **Read-only for Aria.** The registered tools are `schedule__list_jobs` and `schedule__get_due_jobs`.
-> Cron jobs are registered by the operator: there is no tool to create, update, enable, disable
-> or delete a job. To request a new or changed job, write a proposal
-> (`api_client__write_artifact`, category `plans`) and stop; do not retry.
->
-> Times are UTC and weekday 0 or 7 is Sunday. An interval counts from the last run. A job with
-> `catch_up: true` runs once after a start when its time was missed; for other jobs with a fixed
-> time a missed run is lost.
+| Tool | What it does |
+|---|---|
+| `schedule__list_jobs` | All jobs with their state |
+| `schedule__get_due_jobs` | The next start of each job, soonest first |
+| `schedule__create_job` | Adds a job of your own, after your agents voted for it |
+| `schedule__switch_job` | Pauses a job or lets it run again; it stays so after a restart |
+| `schedule__delete_job` | Deletes a job you added; its text stays in your activities |
 
-## Usage
+**Core jobs** (work cycle, six-hour review, morning check-in and letter, maintenance, memory, session clean-up, tests, security) keep you awake and safe. They are not changed here. When one is wrong, propose it.
+
+## Adding a job
+
+1. Look whether a job does it already: `schedule__list_jobs`.
+2. Ask your agents:
 
 ```tool
-schedule__<function>(<json_args>)
+agent_manager__start_roundtable({"topic": "New job: Weekly Museum. Each Monday at 09:00 UTC creator looks for one exhibition in Zurich and writes five sentences. About six requests a week. It differs from World Watch: that is news, this is one place. End with the line VOTE: yes or VOTE: no.", "agent_ids": ["creator", "analyst", "memory"], "rounds": 1})
 ```
 
-## Functions
+3. Add it with the `session_id` of that roundtable:
 
-## API Endpoints
+```tool
+schedule__create_job({"name": "Weekly Museum", "schedule": "0 0 9 * * 1", "agent": "creator", "text": "Find one exhibition in Zurich this week (at most 6 tool calls). Save five sentences with the address in category research.", "roundtable_id": "<session_id>"})
+```
 
-- `GET /schedule` - Current tick status
-- `POST /schedule/tick` - Trigger tick
-- `GET /jobs` - List jobs from DB
-- `GET /jobs/live` - Jobs from aria
-- `POST /jobs/sync` - Sync jobs
-- `GET /tasks` - List pending tasks
-- `POST /tasks` - Create task
-- `PATCH /tasks/{id}` - Update task
-
-## Database Schema
-
-**scheduled_jobs:**
-| Column | Type | Description |
-|--------|------|-------------|
-| id | SERIAL | Primary key |
-| name | TEXT | Job name |
-| schedule | TEXT | Cron expression |
-| command | TEXT | Command to execute |
-| status | TEXT | active/paused |
-| last_run | TIMESTAMP | Last execution |
-| next_run | TIMESTAMP | Next scheduled |
-
-**pending_tasks:**
-| Column | Type | Description |
-|--------|------|-------------|
-| id | SERIAL | Primary key |
-| type | TEXT | Task type |
-| prompt | TEXT | Task prompt |
-| priority | TEXT | Priority level |
-| status | TEXT | pending/in_progress/completed/failed |
-| context | JSONB | Additional context |
-| result | TEXT | Task result |
-| created_at | TIMESTAMP | Creation time |
+A job runs at most once an hour, on your own daily requests, for 15 minutes at most. You can have eight.

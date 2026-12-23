@@ -75,8 +75,7 @@ info "Compose detected: $($COMPOSE_CMD version 2>/dev/null || echo 'available')"
 if command -v ollama &>/dev/null; then
     info "Ollama detected: $(ollama --version 2>/dev/null || echo 'available')"
 else
-    warn "Ollama not found — local models won't be available."
-    warn "  Install: https://ollama.com/download"
+    info "Ollama not found. That is fine: it is optional (docs/operations/quickstart.md, \"Local models\")."
 fi
 
 # ── .env Setup ────────────────────────────────────────────────
@@ -101,8 +100,18 @@ if [ -f "$ENV_FILE" ]; then
     info "Backed up existing .env"
 fi
 
-cp "$ENV_EXAMPLE" "$ENV_FILE"
+# The file will hold secrets: only its owner may read it.
+(umask 077; cp "$ENV_EXAMPLE" "$ENV_FILE"; chmod 600 "$ENV_FILE")
 info "Created .env from .env.example"
+
+# ── Folders the containers use ────────────────────────────────
+# Made here, or Docker makes them as root and Aria cannot write her files.
+CONTAINER_UID=1001
+mkdir -p "$REPO_ROOT/aria_memories" "$REPO_ROOT/instance/souvenirs" "$STACK_DIR/secrets"
+if [[ "$OSTYPE" == linux* && "$(id -u)" != "$CONTAINER_UID" ]]; then
+    warn "On Linux and WSL the containers write as user $CONTAINER_UID. Run this once before the first start:"
+    warn "  sudo chown -R $CONTAINER_UID aria_memories stacks/brain/secrets"
+fi
 
 # ── Generate required secrets ─────────────────────────────────
 
@@ -146,7 +155,10 @@ info "Required secrets generated and written to .env"
 # In --auto mode skip port randomization (keep .env.example port defaults)
 if [[ "$AUTO" == "true" ]]; then
     info "Auto-bootstrap complete — using default ports from .env.example."
-    info "Run scripts/first-run.sh interactively to randomize ports."
+    if grep -q '^OPEN_ROUTER_KEY=sk-or-v1-your-' "$ENV_FILE"; then
+        warn "One thing is left for you: put your OpenRouter key on the line OPEN_ROUTER_KEY= of stacks/brain/.env"
+    fi
+    info "Then check it with: make doctor"
     exit 0
 fi
 # ── Randomize host-exposed ports ──────────────────────────────

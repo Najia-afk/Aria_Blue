@@ -405,6 +405,7 @@ async def ensure_schema() -> None:
             ("aria_data.skill_invocations", "result_count", "INTEGER", None),
             # chat_sessions — 'private': a session that is not kept (S-176)
             ("aria_engine.chat_sessions", "privacy_mode", "VARCHAR(20) NOT NULL", "'normal'"),
+            ("aria_engine.chat_sessions", "active_turns", "JSONB NOT NULL", "'{}'::jsonb"),
             # External peer provenance is separate from the local execution agent (E16-S306).
             ("aria_engine.chat_messages", "participant_kind", "VARCHAR(30)", None),
             ("aria_engine.chat_messages", "actor_principal_id", "UUID", None),

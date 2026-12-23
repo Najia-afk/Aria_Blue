@@ -491,7 +491,7 @@ with Aria as PO. She responded with full acceptance criteria for each issue.
 
 8. **morning_checkin at 16:00 UTC = 4pm in most timezones — completely wrong.**
    Always verify cron times against user's actual timezone before deploying.
-   Shiva wakes at ~06:00 UTC; moved to 0 0 6 * * *.
+   The owner reads it in the morning; moved to 0 0 6 * * *.
 
 ### 2026-12-13 — Recovery sprint
 

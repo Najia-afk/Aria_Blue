@@ -1,7 +1,7 @@
 ---
 name: aria-litellm
 description: Manage LiteLLM proxy, models, and API spend tracking.
-metadata: {"aria": {"emoji": "âš¡"}}
+metadata: {"aria": {"emoji": "⚡"}}
 ---
 
 # aria-litellm

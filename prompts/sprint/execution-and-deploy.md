@@ -41,10 +41,10 @@ python -m pytest tests/unit tests/skills tests/test_streaming_activity.py tests/
 
 ## Environment
 
-- **Development:** macOS (same Mac Mini), local Docker Desktop, `<repository root>`
-- **Production Mac Mini:** `<user>@<host>`, SSH key at `<key>`
+- **Development:** `<repository root>` on the maintainer's machine, with Docker
+- **Running host:** `<user>@<host>`, SSH key at `<key>`
 - **Docker Stack:** the services of `stacks/brain/docker-compose.yml`
-- **Python:** 3.13, venv at `.venv/`
+- **Python:** 3.14, venv at `.venv/`
 - **Key Services:** PostgreSQL, Traefik v3, Aria Engine, LiteLLM; Prometheus and Grafana in the optional `monitoring` profile
 
 `<repository root>`, `<user>`, `<host>` and `<key>` are placeholders: the operator keeps the real values in the untracked environment file, `stacks/brain/.env`.

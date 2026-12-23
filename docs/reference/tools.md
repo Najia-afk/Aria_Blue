@@ -3,14 +3,14 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-376 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+386 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
-| `agent_manager` | 3 | 16 | `api_client`, `session_manager` | — |
-| `api_client` | 1 | 79 | — | — |
+| `agent_manager` | 3 | 20 | `api_client`, `session_manager` | — |
+| `api_client` | 1 | 81 | — | — |
 | `brainstorm` | 3 | 8 | `api_client` | active |
-| `browser` | 2 | 4 | — | active |
+| `browser` | 2 | 5 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
 | `community` | 3 | 7 | `api_client`, `social` | active |
 | `conversation_summary` | 3 | 2 | `api_client` | active |
@@ -41,7 +41,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `rpg_campaign` | 3 | 22 | `api_client` | — |
 | `rpg_pathfinder` | 3 | 15 | `api_client` | active |
 | `sandbox` | 3 | 4 | `api_client` | active |
-| `schedule` | 4 | 2 | `api_client` | active |
+| `schedule` | 4 | 5 | `api_client` | active |
 | `security_scan` | 3 | 6 | `api_client` | active |
 | `sentiment_analysis` | 3 | 4 | `api_client` | active |
 | `session_manager` | 2 | 7 | — | active |
@@ -72,6 +72,10 @@ Runtime agent lifecycle management — spawn, monitor, terminate, prune sessions
 | `agent_manager__spawn_focused_agent` | `task`*, `focus`*, `agent`, `tools`, `model`, `persistent` | Delegate one task to a specialist and WAIT for the answer: your turn stands still until it is done, and several calls run one after another. When you do not need the answer to go on, or have more tha… |
 | `agent_manager__start_roundtable` | `topic`*, `agent_ids`*, `rounds` | Run a discussion between 2 to 4 specialist agents (devops, analyst, creator, memory) on a topic and return the synthesis. Participants have no tools and see only the topic: write the facts they need… |
 | `agent_manager__send_to_agent` | `session_id`*, `message`*, `enable_tools` | Send a follow-up message to a persistent sub-agent session created by spawn_focused_agent(persistent=true). Returns the sub-agent's answer in full (content), status, artifacts, tool_calls_count, iter… |
+| `agent_manager__who_can` | `task`*, `limit` | Ask who fits a task before you begin or hand it on: compares it by meaning with the personas, the agents and their skills. Returns the agents in order with the persona to name as focus, the skills th… |
+| `agent_manager__create_persona` | `name`*, `description`*, `how_it_works`*, `keywords`*, `agent`*, `roundtable_id`, `emoji` | Add a persona to your team when a kind of work comes back again and again and no persona fits it. First run agent_manager__start_roundtable with a topic that begins 'New persona: <name>', says what i… |
+| `agent_manager__create_agent` | `name`*, `good_for`*, `focus`*, `skills`, `roundtable_id` | Add an agent to your team when a craft needs its own place beside the others; often a persona is enough. First run agent_manager__start_roundtable with a topic that begins 'New agent: <name>', says w… |
+| `agent_manager__retire_team_member` | `name`* | Take back a persona or an agent you added yourself. What the project declares stays. |
 | `agent_manager__start_background_delegation` | `task`*, `focus`*, `agent`, `tools`, `model`, `session_id`, `request_id`, `ticket_id`, `effort`, `wake` | Hand a task to a specialist and go on at once: the usual way to delegate, and the way to start several. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing, resea… |
 | `agent_manager__list_background_delegations` | `limit`, `request_id`, `this_chat` | What your agents are doing: all work you handed on, from any chat or job of yours, open work first. Each with the agent, the task, its goal or ticket, the state, since when, the last sign of life, th… |
 | `agent_manager__cancel_background_delegation` | `entry_id`*, `abandon_unknown` | Stop work you handed on, with everything that was handed on below it. Waiting work is taken back; work under way ends before its next step, and what a tool already did is not undone. After an unknown… |
@@ -94,6 +98,8 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__get_thoughts` | `page`, `limit` | Get recent thoughts. |
 | `api_client__create_thought` | `content`*, `category`, `metadata` | Create a new thought. |
 | `api_client__get_memories` | `page`, `limit`, `category` | Get memories, optionally filtered by category. |
+| `api_client__find_endpoint` | `what`, `limit` | Find what the API can do for you beside your tools: figures about yourself, your agents, jobs, memory, tickets, the machine. Say what you look for in a few words; without words you get the list. |
+| `api_client__call_endpoint` | `method`*, `path`*, `params`, `body` | Call a function of the API that has no tool of its own, as api_client__find_endpoint lists it. Open ones run; for one that changes the running system you are told to propose it, for a closed one why. |
 | `api_client__get_memory` | `key`* | Get a specific memory by key. |
 | `api_client__set_memory` | `key`*, `value`*, `category` | Create or update a memory. |
 | `api_client__delete_memory` | `key`* | Delete a memory by key. When no memory has the key, nothing is deleted and the call fails with that reason. |
@@ -187,6 +193,7 @@ Headless browser for web access — navigate, snapshot, screenshot, and scrape p
 | Tool | Arguments | What it does |
 |---|---|---|
 | `browser__navigate` | `url`*, `wait_for`, `timeout` | Navigate to a URL and return the full page HTML content, title, and status. Use this for fetching complete web pages or checking service responses. Returns HTML body, page title, and HTTP status. |
+| `browser__search` | `query`*, `where`, `lang`, `limit` | Search the web. Asks open sources that welcome programs: encyclopedia (Wikipedia), news (the world's press of the last three months), science (papers), tech (Hacker News). Returns titles, addresses,… |
 | `browser__snapshot` | `url`*, `selectors` | Take a structured snapshot of a web page — extracts title, headings, links, meta tags, and visible text. More useful than raw HTML for understanding page content. |
 | `browser__screenshot` | `url`*, `full_page` | Capture a PNG screenshot of a web page. Returns a base64-encoded image. Useful for visual verification of page rendering. |
 | `browser__scrape` | `url`*, `elements`* | Extract specific elements from a web page by CSS selector. Returns text, HTML, and attributes for each matching element. Use for targeted data extraction. |
@@ -600,8 +607,11 @@ Read Aria's scheduled jobs (read-only). Cron jobs are registered by the operator
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `schedule__list_jobs` | `enabled_only` | List scheduled jobs (read-only). Cron jobs are registered by the operator: there is no tool to create, update, enable, disable or delete a job. To request a new or changed job, write a proposal. |
+| `schedule__list_jobs` | `enabled_only` | List scheduled jobs with their state. Core jobs keep you awake and safe and are not changed; any other you can pause with schedule__switch_job, and your own you can add and delete. |
 | `schedule__get_due_jobs` | — | Read the next start of every enabled job, soonest first (next_jobs: id, name, next_run_at). due_jobs is always empty: the scheduler starts each job at its time itself, so no job waits for you to star… |
+| `schedule__create_job` | `name`*, `schedule`*, `text`*, `agent`, `max_minutes`, `roundtable_id`, `emoji` | Add a job of your own: work that should come back by itself. First run agent_manager__start_roundtable with a topic that begins 'New job: <name>', says what it brings, how often, what it costs and ho… |
+| `schedule__switch_job` | `job_id`*, `on`*, `reason`* | Pause a job that brings nothing now, or let it run again. Not for core jobs. It stays so after a restart. |
+| `schedule__delete_job` | `job_id`* | Delete a job you added yourself. Its text stays in your activities. A job of the project can only be paused. |
 
 ## security_scan
 

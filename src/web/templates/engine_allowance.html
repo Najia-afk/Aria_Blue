@@ -214,6 +214,28 @@
         return [when ? formatDateTime(when) : null, run.job_name, run.status, reasonCell(runReason(run))];
     }
 
+    // Cycles skipped in a row are one line: a real failure between them must be seen.
+    function skipsAsOne(runs) {
+        if (!Array.isArray(runs)) return runs;
+        const rows = [];
+        for (const run of runs) {
+            const last = rows[rows.length - 1];
+            if (last && run.status === JOB_SKIPPED && last[0].status === JOB_SKIPPED && last[0].job_name === run.job_name) last.push(run);
+            else rows.push([run]);
+        }
+        return rows;
+    }
+
+    function groupedRunCells(group) {
+        const cells = runCells(group[0]);
+        if (group.length > 1) {
+            const first = group[group.length - 1];
+            cells[2] = `${group.length} × ${cells[2]}`;
+            cells[0] = `${cells[0]}, since ${formatDateTime(first.executed_at || first.created_at)}`;
+        }
+        return cells;
+    }
+
     async function loadAllowancePage() {
         const [allowance, cron, runs] = await Promise.all([
             readApi('/engine/allowance'), readApi('/engine/cron'), readApi(failedRunsPath()),
@@ -221,7 +243,7 @@
         showAllowance(allowance || {});
         showRows('jobs-not-run', jobsWithLastStatus(cron, JOB_FAILED, JOB_SKIPPED), jobCells,
             "No job's last run failed or was skipped.");
-        showRows('runs-not-done', failedRuns(runs), runCells, 'No run is recorded as failed or skipped.');
+        showRows('runs-not-done', skipsAsOne(failedRuns(runs)), groupedRunCells, 'No run is recorded as failed or skipped.');
         document.getElementById('status-read-at').textContent = new Date().toLocaleString();
     }
 

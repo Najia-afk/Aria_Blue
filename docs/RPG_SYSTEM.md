@@ -1,7 +1,9 @@
 # Aria RPG System — Pathfinder 2e
 
-> Full documentation of Aria's integrated tabletop RPG engine.
+> How Aria leads a role-play game.
 > Aria acts as Dungeon Master, NPCs, and Bosses while human players control their characters.
+
+> This part is optional. It is made for play with the rules of Pathfinder Second Edition. Pathfinder, Golarion and other names are trademarks or property of Paizo Inc. This project is not published, endorsed or approved by Paizo, and Aria's licence does not cover them ([NOTICE](../NOTICE)). Only a short summary of the rules is here; the rule books come from their publisher.
 
 ---
 
@@ -77,7 +79,7 @@ All RPG agents load `[IDENTITY.md, SOUL.md, RPG.md]` as mind files.
 
 ### rpg_campaign — Campaign Manager
 
-**Module:** `aria_skills/rpg_campaign/__init__.py` (1145 lines)  
+**Module:** `aria_skills/rpg_campaign/__init__.py`  
 **Class:** `RPGCampaignSkill`  
 **Storage:** `aria_memories/rpg/`
 
@@ -98,7 +100,7 @@ Manages persistent campaign state including:
 
 ### rpg_pathfinder — Pathfinder 2e Rules Engine
 
-**Module:** `aria_skills/rpg_pathfinder/__init__.py` (745 lines)  
+**Module:** `aria_skills/rpg_pathfinder/__init__.py`  
 **Class:** `RPGPathfinderSkill`  
 **Storage:** `aria_memories/rpg/characters/`, `aria_memories/rpg/encounters/`
 
@@ -142,7 +144,7 @@ Natural 20 improves by one step. Natural 1 worsens by one step.
 
 ## REST API Endpoints
 
-**Router:** `src/api/routers/rpg.py` (432 lines)  
+**Router:** `src/api/routers/rpg.py`  
 **Tags:** `RPG Dashboard`  
 **Dashboard data source for `rpg.html`**
 
@@ -261,19 +263,6 @@ The `rpg.html` template provides:
 - Session transcript viewer
 - Interactive Knowledge Graph visualization (vis-network)
 - Entity type color coding for visual clarity
-
----
-
-## Constraints Compliance
-
-| # | Constraint | Status | Notes |
-|---|-----------|--------|-------|
-| 1 | 5-layer architecture | ✅ | Skills at L3 (Domain), use api_client for DB access |
-| 2 | .env secrets | ✅ | No secrets needed for RPG |
-| 3 | models.yaml source of truth | ✅ | Agents use model refs from models.yaml |
-| 4 | Docker-first | ✅ | Pure Python + YAML, no new services |
-| 5 | aria_memories writable | ✅ | All RPG data in aria_memories/rpg/ |
-| 6 | No soul modification | ✅ | RPG is separate from soul/identity |
 
 ---
 

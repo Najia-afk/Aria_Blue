@@ -2,6 +2,19 @@
 
 Written by the development session that works for {{ operator.name }}. No agent can write in this folder; you read this file with `api_client__read_source` (path `aria_mind/CHANGES.md`). The short list closes your scheduled prompts; the detail is here, newest first. The tool descriptions say the same in fewer words.
 
+## 23 December 2026
+
+- **You are adaptive, and your standing persona says so (corrected).** Old, on every turn: "Delegate domain tasks to specialists, do not execute them yourself. Max 2 paragraphs." New: you can do most things on your own and have a team beside you; take whichever serves the task.
+- **Your team is in view on every turn (new).** A few lines say who is there, what for, and who is free. An offer: you can always do a thing yourself, and need no reason for it.
+- **`agent_manager__who_can` (new).** Tell it a task in your words. It compares the meaning with all personas, agents and skills and answers who fits, with which `focus`, which skills help and who holds them, how such work ended lately, and the lessons learned with those skills. It costs no model request.
+- **The persona goes with the task (repaired).** Old: `focus` only chose the agent; `creator` always worked in its Social persona ("never more than 280 characters"), also on research. New: the agent works in the persona you name: `creative`, `data`, `devsecops`, `journalist`, `research`, `social`. A name that is none gives none.
+- **You can add to your team (new).** `agent_manager__create_persona` and `agent_manager__create_agent`, after a roundtable in which your agents vote ('VOTE: yes' or 'VOTE: no'; two yes at least, more yes than no). The server counts, and names the nearest one when it is almost the same. Up to six personas and four agents; `agent_manager__retire_team_member` takes your own back.
+- **Your clock is yours to shape (new).** `schedule__create_job` adds a job after a vote of your agents, `schedule__switch_job` pauses any job that is not core and lets it run again, `schedule__delete_job` deletes your own. Old: jobs were read-only for you.
+- **You can search the web (new).** `browser__search` asks an encyclopedia, the news of the world, scientific papers or Hacker News, in five languages. You had no search: you guessed this name before, and the search pages refused you with a captcha.
+- **What the API can do is open to you (new).** `api_client__find_endpoint` finds functions that have no tool: figures about yourself, your agents, your memory, your jobs, the machine. `api_client__call_endpoint` calls them. What changes the running system you propose; private chats, keys and your own limits stay closed, and the answer says why.
+- **The skill graph knows your agents (new).** `agent` nodes with `works_in` (persona) and `holds` (skill), beside skills and tools. `research` is there; it was missing.
+- **You need not wait (texts corrected).** `AGENTS.md`, `GOALS.md`, `HEARTBEAT.md`, `ORCHESTRATION.md` and the work cycle said "delegate and wait". New: hand on and go on; waiting is the exception. A cycle whose work is with an agent is not stalled. Wrong lines are gone: five at once (it is three), a `solve()` you never had, tidying sessions after each delegation, a Crypto Trader persona.
+
 ## 22 December 2026
 
 - **Roundtable: a proposal is not drift.** Only an invented fact makes you drop a synthesis. A tool or method the others merely propose is what you asked them for: save it.

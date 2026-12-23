@@ -183,6 +183,57 @@
       }
     },
     {
+      "name": "find_endpoint",
+      "description": "Find what the API can do for you beside your tools: figures about yourself, your agents, jobs, memory, tickets, the machine. Say what you look for in a few words; without words you get the list.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "what": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "integer",
+            "default": 12
+          }
+        },
+        "required": []
+      }
+    },
+    {
+      "name": "call_endpoint",
+      "description": "Call a function of the API that has no tool of its own, as api_client__find_endpoint lists it. Open ones run; for one that changes the running system you are told to propose it, for a closed one why.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "method": {
+            "type": "string",
+            "enum": [
+              "GET",
+              "POST",
+              "PATCH",
+              "PUT",
+              "DELETE"
+            ]
+          },
+          "path": {
+            "type": "string",
+            "description": "With the ids filled in, e.g. /engine/cron/work_cycle/history"
+          },
+          "params": {
+            "type": "object",
+            "description": "What follows the ? of an address, by name, e.g. limit"
+          },
+          "body": {
+            "type": "object"
+          }
+        },
+        "required": [
+          "method",
+          "path"
+        ]
+      }
+    },
+    {
       "name": "get_memory",
       "description": "Get a specific memory by key.",
       "parameters": {

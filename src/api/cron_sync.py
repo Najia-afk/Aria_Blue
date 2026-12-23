@@ -15,7 +15,7 @@ import yaml
 from sqlalchemy import select
 
 from aria_engine.allowance import CLASS_KEY, job_class
-from aria_engine.job_attributes import ATTRIBUTE_KEYS, job_attributes
+from aria_engine.job_attributes import ATTRIBUTE_KEYS, PAUSED_KEY, job_attributes
 from db import AsyncSessionLocal
 from db.models import EngineCronJob
 
@@ -139,6 +139,8 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
                 job_id = job_data["id"]
                 existing_row = existing.get(job_id)
                 job_data = _with_operator_switch(job_data, existing_row, start_disabled)
+                if existing_row is not None and (existing_row.metadata_json or {}).get(PAUSED_KEY):
+                    job_data = {**job_data, "enabled": False}
 
                 if existing_row is None:
                     # INSERT new job

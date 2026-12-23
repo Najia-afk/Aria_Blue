@@ -919,6 +919,45 @@ class AgentManagerSkill(BaseSkill):
             return SkillResult.fail(f"Request {request_id}: {detail}; reuse this request_id if checking.")
         return SkillResult.ok({**(result.data or {}), "request_id": request_id})
 
+    async def _team_changed(self, answer: Any) -> SkillResult:
+        self._delegation_read = None  # the next hand-off reads the team again
+        return answer if answer is not None else SkillResult.fail("No response from API")
+
+    async def create_persona(self, name: str, description: str, how_it_works: str, keywords: list[str], agent: str,
+                             roundtable_id: str | None = None, emoji: str = "🎭") -> SkillResult:
+        """Add a persona to the team, after a roundtable voted for it."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        return await self._team_changed(await self._api.post("/engine/team/personas", data={
+            "name": name, "description": description, "how_it_works": how_it_works, "keywords": keywords, "agent": agent,
+            "roundtable_id": roundtable_id, "emoji": emoji}))
+
+    async def create_agent(self, name: str, good_for: str, focus: str, skills: list[str] | None = None,
+                           roundtable_id: str | None = None) -> SkillResult:
+        """Add an agent to the team, after a roundtable voted for it."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        return await self._team_changed(await self._api.post("/engine/team/agents", data={
+            "name": name, "good_for": good_for, "focus": focus, "skills": skills or [], "roundtable_id": roundtable_id}))
+
+    async def retire_team_member(self, name: str) -> SkillResult:
+        """Take back a persona or an agent you added yourself."""
+        if not re.fullmatch(r"[A-Za-z0-9 _-]{3,40}", name or ""):
+            return SkillResult.fail("name: the persona or agent you added.")
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        member = name.strip().replace(" ", "_")
+        return await self._team_changed(await self._api.delete(f"/engine/team/{member}"))
+
+    async def who_can(self, task: str, limit: int = 3) -> SkillResult:
+        """Which persona, agent and skills fit a task, how such work ended lately, and the lessons of those skills."""
+        if not self._api:
+            return SkillResult.fail("Not initialized")
+        if not str(task or "").strip():
+            return SkillResult.fail("task is required: the task in words.")
+        result = await self._api.get("/knowledge-graph/who-can", params={"task": task.strip()[:2000], "limit": limit})
+        return result if result is not None else SkillResult.fail("No response from API")
+
     async def list_background_delegations(
         self, limit: int = 20, request_id: str | None = None, this_chat: bool = False,
     ) -> SkillResult:

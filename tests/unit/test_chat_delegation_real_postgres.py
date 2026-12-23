@@ -1,6 +1,7 @@
 """Actual queue functions against the opt-in disposable PostgreSQL fixture."""
 
 import asyncio
+import gzip
 import os
 import sys
 import uuid
@@ -76,7 +77,6 @@ def real_database(monkeypatch):
 @pytest.fixture
 def legacy_database(monkeypatch):
     import importlib.util
-    import subprocess
 
     socket = os.environ.get("ARIA_PROVENANCE_TEST_SOCKET", "")
     if not socket:
@@ -90,10 +90,8 @@ def legacy_database(monkeypatch):
     assert not legacy_path.exists()
     verified = False
     try:
-        source = subprocess.run(
-            ["git", "show", "bdbe68d66efb7534ccea9fb1660175a5106aca77:src/api/db/models.py"],
-            cwd=ROOT, check=True, capture_output=True, text=True,
-        ).stdout
+        # The models as they were on 21 December 2026, before the columns this upgrade adds.
+        source = gzip.decompress((ROOT / "tests/fixtures/models_of_20261221.py.gz").read_bytes()).decode()
         legacy_path.write_text(source)
         spec = importlib.util.spec_from_file_location("aria_fixture_legacy_models", legacy_path)
         legacy = importlib.util.module_from_spec(spec)

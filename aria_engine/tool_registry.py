@@ -251,6 +251,7 @@ class ToolRegistry:
             "api_client__create_thought",
             "api_client__create_activity",
             "api_client__propose_improvement",
+            "schedule__delete_job",  # the API deletes only a job she added herself (src/api/team_jobs.py)
         }
         if fn.startswith(safe_prefixes) or fn in safe_exact:
             return False, "safe"

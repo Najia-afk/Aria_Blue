@@ -31,6 +31,50 @@
       }
     },
     {
+      "name": "search",
+      "description": "Search the web. Asks open sources that welcome programs: encyclopedia (Wikipedia), news (the world's press of the last three months), science (papers), tech (Hacker News). Returns titles, addresses, excerpts and dates; read a page with browser__snapshot before you quote it. Search pages such as Google or DuckDuckGo refuse you with a captcha: use this instead.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "A few plain words"
+          },
+          "where": {
+            "type": "string",
+            "enum": [
+              "all",
+              "encyclopedia",
+              "news",
+              "science",
+              "tech"
+            ],
+            "default": "all",
+            "description": "all: encyclopedia and news"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "de",
+              "fr",
+              "it",
+              "es"
+            ],
+            "default": "en"
+          },
+          "limit": {
+            "type": "integer",
+            "default": 5,
+            "description": "Per source, 1 to 10"
+          }
+        },
+        "required": [
+          "query"
+        ]
+      }
+    },
+    {
       "name": "snapshot",
       "description": "Take a structured snapshot of a web page — extracts title, headings, links, meta tags, and visible text. More useful than raw HTML for understanding page content.",
       "input_schema": {

@@ -5,16 +5,16 @@ dynamic = ["version"]
 description = "Autonomous AI agent platform with multi-model LLM routing, modular skills, and multi-agent orchestration"
 readme = "README.md"
 requires-python = ">=3.14"
-license = {file = "LICENSE"}
+license = "Apache-2.0"
+license-files = ["LICENSE*", "NOTICE*"]
 authors = [
-    {name = "Najia-afk"}
+    {name = "Najia (Najia-afk)"}
 ]
 keywords = ["ai", "agent", "autonomous", "llm", "moltbook", "multi-agent", "aria"]
 
 classifiers = [
     "Development Status :: 4 - Beta",
     "Intended Audience :: Developers",
-    "License :: Other/Proprietary License",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.14",
     "Topic :: Scientific/Engineering :: Artificial Intelligence",
@@ -91,10 +91,11 @@ all = [
 ]
 
 [project.urls]
-Homepage = "https://datascience-adventure.xyz"
-Repository = "https://github.com/Najia-afk/Aria_moltbot"
-Issues = "https://github.com/Najia-afk/Aria_moltbot/issues"
-License = "https://datascience-adventure.xyz/contact"
+Homepage = "https://github.com/Najia-afk/Aria_Blue"
+Repository = "https://github.com/Najia-afk/Aria_Blue"
+Documentation = "https://github.com/Najia-afk/Aria_Blue/blob/main/docs/index.md"
+Issues = "https://github.com/Najia-afk/Aria_Blue/issues"
+Changelog = "https://github.com/Najia-afk/Aria_Blue/blob/main/CHANGELOG.md"
 
 [project.scripts]
 aria = "aria_mind.cli:main"
@@ -102,7 +103,7 @@ aria-health = "aria_mind.cli:health_check"
 aria-engine = "aria_engine.entrypoint:main"
 
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [tool.hatch.version]

@@ -1309,7 +1309,7 @@ def test_the_work_cycle_text_leaves_the_counts_to_her_and_keeps_every_gate():
 
     for fixed in ("ONE action", "one delegation per cycle", "max 10 tool calls", "you do not do specialist work yourself"):
         assert fixed not in text
-    assert "For each step you choose: do it yourself with your own tools, or delegate it and wait for the answer" in text
+    assert "Each step is yours to do, or to give to one of your agents: you choose." in text
     assert 'counts against "Yours now"' in text and "the allowance line of your system prompt" in text
     for kept in (
         "This contract overrides HEARTBEAT.md and older notes.",

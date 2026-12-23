@@ -396,6 +396,17 @@ class BrowserSkill(BaseSkill):
             return SkillResult.fail(f"{url} gave no readable text")
         return SkillResult.ok({"url": url, **page})
 
+    async def search(self, query: str, where: str = "all", lang: str = "en", limit: int = 5) -> SkillResult:
+        """Find pages on the web over open interfaces (open_search.py)."""
+        from . import open_search
+
+        if not (query or "").strip():
+            return SkillResult.fail("query is required: a few plain words.")
+        try:
+            return SkillResult.ok(await open_search.search(query.strip()[:300], where, lang, max(1, min(int(limit or 5), 10))))
+        except ValueError as exc:
+            return SkillResult.fail(str(exc))
+
     @logged_method()
     async def snapshot(self, url: str, selectors: list[str] | None = None) -> SkillResult:
         """

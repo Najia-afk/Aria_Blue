@@ -1,0 +1,117 @@
+# What Aria may call of the API beyond her own tools (api_client__find_endpoint, api_client__call_endpoint).
+#
+# A route that is not named here is closed. Most things have a tool of their own; this list opens what only the
+# dashboard could do. The guards of a route stay as they are: a call is signed with her turn, and a route that wants
+# the owner refuses it. A test checks that each path exists (tests/unit/test_api_access.py).
+#   open:  she calls it, whenever she likes.
+#   ask:   it changes the running system: she proposes it, the owner does it.
+#   closed: why the rest is not hers, by the start of the path. First match wins.
+open:
+  GET:
+    /flow: "Your architecture as it runs: who called what, which stores. minutes=60 to 10080"
+    /flow/node/{node_id}: "The figures of one box of the architecture"
+    /flow/trace: "What one job, agent, skill, tool, route or table touches"
+    /flow/measured: "The measured requests behind the architecture"
+    /memory-flow: "How your memory works: sources, stores, readers, with counts"
+    /memory-flow/node/{node_id}: "The figures of one part of your memory"
+    /identity-flow: "Which files, guidance and additions each agent is given, and the hard rules"
+    /identity-flow/node/{node_id}: "The figures of one part of that picture"
+    /memory-cache/analytics: "How often the memory cache helped"
+    /memory-consolidation: "What the memory consolidation did"
+    /memory-scope: "How many memories each class holds"
+    /knowledge-graph/count: "How many things and links the knowledge graph holds"
+    /knowledge-graph/cache-analytics: "How often the cache of the knowledge graph helped"
+    /skill-graph: "The whole graph of skills, tools, personas and agents"
+    /skills: "All skills as they are registered"
+    /skills/coherence: "Whether manifests, code and registration of the skills agree"
+    /skills/insights: "Which skills are used, slow or failing"
+    /skills/stats/summary: "Use of all skills in figures"
+    /skills/stats/{skill_name}: "Use of one skill in figures"
+    /skills/{name}/health: "Whether one skill is well"
+    /engine/agents/metrics: "How your agents do, in figures"
+    /engine/agents/metrics/{agent_id}: "How one agent does"
+    /engine/agents/metrics/{agent_id}/history: "How one agent did over time"
+    /engine/focus/active: "Which persona is active"
+    /engine/roundtable/agents/available: "Who can take part in a roundtable"
+    /engine/roundtable/{session_id}: "One roundtable with its synthesis"
+    /engine/roundtable/{session_id}/turns: "What each said in a roundtable"
+    /engine/sessions/stats: "Sessions in figures"
+    /engine/cron/status: "Whether the scheduler runs, and what runs now"
+    /engine/cron/{job_id}: "One job as it is stored"
+    /engine/cron/{job_id}/history: "How the runs of one job ended"
+    /activities/cron-summary: "Your jobs of a period in figures"
+    /activities/timeline: "Your activities by day"
+    /activities/visualization: "Your activities in figures"
+    /sessions/hourly: "Sessions by hour"
+    /stats: "The headline figures of the home page"
+    /host-stats: "Memory, disk and load of the machine"
+    /health/degraded: "What works only in part"
+    /health/setup: "What is set up and what is missing"
+    /performance/review-runs: "Each run of your review jobs"
+    /lessons/dashboard: "The lessons page: known errors, with and without a fix"
+    /analysis/patterns/history: "Patterns found before"
+    /analysis/compression/history: "Memory compressions done before"
+    /analysis/sentiment/status: "Whether the mood model works"
+    /models/available: "Which models exist"
+    /models/pricing: "What the models cost"
+    /litellm/global-spend: "What the models cost so far"
+    /rate-limits: "The limits of the outside services"
+    /creative/ideas: "Your ideas and what became of them"
+    /creative/work: "What you made: experiments, stories, posts"
+    /results: "The results page: what you finished, newest first"
+    /workspace/config: "The folders, limits and clean-up of your workspace"
+    /working-memory/stats: "Your working memory in figures"
+    /social/{post_id}/publishable: "Whether a draft could be published as it is"
+    /security-events/guards: "The guards, with how often each refused"
+    /security/advisories: "Known weaknesses in installed packages"
+    /security/advisory-scans/latest: "The last look for known weaknesses"
+    /security/components: "What the system is made of, with licences"
+    /tickets/activity: "Tickets by day and state"
+    /tickets/metadata: "The catalog: states, kinds, checks and limits"
+    /tickets/similar: "Tickets that are like a text. Look here before you create one"
+    /tickets/register: "The register of risks and chances"
+    /tickets/checks/score: "How often your own marks and the server's checks agree"
+    /tickets/queue/requests-per-cycle: "How many model requests a cycle uses"
+    /tickets/{ticket_id}/packet: "What an agent is given for a ticket"
+    /tickets/{ticket_id}/steps: "The steps of a ticket"
+    /tickets/{ticket_id}/work: "What agents do or did for a ticket"
+    /rpg/campaigns: "The role-play campaigns"
+    /rpg/campaign/{campaign_id}: "One campaign"
+    /rpg/campaign/{campaign_id}/kg: "People and places of a campaign"
+  POST:
+    /tickets/{ticket_id}/register: "Put a ticket on the register of risks and chances"
+    /memory-cache/invalidate: "Empty the memory cache when it holds something old"
+    /memory-cache/warmup: "Fill the memory cache"
+    /data-health/run: "Check the health of your data now"
+    /artifact-index/reconcile: "Bring the index of your files up to date"
+  PATCH:
+    /tickets/{ticket_id}/checks/{check_id}: "Change a check of a ticket"
+ask:
+  - /admin/services/
+  - /models/
+  - /agents/db/
+  - /maintenance
+  - /social/cleanup
+  - /social/dedupe
+  - /social/import-moltbook
+  - /working-memory/cleanup
+  - /tasks/purge
+  - /analysis/
+  - /telegram/
+  - /rate-limits/
+closed:
+  - {start: /engine/chat/, why: "Chats, some of them private. What you may read of them comes with your turn; your agents' sessions with agent_manager__read_delegate_transcript."}
+  - {start: /engine/sessions/, why: "The words of a session stay in it."}
+  - {start: /export, why: "It holds everything, private chats too."}
+  - {start: /social/telegram, why: "The owner's chat."}
+  - {start: /api-key-rotations, why: "Keys are the owner's."}
+  - {start: /engine/quota-block, why: "A limit is not lifted by the one it holds."}
+  - {start: /memory-scope/, why: "Who may read a memory is the owner's to change."}
+  - {start: /memory-, why: "It shows memories of all classes. Use unified_search__semantic_search and the api_client memory tools."}
+  - {start: /records, why: "It shows rows of all classes. Use the tool of the thing you look for."}
+  - {start: /soul/, why: "Your soul is read, never written."}
+  - {start: /admin/, why: "Files of the owner's pages. Yours: api_client__read_artifact, api_client__read_source."}
+  - {start: /activities/, why: "What happened is not rewritten. Add a new activity that corrects it."}
+  - {start: /thoughts/, why: "What you thought is not rewritten. Add a new thought."}
+  - {start: /engine/cron, why: "Jobs have their own tools: schedule__create_job, schedule__switch_job, schedule__delete_job."}
+  - {start: /engine/focus, why: "Personas have their own tools: focus__activate, agent_manager__create_persona."}

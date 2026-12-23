@@ -21,6 +21,8 @@ CREATE TABLE IF NOT EXISTS aria_engine.chat_sessions (
     total_tokens INTEGER DEFAULT 0,
     total_cost NUMERIC(10,6) DEFAULT 0,
     metadata JSONB DEFAULT '{}',
+    active_turns JSONB NOT NULL DEFAULT '{}'::jsonb
+        CONSTRAINT ck_chat_sessions_active_turns_object CHECK (jsonb_typeof(active_turns) = 'object'),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     ended_at TIMESTAMP WITH TIME ZONE
@@ -52,7 +54,8 @@ CREATE TABLE IF NOT EXISTS aria_engine.chat_messages (
     latency_ms INTEGER,
     embedding vector(768),
     metadata JSONB DEFAULT '{}',
-    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    CONSTRAINT uq_ecm_session_id UNIQUE (session_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_ecm_session           ON aria_engine.chat_messages(session_id);
 CREATE INDEX IF NOT EXISTS idx_ecm_agent             ON aria_engine.chat_messages(agent_id);

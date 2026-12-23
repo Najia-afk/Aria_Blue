@@ -14,5 +14,6 @@ New tools arrive beside what she has, and nothing she uses is withdrawn until he
 ## What it asks of a change
 
 - It is additive: no tool, argument or answer she uses is removed or renamed.
+- A tool is an offer. She has it, and she has the choice to do the thing herself, without a reason (the owner, 23 December 2026). Her texts say "you can", not "you must", unless code holds the rule.
 - When the server knows something about her work, it tells her. It does not block her work.
 - What she will notice is written for her, in her tool vocabulary, in `aria_mind/CHANGES.md`.

@@ -14,7 +14,7 @@
   "tools": [
     {
       "name": "list_jobs",
-      "description": "List scheduled jobs (read-only). Cron jobs are registered by the operator: there is no tool to create, update, enable, disable or delete a job. To request a new or changed job, write a proposal.",
+      "description": "List scheduled jobs with their state. Core jobs keep you awake and safe and are not changed; any other you can pause with schedule__switch_job, and your own you can add and delete.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -31,6 +31,88 @@
       "parameters": {
         "type": "object",
         "properties": {}
+      }
+    },
+    {
+      "name": "create_job",
+      "description": "Add a job of your own: work that should come back by itself. First run agent_manager__start_roundtable with a topic that begins 'New job: <name>', says what it brings, how often, what it costs and how it differs from the jobs there are, and asks each to end with the line 'VOTE: yes' or 'VOTE: no'. The server counts (two yes at least, more yes than no) and names a job that does almost the same. At most once an hour, eight jobs, on your own daily requests.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "schedule": {
+            "type": "string",
+            "description": "'6h', or six cron fields in UTC: '0 30 7 * * *' is daily at 07:30. 'CRON_TZ=Europe/Zurich ' may stand before them."
+          },
+          "text": {
+            "type": "string",
+            "description": "What the agent is told at each run, complete in itself: steps, limit of tool calls, where the result goes (60 to 4000 characters)"
+          },
+          "agent": {
+            "type": "string",
+            "description": "aria or one of your team",
+            "default": "aria"
+          },
+          "max_minutes": {
+            "type": "integer",
+            "default": 5,
+            "description": "1 to 15"
+          },
+          "roundtable_id": {
+            "type": "string",
+            "description": "session_id of the roundtable that voted"
+          },
+          "emoji": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "schedule",
+          "text"
+        ]
+      }
+    },
+    {
+      "name": "switch_job",
+      "description": "Pause a job that brings nothing now, or let it run again. Not for core jobs. It stays so after a restart.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string"
+          },
+          "on": {
+            "type": "boolean",
+            "description": "false: pause, true: run again"
+          },
+          "reason": {
+            "type": "string",
+            "description": "Why, in one sentence; the owner reads it"
+          }
+        },
+        "required": [
+          "job_id",
+          "on",
+          "reason"
+        ]
+      }
+    },
+    {
+      "name": "delete_job",
+      "description": "Delete a job you added yourself. Its text stays in your activities. A job of the project can only be paused.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "job_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job_id"
+        ]
       }
     }
   ],

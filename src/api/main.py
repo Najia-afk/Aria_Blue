@@ -193,6 +193,9 @@ async def lifespan(app: FastAPI):
         except ImportError:
             from db import AsyncSessionLocal as _AgentSessionLocal
         agent_stats = await sync_agents_from_markdown(_AgentSessionLocal)
+        import agents_sync
+        async with _AgentSessionLocal() as _db:
+            await agents_sync.load_added(_db)
         print(f"✅ Agents synced to DB: {agent_stats.get('inserted', 0)} new, {agent_stats.get('updated', 0)} updated ({agent_stats.get('total', 0)} total)")
     except Exception as e:
         print(f"⚠️  Agents DB sync failed (non-fatal): {e}")
@@ -791,6 +794,7 @@ from routers.engine_agents import router as engine_agents_router
 from routers.engine_agent_metrics import router as engine_agent_metrics_router
 from routers.agents_crud import router as agents_crud_router
 from routers.engine_focus import router as engine_focus_router
+from routers.team import router as team_router
 from routers.engine_roundtable import router as engine_roundtable_router, configure_roundtable, configure_swarm, register_roundtable
 from routers.engine_chat import register_engine_chat, configure_engine
 from routers.artifacts import router as artifacts_router
@@ -875,6 +879,7 @@ app.include_router(chat_attachments_router, dependencies=_api_deps)
 app.include_router(engine_agent_metrics_router, dependencies=_api_deps)
 app.include_router(engine_agents_router, dependencies=_api_deps)
 app.include_router(engine_focus_router, dependencies=_api_deps)
+app.include_router(team_router, dependencies=_api_deps)
 app.include_router(agents_crud_router, dependencies=_api_deps)
 app.include_router(artifacts_router, dependencies=_api_deps)
 app.include_router(results_router, dependencies=_api_deps)  # GET /results: what a person should read

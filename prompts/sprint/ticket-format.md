@@ -43,6 +43,7 @@ signatures from the real codebase. Not speculation — verified facts.]
 | 8 | Modular, one source of truth, nothing hardcoded | ✅/❌ | [How it applies] |
 | 9 | Every store states its retention and clean-up | ✅/❌ | [How it applies] |
 | 10 | Every model call through the LiteLLM proxy | ✅/❌ | [How it applies] |
+| 11 | Apache-2.0 | ✅/❌ | Work of others comes in only with a licence that fits, and its notice is kept |
 
 ## Dependencies
 [Explicit list of ticket IDs that must complete before/after this one, with reason.
@@ -66,7 +67,7 @@ python -m pytest tests/skills/test_input_guard.py -v
 execute this ticket by following these instructions exactly. MUST include:
 - **Files to read first** (with line ranges)
 - **Exact steps** to execute (numbered)
-- **Constraints** to obey (which of 0 to 10 apply)
+- **Constraints** to obey (which of 0 to 11 apply)
 - **Verification commands** to run after completion]
 ````
 
@@ -78,7 +79,7 @@ execute this ticket by following these instructions exactly. MUST include:
 | **Problem** | File:line references verified against actual source |
 | **Root Cause** | Code evidence (variable names, line numbers, function signatures) |
 | **Fix** | Exact before/after diffs with file paths and line numbers |
-| **Constraints** | All constraints, 0 to 10, evaluated (✅ or ❌ with notes) |
+| **Constraints** | All constraints, 0 to 11, evaluated (✅ or ❌ with notes) |
 | **Dependencies** | Explicit ticket IDs with blocking reason |
 | **Verification** | Bash commands with expected output, CI-friendly |
 | **Prompt** | Autonomous — files to read, steps, constraints, verification |
@@ -96,7 +97,7 @@ Before marking a ticket as ready:
 - [ ] Problem cites specific file:line references (verified against source)
 - [ ] Root Cause explains WHY, not just WHAT
 - [ ] Fix has before/after code diffs (not pseudocode comments)
-- [ ] Constraints table evaluates all hard constraints, 0 to 10
+- [ ] Constraints table evaluates all hard constraints, 0 to 11
 - [ ] Dependencies lists specific ticket IDs or "None"
 - [ ] Verification has bash commands with EXPECTED output (CI-friendly)
 - [ ] Prompt for Agent is self-contained (files to read, constraints, steps, verification)

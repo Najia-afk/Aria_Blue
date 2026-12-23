@@ -1,3 +1,5 @@
+> A record, not maintained: a plan for one operation on the maintainer's system, December 2026. What is true today: [the map](../index.md).
+
 # Ticket skill access: propagation plan
 
 The seven declarations in `aria_mind/AGENTS.md` seed new rows. They do **not**

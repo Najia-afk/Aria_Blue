@@ -88,8 +88,8 @@
         "type": "object",
         "properties": {
           "task": { "type": "string", "description": "Task description for the sub-agent" },
-          "focus": { "type": "string", "description": "Focus area (devsecops, data, creative, research, memory, ...)" },
-          "agent": { "type": "string", "enum": ["devops", "analyst", "creator", "memory"], "description": "Specialist that runs the task with its own skills and prompt files. Chosen from the focus when omitted." },
+          "focus": { "type": "string", "description": "The persona it works in: creative, data, devsecops, journalist, research or social; memory for the memory agent." },
+          "agent": { "type": "string", "description": "devops, analyst, creator, memory, or an agent you added: runs the task with its own skills and prompt files. Chosen from the focus when omitted." },
           "tools": { "type": "array", "items": { "type": "string" }, "description": "Tool/skill names the task is expected to need (a hint)" },
           "model": { "type": "string", "description": "Optional. A model id of the catalog (aria_models/models.yaml) that supports tool calling and is not of the paid tier; leave it out for the default model. Any other value is refused before anything starts, with the reason and the ids you can name." },
           "persistent": { "type": "boolean", "description": "If true, session stays open for follow-ups. If false (default), session auto-closes after response.", "default": false }
@@ -104,7 +104,7 @@
         "type": "object",
         "properties": {
           "topic": { "type": "string", "description": "What the agents discuss" },
-          "agent_ids": { "type": "array", "items": { "type": "string", "enum": ["devops", "analyst", "creator", "memory"] }, "description": "2 to 4 agents" },
+          "agent_ids": { "type": "array", "items": { "type": "string" }, "description": "2 to 4 agents" },
           "rounds": { "type": "integer", "description": "Rounds, 1 to 3 (default 2)" }
         },
         "required": ["topic", "agent_ids"]
@@ -124,14 +124,123 @@
       }
     },
     {
+      "name": "who_can",
+      "description": "Ask who fits a task before you begin or hand it on: compares it by meaning with the personas, the agents and their skills. Returns the agents in order with the persona to name as focus, the skills that fit and who holds them, how such work of the agent ended in the last 14 days, who is at work now, and lessons learned with those skills. Advice; you decide. Costs no model request.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "task": { "type": "string", "description": "The task in your own words." },
+          "limit": { "type": "integer", "description": "How many agents (1 to 6).", "default": 3 }
+        },
+        "required": ["task"]
+      }
+    },
+    {
+      "name": "create_persona",
+      "description": "Add a persona to your team when a kind of work comes back again and again and no persona fits it. First run agent_manager__start_roundtable with a topic that begins 'New persona: <name>', says what it is for and how it differs from the nearest one, and asks each to end with the line 'VOTE: yes' or 'VOTE: no'. The server counts the votes (two yes at least, more yes than no) and refuses what is almost the same as one that exists, naming it. It works at once: name it as focus.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Short name, e.g. Teacher"
+          },
+          "description": {
+            "type": "string",
+            "description": "What it is for (20 to 400 characters)"
+          },
+          "how_it_works": {
+            "type": "string",
+            "description": "What the agent is told: how it works, what it looks at first, what it leaves out (40 to 1200 characters)"
+          },
+          "keywords": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "3 to 14 words of tasks it fits"
+          },
+          "agent": {
+            "type": "string",
+            "description": "The agent that works in it"
+          },
+          "roundtable_id": {
+            "type": "string",
+            "description": "session_id of the roundtable that voted"
+          },
+          "emoji": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "description",
+          "how_it_works",
+          "keywords",
+          "agent"
+        ]
+      }
+    },
+    {
+      "name": "create_agent",
+      "description": "Add an agent to your team when a craft needs its own place beside the others; often a persona is enough. First run agent_manager__start_roundtable with a topic that begins 'New agent: <name>', says what it is for and how it differs from the nearest one, and asks each to end with the line 'VOTE: yes' or 'VOTE: no'. The server counts the votes (two yes at least, more yes than no) and refuses what is almost the same as one that exists, naming it. It holds only skills a delegate holds already.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "good_for": {
+            "type": "string",
+            "description": "What it is asked for (20 to 300 characters)"
+          },
+          "focus": {
+            "type": "string",
+            "description": "An existing persona it works in"
+          },
+          "skills": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Skills beside the common ones, e.g. browser, fact_check"
+          },
+          "roundtable_id": {
+            "type": "string",
+            "description": "session_id of the roundtable that voted"
+          }
+        },
+        "required": [
+          "name",
+          "good_for",
+          "focus"
+        ]
+      }
+    },
+    {
+      "name": "retire_team_member",
+      "description": "Take back a persona or an agent you added yourself. What the project declares stays.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      }
+    },
+    {
       "name": "start_background_delegation",
       "description": "Hand a task to a specialist and go on at once: the usual way to delegate, and the way to start several. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing, research, social and web sources; memory: what we know or did before, looking back over a period, linking and tidying knowledge, review of social). Several run at once, and you can let them work: when one ends you are told by itself, in this chat (you are woken for it) or, from a job, in your next work cycle, and you decide what follows. You may look (list_background_delegations), say something to it or answer its question (message_background_delegation), or stop it (cancel_background_delegation) at any time. A goal or ticket the task names gets the result as an event. To continue the same specialist, pass its session_id. If the response is uncertain, check the same request_id and never start a second copy automatically.",
       "input_schema": {
         "type": "object",
         "properties": {
           "task": { "type": "string", "description": "Self-contained task or follow-up." },
-          "focus": { "type": "string", "description": "Specialist focus." },
-          "agent": { "type": "string", "enum": ["devops", "analyst", "creator", "memory"], "description": "Specialist that runs the task. Chosen from the focus when omitted." },
+          "focus": { "type": "string", "description": "The persona it works in: creative, data, devsecops, journalist, research or social; memory for the memory agent. agent_manager__who_can names the one that fits." },
+          "agent": { "type": "string", "description": "devops, analyst, creator, memory, or an agent you added. Chosen from the focus when omitted." },
           "tools": { "type": "array", "items": { "type": "string" }, "description": "Tool hints." },
           "model": { "type": "string", "description": "Optional allowed delegation model." },
           "session_id": { "type": "string", "description": "Previously completed specialist session to continue." },

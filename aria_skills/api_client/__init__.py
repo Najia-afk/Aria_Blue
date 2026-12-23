@@ -419,6 +419,32 @@ class AriaAPIClient(BaseSkill):
             f"read the jobs with {read} and ask for a new or changed job with {ask}.",
         )
 
+    async def find_endpoint(self, what: str = "", limit: int = 12) -> SkillResult:
+        """Find functions of the API you can call directly, beside your tools."""
+        from .endpoint_access import find
+
+        found = find(what or "", max(1, min(int(limit or 12), 80)))
+        return SkillResult.ok({"endpoints": found, "count": len(found), "call": "api_client__call_endpoint(method, path, params, body)"})
+
+    async def call_endpoint(self, method: str, path: str, params: dict | None = None, body: dict | None = None) -> SkillResult:
+        """Call one of these functions; aria_models/api_access.yaml says which are open, and why the others are not."""
+        from .endpoint_access import refusal
+
+        method, path = (method or "").strip().upper(), "/" + (path or "").strip().removeprefix("/api/").lstrip("/")
+        if "?" in path or ".." in path:
+            return SkillResult.fail("Not run: put what follows the ? into params, and name the path plainly.")
+        if why := refusal(method, path):
+            return SkillResult.fail(why)
+        try:
+            answer = await self._request_with_retry(method, path, params=params, **({"json": body or {}} if method != "GET" else {}))
+            text = answer.text
+            if len(text) > 24000:
+                return SkillResult.ok({"shortened": True, "characters": len(text), "beginning": text[:24000],
+                                       "note": "Ask for less: a limit, a shorter period or one item."})
+            return SkillResult.ok(answer.json() if text else {})
+        except Exception as exc:
+            return SkillResult.fail(f"{method} {path} failed: {self._failure_reason(exc)}")
+
     async def get_memory(self, key: str) -> SkillResult:
         """Get a specific memory by key."""
         try:

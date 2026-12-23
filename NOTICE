@@ -1,0 +1,37 @@
+Aria (Aria Blue)
+Copyright 2025-2026 Najia (Najia-afk)
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+Source: https://github.com/Najia-afk/Aria_Blue
+
+WHAT IS NOT OURS
+
+1. Libraries. Python packages, container images, models and front-end libraries
+   are listed in THIRD_PARTY_NOTICES.md and docs/legal/third-party/. The licence
+   texts of the JavaScript libraries kept in this repository are in
+   docs/legal/vendored-licences.md. Each keeps its own licence.
+
+2. Separate programs. The stack downloads container images and starts them
+   unchanged. They are not part of this product and are not covered by its
+   licence. Read their terms before you use them, above all:
+   - browserless (ghcr.io/browserless/chromium): SSPL-1.0 or a commercial
+     licence from its maker. SSPL-1.0 is not an OSI-approved open-source licence.
+   - LiteLLM (ghcr.io/berriai/litellm): MIT, except its "enterprise" folder,
+     which has its own commercial terms.
+   - Grafana (optional): AGPL-3.0.
+
+3. Models and services. Models you download, and services such as OpenRouter,
+   have their own terms.
+
+4. Role-play content. The optional role-play part (prompts/rpg, aria_mind/RPG.md,
+   docs/RPG_SYSTEM.md, aria_skills/rpg_pathfinder, aria_skills/rpg_campaign,
+   scripts/rpg, some articles and souvenirs) is made for play with the rules of
+   Pathfinder Second Edition. It names game terms, places and titles, among
+   them Pathfinder, Golarion, Absalom and Curse of the Crimson Throne. These are
+   trademarks or property of Paizo Inc. The Apache License gives you no right to
+   them. This project is not published, endorsed or approved by Paizo.
+
+TRADE MARKS
+
+The licence gives no right to use the name or the picture of Aria Blue in a way
+that suggests your version is the original (section 6 of the licence).

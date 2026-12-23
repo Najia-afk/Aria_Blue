@@ -169,6 +169,11 @@ def world(factory, monkeypatch, tmp_path):  # noqa: F811
     monkeypatch.setattr(memory_cache, "retrieve_archived_conversations", none)
     monkeypatch.setattr(conversation_summary, "_retry_at", {})
     monkeypatch.setattr(conversation_summary, "_running", {})
+
+    async def no_team(_db, _session):
+        return []
+
+    monkeypatch.setattr("aria_engine.team.context", no_team)  # its own tests: test_team_and_personas.py
     return lambda path: World(factory, path)
 
 

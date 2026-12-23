@@ -43,12 +43,12 @@ Which file rebuilds which service:
 | `src/web/Dockerfile`, `src/web/requirements.txt` | `aria-web` |
 | `stacks/sandbox/` | `aria-sandbox`, `sandbox-egress` |
 
-## Safe defaults and the instance directory (prepared, not applied)
+## Safe defaults and the instance directory
 
-Adoption by others needs defaults that are safe on a first run. They change in one file,
-`deploy/compose-safe-defaults.patch`, which is **not applied** to `stacks/brain/docker-compose.yml`
-yet. An instance that already runs first writes down the default it ran with, so that nothing
-changes for it; a new instance gets the new defaults.
+The compose file has defaults that are safe on a first run. They came in with one change, kept as
+`deploy/compose-safe-defaults.patch`. A new installation has them already and needs nothing from this
+section. An instance that ran before that change first writes down the default it ran with, so that
+nothing changes for it.
 
 | Setting | New default | What it does | An instance that already runs keeps |
 |---|---|---|---|
@@ -65,12 +65,12 @@ there: `instance/mind/<FILE>.md` then takes the place of the file of the same na
 in every prompt, and `instance/doctor_report.json` feeds the set-up checklist of the home page.
 With no such file the prompts are what they were.
 
-On an instance that already runs, in this order:
+On an instance from before the change, in this order:
 
 1. `python3 scripts/aria_doctor.py pin` names the settings `.env` does not set and changes nothing;
    `python3 scripts/aria_doctor.py pin --write` appends them. A name the file already sets is left
    alone: read what `pin` says about it, an empty value takes the new default.
-2. `git apply --check deploy/compose-safe-defaults.patch`, then `git apply deploy/compose-safe-defaults.patch`.
+2. Take the new `stacks/brain/docker-compose.yml`.
 3. `cd stacks/brain && docker compose config | grep -n -E "host_ip|ARIA_ENV|CRON_JOBS_START_DISABLED|aria_souvenirs"`
    shows what the containers will get: the old values. Then recreate, service by service
    ([docs/operations/deploy.md](docs/operations/deploy.md)).

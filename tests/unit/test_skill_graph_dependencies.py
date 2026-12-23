@@ -38,6 +38,7 @@ async def test_dependency_resolution_is_two_pass_and_accepts_names(monkeypatch, 
     ]
     db = FakeDB()
     monkeypatch.setattr(graph_sync, "_read_skill_jsons", lambda: skills)
+    monkeypatch.setattr(graph_sync, "_personas_and_skills", AsyncMock(return_value=({}, {})))
     monkeypatch.setattr(graph_sync, "AsyncSessionLocal", lambda: db)
     monkeypatch.setattr(graph_sync, "_clear_skill_graph", AsyncMock(return_value=0))
     monkeypatch.setattr(graph_sync, "SkillGraphEntity", Entity)

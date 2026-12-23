@@ -4,7 +4,7 @@
 
 ## Overview
 
-Aria is an autonomous AI agent built on a layered architecture. She operates as an **orchestrating consciousness** — breaking tasks into delegatable work, routing to specialized agents, and synthesizing results. She runs on a self-driven work cycle with goal tracking, persistent memory, and full observability.
+Aria is an autonomous AI agent built on a layered architecture. She decides herself what to work on and how: alone, or together with specialist agents when that is faster or cheaper. She has her own work cycle, goals and a lasting memory, and her work can be seen on the dashboard.
 
 Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM: OpenRouter for reasoning, Moonshot/Kimi when chosen by name, and local models on the host for embeddings and sentiment.
 
@@ -161,28 +161,31 @@ No raw SQL in skills. No direct database access from skills. Enforced by `tests/
 
 ---
 
-## CEO Pattern — Orchestrate, Don't Just Execute
+## Alone or together: her choice
 
-Aria doesn't just answer prompts. She operates as an orchestrating consciousness:
+Aria can do most things herself: open web pages, run code, keep goals and tickets, remember, search, write, plan, set her own jobs, play a role. Handing work on is a choice she makes, to do several things side by side or to save tokens. Nothing forces her to.
 
 ```
-User Request
-     │
-     ▼
-┌─────────────────────────────────────────────────────────┐
-│  🎯 Orchestrator (Aria)                                  │
-│  Analyzes task → decomposes → assigns → synthesizes      │
-├─────────────────────────────────────────────────────────┤
-│  ┌──────────┐  ┌──────────┐  ┌──────────┐              │
-│  │ 🔒 DevSec │  │ 📊 Data  │  │ 🎨 Create│  ...        │
-│  └──────────┘  └──────────┘  └──────────┘              │
-│       └──────────────┴──────────────┘                    │
-│                      │                                   │
-│           Synthesized Result                             │
-└─────────────────────────────────────────────────────────┘
+A request, a job, or an idea of her own
+                  │
+                  ▼
+        Aria looks at it and chooses
+     ┌────────────┼──────────────────┐
+     ▼            ▼                  ▼
+ does it      hands parts on,    asks several agents
+ herself      side by side       in a roundtable
+     └────────────┼──────────────────┘
+                  ▼
+          her answer, her work
 ```
 
-When a task spans multiple domains, Aria runs a **roundtable** — the agents discuss one topic in rounds and one synthesis is written (`agent_manager__start_roundtable`). Separate tasks she hands on in the background: see [Leading agents](#what-she-can-do-in-detail).
+A few skills sit with one agent only: publishing with the publisher; tests, security scans and CI with devops; social drafts and sources with the creator; market data with the analyst; summaries of conversations with memory. `agent_manager__who_can` tells her who has what for a task.
+
+**She shapes her team.** After a vote of her agents she can add personas, agents and scheduled jobs (`/engine/team`), and take them back. She can pause any job that is not a core job.
+
+**She reaches further than her tools.** With `api_client__find_endpoint` and `api_client__call_endpoint` she finds and calls more functions of the API. [`aria_models/api_access.yaml`](aria_models/api_access.yaml) says which are open to her, which she proposes to the owner, and which stay closed, with the reason.
+
+A tool is an offer, and a guide is advice. Hard rules are only what the code holds: see "Guards" below.
 
 ---
 
@@ -190,7 +193,7 @@ When a task spans multiple domains, Aria runs a **roundtable** — the agents di
 
 Aria switches between specialized focus personas depending on the task. Each focus modifies her approach, prioritizes different skills, and selects the optimal model. Every focus ADD traits — they never replace her core values or boundaries.
 
-Focuses are defined in `aria_mind/soul/focus.py`. Agent roles and delegation patterns are defined in `aria_agents/base.py`.
+The first personas are defined in `aria_mind/soul/focus.py`; she can add more. Agent roles are defined in `aria_agents/base.py`.
 
 ---
 
@@ -218,7 +221,7 @@ Focuses are defined in `aria_mind/soul/focus.py`. Agent roles and delegation pat
 
 **The model gateway and her allowance.** The free models of the provider are limited to a number of requests per day. The engine reads that limit from the provider and shares it out, as the `allowance:` block of `aria_models/models.yaml` says: a tenth is reserved for the operator's chat, a fifth for the jobs the operator scheduled, and the rest is hers. A quarter of her share is there at 00:00 UTC and the rest refills evenly through the day. She can move requests inside her own share: hold some back for a larger task, or bring part of the day's refill forward. A work cycle that has no room is skipped, not failed.
 
-**Leading agents.** `agent_manager__start_background_delegation` hands a task to a specialist and returns at once.
+**Working with agents, when she wants to.** `agent_manager__start_background_delegation` hands a task to a specialist and returns at once.
 
 - Three tasks run side by side by default; the others wait. The limits are the `delegation` block of `aria_engine/tickets/tickets.yaml`.
 - The result comes back once, as data. A quiet chat is woken for it; the result of a job is given to the next work cycle.
@@ -228,7 +231,7 @@ Focuses are defined in `aria_mind/soul/focus.py`. Agent roles and delegation pat
 **Guards and security events.** The guards are code, not instructions in a prompt:
 
 - every request of a turn is signed with the identity of its agent (`aria_engine/turn_signing.py`);
-- a consent gate holds a high-impact call, such as a change to the job schedule, until the operator agrees;
+- a consent gate holds certain high-impact calls until the operator agrees;
 - the allowance, the memory scopes, the private session and the limit of her writes to `aria_memories/` each refuse what they must;
 - the skill `input_guard` and the middleware of the API scan what comes in.
 
@@ -299,7 +302,7 @@ Handles automatic title generation and session rotation:
 
 > 19 December 2026: no tool of Aria starts a swarm; she uses a roundtable (`agent_manager__start_roundtable`). The swarm routes of the API remain.
 
-When a single agent isn't enough, `SwarmOrchestrator` runs a multi-agent consensus loop:
+`SwarmOrchestrator` runs a multi-agent consensus loop:
 
 ```
 SwarmOrchestrator.execute(prompt, agents=["aria-analyst", "aria-creator", ...])
@@ -369,7 +372,7 @@ Requires 2–12 agents; raises `EngineError` outside that range.
 |----------|--------|---------|
 | `aria_warehouse` | `aria_data` | Knowledge, memories, goals, activities, social, logs, performance — all domain data |
 | `aria_warehouse` | `aria_engine` | Chat sessions, messages, cron jobs, agent state, config, LLM models, agent tools, circuit-breaker state, rate-limit windows — engine infrastructure |
-| `litellm` | `public` | LiteLLM Prisma tables (isolated to prevent migration conflicts) |
+| `aria_warehouse` | `litellm` | The tables of the LiteLLM gateway |
 
 Every ORM model has an explicit schema annotation in `src/api/db/models.py`. No tables in `public` schema. Every table, with what writes it and what removes its rows, is on the generated page [docs/reference/data-model.md](docs/reference/data-model.md).
 

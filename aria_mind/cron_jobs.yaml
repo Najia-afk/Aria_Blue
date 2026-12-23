@@ -27,6 +27,7 @@ jobs:
   # ── Routine / Lightweight ────────────────────────────────────────
 
   - name: maintenance_cycle
+    core: true
     max_duration_seconds: 300
     every: "12h"
     text: "MAINTENANCE_CYCLE (housekeeping only, no goal progress): 1. health__check_system({}). 2. Archive stale sessions in one call: session_manager__prune_sessions({\"max_age_minutes\": 720, \"dry_run\": false}). Do not loop over sessions. 3. api_client__create_activity({\"action\": \"maintenance_cycle\", \"details\": {\"health\": \"<healthy or unhealthy>\", \"sessions_pruned\": 0}}) with the values the two tools returned; write no file. 4. Do NOT create or update goals. Do NOT claim progress. This is infrastructure, not work. Constraints: max 5 tool calls, no sub-agents, no goal management."
@@ -36,6 +37,7 @@ jobs:
     delivery: none
 
   - name: work_cycle
+    core: true
     thought_category: work_cycle
     icon: "⚡"
     every: "15m"
@@ -76,14 +78,16 @@ jobs:
       are none, first append "Acceptance criteria:" with 2-5 "- [ ]" lines, each a result a reader can
       check ("file written" is not one). Never delete or reword a criterion to fit the result.
 
-      6. ACT on the unmet criteria of this goal, one step at a time. For each step you choose: do it
-      yourself with your own tools, or delegate it and wait for the answer with
-      agent_manager__spawn_focused_agent({"agent": "<one of: devops
-      (code, tests, security, infrastructure), analyst (data, metrics, analysis), creator (writing,
-      research, documentation), memory (what is known or was done before, linking and tidying knowledge)>", "focus": "<the goal's focus>",
-      "task": "<self-contained: the goal id and title, the criterion, exactly what to produce, and: save it
-      with api_client__write_artifact, ticket_id=<goal_id>, and answer with the returned path and the evidence>"}).
-      Or start it with agent_manager__start_background_delegation and let it work: the result is given to your next cycle.
+      6. ACT on the unmet criteria of this goal. Each step is yours to do, or to give to one of your
+      agents: you choose. To hand it on and go on yourself: agent_manager__start_background_delegation({"agent": "<devops, analyst, creator or
+      memory>", "focus": "<the persona it works in: devsecops, data, research, journalist, creative, social or memory>",
+      "ticket_id": "<goal_id>", "task": "<self-contained: the goal id and title, the criterion, exactly what to produce,
+      and: save it with api_client__write_artifact, ticket_id=<goal_id>, and answer with the returned path and the
+      evidence>"}). Several steps can run at once, and each result is given to your next cycle. Not sure
+      who: agent_manager__who_can({"task": "<the step>"}), it costs no model request. Something new: memory can look in
+      the background whether we did or decided it before. When your very next step needs the answer, you can wait for it with agent_manager__spawn_focused_agent (same arguments).
+      What you handed on and is not back yet: work on another step or another goal, or end the cycle and say what runs;
+      a cycle whose work is with an agent is not a stalled one.
       You may instead queue the goal's ticket with tickets__queue_ticket({"ticket_id": "<goal_id>", "agent":
       "<agent>", "paths": ["<files>"], "note": "<question and requested evidence>"}). The specialist gets
       the ticket text and criteria, and the result returns as one executor_result event
@@ -123,7 +127,7 @@ jobs:
       call, with deliverable_path=<returned path> when a file is the evidence. If that call is rejected,
       the file is not there: credit nothing.
 
-      10. STALL CAP: keep a line "Stalled cycles: N" in the goal description: +1 after a cycle with no
+      10. STALL CAP: keep a line "Stalled cycles: N" in the goal description: +1 after a cycle with no agent at work on it and no
       newly met criterion, 0 when one is met. At 3, park the goal as in step 7 with a short blocker note.
 
       11. COMPLETE (status="completed") only when every criterion is ticked and this cycle's log names the
@@ -316,6 +320,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Deep Analysis (delegated to analyst by main) ────────────────
 
   - name: six_hour_review
+    core: true
     max_duration_seconds: 600
     thought_category: reflection
     icon: "📊"
@@ -366,6 +371,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Daily (main, comprehensive) ─────────────────────────────────
 
   - name: morning_checkin
+    core: true
     max_duration_seconds: 600
     thought_category: reflection
     icon: "☀️"
@@ -475,6 +481,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Security (weekly scan) ──────────────────────────────────────
 
   - name: weekly_security_scan
+    core: true
     catch_up: true
     cron: "0 0 4 * * 0"
     max_duration_seconds: 600
@@ -486,6 +493,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     best_effort_deliver: true
 
   - name: advisory_watch
+    core: true
     # On since 2026-12-22, by the operator: the API asks api.osv.dev about package names and versions once a day (S-214).
     cron: "0 20 4 * * *"
     payload_type: skill
@@ -501,6 +509,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Nightly Tests ───────────────────────────────────────────────
 
   - name: nightly_tests
+    core: true
     catch_up: true
     cron: "0 0 3 * * *"
     payload_type: skill
@@ -516,6 +525,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── DB Maintenance (weekly, off-peak) ───────────────────────────
 
   - name: session_cleanup
+    core: true
     catch_up: true
     max_duration_seconds: 300
     activity_origin: cron
@@ -538,6 +548,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     best_effort_deliver: true
 
   - name: memory_consolidation
+    core: true
     catch_up: true
     max_duration_seconds: 600
     activity_origin: cron
@@ -583,6 +594,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
   # ── Memory bridge (new tickets, chats, days, posts and digests → short snippets in semantic memory) ──
 
   - name: memory_bridge
+    core: true
     activity_origin: cron
     cron: "0 0 */3 * * *"
     max_duration_seconds: 180
@@ -679,6 +691,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     session: isolated
 
   - name: morning_letter
+    core: true
     icon: "✉️"
     max_duration_seconds: 600
     thought_category: reflection

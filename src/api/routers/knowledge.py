@@ -554,6 +554,21 @@ async def graph_search(
     return response
 
 
+@router.get("/knowledge-graph/who-can")
+async def who_can_do(
+    request: Request,
+    task: str = Query(..., min_length=3, max_length=2000, description="The task, in words"),
+    limit: int = Query(3, ge=1, le=6),
+    db: AsyncSession = Depends(get_db),
+):
+    """Persona, agent and skills for a task, by meaning, with how such work ended lately and the lessons of those skills."""
+    from who_can import who_can
+
+    found = await who_can(db, task, limit)
+    await _log_query(db, "who_can", {"task": task[:200]}, len(found["agents"]), request=request)
+    return found
+
+
 # ── S4-02: Skill-for-task discovery ──────────────────────────────────────────
 
 @router.get("/knowledge-graph/skill-for-task")

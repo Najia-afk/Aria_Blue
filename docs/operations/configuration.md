@@ -87,6 +87,10 @@ token). With the number of the bot, a group or a channel no letter is sent. To f
 news check of `world_check`, which reads the digest of `world_watch`: enable all three. When it could not be sent, the run
 is failed on the Cron Jobs page with the reason. "Run now" writes it at any hour, but not a second time on the same day.
 
+## Who you are
+
+The `ARIA_OPERATOR_*` lines of `stacks/brain/.env` tell Aria whom she talks to: name, pronouns, time zone, languages, style, and what you work with. Write your own before the first start. `ARIA_CREATOR_NAME` is the person who wrote her. An empty line falls back to the default in the compose file, which is the maintainer's.
+
 ## Retention
 
 Retention is configured once in [`aria_models/workspace.yaml`](../../aria_models/workspace.yaml), under `retention`.
@@ -104,7 +108,6 @@ rotation read that section rather than duplicating numbers in routes or backgrou
 - Runs and tickets: kept
 - Local database snapshots: 7 days
 - Destination snapshots: 30 days
-- **Creator/operator identity:** `ARIA_CREATOR_NAME` defaults to `Najia`; `ARIA_OPERATOR_NAME` defaults to the creator name. Optional profile fields are `ARIA_CREATOR_PRONOUNS`, `ARIA_OPERATOR_PRONOUNS`, `ARIA_OPERATOR_TIMEZONE`, `ARIA_OPERATOR_LANGUAGES`, `ARIA_OPERATOR_STYLE`, `ARIA_OPERATOR_STACK`, `ARIA_OPERATOR_PROJECTS`, `ARIA_OPERATOR_WORKSTATION`, and `ARIA_OPERATOR_CHANNEL`.
 
 
 ## API Keys

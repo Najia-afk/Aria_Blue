@@ -36,7 +36,7 @@ One fact is written in one file. Read a module in full before the step it serves
 
 ## Hard Constraints (NEVER Violate)
 
-Constraints 1 to 6 are the original six. Rule 0 and rules 7 to 10 were added on 2026-12-18. All of them bind every ticket.
+Constraints 1 to 6 are the original six. Rule 0 and rules 7 to 10 were added on 2026-12-18, rule 11 on 2026-12-23. All of them bind every ticket.
 
 0. **Aria is autonomous and stays autonomous:** This comes first; tools are built for her afterwards, in service of that. Changes are additive: a new tool arrives beside what she has and nothing she uses is withdrawn. The server informs her and does not overrule her judgment of her own work. No new veto is added.
 
@@ -49,7 +49,7 @@ Constraints 1 to 6 are the original six. Rule 0 and rules 7 to 10 were added on 
 
 3. **models.yaml is single source of truth:** Zero hardcoded model names in Python code. All model references resolve through `aria_models/models.yaml`.
 
-4. **Local Docker First:** All changes MUST work in local Docker Compose (`docker compose up`) before deployment to Mac Mini.
+4. **Local Docker First:** All changes MUST work in local Docker Compose (`docker compose up`) before it reaches a running host.
 
 5. **aria_memories is the ONLY writable path:** Aria may only write to `aria_memories/`. All other directories are read-only for Aria.
 
@@ -63,8 +63,10 @@ Constraints 1 to 6 are the original six. Rule 0 and rules 7 to 10 were added on 
 
 10. **Every model call goes through the LiteLLM proxy:** It is the one gateway for logging, routing and key custody.
 
+11. **Aria is published under Apache-2.0:** Contributions come in under the same licence. Work of others comes in only with a licence that fits, and its notice is kept.
+
 > **Note:** Every ticket created using this prompt MUST include a Constraints table
-> evaluating all constraints above, 0 to 10. See "Ticket Format — AA+ Standard" in `prompts/sprint/ticket-format.md`.
+> evaluating all constraints above, 0 to 11. See "Ticket Format — AA+ Standard" in `prompts/sprint/ticket-format.md`.
 
 ---
 

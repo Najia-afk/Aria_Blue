@@ -1,6 +1,6 @@
 # Services, images and ports
 
-The owner of these facts is `stacks/brain/docker-compose.yml`. The table below is kept by hand until a page generated from that file replaces it.
+The owner of these facts is `stacks/brain/docker-compose.yml`. The table below is kept by hand.
 
 ## Docker Stack
 
@@ -11,7 +11,7 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 | **aria-engine** | Custom (Python) | — (internal) | default | Aria Engine AI gateway (health on :8081 inside the container) |
 | **tor-proxy** | dperson/torproxy:latest | 9050, 9051 | tor | Privacy proxy |
 | **certs-init** | alpine:3.20.6 | — | default | TLS certificate generation (oneshot) |
-| **traefik** | traefik:v3.8.3 | 8080, 8443, 8081 | default | HTTPS reverse proxy + dashboard |
+| **traefik** | traefik:v3.8.3 | 8088, 8443, 8081 | default | HTTPS reverse proxy + dashboard |
 | **litellm** | ghcr.io/berriai/litellm:v1.114.2 | — (internal) | default | LLM model router |
 | **aria-ollama** | ollama/ollama:0.17.7 | — (internal) | local-models | Optional containerized Ollama server |
 | **aria-ollama-models** | ollama/ollama:0.17.7 | — | local-models | One-shot pull job for selected Ollama models |
@@ -27,7 +27,7 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 | **jaeger** | jaegertracing/all-in-one:1.76.0 | 16686, 4317 | tracing | Distributed tracing |
 
 > **19 services defined**: 12 without a profile (`certs-init` runs once and exits) + 1 tor + 3 monitoring + 1 tracing + 2 local-models. Optional profiles need not be active; see [host-services.md](host-services.md) for local-model choices.
-> Traefik ports use env vars: `TRAEFIK_HTTP_PORT` (default 8080), `TRAEFIK_HTTPS_PORT` (default 8443), `TRAEFIK_DASH_PORT` (default 8081).
+> Traefik ports use env vars: `TRAEFIK_HTTP_PORT` (8088 in a new settings file; the compose file falls back to 8080), `TRAEFIK_HTTPS_PORT` (default 8443), `TRAEFIK_DASH_PORT` (default 8081).
 > aria-web port uses `ARIA_WEB_PORT` (default 5050; macOS reserves 5000).
 
 **Volumes:** `aria_pg_data` · `aria_ollama_models` · `prometheus_data` · `grafana_data` · `aria_data` · `aria_logs`

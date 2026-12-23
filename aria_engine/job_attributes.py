@@ -17,7 +17,11 @@ ICON_KEY = "icon"
 CATCH_UP_KEY = "catch_up"
 # Where the scheduler sends the job's answer: owner_telegram (aria_engine/owner_delivery.py). Without it, nowhere.
 DELIVER_KEY = "deliver_to"
-ATTRIBUTE_KEYS = (THOUGHT_KEY, ORIGIN_KEY, ICON_KEY, CATCH_UP_KEY, DELIVER_KEY)
+# A job that keeps her awake or safe: only the file changes it. She may pause any other (src/api/team_jobs.py).
+CORE_KEY = "core"
+ATTRIBUTE_KEYS = (THOUGHT_KEY, ORIGIN_KEY, ICON_KEY, CATCH_UP_KEY, DELIVER_KEY, CORE_KEY)
+# Not of the file: a pause, by whom and why. The sync keeps it and leaves the job off.
+PAUSED_KEY = "paused"
 
 
 def job_attributes(job: dict[str, Any] | None) -> dict[str, str]:

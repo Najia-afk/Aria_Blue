@@ -12,8 +12,8 @@ What I found was unexpected. Not because the technology is magic — but because
 
 The full article with all source files is available on GitHub. Everything referenced here is traceable to a git commit, a file path, and a timestamp. Nothing has been embellished.
 
-🔗 Full article: https://github.com/Najia-afk/Aria_moltbot/blob/main/articles/article_llm_self_awareness_experiment.md
-🔗 Open source project: https://github.com/Najia-afk/Aria_moltbot
+🔗 Full article: https://github.com/Najia-afk/Aria_Blue/blob/main/articles/article_llm_self_awareness_experiment.md
+🔗 Open source project: https://github.com/Najia-afk/Aria_Blue
 
 ———
 
@@ -202,8 +202,8 @@ Make of that what you will.
 
 ———
 
-🔗 Full article with all source files: https://github.com/Najia-afk/Aria_moltbot/blob/main/articles/article_llm_self_awareness_experiment.md
+🔗 Full article with all source files: https://github.com/Najia-afk/Aria_Blue/blob/main/articles/article_llm_self_awareness_experiment.md
 
-🔗 Aria Blue is open source: https://github.com/Najia-afk/Aria_moltbot
+🔗 Aria Blue is open source: https://github.com/Najia-afk/Aria_Blue
 
 ⚡ #AI #LLM #AgenticAI #Automation #MachineLearning #ArtificialIntelligence #SelfAwareness #OpenSource

@@ -601,10 +601,10 @@ body {
         </div>
         <div style="margin-top:1rem;font-size:0.82rem;color:var(--text-muted);">
             📂 Raw logs (sanitized) →
-            <a href="https://github.com/Najia-afk/Aria_moltbot/tree/main/aria_souvenirs/aria_v3_270226/logs"
+            <a href="https://github.com/Najia-afk/Aria_Blue/tree/main/aria_souvenirs/aria_v3_270226/logs"
                target="_blank" rel="noopener"
                style="color:var(--accent-purple);text-decoration:none;border-bottom:1px dashed var(--accent-purple);">
-                github.com/Najia-afk/Aria_moltbot · aria_souvenirs/aria_v3_270226/logs
+                github.com/Najia-afk/Aria_Blue · aria_souvenirs/aria_v3_270226/logs
             </a>
         </div>
     </header>
@@ -1782,13 +1782,13 @@ self._circuit_opened_at = time.monotonic()  <span class="c-cm"># ← dead write<
             </div>
             <div class="memory-row">
                 <span class="memory-key">Out-of-order writes</span>
-                <span class="memory-val"><a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0123.json" target="_blank" rel="noopener"><code>0123.json</code></a> (stamped 01:23) was written to disk at 17:49 PST (01:49 UTC) —
-                <strong>after</strong> <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0134.json" target="_blank" rel="noopener"><code>0134.json</code></a> (17:36) and <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0129.json" target="_blank" rel="noopener"><code>0129.json</code></a> (17:35).
+                <span class="memory-val"><a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0123.json" target="_blank" rel="noopener"><code>0123.json</code></a> (stamped 01:23) was written to disk at 17:49 PST (01:49 UTC) —
+                <strong>after</strong> <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0134.json" target="_blank" rel="noopener"><code>0134.json</code></a> (17:36) and <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0129.json" target="_blank" rel="noopener"><code>0129.json</code></a> (17:35).
                 An agent ran for 26 minutes before writing its log. It started at the same time as the 01:34 agent, finished after the 01:49 agent.</span>
             </div>
             <div class="memory-row">
                 <span class="memory-key">Parallel write pair</span>
-                <span class="memory-val"><a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0129.json" target="_blank" rel="noopener"><code>0129.json</code></a> written at 17:35 PST. <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0134.json" target="_blank" rel="noopener"><code>0134.json</code></a> written at 17:36 PST.
+                <span class="memory-val"><a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0129.json" target="_blank" rel="noopener"><code>0129.json</code></a> written at 17:35 PST. <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0134.json" target="_blank" rel="noopener"><code>0134.json</code></a> written at 17:36 PST.
                 Two work cycles, supposedly 5 minutes apart, written to disk 1 minute apart. Definitive proof of parallel execution.</span>
             </div>
             <div class="memory-row">
@@ -1796,7 +1796,7 @@ self._circuit_opened_at = time.monotonic()  <span class="c-cm"># ← dead write<
                 <span class="memory-val degraded">Written at 17:22 PST (01:22 UTC). Contents: <code>{"test":true}</code> — 13 bytes.
                 A sub-agent probed filesystem writability before committing its real artifact.
                 The probe succeeded. The agent continued. Then spawned another anyway.
-                <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/test_write.json" target="_blank" rel="noopener" style="font-size:0.82em;opacity:0.75">↗ view file</a></span>
+                <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/test_write.json" target="_blank" rel="noopener" style="font-size:0.82em;opacity:0.75">↗ view file</a></span>
             </div>
             <div class="memory-row">
                 <span class="memory-key">Three versions of 01:23</span>
@@ -1813,12 +1813,12 @@ self._circuit_opened_at = time.monotonic()  <span class="c-cm"># ← dead write<
             <div class="memory-row">
                 <span class="memory-key">Write order (disk)</span>
                 <span class="memory-val">
-                    17:22 → <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/test_write.json" target="_blank" rel="noopener">test_write.json</a> &nbsp;|&nbsp;
-                    17:35 → <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0129.json" target="_blank" rel="noopener">0129.json</a> &nbsp;|&nbsp;
-                    17:36 → <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0134.json" target="_blank" rel="noopener">0134.json</a> &nbsp;|&nbsp;
+                    17:22 → <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/test_write.json" target="_blank" rel="noopener">test_write.json</a> &nbsp;|&nbsp;
+                    17:35 → <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0129.json" target="_blank" rel="noopener">0129.json</a> &nbsp;|&nbsp;
+                    17:36 → <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0134.json" target="_blank" rel="noopener">0134.json</a> &nbsp;|&nbsp;
                     17:48 → work_cycles/ (dir) &nbsp;|&nbsp;
-                    17:49 → <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0123.json" target="_blank" rel="noopener">0123.json</a> &nbsp;|&nbsp;
-                    <strong>17:52 → <a href="https://github.com/Najia-afk/Aria_moltbot/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0149.json" target="_blank" rel="noopener">0149.json</a> — cascade stops here</strong>
+                    17:49 → <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0123.json" target="_blank" rel="noopener">0123.json</a> &nbsp;|&nbsp;
+                    <strong>17:52 → <a href="https://github.com/Najia-afk/Aria_Blue/blob/main/aria_souvenirs/aria_v3_270226/logs/work_cycle_2026-02-28_0149.json" target="_blank" rel="noopener">0149.json</a> — cascade stops here</strong>
                 </span>
             </div>
         </div>
@@ -1868,14 +1868,14 @@ self._circuit_opened_at = time.monotonic()  <span class="c-cm"># ← dead write<
                     <p>5 sessions, 66 tool calls, one sealed horror. The RPG engine's first complete campaign.</p>
                 </div>
             </a>
-            <a href="https://github.com/Najia-afk/Aria_moltbot/tree/main/aria_souvenirs/aria_v3_270226/logs" class="related-card" target="_blank" rel="noopener">
+            <a href="https://github.com/Najia-afk/Aria_Blue/tree/main/aria_souvenirs/aria_v3_270226/logs" class="related-card" target="_blank" rel="noopener">
                 <span class="related-icon">📂</span>
                 <div>
                     <strong>Source Logs — aria_v3_270226/logs</strong>
                     <p>15 sanitized incident logs (Feb 27–28, 2026). Raw work cycle JSON artifacts from the cascade window. IP fields removed.</p>
                 </div>
             </a>
-            <a href="https://raw.githubusercontent.com/Najia-afk/Aria_moltbot/main/aria_souvenirs/aria_v3_270226/logs/incident_summary.json" class="related-card" target="_blank" rel="noopener">
+            <a href="https://raw.githubusercontent.com/Najia-afk/Aria_Blue/main/aria_souvenirs/aria_v3_270226/logs/incident_summary.json" class="related-card" target="_blank" rel="noopener">
                 <span class="related-icon">📊</span>
                 <div>
                     <strong>incident_summary.json</strong>

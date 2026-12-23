@@ -1,0 +1,47 @@
+# Aria (Aria Blue)
+
+> Aria is an open-source autonomous AI agent that runs on her owner's own machine with Docker Compose. She decides herself what to work on. She can do most things alone (browser, code sandbox, goals, memory, search, writing, planning) and may share work with specialist agents. You talk to her in a web chat or on Telegram and watch her work on a dashboard. Licence: Apache-2.0. One maintainer.
+
+Good to know:
+
+- Built with Python 3.14, FastAPI, Flask, PostgreSQL with pgvector, and LiteLLM. She thinks with free models through OpenRouter; memory search uses a local model.
+- The dashboard has no login. It must never be reachable from the internet.
+- After a vote of her agents she can add personas, agents and scheduled jobs. Tools and guides are offers; hard rules are only what the code holds.
+- On a new installation the scheduled jobs are off, to protect the owner's free requests. The owner switches them on.
+- `aria_souvenirs/` and `docs/archive/` are old records. They do not describe the present state.
+
+## Start
+
+- [README](README.md): what she is, what she can do, what she costs and where data goes
+- [Quick start](docs/operations/quickstart.md): install step by step, first chat, local models, phone access, common problems
+- [Security](SECURITY.md): known limits and how to report a problem
+
+## How she is built
+
+- [Architecture](ARCHITECTURE.md): layers, data flow, memory, safety
+- [Structure](STRUCTURE.md): which folder holds what
+- [Skills](SKILLS.md): what a skill is and how the layers work
+- [Models](MODELS.md): how a model is chosen
+- [API](API.md): the API and the dashboard
+
+## Reference, generated from the code
+
+- [Routes](docs/reference/api.md): every API route
+- [Tools](docs/reference/tools.md): every tool of every skill
+- [Jobs](docs/reference/jobs.md): every scheduled job
+- [Tables](docs/reference/data-model.md): the database
+
+## Change her
+
+- [Contributing](CONTRIBUTING.md): set-up, tests, pull requests
+- [For coding assistants](AGENTS.md): hard rules, tests, what never to change
+- [Add a skill](aria_skills/HOW_TO_ADD_A_SKILL.md): the one guide
+- [Decisions](docs/decisions/README.md): what the owner decided and why
+
+## Optional
+
+- [Map of all documents](docs/index.md): each with the question it answers
+- [Configuration](docs/operations/configuration.md): settings, keys, daily allowance
+- [Upgrading](UPGRADING.md): what a newer version needs
+- [Changelog](CHANGELOG.md): what changed, and when
+- [Third-party notices](THIRD_PARTY_NOTICES.md): packages, images and models with their licences

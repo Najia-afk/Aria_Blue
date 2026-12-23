@@ -50,16 +50,13 @@ async def test_initialize(mock_api):
 
 
 # ---------------------------------------------------------------------------
-# The schedule is the operator's: no method of the skill changes it
+# Old methods without a route: they change nothing and say so
 # ---------------------------------------------------------------------------
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("method, arguments", [
-    ("create_job", {"name": "hourly_check", "schedule": "every 1 hours", "action": "health_check"}),
-    ("create_job", {"name": "demo", "schedule": "*/15 * * * *", "type": "heartbeat"}),
     ("enable_job", {"job_id": "job_1"}),
     ("disable_job", {"job_id": "job_1"}),
-    ("delete_job", {"job_id": "job_1"}),
     ("mark_job_run", {"job_id": "job_1", "success": True}),
 ])
 async def test_a_method_that_would_change_the_schedule_answers_before_any_request(mock_api, method, arguments):

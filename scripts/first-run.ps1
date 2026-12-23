@@ -75,8 +75,7 @@ Write-Info "Compose detected"
 if (Get-Command ollama -ErrorAction SilentlyContinue) {
     Write-Info "Ollama detected"
 } else {
-    Write-Warn "Ollama not found - local models won't be available."
-    Write-Warn "  Install: https://ollama.com/download"
+    Write-Info "Ollama not found. That is fine: it is optional (docs/operations/quickstart.md, 'Local models')."
 }
 
 # ── .env Setup ────────────────────────────────────────────────
@@ -103,6 +102,10 @@ if (Test-Path $EnvFile) {
 }
 
 Copy-Item $EnvExample $EnvFile
+# Made here, or Docker makes them itself and Aria may not be able to write her files.
+foreach ($Folder in @("aria_memories", "instance/souvenirs", "stacks/brain/secrets")) {
+    New-Item -ItemType Directory -Force -Path (Join-Path $RepoRoot $Folder) | Out-Null
+}
 Write-Info "Created .env from .env.example"
 
 # ── Generate required secrets ─────────────────────────────────
@@ -143,7 +146,7 @@ Write-Info "Required secrets generated and written to .env"
 # In --Auto mode skip port randomization (keep .env.example port defaults)
 if ($Auto) {
     Write-Info "Auto-bootstrap complete - using default ports from .env.example."
-    Write-Info "Run scripts/first-run.ps1 interactively to randomize ports."
+    Write-Warn "One thing is left for you: your OpenRouter key, on the line OPEN_ROUTER_KEY= of stacks/brain/.env"
     exit 0
 }
 

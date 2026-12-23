@@ -86,7 +86,7 @@ ssh -i <key> <user>@<host> \
 ### 5. First-Time Setup
 
 ```bash
-git clone https://github.com/Najia-afk/Aria_moltbot.git
+git clone https://github.com/Najia-afk/Aria_Blue.git
 cd Aria_moltbot
 
 # Option A: Automated (recommended)

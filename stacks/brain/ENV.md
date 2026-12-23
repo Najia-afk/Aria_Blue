@@ -72,7 +72,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 | `LITELLM_BASE_URL` | `http://litellm:4000/v1` | — | LiteLLM OpenAI-compatible endpoint used by the engine |
 | `MOONSHOT_KIMI_KEY` | *(empty)* | — | Moonshot / Kimi API key. Get at [platform.moonshot.cn](https://platform.moonshot.cn/) |
 | `OPEN_ROUTER_KEY` | `sk-or-v1-your-main-key-here` | — | OpenRouter primary key for free/fallback routes. Get at [openrouter.ai](https://openrouter.ai/) |
-| `OPEN_ROUTER_KEY_DEEP` | `sk-or-v1-your-deep-key-here` | — | OpenRouter secondary key for deep/reasoning routes |
+| `OPEN_ROUTER_KEY_DEEP` | *(empty)* | — | OpenRouter secondary key for deep/reasoning routes |
 
 ---
 
@@ -270,7 +270,7 @@ old constraint back either: v2 stores a text that was said twice. The database r
 |---|---|:---:|---|
 | `TRAEFIK_DASHBOARD_USER` | `admin` | — | Traefik dashboard basic-auth username |
 | `TRAEFIK_DASHBOARD_PASSWORD_HASH` | *(empty)* | — | Bcrypt password hash. Generate: `htpasswd -nB admin` |
-| `TRAEFIK_HTTP_PORT` | `8080` | — | Host-exposed Traefik HTTP port |
+| `TRAEFIK_HTTP_PORT` | `8088` | — | Host-exposed Traefik HTTP port |
 | `TRAEFIK_HTTPS_PORT` | `8443` | — | Host-exposed Traefik HTTPS port |
 | `TRAEFIK_DASH_PORT` | `8081` | — | Host-exposed Traefik dashboard port |
 | `TRAEFIK_INTERNAL_HTTP_PORT` | `80` | — | Internal Traefik HTTP port |
@@ -353,7 +353,7 @@ Three names of this table open no host port: the compose file does not read `DB_
 | `BROWSERLESS_PORT` | `3000` | Headless Chrome |
 | `TOR_SOCKS_PORT` | `9050` | Tor SOCKS |
 | `TOR_CONTROL_PORT` | `9051` | Tor control |
-| `TRAEFIK_HTTP_PORT` | `8080` | Traefik HTTP |
+| `TRAEFIK_HTTP_PORT` | `8088` | Traefik HTTP |
 | `TRAEFIK_HTTPS_PORT` | `8443` | Traefik HTTPS |
 | `TRAEFIK_DASH_PORT` | `8081` | Traefik dashboard |
 | `PROMETHEUS_PORT` | `9090` | Prometheus |
@@ -456,7 +456,7 @@ The host suite (`tests/unit`, `tests/skills`) needs none of these. A test that r
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
 | `ARIA_CREATOR_NAME` | `Najia` | — | Name of the creator in her identity texts. With it: `ARIA_CREATOR_PRONOUNS` |
-| `ARIA_OPERATOR_NAME` | *(the creator)* | — | Name of the operator. With it: `ARIA_OPERATOR_PRONOUNS`, `ARIA_OPERATOR_TIMEZONE`, `ARIA_OPERATOR_LANGUAGES`, `ARIA_OPERATOR_STYLE`, `ARIA_OPERATOR_STACK`, `ARIA_OPERATOR_PROJECTS`, `ARIA_OPERATOR_WORKSTATION`, `ARIA_OPERATOR_CHANNEL` |
+| `ARIA_OPERATOR_NAME` | `Operator` | — | Name of the operator. With it: `ARIA_OPERATOR_PRONOUNS`, `ARIA_OPERATOR_TIMEZONE`, `ARIA_OPERATOR_LANGUAGES`, `ARIA_OPERATOR_STYLE`, `ARIA_OPERATOR_STACK`, `ARIA_OPERATOR_PROJECTS`, `ARIA_OPERATOR_WORKSTATION`, `ARIA_OPERATOR_CHANNEL` |
 | `ARIA_INSTANCE_DIR` | `../../instance` | — | Host folder of the instance, mounted read-only |
 | `ARIA_SOUVENIRS_DIR` | `../../instance/souvenirs` | — | Host folder of the curated memory she indexes |
 | `ARIA_BROWSER_LAN_CIDRS` | *(empty)* | — | Private address ranges the browser may open, comma separated; empty: none |

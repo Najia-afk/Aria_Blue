@@ -38,10 +38,11 @@ when inference runs through MLX.
 ## Render and start launchd
 
 From the repository root, render the LaunchAgent. The renderer reads both model IDs from the
-catalog; there is no model name to copy into the plist:
+catalog; there is no model name to copy into the plist. Use the Python of the environment above: it has
+the package `yaml`, which the renderer needs.
 
 ```bash
-python3.14 deploy/templates/render.py \
+~/.venvs/aria-mlx-server/bin/python deploy/templates/render.py \
   --platform launchd \
   --out ~/.config/aria/launchd \
   --mlx-python ~/.venvs/aria-mlx-server/bin/python3.14
@@ -50,13 +51,14 @@ python3.14 deploy/templates/render.py \
 The renderer writes files only; it does not install or start services. Follow its printed
 `launchctl bootstrap` command to install the generated plist. The service loads the configured
 sentiment model with `--model` and the embedding model with `--embedding-model`, on port 8080.
+It listens on every network address of the Mac and has no password: switch the macOS firewall on, and use it only in a network you trust.
 
 The first launch downloads the model checkpoints into the Hugging Face cache. Check the service
 logs and confirm the model list and embedding response:
 
 ```bash
 curl -fsS http://127.0.0.1:8080/v1/models
-embedding_payload="$(python3.14 - <<'PY'
+embedding_payload="$(~/.venvs/aria-mlx-server/bin/python - <<'PY'
 import json
 from aria_models.loader import get_embedding_model, get_embedding_prompt, get_model_entry
 

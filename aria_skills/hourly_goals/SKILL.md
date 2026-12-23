@@ -1,7 +1,7 @@
 ---
 name: aria-hourlygoals
 description: Manage Aria's hourly goals and micro-tasks for short-term focus.
-metadata: {"aria": {"emoji": "â°", "requires": {"env": ["DATABASE_URL"]}}}
+metadata: {"aria": {"emoji": "⏰", "requires": {"env": ["DATABASE_URL"]}}}
 ---
 
 # aria-hourlygoals

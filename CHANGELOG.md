@@ -8,6 +8,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Aria is open source under the Apache License 2.0 (decision 11), with NOTICE and the licence texts of bundled libraries.
+- A new install guide, SECURITY, CODE_OF_CONDUCT, AGENTS.md for coding assistants, llms.txt, and forms for issues and pull requests.
+- A safer first start: the settings file is private, CORS works, Traefik uses port 8088, and one OpenRouter key is enough.
+- `GET /knowledge-graph/who-can` and the tool `agent_manager__who_can`: persona, agent and skills for a task by meaning (the local embedding
+  model; by words when it is not available), with how such work ended in the last 14 days and the lessons of those skills.
+- Aria can add personas and agents to her team after a roundtable voted for it (`/engine/team`, `agent_manager__create_persona`, `create_agent`,
+  `retire_team_member`). The server counts the votes, refuses near-duplicates by meaning, and gives a new agent no skill no delegate holds.
+- Aria can add jobs after a vote, pause any job that is not core and delete her own (`/engine/team/jobs`, `schedule__create_job`, `switch_job`,
+  `delete_job`). Core jobs are marked `core: true` in `aria_mind/cron_jobs.yaml`.
+- `api_client__find_endpoint` and `api_client__call_endpoint` open the functions of the API that had no tool. `aria_models/api_access.yaml` says
+  what is open, what she proposes to the owner, and what stays closed and why.
+- `browser__search`: web search over open interfaces (Wikipedia, GDELT news, Crossref, Hacker News), without a key.
+- A short system message with the team on each turn of an agent that can hand work on (`aria_engine/team.py`).
+- The skill graph holds the agents, with `works_in` and `holds`; `good_for` in `aria_mind/AGENTS.md` says what each is asked for.
+
+### Fixed
+- A new installation can start a chat: the column `chat_sessions.active_turns` was missing on an empty database.
+- A job switched off on the page stays off after a restart. Until now the file switched it on again.
+- The page of the allowance shows cycles skipped in a row as one line, so that a real failure is seen.
+- A delegated task runs in the persona its `focus` names. Until now it always ran in the standing persona of the agent.
+- The guides of Aria no longer tell her to wait for each delegation, and `ORCHESTRATION.md` is readable again (broken characters).
+
 ---
 
 ## [4.1.0] — 2026-12-23 — She leads her agents, and you can see how she works

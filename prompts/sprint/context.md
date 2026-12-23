@@ -40,4 +40,3 @@ Before any action, read ALL of these files to build full context. Do not skip an
 | `prompts/agent-workflow.md` | Agent workflow standards |
 | `aria_mind/cron_jobs.yaml` | Cron job definitions |
 
-Where `prompts/agent-workflow.md` tells a session to ask Aria in chat, `prompts/sprint/working-with-aria.md` applies instead.

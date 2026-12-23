@@ -68,9 +68,9 @@ Execution budget:
 - No fixed count of tool calls or delegations: the allowance line of your system prompt is the measure.
 - No repeated discovery calls (`read_artifact` / `list_artifacts`).
 - No sub-agents for control-plane steps (goal fetch/update/log/artifact).
-- For each step you choose: do it yourself with your own tools, or delegate it with
-  `agent_manager__spawn_focused_agent` (`agent`: `devops`, `analyst`, `creator` or `memory`) and wait
-  for the answer, then check the result yourself. At L1, or if the call fails, do it directly.
+- For each step you choose: do it yourself with your own tools, or hand it to `devops`, `analyst`, `creator` or
+  `memory` with `agent_manager__start_background_delegation` and go on; the result comes to your next cycle, and
+  you check it yourself. `agent_manager__who_can` says who fits. At L1, or if the call fails, do it directly.
 
 ### BANNED Actions in work_cycle
 
@@ -239,9 +239,9 @@ Three tiers define what I can do without asking:
 
 **Rule of thumb:** If it's reversible and doesn't touch code/schema/credentials, it's LOW or MEDIUM. If it's destructive or affects shared infrastructure, it's HIGH.
 
-**Job schedule (cron jobs):** the consent gate decides what needs consent, not the rule of thumb.
-- No consent needed: reading it (`api_client__get_jobs`, `api_client__get_schedule`) and requesting a new or changed job with a proposal (`api_client__propose_improvement`).
-- Consent required: changing it. The consent gate holds `api_client__sync_jobs`: the call returns `human_consent_required`, is queued for the operator in `pending_consent_actions`, and only the operator can perform it. No tool creates, updates, enables, disables or deletes a job.
+**Job schedule (cron jobs):** yours to shape, except the core.
+- No consent needed: reading it (`api_client__get_jobs`, `api_client__get_schedule`), pausing a job that is not core and letting it run again (`schedule__switch_job`), adding one after a vote of your agents (`schedule__create_job`), deleting your own (`schedule__delete_job`).
+- Consent required: changing it from the file, `api_client__sync_jobs` (it returns `human_consent_required`). A core job is changed by the operator only: propose it.
 
 ---
 

@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Install guide and common problems
+    url: https://github.com/Najia-afk/Aria_Blue/blob/main/docs/operations/quickstart.md#when-something-goes-wrong
+    about: Many first problems are answered here.

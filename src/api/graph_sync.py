@@ -10,10 +10,11 @@ import logging
 import uuid as uuid_mod
 from pathlib import Path
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from db.models import SkillGraphEntity, SkillGraphRelation
+from agents_sync import declared_agents
+from db.models import EngineAgentState, FocusProfileEntry, SkillGraphEntity, SkillGraphRelation
 from db.session import AsyncSessionLocal
 
 logger = logging.getLogger("aria.graph_sync")
@@ -24,6 +25,7 @@ SKILLS_DIR = Path("/aria_skills")
 if not SKILLS_DIR.exists():
     SKILLS_DIR = Path(__file__).resolve().parent.parent.parent / "aria_skills"
 
+# Words for a focus that no enabled profile describes; a profile (aria_engine.focus_profiles) comes first.
 FOCUS_MODES = {
     "orchestrator": "System orchestration, scheduling, and coordination",
     "devsecops": "Security scanning, CI/CD, and DevOps automation",
@@ -85,6 +87,15 @@ def _make_relation(from_id, to_id, rel_type: str) -> SkillGraphRelation:
     )
 
 
+async def _personas_and_skills(db: AsyncSession) -> tuple[dict[str, str], dict[str, list]]:
+    """The enabled personas with their description, and the skills each enabled agent holds."""
+    personas = (await db.execute(
+        select(FocusProfileEntry.focus_id, FocusProfileEntry.description).where(FocusProfileEntry.enabled.is_(True)))).all()
+    held = (await db.execute(
+        select(EngineAgentState.agent_id, EngineAgentState.skills).where(EngineAgentState.enabled.is_(True)))).all()
+    return dict(map(tuple, personas)), dict(map(tuple, held))
+
+
 async def sync_skill_graph() -> dict:
     """
     Synchronize skill graph. Clears previous auto-generated data, then
@@ -94,7 +105,7 @@ async def sync_skill_graph() -> dict:
     logger.info("Graph sync: found %d skill.json files", len(skills))
 
     stats = {"entities": 0, "relations": 0, "skills": 0, "tools": 0,
-             "focus_modes": 0, "categories": 0, "cleared": 0}
+             "focus_modes": 0, "categories": 0, "agents": 0, "cleared": 0}
 
     async with AsyncSessionLocal() as db:
         async with db.begin():
@@ -107,11 +118,12 @@ async def sync_skill_graph() -> dict:
             skill_dirs: dict[str, SkillGraphEntity] = {}
 
             # Focus modes
-            for fm_name, fm_desc in FOCUS_MODES.items():
+            personas, held = await _personas_and_skills(db)
+            for fm_name, fm_desc in {**FOCUS_MODES, **personas}.items():
                 fm_key = f"fm:{fm_name}"
                 if fm_key in entity_map:
                     continue
-                e = _make_entity(fm_name, "focus_mode", {"description": fm_desc})
+                e = _make_entity(fm_name, "focus_mode", {"description": fm_desc, "persona": fm_name in personas})
                 db.add(e)
                 entity_map[fm_key] = e
                 stats["focus_modes"] += 1
@@ -189,6 +201,24 @@ async def sync_skill_graph() -> dict:
                     fm_key = f"fm:{fm}"
                     if fm_key in entity_map:
                         db.add(_make_relation(se.id, entity_map[fm_key].id, "affinity"))
+                        stats["relations"] += 1
+
+            # Agents: what each is asked for, the focuses it takes, the skills it holds.
+            for agent_id, agent in declared_agents().items():
+                if agent_id not in held:
+                    continue
+                ae = _make_entity(agent_id, "agent", {
+                    "description": agent.get("good_for") or agent["display_name"], "display_name": agent["display_name"],
+                    "isolated": bool(agent.get("isolated")), "delegate": bool(agent.get("delegate_focus")),
+                })
+                db.add(ae)
+                stats["agents"] += 1
+                stats["entities"] += 1
+                focuses = dict.fromkeys([*agent.get("delegate_focus", []), agent.get("focus_type")])
+                for target, kind in [(entity_map.get(f"fm:{focus}"), "works_in") for focus in focuses] + [
+                        (skill_dirs.get(skill), "holds") for skill in held[agent_id] or []]:
+                    if target is not None:
+                        db.add(_make_relation(ae.id, target.id, kind))
                         stats["relations"] += 1
 
             # Dependencies refer to skill directories; resolve after all skills exist.

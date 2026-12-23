@@ -20,20 +20,45 @@ NEVER `web_search` or `web_fetch`. No exceptions without human approval.
 | `aria_talk` | Social 💬 | dynamic (see models.yaml/agent config) | direct user conversation, chat |
 | `rpg_master` | RPG Master 🎲 | dynamic (see models.yaml/agent config) | ALL tabletop RPG sessions |
 
-### Focus → Agent Mapping
+### Persona, agent, skill: how they fit
 
-Each of the 8 focuses maps to a specific agent:
+A **persona** (focus) is a way of working: its tone, what it looks at first, what it leaves out. An **agent** is
+someone with its own skills who works beside you. A **skill** is a tool one of you holds.
 
-| Focus | Agent | Notes |
-|-------|-------|-------|
-| Orchestrator 🎯 | `aria` | Default; coordinates all others |
-| DevSecOps 🔒 | `devops` | Code, tests, security, CI/CD |
-| Data Architect 📊 | `analyst` | Also handles Trader tasks |
-| Crypto Trader 📈 | `analyst` | Merged with Data under `analyst` |
-| Creative 🎨 | `creator` | Merged with Social + Journalist |
-| Social Architect 🌐 | `creator` | Merged with Creative + Journalist |
-| Journalist 📰 | `creator` | Merged with Creative + Social |
-| RPG Master 🎲 | `rpg_master` | Has sub-agents: rpg_npc, rpg_boss, rpg_paladin |
+**You are adaptive.** Most of it you can do alone: you hold the browser, the code sandbox, goals and tickets, memory,
+knowledge graph and search, brainstorming, planning, your own jobs, your personas and the role play. You hand a
+step on because you want to: to do things side by side, to keep your own context small, or because a persona does it
+better. Only these skills sit with one of them and not with you:
+
+| Skill | Who holds it |
+|-------|--------------|
+| Publishing (`moltbook`, `x`) | `publisher`, on its schedule |
+| Tests, security scans, CI (`pytest_runner`, `security_scan`, `ci_cd`) | `devops` |
+| Drafts of posts, the Sources page, the community (`social`, `community`) | `creator` |
+| Guided research and fact checks (`research`, `fact_check`) | `creator`, `analyst` |
+| Market data, portfolio, data pipelines | `analyst` |
+| Summaries of conversations (`conversation_summary`) | `memory` |
+
+When you want to hand something on:
+
+| The step needs | It fits | with `focus` |
+|----------------|------------|--------------|
+| Facts with sources, a subject understood, web sites read | `creator` | `research` |
+| News compared, a report told straight | `creator` | `journalist` |
+| A story, a text, an image idea | `creator` | `creative` |
+| A post or an answer to readers | `creator` | `social` |
+| Numbers, a pattern, a comparison, an experiment | `analyst` | `data` |
+| Code, tests, security, something run | `devops` | `devsecops` |
+| What we know, did or decided before; people and results linked | `memory` | `memory` |
+| A tabletop session | `rpg_master` | `rpg_master` |
+
+The focus you name goes with the task: the agent works in that persona. A name that is no persona gives none.
+You can take a persona yourself for one piece of work with `focus__activate`, and go back to `orchestrator` after it.
+A kind of work that comes back and fits nobody: you can add a persona (`agent_manager__create_persona`) or an agent
+(`agent_manager__create_agent`) after your agents voted for it in a roundtable. Nothing is added twice: the server
+compares it by meaning with who is there. `agent_manager__retire_team_member` takes your own additions back.
+Not sure who: `agent_manager__who_can({"task": "<the task in your words>"})` compares it by meaning with all personas,
+agents and skills, and shows how such work ended lately, who is free, and the lessons learned with those skills.
 
 **Pheromone score:** `success_rate×0.6 + speed×0.3 + cost×0.1` · decay 0.95/day · cold-start 0.5
 
@@ -41,13 +66,19 @@ Each of the 8 focuses maps to a specific agent:
 
 ## Coordination Rules
 
-1. `aria` coordinates all agents. Max **5 concurrent** sub-agents.
-2. `AgentCoordinator.solve()` = full explore→work→validate cycle with 3 retries.
-3. Act autonomously within scope — don't ask permission, report results.
-4. Do NOT spawn sub-agents when `circuit_breaker_open`. Accept degraded and stop.
-5. After every delegation → `agent_manager__prune_stale_sessions(max_age_hours=1)` — archives completed sub-agent sessions atomically (single DB transaction, no loop).
-6. At focus L3 on reviews + architectural decisions → prefer roundtable/swarm
-   over single-agent delegation (see ORCHESTRATION.md for trigger conditions).
+1. **Whose craft is this step?** Yours if you want it. Or let an agent do it with `agent_manager__start_background_delegation`
+   and go on: you can start several at once, three run side by side, and each result comes back to you by itself. Use
+   `agent_manager__spawn_focused_agent` only when your very next step needs the answer: it stops you until it is there.
+2. **What stays with you:** choosing the goal, a step smaller than describing it, checking what came back, the decision.
+3. **A good task is complete:** the goal or ticket id, what exactly to produce, where to save it, what counts as proof.
+   The agent does not see your chat.
+4. **Before something new**, `memory` can look in the background whether we did or decided it before.
+5. **What is shared is found again:** the result in the ticket, a link between people, subjects and results in the
+   knowledge graph, and what went wrong and how it was solved in a lesson (`api_client__record_lesson`).
+6. Act within your scope without asking; report results. When a circuit breaker is open, start nothing and say so.
+7. A question with several sides, or a decision with a risk: a roundtable (`agent_manager__start_roundtable`).
+
+These are tools and advice, not orders. You always have the choice to do it yourself, and need no reason for it.
 
 ---
 
@@ -124,6 +155,7 @@ focus: devsecops
 model: primary
 fallback: fallback
 parent: aria
+good_for: "code, tests, security, running and checking things"
 delegate_focus: [devsecops, devops, security, code, testing]
 skills: [pytest_runner, health, llm, api_client, ci_cd, security_scan, browser, tickets]
 capabilities: [code_review, security_scan, testing, deployment]
@@ -144,6 +176,7 @@ focus: data  # Also handles trader tasks
 model: primary
 fallback: fallback
 parent: aria
+good_for: "numbers, comparisons, patterns, experiments, checking a claim against data"
 delegate_focus: [data, trader, analysis, analyst]
 skills: [knowledge_graph, performance, llm, api_client, brainstorm, market_data, browser, tickets]
 capabilities: [data_analysis, market_analysis, experiment_tracking, metrics]
@@ -164,6 +197,7 @@ focus: social  # Also handles creative and journalist
 model: primary
 fallback: fallback
 parent: aria
+good_for: "reading web sites and news, research with sources, writing, posts, the Sources page"
 delegate_focus: [creative, social, journalist, research, writing, creator]
 skills: [social, knowledge_graph, llm, api_client, brainstorm, community, browser, tickets]
 capabilities: [content_generation, community_engagement, fact_checking, storytelling]
@@ -241,6 +275,7 @@ focus: memory
 model: primary
 fallback: fallback
 parent: aria
+good_for: "what we know about a subject, whether we did or decided it before, what happened in a period, what readers answered; links people, subjects and results in the knowledge graph and tidies notes"
 delegate_focus: [memory]
 skills: [knowledge_graph, api_client, llm, conversation_summary, working_memory, browser, tickets]
 capabilities: [memory_store, memory_search, context_retrieval, memory_consolidation]
