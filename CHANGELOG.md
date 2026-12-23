@@ -43,6 +43,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The request filter no longer takes "; she" for a shell command, and leaves the text of tickets and roundtable topics alone.
 - A refused tool names the specialist that has it; a background task for an agent without the named tool is refused before it starts.
 - A goal or ticket is found by `goal-<id>` with the long id too.
+- `morning_checkin` and `six_hour_review` no longer oblige her to brainstorm or to open an experiment when she has few goals.
+- A tool call that answers with a failure is logged as one. The pipeline `social_engagement`, which called a method that does not exist and had no editor, is removed.
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.

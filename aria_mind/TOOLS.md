@@ -190,7 +190,6 @@ Pre-built multi-step workflows in `aria_skills/pipelines/`. Run via `aria-pipeli
 | `conversation_summary` | Summarize session → store episodic/decision memories | `conversation_summary.yaml` |
 | `daily_research` | Check goals → research topics → analyze → report | `daily_research.yaml` |
 | `health_and_report` | Health checks → analyze issues → create goals → report | `health_and_report.yaml` |
-| `social_engagement` | Fetch feed → analyze trends → draft post → publish | `social_engagement.yaml` |
 
 ```yaml
 pipeline_skill__run_pipeline({"name": "deep_research", "context": {"topic": "AI safety"}})
