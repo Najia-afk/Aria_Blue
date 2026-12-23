@@ -187,7 +187,7 @@ async def test_isolation_is_asked_of_the_registrys_reader_where_it_exists(notice
     ("the value is " + "a1b2c3d4" * 4, "key or token"),
     ("the value is " + "Ab3-Xy7_" * 5, "key or token"),  # 32 characters or more that keep changing kind
     ("the store answers on 192.168.1.20", "private network address"),
-    ("The copy is on 10.0.0.5.", "network address"),  # before a full stop the outbound guard does not see it
+    ("The copy is on 10.0.0.5.", "private network address"),
     ("the resolver is 8.8.8.8", "network address"),
     ("reach it on fe80::1", "network address"),
     ("see /Users/someone/project/notes", "host path"),

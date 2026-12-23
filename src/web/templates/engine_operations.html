@@ -508,7 +508,7 @@
                     </td>
                     <td>
                         <div class="schedule-display">${esc(job.schedule)}</div>
-                        <div class="schedule-human">${cronToHuman(job.schedule)}</div>
+                        <div class="schedule-human">${esc(cronToHuman(job.schedule))}</div>
                     </td>
                     <td><span class="status-badge" style="background:rgba(108,92,231,0.15);color:var(--on-light-blue, #667eea);">${esc(job.agent_id || 'main')}</span></td>
                     <td>
@@ -709,7 +709,7 @@
             '0 0 * * 1': 'Weekly (Monday)',
             '0 0 1 * *': 'Monthly',
         };
-        return presets[expr] || expr;
+        return scheduleText(expr, presets);
     }
 
     function esc(str) {

@@ -35,3 +35,22 @@ def test_the_session_of_a_chat_is_marked_and_remembered(monkeypatch, tmp_path):
     assert asyncio.run(startup._tg_get_or_create_session("7", {}, "http://api", Client())) == "s-1"
     assert sent[0]["metadata"] == {"channel": "telegram"}
     assert startup._tg_load_sessions() == {"7": "s-1"} == json.loads((tmp_path / "memory" / "telegram_sessions.json").read_text())
+
+
+def test_what_the_engine_wrote_is_read_again_and_a_reset_that_could_not_be_saved_stands(monkeypatch, tmp_path):
+    path = tmp_path / "memory" / "telegram_sessions.json"
+    monkeypatch.setattr(startup, "_TG_SESSIONS_FILE", path)
+    monkeypatch.setattr(startup, "_tg_unsaved", False)
+    in_memory = {"7": "old"}
+    startup._tg_refresh(in_memory)  # no file: nothing is forgotten
+    assert in_memory == {"7": "old"}
+    path.parent.mkdir()
+    path.write_text(json.dumps({"7": "of the letter"}))
+    startup._tg_refresh(in_memory)
+    assert in_memory == {"7": "of the letter"}
+
+    in_memory.clear()  # /reset, on a disk that takes nothing
+    monkeypatch.setattr(startup.os, "replace", lambda *_: (_ for _ in ()).throw(OSError("full")))
+    startup._tg_save_sessions(in_memory)
+    startup._tg_refresh(in_memory)
+    assert in_memory == {}

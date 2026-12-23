@@ -214,7 +214,7 @@ old constraint back either: v2 stores a text that was said twice. The database r
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
 | `TELEGRAM_BOT_TOKEN` | *(empty)* | — | Telegram bot token from [@BotFather](https://t.me/BotFather) |
-| `TELEGRAM_CHAT_ID` | *(empty)* | — | The chat that may write to the bot and gets its messages. Without it `aria-brain` does not read messages: anyone could write to the bot |
+| `TELEGRAM_CHAT_ID` | *(empty)* | — | The number of your own chat with the bot, not the number of the bot (the digits before `:` in the token). This chat may write to the bot and gets its messages and the morning letter. Without it `aria-brain` does not read messages: anyone could write to the bot |
 | `TELEGRAM_ALLOWED_USER_ID` | *(empty)* | — | The one sender the webhook of the API accepts; empty: nobody. Outside Docker the polling takes it before `TELEGRAM_CHAT_ID`; the compose file passes it to `aria-api` only |
 | `TELEGRAM_ADMIN_CHAT_ID` | *(empty)* | — | Admin chat ID for critical alerts (can be same as `TELEGRAM_CHAT_ID`) |
 | `TELEGRAM_WEBHOOK_SECRET` | *(empty)* | — | Webhook secret token for Telegram webhook mode |

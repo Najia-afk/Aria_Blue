@@ -18,13 +18,13 @@ import pytest
 import yaml
 
 from aria_engine.job_attributes import ICON_KEY, ORIGIN_KEY, THOUGHT_KEY, job_attributes
-from aria_engine.scheduler import EngineScheduler
+from aria_engine.scheduler import EngineScheduler, parse_schedule
 
 ROOT = Path(__file__).resolve().parents[2]
 JOBS = yaml.safe_load((ROOT / "aria_mind" / "cron_jobs.yaml").read_text(encoding="utf-8"))["jobs"]
 
 THOUGHT_JOBS_BEFORE = {"work_cycle", "social_post", "browser_research", "world_watch", "six_hour_review",
-                       "morning_checkin", "daily_reflection", "weekly_summary"}
+                       "morning_checkin", "daily_reflection", "weekly_summary", "morning_letter"}
 CRON_ACTIONS_BEFORE = {"session_cleanup", "memory_consolidation", "db_maintenance", "memory_bridge"}
 HEAVY_BEFORE = {"weekly_summary", "six_hour_review", "daily_reflection", "morning_checkin", "memory_consolidation"}
 
@@ -69,6 +69,12 @@ def test_the_file_states_what_the_code_typed():
     assert set(thoughts) == THOUGHT_JOBS_BEFORE
     assert {name: c for name, c in thoughts.items() if c != "reflection"} == {"work_cycle": "work_cycle"}
     assert {job["name"] for job in JOBS if job.get(ORIGIN_KEY) == "cron"} == CRON_ACTIONS_BEFORE
+
+
+def test_every_schedule_of_the_file_is_understood_and_fits_its_column():
+    for job in JOBS:
+        schedule = str(job.get("every") or job["cron"])
+        assert parse_schedule(schedule) and len(schedule) <= 100, job["name"]
 
 
 def test_no_job_name_is_typed_where_the_file_is_read():

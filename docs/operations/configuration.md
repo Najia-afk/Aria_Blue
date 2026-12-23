@@ -40,6 +40,14 @@ without a message it is ended the same way. The chat page lists what remains.
 `aria-brain` reads messages only when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHAT_ID` are set, and only from that
 chat. The webhook of the API is another way in: it needs `TELEGRAM_WEBHOOK_SECRET` and `TELEGRAM_ALLOWED_USER_ID`.
 
+`TELEGRAM_CHAT_ID` is the number of your own chat with the bot, not the number of the bot (the digits before `:` in the
+token). With the number of the bot, a group or a channel no letter is sent. To find yours: write to the bot, stop
+`aria-brain`, open `https://api.telegram.org/bot<token>/getUpdates` and read `message.chat.id`; then start it again.
+
+**Morning letter.** The job `morning_letter` sends Aria's answer to that chat at 07:30 in Zurich, once a day. It reads the
+news check of `world_check`, which reads the digest of `world_watch`: enable all three. When it could not be sent, the run
+is failed on the Cron Jobs page with the reason. "Run now" writes it at any hour, but not a second time on the same day.
+
 ## Retention
 
 Retention is configured once in [`aria_models/workspace.yaml`](../../aria_models/workspace.yaml), under `retention`.

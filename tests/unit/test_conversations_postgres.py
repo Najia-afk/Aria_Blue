@@ -66,6 +66,51 @@ def test_the_telegram_page_reads_both_stores_and_only_that_conversation(factory)
     assert {i["visibility"] for i in first["items"]} == {"private"}
 
 
+def test_a_letter_is_claimed_once_stored_in_the_chat_and_kept_for_the_answer(factory, monkeypatch):  # noqa: F811
+    from sqlalchemy import select
+
+    from aria_engine.scheduler import EngineScheduler
+    from aria_engine.session_manager import NativeSessionManager
+    from db.models import EngineChatSession, EngineCronJob
+    from routers.social import get_telegram_conversation
+
+    async def scenario():
+        database = factory.kw["bind"]
+        chat, other, quiet = uuid.uuid4(), uuid.uuid4(), uuid.uuid4()
+        async with factory() as db:
+            db.add(EngineCronJob(id="morning_letter", name="Morning Letter", payload="",
+                                 schedule="CRON_TZ=Europe/Zurich 0 30 7 * * *",
+                                 metadata_json={"deliver_to": "owner_telegram"}))
+            for session, metadata, age in ((chat, {"channel": "telegram"}, 13), (other, {}, 13), (quiet, {"channel": "telegram"}, 80)):
+                db.add(EngineChatSession(id=session, agent_id="aria", session_type="interactive", title="Chat",
+                                         metadata_json=metadata, status="active", updated_at=NOW - timedelta(hours=age)))
+            await db.commit()
+        scheduler = EngineScheduler.__new__(EngineScheduler)
+        scheduler._db_engine, scheduler._session_factory = database, factory
+        monkeypatch.setenv("TELEGRAM_BOT_TOKEN", "123:x")
+        monkeypatch.setenv("TELEGRAM_CHAT_ID", "456")
+        plan, reason = await scheduler._delivery_plan("morning_letter", manual=True)
+        assert plan["day"] and not reason and await scheduler._delivery_plan("another", manual=True) == (None, "")
+        claims = [await scheduler._claim_delivery("morning_letter", "2026-12-22") for _ in range(2)]
+        await scheduler._release_delivery("morning_letter", "2026-12-22")
+        claims += [await scheduler._claim_delivery("morning_letter", day) for day in ("2026-12-22", "2026-12-23")]
+
+        manager = NativeSessionManager(database)
+        pruned = await manager.prune_old_sessions(max_age_hours=12)
+        await manager.add_message(str(chat), "assistant", "Good morning. Shall I?", agent_id="aria", metadata={"job": "morning_letter"})
+        async with factory() as db:
+            left = set((await db.execute(select(EngineChatSession.id))).scalars())
+            row = (await db.execute(select(EngineCronJob.metadata_json))).scalar_one()
+            page = await get_telegram_conversation(page=1, limit=5, db=db)
+        return claims, row, pruned["pruned_count"], left == {chat}, page["items"]
+
+    claims, row, pruned, only_the_chat_is_left, items = asyncio.run(scenario())
+    assert claims == [True, False, True, True]
+    assert row == {"deliver_to": "owner_telegram", "delivered_day": "2026-12-23"}
+    assert (pruned, only_the_chat_is_left) == (2, True)
+    assert [(item["author"], item["content"]) for item in items] == [("Aria", "Good morning. Shall I?")]
+
+
 def test_a_refusal_names_the_specialist_that_has_the_skill_and_never_the_isolated_one(factory):  # noqa: F811
     from aria_engine.tool_registry import capability_refusal
     from db.models import EngineAgentState

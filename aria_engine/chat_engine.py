@@ -48,7 +48,7 @@ from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
 from aria_engine.tool_registry import ToolRegistry, ToolResult, capability_refusal
 from aria_engine.thinking import extract_thinking_from_response, strip_thinking_from_content
-from aria_engine.turn_outcome import TURN_CUT
+from aria_engine.turn_outcome import EMPTY_ANSWER, TURN_CUT
 
 logger = logging.getLogger("aria.engine.chat")
 
@@ -1057,7 +1057,7 @@ class ChatEngine:
                         )
                     else:
                         final_content = (
-                            "I completed the requested actions, but the final summary content was empty. "
+                            f"{EMPTY_ANSWER} "
                             "Please continue and I will provide a concise recap in the next turn."
                         )
 

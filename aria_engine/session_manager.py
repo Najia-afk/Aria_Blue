@@ -27,7 +27,7 @@ from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError, SessionBusy
 from aria_engine import private_session
 from aria_engine.session_titles import resolve_session_title
-from aria_engine.tickets.kept import sessions_not_held
+from aria_engine.tickets.kept import sessions_not_held, telegram_chat_not_in_use
 from aria_engine.turns_in_progress import running_sessions
 from db.models import (
     Base,
@@ -868,6 +868,7 @@ class NativeSessionManager:
             EngineChatSession.updated_at < cutoff,
             private_session.kept_sessions(),
             sessions_not_held(),
+            telegram_chat_not_in_use(),
         )
 
         # Find stale working sessions.

@@ -13,9 +13,11 @@ ORIGIN_KEY = "activity_origin"
 # The sign of the job on the dashboard.
 ICON_KEY = "icon"
 # A job that is run once after a start when its time went by while nothing ran. For work that is as
-# good later in the day; a post or a morning message is not.
+# good later in the day; a post is not. A job with deliver_to is caught up only while it is on time.
 CATCH_UP_KEY = "catch_up"
-ATTRIBUTE_KEYS = (THOUGHT_KEY, ORIGIN_KEY, ICON_KEY, CATCH_UP_KEY)
+# Where the scheduler sends the job's answer: owner_telegram (aria_engine/owner_delivery.py). Without it, nowhere.
+DELIVER_KEY = "deliver_to"
+ATTRIBUTE_KEYS = (THOUGHT_KEY, ORIGIN_KEY, ICON_KEY, CATCH_UP_KEY, DELIVER_KEY)
 
 
 def job_attributes(job: dict[str, Any] | None) -> dict[str, str]:

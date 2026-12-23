@@ -19,6 +19,7 @@ import time
 from datetime import datetime, timezone, timedelta
 from typing import Any
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 try:
     from apscheduler import AsyncScheduler, ConflictPolicy
@@ -85,9 +86,9 @@ from sqlalchemy import cast, select, insert, update, delete, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.ext.asyncio import AsyncEngine, create_async_engine, async_sessionmaker
 
-from aria_engine import runs
+from aria_engine import owner_delivery, runs
 from aria_engine.allowance import AGENT, CLASS_KEY, REFUSAL_MARK, SKIP_MARK, job_class
-from aria_engine.job_attributes import CATCH_UP_KEY, THOUGHT_KEY
+from aria_engine.job_attributes import CATCH_UP_KEY, DELIVER_KEY, THOUGHT_KEY
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import SchedulerError
 from aria_engine.metrics import METRICS
@@ -216,6 +217,10 @@ async def _scheduler_dispatch(
 
 # In the metadata of a job's row: somebody asked for a run; the engine takes it at its next look.
 RUN_REQUESTED_KEY = "run_requested"
+# In the metadata of a job's row: the last day whose answer went to the owner. It is what makes a delivery happen once.
+DELIVERED_KEY = "delivered_day"
+# A schedule may begin with this and an IANA zone: "CRON_TZ=Europe/Zurich 0 30 7 * * *". Without it, UTC.
+ZONE_PREFIX = "CRON_TZ="
 _WEEKDAYS = ("sun", "mon", "tue", "wed", "thu", "fri", "sat")
 
 
@@ -255,15 +260,32 @@ def _first_interval_run(schedule: str, last_run_at: datetime | None, now: dateti
                                                    "h": timedelta(hours=1)}[match[2]])
 
 
-def _missed_run(schedule: str, last_run_at: datetime | None, now: datetime | None = None) -> bool:
-    """Whether a cron schedule was due since its last run and that time went by."""
+def _due_since(schedule: str, last_run_at: datetime | None) -> datetime | None:
+    """When a cron schedule was or is due first after its last run; None for an interval or a job that never ran."""
     if last_run_at is None or _first_interval_run(schedule, None) is not None:
-        return False
-    now = now or datetime.now(timezone.utc)
+        return None
     if last_run_at.tzinfo is None:
         last_run_at = last_run_at.replace(tzinfo=timezone.utc)
-    due = parse_schedule(schedule).get_next_fire_time(None, last_run_at + timedelta(seconds=1))
-    return due is not None and due < now - timedelta(seconds=60)
+    return parse_schedule(schedule).get_next_fire_time(None, last_run_at + timedelta(seconds=1))
+
+
+def _missed_run(schedule: str, last_run_at: datetime | None, now: datetime | None = None) -> bool:
+    """Whether a cron schedule was due since its last run and that time went by."""
+    due = _due_since(schedule, last_run_at)
+    return due is not None and due < (now or datetime.now(timezone.utc)) - timedelta(seconds=60)
+
+
+def _split_zone(schedule: str) -> tuple[Any, str]:
+    """The time zone a schedule names (UTC when it names none) and the rest of it."""
+    if not schedule.startswith(ZONE_PREFIX):
+        return timezone.utc, schedule
+    name, _, fields = schedule[len(ZONE_PREFIX):].partition(" ")
+    try:
+        return ZoneInfo(name), fields.strip()
+    except (ZoneInfoNotFoundError, ValueError, OSError):
+        raise SchedulerError(
+            f"Unknown time zone {name!r}: write an IANA name, such as {ZONE_PREFIX}Europe/Zurich 0 30 7 * * *"
+        ) from None
 
 
 def parse_schedule(schedule_str: str, *, first_run: datetime | None = None) -> CronTrigger | IntervalTrigger:
@@ -273,6 +295,8 @@ def parse_schedule(schedule_str: str, *, first_run: datetime | None = None) -> C
     Supports:
     - Cron expressions (6-field node-cron or 5-field standard):
       "0 0 6 * * *" → sec min hour dom month dow
+    - Either cron form after "CRON_TZ=<IANA zone> ": the fields are then in that zone, summer and winter.
+      Without it they are UTC.
     - Interval shorthand: "15m", "60m", "1h", "30s"
 
     Args:
@@ -285,8 +309,11 @@ def parse_schedule(schedule_str: str, *, first_run: datetime | None = None) -> C
     Raises:
         SchedulerError: If the schedule string cannot be parsed.
     """
-    schedule_str = schedule_str.strip()
+    zone, schedule_str = _split_zone(schedule_str.strip())
     starts = {"start_date": first_run} if first_run is not None else {}
+
+    if zone is not timezone.utc and re.fullmatch(r"\d+[smh]", schedule_str):
+        raise SchedulerError(f"An interval has no time zone: write {schedule_str!r} without {ZONE_PREFIX}")
 
     # Interval shorthand: "15m", "60m", "1h", "30s"
     if schedule_str.endswith("m") and schedule_str[:-1].isdigit():
@@ -311,7 +338,7 @@ def parse_schedule(schedule_str: str, *, first_run: datetime | None = None) -> C
             day=day,
             month=month,
             day_of_week=_weekdays(day_of_week),
-            timezone=timezone.utc,
+            timezone=zone,
         )
     elif len(parts) == 5:
         # 5-field standard cron: min hour dom month dow
@@ -322,7 +349,7 @@ def parse_schedule(schedule_str: str, *, first_run: datetime | None = None) -> C
             day=day,
             month=month,
             day_of_week=_weekdays(day_of_week),
-            timezone=timezone.utc,
+            timezone=zone,
         )
     else:
         raise SchedulerError(f"Cannot parse schedule: {schedule_str!r}")
@@ -429,6 +456,8 @@ class EngineScheduler:
                 rows = (await conn.execute(select(EngineCronJob).where(EngineCronJob.enabled))).mappings().all()
             missed = [row for row in rows if (row.get("metadata_json") or row.get("metadata") or {}).get(CATCH_UP_KEY)
                       and _missed_run(row["schedule"], row["last_run_at"])]
+            # In the order of their times: one job reads what the one before it wrote.
+            missed.sort(key=lambda row: _due_since(row["schedule"], row["last_run_at"]))
             for row in missed:
                 logger.info("Job %s was due while the scheduler was down: running it once now", row["id"])
                 await self._execute_job(
@@ -556,7 +585,7 @@ class EngineScheduler:
             if nxt is not None:
                 if nxt.tzinfo is None:
                     return nxt.replace(tzinfo=timezone.utc)
-                return nxt
+                return nxt.astimezone(timezone.utc)
         except Exception:
             pass
 
@@ -565,7 +594,7 @@ class EngineScheduler:
             if nxt is not None:
                 if nxt.tzinfo is None:
                     return nxt.replace(tzinfo=timezone.utc)
-                return nxt
+                return nxt.astimezone(timezone.utc)
         except Exception:
             return None
 
@@ -827,6 +856,9 @@ class EngineScheduler:
             return
         async with self._job_semaphore:
             skip_reason = await self._allowance_skip(job_id, payload_type)
+            delivery = None
+            if not skip_reason and payload_type == "prompt":
+                delivery, skip_reason = await self._delivery_plan(job_id, manual)
             if skip_reason:
                 await self._record_skip(job_id, job_name, skip_reason)
                 await runs.record_skipped(self._run_store(), job_id=job_id, agent_id=agent_id, reason=skip_reason)
@@ -844,6 +876,7 @@ class EngineScheduler:
                 start_time = time.monotonic()
                 # DA-4: each attempt is a run; the usage rows of its turn carry its id.
                 await runs.open_run(self._run_store(), kind=runs.CRON, job_id=job_id, agent_id=agent_id)
+                final = False
                 try:
                     # Update state: running
                     await self._update_job_state(
@@ -851,6 +884,9 @@ class EngineScheduler:
                         status="running",
                         last_run_at=datetime.now(timezone.utc),
                     )
+
+                    if delivery and "day" in delivery:
+                        owner_delivery.owner_chat()  # a wrong chat number is said before a turn is spent on it
 
                     # Execute with timeout
                     dispatch_result = await asyncio.wait_for(
@@ -866,6 +902,7 @@ class EngineScheduler:
                         ),
                         timeout=max_duration,
                     ) or {}
+                    delivered = await self._deliver(job_id, delivery, dispatch_result) if delivery else ""
                     await runs.end_run(self._run_store(), runs.outcome_of(dispatch_result))
 
                     elapsed_ms = int((time.monotonic() - start_time) * 1000)
@@ -888,6 +925,8 @@ class EngineScheduler:
                         if isinstance(data, dict):
                             data = {key: value for key, value in data.items() if key not in {"output", "stderr"}}
                         details = json.dumps(data, default=str)[:2000]
+                    if delivered:
+                        details = f"{details}; {delivered}"
                     heartbeat_job_name = resolve_cron_job_display_name(job_name, job_id)
                     await self._write_heartbeat_log(
                         job_name=heartbeat_job_name,
@@ -911,6 +950,7 @@ class EngineScheduler:
                 except Exception as e:
                     elapsed_ms = int((time.monotonic() - start_time) * 1000)
                     last_error = str(e)
+                    final = isinstance(e, owner_delivery.DeliveryFailed)  # another turn would write another letter
                     logger.error(
                         "Job %s failed (attempt %d): %s", job_id, attempt + 1, e
                     )
@@ -919,6 +959,8 @@ class EngineScheduler:
                 attempt += 1
                 if REFUSAL_MARK in (last_error or ""):
                     break  # the allowance kept a request back: a second session would end the same way
+                if final:
+                    break
 
                 if attempt < max_attempts:
                     # Exponential backoff: 2^attempt seconds, capped
@@ -982,6 +1024,85 @@ class EngineScheduler:
         except Exception as exc:
             logger.warning("Job %s: allowance not read, the cycle starts as before: %s", job_id, exc)
         return ""
+
+    async def _delivery_plan(self, job_id: str, manual: bool) -> tuple[dict | None, str]:
+        """Where the answer of this run goes, or None for nowhere; and why the run is not started, or ''.
+
+        A letter that could not be sent any more is not written: its day has one already, it is late,
+        or there is no chat. A run somebody asked for is never late.
+        """
+        if self._run_store() is None:
+            return None, ""
+        try:
+            async with self._session_factory() as db:
+                metadata = (await db.execute(
+                    select(EngineCronJob.metadata_json).where(EngineCronJob.id == job_id)
+                )).scalar_one_or_none() or {}
+                target = metadata.get(DELIVER_KEY)
+                if not target:
+                    return None, ""
+                schedule = (await db.execute(
+                    select(EngineCronJob.schedule).where(EngineCronJob.id == job_id)
+                )).scalar_one_or_none()
+            if target != owner_delivery.OWNER_TELEGRAM:
+                return None, f"not started: {DELIVER_KEY} is {target!r}, and only {owner_delivery.OWNER_TELEGRAM} is known"
+            trigger = parse_schedule(schedule)
+        except Exception as exc:
+            logger.warning("Job %s: where its answer goes could not be read: %s", job_id, exc)
+            return {"unread": "where its answer goes could not be read, so it was sent nowhere"}, ""
+        if reason := owner_delivery.not_configured():
+            return None, reason
+        day = owner_delivery.day_of(trigger, datetime.now(timezone.utc), manual)
+        if day is None:
+            return None, f"not started: more than {owner_delivery.LATE_AFTER.seconds // 3600} hours after its time"
+        if metadata.get(DELIVERED_KEY) == day:
+            return None, f"not started: the letter of {day} was already delivered"
+        return {"day": day, "trigger": trigger, "manual": manual}, ""
+
+    async def _deliver(self, job_id: str, plan: dict, result: dict) -> str:
+        """Send the answer of a finished turn to the owner (aria_engine/owner_delivery.py); what happened, in words."""
+        if "unread" in plan:
+            return plan["unread"]
+        if owner_delivery.day_of(plan["trigger"], datetime.now(timezone.utc), plan["manual"]) is None:
+            raise owner_delivery.DeliveryFailed("not sent: it was ready too late in the day")
+        key = os.getenv("ARIA_API_KEY", "")
+
+        async def store(session_id: str, letter: str) -> None:
+            from aria_engine.session_manager import NativeSessionManager
+
+            await NativeSessionManager(self._db_engine).add_message(
+                session_id, "assistant", letter, agent_id="aria", metadata={"job": job_id})
+
+        said = await owner_delivery.deliver(
+            result, day=plan["day"],
+            claim=lambda day: self._claim_delivery(job_id, day),
+            release=lambda day: self._release_delivery(job_id, day),
+            session=lambda: owner_delivery.chat_session(_API_BASE, _api_headers(key)),
+            store=store,
+        )
+        logger.info("Job %s: %s", job_id, said)
+        return said
+
+    async def _claim_delivery(self, job_id: str, day: str) -> bool:
+        """Mark the day as delivered in one statement; False when it already was."""
+        async with self._db_engine.begin() as conn:
+            taken = (await conn.execute(
+                update(EngineCronJob)
+                .where(EngineCronJob.id == job_id,
+                       func.coalesce(EngineCronJob.metadata_json[DELIVERED_KEY].astext, "") != day)
+                .values(metadata_json=func.coalesce(EngineCronJob.metadata_json, cast({}, JSONB)).op("||")(
+                    cast({DELIVERED_KEY: day}, JSONB)))
+                .returning(EngineCronJob.id)
+            )).scalars().all()
+        return bool(taken)
+
+    async def _release_delivery(self, job_id: str, day: str) -> None:
+        """Take the mark back: nothing was sent, so the day can still have its letter."""
+        async with self._db_engine.begin() as conn:
+            await conn.execute(
+                update(EngineCronJob)
+                .where(EngineCronJob.id == job_id, EngineCronJob.metadata_json[DELIVERED_KEY].astext == day)
+                .values(metadata_json=EngineCronJob.metadata_json.op("-")(DELIVERED_KEY)))
 
     async def _record_skip(self, job_id: str, job_name: str, reason: str) -> None:
         """A cycle that was not started: no session and no failure, and the reason where the agent reads it."""

@@ -5,7 +5,7 @@ the ticket is open, the reads that archive old sessions pass it over: the agent 
 ticket reads the transcript where the result event points. Once the ticket is closed the
 session is archived like any other. A session is still ended or deleted by a call that names it.
 """
-from sqlalchemy import String, and_, cast, or_, select
+from sqlalchemy import String, and_, cast, func, or_, select
 from sqlalchemy.orm import aliased
 
 from aria_engine.tickets import catalog
@@ -16,6 +16,21 @@ def session_has_no_active_turns():
     from db.models import EngineChatSession
 
     return EngineChatSession.active_turns == {}
+
+
+TELEGRAM_CHAT_KEPT_HOURS = 72
+
+
+def telegram_chat_not_in_use():
+    """The clause of the clean-up by age: not the owner's Telegram chat of the last days. The jobs archive after
+    12 hours; the owner may answer the morning letter in the evening, and the chat must still hold its question."""
+    from db.models import EngineChatSession
+
+    return or_(
+        and_(func.coalesce(EngineChatSession.metadata_json["channel"].astext, "") != "telegram",
+             func.coalesce(EngineChatSession.title, "") != "Telegram"),
+        EngineChatSession.updated_at < func.now() - func.make_interval(0, 0, 0, 0, TELEGRAM_CHAT_KEPT_HOURS),
+    )
 
 
 def sessions_not_held():

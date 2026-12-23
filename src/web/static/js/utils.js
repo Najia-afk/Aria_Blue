@@ -12,6 +12,25 @@ function escapeHtml(text) {
     return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
+// ── Schedules of jobs ────────────────────────────────────────────────────────
+
+/**
+ * A job's schedule in words. Its fields are UTC unless it begins with "CRON_TZ=<zone> ", which is then named.
+ * `words` holds what a page calls the schedules it knows.
+ */
+function scheduleText(schedule, words = {}) {
+    const text = String(schedule || '').trim();
+    const zoned = /^CRON_TZ=(\S+)\s+(.+)$/.exec(text);
+    const fields = zoned ? zoned[2] : text;
+    const zone = zoned ? `${zoned[1].replace(/_/g, ' ')} time` : 'UTC';
+    if (words[fields]) return zoned ? `${words[fields]} (${zone})` : words[fields];
+    const interval = /^(\d+)([smh])$/.exec(fields);
+    if (interval) return `Every ${interval[1]} ${{s: 'sec', m: 'min', h: 'hr'}[interval[2]]}`;
+    const daily = /^(?:0 )?(\d{1,2}) (\d{1,2}) \* \* \*$/.exec(fields);
+    if (daily) return `Daily at ${daily[2].padStart(2, '0')}:${daily[1].padStart(2, '0')} (${zone})`;
+    return zoned ? `${fields} (${zone})` : fields;
+}
+
 // ── Date / Time Formatting ──────────────────────────────────────────────────
 
 function parseAriaDate(value) {
