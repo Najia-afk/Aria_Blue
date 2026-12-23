@@ -28,7 +28,7 @@ from typing import Any
 from sqlalchemy import select, update, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aria_engine import conversation_summary
+from aria_engine import conversation_summary, orchestration
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import make_room, running_task, shorten_result, tool_result_cap, tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
@@ -368,6 +368,7 @@ class ChatEngine:
         external_actor_context: dict[str, Any] | None = None,
         attachment_ids: list[str] | None = None,
         reservation: QueueReservation | None = None,
+        server_notice: dict[str, Any] | None = None,
     ) -> ChatResponse:
         """
         Send a user message and get an assistant response.
@@ -392,6 +393,7 @@ class ChatEngine:
             external_actor_context: Explicit task request/context for a peer turn;
                                     excludes parent-session history and memory recall.
             reservation: One server-owned durable chat queue claim.
+            server_notice: The server starts this turn itself and wrote ``content``; what it is about.
 
         Returns:
             ChatResponse with assistant content, thinking, tool_calls, usage.
@@ -462,11 +464,15 @@ class ChatEngine:
                 id=user_msg_id,
                 session_id=sid,
                 role="user",
-                participant_kind="external_actor" if external_actor_id else None,
+                participant_kind=("external_actor" if external_actor_id else
+                                  orchestration.SERVER_NOTICE if server_notice else None),
                 actor_principal_id=external_actor_id,
                 client_message_id=client_message_id,
                 content=content,
-                metadata_json={"attachments": [chat_attachments.public(item) for item in attachments]} if attachments else {},
+                metadata_json={
+                    **({"attachments": [chat_attachments.public(item) for item in attachments]} if attachments else {}),
+                    **({"server_notice": server_notice} if server_notice else {}),
+                },
                 created_at=now,
             )
 
@@ -589,6 +595,10 @@ class ChatEngine:
                 expected = chat_attachments.content(str(sid), content, attachments)
                 if not any(item.get("role") == "user" and item.get("content") == expected for item in messages):
                     raise chat_attachments.AttachmentError("Attachments exceed the selected model's context budget.")
+
+            if external_actor_id is None:
+                messages = orchestration.with_results(
+                    messages, await orchestration.results_for_turn(self._db_factory, session, tracked_turn))
 
             # The task of this turn stays whatever happens to the rest; one tool result cannot fill the model.
             # What is stored and shown stays whole.

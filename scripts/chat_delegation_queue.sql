@@ -28,7 +28,8 @@ ALTER TABLE aria_data.ticket_queue
     ADD COLUMN IF NOT EXISTS claim_generation UUID,
     ADD COLUMN IF NOT EXISTS reserved_turn_id UUID,
     ADD COLUMN IF NOT EXISTS reservation_adopted_at TIMESTAMPTZ,
-    ADD COLUMN IF NOT EXISTS claim_context JSONB;
+    ADD COLUMN IF NOT EXISTS claim_context JSONB,
+    ADD COLUMN IF NOT EXISTS work_state JSONB NOT NULL DEFAULT '{}'::jsonb;
 
 ALTER TABLE aria_data.ticket_queue ALTER COLUMN ticket_id DROP NOT NULL;
 

@@ -25,6 +25,44 @@ const AriaDelegationCards = (() => {
             && identity.child_session_id !== parent;
     }
 
+    const line = (className, text) => {
+        const node = document.createElement('p');
+        node.className = className;
+        node.textContent = text;
+        return node;
+    };
+
+    /** The task, what was done so far, and what was handed on below it. */
+    function aboutNodes(card, about) {
+        const nodes = [];
+        if (about.task) nodes.push(line('delegation-card-task', about.task));
+        const running = about.state === 'running';
+        if (running && Number.isInteger(about.steps)) {
+            const tools = Array.isArray(about.tools) && about.tools.length ? `, last ${about.tools[about.tools.length - 1]}` : '';
+            nodes.push(line('delegation-card-steps', `${about.steps} ${about.steps === 1 ? 'step' : 'steps'} so far${tools}`));
+        }
+        if (running && about.last_note) nodes.push(line('delegation-card-note', about.last_note));
+        if (about.reason) nodes.push(line('delegation-card-reason', about.reason));
+        for (const part of Array.isArray(about.below) ? about.below : []) {
+            nodes.push(line('delegation-card-below', `↳ ${part.agent || 'agent'}: ${part.task || ''} — ${part.state}`));
+        }
+        if (about.stopping) {
+            nodes.push(line('delegation-card-stopping', 'Stopping: it ends before its next step.'));
+        } else if (card.onStop && ['queued', 'running'].includes(about.state)) {
+            const stop = document.createElement('button');
+            stop.type = 'button';
+            stop.className = 'page-btn delegation-card-stop';
+            stop.textContent = 'Stop';
+            stop.title = 'Stop this work and what was handed on below it';
+            stop.onclick = () => {
+                stop.disabled = true;
+                card.onStop(card.entry_id);
+            };
+            nodes.push(stop);
+        }
+        return nodes;
+    }
+
     function render(parent, card) {
         if (typeof parent !== 'string' || !UUID.test(parent) || !card
             || typeof card.entry_id !== 'string' || !UUID.test(card.entry_id)
@@ -39,6 +77,8 @@ const AriaDelegationCards = (() => {
         const showResult = final && hasIdentity(parent, card) && typeof card.content === 'string';
         status.textContent = final && !showResult ? 'Result unavailable — lineage not established.' : LABELS[card.state];
         article.append(heading, status);
+        const about = card.about;
+        if (about) article.append(...aboutNodes(card, about));
         if (card.terminal_time_known === false) {
             const note = document.createElement('p');
             note.textContent = 'Terminal time unknown.';
@@ -114,7 +154,7 @@ const AriaDelegationCards = (() => {
         return hasIdentity(parent, card) ? card : unavailable;
     }
 
-    function snapshotView(host) {
+    function snapshotView(host, { onStop = null } = {}) {
         const guard = requestGuard();
         let shown = '';
         function clear() {
@@ -169,7 +209,8 @@ const AriaDelegationCards = (() => {
                         group.append(heading);
                         groups.set(card.agent_id, group);
                     }
-                    groups.get(card.agent_id).append(render(request.session, card));
+                    const about = snapshot.details && snapshot.details[card.entry_id];
+                    groups.get(card.agent_id).append(render(request.session, about ? { ...card, about, onStop } : card));
                 }
                 nodes.push(...groups.values());
                 const scrolled = host.scrollTop;

@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-407 routes. Every path is below the root path `/api` of the app.
+408 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -210,6 +210,7 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/engine/chat/delegations` | `list_delegations` | api |
 | GET | `/engine/chat/delegation-snapshot/{parent_session_id}` | `dashboard_delegation_snapshot` | api |
 | POST | `/engine/chat/delegations/{entry_id}/cancel` | `cancel_background_delegation` | api |
+| POST | `/engine/chat/delegations/{entry_id}/stop` | `stop_background_delegation` | api |
 | GET | `/engine/chat/delegation-events` | `delegation_events` | api |
 | POST | `/engine/chat/sessions` | `create_session` | api |
 | GET | `/engine/chat/private-session` | `private_session_terms` | api |

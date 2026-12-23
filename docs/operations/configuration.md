@@ -19,6 +19,20 @@ The delegation endpoints answer 503 until the worker has started. If its startup
 runs without it and logs the failure; restart after correcting it. The ticket executor's `enabled`
 setting in `aria_engine/tickets/tickets.yaml` also controls whether the worker processes queued work.
 
+How handed-on work runs and comes back is set in `delegation` of `aria_engine/tickets/tickets.yaml`, read at each use:
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `parallel` | 3 | Background tasks at once, at most `max_concurrent_agents` |
+| `max_depth` | 2 | How far work is handed on; 1: a specialist hands on nothing |
+| `per_task` | 2 | Parts of one task a specialist hands on |
+| `settle_seconds` | 20 | Results that end this close together wake once; a chat somebody writes in is left alone as long |
+| `chain_max` | 5 | Wake-ups in one chat without a word of the owner; 0: none |
+| `wake_tries` | 3 | Tries of a wake-up that fails; then the next turn gets the result |
+| `cycle_job` | `work_cycle` | The job whose next cycle gets what a job handed on |
+| `quiet_hours` | 22:00–07:00, Europe/Zurich | No wake-up in the owner's Telegram chat |
+| `result_chars`, `results_per_turn` | 6000, 8 | What one turn is given of the results |
+
 A specialist's turn that fails or is interrupted is reported as `failed`. Work that can never start ends as
 `not_started`, with its reason. Nothing is run a second time.
 The dashboard has no login: whoever can reach it sees these cards, as they see the chats.

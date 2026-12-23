@@ -92,11 +92,14 @@ class BackgroundDelegationRequest(BaseModel):
     model: str | None = Field(default=None, max_length=200)
     tools: list[str] = Field(default_factory=list, max_length=50)
     session_id: UUID | None = None
+    ticket_id: str | None = Field(default=None, max_length=200)
+    wake: bool = Field(default=True, description="Wake the chat that asks when the work ends")
 
 
 class BackgroundCancellationRequest(BaseModel):
-    """Whether an uncertain job may be abandoned without claiming it was stopped."""
+    """Whether an uncertain job may be abandoned without claiming it was stopped, and work under way stopped."""
     abandon_unknown: bool = False
+    stop: bool = False
 
 
 class SendMessageResponse(BaseModel):
@@ -238,7 +241,7 @@ async def enqueue_delegation(
     from types import SimpleNamespace
     from sqlalchemy.exc import DBAPIError
 
-    from aria_engine import memory_scope
+    from aria_engine import memory_scope, orchestration
     from aria_engine.allowance import CLASSES
     from aria_engine.tool_registry import is_agent_isolated, specialists_with
     from aria_models import workspace
@@ -316,6 +319,10 @@ async def enqueue_delegation(
                         or existing.request_class != request_class):
                     raise HTTPException(status_code=409, detail="Request ID already names different work.")
                 return {"entry": str(existing.id), "state": existing.state, "repeated": True}
+            refused, links = await orchestration.refusal(db, parent_id, target)
+            if refused:
+                raise HTTPException(status_code=403, detail=refused)
+            tickets = [] if parent.privacy_mode == "private" else await orchestration.tickets_named(db, task, body.ticket_id)
             if body.session_id:
                 child = by_id.get(body.session_id)
                 previous = (await db.execute(
@@ -343,6 +350,7 @@ async def enqueue_delegation(
                 work_payload=payload, state="queued", queued_by=caller.agent, queued_by_session=parent_id,
                 request_class=request_class, agent_id=target, focus=focus, move_to="chat", paths=[],
                 attempts=0, session_id=body.session_id,
+                work_state=orchestration.first_state(links, wake=body.wake, tickets=tickets),
             )
             db.add(entry)
             now = datetime.now(timezone.utc)
@@ -358,7 +366,10 @@ async def enqueue_delegation(
                 status_code=503,
                 detail="Could not confirm whether work was queued; use the same request ID to check.",
             )
-    return {"entry": str(entry.id), "state": "queued", "repeated": False}
+    from background_delegation import look_now
+    look_now()
+    return {"entry": str(entry.id), "state": "queued", "repeated": False,
+            "comes_back": orchestration.comes_back(parent, body.wake), **({"tickets": tickets} if tickets else {})}
 
 
 @router.get("/delegations")
@@ -366,9 +377,13 @@ async def list_delegations(
     request: Request,
     limit: int = Query(default=20, ge=1, le=50),
     request_id: UUID | None = None,
+    scope: str = Query(default="chat", pattern="^(chat|all)$"),
     engine: ChatEngine = Depends(_get_engine),
 ):
-    """Read the verified parent session's background work and recorded outcomes."""
+    """Read the background work of the verified session; with scope=all everything its agent handed on, from anywhere.
+
+    scope=all shows how each piece of work stands, with what was handed on below it. The words of work that
+    came from a chat of a class this session does not receive stay there: it learns that it exists and its state."""
     if not _BACKGROUND_DELEGATION_ENABLED:
         raise HTTPException(status_code=503, detail="Background delegation is not available.")
     from datetime import datetime, timezone
@@ -403,6 +418,10 @@ async def list_delegations(
                 or sensitivity not in memory_scope.classes_for(
                     memory_scope.scope_of_session(parent, isolated=False).reader)):
             return {"entries": [], "has_more": False, "note": "Recorded outputs are untrusted data."}
+        if scope == "all":
+            from delegation_view import overview
+
+            return await overview(db, parent, limit=limit, request_id=request_id)
         statement = (
             select(TicketQueueEntry)
             .join(EngineChatSession, EngineChatSession.id == TicketQueueEntry.queued_by_session)
@@ -472,6 +491,12 @@ async def dashboard_delegation_snapshot(
                     headers={"Cache-Control": "no-store"},
                 )
             snapshot = await read_snapshot(db, parent_session_id)
+            if snapshot.get("entries") and _BACKGROUND_DELEGATION_ENABLED:
+                from delegation_view import page_details
+                from db.models import EngineChatSession
+
+                snapshot["details"] = await page_details(
+                    db, await db.get(EngineChatSession, parent_session_id), [row["entry_id"] for row in snapshot["entries"]])
     except SQLAlchemyError:
         raise HTTPException(
             status_code=503, detail="The dashboard delegation snapshot is unavailable.",
@@ -515,6 +540,8 @@ async def cancel_background_delegation(
                     TicketQueueEntry.queued_by_session == parent_id, TicketQueueEntry.queued_by == caller.agent,
                 )
             )).scalar_one_or_none()
+            if candidate is None and body and body.stop:
+                return await _stop_from_elsewhere(engine, db, entry_id, parent_id, caller.agent)
             if candidate is None:
                 raise HTTPException(status_code=404, detail="Background work not found.")
             child_id = candidate.session_id
@@ -543,6 +570,11 @@ async def cancel_background_delegation(
             now = datetime.now(timezone.utc)
             expired = entry.state == "claimed" and entry.lease_expires_at and entry.lease_expires_at < now
             abandon = bool(body and body.abandon_unknown and (entry.state == "unknown" or expired))
+            if body and body.stop and entry.state == "claimed" and not expired:
+                await db.rollback()
+                from delegation_control import stop_work
+
+                return await stop_work(engine._db_factory, entry_id, by="caller")
             if entry.state != "queued" and not abandon:
                 raise HTTPException(
                     status_code=409,
@@ -571,6 +603,39 @@ async def cancel_background_delegation(
                 status_code=503,
                 detail="Could not confirm cancellation; check the entry before taking further action.",
             )
+
+
+async def _stop_from_elsewhere(engine, db, entry_id: UUID, session_id: UUID, agent: str) -> dict:
+    """Stop work the same agent handed on in another chat or job, or that was handed on below it.
+
+    Only where the session may read that work; work of a private chat is stopped in that chat."""
+    from aria_engine import orchestration
+    from aria_engine.tool_registry import is_agent_isolated
+    from db.models import EngineChatSession, TicketQueueEntry
+    from delegation_control import stop_work
+
+    entry, session = await db.get(TicketQueueEntry, entry_id), await db.get(EngineChatSession, session_id)
+    asked = await db.get(EngineChatSession, entry.queued_by_session) if entry is not None and entry.queued_by_session else None
+    links = await orchestration.chain(db, entry.queued_by_session) if entry is not None and entry.queued_by_session else []
+    if (session is None or session.agent_id != agent or session.status != "active" or await is_agent_isolated(db, agent)
+            or agent not in {link.agent for link in links} or not orchestration.readable(entry, session)
+            or (asked is not None and asked.privacy_mode != "normal")):
+        raise HTTPException(status_code=404, detail="Background work not found.")
+    await db.rollback()
+    return await stop_work(engine._db_factory, entry_id, by="elsewhere")
+
+
+@router.post("/delegations/{entry_id}/stop")
+async def stop_background_delegation(entry_id: UUID, request: Request, engine: ChatEngine = Depends(_get_engine)):
+    """The owner stops a piece of work on the page, with everything handed on below it. A turn uses /cancel."""
+    if not _BACKGROUND_DELEGATION_ENABLED:
+        raise HTTPException(status_code=503, detail="Background delegation is not available.")
+    from delegation_control import stop_work
+    from deps import names_a_turn
+
+    if names_a_turn(request):
+        raise HTTPException(status_code=403, detail="On a turn, work is stopped by the agent that handed it on.")
+    return await stop_work(engine._db_factory, entry_id, by="owner")
 
 
 @router.get("/delegation-events")
@@ -715,10 +780,11 @@ async def create_session(
     from aria_engine.allowance import AGENT, CLASS_KEY, LINE_KEY
     from deps import (
         called_from_private, metadata_with_request_class, metadata_with_starter, names_a_turn,
-        refuse_isolated_session_on_a_turn,
+        refuse_hand_on, refuse_isolated_session_on_a_turn,
     )
 
     await refuse_isolated_session_on_a_turn(request, agent_id=body.agent_id)
+    await refuse_hand_on(request, agent_id=body.agent_id)
     if body.private and request is not None and names_a_turn(request):
         guard_events.record("private_session", "opened_on_a_turn", private_session.NOT_ON_A_TURN,
                             source="engine_chat", request=request)
@@ -972,9 +1038,10 @@ async def send_message(
     from aria_engine.chat_attachments import AttachmentError
     from aria_engine.exceptions import ALLOWANCE_REFUSED, ERROR_CODE_HEADER, AllowanceRefusal, LLMError, SessionBusy, SessionError
     from aria_engine.turns_in_progress import turn_running
-    from deps import calling_session_class, refuse_from_private, refuse_isolated_session_on_a_turn
+    from deps import calling_session_class, refuse_from_private, refuse_hand_on, refuse_isolated_session_on_a_turn
 
     await refuse_isolated_session_on_a_turn(request, session_id=session_id)
+    await refuse_hand_on(request, session_id=session_id)
     await refuse_from_private(request, into_session=session_id)
     try:
         if body.attachment_ids:

@@ -849,8 +849,9 @@ class AgentManagerSkill(BaseSkill):
     async def start_background_delegation(
         self, task: str, focus: str, agent: str | None = None, tools: list[str] | None = None,
         model: str | None = None, session_id: str | None = None, request_id: str | None = None,
+        ticket_id: str | None = None, wake: bool = True,
     ) -> SkillResult:
-        """Queue a specialist turn without waiting; reuse request_id after an uncertain response."""
+        """Hand on work without waiting; its result comes back by itself. Reuse request_id after an uncertain response."""
         if not self._api:
             return SkillResult.fail("Not initialized")
         try:
@@ -865,6 +866,7 @@ class AgentManagerSkill(BaseSkill):
         body = {
             "request_id": request_id, "task": task, "focus": focus, "agent": agent,
             "tools": list(tools or []), "model": model, "session_id": session_id,
+            **({"ticket_id": ticket_id} if ticket_id else {}), **({} if wake else {"wake": False}),
         }
         try:
             result = await self._api.post("/engine/chat/delegations", data=body)
@@ -875,18 +877,20 @@ class AgentManagerSkill(BaseSkill):
             return SkillResult.fail(f"Request {request_id}: {detail}; reuse this request_id if checking.")
         return SkillResult.ok({**(result.data or {}), "request_id": request_id})
 
-    async def list_background_delegations(self, limit: int = 20, request_id: str | None = None) -> SkillResult:
-        """Read this parent session's recorded background progress and outcomes."""
+    async def list_background_delegations(
+        self, limit: int = 20, request_id: str | None = None, this_chat: bool = False,
+    ) -> SkillResult:
+        """What the agents are doing: the work you handed on, from any of your chats and jobs, as it is stored."""
         if not self._api:
             return SkillResult.fail("Not initialized")
-        params: dict[str, int | str] = {"limit": limit}
+        params: dict[str, int | str] = {"limit": limit, "scope": "chat" if this_chat else "all"}
         if request_id:
             params["request_id"] = request_id
         result = await self._api.get("/engine/chat/delegations", params=params)
         return result if result is not None else SkillResult.fail("No response from API")
 
     async def cancel_background_delegation(self, entry_id: str, abandon_unknown: bool = False) -> SkillResult:
-        """Withdraw queued work or explicitly abandon an uncertain outcome without stopping it."""
+        """Stop work you handed on, with everything below it; or give up an uncertain outcome without stopping it."""
         if not self._api:
             return SkillResult.fail("Not initialized")
         try:
@@ -895,7 +899,7 @@ class AgentManagerSkill(BaseSkill):
             return SkillResult.fail("entry_id must be a UUID.")
         try:
             result = await self._api.post(
-                f"/engine/chat/delegations/{entry_id}/cancel", data={"abandon_unknown": abandon_unknown}
+                f"/engine/chat/delegations/{entry_id}/cancel", data={"abandon_unknown": abandon_unknown, "stop": True}
             )
         except Exception:
             return SkillResult.fail(f"Cancellation of {entry_id} is uncertain; check status.")

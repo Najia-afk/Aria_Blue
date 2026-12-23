@@ -332,8 +332,8 @@ class CloseTicketRun(_TicketBody):
     deliverable_path: str | None = None
 
 
-class QueueTicket(_TicketBody):
-    """Request body for POST /tickets/{ticket_id}/queue: who gets the ticket, and where it goes when it is handed in."""
+class _HandedTicket(_TicketBody):
+    """Who gets a ticket, and where it goes when it is handed in."""
     agent: str | None = Field(default=None, max_length=100)
     focus: str | None = Field(default=None, max_length=100)
     move_to: str | None = Field(default=None, max_length=20)
@@ -341,7 +341,12 @@ class QueueTicket(_TicketBody):
     paths: list[str] = Field(default_factory=list)
 
 
-class ScheduleTicket(QueueTicket):
+class QueueTicket(_HandedTicket):
+    """Request body for POST /tickets/{ticket_id}/queue. ``wake``: the chat that asks is woken when the result is there."""
+    wake: bool = True
+
+
+class ScheduleTicket(_HandedTicket):
     """Request body for POST /tickets/{ticket_id}/schedule: a cadence with its time, or one time; then as a queue entry."""
     every: str | None = Field(default=None, max_length=10)
     at: str | None = Field(default=None, pattern=r"^([01]\d|2[0-3]):[0-5]\d$")

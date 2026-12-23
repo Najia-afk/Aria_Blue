@@ -133,6 +133,12 @@ def api(monkeypatch):
     tables = _Tables()
     engine = _Engine(tables)
     monkeypatch.setattr(deps, "AsyncSessionLocal", lambda: tables)
+    from aria_engine import orchestration
+
+    async def top_of_a_chain(db, session_id, target, **_):  # the depth of a chain: test_orchestration_postgres.py
+        return "", []
+
+    monkeypatch.setattr(orchestration, "refusal", top_of_a_chain)
     app = FastAPI()
     app.include_router(engine_chat.router)
     app.dependency_overrides[engine_chat._get_engine] = lambda: engine
@@ -418,7 +424,7 @@ def test_a_session_that_is_not_stored_is_answered_by_the_engine_as_before(api):
     malformed = _drive(api, "the-publisher-session", turn)
 
     assert (unknown.status_code, malformed.status_code) == (404, 404)  # the stand-in engine's "not found"
-    assert len(api.tables.queries) == 1  # the id that is no UUID is not looked up
+    assert len(api.tables.queries) == 2  # isolation and chain each look once; the id that is no UUID is not looked up
 
 
 def test_an_agent_that_cannot_be_read_counts_as_isolated_and_a_session_that_cannot_is_a_failure(api):

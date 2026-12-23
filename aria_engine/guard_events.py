@@ -35,6 +35,7 @@ GUARDS: dict[str, str] = {
     "isolated_session": "A turn opening or driving a session of an isolated agent or of no agent",
     "allowance": "Allowance at the gateway: a request kept back",
     "memory_scope": "Memory scopes: a write of a refused class, a read of a withheld row",
+    "hand_on": "Work handed on further than the chain of its task may go",
     "private_session": "Private session: opened on a turn, archived, or continued after its end",
     "memory_path": "Artifact path outside aria_memories/, or an operator-controlled file",
     "schema_step": "Schema step refused at start-up",

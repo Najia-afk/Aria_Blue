@@ -8,6 +8,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Background delegations run at once, three by default, in turn between the chats (`delegation.parallel`); a slow one holds up no other.
+- The result of work handed on comes back once, as data, to the session that asked. A quiet chat is woken for it by a turn that begins with a server notice, on Telegram with one message; a job's work goes to the next work cycle; a goal or ticket the task names gets the event `delegation_result`. Bounds: `chain_max`, `quiet_hours`, `settle_seconds`.
+- `list_background_delegations` shows all work an agent handed on, from any of its sessions and inside the memory classes, with steps, last note and what is below it. `cancel_background_delegation` and a button on the chat page stop work with everything below it.
+- One rule for how far work is handed on (delegation, spawn, ticket queue, schedule): two steps, never back, never to an isolated agent, counted from stored records (`max_depth`, `per_task`).
+- Column `aria_data.ticket_queue.work_state` (JSONB, default `{}`), added at the next start of the API.
+
 ### Fixed
 - A long chat no longer forgets its older part: before messages leave the request they are folded into a summary of that chat. Until now they were dropped without a word, and the "conversation summary" near the token limit was made from the activity log and never reached the model.
 - The user message of the running turn is never dropped. A turn with large tool results could lose its task and answer with a greeting. The tool results are shortened first, and one result takes at most an eighth of what the model takes; the stored result stays whole.

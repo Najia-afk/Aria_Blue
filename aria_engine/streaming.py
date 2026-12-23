@@ -42,7 +42,7 @@ from typing import Any
 
 from starlette.websockets import WebSocket, WebSocketDisconnect, WebSocketState
 
-from aria_engine import conversation_summary
+from aria_engine import conversation_summary, orchestration
 from aria_engine.config import EngineConfig
 from aria_engine.context_manager import make_room, running_task, shorten_result, tool_result_cap, tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
@@ -696,6 +696,8 @@ class StreamManager:
                     if trace_token is not None:
                         _stream_trace_id_ctx.reset(trace_token)
                     return
+            messages = orchestration.with_results(
+                messages, await orchestration.results_for_turn(self._db_factory, session, tracked_turn))
             # The task of this turn stays whatever happens to the rest; one tool result cannot fill the model.
             # What is stored and shown stays whole.
             task = running_task(messages)

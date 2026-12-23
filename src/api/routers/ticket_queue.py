@@ -25,6 +25,7 @@ from sqlalchemy.orm import aliased
 import ticket_evidence as evidence
 import ticket_mirror
 from agents_sync import declared_agents
+from aria_engine import orchestration
 from aria_engine import runs as engine_runs
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_engine.tickets import catalog
@@ -129,7 +130,9 @@ def _on_behalf(entry: TicketQueueEntry, request: Request) -> _Actor:
 
 def _shown(entry: TicketQueueEntry, ticket: Ticket) -> dict:
     """An entry as an answer. The key of its claim is the executor's and is not shown."""
-    shown = {name: value for name, value in entry.to_dict().items() if name != "claim_key"}
+    shown = {name: value for name, value in entry.to_dict().items() if name not in ("claim_key", "work_state")}
+    if orchestration.state_of(entry).get("stop"):
+        shown["stopped"] = True
     return {**shown, "ticket": ticket.ticket_id, "title": ticket.title, "ticket_state": ticket.state}
 
 
@@ -150,6 +153,14 @@ async def _target(db: AsyncSession, body: QueueTicket, actor: _Actor) -> str:
     if await is_agent_isolated(db, actor.name) or await is_agent_isolated(db, agent):
         raise HTTPException(403, f"The executor starts no session for or of an isolated agent. {NOTHING_STORED}")
     return agent
+
+
+async def _links_to(db: AsyncSession, actor: _Actor, agent: str, *, counted: bool = True) -> list:
+    """The chain of the session that hands a ticket on; 403 with the reason when it may not go further."""
+    refused, links = await orchestration.refusal(db, actor.session, agent, counted=counted)
+    if refused:
+        raise HTTPException(403, f"{refused} {NOTHING_STORED}")
+    return links
 
 
 def _asked_move(ticket: Ticket, move_to: str | None, actor: _Actor) -> str:
@@ -230,6 +241,7 @@ async def queue_ticket(ticket_id: str, body: QueueTicket, request: Request, db: 
             f"the agent queued and chooses no work for it. {NOTHING_STORED}"))
     ticket = await _ticket(db, ticket_id, request)
     agent = await _target(db, body, actor)
+    links = await _links_to(db, actor, agent) if actor.session else []
     move_to = _asked_move(ticket, body.move_to, actor)
     _within(body.note, "note_chars", "note")
     paths = _paths(body.paths)
@@ -243,6 +255,7 @@ async def queue_ticket(ticket_id: str, body: QueueTicket, request: Request, db: 
         id=uuid.uuid4(), ticket_id=ticket.id, state=QUEUED, queued_by=actor.name, queued_by_session=actor.session,
         request_class=await calling_session_class(request), agent_id=agent, focus=(body.focus or "").strip() or None,
         move_to=move_to, note=body.note, paths=paths, attempts=0, created_at=_now(),
+        work_state=orchestration.first_state(links, wake=body.wake) if links else {},
     )
     db.add(entry)
     try:

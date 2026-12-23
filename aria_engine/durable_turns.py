@@ -31,6 +31,8 @@ INTERRUPTED_WORK = (
     "have taken effect; nothing was run again."
 )
 NOT_STARTED_WORK = "The specialist's turn did not start."
+STOPPED_ANSWER = "This work was stopped before it was finished. What it had already started may still have taken effect."
+STOPPED_WORK = "The work was stopped before its final answer. What it had already started may still have taken effect."
 
 _REQUEST_CLASSES = frozenset({"agent", "operator_chat", "operator_jobs"})
 _lifecycle: ContextVar["_TurnLifecycle | None"] = ContextVar(
@@ -138,6 +140,15 @@ async def _has_unfinished_origin(db, session_id: uuid.UUID) -> bool:
         .limit(1)
     )
     return result.scalar_one_or_none() is not None
+
+
+async def _work_was_stopped(db, session_id: uuid.UUID) -> bool:
+    """Whether the claimed work of this session was stopped before its turn began."""
+    TicketQueueEntry = _require_queue_schema()
+    return (await db.execute(select(TicketQueueEntry.id).where(
+        TicketQueueEntry.session_id == session_id, TicketQueueEntry.state == "claimed",
+        TicketQueueEntry.work_state.has_key("stop"),
+    ).limit(1))).first() is not None
 
 
 async def require_idle_for_end(db, session) -> None:
@@ -452,6 +463,8 @@ async def track_turn(
 
     if await _has_unfinished_origin(db, sid):
         raise _session_busy("A prior turn has an unknown or unfinished outcome.")
+    if (getattr(session, "metadata_json", None) or {}).get("started_by_session") and await _work_was_stopped(db, sid):
+        raise SessionError("This work was stopped; no further turn starts for it.")
 
     if reservation is not None:
         parent = locked[reservation.parent_session_id]
@@ -645,6 +658,9 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
             await db.rollback()
             return False
         now = datetime.now(timezone.utc)
+        from aria_engine import orchestration
+
+        stopped = _active_turns(session)[str(tid)] == orchestration.STOPPED
         origin = (await db.execute(
             select(EngineChatTurnOrigin).where(
                 EngineChatTurnOrigin.session_id == sid, EngineChatTurnOrigin.turn_id == tid,
@@ -657,11 +673,13 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
         )
         if origin is not None and completed is None:
             answer = EngineChatMessage(
-                id=uuid.uuid4(), session_id=sid, role="assistant", content=INTERRUPTED_ANSWER, created_at=now,
+                id=uuid.uuid4(), session_id=sid, role="assistant", created_at=now,
+                content=STOPPED_ANSWER if stopped else INTERRUPTED_ANSWER,
                 metadata_json={
                     "turn_id": str(tid), "turn_phase": "final", "turn_resolution": INTERRUPTED,
                     # what a client that sends the same message again is shown
-                    "turn_completion": {"finish_reason": INTERRUPTED, "user_message_id": str(origin.user_message_id)},
+                    "turn_completion": {"finish_reason": orchestration.STOPPED if stopped else INTERRUPTED,
+                                        "user_message_id": str(origin.user_message_id)},
                 },
             )
             db.add(answer)
@@ -678,13 +696,16 @@ async def settle_turn(db_factory, session_id: uuid.UUID, turn_id: uuid.UUID) -> 
             entry.reason = None if adopted else NOT_STARTED_WORK
             entry.work_result = {
                 "status": "failed", "content": "", "content_truncated": False, "artifacts": [],
-                "artifacts_truncated": False, "error": INTERRUPTED_WORK if adopted else NOT_STARTED_WORK,
+                "artifacts_truncated": False,
+                "error": STOPPED_WORK if stopped else INTERRUPTED_WORK if adopted else NOT_STARTED_WORK,
                 "error_truncated": False,
             }
             entry.ended_at = now
         session.active_turns = {}
         for row in locked.values():
             row.updated_at = now
+        if completed is None:
+            await orchestration.take_back(db, tid)
         await db.commit()
         return True
 

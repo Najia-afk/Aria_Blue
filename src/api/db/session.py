@@ -428,6 +428,8 @@ async def ensure_schema() -> None:
             # ticket_queue — the schedule and the time of a wake-up (S-272); NULL for an entry an agent queued
             ("aria_data.ticket_queue", "schedule_id", "UUID", None),
             ("aria_data.ticket_queue", "due_at", "TIMESTAMP WITH TIME ZONE", None),
+            # ticket_queue — whether a result came back and what was said to the work; {} for an older entry
+            ("aria_data.ticket_queue", "work_state", "JSONB NOT NULL", "'{}'::jsonb"),
             # model_usage — one row per provider attempt: the answering model and the kind of row
             ("aria_data.model_usage", "response_model", "VARCHAR(200)", None),
             ("aria_data.model_usage", "call_kind", "VARCHAR(30)", None),

@@ -139,6 +139,31 @@ schedule:
   entry_states:
     skipped: {label: "Wake-up not started; `reason` says why"}
 
+# Work handed on: a background delegation, a delegation she waits for, a queued ticket, a schedule
+# (aria_engine/orchestration.py). Read at each use; a change needs no restart.
+delegation:
+  # Background tasks at work at once in the API process, at most the engine's max_concurrent_agents.
+  # A waiting task gets its place in turn with those of other chats, never behind one slow task.
+  parallel: 3
+  # How far work is handed on, counted from the stored sessions and entries: the orchestrator to a
+  # specialist is 1, that specialist to another one is 2. 1: a specialist hands on nothing.
+  max_depth: 2
+  # How many parts of one task a specialist hands on.
+  per_task: 2
+  # A result comes back by itself. settle_seconds: results that end this close together, and a chat
+  # somebody writes in, are waited for. chain_max: wake-ups in one chat without a word of the owner
+  # between them; 0: she is never woken, and reads the results at her next turn.
+  settle_seconds: 20
+  chain_max: 5
+  wake_tries: 3
+  # The job whose next cycle gets what was handed on by a job or by a chat that is over.
+  cycle_job: work_cycle
+  # No wake-up in the owner's Telegram chat between these times; from == to: no quiet hours.
+  quiet_hours: {from: "22:00", to: "07:00", time_zone: Europe/Zurich}
+  # What a turn is given of the results that came back; the rest is read with the tools.
+  result_chars: 6000
+  results_per_turn: 8
+
 # Information, not a rule: a ticket states how many of its runs ended unfinished, and
 # needs_attention once that reaches the threshold its holder set on it (attention_after_runs).
 # Without a threshold nothing is flagged. Nothing returns a ticket to planning by itself.
@@ -402,7 +427,7 @@ events: [created, edited, transition, deliverable, criterion_added, criterion_ed
          check_run, check_settled, registered,
          analysed, analysis_removed,
          queued, queue_withdrawn, queue_not_started, lease_expired, executor_result,
-         schedule_made, schedule_ended, wake_queued, wake_skipped]
+         schedule_made, schedule_ended, wake_queued, wake_skipped, delegation_result]
 
 # private: kept from an isolated agent (the publisher), from public posts, from exports and from
 # the repository. The agent a private ticket is assigned to, the coordinator and the operator read it.

@@ -142,6 +142,12 @@ def api(monkeypatch):
         return {str(PARENT): "aria", str(OTHER): "creator"}.get(session_id, "")
 
     monkeypatch.setattr(deps, "_registered_agent_of_session", registered)
+    from aria_engine import orchestration
+
+    async def top_of_a_chain(db, session_id, target, **_):  # the rule itself: test_orchestration_postgres.py
+        return "", [orchestration.Link(str(session_id), "aria", "personal")]
+
+    monkeypatch.setattr(orchestration, "refusal", top_of_a_chain)
     return SimpleNamespace(client=TestClient(app), store=store)
 
 
@@ -1047,8 +1053,13 @@ def test_internal_worker_runs_queued_chat_and_exposes_result_in_status(api, monk
 
     engine.send_message = AsyncMock(side_effect=fake_turn)
     worker = BackgroundDelegationWorker(engine, None)
-    worker._batch = AsyncMock(return_value=[(NOW, store.entries[0].id)])
-    assert asyncio.run(worker.tick()) is True
+    worker._waiting = AsyncMock(side_effect=[[(store.entries[0].id, PARENT)], []])
+
+    async def one_look():
+        assert await worker.tick() is True
+        await asyncio.gather(*(task for task, _ in worker._running.values()))
+
+    asyncio.run(one_look())
     engine.send_message.assert_awaited_once()
     assert store.entries[0].state == "closed"
     assert store.messages == []
@@ -1098,7 +1109,7 @@ def test_worker_start_requires_durable_origin_writer_and_schema(
     async def scenario():
         if missing_schema is None and capability == 1 and completion == 1:
             await worker.start()
-            assert len(worker._tasks) == 2
+            assert len(worker._tasks) == 3
             await worker.stop()
         else:
             expected = ("reservation writer" if capability != 1 or completion != 1 else
@@ -1111,7 +1122,7 @@ def test_worker_start_requires_durable_origin_writer_and_schema(
 
 
 def test_timed_out_worker_records_unknown_and_recovers_late_final(api, monkeypatch):
-    from aria_engine import allowance, tool_registry, turns_in_progress
+    from aria_engine import allowance, orchestration, tool_registry, turns_in_progress
     from background_delegation import BackgroundDelegationWorker
     from routers import ticket_queue
 
@@ -1152,6 +1163,7 @@ def test_timed_out_worker_records_unknown_and_recovers_late_final(api, monkeypat
         worker = BackgroundDelegationWorker(engine, None)
         await worker._execute(claim)
         assert entry.state == "unknown" and entry.attempts == 1
+        monkeypatch.setitem(orchestration.settings(), "parallel", 1)
         assert await worker.tick() is False and engine.send_message.await_count == 1
         release.set()
         while worker._late_tasks:
@@ -1309,9 +1321,14 @@ def test_blocked_background_claim_does_not_block_next_background_job(api, monkey
     claim = AsyncMock(side_effect=[None, {"entry": str(store.entries[1].id)}])
     monkeypatch.setattr(ticket_queue, "_claim_chat_entry", claim)
     worker = BackgroundDelegationWorker(engine, None)
-    worker._batch = AsyncMock(return_value=[(NOW, row.id) for row in store.entries])
+    worker._waiting = AsyncMock(return_value=[(row.id, PARENT) for row in store.entries])
     worker._execute = AsyncMock()
-    assert asyncio.run(worker.tick())
+
+    async def one_look():
+        assert await worker._start_one()
+        await asyncio.gather(*(task for task, _ in worker._running.values()))
+
+    asyncio.run(one_look())
     assert worker._execute.await_args.args[0]["entry"] == str(store.entries[1].id) and claim.await_count == 2
 
 
@@ -1607,4 +1624,4 @@ def test_background_skill_preserves_request_id_for_uncertain_submissions():
     assert sent["request_id"] == request_id and sent["session_id"] == child_id
     assert asyncio.run(skill.list_background_delegations()).data == {"entries": []}
     assert asyncio.run(skill.list_background_delegations(request_id=request_id)).success
-    skill._api.get.assert_awaited_with("/engine/chat/delegations", params={"limit": 20, "request_id": request_id})
+    skill._api.get.assert_awaited_with("/engine/chat/delegations", params={"limit": 20, "scope": "all", "request_id": request_id})

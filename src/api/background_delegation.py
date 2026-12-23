@@ -7,14 +7,17 @@ import logging
 import uuid
 
 from fastapi import HTTPException
-from sqlalchemy import and_, or_, select, text
+from sqlalchemy import and_, func, or_, select, text
 
+from aria_engine import orchestration
 from db.models import EngineChatSession, EngineChatTurnCompletion, EngineChatTurnOrigin, TicketQueueEntry
 from routers import ticket_queue
 from schemas.requests import ExecutorResult
 
 logger = logging.getLogger("aria.api.background_delegation")
 _BATCH = 25
+_WAITING = 200  # queued entries looked at in one pass
+_WAKE_SECONDS = 5.0
 _CLOSING_TRIES = 3
 _PROVENANCE_TRIGGERS = text("""
     SELECT count(*)
@@ -33,17 +36,30 @@ _PROVENANCE_TRIGGERS = text("""
 """)
 
 
+_AT_WORK = set()
+
+
+def look_now():
+    """Something was queued, answered or stopped: the worker of this process looks without waiting for its tick."""
+    for worker in _AT_WORK:
+        worker._place.set()
+        worker._news.set()
+
+
 class BackgroundDelegationWorker:
-    """Run at most one chat turn per API process; database reservations fence other processes."""
+    """Run a few chat turns at once (delegation.parallel); database reservations fence other processes."""
 
     def __init__(self, engine, assembler):
         self._engine = engine
         self._assembler = assembler
         self._sessions = engine._db_factory
-        self._claim_cursor = None
         self._recovery_cursor = None
         self._tasks = []
         self._late_tasks = set()
+        self._running = {}  # entry -> (its task, the chat that asked)
+        self._waker = None
+        self._news = asyncio.Event()
+        self._place = asyncio.Event()
 
     async def start(self):
         if not self._tasks:
@@ -61,19 +77,28 @@ class BackgroundDelegationWorker:
                 await db.execute(select(TicketQueueEntry).limit(0))
                 if (await db.execute(_PROVENANCE_TRIGGERS)).scalar_one() != 5:
                     raise RuntimeError("The required provenance triggers are unavailable")
+            from delegation_wake import Waker
+
+            self._waker = Waker(self._engine)
+            _AT_WORK.add(self)
             self._tasks = [
                 asyncio.create_task(self._loop(self.tick), name="background-delegation"),
                 asyncio.create_task(self._loop(self.recover), name="background-delegation-recovery"),
+                asyncio.create_task(self._wake_loop(), name="background-delegation-wake"),
             ]
 
     async def stop(self):
+        _AT_WORK.discard(self)
         tasks, self._tasks = self._tasks, []
+        tasks += [task for task, _ in self._running.values()]
         for task in tasks:
             task.cancel()
         for task in self._late_tasks:
             task.cancel()
         if tasks:
             await asyncio.gather(*tasks, return_exceptions=True)
+        if self._waker is not None:
+            await self._waker.stop()
 
     async def _loop(self, action):
         while True:
@@ -88,22 +113,52 @@ class BackgroundDelegationWorker:
                 raise
             except Exception as exc:
                 logger.warning("Background delegation tick failed: %s", type(exc).__name__)
-            if not worked:
+            if worked:
+                continue
+            if action != self.tick:
                 await asyncio.sleep(delay)
+                continue
+            try:  # a place that got free is given away at once
+                await asyncio.wait_for(self._place.wait(), timeout=delay)
+            except TimeoutError:
+                pass
+            self._place.clear()
 
-    async def _batch(self, *, recovery=False):
-        cursor = self._recovery_cursor if recovery else self._claim_cursor
+    async def _wake_loop(self):
+        """What ended is looked at soon after it ended, and every few seconds for the rest."""
+        while True:
+            try:
+                await asyncio.wait_for(self._news.wait(), timeout=_WAKE_SECONDS)
+            except TimeoutError:
+                pass
+            self._news.clear()
+            try:
+                await self._waker.look()
+            except Exception as exc:
+                logger.warning("Results of handed-on work not looked at: %s", type(exc).__name__)
+
+    async def _waiting(self):
+        """The queued work, the first of each chat before the second of any, the chats with least at work first."""
+        entry = TicketQueueEntry
+        place = func.row_number().over(partition_by=entry.queued_by_session, order_by=(entry.created_at, entry.id))
+        async with self._sessions() as db:
+            rows = (await db.execute(
+                select(entry.id, entry.queued_by_session, entry.created_at, place.label("place"))
+                .where(entry.entry_kind == "chat", entry.state == ticket_queue.QUEUED)
+                .order_by(place, entry.created_at, entry.id).limit(_WAITING)
+            )).all()
+        at_work = [chat for _, chat in self._running.values()]
+        return [(entry_id, chat) for entry_id, chat, *_ in sorted(
+            rows, key=lambda row: (at_work.count(row[1]) + row[3], row[2], str(row[0])))]
+
+    async def _batch(self):
+        cursor = self._recovery_cursor
         statement = select(TicketQueueEntry.created_at, TicketQueueEntry.id).where(
             TicketQueueEntry.entry_kind == "chat",
-        )
-        if recovery:
-            statement = statement.where(or_(
-                TicketQueueEntry.state == "unknown",
+            or_(TicketQueueEntry.state == "unknown",
                 and_(TicketQueueEntry.state == ticket_queue.CLAIMED,
-                     TicketQueueEntry.lease_expires_at < ticket_queue._now()),
-            ))
-        else:
-            statement = statement.where(TicketQueueEntry.state == ticket_queue.QUEUED)
+                     TicketQueueEntry.lease_expires_at < ticket_queue._now())),
+        )
         if cursor:
             created, entry_id = cursor
             statement = statement.where(or_(
@@ -114,28 +169,49 @@ class BackgroundDelegationWorker:
         async with self._sessions() as db:
             rows = (await db.execute(statement)).all()
         if not rows:
-            if recovery:
-                self._recovery_cursor = None
-            else:
-                self._claim_cursor = None
+            self._recovery_cursor = None
         return rows
 
+    def _free(self):
+        """Places for more work. A turn that outlived its time still holds one, and only one."""
+        return orchestration.parallel(getattr(self._engine.config, "max_concurrent_agents", None)) \
+            - len(self._running) - len(self._late_tasks)
+
     async def tick(self):
-        if self._late_tasks:
-            return False
-        for created, entry_id in await self._batch(recovery=False):
-            self._claim_cursor = (created, entry_id)
-            async with self._sessions() as db:
-                claim = await ticket_queue._claim_chat_entry(db, entry_id, self._engine, self._assembler)
-                if claim is None:
-                    await db.rollback()
+        """Start what there is a place for. The next look is at once when work was started or ended."""
+        started = False
+        while self._free() > 0 and await self._start_one():
+            started = True
+        return started
+
+    async def _start_one(self):
+        for entry_id, chat in await self._waiting():
+            if entry_id in self._running:
+                continue
+            try:
+                async with self._sessions() as db:
+                    claim = await ticket_queue._claim_chat_entry(db, entry_id, self._engine, self._assembler)
+                    if claim is None:
+                        await db.rollback()
+            except Exception as exc:  # one entry that cannot be read holds up no other
+                logger.warning("Background work %s not looked at: %s", entry_id, type(exc).__name__)
+                continue
             if claim is not None:
-                await self._execute(claim)
+                task = asyncio.create_task(self._execute(claim), name=f"delegation-{entry_id}")
+                self._running[entry_id] = (task, chat)
+                task.add_done_callback(lambda done, entry=entry_id: self._ended(entry, done))
                 return True
         return False
 
+    def _ended(self, entry_id, task):
+        self._running.pop(entry_id, None)
+        self._news.set()
+        self._place.set()
+        if not task.cancelled() and task.exception() is not None:
+            logger.warning("Background work %s: %s", entry_id, type(task.exception()).__name__)
+
     async def recover(self):
-        for created, entry_id in await self._batch(recovery=True):
+        for created, entry_id in await self._batch():
             self._recovery_cursor = (created, entry_id)
             try:
                 async with self._sessions() as db:

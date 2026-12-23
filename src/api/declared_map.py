@@ -33,11 +33,13 @@ GUARDS = {
     "memory_scope": "the memory scopes: whose a row is decides who reads it",
     "memory_path": "the write-path check: files are written under aria_memories only",
     "isolated_session": "an isolated agent's session is refused on a turn",
+    "hand_on": "a delegate hands work on no further than the chain of its task allows",
     "private_session": "a private session is kept from other callers",
 }
 # A name in a handler that puts a guard on its route.
 _GUARD_OF_NAME = {
     "verified_caller": "signed_identity", "refuse_isolated_session_on_a_turn": "isolated_session",
+    "refuse_hand_on": "hand_on",
     "memory_scope": "memory_scope",
 }
 _READS = frozenset({"select", "get", "exists", "query"})
