@@ -1,6 +1,6 @@
 """Memory v2: short snippets that state one thing, linked to what they came from.
 
-A snippet is a ticket with its outcome, one exchange of a conversation, one delegated task with its
+A snippet is a ticket with its outcome, what an analysed ticket says of risks, chances and sources, one exchange of a conversation, one delegated task with its
 conclusion, one day, a decision, a lesson or one section of a souvenir. Raw work logs, tool calls,
 job prompts and test chats give no snippet: their text stays in its own table.
 
@@ -20,6 +20,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import and_, text as sql
 
 from aria_engine import memory_scope
+from aria_engine.tickets import catalog
 
 VERSION = "v2"
 SOURCE = "memory_v2"
@@ -162,11 +163,45 @@ async def _rows(db, statement: str, **values):
     return (await db.execute(sql(statement), values)).mappings().all()
 
 
+def analysis_text(analysis: Any, closed: bool) -> str:
+    """What the analysis of a ticket says beside its own snippet, one paragraph per subject; '' when it says none of it.
+
+    Its scope and criteria are the ticket's. What was learned, and which risk came true, once the ticket is closed.
+    """
+    analysis = _object(analysis)
+    risks = analysis.get("risks") or []
+    parts = {
+        "Learned": [analysis.get("learned")] if closed else [],
+        "Came true": [risk["risk"] for risk in risks if closed and risk.get("came_true")],
+        "Risks": [f"{risk['risk']} (likelihood {risk['likelihood']}, impact {risk['impact']})"
+                  + (f", answer: {risk['response']}" if risk.get("response") else "") for risk in risks],
+        "Opportunities": analysis.get("opportunities") or [],
+        "References": [f"{ref['title']} ({ref.get('url') or ref.get('artifact') or ref.get('ticket')})"
+                       + (f", {ref['why']}" if ref.get("why") else "") for ref in analysis.get("references") or []],
+    }
+    return "\n\n".join(f"{name}: {'; '.join(str(item).rstrip('.') for item in said if item)}." for name, said in parts.items() if any(said))
+
+
+def _of_analysis(t, title: str, at, sensitivity: str) -> list[Snippet]:
+    """The analysis of a ticket as a snippet that links to the ticket's own; cut as a souvenir is when it is longer than one."""
+    said = analysis_text(t.get("analysis"), not catalog.state(t["state"]).get("open"))
+    if not said:
+        return []
+    head = f"{t['kind'].capitalize()} \"{title}\", its analysis: "
+    pieces = sections(said, SNIPPET_CHARS - len(head)) or [clean(said)]
+    return [_snippet("ticket", f"{t['ticket_id']}:{part}", head + piece, 0.6, at, sensitivity=sensitivity, ticket_id=t["ticket_id"],
+                     state=t["state"], part=part, tickets=[t["ticket_id"]])
+            for part, piece in ((f"analysis-{number}" if number else "analysis", piece) for number, piece in enumerate(pieces))]
+
+
 async def _tickets(db, thoughts_of: dict[str, list]) -> list[Snippet]:
+    """One snippet for each ticket and, for one with an analysis, what that says (its ``part`` is named)."""
     found: dict[str, Snippet] = {}
+    parts: dict[str, list[Snippet]] = {}
     seen: Counter = Counter()
-    for t in await _rows(db, "SELECT ticket_id, kind, state, title, description, private, created_at, completed_at, updated_at "
-                             "FROM aria_data.tickets ORDER BY created_at, ticket_id"):
+    for t in await _rows(db, "SELECT t.ticket_id, t.kind, t.state, t.title, t.description, t.private, t.created_at, t.completed_at, "
+                             "t.updated_at, t.details->'analysis' AS analysis, whole.ticket_id AS step_of FROM aria_data.tickets t "
+                             "LEFT JOIN aria_data.tickets whole ON whole.id = t.parent_id ORDER BY t.created_at, t.ticket_id"):
         title = clean(t["title"]).rstrip(".")
         if len(title) < 8 or ROUTINE.search(title):
             continue
@@ -185,8 +220,10 @@ async def _tickets(db, thoughts_of: dict[str, list]) -> list[Snippet]:
             f"{t['kind'].capitalize()} \"{title}\" ({t['state']}, {at:%Y-%m-%d}). {clip(clean(t['description']), 340)}"
             + (f" Result: {result}" if result else ""),
             0.75 if result else 0.6, at, sensitivity=sensitivity,
-            ticket_id=t["ticket_id"], state=t["state"], experiments=experiments(t["title"]), repeated=seen[shape] if seen[shape] > 1 else None)
-    return list(found.values())
+            ticket_id=t["ticket_id"], state=t["state"], experiments=experiments(t["title"]), repeated=seen[shape] if seen[shape] > 1 else None,
+            tickets=[t["step_of"]] if t.get("step_of") else None)
+        parts[shape] = _of_analysis(t, title, at, sensitivity)
+    return [snippet for shape, whole in found.items() for snippet in (whole, *parts[shape])]
 
 
 async def _conversations(db) -> list[Snippet]:
@@ -267,10 +304,11 @@ async def build(db) -> tuple[list[Snippet], dict[Any, tuple[uuid.UUID | None, st
     for thought in thoughts:
         for goal in set(GOAL_ID.findall(thought["content"])):
             thoughts_of[goal].append(thought)
-    tickets = await _tickets(db, thoughts_of)
+    of_tickets = await _tickets(db, thoughts_of)
+    tickets = [snippet for snippet in of_tickets if "part" not in snippet.meta]
     chats = await _conversations(db)
     days = await _days(db, tickets, thoughts)
-    snippets = [*tickets, *chats, *days]
+    snippets = [*of_tickets, *chats, *days]
 
     for row in await _rows(db, "SELECT id, error_type, error_pattern, resolution, created_at FROM aria_data.lessons_learned"):
         if row["error_type"] != "test" and "— ref " not in row["error_pattern"] and not re.search(
@@ -408,7 +446,7 @@ async def _plan(db) -> _Plan:
     outdated = {}
     for row_id, row in gone.items():
         if row["category"] == "ticket":
-            outdated[row_id] = "no longer the newest of its ticket"
+            outdated[row_id] = "its analysis changed" if metadata[row_id].get("part") else "no longer the newest of its ticket"
         elif row["category"] == "lesson":
             outdated[row_id] = "its lesson is gone"
         elif row["category"] in ("conversation", "delegation") and row.get("origin_session_id") in kept_sessions:

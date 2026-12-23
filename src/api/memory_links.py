@@ -21,7 +21,9 @@ def recorded(rows: Iterable[Any]) -> list[dict]:
     """The links the records state between memories, and between a memory and its file or experiment."""
     rows = list(rows)
     meta = {row.id: row.metadata_json or {} for row in rows}
-    ticket = {meta[r.id]["ticket_id"]: r.id for r in rows if r.category == "ticket" and meta[r.id].get("ticket_id")}
+    # A ticket is its own snippet; what its analysis says is a second one, a part that links to it.
+    ticket = {meta[r.id]["ticket_id"]: r.id for r in rows
+              if r.category == "ticket" and meta[r.id].get("ticket_id") and not meta[r.id].get("part")}
     day = {meta[r.id]["day"]: r.id for r in rows if r.category == "day" and meta[r.id].get("day")}
     chats: dict[str, list] = defaultdict(list)
     for row in sorted(rows, key=lambda r: (r.created_at, str(r.id))):

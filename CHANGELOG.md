@@ -43,6 +43,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Added
 - The analysis of a ticket: scope by MoSCoW (its "must" items are the criteria), risks, opportunities, references and, for larger work, SWOT. `tickets__analyse_ticket` and `POST /tickets/{id}/analysis` write it; the ticket page shows it. A help, not a gate. The job `ticket_analysis` (daily, analyst) fills it in for at most three tickets nobody has begun.
 - A larger ticket can be split into at most five steps in the call that analyses it. Each is a sub-ticket and a goal; the ticket's progress is counted from them, it goes to review when all are done, and its page shows each step with its state, who works on it, the last result and its files. `tickets__list_tickets({"to_do": true})` suggests the next work.
+- Semantic memory holds what the analysis of a ticket says (risks, opportunities, references, and what was learned once it is closed) as a snippet of its own that links to the ticket's; steps link to the ticket they belong to.
 - The Tickets page shows the executor's queue, the last results and Aria's own schedule.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.

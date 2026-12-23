@@ -61,6 +61,11 @@ Optionally link a finding's follow-up to its source; this is separate from a par
 tickets__link_ticket({"ticket_id": "<follow-up>", "kind": "discovered_from", "target": "<source>"})
 ```
 
+Before you make a new goal or ticket, look for earlier ones on the same subject:
+`unified_search__semantic_search({"query": "<the subject>", "category": "ticket", "limit": 5})`. A hit names the ticket in
+`metadata.ticket_id`; open the whole of it with `tickets__get_ticket`. Its risks, sources and what was learned are
+found there too. An agent without that search uses the hints in the answer of `tickets__create_ticket`.
+
 To count tickets call `tickets__board({})`; to read one whole ticket call `tickets__get_ticket`. A list is
 for choosing.
 
