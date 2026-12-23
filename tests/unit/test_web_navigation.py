@@ -173,7 +173,8 @@ def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_r
         "/memories", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records",
         "/activities", "/thoughts"]
     [graphs] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Graphs")]
-    assert [page["href"] for page in graphs["pages"]] == ["/knowledge", "/memory-graph", "/embedding-explorer", "/memory-timeline"]
+    assert [page["href"] for page in graphs["pages"]] == [
+        "/memory-flow", "/knowledge", "/memory-graph", "/embedding-explorer", "/memory-timeline"]
     strip = _strip(dashboard.client.get("/memory-explorer").get_data(as_text=True))
     assert f'class="family-tabs" role="navigation" aria-label="Memory: {browse["label"]}"' in strip
     assert re.findall(r'<a href="([^"]+)" class="family-tab"[^>]*>([^<]+)</a>', strip) == [

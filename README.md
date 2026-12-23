@@ -77,6 +77,7 @@ In scheduled-session chat transcripts (including archives), user messages of at 
 - Home opens with headline figures, the ticket activity chart and the live architecture diagram.
 - Tickets is the one work page: the activity chart first, then views by kind, and proposals are decided there.
 - Architecture draws the live diagram from `GET /flow`; a box opens with its own figures, read from `GET /flow/node/{id}`.
+- How memory works (Memory, Graphs) draws the way of a memory the same way, from `GET /memory-flow`: sources, processing, stores, reading and who uses it.
 - Agents is one page with tabs, and Models is one page with tabs.
 - Patterns ranks what recurs in her tickets, job runs, tool calls and memories, read from its own store. Performance shows each run of her review jobs.
 

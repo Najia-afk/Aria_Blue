@@ -39,6 +39,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
 
 ### Added
+- Memory > Graphs > How memory works: her memory as boxes and lines from the sources to who uses it, with the counts of a period, the state of the jobs and how long each store keeps its rows (`GET /memory-flow`).
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.

@@ -16,6 +16,9 @@
  * join, a measured step solid with its count, a declared step dashed with none, and listed in the
  * panel. What had no traffic in the period is out of sight behind one line ("N idle") until the switch
  * "Hide idle" is put off; then it is drawn muted after what moved. Her choice is kept in the browser.
+ *
+ * A page can draw another answer of the same shape: it names its path in `data-source` of the block (How
+ * memory works, GET /memory-flow and /memory-flow/node/{id}). Such a page has no trace and no idle switch.
  */
 (function () {
     // `main` runs along the layers (x in columns, y when stacked), `cross` across them.
@@ -231,8 +234,12 @@
     //     node, runs along a lane beside all layers and comes down the gap in front of its target: no loop;
     //   - lines of one kind from one node, or to one node, share their lane (they read as one line that
     //     forks), lines of the same two nodes run side by side.
-    function layout(drawing, layers, stacked) {
-        const g = stacked ? STACKED : WIDE;
+    // An answer with few layers may state its spacing: `gap`, between two columns, and `lanes`, the most the lanes
+    // of a stacked drawing take on one side. A layer beside the others may state its `columns`: its nodes fill rows.
+    function layout(drawing, layers, stacked, spacing) {
+        const base = stacked ? STACKED : WIDE;
+        const asked = spacing || {};
+        const g = !stacked && asked.gap > 0 ? { ...base, gap: { ...base.gap, main: asked.gap } } : base;
         const pitch = g.box.main + g.gap.main;
         const places = new Map();
         const band = [], beside = [];
@@ -274,7 +281,8 @@
         // the first column behind the layer that feeds the row.
         const columns = [];
         beside.forEach(({ layer, nodes }) => nodes.forEach((node, at) => {
-            if (node.depth === 0 || !columns.length) columns.push({ nodes: [node], caption: at === 0 ? layer.label : null });
+            if (layer.columns > 0 && at >= layer.columns) columns[columns.length - layer.columns + (at % layer.columns)].nodes.push(node);
+            else if (node.depth === 0 || !columns.length) columns.push({ nodes: [node], caption: at === 0 ? layer.label : null });
             else columns[columns.length - 1].nodes.push(node);
         }));
         const besideIds = new Set(columns.flatMap(column => column.nodes.map(node => node.id)));
@@ -322,7 +330,8 @@
         // The row beside the layers stands under the layers it is drawn beneath, not under the tallest one.
         const above = [...places.values()].filter(place => !place.outside && place.slot >= first && place.slot < first + columns.length);
         const under = stacked || !above.length ? high : Math.max(...above.map(place => place.c + place.hc));
-        const top = under + g.beside + g.lane * lanes[1].size + OUTSIDE_GAP;
+        const step = side => (stacked && asked.lanes > 0 ? Math.min(g.lane, asked.lanes / Math.max(1, lanes[side].size)) : g.lane);
+        const top = under + g.beside + step(1) * lanes[1].size + OUTSIDE_GAP;
         const sides = new Map();
         places.forEach(place => {
             if (place.outside) place.c += top;
@@ -339,7 +348,7 @@
                 paths.set(edge.id, t.slot === s.slot ? bow(g, s, t, off) : [['M', from, sc], ['C', mid, sc, mid, tc, to, tc]]);
                 return;
             }
-            const lane = (end.side < 0 ? low : under) + end.side * (g.beside + g.lane * end.lane);
+            const lane = (end.side < 0 ? low : under) + end.side * (g.beside + step(end.side) * end.lane);
             const out = sides.get(`${row(s)}${s.slot}`).right + 7 + CHANNEL * end.out;
             const into = sides.get(`${row(t)}${t.slot}`).left - 7 - CHANNEL * end.into;
             paths.set(edge.id, rounded([[from, sc], [out, sc], [out, lane], [into, lane], [into, tc], [to, tc]]));
@@ -374,6 +383,8 @@
 
     const card = document.getElementById('flow');
     if (!card) return;
+    const SOURCE = card.dataset.source || '/flow';
+    const TRACES = SOURCE === '/flow';
     const stage = document.getElementById('flow-stage');
     const svg = document.getElementById('flow-svg');
     const tip = document.getElementById('flow-tip');
@@ -383,7 +394,7 @@
     const IDLE_CHOICE = 'aria.flow.idle';
     // The boxes she left open are kept too. Until she opens or closes one, the agents that have agents under
     // them are open, so that who delegated to whom is in sight without a press.
-    const OPEN_CHOICE = 'aria.flow.open';
+    const OPEN_CHOICE = TRACES ? 'aria.flow.open' : `aria.flow.open:${SOURCE}`;
     function chosen(key) {
         try {
             return window.localStorage.getItem(key);
@@ -409,7 +420,7 @@
     const state = {
         minutes: null, answer: null, drawing: null, drawn: '', view: { k: 1, x: 0, y: 0 }, poll: null,
         edges: new Map(), nodes: new Map(), details: new Map(), open: new Set(keptOpen() || []), fresh: keptOpen() === null, selected: null, focus: null,
-        quiet: new Set(), trace: null, plan: null, items: null, reading: null, matches: 12, hideIdle: chosen(IDLE_CHOICE) !== 'shown',
+        quiet: new Set(), trace: null, plan: null, items: null, reading: null, matches: 12, hideIdle: TRACES && chosen(IDLE_CHOICE) !== 'shown',
     };
     // Between the line of a read and the line of a write of the same two boxes.
     const TRACE_PAIR = 6;
@@ -472,14 +483,14 @@
     }
 
     async function readFlow() {
-        const answer = await read('/flow');
+        const answer = await read(SOURCE);
         const whole = answer && ['layers', 'nodes', 'edges', 'kinds'].every(key => Array.isArray(answer[key]));
         return whole ? answer : null;
     }
 
     // The inside of one node; null when the API does not answer it.
     async function readNode(id) {
-        const answer = await read(`/flow/node/${encodeURIComponent(id)}`);
+        const answer = await read(`${SOURCE}/node/${encodeURIComponent(id)}`);
         return answer && Array.isArray(answer.figures) && Array.isArray(answer.groups) ? answer : null;
     }
 
@@ -724,7 +735,7 @@
             drawTrace();
             return;
         }
-        const plan = layout(drawing, answer.layers, stacked);
+        const plan = layout(drawing, answer.layers, stacked, answer.spacing);
         state.plan = plan;
         const edges = make('g'), nodes = make('g');
         const view = make('g', { class: 'flow-view' }, edges, nodes);
@@ -794,6 +805,13 @@
         }
         state.focus = node.id;
         await Promise.all([select(id), lights ? trace(id) : null]);
+        bring(panel, 'start');
+    }
+
+    // Stacked, the panel stands beneath a long drawing: a press leads to it, and closing it leads back to the box.
+    function bring(element, block) {
+        if (TRACES || !isStacked() || !element || element.hidden) return;
+        element.scrollIntoView({ block, behavior: still.matches ? 'instant' : 'smooth' });
     }
 
     async function select(id, named) {
@@ -821,7 +839,7 @@
 
     // What a trace can start from: an id of the answers, by its kind.
     function traceable(id) {
-        return /^(job|agent|skill|tool|router|route|table|store|endpoint|session):./.test(String(id)) && !/:(more|idle|other|none)$/.test(String(id));
+        return TRACES && /^(job|agent|skill|tool|router|route|table|store|endpoint|session):./.test(String(id)) && !/:(more|idle|other|none)$/.test(String(id));
     }
 
     // What a press lights: an item of the drawing, not a box of a layer and not a whole store group.
@@ -836,6 +854,7 @@
     }
 
     function showTraceState() {
+        if (!TRACES) return;
         const tracing = state.trace;
         document.getElementById('flow-trace-clear').hidden = !tracing;
         document.getElementById('flow-trace-state').textContent = !tracing ? ''
@@ -1040,6 +1059,7 @@
     // The filter: type to find a job, an agent, a skill, a tool, a route or a table by the names of the
     // answer; choosing one traces it. The id of a conversation is pasted whole: they are not listed.
     function watchFilter() {
+        if (!TRACES) return;
         const input = document.getElementById('flow-filter');
         const list = document.getElementById('flow-filter-list');
         let active = -1;
@@ -1231,7 +1251,7 @@
         const close = html('button', 'flow-button', '×');
         close.type = 'button';
         close.setAttribute('aria-label', 'Close the panel');
-        close.addEventListener('click', () => { state.selected = null; showPanel(); markSelected(); });
+        close.addEventListener('click', () => { state.selected = null; showPanel(); markSelected(); bring(state.nodes.get(id), 'center'); });
         const head = html('div', 'flow-panel-head');
         const title = html('h3', '', (inside && inside.label) || (node && node.label) || id);
         title.id = 'flow-panel-title';
@@ -1240,6 +1260,7 @@
         const words = isSkill ? ['Skill', inside.sub].filter(Boolean).join(' · ') : inside ? inside.sub || '' : subLine(node);
         const parts = [head, html('p', 'status-source', words)];
         if (inside && inside.what) parts.push(html('p', 'status-source flow-panel-what', inside.what));
+        if (inside && inside.kept) parts.push(html('p', 'status-source flow-panel-kept', `How long it is kept: ${inside.kept}`));
         if (inside) parts.push(figureList(inside.figures.map(one => [one.label, one.time ? when(one.value) || figure(null) : figure(one.value), one.value == null, one.time ? null : countTone(one.value)])));
         else if (canRead(id)) parts.push(html('p', 'status-source', 'The inside of this node is not available: the API did not answer it.'));
         if (isSkill) parts.push(calledTools(inside));
@@ -1287,7 +1308,7 @@
             return entry;
         });
         entries.push(html('li', 'flow-legend-note', 'A figure on a line: what moved along it in the period; more dots, moving faster: more. A faint line: none. A dashed line without a figure: declared in the code, not counted. A dotted line: not available. ▸: a box that opens.'));
-        entries[entries.length - 1].append(html('span', 'flow-legend-trace', 'A muted box: no traffic in the period; with "Hide idle" on, what did not move is one line "N idle". —: not counted, a count would read the whole table. In a trace, a solid line with a figure was measured in the period; a dashed line without a figure is declared in the code and was not counted. Its head points towards the database for a write and back from it for a read. ◆: a guard stands on the step.'));
+        if (TRACES) entries[entries.length - 1].append(html('span', 'flow-legend-trace', 'A muted box: no traffic in the period; with "Hide idle" on, what did not move is one line "N idle". —: not counted, a count would read the whole table. In a trace, a solid line with a figure was measured in the period; a dashed line without a figure is declared in the code and was not counted. Its head points towards the database for a write and back from it for a read. ◆: a guard stands on the step.'));
         // Once, from when requests are measured: the answer's sentence, with the time as this browser writes it.
         const recording = answer.recording && answer.recording.words;
         if (recording) entries[entries.length - 1].append(html('span', 'flow-legend-trace flow-legend-recording', String(recording).replace('{since}', when(answer.recording.since))));
@@ -1363,6 +1384,17 @@
         table.append(body);
     }
 
+    // The sentence of each layer, where the page has a place for them.
+    function showLayers(answer) {
+        const list = document.getElementById('flow-layers');
+        if (!list) return;
+        list.replaceChildren(...answer.layers.filter(layer => layer.what).map(layer => {
+            const entry = html('div');
+            entry.append(html('dt', '', layer.label), html('dd', '', layer.what));
+            return entry;
+        }));
+    }
+
     function showUnavailable(answer) {
         const line = document.getElementById('flow-unavailable');
         const names = answer && Array.isArray(answer.unavailable) ? answer.unavailable : [];
@@ -1384,7 +1416,7 @@
         if (answer) {
             state.answer = answer;
             if (state.fresh) {
-                answer.nodes.filter(node => node.role === 'agent' && node.opens).forEach(node => state.open.add(node.id));
+                answer.nodes.filter(node => (node.role === 'agent' && node.opens) || node.open).forEach(node => state.open.add(node.id));
                 state.fresh = false;
             }
             await readInsides();
@@ -1402,7 +1434,7 @@
             state.nodes.clear();
             svg.replaceChildren();
             svg.removeAttribute('viewBox');
-            showState('The architecture flow is not available: the API did not answer it.');
+            showState(`${TRACES ? 'The architecture flow' : 'This drawing'} is not available: the API did not answer it.`);
             showTable(null);
             showUnavailable(null);
             showPanel();
@@ -1412,6 +1444,7 @@
         draw();
         showPeriods(answer);
         showLegend(answer);
+        showLayers(answer);
         showTable(answer);
         showUnavailable(answer);
         showPanel();
