@@ -14,7 +14,7 @@
   "tools": [
     {
       "name": "list_tickets",
-      "description": "List tickets in the holder's order (rank), then by priority (1 first), then newest first: {tickets, total, limit, offset}. Every ticket names the moves open to you in `transitions`. A copied goal is listed with its goal_id as ticket_id.",
+      "description": "List tickets, one short line each: ticket_id, kind, title, state, priority, sprint, assigned_to, updated_at, parent, the first words of the description (about) and whether an analysis exists (analysed); a field without a value is left out. In the holder's order (rank), then by priority (1 first), then newest first. The answer names `total` and `by_state` for the whole question, not only for the page. To count tickets by state call tickets__board({}) instead of paging. To read one whole ticket call tickets__get_ticket.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -49,13 +49,21 @@
           "offset": {
             "type": "integer",
             "description": "Rows to skip."
+          },
+          "full": {
+            "type": "boolean",
+            "description": "true: every field and the whole description of each ticket. It is long: use it with a small limit."
+          },
+          "to_analyse": {
+            "type": "boolean",
+            "description": "true: only tickets that nobody has begun and no one analysed, or whose text changed since, the highest priority first, then the oldest."
           }
         }
       }
     },
     {
       "name": "get_ticket",
-      "description": "Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its newest check results, what its runs came to, the moves open to you (`transitions`), and in `cost` what it cost so far: provider_requests, input_tokens, output_tokens, cost_usd, counted from the usage rows written while a run of the ticket was open (runs, runs_linked, runs_shared say how far that count reaches).",
+      "description": "Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its analysis (details.analysis), its newest check results, what its runs came to, the moves open to you (`transitions`), and in `cost` what it cost so far: provider_requests, input_tokens, output_tokens, cost_usd, counted from the usage rows written while a run of the ticket was open (runs, runs_linked, runs_shared say how far that count reaches).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -285,6 +293,164 @@
       }
     },
     {
+      "name": "analyse_ticket",
+      "description": "Say what a reader needs to decide on a ticket or goal (its goal_id is the ticket_id), once and briefly. For a small one: the criteria in `must`, one or two risks, one opportunity, and the sources you have. Only for larger work also should, could, wont and swot. No filler and no invented fact: write unknown, or leave a section out. The must items become the criteria of the ticket; one that is there is not added twice. Give in references only addresses you opened or got from a source, never one from memory. A section you send replaces the one held, an empty list removes it, one you leave out stays. It changes no state, no priority and none of your words. With not_needed say why a ticket needs none; remove: true takes the analysis away. It is an offer, not a gate.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "ticket_id": {
+            "type": "string",
+            "description": "The ticket_id or goal_id."
+          },
+          "must": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What must be true for it to be done: results a reader can check. They are the acceptance criteria."
+          },
+          "should": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Important, but it can be done without."
+          },
+          "could": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Nice to have."
+          },
+          "wont": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What is left out on purpose."
+          },
+          "risks": {
+            "type": "array",
+            "description": "One or two are enough for a small ticket.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "risk": {
+                  "type": "string",
+                  "description": "What can go wrong."
+                },
+                "likelihood": {
+                  "type": "string",
+                  "description": "low, medium, high or unknown"
+                },
+                "impact": {
+                  "type": "string",
+                  "description": "low, medium, high or unknown"
+                },
+                "response": {
+                  "type": "string",
+                  "description": "What is done about it."
+                }
+              },
+              "required": [
+                "risk",
+                "likelihood",
+                "impact"
+              ]
+            }
+          },
+          "opportunities": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What it makes possible."
+          },
+          "references": {
+            "type": "array",
+            "description": "Sources that are real: each names one place.",
+            "items": {
+              "type": "object",
+              "properties": {
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "http or https address you opened or got from a source."
+                },
+                "artifact": {
+                  "type": "string",
+                  "description": "Path of a file under aria_memories."
+                },
+                "ticket": {
+                  "type": "string",
+                  "description": "A ticket_id."
+                },
+                "why": {
+                  "type": "string",
+                  "description": "Why it matters here."
+                }
+              },
+              "required": [
+                "title"
+              ]
+            }
+          },
+          "swot": {
+            "type": "object",
+            "description": "Only for larger work.",
+            "properties": {
+              "strengths": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "weaknesses": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "opportunities": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "threats": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "value": {
+            "type": "string",
+            "description": "What it is worth: low, medium, high or unknown."
+          },
+          "effort": {
+            "type": "string",
+            "description": "What it costs: low, medium, high or unknown."
+          },
+          "not_needed": {
+            "type": "string",
+            "description": "The reason why this ticket needs no analysis; send nothing else with it."
+          },
+          "remove": {
+            "type": "boolean",
+            "description": "true: take the analysis away. The criteria stay."
+          }
+        },
+        "required": [
+          "ticket_id"
+        ]
+      }
+    },
+    {
       "name": "ask_check",
       "description": "Ask the server to run one check of the catalog's closed list on a ticket; it only reads. The result (passed or failed, with its evidence) is kept beside your mark. A check name or a parameter the catalog does not have is refused with the list.",
       "parameters": {
@@ -319,11 +485,24 @@
       "parameters": {
         "type": "object",
         "properties": {
-          "ticket_id": {"type": "string", "description": "The ticket from which the relation starts."},
-          "kind": {"type": "string", "description": "A relation kind in the ticket catalog."},
-          "target": {"type": "string", "description": "The other ticket's ID."}
+          "ticket_id": {
+            "type": "string",
+            "description": "The ticket from which the relation starts."
+          },
+          "kind": {
+            "type": "string",
+            "description": "A relation kind in the ticket catalog."
+          },
+          "target": {
+            "type": "string",
+            "description": "The other ticket's ID."
+          }
         },
-        "required": ["ticket_id", "kind", "target"]
+        "required": [
+          "ticket_id",
+          "kind",
+          "target"
+        ]
       }
     },
     {

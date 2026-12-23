@@ -40,7 +40,7 @@ tickets__<tool>(<json_args>)
 
 | Tool | What it does |
 |------|--------------|
-| `list_tickets` | List tickets, filtered by state, status word, kind, sprint, parent or agent |
+| `list_tickets` | List tickets, one short line each, with `total` and `by_state`; filtered by state, status word, kind, sprint, parent or agent. `full: true` for every field |
 | `get_ticket` | One ticket with its criteria, links, checks and runs, and in `cost` its provider requests and tokens |
 | `board` | Counts by state, the first tickets of each state, the stored sprints |
 | `waiting_for_operator` | The tickets that wait for the operator |
@@ -48,6 +48,7 @@ tickets__<tool>(<json_args>)
 | `update_ticket` | Change fields; your mark; a deliverable that is checked |
 | `move_ticket` | Change the state |
 | `set_criterion` | Add a criterion, reword it, or mark it met |
+| `analyse_ticket` | Say what a reader needs to decide: criteria, risks, opportunities, references. An offer |
 | `ask_check` | Have the server run a check and keep its result |
 | `link_ticket` | Relate a ticket to another using a catalog relation |
 | `create_sprint` | Store a sprint with dates and capacity |
@@ -59,6 +60,28 @@ Optionally link a finding's follow-up to its source; this is separate from a par
 ```tool
 tickets__link_ticket({"ticket_id": "<follow-up>", "kind": "discovered_from", "target": "<source>"})
 ```
+
+To count tickets call `tickets__board({})`; to read one whole ticket call `tickets__get_ticket`. A list is
+for choosing.
+
+## The analysis of a ticket
+
+It is help you can use, never a gate: a goal without one is started, worked on and closed like any other.
+When a new goal or ticket names no criteria, the answer to its creation offers it once. A small ticket needs little:
+
+```tool
+tickets__analyse_ticket({"ticket_id": "<ticket_id or goal_id>", "must": ["Three sources are rated, each with one article that was read"], "risks": [{"risk": "Several sites print the same agency text", "likelihood": "high", "impact": "medium", "response": "Name the first publisher"}], "opportunities": ["A better list for world_watch"], "references": [{"title": "<title>", "url": "<address you opened>", "why": "<one sentence>"}]})
+```
+
+- `must` are the criteria: they are stored as criteria and stand in the goal's text. `should`, `could`, `wont` and
+  `swot` are for work of many cycles.
+- Likelihood, impact, value and effort are low, medium, high or unknown. "unknown" is a good answer; filler is not.
+- A reference is an http(s) address you opened or got from a source, a file of yours (`artifact`) or a `ticket`.
+- Send only the sections you want to change; `{"remove": true}` takes the analysis away;
+  `{"not_needed": "<reason>"}` says in one call that a ticket needs none.
+- Once a day the job `ticket_analysis` does this for at most three tickets that nobody has begun. It changes no
+  state, priority or word of yours, and leaves alone what you work on. An analysis is offered again only when the
+  text of the ticket says something else.
 
 ## What each goal and sprint tool becomes
 

@@ -350,6 +350,39 @@ triage:
 board:
   fields: [ticket_id, kind, title, block_kind, priority, rank, progress, assigned_to, sprint, due_date, met_by_agent, verified]
 
+# The short list (GET /tickets?short=true), beside the parent, the first line of the description and whether it is analysed.
+short_list:
+  fields: [ticket_id, kind, title, state, priority, sprint, assigned_to, updated_at]
+
+# The analysis of a ticket (aria_engine/tickets/analysis.py), kept in its details: what a reader needs to decide.
+# Scope by MoSCoW: the "must" items are the criteria of the ticket and are stored as those. scope and lists hold
+# short texts; a risk has a likelihood and an impact of levels; rated: value and effort, one level each; swot only
+# where the work is large. A section left out is unknown, not empty. same_text: under this share of equal words a
+# changed description makes the analysis outdated, and only then is it offered again.
+analysis:
+  scope:
+    should: {label: Should}
+    could:  {label: Could}
+    wont:   {label: Will not}
+  lists: [opportunities]
+  rated:
+    value:  {label: Value}
+    effort: {label: Effort}
+  swot:
+    strengths:     {label: Strengths}
+    weaknesses:    {label: Weaknesses}
+    opportunities: {label: Opportunities}
+    threats:       {label: Threats}
+  levels:
+    low:     {label: Low,     colour: "#3fb950"}
+    medium:  {label: Medium,  colour: "#d29922"}
+    high:    {label: High,    colour: "#f85149"}
+    unknown: {label: Unknown, colour: "#8b949e"}
+  same_text: 0.6
+  hint: >-
+    Stored. It says nowhere when it is done. If you like, say it once and briefly with tickets__analyse_ticket:
+    must (the criteria), a risk or two, an opportunity, and the sources you really read.
+
 # parent is not a relation: it is the column tickets.parent_id.
 relation_kinds:
   blocks:          {label: Blocks}
@@ -359,6 +392,7 @@ relation_kinds:
 
 events: [created, edited, transition, criterion_added, criterion_edited, link_added, run_opened, run_closed, migrated,
          check_run, check_settled, registered,
+         analysed, analysis_removed,
          queued, queue_withdrawn, queue_not_started, lease_expired, executor_result,
          schedule_made, schedule_ended, wake_queued, wake_skipped]
 
@@ -390,3 +424,9 @@ limits:
   packet_criteria: 20
   packet_links: 20
   migration_batch: 200
+  list_about_chars: 120
+  analysis_items: 8
+  analysis_references: 12
+  analysis_text_chars: 400
+  analysis_url_chars: 1000
+  analysis_words_compared: 600

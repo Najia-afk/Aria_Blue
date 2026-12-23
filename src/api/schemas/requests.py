@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -287,6 +288,23 @@ class UpdateCriterion(_TicketBody):
     """Request body for PATCH /tickets/{ticket_id}/criteria/{criterion_id}."""
     criterion: str | None = Field(default=None, min_length=1)
     met_by_agent: bool | None = None
+
+
+class AnalyseTicket(_TicketBody):
+    """Request body for POST /tickets/{ticket_id}/analysis. The sections are checked by aria_engine/tickets/analysis.py,
+    whose refusals name the entry that is wrong; only the sections that are sent change."""
+    must: Any = None
+    should: Any = None
+    could: Any = None
+    wont: Any = None
+    risks: Any = None
+    opportunities: Any = None
+    references: Any = None
+    swot: Any = None
+    value: Any = None
+    effort: Any = None
+    not_needed: str | None = None
+    remove: bool = False
 
 
 class CreateTicketLink(_TicketBody):

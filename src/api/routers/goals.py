@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import String, and_, case, cast, false, func, or_, select, update, delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from aria_engine.tickets import analysis, catalog
 from auth import is_operator_request
 from config import GOAL_BOARD_SETTLE_INTERVAL_SECONDS
 from db.models import Goal, HourlyGoal
@@ -202,7 +203,8 @@ async def create_goal(body: CreateGoal, request: Request, db: AsyncSession = Dep
     db.add(goal)
     await ticket_mirror.follow(db, ticket_mirror.LEGACY_GOAL, goal)
     await db.commit()
-    return {"id": str(goal.id), "goal_id": goal.goal_id, "created": True}
+    return {"id": str(goal.id), "goal_id": goal.goal_id, "created": True,
+            **analysis.hint(catalog.load_catalog()["default_kind"], description, [])}
 
 
 # ── Sprint Board (S3-02) ────────────────────────────────────────────────────

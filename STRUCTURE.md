@@ -44,7 +44,7 @@ Where the work of these two days lives, by area. [CHANGELOG.md](CHANGELOG.md) sa
 
 | Area | Where |
 |---|---|
-| Tickets | `aria_engine/tickets/`; `aria_skills/tickets/`; `src/api/routers/tickets.py`, `ticket_reads.py`, `ticket_checks.py`, `ticket_queue.py` and `ticket_schedule.py`; `src/api/ticket_mirror.py` (goals and proposals written through); `src/web/templates/tickets.html` and `ticket_detail.html` |
+| Tickets | `aria_engine/tickets/`; `aria_skills/tickets/`; `src/api/routers/tickets.py`, `ticket_reads.py`, `ticket_checks.py`, `ticket_queue.py`, `ticket_schedule.py` and `ticket_analysis.py`; `src/api/ticket_mirror.py` (tickets, goals and proposals as one list); `src/web/templates/tickets.html` and `ticket_detail.html` |
 | Memory | `aria_engine/embeddings.py`, `recall_policy.py`, `memory_scope.py` and `private_session.py`; `src/api/routers/memory_validity.py`, `memory_scope.py`, `memory_review.py`, `recall_log.py` and `data_health.py`; `src/web/templates/memory_area.html` |
 | Allowance | `aria_engine/allowance.py`; `src/api/routers/engine_allowance.py` and `allowance_moves.py`; `src/web/templates/engine_allowance.html` |
 | Guards and security | `aria_engine/turn_signing.py`, `aria_skills/turn_identity.py`, `aria_engine/guard_events.py`; `src/api/advisory_watch.py` and `src/api/routers/advisories.py`; `src/api/data/` |

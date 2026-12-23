@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import ticket_evidence as evidence
 import ticket_mirror
 from aria_engine import runs as engine_runs
-from aria_engine.tickets import catalog, checklist
+from aria_engine.tickets import analysis, catalog, checklist
 from auth import OPERATOR, key_class
 from db.models import EngineAgentState, Sprint, Ticket, TicketCriterion, TicketEvent, TicketLink, TicketRun
 from deps import get_db, names_a_turn, refuse_test_write, verified_caller
@@ -136,6 +136,38 @@ def _shown(ticket: Ticket, actor: _Actor) -> dict:
     """A ticket as an answer: its columns and the moves this caller may make from its state."""
     return {**ticket.to_dict(),
             "transitions": catalog.moves_for(ticket.kind, ticket.state, ticket.block_kind, actor.role)}
+
+
+def _listed(ticket: Ticket, actor: _Actor) -> dict:
+    """A ticket in a list: as an answer, with only the word whether it is analysed. The analysis itself is read with the ticket."""
+    shown = _shown(ticket, actor)
+    shown["details"] = {name: value for name, value in (ticket.details or {}).items() if name != analysis.KEY}
+    return {**shown, "analysed": analysis.of(ticket) is not None}
+
+
+def _in_short(ticket: Ticket) -> dict:
+    """A ticket as one line of a short list. A field without a value is left out."""
+    first = next((line.strip() for line in checklist.without_criteria(ticket.description).splitlines() if line.strip()), "")
+    most = catalog.limit("list_about_chars")
+    row = {name: getattr(ticket, name) for name in catalog.load_catalog()["short_list"]["fields"]}
+    row.update(parent=str(ticket.parent_id) if ticket.parent_id else None, analysed=analysis.of(ticket) is not None or None,
+               about=first if len(first) <= most else first[:most].rstrip() + "…")
+    return {name: value for name, value in row.items() if value not in (None, "")}
+
+
+def _to_analyse() -> list:
+    """The work that nobody has begun and no one analysed, or whose text changed since.
+
+    Begun is: it left the first state, has progress, or a run. A part of a larger ticket counts only while it has no criterion.
+    """
+    held = Ticket.details[analysis.KEY]
+    return [
+        Ticket.state == catalog.initial_state(), func.coalesce(Ticket.progress, 0) == 0,
+        ~select(TicketRun.id).where(TicketRun.ticket_id == Ticket.id).exists(),
+        Ticket.kind.in_(catalog.kinds_worded_as(catalog.load_catalog()["default_kind"])),
+        or_(~Ticket.details.has_key(analysis.KEY), held.has_key(analysis.OUTDATED)),
+        or_(Ticket.parent_id.is_(None), ~select(TicketCriterion.id).where(TicketCriterion.ticket_id == Ticket.id).exists()),
+    ]
 
 
 def _mark(row, met: bool, actor: _Actor) -> None:
@@ -332,10 +364,16 @@ async def list_tickets(
     parent_id: str | None = None,
     limit: int | None = None,
     offset: int = 0,
-    sort: Literal["priority", "newest"] = "priority",
+    sort: Literal["priority", "newest", "oldest"] = "priority",
+    analysis_missing: bool = False,
+    short: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
-    """Tickets in the holder's order by default, or newest created first."""
+    """Tickets in the holder's order by default, newest created first, or by priority and then oldest first.
+
+    ``short``: one line per ticket (the catalog's short_list) and how many of the tickets asked for each state holds.
+    ``analysis_missing``: only work that nobody has begun and that has no analysis.
+    """
     named = ((Ticket.status, status), (Ticket.state, state), (Ticket.kind, kind), (Ticket.origin, origin),
              (Ticket.assigned_to, assigned_to), (Ticket.sprint, sprint))
     filters = [column == value for column, value in named if value is not None]
@@ -350,16 +388,22 @@ async def list_tickets(
                     raise
                 raise HTTPException(422, f"parent_id is not a UUID. {NOTHING_STORED}") from exc
         filters.append(Ticket.parent_id == parent_uuid)
+    if analysis_missing:
+        filters.extend(_to_analyse())
     if await _private_kept_from(request, db):
         filters.append(Ticket.private.is_(False))
     size = min(max(limit or catalog.limit("list_page"), 1), catalog.limit("list_page_max"))
     offset = max(offset, 0)
+    if short:
+        by_state = dict((await db.execute(select(Ticket.state, func.count()).where(*filters).group_by(Ticket.state))).all())
     total = (await db.execute(select(func.count()).select_from(Ticket).where(*filters))).scalar() or 0
-    order = ((Ticket.created_at.desc(), Ticket.id.desc()) if sort == "newest"
-             else (Ticket.rank.asc().nulls_last(), Ticket.priority.asc(), Ticket.created_at.desc()))
+    order = {"newest": (Ticket.created_at.desc(), Ticket.id.desc()), "oldest": (Ticket.priority.asc(), Ticket.created_at.asc()),
+             "priority": (Ticket.rank.asc().nulls_last(), Ticket.priority.asc(), Ticket.created_at.desc())}[sort]
     rows = (await db.execute(select(Ticket).where(*filters).order_by(*order).limit(size).offset(offset))).scalars().all()
+    if short:
+        return {"tickets": [_in_short(ticket) for ticket in rows], "total": total, "by_state": by_state, "limit": size, "offset": offset}
     actor = await _actor(request)
-    return {"tickets": [_shown(ticket, actor) for ticket in rows], "total": total, "limit": size, "offset": offset}
+    return {"tickets": [_listed(ticket, actor) for ticket in rows], "total": total, "limit": size, "offset": offset}
 
 
 @router.post("/tickets")
@@ -400,7 +444,7 @@ async def create_ticket(body: CreateTicket, request: Request, db: AsyncSession =
     db.add(_event(ticket, actor, "created", to_state=state,
                   details={"register": hints["register"]["match"]} if hints["register"] else {}))
     await _saved(db, ticket)
-    return {**_shown(ticket, actor), **hints}
+    return {**_shown(ticket, actor), **hints, **analysis.hint(kind, body.description, body.criteria)}
 
 
 async def _runs_summary(db: AsyncSession, ticket: Ticket) -> dict:
@@ -506,10 +550,12 @@ async def update_ticket(ticket_id: str, body: UpdateTicket, request: Request, db
         _mark(ticket, changes.pop("met_by_agent"), actor)
         if not ticket.met_by_agent:  # she takes her mark back: where a check had failed, the check was right
             await evidence.settle(db, ticket, actor, catalog.load_catalog()["disagreement"]["mark_withdrawn"], ticket)
+    text_before = ticket.description
     for name, value in changes.items():
         setattr(ticket, name, value)
-    if changes.get("description"):
+    if "description" in changes:
         await ticket_mirror.tick(db, ticket, actor.name)
+        analysis.note_new_text(ticket, text_before)
     ticket.updated_at = _now()
     db.add(_event(ticket, actor, "edited", details={"fields": sorted(body.model_fields_set)}))
     await _saved(db, ticket)

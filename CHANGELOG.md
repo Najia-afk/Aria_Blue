@@ -37,9 +37,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
+- `tickets__list_tickets` answers one short line per ticket with `total` and `by_state`; a list with every description had filled a whole turn. `full: true` gives every field.
 - Tickets and goals are one list: a change of a ticket is written on its goal or proposal in the same transaction, and a new ticket is a goal too. Private tickets are not in the goal list. Criteria of a ticket stand in the goal's text, where the work cycle ticks them.
 
 ### Added
+- The analysis of a ticket: scope by MoSCoW (its "must" items are the criteria), risks, opportunities, references and, for larger work, SWOT. `tickets__analyse_ticket` and `POST /tickets/{id}/analysis` write it; the ticket page shows it. A help, not a gate. The job `ticket_analysis` (daily, analyst) fills it in for at most three tickets nobody has begun.
+- The Tickets page shows the executor's queue, the last results and Aria's own schedule.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.

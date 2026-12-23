@@ -24,7 +24,7 @@ def lists(factory, monkeypatch):  # noqa: F811
     import deps
     import tickets_migrate
     from db.models import Goal, ImprovementProposal, Ticket
-    from routers import goals, proposals, ticket_queue, tickets
+    from routers import goals, proposals, ticket_analysis, ticket_queue, tickets
 
     monkeypatch.setattr(auth, "ARIA_ADMIN_KEY", ADMIN_KEY)
 
@@ -37,7 +37,7 @@ def lists(factory, monkeypatch):  # noqa: F811
 
     monkeypatch.setattr(tickets, "verified_caller", caller)
     app = FastAPI()
-    for module in (goals, proposals, ticket_queue, tickets):
+    for module in (goals, proposals, ticket_queue, tickets, ticket_analysis):
         app.include_router(module.router)
     app.dependency_overrides[deps.get_db] = session
 
@@ -226,6 +226,40 @@ def test_two_writers_of_one_piece_of_work_wait_for_each_other(lists):
                 one.call("PATCH", "/goals/goal-y", {"position": turn}))
             ticket, goal = await one.both("goal-y")
             assert (int(goal.progress), goal.position, ticket.rank) == (turn, turn, turn)
+        await one.equal()
+
+    lists.run(scenario)
+
+
+def test_the_analysis_reaches_a_goal_and_the_daily_list_holds_only_work_nobody_has_begun(lists):
+    async def scenario(one):
+        body = {"must": ["Three are named"], "risks": [{"risk": "One view only", "likelihood": "medium", "impact": "low"}], "value": "low"}
+        for goal_id, priority in (("goal-old", 2), ("goal-new", 2), ("goal-urgent", 1), ("goal-begun", 1), ("goal-half", 1), ("goal-shut", 1)):
+            await one.call("POST", "/goals", {"goal_id": goal_id, "title": f"Read {goal_id}", "description": "Read about tides.", "priority": priority})
+        await one.call("PATCH", "/goals/goal-begun", {"status": "active"})
+        await one.call("PATCH", "/goals/goal-half", {"progress": 20})
+        await one.call("PATCH", "/goals/goal-shut", {"status": "completed"})
+        parent = (await one.both("goal-begun"))[0]
+        await one.call("POST", "/tickets", {"title": "A part that says when it is done", "parent_id": str(parent.id), "criteria": ["x"]})
+        await one.call("POST", "/tickets", {"title": "A proposal", "kind": "proposal"})
+
+        async def to_analyse():
+            answer = await one.call("GET", "/tickets?short=true&analysis_missing=true&sort=oldest&limit=3")
+            assert answer["by_state"] == ({"triage": answer["total"]} if answer["total"] else {})
+            return [row["ticket_id"] for row in answer["tickets"]]
+
+        assert await to_analyse() == ["goal-urgent", "goal-old", "goal-new"]
+        await one.call("POST", "/tickets/goal-urgent/analysis", body)
+        ticket, goal = await one.both("goal-urgent")
+        assert goal.description == "Read about tides.\n\nAcceptance criteria:\n- [ ] Three are named" and goal.status == "pending"
+        assert (ticket.details["analysis"]["risks"][0]["risk"], ticket.priority, ticket.state) == ("One view only", 1, "triage")
+        await one.call("POST", "/tickets/goal-old/analysis", {"not_needed": "One page to read."})
+        assert await to_analyse() == ["goal-new"]
+        # New words for the same work, then other work under the same id.
+        await one.call("PATCH", "/goals/goal-urgent", {"description": goal.description.replace("[ ]", "[x]") + "\nStalled cycles: 1"})
+        assert await to_analyse() == ["goal-new"]
+        await one.call("PATCH", "/goals/goal-urgent", {"description": "Build a page that draws the moon for any date."})
+        assert await to_analyse() == ["goal-urgent", "goal-new"]
         await one.equal()
 
     lists.run(scenario)

@@ -3,7 +3,7 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-368 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+369 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
@@ -49,7 +49,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `social` | 3 | 7 | `api_client`, `moltbook` | active |
 | `sprint_manager` | 3 | 7 | `api_client` | active |
 | `telegram` | 3 | 4 | `api_client` | active |
-| `tickets` | 4 | 20 | `api_client` | active |
+| `tickets` | 4 | 21 | `api_client` | active |
 | `unified_search` | 3 | 5 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
@@ -688,14 +688,15 @@ Tickets: one store of work with states, criteria, checks and sprints. Beside the
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `tickets__list_tickets` | `state`, `status`, `kind`, `sprint`, `parent_id`, `assigned_to`, `limit`, `offset` | List tickets in the holder's order (rank), then by priority (1 first), then newest first: {tickets, total, limit, offset}. Every ticket names the moves open to you in `transitions`. A copied goal is… |
-| `tickets__get_ticket` | `ticket_id`* | Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its newest check results, what its runs came to, the moves open to you (`transitions`),… |
+| `tickets__list_tickets` | `state`, `status`, `kind`, `sprint`, `parent_id`, `assigned_to`, `limit`, `offset`, `full`, `to_analyse` | List tickets, one short line each: ticket_id, kind, title, state, priority, sprint, assigned_to, updated_at, parent, the first words of the description (about) and whether an analysis exists (analyse… |
+| `tickets__get_ticket` | `ticket_id`* | Read one ticket: its fields, its criteria with your mark (met_by_agent) and the server's (verified), its links, its analysis (details.analysis), its newest check results, what its runs came to, the m… |
 | `tickets__board` | `sprint` | Read the board: how many tickets each state holds (by_state, total, open, met, met_pct), the first tickets of every open or finished state, and the stored sprints with their dates and capacity. With… |
 | `tickets__waiting_for_operator` | — | Read the tickets that wait for the operator (proposals not decided, tickets blocked for the operator), oldest first, each with its age and the decisions open to the operator. The high-impact tool cal… |
 | `tickets__create_ticket` | `title`*, `description`, `kind`, `priority`, `due_date`, `assigned_to`, `parent_id`, `tags`, `sprint`, `criteria`, `private`, `details` | Create a ticket in the catalog's first state. With parent_id it is a sub-ticket. The answer may carry hints: tickets with a similar title, and an earlier decision of the operator on the same idea (th… |
 | `tickets__update_ticket` | `ticket_id`*, `title`, `description`, `priority`, `rank`, `progress`, `tags`, `sprint`, `parent_id`, `due_date`, `assigned_to`, `met_by_agent`, `deliverable_path` | Change the fields that are given; a field left out keeps its value. The state changes with tickets__move_ticket. met_by_agent is your mark; the server's mark (verified) is written by checks only. A d… |
 | `tickets__move_ticket` | `ticket_id`*, `to`*, `reason`, `block_kind`, `close_as`, `deliverable_path` | Move a ticket to another state: one of the `transitions` its last answer listed. A move to a blocked state names block_kind. A move that closes the ticket runs its checks again and reports them in th… |
 | `tickets__set_criterion` | `ticket_id`*, `criterion`, `criterion_id`, `met` | Add a criterion to a ticket (criterion alone), or with criterion_id reword that criterion or set your mark on it (met). The server's mark is not written here. |
+| `tickets__analyse_ticket` | `ticket_id`*, `must`, `should`, `could`, `wont`, `risks`, `opportunities`, `references`, `swot`, `value`, `effort`, `not_needed`, `remove` | Say what a reader needs to decide on a ticket or goal (its goal_id is the ticket_id), once and briefly. For a small one: the criteria in `must`, one or two risks, one opportunity, and the sources you… |
 | `tickets__ask_check` | `ticket_id`*, `check`*, `params`, `criterion_id` | Ask the server to run one check of the catalog's closed list on a ticket; it only reads. The result (passed or failed, with its evidence) is kept beside your mark. A check name or a parameter the cat… |
 | `tickets__link_ticket` | `ticket_id`*, `kind`*, `target`* | Link this ticket to another using a relation from the ticket catalog. For a finding's follow-up, use discovered_from on the follow-up and name the source as target. |
 | `tickets__queue_ticket` | `ticket_id`*, `agent`, `focus`, `move_to`, `note`, `paths` | Queue a ticket for the executor, which runs only what you queue. It starts a session of the agent you name with the whole ticket in its prompt (title, description, every criterion with its marks, due… |

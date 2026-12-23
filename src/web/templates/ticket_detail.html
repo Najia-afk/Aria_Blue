@@ -71,6 +71,54 @@
     <p class="ticket-text" id="ticket-description">-</p>
 </section>
 
+{# The order of what a reader decides on: scope, criteria, risks, opportunities, references (ticket-analysis.js). #}
+<section class="status-card tickets-card" id="analysis-none" aria-labelledby="analysis-none-heading">
+    <h2 id="analysis-none-heading">Analysis</h2>
+    <p class="ticket-text" id="analysis-none-text">-</p>
+</section>
+
+<section class="status-card tickets-card" id="analysis-scope" aria-labelledby="scope-heading" hidden>
+    <h2 id="scope-heading">Scope</h2>
+    <div id="ticket-scope"></div>
+</section>
+
+<section class="status-card tickets-card" aria-labelledby="criteria-heading">
+    <h2 id="criteria-heading">Criteria</h2>
+    <p class="status-source">Two marks on each criterion: what an agent says, and what a check of the server found. Neither
+        overwrites the other.</p>
+    <div class="status-table-wrap">
+        <table class="status-table">
+            <thead><tr><th>Criterion</th><th id="criteria-met-label">-</th><th id="criteria-verified-label">-</th><th>What the check found</th></tr></thead>
+            <tbody id="ticket-criteria"></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="status-card tickets-card" id="analysis-risks" aria-labelledby="risks-heading" hidden>
+    <h2 id="risks-heading">Risks</h2>
+    <div class="status-table-wrap" tabindex="0" role="region" aria-label="Risks table">
+        <table class="status-table ticket-risks">
+            <thead><tr><th scope="col">What can go wrong</th><th scope="col">Likelihood</th><th scope="col">Impact</th><th scope="col">What we do about it</th></tr></thead>
+            <tbody id="ticket-risks"></tbody>
+        </table>
+    </div>
+</section>
+
+<section class="status-card tickets-card" id="analysis-opportunities" aria-labelledby="opportunities-heading" hidden>
+    <h2 id="opportunities-heading">Opportunities</h2>
+    <div id="ticket-opportunities"></div>
+</section>
+
+<section class="status-card tickets-card" id="analysis-references" aria-labelledby="references-heading" hidden>
+    <h2 id="references-heading">References</h2>
+    <div id="ticket-references"></div>
+</section>
+
+<section class="status-card tickets-card" id="analysis-swot" aria-labelledby="swot-heading" hidden>
+    <h2 id="swot-heading">SWOT</h2>
+    <div class="ticket-swot" id="ticket-swot"></div>
+</section>
+
 <section class="status-card tickets-card" aria-labelledby="children-heading">
     <h2 id="children-heading">Sub-tickets</h2>
     <p class="status-source" id="children-status" role="status">Loading sub-tickets...</p>
@@ -84,18 +132,6 @@
         <button class="btn btn-secondary" type="button" id="children-previous" aria-disabled="true">Previous</button>
         <button class="btn btn-secondary" type="button" id="children-next" aria-disabled="true">Next</button>
     </nav>
-</section>
-
-<section class="status-card tickets-card" aria-labelledby="criteria-heading">
-    <h2 id="criteria-heading">Criteria</h2>
-    <p class="status-source">Two marks on each criterion: what an agent says, and what a check of the server found. Neither
-        overwrites the other.</p>
-    <div class="status-table-wrap">
-        <table class="status-table">
-            <thead><tr><th>Criterion</th><th id="criteria-met-label">-</th><th id="criteria-verified-label">-</th><th>What the check found</th></tr></thead>
-            <tbody id="ticket-criteria"></tbody>
-        </table>
-    </div>
 </section>
 
 <section class="status-card tickets-card" aria-labelledby="links-heading">
@@ -140,6 +176,7 @@
 {% endblock %}
 
 {% block extra_js %}
+<script src="/static/js/ticket-analysis.js?v={{ build_ts }}"></script>
 <script data-page-script>
     const TICKET = document.getElementById('ticket').dataset.ticket;
     let catalog = null;
@@ -195,7 +232,7 @@
         'ticket-migrated': when('migrated_at'),
         'ticket-met': agentMark,
         'ticket-verified': checkMark,
-        'ticket-description': held('description'),
+        'ticket-description': held('description', ticketTextWithoutCriteria),
     };
 
     // The two marks are named by the catalog, on the ticket and above its criteria.
@@ -208,6 +245,7 @@
     }
 
     function criterionCells(row) {
+        if (row.in_text) return [row.criterion, yesNo(row.met_by_agent), 'written in the description', TICKET_NOT_SET];
         return [ticketField(row, 'criterion'), agentMark(row), checkMark(row), ticketField(row, 'evidence')];
     }
 
@@ -324,7 +362,8 @@
         const ticket = answer.data && answer.data.id ? answer.data : null;
         showMarkLabels();
         Object.entries(FIELDS).forEach(([id, value]) => showTicketValue(id, value(ticket || {})));
-        showRows('ticket-criteria', ticket && listOf(ticket.criteria), criterionCells, 'This ticket has no criterion.');
+        showTicketAnalysis(catalog, ticket);
+        showRows('ticket-criteria', ticketCriteria(ticket), criterionCells, 'This ticket has no criterion.');
         showRows('ticket-links', ticket && listOf(ticket.links), link => linkCells(ticket, link),
             'This ticket has no link to another ticket.');
         showRuns(ticket && ticket.runs);

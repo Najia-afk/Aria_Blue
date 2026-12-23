@@ -35,7 +35,7 @@ from sqlalchemy.orm import registry
 
 import tickets_migrate as migration
 from aria_engine.env import env
-from aria_engine.tickets import catalog, checklist
+from aria_engine.tickets import analysis, catalog, checklist
 from db.models import Base, Ticket, TicketCriterion, TicketEvent
 from tickets_migrate import LEGACY_GOAL, LEGACY_PROPOSAL  # noqa: F401  the origins a route names
 
@@ -143,6 +143,7 @@ async def _follow(db, origin: str, key, fields) -> None:
             _bring(db, ticket, origin, _taken(ticket, origin, values, fields))
             if ticket.description != text:
                 await tick(db, ticket)
+                analysis.note_new_text(ticket, text)
             continue
         db.add(Ticket(**values))
         await db.flush()  # the ticket before its event

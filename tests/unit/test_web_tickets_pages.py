@@ -47,7 +47,7 @@ LIST_FIGURES = ("tickets-stored", "tickets-matching", "tickets-shown")
 OPTIONS = "id => [...document.querySelectorAll('#' + id + ' option')].map(option => [option.value, option.textContent])"
 TEXTS = "selector => [...document.querySelectorAll(selector)].map(element => element.textContent)"
 READS_ONLY = (TEMPLATES / "_tickets.html", TEMPLATES / "tickets.html", TEMPLATES / "ticket_detail.html", STATIC / "js" / "tickets.js",
-              STATIC / "js" / "operator-status.js")
+              STATIC / "js" / "operator-status.js", STATIC / "js" / "ticket-analysis.js", STATIC / "js" / "ticket-queue.js")
 
 
 def _main(dashboard, path):
@@ -556,3 +556,125 @@ def test_ticket_page_says_not_available_and_not_that_it_is_not_stored_when_the_a
     assert texts(viewer, *MARK_LABELS[:2]) == {"ticket-met-label": "met_by_agent", "ticket-verified-label": "verified"}
     assert not viewer.locator("#ticket-none").is_visible()
     assert seen.errors == []
+
+
+# ── The analysis of a ticket ─────────────────────────────────────────────────
+
+ANALYSIS_CATALOG = {**CATALOG, "analysis": {
+    "scope": {"should": {"label": "Better with"}, "could": {"label": "Nice with"}, "wont": {"label": "Left out"}},
+    "rated": {"value": {"label": "Worth"}, "effort": {"label": "Cost"}},
+    "swot": {"strengths": {"label": "Strong"}, "threats": {"label": "Danger"}},
+    "levels": {"low": {"label": "Little", "colour": "#3fb950"}, "high": {"label": "Much", "colour": "#f85149"}}}}
+ANALYSIS = {
+    "should": ["A second opinion " + MARKUP], "wont": ["Shops abroad"],
+    "risks": [{"risk": "The shop is <b>closed</b>", "likelihood": "low", "impact": "high", "response": "Go early"},
+              {"risk": "Rain", "likelihood": "odd", "impact": "low"}],
+    "opportunities": ["Meet the baker"], "value": "high", "effort": "low", "swot": {"strengths": ["Close by"], "threats": []},
+    "references": [{"title": "Opening hours", "url": "https://bread.example/hours?x=1&y=2", "why": "It says when"},
+                   {"title": "My list", "artifact": "notes/list.md"}, {"title": "The other one", "ticket": "goal-7"},
+                   {"title": "Bad", "url": "javascript:window.__xss=1"}],
+    "written_by": "analyst", "written_at": "2026-06-15T00:00:00Z"}
+WITH_TEXT_CRITERIA = "Why bread.\n\nAcceptance criteria:\n- [x] bread is <i>HOME</i>\n- [ ] The bag is <b>shut</b>\n\nStalled cycles: 1"
+PARTS = "[...document.querySelectorAll('#main-content section.status-card')].filter(e => !e.hidden).map(e => e.querySelector('h2').textContent)"
+
+
+@pytest.mark.parametrize("theme, width", [("dark", 1280), ("light", 390)])
+def test_an_analysed_ticket_shows_scope_criteria_risks_opportunities_and_references_in_that_order(viewer, dashboard, theme, width):
+    ticket = {**TICKET, "title": "Buy bread", "description": WITH_TEXT_CRITERIA, "details": {"analysis": ANALYSIS}}
+    dashboard.api.update({"/tickets/metadata": ANALYSIS_CATALOG, "/tickets/T-1": ticket, "/tickets/T-1/events": EVENTS})
+    viewer.set_viewport_size({"width": width, "height": 900})
+    seen = open_page(viewer, dashboard, "/tickets/T-1", theme)
+    settle(viewer, TICKET_LOADED)
+
+    assert viewer.evaluate(PARTS)[1:7] == ["Scope", "Criteria", "Risks", "Opportunities", "References", "SWOT"]
+    scope = viewer.locator("#ticket-scope").text_content()
+    assert "Worth: Much. Cost: Little. Written by analyst, 15/06/2026, 12:00:00." in scope and "The 3 criteria below." in scope
+    assert viewer.evaluate(TEXTS, "#ticket-scope h3") == ["Must", "Better with", "Left out"]
+    # A criterion that is a line of the text is shown with the rows, once, and no longer in the text.
+    assert viewer.locator("#ticket-description").text_content() == "Why bread.\n\nStalled cycles: 1"
+    assert viewer.evaluate(TABLE_ROWS, "ticket-criteria")[1:] == [
+        ["Receipt kept", "no", "odd, 15/06/2026, 12:00:00", "receipt.txt holds the line"],
+        ["The bag is <b>shut</b>", "no", "written in the description", "not set"]]
+    assert viewer.evaluate(TABLE_ROWS, "ticket-risks") == [
+        ["The shop is <b>closed</b>", "Little", "Much", "Go early"], ["Rain", "odd", "Little", "not set"]]
+    assert viewer.evaluate("getComputedStyle(document.querySelector('#ticket-risks td:nth-child(3) .ticket-state'))"
+                           ".getPropertyValue('--ticket-state-colour')") == "#f85149"
+    assert viewer.evaluate("[...document.querySelectorAll('#ticket-references a')].map(a => [a.textContent, a.getAttribute('href'), a.target, a.rel])") == [
+        ["Opening hours", "https://bread.example/hours?x=1&y=2", "_blank", "noopener"],
+        ["My list", "/memory-library?open=notes%2Flist.md", "_blank", "noopener"], ["The other one", "/tickets/goal-7", "", ""]]
+    assert "Bad no address" in viewer.locator("#ticket-references").text_content()
+    assert viewer.evaluate(TEXTS, "#ticket-swot h3") == ["Strong"]
+    assert viewer.evaluate("[window.__xss, document.querySelectorAll('#main-content img, #main-content b, #main-content i').length]") == [None, 0]
+    assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    for words in ("#ticket-scope .status-source", "#ticket-risks .ticket-state", "#ticket-references a", ".ticket-place", ".ticket-why"):
+        assert viewer.evaluate(CONTRAST, words) >= 4.5, words
+    assert seen.errors == []
+
+
+@pytest.mark.parametrize("details, said", [
+    ({}, "Not analysed yet."), ({"analysis": {"not_needed": "One errand."}}, "No analysis needed: One errand.")])
+def test_a_ticket_without_an_analysis_says_so_once_and_shows_no_empty_part(viewer, dashboard, details, said):
+    dashboard.api.update({"/tickets/metadata": ANALYSIS_CATALOG, "/tickets/T-1": {**TICKET, "criteria": [], "details": details},
+                          "/tickets/T-1/events": EVENTS})
+    seen = open_page(viewer, dashboard, "/tickets/T-1")
+    settle(viewer, TICKET_LOADED)
+    assert viewer.evaluate(PARTS)[1:4] == ["Analysis", "Criteria", "Sub-tickets"]
+    assert viewer.locator("#analysis-none-text").text_content() == said
+    assert viewer.locator("#main-content").inner_text().count("Not analysed yet") == (0 if details else 1)
+    assert viewer.evaluate(TABLE_ROWS, "ticket-criteria") == [["This ticket has no criterion."]]
+    assert seen.errors == []
+
+
+def test_a_part_the_analysis_leaves_out_is_named_in_one_line(viewer, dashboard):
+    analysis = {"risks": ANALYSIS["risks"], "written_by": "aria", "outdated": True}
+    dashboard.api.update({"/tickets/metadata": ANALYSIS_CATALOG, "/tickets/T-1": {**TICKET, "details": {"analysis": analysis}}})
+    open_page(viewer, dashboard, "/tickets/T-1")
+    settle(viewer, TICKET_LOADED)
+    assert viewer.evaluate(PARTS)[1:5] == ["Scope", "Criteria", "Risks", "Sub-tickets"]
+    assert viewer.locator("#ticket-scope .status-source").text_content() == (
+        "Written by aria. Not said: opportunities, references. The description changed since then.")
+
+
+# ── What was handed on ───────────────────────────────────────────────────────
+
+QUEUE = {"limit": 50, "states": {"wait": {"label": "In the line", "open": True}, "ended": {"label": "Result is there"}}, "entries": [
+    {"state": "wait", "ticket_id": SECOND, "ticket": "goal-7", "title": "Later one", "agent_id": "creator", "created_at": "2026-06-15T00:00:00Z",
+     "claimed_at": None, "lease_expires_at": None, "ended_at": None, "result": None},
+    {"state": "wait", "ticket_id": FIRST, "ticket": "T-1", "title": MARKUP, "agent_id": "devops", "created_at": "2026-06-14T00:00:00Z",
+     "claimed_at": "2026-06-15T00:00:00Z", "lease_expires_at": "2026-06-15T01:00:00Z", "ended_at": None, "result": None},
+    *[{"state": "ended", "ticket_id": FIRST, "ticket": "T-1", "title": f"Done {at}", "agent_id": "analyst", "created_at": "2026-06-13T00:00:00Z",
+       "claimed_at": "2026-06-13T00:00:00Z", "lease_expires_at": "2026-06-13T01:00:00Z", "ended_at": f"2026-06-1{at}T00:00:00Z",
+       "result": {"details": {"outcome": "failed", "answer": "No <b>flour</b>"}}} for at in range(6)]]}
+SCHEDULES = {"cadences": {"week": {"label": "Weekly, on `weekday` at `at` UTC"}}, "schedules": [
+    {"every": "week", "weekday": "mon", "at": "06:00", "next_due_at": "2026-06-22T06:00:00Z", "ticket_id": FIRST, "title": "Look at the news",
+     "agent_id": "aria", "fired": 3, "skipped": 1}]}
+
+
+@pytest.mark.parametrize("theme, width", [("dark", 1280), ("light", 390)])
+def test_the_tickets_page_shows_who_works_on_what_the_last_results_and_the_next_wake_ups(viewer, dashboard, theme, width):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": TICKETS, "/tickets/queue": QUEUE, "/tickets/schedules": SCHEDULES})
+    viewer.set_viewport_size({"width": width, "height": 900})
+    seen = open_page(viewer, dashboard, "/tickets", theme)
+    settle(viewer, "document.querySelectorAll('#tickets-schedules-rows td').length === 5")
+
+    rows = viewer.evaluate(TABLE_ROWS, "tickets-queue-rows")
+    assert rows[:3] == [["In the line", MARKUP, "devops", "15/06/2026, 12:00:00", "not set"],
+                        ["In the line", "Later one", "creator", "15/06/2026, 12:00:00", "not set"],
+                        ["Result is there", "Done 5", "analyst", "15/06/2026, 12:00:00", "Did not work: No <b>flour</b>"]]
+    assert len(rows) == 7  # the five newest results and no more
+    assert viewer.evaluate(TABLE_ROWS, "tickets-schedules-rows") == [
+        ["22/06/2026, 18:00:00", "Look at the news", "Weekly, on mon at 06:00 UTC", "aria", "3 started, 1 skipped"]]
+    assert viewer.evaluate("[window.__xss, document.querySelectorAll('#tickets-queue b, #tickets-queue img').length]") == [None, 0]
+    assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+    _only_reads_with_the_standard_key(dashboard)
+    assert seen.errors == []
+
+
+def test_an_empty_queue_and_an_empty_schedule_are_one_plain_sentence_each(viewer, dashboard):
+    dashboard.api.update({"/tickets/metadata": CATALOG, "/tickets": TICKETS, "/tickets/queue": {"entries": [], "states": {}},
+                          "/tickets/schedules": {"schedules": []}})
+    open_page(viewer, dashboard, "/tickets")
+    settle(viewer, "document.getElementById('tickets-schedules-none').textContent !== '-'")
+    assert texts(viewer, "tickets-queue-none", "tickets-schedules-none") == {
+        "tickets-queue-none": "Nothing waits, and no result is recorded.", "tickets-schedules-none": "No ticket is scheduled."}
+    assert not viewer.locator("#tickets-queue-table").is_visible() and not viewer.locator("#tickets-schedules-table").is_visible()
