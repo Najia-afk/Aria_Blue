@@ -171,7 +171,7 @@ def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_r
     [browse] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Browse")]
     assert [page["href"] for page in browse["pages"]] == [
         "/memories", "/memory-explorer", "/working-memory", "/memory-browse", "/memory-library", "/records",
-        "/activities", "/thoughts"]
+        "/activities", "/thoughts", "/directions"]
     [graphs] = [family for family in GROUPS["Memory"] if family["label"].endswith(" Graphs")]
     assert [page["href"] for page in graphs["pages"]] == [
         "/memory-flow", "/knowledge", "/memory-graph", "/embedding-explorer", "/memory-timeline"]
