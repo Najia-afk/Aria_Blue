@@ -408,9 +408,11 @@ def test_swarm_persists_evidence_and_recovers_it_from_both_stores(client, monkey
     monkeypatch.setitem(sys.modules, spec.name, module)
     spec.loader.exec_module(module)
     monkeypatch.setattr(module, "EngineChatMessage", SimpleNamespace)
+    monkeypatch.setattr(module, "update", MagicMock())
 
     messages = []
     session = MagicMock()
+    session.execute = AsyncMock()
     session.add.side_effect = messages.append
     session.__aenter__ = AsyncMock(return_value=session)
     session.__aexit__ = AsyncMock(return_value=False)
