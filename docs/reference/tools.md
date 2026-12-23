@@ -109,10 +109,10 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__update_hourly_goal` | `goal_id`*, `status`* | Update an hourly goal status. |
 | `api_client__get_knowledge_graph` | — | Get the full knowledge graph with entities and relations. |
 | `api_client__get_entities` | `limit`, `entity_type`, `relation_type` | Get knowledge graph entities. |
-| `api_client__create_entity` | `name`*, `entity_type`*, `properties` | Create a knowledge graph entity. |
+| `api_client__create_entity` | `name`*, `entity_type`*, `properties` | Create a knowledge graph entity, or add properties to the one that already has this name and type (updated: true). |
 | `api_client__create_relation` | `from_entity`*, `to_entity`*, `relation_type`*, `properties` | Create a relation between entities. |
 | `api_client__get_social_posts` | `page`, `limit`, `platform` | Get social posts. |
-| `api_client__create_social_post` | `content`*, `platform`, `visibility`, `reply_to`, `metadata` | Save a social post record in Aria's own database. This never publishes anything. Writers save drafts with platform moltbook_draft; a moltbook row without a real Moltbook post id is stored as a draft. |
+| `api_client__create_social_post` | `content`*, `platform`, `visibility`, `reply_to`, `metadata` | Save a social post record in Aria's own database. This never publishes anything. Writers save drafts with platform moltbook_draft; a moltbook row without a real Moltbook post id is stored as a draft.… |
 | `api_client__get_heartbeats` | `limit` | Get heartbeat logs. |
 | `api_client__get_latest_heartbeat` | — | Get the most recent heartbeat. |
 | `api_client__create_heartbeat` | `beat_number`, `status`, `details` | Log a heartbeat. |
@@ -144,7 +144,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 | `api_client__get_artifact_index` | `prefix`, `limit` | The index of your workspace files. Without arguments: files, bytes, keep and scratch marks per category. With `limit`: the rows at or below `prefix`, each with size, modified time, sha256, mark and l… |
 | `api_client__list_source` | `path` | Read-only. List ONE directory of your own source code (non-recursive). Pass a repository-relative directory such as 'aria_skills/focus'; omit path (or pass '') to get the readable roots. Returns {pat… |
 | `api_client__read_source` | `path`*, `start_line`, `max_lines` | Read-only. Read a UTF-8 text file of your own source code as numbered lines. Pass the repository-relative path exactly as list_source returned it, e.g. 'aria_skills/focus/__init__.py'. Returns {path,… |
-| `api_client__seed_memories` | `limit`, `skip_existing` | Refresh semantic memory: new tickets, chats and days become short linked snippets, and the older rows they replace are hidden from search, not deleted. Applies at once. Called every three hours by th… |
+| `api_client__seed_memories` | `limit`, `skip_existing` | Refresh semantic memory: new tickets, chats, days, published posts and reader digests become short linked snippets, and the older rows they replace are hidden from search, not deleted. Applies at onc… |
 | `api_client__ingest_souvenirs` | `max_files`, `timeout_seconds` | Index new and changed files of aria_souvenirs/ (the curated archive) into semantic memory, whole and in chunks, so recall and semantic search find them. Runs on the souvenir_ingest schedule; a file o… |
 | `api_client__supersede_memory` | `memory_id`*, `correction`, `superseded_by`, `reason` | Mark a semantic memory as superseded by a correction. The memory is kept and stays readable; every search result of it shows superseded_by; recall sends the correction in its place. Give correction (… |
 | `api_client__contest_memory_mark` | `memory_id`*, `evidence`* | Contest the superseded mark on a semantic memory, with your evidence. The mark stays and reads as contested; recall sends the memory to you again, labelled; every contest and its evidence is kept in… |
@@ -326,7 +326,7 @@ Build and query Aria's knowledge graph. Store entities (people, places, concepts
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `knowledge_graph__add_entity` | `name`*, `entity_type`*, `properties` | Create a new entity in the knowledge graph; look it up first to avoid duplicates. |
+| `knowledge_graph__add_entity` | `name`*, `entity_type`*, `properties` | Create an entity in the knowledge graph, or add properties to the one that already has this name and type (updated: true). Look for the name in use first: another spelling is another entity. |
 | `knowledge_graph__add_relation` | `from_entity`*, `to_entity`*, `relation`*, `properties` | Create a relationship between two entities. |
 | `knowledge_graph__query` | `entity_name`, `depth`, `entity_type`, `relation`, `refresh` | Find entities related to a given entity (BFS traversal), OR, if entity_name is omitted, list/filter entities by type/relation. |
 | `knowledge_graph__get_entities` | `type`, `limit`, `refresh` | List/search multiple entities, optionally filtered by type. Use this to list several entities at once (for a single entity by name/id, use get_entity). |

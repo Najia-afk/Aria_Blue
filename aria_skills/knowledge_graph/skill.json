@@ -15,7 +15,7 @@
   "tools": [
     {
       "name": "add_entity",
-      "description": "Create a new entity in the knowledge graph; look it up first to avoid duplicates.",
+      "description": "Create an entity in the knowledge graph, or add properties to the one that already has this name and type (updated: true). Look for the name in use first: another spelling is another entity.",
       "parameters": {
         "type": "object",
         "properties": {

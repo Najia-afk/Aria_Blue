@@ -23,6 +23,7 @@ from aria_engine.x_budget import cycle_month
 from aria_models import workspace as workspace_catalog
 from db.models import ActivityLog, EngineRun, Goal, ImprovementProposal, Memory, SocialPost
 from deps import get_db
+from social_drafts import UNPOSTED
 
 router = APIRouter(tags=["Digests"])
 
@@ -109,9 +110,10 @@ async def _proposals(db: AsyncSession, since: datetime, rows: int, chars: int) -
 
 
 async def _posts(db: AsyncSession, since: datetime, rows: int, chars: int) -> dict:
-    posts = await _list(db, select(SocialPost).where(SocialPost.posted_at >= since)
+    period = (SocialPost.posted_at >= since, SocialPost.platform != UNPOSTED)
+    posts = await _list(db, select(SocialPost).where(*period)
                         .order_by(SocialPost.posted_at.desc()).limit(rows))
-    by_platform = await _counts(db, SocialPost.platform, SocialPost.posted_at >= since)
+    by_platform = await _counts(db, SocialPost.platform, *period)
     return {
         "items": [_post(p, chars) for p in posts],
         "total": sum(by_platform.values()),

@@ -290,13 +290,14 @@
     <button class="platform-tab" data-platform="x_feedback" onclick="filterPlatform('x_feedback', this)">
         💬 X readers
     </button>
-    <button class="platform-tab" data-platform="activity" onclick="filterPlatform('activity', this)">
-        🛠️ Activity
-    </button>
     <button class="platform-tab" data-platform="telegram" onclick="filterPlatform('telegram', this)">
         ✈️ Telegram
     </button>
+    <button class="platform-tab" data-platform="unposted" onclick="filterPlatform('unposted', this)">
+        🗄️ Never posted
+    </button>
 </div>
+<p id="unposted-note" class="reply-indicator" hidden>Aria wrote these texts, but they were never published.</p>
 
 <div class="posts-container" id="posts-list">
     <div class="empty-state">
@@ -389,6 +390,10 @@ function renderPosts() {
         `;
         return;
     }
+    if (allPosts.length === 0 && currentPlatform === 'unposted') {
+        container.innerHTML = '<div class="empty-state"><h3>Nothing here</h3></div>';
+        return;
+    }
     if (allPosts.length === 0) {
         container.innerHTML = `
             <div class="empty-state">
@@ -453,7 +458,7 @@ function getPlatformIcon(platform) {
         x_draft: '📝',
         moltbook_feedback: '💬',
         x_feedback: '💬',
-        activity: '🛠️',
+        unposted: '🗄️',
         twitter: '🐦',
         telegram: '✈️',
         mastodon: '🐘'
@@ -481,6 +486,7 @@ function filterPlatform(platform, btn) {
     // Update tab styles
     document.querySelectorAll('.platform-tab').forEach(tab => tab.classList.remove('active'));
     btn.classList.add('active');
+    document.getElementById('unposted-note').hidden = platform !== 'unposted';
     
     loadPosts();
 }

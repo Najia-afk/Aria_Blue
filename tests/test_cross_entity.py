@@ -1,50 +1,14 @@
 """Cross-entity integration tests — verify FK cascades, data propagation, and workflow chains.
 
 Tests that data flows properly BETWEEN different endpoints:
-1. Activity commit → auto-mirrors to Social feed
-2. Knowledge entity cascade delete → relations removed
-3. Engine chat session → messages → delete cascade
-4. Session → ModelUsage FK relationship
-5. Skill invocation failure → Lesson resolution lookup chain
+1. Knowledge entity cascade delete → relations removed
+2. Engine chat session → messages → delete cascade
+3. Session → ModelUsage FK relationship
+4. Skill invocation failure → Lesson resolution lookup chain
 """
 import time
 import httpx
 import pytest
-
-
-class TestActivityToSocialMirror:
-    """Chain 7: Activity commit/comment → auto-mirrors to Social feed."""
-
-    def test_01_create_commit_activity(self, api, uid):
-        """POST /activities with action=commit → creates activity."""
-        payload = {
-            "action": "commit",
-            "skill": "ci_cd",
-            "details": {"message": f"Release deployment v4.2 — ref {uid}", "branch": "main"},
-            "success": True,
-        }
-        r = api.post("/activities", json=payload)
-        if r.status_code in (502, 503):
-            pytest.skip("activities service unavailable")
-        assert r.status_code in (200, 201), f"Create activity failed: {r.status_code} {r.text}"
-        data = r.json()
-        if data.get("skipped"):
-            pytest.skip("noise filter blocked payload")
-        assert data.get("id") or data.get("activity_id"), f"No id: {data}"
-        TestActivityToSocialMirror._uid = uid
-
-    def test_02_verify_mirrored_to_social(self, api):
-        """GET /social?platform=activity → verify auto-mirrored post exists."""
-        uid = getattr(TestActivityToSocialMirror, "_uid", None)
-        if not uid:
-            pytest.skip("no activity created")
-        r = api.get("/social", params={"platform": "activity"})
-        assert r.status_code == 200
-        data = r.json()
-        posts = data.get("items", data) if isinstance(data, dict) else data
-        if isinstance(posts, list):
-            found = any(isinstance(p, dict) and uid in str(p.get("content", "")) for p in posts)
-            assert found, f"Commit activity with ref {uid} not auto-mirrored to social feed"
 
 
 class TestKnowledgeEntityCascadeDelete:

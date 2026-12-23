@@ -20,7 +20,7 @@
           },
           "platform": {
             "type": "string",
-            "enum": ["moltbook", "moltbook_draft", "moltbook_reply_draft", "moltbook_feedback", "x_feedback", "telegram", "mastodon"],
+            "enum": ["moltbook", "moltbook_draft", "moltbook_reply_draft", "moltbook_feedback", "x_feedback", "telegram"],
             "description": "Target platform"
           },
           "mood": {

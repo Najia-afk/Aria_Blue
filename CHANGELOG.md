@@ -37,8 +37,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The menu: Timeline is with the graphs, Activities and Thoughts are under Browse. The Queue manager page is gone.
 - Lessons say whether a fix is known. The effectiveness percentage is gone: nothing ever measured it.
 - Telegram without `TELEGRAM_CHAT_ID` reads no messages.
+- Activities about commits and comments are no longer copied into the social posts. A social post with an unknown platform (`auto`, `internal`) is refused with the list of the known ones.
+- Adding a knowledge graph entity whose name and type exist updates it. Until now each call made another copy.
 
 ### Added
+- Job `social_review` (daily, 19:15 UTC, agent `memory`): what the day's posts and reader digests taught, people and subjects in the knowledge graph, and a note that `social_brief` reads.
+- Semantic memory holds what was really published and the digests of what readers said, in the category `social`. A digest is marked as readers' words.
+- Social > Never posted: texts that were written but never published. No list of posts, brief or review shows them, and none can become a draft.
 - Jobs `world_watch` (daily: AI, local models, Switzerland, the world) and `notes_tidy` (weekly: one folder of the notes).
 - The sandbox has a workspace that stays (`/workspace`), data and web libraries, and `pip install` through the filtered route.
 - The RPG page reads the party, the sessions and what was said; its graph stops at the story.

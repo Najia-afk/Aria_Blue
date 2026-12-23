@@ -126,6 +126,8 @@ def test_review_only_reads_and_asks_for_the_period_and_the_catalogs_rows(api):
         assert REVIEW["rows"] in params.values()
         since = next(v for v in params.values() if isinstance(v, datetime))
         assert abs(before - timedelta(hours=REVIEW["max_hours"]) - since) < timedelta(seconds=30)
+    social = [(sql, params) for sql, params in session.sent if "aria_data.social_posts" in sql]
+    assert len(social) == 2 and all("platform !=" in sql and "unposted" in params.values() for sql, params in social)
     failed_runs = next(params for sql, params in listed if "aria_engine.runs" in sql)
     assert {"cron", "failed"} <= set(failed_runs.values())
     assert client.get("/digests/review", params={"hours": 0}).status_code == 422

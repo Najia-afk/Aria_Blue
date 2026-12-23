@@ -29,6 +29,7 @@ def api(monkeypatch):
     row = MagicMock(return_value=MagicMock(id="row-1", goal_id="goal-1"))
     for module, name in ((memories, "select"), (memories, "Memory"), (memories, "SemanticMemory"), (knowledge, "KnowledgeEntity"), (goals, "Goal")):
         monkeypatch.setattr(module, name, row)
+    monkeypatch.setattr(knowledge, "_same_entity", AsyncMock(return_value=None))
     monkeypatch.setattr(memories, "generate_embedding", AsyncMock(return_value=[0.1] * 768))
 
     async def _fake_db():

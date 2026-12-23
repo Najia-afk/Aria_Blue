@@ -67,7 +67,7 @@ Model `SocialPost`.
 - Foreign keys: `reply_to` → `aria_data.social_posts.post_id` (on delete SET NULL)
 - Unique: `post_id`
 - Indexes: `idx_posts_platform` (platform), `idx_posts_posted` (posted_at), `idx_posts_post_id` (post_id)
-- Written by: `src/api/routers/activities.py` (insert); `src/api/routers/social.py` (insert, delete)
+- Written by: `src/api/routers/social.py` (insert, delete)
 - Clean-up: not stated in the model; rows are deleted by `src/api/routers/social.py`
 
 ### aria_data.website_sources

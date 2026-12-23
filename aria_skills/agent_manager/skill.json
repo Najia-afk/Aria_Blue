@@ -83,7 +83,7 @@
     },
     {
       "name": "spawn_focused_agent",
-      "description": "Delegate one task to a specialist and WAIT for the answer: your turn stands still until it is done, and several calls run one after another. When you do not need the answer to go on, or have more than one task, use start_background_delegation. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing and research; memory: knowledge). Returns its answer in full (content), status (done; cut: the engine stopped it at its iteration or time limit, so the task may be unfinished; failed: see error), artifacts (the paths its successful api_client__write_artifact calls returned), tool_calls_count, iterations and session_id. Its tool calls and tool output are not in the result: read them on demand with agent_manager__read_delegate_transcript. The task text must be self-contained. Set persistent=true to keep the session open for follow-ups via send_to_agent, or persistent=false (default) for one-shot ephemeral tasks.",
+      "description": "Delegate one task to a specialist and WAIT for the answer: your turn stands still until it is done, and several calls run one after another. When you do not need the answer to go on, or have more than one task, use start_background_delegation. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing and research; memory: what we know or did before, looking back over a period, linking and tidying knowledge, review of social). Returns its answer in full (content), status (done; cut: the engine stopped it at its iteration or time limit, so the task may be unfinished; failed: see error), artifacts (the paths its successful api_client__write_artifact calls returned), tool_calls_count, iterations and session_id. Its tool calls and tool output are not in the result: read them on demand with agent_manager__read_delegate_transcript. The task text must be self-contained. Set persistent=true to keep the session open for follow-ups via send_to_agent, or persistent=false (default) for one-shot ephemeral tasks.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -125,7 +125,7 @@
     },
     {
       "name": "start_background_delegation",
-      "description": "Hand a task to a specialist and go on at once: the usual way to delegate, and the way to start several. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing, research, social and web sources; memory: knowledge). The answer gives a request_id and queue entry; use list_background_delegations to check recorded status and results. To continue the same specialist, pass its session_id. If the response is uncertain, check the same request_id and never start a second copy automatically.",
+      "description": "Hand a task to a specialist and go on at once: the usual way to delegate, and the way to start several. Specialists (devops: code, tests, security; analyst: data and analysis; creator: writing, research, social and web sources; memory: what we know or did before, looking back over a period, linking and tidying knowledge, review of social). The answer gives a request_id and queue entry; use list_background_delegations to check recorded status and results. To continue the same specialist, pass its session_id. If the response is uncertain, check the same request_id and never start a second copy automatically.",
       "input_schema": {
         "type": "object",
         "properties": {

@@ -477,7 +477,7 @@
     },
     {
       "name": "create_entity",
-      "description": "Create a knowledge graph entity.",
+      "description": "Create a knowledge graph entity, or add properties to the one that already has this name and type (updated: true).",
       "parameters": {
         "type": "object",
         "properties": {
@@ -542,7 +542,7 @@
     },
     {
       "name": "create_social_post",
-      "description": "Save a social post record in Aria's own database. This never publishes anything. Writers save drafts with platform moltbook_draft; a moltbook row without a real Moltbook post id is stored as a draft.",
+      "description": "Save a social post record in Aria's own database. This never publishes anything. Writers save drafts with platform moltbook_draft; a moltbook row without a real Moltbook post id is stored as a draft. A platform that is not named below is refused; a status note is an activity.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -1139,7 +1139,7 @@
     },
     {
       "name": "seed_memories",
-      "description": "Refresh semantic memory: new tickets, chats and days become short linked snippets, and the older rows they replace are hidden from search, not deleted. Applies at once. Called every three hours by the memory_bridge cron. Only on an instance without snippets it stores recent activities by their outcome and recent thoughts instead; the answer then counts by reason, in not_stored, what it did not store.",
+      "description": "Refresh semantic memory: new tickets, chats, days, published posts and reader digests become short linked snippets, and the older rows they replace are hidden from search, not deleted. Applies at once. Called every three hours by the memory_bridge cron. Only on an instance without snippets it stores recent activities by their outcome and recent thoughts instead; the answer then counts by reason, in not_stored, what it did not store.",
       "parameters": {
         "type": "object",
         "properties": {

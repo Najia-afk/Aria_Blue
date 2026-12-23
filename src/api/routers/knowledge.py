@@ -351,9 +351,28 @@ async def get_knowledge_relations(
     }
 
 
+async def _same_entity(db: AsyncSession, name: str, kind: str):
+    """The oldest node with this name and type, or None. A node of another type is another thing."""
+    return (await db.execute(
+        select(KnowledgeEntity)
+        .where(func.lower(KnowledgeEntity.name) == name.lower(), KnowledgeEntity.type == kind)
+        .order_by(KnowledgeEntity.created_at, KnowledgeEntity.id).limit(1)
+    )).scalar_one_or_none()
+
+
 @router.post("/knowledge-graph/entities")
 async def create_knowledge_entity(body: EntityCreate, request: Request, db: AsyncSession = Depends(get_db)):
+    """Create a node, or add the properties to the node that has this name and type already."""
     refuse_test_write(request)
+
+    if (found := await _same_entity(db, body.name, body.type)) is not None:
+        held = found.properties or {}
+        # `source` says who counts a node (aria_engine/knowledge_sources.py): a write never takes it over.
+        found.properties = {**held, **(body.properties or {}), **({"source": held["source"]} if "source" in held else {})}
+        found.updated_at = func.now()
+        await db.commit()
+        get_shared_cache().invalidate(body.name)
+        return {"id": str(found.id), "updated": True}
 
     entity = KnowledgeEntity(
         id=uuid.uuid4(),

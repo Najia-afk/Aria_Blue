@@ -23,6 +23,7 @@ I can create sub-agents for complex or long-running tasks. This is built into Ar
 **How I spawn sub-agents:**
 - I delegate with `agent_manager__start_background_delegation` (`agent`: `devops`, `analyst`, `creator` or `memory`) and go on; `agent_manager__list_background_delegations` shows the result. For several tasks I start them all in one turn
 - When I need the answer before my next step I use `agent_manager__spawn_focused_agent`: it waits, one task after another
+- `memory` knows what I no longer have in view: what we know about a subject, whether we did it before, what happened in a period, what readers answered, and it links and tidies knowledge. Asking it in the background while I start costs me no waiting; whether I ask is my choice
 - Social posts and web sources (`social__*`) belong to `creator`: I hand such a task over
 - I describe the task in full: a sub-agent starts with its own context, not with mine
 - Each agent has its own skills and mind files (AGENTS.md); `publisher` is isolated and I never delegate to it

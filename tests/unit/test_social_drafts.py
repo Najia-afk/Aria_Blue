@@ -60,6 +60,7 @@ def _refused(check="unverified_claim", by="publisher", at=f"{TODAY}T18:21:00+00:
     (_draft("x_draft"), {}, "this draft is a x_draft", "x__create_post"),
     (_draft("moltbook"), {}, "already sent", "goes out once"),
     (_draft("social_brief"), {}, "not a draft", "social__social_list"),
+    (_draft("unposted", never_posted=True), {}, "this row is a unposted, not a draft", "social__social_list"),
     (_draft(**_refused()), {}, "editor check refused this draft (unverified_claim)", REDO_KEY),
     (_draft(author=""), {}, "no recorded author", SAVE_TOOL),
     (_draft(author="publisher"), {}, "saved by publisher, the agent that is sending it", "written by one agent and sent by another"),
@@ -68,7 +69,7 @@ def _refused(check="unverified_claim", by="publisher", at=f"{TODAY}T18:21:00+00:
     (_draft("moltbook_reply_draft"), {"platform": "moltbook_reply_draft"}, "does not say post_id", "metadata post_id"),
     (_draft("moltbook_submolt_draft", name="lab"), {"platform": "moltbook_submolt_draft"}, "does not say display_name", "name, display_name"),
 ], ids=[
-    "no caller", "not a draft platform", "unknown id", "another draft platform", "already sent", "not a draft",
+    "no caller", "not a draft platform", "unknown id", "another draft platform", "already sent", "not a draft", "never posted",
     "refused by the editor", "no author", "written by the sender", "author not registered", "no text",
     "answer without a target", "community without a name",
 ])
@@ -342,6 +343,34 @@ def test_rows_that_are_not_drafts_are_saved_as_before(social, agent, platform):
     assert store.rows[answer.json()["id"]].metadata_json == {"note": "kept"}
 
 
+@pytest.mark.parametrize("platform", ["auto", "internal", "activity", "heartbeat", "mastodon", "unposted"])
+def test_a_note_about_the_system_is_not_stored_as_a_social_post(social, platform):
+    http, store = social
+
+    answer = _save(http, "aria", platform, "Cycle done, all healthy.")
+    relabelled = _save(http, "aria", "social_brief", "The plan.").json()["id"]
+    moved = http.patch(f"/social/{relabelled}", json={"platform": platform}, headers=_as("aria"))
+
+    for refused in (answer, moved):
+        assert refused.status_code == 422
+        assert "moltbook_draft" in refused.json()["detail"] and "create_activity" in refused.json()["detail"]
+    assert [row.platform for row in store.rows.values()] == ["social_brief"]
+
+
+def test_a_text_that_was_never_posted_cannot_become_a_draft_or_a_post(social, models):
+    http, store = social
+    kept = models.SocialPost(id=ID, platform="unposted", content="A thought.", visibility="private", metadata_json={"never_posted": True})
+    store.add(kept)
+
+    for change in ({"platform": "moltbook_draft"}, {"platform": "moltbook", "post_id": "p-1"}, {"platform": "social_brief"}):
+        answer = http.patch(f"/social/{ID}", json=change, headers=_as("creator"))
+        assert answer.status_code == 422 and "never published" in answer.json()["detail"]
+    gate = http.get(f"/social/{ID}/publishable", params={"platform": "moltbook_draft"}, headers=_as("publisher"))
+    refusal = http.post(f"/social/{ID}/refusal", json={"check": "not_specific"}, headers=_as("publisher"))
+    assert gate.json()["publishable"] is False and refusal.json()["refused"] is False
+    assert (kept.platform, kept.post_id, kept.metadata_json) == ("unposted", None, {"never_posted": True})
+
+
 def test_a_write_is_stored_or_refused_and_never_skipped_in_silence(social):
     http, store = social
 
@@ -480,7 +509,7 @@ def test_new_text_in_a_draft_is_a_new_draft_with_a_new_author(social, agent, aut
     [{"metadata": {"url": "https://example.org/elsewhere"}}],
     [{"url": "https://example.org/elsewhere"}],
     [{"metadata": {"submolt": "elsewhere"}}],
-    [{"platform": "note", "content": "Other words."}, {"platform": "moltbook_draft"}],
+    [{"platform": "telegram", "content": "Other words."}, {"platform": "moltbook_draft"}],
 ], ids=["title", "link in the metadata", "link on the row", "community", "text by way of another label"])
 def test_a_draft_changed_with_the_api_key_alone_is_no_longer_the_writers(social, patches):
     """Security review of the second round: the dashboard's key could change what a writer's draft

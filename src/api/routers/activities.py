@@ -14,7 +14,7 @@ from sqlalchemy import Float, case, cast, desc, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 import creative_tickets
-from db.models import ActivityLog, SocialPost
+from db.models import ActivityLog
 from deps import get_db
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateActivity, UpdateActivity
@@ -74,30 +74,6 @@ def _dt_iso_utc(value: datetime | None) -> str | None:
     else:
         dt = dt.astimezone(timezone.utc)
     return dt.isoformat()
-
-
-def _should_mirror_to_social(action: str, details: dict | None) -> bool:
-    action_l = (action or "").lower()
-    if "commit" in action_l or "comment" in action_l:
-        return True
-    if isinstance(details, dict):
-        txt = " ".join(str(details.get(k, "")) for k in ("action", "event", "type", "message", "description")).lower()
-        return ("commit" in txt) or ("comment" in txt)
-    return False
-
-
-def _social_content_from_activity(action: str, skill: str | None, details: dict | None, success: bool, error_message: str | None) -> str:
-    status_icon = "✅" if success else "❌"
-    action_text = action or "activity"
-    msg = _extract_description(details)
-    parts = [f"{status_icon} {action_text}"]
-    if skill:
-        parts.append(f"skill={skill}")
-    if msg and msg != "{}":
-        parts.append(msg)
-    if error_message:
-        parts.append(f"error={error_message}")
-    return " · ".join(parts)
 
 
 def _safe_parse_mapping(raw: object) -> dict:
@@ -909,31 +885,6 @@ async def create_activity(body: CreateActivity, db: AsyncSession = Depends(get_d
     )
     db.add(activity)
     await creative_tickets.follow(db, activity)  # S-15C: the ticket of the experiment or claim this row carries
-
-    # Mirror commit/comment-style events into social feed for dashboard visibility.
-    action = body.action or ""
-    details = body.details if isinstance(body.details, dict) else {}
-    if _should_mirror_to_social(action, details):
-        social_post = SocialPost(
-            id=uuid.uuid4(),
-            platform="activity",
-            content=_social_content_from_activity(
-                action=action,
-                skill=body.skill,
-                details=details,
-                success=body.success,
-                error_message=body.error_message,
-            ),
-            visibility="public",
-            metadata_json={
-                "source": "activity_log",
-                "action": action,
-                "skill": body.skill,
-                "success": body.success,
-                "details": details,
-            },
-        )
-        db.add(social_post)
 
     await db.commit()
     return {"id": str(activity.id), "created": True}

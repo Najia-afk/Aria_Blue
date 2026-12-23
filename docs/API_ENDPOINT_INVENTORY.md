@@ -50,8 +50,8 @@
 
 | # | Method | Path | Handler | DB Models / Tables | Skills / External | Test Coverage |
 |---|--------|------|---------|--------------------|-------------------|---------------|
-| 8 | GET | `/activities` | `api_activities` | ActivityLog, SocialPost | — | ✅ test_activities.py, test_smoke.py, test_validation.py |
-| 9 | POST | `/activities` | `create_activity` | ActivityLog, SocialPost | — | ✅ test_activities.py, test_smoke.py, test_validation.py, test_cross_entity.py |
+| 8 | GET | `/activities` | `api_activities` | ActivityLog | — | ✅ test_activities.py, test_smoke.py, test_validation.py |
+| 9 | POST | `/activities` | `create_activity` | ActivityLog | — | ✅ test_activities.py, test_smoke.py, test_validation.py, test_cross_entity.py |
 | 10 | GET | `/activities/cron-summary` | `cron_activity_summary` | ActivityLog | — | ✅ test_activities.py |
 | 11 | GET | `/activities/timeline` | `activity_timeline` | ActivityLog | — | ✅ test_activities.py |
 | 12 | GET | `/activities/visualization` | `activity_visualization` | ActivityLog | — | ✅ test_activities.py |
@@ -586,7 +586,7 @@ Strawberry schema supports queries and mutations for Goals, Memories, Knowledge 
 | SkillGraphRelation | knowledge |
 | SkillInvocation | skills |
 | SkillStatusRecord | skills |
-| SocialPost | social, activities |
+| SocialPost | social |
 | Thought | thoughts, records, analysis |
 | WorkingMemory | working_memory, analysis |
 

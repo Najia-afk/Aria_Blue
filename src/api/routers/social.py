@@ -7,6 +7,7 @@ import logging
 import os
 import uuid
 from datetime import datetime, timezone
+from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import delete, func, or_, select, union_all
@@ -16,13 +17,15 @@ from db.models import (
     EngineAgentState, EngineChatMessage, EngineChatMessageArchive, EngineChatSession,
     EngineChatSessionArchive, SocialPost,
 )
+from aria_engine import memory_scope
+from caller_scope import caller_scope
 from deps import get_db, refuse_test_write, registered_caller
 from pagination import paginate_query, build_paginated_response
 from schemas.requests import CreateSocialPost, SocialCleanup, SocialDedupe, ImportMoltbook, UpdateSocialPost
 from social_drafts import (
     AUTHOR_KEY, DRAFT_PLATFORMS, DRAFT_SAVE_REFUSED, LINKED_PLATFORM, POSTED_PLATFORMS, RECORD_REFUSED,
-    REFUSAL_KEY, SENDER_KEY, SENT_PLATFORMS, next_redo_step, publish_decision, redo_metadata, redo_session,
-    redo_to_link, refusal_decision, what_follows_a_refusal, what_goes_out, without_server_keys,
+    REFUSAL_KEY, SENDER_KEY, SENT_PLATFORMS, UNPOSTED, next_redo_step, platform_refusal, publish_decision,
+    redo_metadata, redo_session, redo_to_link, refusal_decision, what_follows_a_refusal, what_goes_out, without_server_keys,
 )
 
 try:
@@ -134,11 +137,16 @@ async def get_social_posts(
     page: int = 1,
     limit: int = 25,
     platform: str | None = None,
+    scope: Any = Depends(caller_scope),
     db: AsyncSession = Depends(get_db),
 ):
+    """The rows, newest first. A text that was never published is listed only when it is asked for by its
+    label, and never to an isolated agent: what that agent reads can become public."""
     base = select(SocialPost).order_by(SocialPost.posted_at.desc())
     if platform:
         base = base.where(SocialPost.platform == platform)
+    if platform != UNPOSTED or memory_scope.as_scope(scope).reader == memory_scope.PUBLIC_POST:
+        base = base.where(SocialPost.platform != UNPOSTED)
 
     count_stmt = select(func.count()).select_from(base.subquery())
     total = (await db.execute(count_stmt)).scalar() or 0
@@ -265,6 +273,8 @@ async def create_social_post(body: CreateSocialPost, request: Request, db: Async
     refuse_test_write(request)
 
     platform = effective_platform(platform, body.post_id)
+    if refused_label := platform_refusal(platform):
+        raise HTTPException(status_code=422, detail=refused_label)
     row_id, refused = uuid.uuid4(), None
     if platform in DRAFT_PLATFORMS:
         # A draft is what goes out in public: it carries the registered agent whose turn saved it.
@@ -596,6 +606,8 @@ async def update_social_post(post_id: str, body: UpdateSocialPost, request: Requ
     was_draft = row.platform in DRAFT_PLATFORMS
     before = what_goes_out(row.to_dict())
     becomes = effective_platform(updates.get("platform", row.platform), updates.get("post_id", row.post_id))
+    if becomes != row.platform and (refused_label := platform_refusal(becomes, row.platform)):
+        raise HTTPException(status_code=422, detail=refused_label)
     sender = None
     if was_draft and becomes in SENT_PLATFORMS:
         # The draft becomes the sent record: it keeps whose turn sent it.

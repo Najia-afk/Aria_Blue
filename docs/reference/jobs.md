@@ -3,7 +3,7 @@
 
 Generated from `aria_mind/cron_jobs.yaml` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-26 jobs, 20 enabled. Times are UTC; a schedule in code form has six fields: second, minute, hour, day of month, month, day of week. The text each job sends is in the file itself.
+27 jobs, 21 enabled. Times are UTC; a schedule in code form has six fields: second, minute, hour, day of month, month, day of week. The text each job sends is in the file itself.
 
 | Job | Schedule | Agent | Request class | Enabled | Session | Delivery | Limit (s) |
 |---|---|---|---|---|---|---|---|
@@ -15,6 +15,7 @@ Generated from `aria_mind/cron_jobs.yaml` by `scripts/generate_reference_docs.py
 | `social_post` | `0 0 18 * * *` | `creator` | operator_jobs | yes | isolated | none | 600 |
 | `social_publish` | `0 20 18 * * *` | `publisher` | operator_jobs | yes | isolated | none | 600 |
 | `social_x` | `0 45 18 * * *` | `publisher` | operator_jobs | yes | isolated | none | 600 |
+| `social_review` | `0 15 19 * * *` | `memory` | operator_jobs | yes | isolated | none | 600 |
 | `six_hour_review` | `0 0 0,6,12,18 * * *` | `aria` | operator_jobs | yes | isolated | none | 600 |
 | `morning_checkin` | `0 0 6 * * *` | `aria` | operator_jobs | yes | isolated | none | 600 |
 | `daily_reflection` | `0 0 7 * * *` | `aria` | operator_jobs | yes | isolated | none | 600 |

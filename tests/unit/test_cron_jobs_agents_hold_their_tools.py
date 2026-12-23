@@ -73,6 +73,38 @@ def test_job_agent_holds_every_tool_the_job_names(job):
     assert not not_held, f"{job['name']}: agent {agent!r} does not hold: {not_held}"
 
 
+_CALL = re.compile(r"\b([a-z_]+?__[a-z_]+)\((\{.*?\})\)(?=[\s.,;:)]|$)")
+
+
+def test_the_social_review_is_a_reading_the_memory_agent_can_do_and_the_brief_finds_its_note():
+    jobs = {job["name"]: job for job in _enabled_jobs()}
+    review = jobs["social_review"]
+    tools, skill_map = _wiring()
+    named = {f"{skill}__{fn}" for skill, fn in _TOOL.findall(review["text"])}
+
+    assert review["agent"] == "memory" and named
+    assert {tool for tool in named if tool not in tools or tool.split("__")[0] not in skill_map["memory"]} == set()
+    writes = {tool for tool in named if re.search(r"__(set|create|write|add|record|update|delete)", tool)}
+    assert writes == {
+        "api_client__write_artifact", "api_client__set_memory", "api_client__create_activity", "api_client__record_lesson",
+        "knowledge_graph__add_entity", "knowledge_graph__add_relation"}
+    # An example call names only arguments its tool takes, and every one it cannot go without.
+    calls = [(tool, json.loads(arguments)) for tool, arguments in _CALL.findall(" ".join(review["text"].split()))]
+    assert {tool for tool, _ in calls} == named
+    for tool, arguments in calls:
+        skill, name = tool.split("__")
+        manifest = json.loads((ROOT / "aria_skills" / skill / "skill.json").read_text(encoding="utf-8"))
+        entry = next(entry for entry in manifest["tools"] if entry["name"] == name)
+        schema = entry.get("parameters") or entry["input_schema"]
+        assert set(schema.get("required") or []) <= set(arguments) <= set(schema["properties"]), tool
+
+    note = next(arguments["key"] for tool, arguments in calls if tool == "api_client__set_memory")
+    assert f'api_client__get_memory({{"key": "{note}"}})' in jobs["social_brief"]["text"]
+    # After the last post, and well before the next brief. Its answer reports strangers: it leaves no thought.
+    minute = lambda name: int(jobs[name]["cron"].split()[2]) * 60 + int(jobs[name]["cron"].split()[1])
+    assert minute("social_x") < minute("social_review") and not review.get("thought_category")
+
+
 def test_work_cycle_and_ticket_guide_show_review_first_with_evidence_and_optional_done():
     work_cycle = next(job for job in _enabled_jobs() if job["name"] == "work_cycle")
     job_text = " ".join(work_cycle["text"].split())

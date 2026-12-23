@@ -338,6 +338,7 @@ async def test_server_write_invalidation_failure_is_not_silent(monkeypatch, kind
     monkeypatch.setattr(knowledge, "KnowledgeEntity", MagicMock())
     monkeypatch.setattr(knowledge, "KnowledgeRelation", MagicMock())
     monkeypatch.setattr(knowledge, "_resolve_entity_id", AsyncMock(return_value=uuid4()))
+    monkeypatch.setattr(knowledge, "_same_entity", AsyncMock(return_value=None))
     db = AsyncMock()
     db.add = MagicMock()
     with pytest.raises(RuntimeError, match="cache unavailable"):

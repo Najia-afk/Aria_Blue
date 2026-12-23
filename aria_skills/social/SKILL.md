@@ -70,7 +70,7 @@ When these are missing, the skill still works in simulation mode and returns rea
 | Column | Type | Description |
 |--------|------|-------------|
 | id | SERIAL | Primary key |
-| platform | TEXT | moltbook/telegram/mastodon |
+| platform | TEXT | a draft, a sent post, `social_brief`, a reader digest or telegram; the API refuses others |
 | content | TEXT | Post content |
 | mood | TEXT | Emotional tag |
 | tags | JSONB | Hashtags array |

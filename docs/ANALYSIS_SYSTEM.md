@@ -217,7 +217,7 @@ Messages are scored by importance before compression:
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/seed-memories` | Refresh semantic memory: new tickets, chats and days become snippets ([Memory v2](operations/runbook.md#memory-v2)). Applies at once |
+| POST | `/seed-memories` | Refresh semantic memory: new tickets, chats, days, published posts and reader digests become snippets ([Memory v2](operations/runbook.md#memory-v2)). Applies at once |
 
 ---
 

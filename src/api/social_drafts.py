@@ -19,6 +19,12 @@ DRAFT_PLATFORMS = {
     "moltbook_submolt_draft": "moltbook_submolt",
 }
 SENT_PLATFORMS = frozenset(DRAFT_PLATFORMS.values())
+# Texts that were written and never sent, kept for the operator. No route writes one, and a row with this
+# label keeps it: it is no draft and no post.
+UNPOSTED = "unposted"
+# What a row may be labelled when it is written: a draft, what was sent, the plan of the day, a digest of
+# what readers said, a message of the Telegram simulation. Notes about the system belong in the activity log.
+KNOWN_PLATFORMS = (*DRAFT_PLATFORMS, *DRAFT_PLATFORMS.values(), "social_brief", "moltbook_feedback", "x_feedback", "telegram")
 # what a draft carries besides its text, per platform (keys of its metadata) ...
 SENT_FIELDS = {
     "moltbook_draft": ("title", "submolt", "url"),
@@ -116,6 +122,21 @@ REDO_SEND_CONTRACT = (
     "A redo is not redone again.\n"
     "Send nothing else, read no feed and save no digest. End with one line: REDO SENT <url>, or REDO NOT SENT: <reason>."
 )
+
+
+def platform_refusal(platform: str, held: str | None = None) -> str | None:
+    """Why a row may not be written with this label, or None. ``held`` is the label the row has now."""
+    if held == UNPOSTED:
+        return (
+            "Nothing was changed: this text was never published and is kept as that. "
+            f"To say it in public, the writer saves a new draft with {SAVE_TOOL}."
+        )
+    if platform in KNOWN_PLATFORMS:
+        return None
+    return (
+        f"Nothing was stored: '{platform[:50]}' is not a social platform. Use one of: {', '.join(KNOWN_PLATFORMS)}. "
+        "A status note, a heartbeat or a log line is an activity: api_client__create_activity."
+    )
 
 
 def without_server_keys(metadata: dict | None) -> dict:

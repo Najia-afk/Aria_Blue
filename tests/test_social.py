@@ -12,7 +12,7 @@ class TestSocialPostLifecycle:
     def test_01_create_post(self, api, uid):
         """POST /social -> create post with realistic content."""
         payload = {
-            'platform': 'internal',
+            'platform': 'telegram',
             'content': f'Aria completed morning health review — ref {uid}',
             'visibility': 'public',
         }
