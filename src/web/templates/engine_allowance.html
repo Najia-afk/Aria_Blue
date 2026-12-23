@@ -219,7 +219,7 @@
             readApi('/engine/allowance'), readApi('/engine/cron'), readApi(failedRunsPath()),
         ]);
         showAllowance(allowance || {});
-        showRows('jobs-not-run', jobsWithLastStatus(cron, JOB_FAILED, JOB_SKIPPED)?.filter(job => job.enabled !== false), jobCells,
+        showRows('jobs-not-run', jobsWithLastStatus(cron, JOB_FAILED, JOB_SKIPPED), jobCells,
             "No job's last run failed or was skipped.");
         showRows('runs-not-done', failedRuns(runs), runCells, 'No run is recorded as failed or skipped.');
         document.getElementById('status-read-at').textContent = new Date().toLocaleString();

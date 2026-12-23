@@ -39,6 +39,16 @@ http:
       middlewares:
         - secure-headers-ws
 
+    # The key of a chat connection is written by the web server, not by the API.
+    ws-token-http:
+      rule: "PathPrefix(`/api/ws-token/`)"
+      priority: 120
+      entryPoints:
+        - web
+      service: portal
+      middlewares:
+        - secure-headers
+
     api-http:
       rule: "PathPrefix(`/api/`) || Path(`/api`)"
       priority: 100
@@ -131,6 +141,17 @@ http:
       service: aria-api
       middlewares:
         - secure-headers-ws
+      tls: {}
+
+    # The key of a chat connection is written by the web server, not by the API.
+    ws-token:
+      rule: "PathPrefix(`/api/ws-token/`)"
+      priority: 120
+      entryPoints:
+        - websecure
+      service: portal
+      middlewares:
+        - secure-headers
       tls: {}
 
     api:
