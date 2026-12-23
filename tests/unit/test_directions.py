@@ -3,6 +3,8 @@ import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import re
+
 import pytest
 
 from aria_engine import directions, memory_scope
@@ -103,5 +105,5 @@ def test_the_page_is_in_the_memory_menu_and_keeps_his_lines_and_hers_apart(dashb
     html = page.get_data(as_text=True)
     assert page.status_code == 200
     assert html.index('id="directions-his"') < html.index("What Aria carries herself") < html.index('id="directions-own"')
-    memory_menu = html[html.index("Memory"):html.index("Work")]
-    assert 'href="/directions"' in memory_menu
+    # It stands among the lists of the Memory menu: a tab under the header, not one more entry of the bar.
+    assert re.search(r'<a [^>]*href="/directions"[^>]*aria-current', html) or re.search(r'aria-current[^>]*href="/directions"', html)
