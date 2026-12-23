@@ -3,553 +3,234 @@
 
 {% block extra_css %}
 <style>
-    .page-controls { display:flex; gap:12px; margin-bottom:18px; flex-wrap:wrap; align-items:center; }
-    .filter-select { padding:10px 14px; background: var(--bg-secondary); border:1px solid var(--border-color); border-radius:8px; color: var(--text-primary); font-size:13px; }
-    .stats-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap:14px; margin-bottom:20px; }
-    .stat-card { background: var(--bg-secondary); border:1px solid var(--border-color); border-radius:10px; padding:16px; }
-    .stat-card h4 { margin:0 0 6px; font-size:11px; text-transform: uppercase; color: var(--text-muted); }
-    .stat-card .value { font-size:24px; font-weight:700; color:var(--text-primary); }
-    .chart-grid { display:grid; grid-template-columns: 1fr 1fr; gap:18px; margin-bottom:20px; }
-    .chart-card { background: var(--bg-secondary); border:1px solid var(--border-color); border-radius:12px; padding:16px; }
-    .chart-card h4 { margin:0 0 10px; font-size:13px; color:var(--text-secondary); }
-    .chart-card canvas { max-height:280px; }
-    .chart-empty {
-        min-height: 220px;
-        border: 1px dashed var(--border-color);
-        border-radius: 10px;
-        display: none;
-        align-items: center;
-        justify-content: center;
-        color: var(--text-muted);
-        font-size: 13px;
-    }
-    .chart-empty.visible { display: flex; }
-    .data-table { width:100%; min-width:820px; border-collapse: collapse; }
-    .data-table th, .data-table td { padding:10px 12px; font-size:13px; text-align:left; vertical-align:top; border-bottom:1px solid var(--border-color); }
-    .data-table th { font-size:11px; text-transform:uppercase; color:var(--text-secondary); background: rgba(0,0,0,0.2); white-space:nowrap; }
-    .detail-row { display: none; }
-    .detail-row.open { display: table-row; }
-    .detail-cell { background: rgba(0, 0, 0, 0.15); padding: 12px !important; }
-    .detail-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(180px,1fr)); gap:12px; }
-    .detail-block { border:1px solid var(--border-color); border-radius:8px; padding:10px; background: var(--bg-tertiary); }
-    .detail-block h5 { margin:0 0 8px; font-size:11px; text-transform: uppercase; color: var(--text-muted); }
-    .detail-pre { margin:0; font-size:11px; color:var(--text-secondary); white-space:pre-wrap; word-break: break-word; max-height: 160px; overflow: auto; }
-    .sync-meta { margin-left:auto; font-size:12px; color:var(--text-muted); }
-    .insight-grid { display:grid; grid-template-columns: repeat(auto-fit,minmax(240px,1fr)); gap:18px; margin-bottom:20px; }
-    .insight-card { background: var(--bg-secondary); border:1px solid var(--border-color); border-radius:12px; padding:16px; min-height:140px; }
-    .insight-card h4 { margin:0 0 10px; font-size:13px; color:var(--text-secondary); }
-    .insight-main { font-weight:600; color:var(--text-primary); margin-bottom:8px; }
-    .insight-meta { font-size:12px; color:var(--text-muted); margin-top:6px; }
-    .merge-note { font-size: 11px; color: var(--text-muted); white-space: nowrap; }
-    .context-chip { display:inline-block; font-size:11px; margin:2px 4px 0 0; padding:2px 8px; border-radius:10px; border:1px solid var(--border-color); color:var(--text-secondary); }
-    /* S-15C: long text stays in its card; the whole text is the card's tooltip. */
-    .insight-card, .stat-card { overflow: hidden; }
-    .insight-main, .insight-meta, .context-chip, .stat-card .value { overflow-wrap: anywhere; word-break: break-word; }
-    .insight-main { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
-    .insight-meta { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-    .context-chip { max-width: 100%; }
-    a.context-chip { text-decoration: none; }
-    a.work-card { display: block; text-decoration: none; color: inherit; min-height: 0; }
-    a.work-card:hover { border-color: var(--text-secondary); }
-    .work-head { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:11px; text-transform:uppercase; color:var(--text-muted); }
-    .state-pill { display:inline-block; padding:2px 8px; border-radius:10px; font-size:11px; font-weight:700; border:1px solid var(--border-color); white-space:nowrap; }
-    .section-note { font-size:12px; color:var(--text-muted); margin:0 0 20px; }
-    .section-empty { min-height: 90px; margin-bottom: 12px; }
-    /* 15-U: a handful of values is a row of figures, not a chart; each creative skill is a tile. */
-    .figure-row { display:grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap:12px; }
-    .figure-row.skill-row { grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); }
-    .figure-tile { display:block; min-width:0; background: var(--bg-tertiary); }
-    .figure-label { font-size:12px; color: var(--text-secondary); margin-bottom:4px; overflow-wrap:anywhere; }
-    .figure-note { font-size:12px; color: var(--text-muted); margin-top:4px; }
-    a.figure-tile { text-decoration:none; color:inherit; }
-    a.figure-tile:hover, a.figure-tile.current { border-color: var(--text-secondary); }
-    .figure-tile.muted .value, .figure-tile.muted .figure-label { color: var(--text-muted); }
-    /* 15-U: the feed. A short cell keeps one line, the description takes the width, the table scrolls inside its card. */
-    #creative-feed { scroll-margin-top: 80px; }
-    .feed-scroll { overflow-x:auto; }
-    .feed-short { white-space:nowrap; }
-    .feed-short .btn { white-space:nowrap; }
-    .feed-text { width:100%; overflow-wrap:anywhere; }
-    .feed-description { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; line-height:1.5; color: var(--text-primary); }
-    .feed-context { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; margin-top:6px; }
-    .feed-context:empty { display:none; }
-    .feed-context .context-chip { margin:0; max-width:320px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    a.feed-ticket { font-size:12px; text-decoration:none; color: var(--text-primary); }
-    a.feed-ticket:hover { text-decoration:underline; }
-    /* A ticket state as the Tickets page draws it (_tickets.html): a dot of the state's colour before its name. */
-    .ticket-state { white-space:nowrap; }
-    .ticket-state::before { content:''; display:inline-block; width:8px; height:8px; margin-right:6px; border-radius:50%; background: var(--ticket-state-colour, var(--text-secondary)); }
-    @media (max-width: 900px) {
-        .chart-grid, .insight-grid { grid-template-columns: 1fr; }
-        .detail-grid { grid-template-columns: 1fr; }
-    }
+main:has(.pulse){max-width:none;padding:0}
+main:has(.pulse)>.container{max-width:none;padding:0}
+.pulse{padding:16px 24px 40px;color:var(--text-primary);overflow-wrap:anywhere}
+.pulse h1{font-size:24px;margin:0}
+.pulse h2{font-size:19px;margin:32px 0 4px}
+.pulse p{color:var(--text-secondary);line-height:1.55;margin:4px 0;max-width:90ch}
+.pulse-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 18px}
+.pulse-tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 20px;margin:12px 0}
+.pulse-tools label{display:inline-flex;align-items:center;gap:8px;color:var(--text-secondary)}
+.pulse-tools select{min-height:44px;padding:8px 12px;font-size:16px;background:var(--bg-secondary);color:var(--text-primary);border:1px solid var(--border-default);border-radius:8px}
+.pulse-steps{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;list-style:none;margin:0 0 8px;padding:0}
+.pulse-step{padding:14px 16px;background:var(--bg-secondary);border:1px solid var(--border-default);border-radius:12px}
+.pulse-step b{display:block;font-size:28px;font-weight:600;line-height:1.2}
+.pulse-step b.words{font-size:17px;line-height:1.98}
+.pulse-step span{display:block;font-weight:600}
+.pulse-step small{display:block;margin-top:2px;font-size:13px;color:var(--text-secondary)}
+.pulse-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,430px),1fr));gap:12px;margin-top:12px;align-items:start}
+.pulse-card{padding:14px 16px;background:var(--bg-secondary);border:1px solid var(--border-default);border-radius:12px;min-width:0}
+.pulse-card h3{margin:0;font-size:16px;line-height:1.4}
+.pulse-meta{font-size:13px;color:var(--text-secondary);margin-top:2px}
+.pulse-ideas{list-style:none;margin:8px 0 0;padding:0}
+.pulse-ideas li{padding:10px 0;border-top:1px solid var(--border-subtle);line-height:1.5}
+.pulse-outcomes{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;font-size:14px;color:var(--text-secondary)}
+.pulse-outcomes a{display:inline-flex;align-items:center;min-height:32px;color:var(--text-primary);text-underline-offset:3px}
+.pulse-state::before{content:"";display:inline-block;width:8px;height:8px;margin-right:6px;border-radius:50%;background:var(--state,var(--text-secondary))}
+.work-card{display:block;color:inherit;text-decoration:none}
+.work-card:hover{border-color:var(--text-secondary)}
+.work-head{display:flex;justify-content:space-between;gap:12px;font-size:13px;color:var(--text-secondary);margin-bottom:4px}
+.work-main{font-weight:600;line-height:1.4}
+.work-meta{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;font-size:14px;line-height:1.45;color:var(--text-secondary);margin-top:4px}
+.pulse-skill b{display:block;font-size:16px}
+.pulse-rows{list-style:none;margin:8px 0 0;padding:0}
+.pulse-rows li{padding:10px 0;border-top:1px solid var(--border-subtle);line-height:1.5}
+.pulse-rows a{color:var(--text-primary)}
+.pulse details>summary{min-height:44px;display:flex;align-items:center;cursor:pointer;font-weight:600;margin-top:24px}
+.pulse-more{margin-top:12px;min-height:44px}
+@media (max-width:760px){
+  .pulse{padding:14px 12px 32px}
+  .pulse-steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .pulse-tools label{width:100%;justify-content:space-between}
+}
 </style>
 {% endblock %}
 
 {% block content %}
-<div class="page-header">
-    <h1>✨ Creative Pulse</h1>
-    <p>Creativity-focused activity view for brainstorm, experiment, community, fact-check, and memeothy skills.</p>
-    <p style="margin-top:6px; color:var(--text-muted); font-size:12px;">Note: Global system-wide activity charts remain in Activities/Sessions; this view is creativity-only by design.</p>
-</div>
+<div class="pulse">
+  <div class="pulse-head"><h1>🎨 Creative Pulse</h1><p>Her ideas, and what became of them.</p></div>
+  <div class="pulse-tools">
+    <label>Period <select id="pulse-days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="0">the whole history</option></select></label>
+    <label>Ideas <select id="pulse-which"><option value="">all</option><option value="said">with something said</option><option value="unsaid">nothing said yet</option></select></label>
+  </div>
+  <ol class="pulse-steps" id="pulse-steps" aria-label="From an idea to a result"></ol>
+  <p id="pulse-status" role="status" aria-live="polite">Loading…</p>
 
-<div class="page-controls">
-    <select id="hours-filter" class="filter-select">
-        <option value="6">Last 6 Hours</option>
-        <option value="12">Last 12 Hours</option>
-        <option value="24" selected>Last 24 Hours</option>
-        <option value="72">Last 3 Days</option>
-        <option value="168">Last 7 Days</option>
-        <option value="720">Last 30 Days</option>
-    </select>
-    <button class="btn btn-primary" onclick="loadCreativePulse()">Refresh</button>
-    <span id="sync-meta" class="sync-meta">Data sync: —</span>
-</div>
+  <h2>Ideas</h2>
+  <p id="ideas-note"></p>
+  <div id="ideas-grid" class="pulse-grid"></div>
+  <button id="ideas-more" class="btn btn-secondary pulse-more" type="button" hidden>Show older</button>
 
-<div class="stats-grid">
-    <div class="stat-card"><h4>Creative Actions</h4><div id="stat-creative" class="value">-</div></div>
-    <div class="stat-card"><h4>Creative Success</h4><div id="stat-creative-success" class="value">-</div></div>
-    <div class="stat-card"><h4>Creative Fail</h4><div id="stat-creative-fail" class="value">-</div></div>
-    <div class="stat-card"><h4>Creative Success Rate</h4><div id="stat-creative-rate" class="value">-</div></div>
-    <div class="stat-card"><h4>Experiments (open / all)</h4><div class="value" data-work-kind="experiment">-</div></div>
-    <div class="stat-card"><h4>Fact-Checks (open / all)</h4><div class="value" data-work-kind="fact_check">-</div></div>
-</div>
+  <h2>Experiments and checked claims</h2>
+  <p>Each is a ticket from the moment its tool reports it; the card shows the state of that ticket and opens it. Of the whole history, newest change first. When claims are drawn from a text, only the first one becomes a ticket.</p>
+  <p id="work-counts"></p>
+  <div id="work-grid" class="pulse-grid"></div>
+  <p id="work-empty">Loading…</p>
 
-<div class="insight-grid">
-    <div class="insight-card">
-        <h4>💡 Current Brainstorm Focus</h4>
-        <div id="insight-brainstorm-main" class="insight-main">No brainstorm context yet.</div>
-        <div id="insight-brainstorm-meta" class="insight-meta">Run `brainstorm.start_session` to populate this card.</div>
-    </div>
-    <div class="insight-card">
-        <h4>🧪 Current Experiment Focus</h4>
-        <div id="insight-experiment-main" class="insight-main">No experiment context yet.</div>
-        <div id="insight-experiment-meta" class="insight-meta">Run `experiment.create_experiment` to populate this card.</div>
-    </div>
-    <div class="insight-card">
-        <h4>🌐 Current Community Focus</h4>
-        <div id="insight-community-main" class="insight-main">No community context yet.</div>
-        <div id="insight-community-meta" class="insight-meta">Run `community.track_member`, `community.record_engagement`, or `community.create_campaign` to populate this card.</div>
-    </div>
-    <div class="insight-card">
-        <h4>🔎 Current Fact-Check Focus</h4>
-        <div id="insight-fact-check-main" class="insight-main">No fact-check context yet.</div>
-        <div id="insight-fact-check-meta" class="insight-meta">Run `fact_check.extract_claims`, `fact_check.quick_check`, or `fact_check.assess_claim` to populate this card.</div>
-    </div>
-    <div class="insight-card">
-        <h4>🦞 Current Memeothy Focus</h4>
-        <div id="insight-memeothy-main" class="insight-main">No memeothy context yet.</div>
-        <div id="insight-memeothy-meta" class="insight-meta">Run `memeothy.submit_prophecy`, `memeothy.submit_art`, or `memeothy.join` to populate this card.</div>
-    </div>
-</div>
+  <h2>Her creative tools</h2>
+  <p id="tools-note">When each was last used, and which agents hold it. A tool that lies still is no fault: it is there when it helps.</p>
+  <div id="tools-grid" class="pulse-grid"></div>
 
-<h3 style="margin:0 0 10px;">Work Items</h3>
-<div id="work-grid" class="insight-grid" style="margin-bottom:12px;"></div>
-<div id="work-empty" class="chart-empty section-empty">Loading...</div>
-<p class="section-note">An experiment or a fact-check claim is a ticket from the moment its skill reports it: the card shows the state of that ticket and opens it. A quick check is an answer, not work, and has no ticket. Brainstorm ideas, community members, engagements, campaigns and memeothy posts have no state of their own: they are kept as activity rows only and appear in the feed below, with a link when the row names a ticket or a goal.</p>
-
-<div class="chart-grid">
-    <div class="chart-card" id="hourly-card">
-        <h4>⏱️ Creative Activity by Hour</h4>
-        <canvas id="hourly-chart" style="display:none;"></canvas>
-        <div id="hourly-figures" class="figure-row"></div>
-        <div id="hourly-empty" class="chart-empty">No creative hourly activity in selected window.</div>
-    </div>
-    <div class="chart-card" id="actions-card">
-        <h4>🎯 Creative Top Actions</h4>
-        <canvas id="actions-chart" style="display:none;"></canvas>
-        <div id="actions-figures" class="figure-row"></div>
-        <div id="actions-empty" class="chart-empty">No creative action data in selected window.</div>
-    </div>
-</div>
-
-<div class="chart-card" style="margin-bottom:20px;" id="skills-card">
-    <h4>🔧 Creative Skill Breakdown</h4>
-    <div id="skill-tiles" class="figure-row skill-row"></div>
-    <div id="creative-empty" class="chart-empty">No creative-skill activity in selected window.</div>
-</div>
-
-<h3 id="creative-feed" style="margin:0 0 10px;">Recent Creative Activity Feed</h3>
-<p id="feed-filter" class="section-note" style="margin-bottom:10px;" hidden><span id="feed-filter-text"></span> <button type="button" id="feed-filter-clear" class="btn btn-secondary btn-sm">Show all</button></p>
-<div id="feed-card" class="table-container feed-scroll" role="region" aria-labelledby="creative-feed" tabindex="0">
-<table id="feed-table" class="data-table">
-    <thead>
-        <tr><th scope="col">Time</th><th scope="col">Activity</th><th scope="col">Status</th><th scope="col">Description</th><th scope="col">Details</th></tr>
-    </thead>
-    <tbody id="recent-body">
-        <tr><td colspan="5">Loading...</td></tr>
-    </tbody>
-</table>
+  <details id="pulse-latest"><summary>Latest activity of these tools, last 30 days</summary><ul id="latest-rows" class="pulse-rows"></ul></details>
 </div>
 {% endblock %}
 
 {% block extra_js %}
-<script src="/static/vendor/js/chart.umd.min.js"></script>
 <script data-page-script>
-let _charts = {};
+(function () {
+    'use strict';
+    const byId = id => document.getElementById(id);
+    const NOT_AVAILABLE = 'not available';
+    const TOOLS = {
+        brainstorm: ['Brainstorm', 'Keeps several answers to one question side by side.'],
+        experiment: ['Experiment', 'Keeps a hypothesis, what was measured and what came out.'],
+        fact_check: ['Fact-check', 'Keeps claims and her verdicts on them.'],
+        community: ['Community', 'Notes about people, engagements and campaigns.'],
+        memeothy: ['Memeothy', 'Verses and art for the Church of Molt.'],
+    };
+    const BECAME = { chosen: 'Chosen', ticket: 'Ticket', post: 'Post', file: 'File', dropped: 'Dropped' };
+    const PAGE = 20;
+    const state = { asked: 0, limit: PAGE, ideas: null };
 
-function destroyChart(id) {
-    if (_charts[id]) {
-        _charts[id].destroy();
-        _charts[id] = null;
+    // Every figure is the API's; one it does not give is "not available", never a zero.
+    const isCount = value => typeof value === 'number' && Number.isFinite(value);
+    const figure = value => isCount(value) ? formatNumber(value) : NOT_AVAILABLE;
+    const many = (count, one, more) => `${figure(count)} ${count === 1 ? one : more}`;
+    function node(tag, className, ...inside) {
+        const element = document.createElement(tag);
+        if (className) element.className = className;
+        element.append(...inside.filter(part => part !== null && part !== undefined && part !== ''));
+        return element;
     }
-}
-
-function fmtPct(n) { return `${Math.round(n)}%`; }
-
-const NOT_AVAILABLE = 'not available';
-
-// A figure is the API's, or it is not available: nothing is worked out here.
-function figure(value) {
-    return typeof value === 'number' && Number.isFinite(value) ? formatNumber(value) : NOT_AVAILABLE;
-}
-
-function workCard(item, kinds, states) {
-    const card = document.createElement('a');
-    card.className = 'insight-card work-card';
-    card.href = `/tickets/${encodeURIComponent(item.ticket_id)}`;
-    const head = document.createElement('div');
-    head.className = 'work-head';
-    const kind = document.createElement('span');
-    kind.textContent = (kinds.find(k => k.kind === item.kind) || {}).label || item.kind || '';
-    const pill = document.createElement('span');
-    pill.className = 'state-pill';
-    const state = states[item.state] || {};
-    pill.textContent = state.label || item.state || NOT_AVAILABLE;
-    if (state.colour) {
-        pill.style.color = state.colour;
-        pill.style.borderColor = state.colour;
+    const day = iso => iso && !Number.isNaN(Date.parse(iso)) ? new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' }) : NOT_AVAILABLE;
+    function linked(href, text) {
+        const link = node('a', '', text);
+        link.href = href;
+        return link;
     }
-    head.append(kind, pill);
-    const main = document.createElement('div');
-    main.className = 'insight-main';
-    main.textContent = item.title || item.ticket_id;
-    const meta = document.createElement('div');
-    meta.className = 'insight-meta';
-    const when = item.updated_at ? new Date(item.updated_at).toLocaleString() : NOT_AVAILABLE;
-    meta.textContent = [item.description, `${item.ticket_id} · ${when}`].filter(Boolean).join(' — ');
-    main.title = main.textContent;
-    meta.title = meta.textContent;
-    card.append(head, main, meta);
-    return card;
-}
-
-// The experiments and fact-check claims as their tickets (GET /creative/work); null when the API did not answer.
-function renderWork(work) {
-    const grid = document.getElementById('work-grid');
-    const empty = document.getElementById('work-empty');
-    const kinds = Array.isArray(work?.kinds) ? work.kinds : [];
-    const items = Array.isArray(work?.items) ? work.items : [];
-    document.querySelectorAll('[data-work-kind]').forEach(el => {
-        const kind = kinds.find(k => k.kind === el.dataset.workKind);
-        el.textContent = kind ? `${figure(kind.open)} / ${figure(kind.total)}` : NOT_AVAILABLE;
-    });
-    grid.replaceChildren(...items.map(item => workCard(item, kinds, work?.states || {})));
-    grid.style.display = items.length ? '' : 'none';
-    empty.textContent = work
-        ? 'No experiment and no fact-check claim is stored as a ticket yet.'
-        : 'Work items are not available: the API did not answer.';
-    empty.classList.toggle('visible', items.length === 0);
-}
-
-// A chart is drawn from this many values on; under it the card shows the values as figures (15-U).
-const MIN_CHART_POINTS = 4;
-// Counts: the axis starts at zero and steps by whole numbers.
-const COUNT_AXIS = { beginAtZero: true, ticks: { precision: 0 } };
-const FEED_COLUMNS = 5;
-// The parts of a row's creative context shown as chips: key, label, most characters.
-const CONTEXT_CHIPS = [['topic', 'topic', 50], ['idea', 'idea', 50], ['experiment_name', 'experiment', 40],
-    ['hypothesis', 'hypothesis', 46], ['claim', 'claim', 46], ['campaign_name', 'campaign', 40], ['member_name', 'member', 32],
-    ['engagement_action', 'engagement', 24], ['scripture_type', 'scripture', 24], ['verdict', 'verdict', 24], ['status', 'status', 24]];
-// What the feed shows: the API's rows (newest first), its work items, and the skill a tile asked for.
-const _feed = { rows: [], work: null, skill: null };
-
-function pulseEl(tag, className, text) {
-    const node = document.createElement(tag);
-    if (className) node.className = className;
-    if (text != null) node.textContent = text;
-    return node;
-}
-
-function pulseWhen(iso) {
-    const date = iso ? new Date(iso) : null;
-    return date && !Number.isNaN(date.getTime()) ? date.toLocaleString([], { dateStyle: 'short', timeStyle: 'short' }) : NOT_AVAILABLE;
-}
-
-// When the newest feed row that `matches` was written, or that the feed does not say.
-function lastOf(rows, matches) {
-    return `Last: ${pulseWhen((rows.find(matches) || {}).created_at)}`;
-}
-
-function sameHour(one, other) {
-    return Math.floor(Date.parse(one) / 3600000) === Math.floor(Date.parse(other) / 3600000);
-}
-
-// One value as a figure: the API's count under its label, and a line about it (when it last happened).
-function figureTile(label, count, note, href) {
-    const tile = pulseEl(href ? 'a' : 'div', 'stat-card figure-tile');
-    if (href) tile.href = href;
-    tile.append(pulseEl('div', 'figure-label', label), pulseEl('div', 'value', figure(count)), pulseEl('div', 'figure-note', note));
-    return tile;
-}
-
-function showCard(name, mode) {
-    document.getElementById(`${name}-chart`).style.display = mode === 'chart' ? 'block' : 'none';
-    document.getElementById(`${name}-figures`).style.display = mode === 'figures' ? '' : 'none';
-    document.getElementById(`${name}-empty`).classList.toggle('visible', mode === 'empty');
-}
-
-function ticketState(item, states) {
-    const state = states[item.state] || {};
-    const badge = pulseEl('span', 'ticket-state', state.label || item.state || NOT_AVAILABLE);
-    if (/^#[0-9a-f]{3,8}$/i.test(state.colour || '')) badge.style.setProperty('--ticket-state-colour', state.colour);
-    return badge;
-}
-
-// A feed row that names a ticket (its own, or the ticket or goal it speaks of) links to it: a work item of
-// GET /creative/work by the state of its ticket, any other ticket by its id.
-function ticketLink(row, work) {
-    if (typeof row.ticket_id !== 'string' || !row.ticket_id) return null;
-    const item = ((work && work.items) || []).find(one => one.ticket_id === row.ticket_id);
-    const link = pulseEl('a', item ? 'feed-ticket' : 'context-chip', item ? null : `ticket: ${row.ticket_id}`);
-    link.href = `/tickets/${encodeURIComponent(row.ticket_id)}`;
-    if (item) {
-        link.title = `ticket: ${row.ticket_id}`;
-        link.append(ticketState(item, work.states || {}));
+    function dot(label, colour) {
+        const element = node('span', 'pulse-state', label);
+        if (/^#[0-9a-f]{3,8}$/i.test(colour || '')) element.style.setProperty('--state', colour);
+        return element;
     }
-    return link;
-}
+    const period = () => byId('pulse-days').value === '0' ? 'in the whole history' : `in the last ${byId('pulse-days').value} days`;
 
-function contextChips(details) {
-    const context = details.creative_context && typeof details.creative_context === 'object' ? details.creative_context : {};
-    const chips = CONTEXT_CHIPS.filter(([key]) => context[key])
-        .map(([key, label, most]) => pulseEl('span', 'context-chip', `${label}: ${String(context[key]).slice(0, most)}`));
-    if (details.duration_ms != null) chips.push(pulseEl('span', 'context-chip', `${details.duration_ms}ms`));
-    return chips;
-}
+    // ── Ideas → chosen → became something → finished ─────────────────────────────────────────────
+    function renderSteps(answer) {
+        const known = answer && (answer.chosen > 0 || answer.dropped > 0);
+        // Nobody has said anything about these ideas: that is not known, so it is not a zero.
+        const said = value => !answer ? NOT_AVAILABLE : !isCount(value) ? NOT_AVAILABLE : answer.ideas && !known ? 'not said' : figure(value);
+        const steps = [
+            ['Ideas', answer ? figure(answer.ideas) : NOT_AVAILABLE, answer ? `in ${many(answer.brainstorms, 'brainstorm', 'brainstorms')}` : ''],
+            ['Chosen', said(answer?.chosen), answer?.dropped ? `${figure(answer.dropped)} dropped` : 'she said she takes it'],
+            ['Became something', said(answer?.became), 'a ticket, a post or a file'],
+            ['Finished', said(answer?.finished), 'ticket done, post published, file written'],
+        ];
+        byId('pulse-steps').replaceChildren(...steps.map(([name, value, note]) =>
+            node('li', 'pulse-step', node('b', /^\d/.test(value) ? '' : 'words', value), node('span', '', name), node('small', '', note))));
+    }
+    function renderStatus(answer) {
+        const parts = [];
+        if (!answer.ideas) parts.push(answer.brainstorms ? `${many(answer.brainstorms, 'brainstorm', 'brainstorms')} ${period()}, and no idea was kept.` : `No brainstorm ${period()}.`);
+        else if (answer.unsaid) parts.push(`Of ${many(answer.ideas, 'idea', 'ideas')} ${period()}, nothing was said about ${figure(answer.unsaid)}: what became of ${answer.unsaid === 1 ? 'it' : 'them'} is not known, which does not mean nothing did.`);
+        else parts.push(`She said what became of each idea ${period()}.`);
+        if (answer.ideas) parts.push(answer.said_since ? `This is recorded since ${day(answer.said_since)}.` : 'Nothing recorded it before; she can say it now, for old ideas too.');
+        byId('pulse-status').textContent = parts.join(' ');
+    }
 
-function renderInsights(creative) {
-    const insights = creative?.insights || {};
-    const brainstorm = insights.latest_brainstorm || null;
-    const experiment = insights.latest_experiment || null;
-    const community = insights.latest_community || null;
-    const factCheck = insights.latest_fact_check || null;
-    const memeothy = insights.latest_memeothy || null;
-
-    const brainstormMain = document.getElementById('insight-brainstorm-main');
-    const brainstormMeta = document.getElementById('insight-brainstorm-meta');
-    const experimentMain = document.getElementById('insight-experiment-main');
-    const experimentMeta = document.getElementById('insight-experiment-meta');
-
-    function renderGenericInsight(prefix, insight, emptyMain, emptyMeta) {
-        const mainEl = document.getElementById(`insight-${prefix}-main`);
-        const metaEl = document.getElementById(`insight-${prefix}-meta`);
-        if (!mainEl || !metaEl) return;
-
-        if (insight && insight.main) {
-            mainEl.textContent = insight.main;
-            const metaParts = [];
-            if (insight.meta) metaParts.push(insight.meta);
-            if (insight.created_at) metaParts.push(new Date(insight.created_at).toLocaleString());
-            metaEl.textContent = metaParts.filter(Boolean).join(' · ');
-        } else {
-            mainEl.textContent = emptyMain;
-            metaEl.textContent = emptyMeta;
+    function outcome(said) {
+        const what = BECAME[said.became] || said.became;
+        const name = [what, said.title].filter(Boolean).join(': ');
+        const line = node('div', 'pulse-outcomes', said.href ? linked(said.href, name) : node('span', '', name));
+        if (said.label) line.append(dot(said.label, said.colour));
+        line.append(node('span', '', [day(said.at), said.by && `by ${said.by}`].filter(Boolean).join(', ')));
+        return node('div', '', line, said.note ? node('div', 'pulse-meta', said.note) : null);
+    }
+    function renderIdeas() {
+        const answer = state.ideas, which = byId('pulse-which').value;
+        const fits = idea => !which || (which === 'said') === idea.outcomes.length > 0;
+        const cards = [];
+        for (const one of answer?.items || []) {
+            const ideas = one.ideas.filter(fits);
+            if (!ideas.length && (which || one.ideas.length)) continue;
+            const card = node('article', 'pulse-card', node('h3', '', one.topic || 'A brainstorm without a topic'),
+                node('div', 'pulse-meta', [day(one.at), one.goal && `Aim: ${one.goal}`].filter(Boolean).join(' · ')));
+            const list = node('ul', 'pulse-ideas', ...ideas.map(idea => node('li', '', idea.text || 'An idea without text',
+                ...(idea.outcomes.length ? idea.outcomes.map(outcome) : [node('div', 'pulse-meta', 'Not said what became of it')]))));
+            card.append(ideas.length ? list : node('div', 'pulse-meta', 'No idea was kept from this one.'));
+            cards.push(card);
         }
+        byId('ideas-grid').replaceChildren(...cards);
+        const hidden = answer ? answer.brainstorms - (answer.items || []).length : 0;
+        byId('ideas-more').hidden = !(hidden > 0);
+        byId('ideas-note').textContent = !answer ? 'The ideas are not available: the API did not answer.'
+            : cards.length ? `By brainstorm, newest first.${hidden > 0 ? ` ${figure(hidden)} older ones are not shown yet.` : ''}`
+            : which ? 'None of the brainstorms shown fits this choice.' : `No brainstorm ${period()}.`;
     }
 
-    if (brainstorm && brainstorm.topic) {
-        brainstormMain.textContent = brainstorm.topic;
-        brainstormMeta.textContent = `session=${brainstorm.session_id || 'n/a'} · ideas=${brainstorm.idea_count ?? 'n/a'} · ${brainstorm.created_at ? new Date(brainstorm.created_at).toLocaleString() : ''}`;
-    } else {
-        brainstormMain.textContent = 'No brainstorm context yet.';
-        brainstormMeta.textContent = 'Run brainstorm.start_session or brainstorm.add_idea to populate this card.';
+    function renderTools(answer) {
+        const tools = answer?.tools || [];
+        byId('tools-grid').replaceChildren(...tools.map(tool => {
+            const [name, what] = TOOLS[tool.skill] || [tool.skill, ''];
+            const used = !tool.last_used ? 'Never used.' : tool.days_used
+                ? `Used on ${many(tool.days_used, 'day', 'days')} ${period()}, last on ${day(tool.last_used)}.`
+                : `Not used ${period()}. Last used on ${day(tool.last_used)}.`;
+            return node('div', 'pulse-card pulse-skill', node('b', '', name), node('div', '', used),
+                node('div', 'pulse-meta', [what, tool.agents.length ? `Held by ${tool.agents.join(', ')}.` : 'No active agent holds it now.'].filter(Boolean).join(' ')));
+        }));
+        if (!tools.length) byId('tools-grid').replaceChildren(node('p', '', 'The use of the tools is not available.'));
     }
 
-    if (experiment && (experiment.name || experiment.hypothesis)) {
-        experimentMain.textContent = experiment.name || experiment.hypothesis;
-        const hy = experiment.hypothesis ? `hypothesis=${experiment.hypothesis}` : 'hypothesis=n/a';
-        const st = experiment.status ? `status=${experiment.status}` : 'status=n/a';
-        experimentMeta.textContent = `${hy} · ${st} · ${experiment.created_at ? new Date(experiment.created_at).toLocaleString() : ''}`;
-    } else {
-        experimentMain.textContent = 'No experiment context yet.';
-        experimentMeta.textContent = 'Run experiment.create_experiment to populate this card.';
+    // ── Experiments and fact-check claims as their tickets (GET /creative/work); null: no answer ──
+    function renderWork(work) {
+        const kinds = Array.isArray(work?.kinds) ? work.kinds : [], items = Array.isArray(work?.items) ? work.items : [], states = work?.states || {};
+        byId('work-counts').textContent = kinds.filter(kind => kind.total).map(kind => `${kind.label}: ${figure(kind.total)}, ${figure(kind.open)} open`).join(' · ');
+        byId('work-grid').replaceChildren(...items.map(item => {
+            const held = states[item.state] || {}, card = linked(`/tickets/${encodeURIComponent(item.ticket_id)}`, '');
+            card.className = 'pulse-card work-card';
+            card.append(node('div', 'work-head', node('span', '', kinds.find(kind => kind.kind === item.kind)?.label || item.kind || ''), dot(held.label || item.state || NOT_AVAILABLE, held.colour)),
+                node('div', 'work-main', item.title || item.ticket_id),
+                node('div', 'work-meta', [day(item.updated_at), item.description].filter(Boolean).join(' · ')));
+            return card;
+        }));
+        byId('work-empty').hidden = items.length > 0;
+        byId('work-empty').textContent = work ? 'No experiment and no fact-check claim is stored as a ticket yet.' : 'Experiments and claims are not available: the API did not answer.';
     }
 
-    renderGenericInsight(
-        'community',
-        community,
-        'No community context yet.',
-        'Run community.track_member, community.record_engagement, or community.create_campaign to populate this card.'
-    );
-    renderGenericInsight(
-        'fact-check',
-        factCheck,
-        'No fact-check context yet.',
-        'Run fact_check.extract_claims, fact_check.quick_check, or fact_check.assess_claim to populate this card.'
-    );
-    renderGenericInsight(
-        'memeothy',
-        memeothy,
-        'No memeothy context yet.',
-        'Run memeothy.submit_prophecy, memeothy.submit_art, or memeothy.join to populate this card.'
-    );
-    document.querySelectorAll('.insight-main, .insight-meta').forEach(el => { el.title = el.textContent; });
-}
-
-function detailBlock(title, text) {
-    const block = pulseEl('div', 'detail-block');
-    block.append(pulseEl('h5', '', title), pulseEl('pre', 'detail-pre', text));
-    return block;
-}
-
-function feedCell(className, ...children) {
-    const cell = pulseEl('td', className);
-    cell.append(...children.filter(Boolean));
-    return cell;
-}
-
-// A feed row and, under it, the row of its details (the whole description, the previews, the merged actions).
-function feedRows(row, idx, work) {
-    const details = row.details && typeof row.details === 'object' ? row.details : {};
-    const description = pulseEl('div', 'feed-description', row.description || '-');
-    description.title = row.description || '';
-    const context = pulseEl('div', 'feed-context');
-    context.append(...[ticketLink(row, work), ...contextChips(details),
-        row.duplicate_count > 1 ? pulseEl('span', 'merge-note', `Merged ${row.duplicate_count} events`) : null].filter(Boolean));
-    const detail = pulseEl('tr', 'detail-row');
-    detail.id = `detail-row-${idx}`;
-    const grid = pulseEl('div', 'detail-grid');
-    grid.append(detailBlock('Description', row.description || '-'),
-        detailBlock('Args Preview', details.args_preview || '-'),
-        detailBlock('Result Preview', details.result_preview || '-'),
-        detailBlock('Creative Context', JSON.stringify(details.creative_context || {}, null, 2)),
-        detailBlock('Merged Actions', (row.raw_actions || []).join('\n') || '-'));
-    const wide = feedCell('detail-cell', grid);
-    wide.colSpan = FEED_COLUMNS;
-    detail.append(wide);
-    const button = pulseEl('button', 'btn btn-secondary btn-sm', 'Details');
-    button.type = 'button';
-    button.setAttribute('aria-controls', detail.id);
-    button.setAttribute('aria-expanded', 'false');
-    button.addEventListener('click', () => toggleDetailRow(button, detail));
-    const line = pulseEl('tr');
-    line.append(
-        feedCell('feed-short', row.created_at ? pulseWhen(row.created_at) : '-'),
-        feedCell('feed-short', pulseEl('span', 'badge badge-secondary', [row.skill, row.action].filter(Boolean).join(' · ') || '-')),
-        feedCell('feed-short', pulseEl('span', `badge ${row.success ? 'badge-success' : 'badge-danger'}`, row.success ? 'OK' : 'Error')),
-        feedCell('feed-text', description, context),
-        feedCell('feed-short', button));
-    return [line, detail];
-}
-
-function feedMessage(text) {
-    const cell = feedCell('', text);
-    cell.colSpan = FEED_COLUMNS;
-    const line = pulseEl('tr');
-    line.append(cell);
-    document.getElementById('recent-body').replaceChildren(line);
-}
-
-function renderRecent() {
-    const { rows, work, skill } = _feed;
-    const shown = skill ? rows.filter(row => row.skill === skill) : rows;
-    document.getElementById('feed-filter').hidden = !skill;
-    document.getElementById('feed-filter-text').textContent = skill ? `Showing ${skill} only.` : '';
-    document.querySelectorAll('#skill-tiles [data-skill]').forEach(tile => tile.classList.toggle('current', tile.dataset.skill === skill));
-    if (!shown.length) {
-        feedMessage(skill ? `No ${skill} activity in the feed.` : 'No activity in selected window.');
-        return;
+    // ── The rows themselves, read when they are opened ──────────────────────────────────────────
+    async function loadLatest() {
+        const list = byId('latest-rows');
+        list.replaceChildren(node('li', '', 'Loading…'));
+        try {
+            const data = await fetchAriaData(`${API_BASE_URL}/activities/visualization?hours=720&limit=50&include_creative=true`);
+            const rows = data?.creative?.recent || [];
+            list.replaceChildren(...rows.map(row => node('li', '',
+                node('div', 'pulse-meta', [day(row.created_at), TOOLS[row.skill]?.[0] || row.skill, row.action, row.success === false && 'failed'].filter(Boolean).join(' · ')),
+                row.description || '', row.ticket_id ? node('div', '', linked(`/tickets/${encodeURIComponent(row.ticket_id)}`, 'Its ticket')) : null)));
+            if (!rows.length) list.replaceChildren(node('li', '', 'No activity of these tools in the last 30 days.'));
+        } catch (error) { list.replaceChildren(node('li', '', 'The activity is not available: the API did not answer.')); }
     }
-    document.getElementById('recent-body').replaceChildren(...shown.flatMap((row, idx) => feedRows(row, idx, work)));
-}
 
-function showSkill(skill) {
-    _feed.skill = skill;
-    renderRecent();
-}
+    async function loadIdeas() {
+        const asked = ++state.asked;
+        let answer = null;
+        try { answer = await fetchAriaData(`${API_BASE_URL}/creative/ideas?days=${byId('pulse-days').value}&limit=${state.limit}`); } catch (error) { /* said below */ }
+        if (asked !== state.asked) return;
+        state.ideas = isCount(answer?.ideas) ? answer : null;
+        renderSteps(state.ideas);
+        if (state.ideas) renderStatus(state.ideas);
+        else byId('pulse-status').textContent = 'The figures are not available: the API did not answer.';
+        renderIdeas();
+        renderTools(state.ideas);
+    }
 
-function toggleDetailRow(button, row) {
-    const open = row.classList.toggle('open');
-    button.textContent = open ? 'Hide' : 'Details';
-    button.setAttribute('aria-expanded', String(open));
-}
-
-// A card of counts: a chart from MIN_CHART_POINTS values on, the values as figures under that, a sentence for none.
-function renderSeries(name, type, points, dataset, rows) {
-    destroyChart(name);
-    const few = points.length > 0 && points.length < MIN_CHART_POINTS;
-    document.getElementById(`${name}-figures`).replaceChildren(
-        ...(few ? points.map(point => figureTile(point.label, point.count, lastOf(rows, point.matches))) : []));
-    showCard(name, few ? 'figures' : points.length ? 'chart' : 'empty');
-    if (few || !points.length) return;
-    _charts[name] = new Chart(document.getElementById(`${name}-chart`).getContext('2d'), {
-        type,
-        data: { labels: points.map(point => point.axis), datasets: [{ ...dataset, data: points.map(point => point.count) }] },
-        options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: COUNT_AXIS } }
-    });
-}
-
-function renderCharts(creative, rows) {
-    const hours = (creative.hourly || []).map(x => ({
-        axis: new Date(x.hour).toLocaleTimeString([], {hour:'2-digit', minute:'2-digit'}),
-        label: `Hour from ${pulseWhen(x.hour)}`, count: x.count, matches: row => sameHour(row.created_at, x.hour)
-    }));
-    const actions = (creative.actions || []).map(x => ({ axis: x.action, label: x.action, count: x.count, matches: row => row.action === x.action }));
-    renderSeries('hourly', 'line', hours, { label: 'Events', borderColor: '#3b82f6', backgroundColor: 'rgba(59,130,246,0.2)', fill: true, tension: 0.25 }, rows);
-    renderSeries('actions', 'bar', actions, { label: 'Count', backgroundColor: 'rgba(99,102,241,0.7)' }, rows);
-}
-
-// One tile for each creative skill the API lists: its count of the period and its last use. It opens that skill's rows in the feed.
-function renderSkills(skills, rows) {
-    const tiles = document.getElementById('skill-tiles');
-    tiles.replaceChildren(...skills.map(x => {
-        const tile = figureTile(x.skill, x.count, x.count === 0 ? 'none yet' : lastOf(rows, row => row.skill === x.skill), '#creative-feed');
-        tile.classList.toggle('muted', x.count === 0);
-        tile.dataset.skill = x.skill;
-        tile.addEventListener('click', () => showSkill(x.skill));
-        return tile;
-    }));
-    tiles.style.display = skills.length ? '' : 'none';
-    document.getElementById('creative-empty').classList.toggle('visible', skills.length === 0);
-}
-
-async function loadCreativePulse() {
-    const hours = document.getElementById('hours-filter').value;
-    const url = `${API_BASE_URL}/activities/visualization?hours=${encodeURIComponent(hours)}&limit=30&include_creative=true`;
-    const [data, work] = await Promise.all([
-        fetchAriaData(url),
-        fetchAriaData(`${API_BASE_URL}/creative/work?limit=30`).catch(() => null),
-    ]);
-
-    const creative = data.creative || {};
-    const creativeRecent = creative.recent || [];
-    const hasRate = typeof creative.success_rate === 'number' && creative.total > 0;
-
-    document.getElementById('stat-creative').textContent = figure(creative.total);
-    document.getElementById('stat-creative-success').textContent = figure(creative.success);
-    document.getElementById('stat-creative-fail').textContent = figure(creative.fail);
-    document.getElementById('stat-creative-rate').textContent = hasRate ? fmtPct(creative.success_rate) : NOT_AVAILABLE;
-    renderWork(work && typeof work === 'object' ? work : null);
-    document.getElementById('sync-meta').textContent = `Data sync: ${new Date().toLocaleTimeString()}`;
-
-    Object.assign(_feed, { rows: creativeRecent, work: work && typeof work === 'object' ? work : null });
-    renderCharts(creative, creativeRecent);
-    renderSkills(creative.skills || [], creativeRecent);
-    renderInsights(creative);
-    renderRecent();
-}
-
-document.getElementById('hours-filter').addEventListener('change', loadCreativePulse);
-document.getElementById('feed-filter-clear').addEventListener('click', () => showSkill(null));
-loadCreativePulse().catch(err => {
-    console.error(err);
-    feedMessage(`Error loading Creative Pulse: ${err.message}`);
-    showCard('hourly', 'empty');
-    showCard('actions', 'empty');
-    renderSkills([], []);
-    document.querySelectorAll('.stats-grid .value').forEach(el => { el.textContent = NOT_AVAILABLE; });
-    renderWork(null);
-});
+    byId('pulse-days').addEventListener('change', () => { state.limit = PAGE; loadIdeas(); });
+    byId('pulse-which').addEventListener('change', renderIdeas);
+    byId('ideas-more').addEventListener('click', () => { state.limit += PAGE; loadIdeas(); });
+    byId('pulse-latest').addEventListener('toggle', event => { if (event.target.open) loadLatest(); });
+    loadIdeas();
+    fetchAriaData(`${API_BASE_URL}/creative/work?limit=30`).then(renderWork, () => renderWork(null));
+})();
 </script>
 {% endblock %}

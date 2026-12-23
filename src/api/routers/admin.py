@@ -11,10 +11,12 @@ from pathlib import Path
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+import reading_list
 from config import ARIA_ADMIN_TOKEN, SERVICE_CONTROL_ENABLED
 from db.session import _validate_table_name
 from deps import get_db
@@ -168,7 +170,7 @@ def _list_tree(base: str, rel: str = "") -> list[dict]:
             continue
         child_rel = f"{rel}/{name}" if rel else name
         child_full = os.path.join(full, name)
-        if _is_chat_attachment(child_full):
+        if _is_chat_attachment(child_full) or not _is_inside(base, child_full):
             continue
         if os.path.isdir(child_full):
             entries.append({"path": child_rel, "type": "dir"})
@@ -202,6 +204,11 @@ def _is_chat_attachment(path: str) -> bool:
     return Path(path).resolve().is_relative_to(Path(_get_root_path("memories")).resolve() / DIRECTORY)
 
 
+def _is_inside(root: str, path: str) -> bool:
+    """False for a link that leads out of the root."""
+    return Path(path).resolve().is_relative_to(Path(root).resolve())
+
+
 def _get_root_path(kind: str) -> str:
     root = _FILE_ROOTS.get(kind)
     if not root:
@@ -209,16 +216,20 @@ def _get_root_path(kind: str) -> str:
     return root
 
 
-def _read_root_file(kind: str, path: str) -> dict:
+def _file_below(kind: str, path: str) -> tuple[str, str]:
+    """(relative path, full path) of a file the browser of a root may show; the one check of every read."""
     root = _get_root_path(kind)
     safe = os.path.normpath(path)
     if ".." in safe:
         raise HTTPException(status_code=400, detail="Invalid path")
     full = f"{root}/{safe}"
-    if _is_chat_attachment(full):
+    if _is_chat_attachment(full) or not _is_inside(root, full) or not os.path.isfile(full):
         raise HTTPException(status_code=404, detail="File not found")
-    if not os.path.isfile(full):
-        raise HTTPException(status_code=404, detail="File not found")
+    return safe, full
+
+
+def _read_root_file(kind: str, path: str) -> dict:
+    safe, full = _file_below(kind, path)
     ext = os.path.splitext(full)[1].lower()
     if ext not in _SAFE_EXTENSIONS:
         raise HTTPException(status_code=415, detail=f"Cannot render {ext} files")
@@ -228,6 +239,26 @@ def _read_root_file(kind: str, path: str) -> dict:
     except Exception as e:
         logger.warning("Health check proxy failed: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@files_router.get("/admin/files/reading")
+async def list_reading():
+    """The documents of the page Soul & Identity, by group: title, first sentence and date of each.
+
+    Which files count is declared in `reading` of aria_models/workspace.yaml. `id` is root/path: a text is read
+    with GET /admin/files/{root}/{path}, an image with GET /admin/files/image/{root}/{path}.
+    """
+    return await asyncio.to_thread(reading_list.reading_list, _FILE_ROOTS, _is_chat_attachment)
+
+
+@files_router.get("/admin/files/image/{kind}/{path:path}")
+async def read_image_file(kind: str, path: str):
+    """One image below a root of the file browser: png, jpg, gif or webp."""
+    _, full = _file_below(kind, path)
+    media = reading_list.IMAGES.get(os.path.splitext(full)[1].lower())
+    if media is None:
+        raise HTTPException(status_code=415, detail="Not an image the page shows")
+    return FileResponse(full, media_type=media, headers={"X-Content-Type-Options": "nosniff"})
 
 
 @files_router.get("/admin/files/mind")
@@ -306,9 +337,14 @@ async def list_souvenirs_files():
 
 
 @files_router.get("/admin/files/mind/{path:path}")
-async def read_mind_file(path: str):
-    """Read a text file from /aria_mind."""
-    return _read_root_file("mind", path)
+async def read_mind_file(path: str, names: bool = False):
+    """Read a text file from /aria_mind. ``names``: with the operator's name where the file holds a placeholder, as she reads it."""
+    answer = _read_root_file("mind", path)
+    if names:
+        from aria_mind.operator_profile import render_operator_profile
+
+        answer["content"] = render_operator_profile(answer["content"])
+    return answer
 
 
 @files_router.get("/admin/files/soul/{path:path}")
