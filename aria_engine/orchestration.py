@@ -185,7 +185,8 @@ def comes_back(session: Any, wake: bool) -> str:
         return f"The result is given to your next {settings()['cycle_job']} when it ends; you need not wait or look."
     if not wake:
         return "The result is given to your next turn in this chat; you are not woken for it."
-    return "You are told in this chat when it ends; you need not wait. You may look or stop it at any time."
+    return ("It runs by itself, often for minutes. You are woken in this chat with the result, so end this turn now with a word that it "
+            "runs; what is to be done with the result, do then. Looking again at once shows nothing new. You may look or stop it at any time.")
 
 
 def long_bounds() -> dict[str, Any]:
