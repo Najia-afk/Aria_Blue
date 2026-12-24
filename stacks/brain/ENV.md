@@ -98,6 +98,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 | `STRATA_API_BASE` | `http://aria-strata:8080/v1` | — | Address of the Strata server (used by LiteLLM) |
 | `STRATA_API_KEY` | generated | — | Its key |
 | `STRATA_FAMILY`, `STRATA_MODEL`, `STRATA_CONTEXT`, `STRATA_PARALLEL`, `STRATA_VISION`, `STRATA_PORT` | `qwen4-35b-a3b`, `compact`, `128k`, fitted, `off`, `8083` | — | What the `aria-strata` container runs, and the port on this computer. Aria reads `STRATA_CONTEXT` too, so she never sends more than fits |
+| `LLM_LOCAL_TIMEOUT_SECONDS` | `600` | — | How long she waits for the first word, and between words, of a model on a machine of yours; a cloud model has 90 seconds |
 | `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY`, `OWN_MODEL_CONTEXT` | empty | — | A model server you already run (setups `own-server`, `openrouter-own-server`): its address with `/v1`, the name of its model, its key or `not-needed`, how many tokens it holds (`131072` or `128k`) |
 
 ---

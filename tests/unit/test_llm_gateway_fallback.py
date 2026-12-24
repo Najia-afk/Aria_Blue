@@ -660,6 +660,39 @@ async def test_what_the_allowance_keeps_back_goes_to_the_local_model(cloud_then_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_slow_machine_at_home_gets_more_time_than_the_cloud_and_is_not_asked_twice(cloud_then_local, monkeypatch, streaming):
+    import asyncio
+
+    monkeypatch.setenv("LLM_LOCAL_TIMEOUT_SECONDS", "0.3")
+    cloud_then_local.LLM_TIMEOUT = 0.05
+    asked = []
+
+    async def slow(**kwargs):
+        asked.append(kwargs["model"])
+        await asyncio.sleep(0.15 if len(asked) == 1 else 5)
+        if not streaming:
+            return _fake_response("read it all")
+
+        async def chunks():
+            delta = SimpleNamespace(content="read it all", tool_calls=None, reasoning_content=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason="stop")])
+        return chunks()
+
+    async def say():
+        ask = {"messages": [{"role": "user", "content": "hi"}], "model": "strata_chat", "strict_model": True, "max_tokens": 100}
+        if streaming:
+            return "".join([chunk.content async for chunk in cloud_then_local.stream(**ask)])
+        return (await cloud_then_local.complete(**ask)).content
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=slow):
+        assert await say() == "read it all"
+        with pytest.raises(Exception, match="timed out after 0.3s"):
+            await say()
+    assert len(asked) == 2
+
+
+@pytest.mark.asyncio
 async def test_a_temperature_of_zero_is_sent_as_zero():
     sent = AsyncMock(return_value=_fake_response())
     with patch("aria_engine.llm_gateway.acompletion", sent):

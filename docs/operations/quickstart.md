@@ -166,7 +166,8 @@ LM Studio, vLLM, llama.cpp, Ollama, a Strata of your own: whatever speaks the Op
 - **The address** ends with `/v1`: `http://my-nas.local:1234/v1`, or its number in your network. For this computer write `localhost`; the installer turns it into `host.docker.internal`, the name containers know it by.
 - **It must listen on the network**, not only on `127.0.0.1`, when it runs on another machine or on Linux. In LM Studio that is *Serve on Local Network*; for Ollama `OLLAMA_HOST=0.0.0.0`. Give it a key then: everybody in your network could use it.
 - **Its context** must be large: her own prompt and her tools take 45,000 to 70,000 tokens. 128k is good, less than 64k does not work well. Ollama starts models with far less; set `OLLAMA_CONTEXT_LENGTH`.
-- **A slow machine** answers slowly: each answer reads her whole prompt first. Without a graphics card that can take minutes.
+- **A slow machine** answers slowly: the first answer reads her whole prompt, about 60,000 tokens. She waits up to ten minutes for a machine of yours (`LLM_LOCAL_TIMEOUT_SECONDS`); the next answers are much quicker, because the server remembers the prompt.
+- **A NAS or mini PC with Intel graphics:** llama.cpp in Docker, image `ghcr.io/ggml-org/llama.cpp:server-intel`, with `/dev/dri` passed in, `--ctx-size 131072 --parallel 1` and a key in `LLAMA_API_KEY`. It read prompts four times faster than the `server-vulkan` image there. Ollama has no key of its own: use it only where nobody else is in the network.
 
 By hand these are `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY` and `OWN_MODEL_CONTEXT` in `stacks/brain/.env`. A second and a third server can be added on the Models page at any time, without the installer.
 
@@ -174,7 +175,7 @@ By hand these are `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY` an
 
 Choose before you use her for long. Ollama and MLX make different number codes from a text, and codes of one kind cannot be compared with the other: after a change of that model, `scripts/reembed_vectors.py` makes them again. The model she *thinks* with can be changed at any time on the Models page.
 
-*How far this was tested:* `strata` was installed from nothing and used on 24 December 2026, on Windows 11 with an RTX 5070 (12 GB) and 64 GB of memory: chat, tools, a work cycle, a roundtable, memory search. `own-server` was used on the same day with a separate Strata server at a network address. `openrouter-*` was tested without a key: the refusal, and the card stepping in. `install.sh` was tested on Linux up to the build, not on a Mac.
+*How far this was tested:* `strata` was installed from nothing and used on 24 December 2026, on Windows 11 with an RTX 5070 (12 GB) and 64 GB of memory: chat, tools, a work cycle, a roundtable, memory search. `own-server` was used on the same day with a separate Strata server at a network address. A model on a NAS (Intel Core Ultra 7, 64 GB, Qwen4 35B, added on the Models page) gave its first answer after nine minutes and the next one after one, tools included. `openrouter-*` was tested without a key: the refusal, and the card stepping in. `install.sh` was tested on Linux up to the build, not on a Mac.
 
 ## Extras
 

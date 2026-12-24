@@ -69,6 +69,7 @@ services:
       OWN_MODEL_ROUTE: openai/${OWN_MODEL_NAME:-default}
       OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
       OWN_MODEL_CONTEXT: ${OWN_MODEL_CONTEXT:-}
+      LLM_LOCAL_TIMEOUT_SECONDS: ${LLM_LOCAL_TIMEOUT_SECONDS:-600}
       ENGINE_HEALTH_PORT: ${ENGINE_HEALTH_PORT:-8081}
       # Full URL for heartbeat API posts (not the routing prefix API_BASE_URL)
       ENGINE_API_BASE_URL: http://aria-api:${API_INTERNAL_PORT:-8000}
@@ -467,6 +468,7 @@ services:
       STRATA_CONTEXT: ${STRATA_CONTEXT:-}
       OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
       OWN_MODEL_CONTEXT: ${OWN_MODEL_CONTEXT:-}
+      LLM_LOCAL_TIMEOUT_SECONDS: ${LLM_LOCAL_TIMEOUT_SECONDS:-600}
       OPEN_ROUTER_KEY: ${OPEN_ROUTER_KEY:-${OPENROUTER_API_KEY:-}}
       # Local LLM (Ollama - native on host)
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}
@@ -636,15 +638,6 @@ services:
       API_INTERNAL_PORT: ${API_INTERNAL_PORT:-8000}
       API_WORKERS: ${API_WORKERS:-1}
       DATABASE_URL: postgresql://${DB_USER:-admin}:${DB_PASSWORD:-admin}@aria-db:${DB_INTERNAL_PORT:-5432}/${DB_NAME:-aria_warehouse}
-      # Which models this installation runs (setups in aria_models/models.yaml), and its optional parts
-      # (aria_models/modules.yaml; not set at all = every one, as before they could be chosen)
-      ARIA_MODEL_SETUP: ${ARIA_MODEL_SETUP:-}
-      ARIA_MODULES: ${ARIA_MODULES-all}
-      STRATA_API_KEY: ${STRATA_API_KEY:-}
-      STRATA_CONTEXT: ${STRATA_CONTEXT:-}
-      OWN_MODEL_ROUTE: openai/${OWN_MODEL_NAME:-default}
-      OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
-      OWN_MODEL_CONTEXT: ${OWN_MODEL_CONTEXT:-}
       # S-103: API authentication keys
       ARIA_ENV: ${ARIA_ENV:-production}
       ARIA_API_KEY: ${ARIA_API_KEY:-}
@@ -660,6 +653,16 @@ services:
       ARIA_OPERATOR_PROJECTS: ${ARIA_OPERATOR_PROJECTS:-Aria}
       ARIA_OPERATOR_WORKSTATION: ${ARIA_OPERATOR_WORKSTATION:-Mac host}
       ARIA_OPERATOR_CHANNEL: ${ARIA_OPERATOR_CHANNEL:-VSCode Copilot Chat}
+      # Which models this installation runs (setups in aria_models/models.yaml), and its optional parts
+      # (aria_models/modules.yaml; not set at all = every one, as before they could be chosen)
+      ARIA_MODEL_SETUP: ${ARIA_MODEL_SETUP:-}
+      ARIA_MODULES: ${ARIA_MODULES-all}
+      STRATA_API_KEY: ${STRATA_API_KEY:-}
+      STRATA_CONTEXT: ${STRATA_CONTEXT:-}
+      OWN_MODEL_ROUTE: openai/${OWN_MODEL_NAME:-default}
+      OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
+      OWN_MODEL_CONTEXT: ${OWN_MODEL_CONTEXT:-}
+      LLM_LOCAL_TIMEOUT_SECONDS: ${LLM_LOCAL_TIMEOUT_SECONDS:-600}
       GRAFANA_URL: ${GRAFANA_URL:-http://grafana:3000}
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
       OLLAMA_URL: ${OLLAMA_URL:-http://host.docker.internal:11434}

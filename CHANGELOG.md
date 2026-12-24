@@ -24,6 +24,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - When the free requests of the day were used up, a model outside that quota was not asked in that turn, and her own cycles were skipped although it could answer.
 - A free model of the same provider account, added in the app, did not count against the free requests of the day.
+- A model on a slow machine of your own was given up after 90 seconds, before it had read the prompt. It now has ten minutes (`LLM_LOCAL_TIMEOUT_SECONDS`).
 - A temperature of 0 was sent as 0.7: gateway, agent pool, agent form.
 - Agent form: the model was blank, because the row says `litellm/<id>` and the list `<id>`. Job form: the agents were a list of names that no longer exist, and
   the text of a job was missing, so that saving it could not work.

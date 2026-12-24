@@ -766,9 +766,27 @@ class LLMGateway:
     # the last candidate is asked a second time when it did not: another provider often answers.
     LLM_TIMEOUT: float = 90.0
 
-    def _time_for(self, max_tokens: int) -> float:
+    def _is_local(self, candidate: str) -> bool:
+        """Whether a candidate runs on a machine of the owner's own (tier ``local``)."""
+        entry = (self._load_models().get("models", {}) or {}).get(normalize_model_id(candidate)) or {}
+        return entry.get("tier") == "local"
+
+    def _patience(self, candidate: str) -> float:
+        """Seconds without a sign of life from a candidate.
+
+        A machine at home reads the whole prompt before its first word, and may have to load the model
+        before that: that is slow, not broken. One that is off refuses the connection at once.
+        """
+        if not self._is_local(candidate):
+            return self.LLM_TIMEOUT
+        try:
+            return max(self.LLM_TIMEOUT, float(os.environ.get("LLM_LOCAL_TIMEOUT_SECONDS") or 600))
+        except ValueError:
+            return max(self.LLM_TIMEOUT, 600.0)
+
+    def _time_for(self, candidate: str, max_tokens: int) -> float:
         """Seconds for one answer of at most ``max_tokens``: a longer answer than the usual gets more, in proportion."""
-        return self.LLM_TIMEOUT * max(1.0, max_tokens / self.config.default_max_tokens)
+        return self._patience(candidate) * max(1.0, max_tokens / self.config.default_max_tokens)
 
     async def complete(
         self,
@@ -840,7 +858,7 @@ class LLMGateway:
                 kwargs.update(thinking_params)
 
             via_service = self._through_service(candidate, kwargs)
-            time_limit = self._time_for(max_tokens or self.config.default_max_tokens)
+            time_limit = self._time_for(candidate, max_tokens or self.config.default_max_tokens)
             start = time.monotonic()
             try:
                 response = await asyncio.wait_for(
@@ -923,7 +941,7 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
-                if _worth_asking_again(e) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
+                if _worth_asking_again(e) and not self._is_local(candidate) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
                     candidates.append(candidate)
                 quota_exhausted = self._is_quota_error(e, candidate)
                 if quota_exhausted:
@@ -1028,17 +1046,18 @@ class LLMGateway:
 
             self._through_service(candidate, kwargs)
             streamed_any_chunk = False
+            time_limit = self._patience(candidate)
             start = time.monotonic()
             try:
                 response = await asyncio.wait_for(
                     acompletion(**kwargs),
-                    timeout=self.LLM_TIMEOUT,
+                    timeout=time_limit,
                 )
 
                 chunks = response.__aiter__()
                 while True:  # the limit is for each chunk: a provider that falls silent does not hold the turn
                     try:
-                        chunk = await asyncio.wait_for(anext(chunks), timeout=self.LLM_TIMEOUT)
+                        chunk = await asyncio.wait_for(anext(chunks), timeout=time_limit)
                     except StopAsyncIteration:
                         break
                     streamed_any_chunk = True
@@ -1097,7 +1116,7 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
-                if (_worth_asking_again(e) and not streamed_any_chunk
+                if (_worth_asking_again(e) and not self._is_local(candidate) and not streamed_any_chunk
                         and idx == len(candidates) - 1 and candidates.count(candidate) < 2):
                     candidates.append(candidate)
                 has_next = idx < len(candidates) - 1
@@ -1107,7 +1126,7 @@ class LLMGateway:
                 if streamed_any_chunk:
                     self._record_attempt(candidate, "failed", started=start, error=e)
                     if isinstance(e, asyncio.TimeoutError):
-                        raise LLMError(f"LLM streaming timed out after {self.LLM_TIMEOUT}s")
+                        raise LLMError(f"LLM streaming timed out after {time_limit:g}s")
                     raise LLMError(f"LLM streaming failed: {e}") from e
 
                 quota_exhausted = self._is_quota_error(e, candidate)
@@ -1144,7 +1163,7 @@ class LLMGateway:
                         e,
                     )
                 if isinstance(e, asyncio.TimeoutError):
-                    raise LLMError(f"LLM streaming timed out after {self.LLM_TIMEOUT}s")
+                    raise LLMError(f"LLM streaming timed out after {time_limit:g}s")
                 raise LLMError(f"LLM streaming failed: {e}") from e
 
         if isinstance(last_error, asyncio.TimeoutError):
