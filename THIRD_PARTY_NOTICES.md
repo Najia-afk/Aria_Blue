@@ -6,10 +6,10 @@ Use this page to understand what the inventory means and where to find a compone
 
 | Standing | Components |
 |---|---|
-| allowed | 156 |
+| allowed | 159 |
 | separate service | 0 |
 | exception | 5 |
-| to confirm | 107 |
+| to confirm | 109 |
 | not allowed | 0 |
 
 ## Read the details

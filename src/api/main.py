@@ -182,6 +182,11 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"⚠️  Models DB sync failed (non-fatal): {e}")
 
+    # What the owner changed on the Models page, before anything asks which model is the primary.
+    from aria_engine import catalog_overlay
+    await catalog_overlay.refresh(async_engine)
+    catalog_tasks = [asyncio.create_task(catalog_overlay.keep_fresh(async_engine, routes=True))]
+
     # Auto-sync agents from AGENTS.md → agent_state DB table
     try:
         try:
@@ -202,6 +207,26 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         print(f"⚠️  Agents DB sync failed (non-fatal): {e}")
 
+    # S-54: Auto-sync cron jobs from YAML → DB
+    try:
+        try:
+            from .cron_sync import sync_cron_jobs_from_yaml
+        except ImportError:
+            from cron_sync import sync_cron_jobs_from_yaml
+        cron_summary = await sync_cron_jobs_from_yaml()
+        print(f"✅ Cron jobs synced: {cron_summary}")
+    except Exception as e:
+        print(f"⚠️  Cron job sync failed (non-fatal): {e}")
+
+    # The optional parts the installer or the owner switched: after the agents and jobs are in the database,
+    # before the pool loads them and each agent gets its skills.
+    try:
+        from db import AsyncSessionLocal as _ModuleSessionLocal
+        import installed_modules
+        parts = await installed_modules.apply_at_start(_ModuleSessionLocal)
+        print(f"✅ Optional parts on: {', '.join(name for name, on in parts.items() if on) or 'none'}")
+    except Exception as e:
+        print(f"⚠️  Optional parts not applied (non-fatal): {e}")
     # ── Phase 2: Initialize Aria Engine (chat, streaming, agents) ─────────
     # S-52/S-53: Now that DB is seeded, engine pool will find all agents.
     _rt_pool = None  # Keep reference for reload on POST /agents/db/sync
@@ -219,6 +244,7 @@ async def lifespan(app: FastAPI):
             from db import AsyncSessionLocal
 
         engine_cfg = EngineConfig()
+        catalog_overlay.follow(engine_cfg)
         gateway = LLMGateway(engine_cfg)
         # Restore persistent CB state from DB (non-fatal if DB unavailable)
         try:
@@ -227,7 +253,7 @@ async def lifespan(app: FastAPI):
         except Exception as _ge:
             print(f"\u26a0\ufe0f  LLM CB restore failed (non-fatal): {_ge}")
         configure_allowance(gateway)  # GET /engine/allowance reads this gateway's allowance (S-147)
-        tool_registry = ToolRegistry()
+        tool_registry = app.state.tool_registry = ToolRegistry()
         # Auto-discover tools from aria_skills/*/skill.json manifests
         try:
             tool_count = tool_registry.discover_from_manifests()
@@ -243,33 +269,11 @@ async def lifespan(app: FastAPI):
             except ImportError:
                 from config import SKILL_AUTO_WIRE
             if SKILL_AUTO_WIRE:
-                try:
-                    from .db import AsyncSessionLocal as _WireSessionLocal
-                except ImportError:
-                    from db import AsyncSessionLocal as _WireSessionLocal
-                from db.models import EngineAgentState
-                from sqlalchemy import select
-                async with _WireSessionLocal() as _wire_db:
-                    rows = (await _wire_db.execute(select(EngineAgentState))).scalars().all()
-                    agents_for_wire = [
-                        {
-                            "agent_id": r.agent_id,
-                            "focus_type": r.focus_type,
-                            "skills": r.skills or [],
-                            "exclude_skills": (r.metadata_json or {}).get("exclude_skills", []),
-                            "isolated": bool((r.metadata_json or {}).get("isolated")),
-                        }
-                        for r in rows
-                    ]
-                    skill_map = tool_registry.build_agent_skill_map(agents_for_wire)
-                    wired = 0
-                    for r in rows:
-                        new_skills = skill_map.get(r.agent_id)
-                        if new_skills is not None and sorted(r.skills or []) != new_skills:
-                            r.skills = new_skills
-                            wired += 1
-                    await _wire_db.commit()
-                print(f"\u2705 Skill auto-wire: {wired} agents updated, {len(skill_map)} agents mapped")
+                from db import AsyncSessionLocal as _WireSessionLocal
+                from installed_modules import wire_agent_skills
+
+                wired, mapped = await wire_agent_skills(tool_registry, _WireSessionLocal)
+                print(f"\u2705 Skill auto-wire: {wired} agents updated, {mapped} agents mapped")
         except Exception as _aw:
             import traceback
             print(f"🔴 Skill auto-wire FAILED — agents will only have input_guard tools: {_aw}")
@@ -347,17 +351,6 @@ async def lifespan(app: FastAPI):
         print("✅ HEARTBEAT runtime artifact ensured")
     except Exception as e:
         print(f"⚠️  HEARTBEAT artifact ensure failed (non-fatal): {e}")
-
-    # S-54: Auto-sync cron jobs from YAML → DB
-    try:
-        try:
-            from .cron_sync import sync_cron_jobs_from_yaml
-        except ImportError:
-            from cron_sync import sync_cron_jobs_from_yaml
-        cron_summary = await sync_cron_jobs_from_yaml()
-        print(f"✅ Cron jobs synced: {cron_summary}")
-    except Exception as e:
-        print(f"⚠️  Cron job sync failed (non-fatal): {e}")
 
     # Auto-heal skill telemetry gaps on startup (idempotent, toggleable).
     if SKILL_BACKFILL_ON_STARTUP:
@@ -575,7 +568,7 @@ async def lifespan(app: FastAPI):
         except Exception as exc:
             _logger.exception("Could not stop background delegation")
             stop_error = exc
-        for task in (scorer_task, cleanup_task, ghost_task, cron_cleanup_task, attachment_cleanup_task,
+        for task in (*catalog_tasks, scorer_task, cleanup_task, ghost_task, cron_cleanup_task, attachment_cleanup_task,
                      wm_cleanup_task, board_settle_task):
             task.cancel()
             try:
@@ -776,6 +769,7 @@ from routers.records import router as records_router
 from routers.admin import router as admin_router, files_router
 from routers.models_config import router as models_config_router
 from routers.models_crud import router as models_crud_router
+from routers.modules import router as modules_router
 from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
 from routers.data_health import router as data_health_router, data_health_loop
 import memory_guard
@@ -855,6 +849,7 @@ app.include_router(admin_router, dependencies=_admin_deps)  # Admin needs elevat
 app.include_router(files_router, dependencies=_api_deps)  # Read-only file browser (standard key)
 app.include_router(models_config_router, dependencies=_api_deps)
 app.include_router(models_crud_router, dependencies=_api_deps)
+app.include_router(modules_router, dependencies=_api_deps)  # the optional parts and their switches
 app.include_router(working_memory_router, dependencies=_api_deps)
 app.include_router(data_health_router, dependencies=_api_deps)
 app.include_router(memory_guard_router, dependencies=_api_deps)  # S-245: container memory as this process sees it

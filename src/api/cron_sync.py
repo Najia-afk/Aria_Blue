@@ -2,7 +2,8 @@
 Auto-sync cron jobs from aria_mind/cron_jobs.yaml → engine_cron_jobs DB table.
 
 Called at API startup to ensure the DB always reflects the YAML source of truth.
-Non-destructive: inserts new jobs, updates changed jobs, never deletes.
+Non-destructive: inserts new jobs, updates changed jobs, never deletes. A job that was edited in the
+app keeps its edits (``edited_in_app`` in its metadata) until it is reset to the file.
 """
 
 import logging
@@ -15,7 +16,7 @@ import yaml
 from sqlalchemy import select
 
 from aria_engine.allowance import CLASS_KEY, job_class
-from aria_engine.job_attributes import ATTRIBUTE_KEYS, PAUSED_KEY, job_attributes
+from aria_engine.job_attributes import ATTRIBUTE_KEYS, EDITED_KEY, PAUSED_KEY, job_attributes
 from db import AsyncSessionLocal
 from db.models import EngineCronJob
 
@@ -102,7 +103,7 @@ def _with_operator_switch(job_data: Dict[str, Any], existing_row: Any, start_dis
 
 # ── Core sync function ──────────────────────────────────────────────────────
 
-async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
+async def sync_cron_jobs_from_yaml(*, reset: str | None = None) -> Dict[str, int]:
     """
     Read cron_jobs.yaml and sync into the engine_cron_jobs DB table.
 
@@ -110,6 +111,7 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
     - UPDATE schedule/payload if they changed (preserves runtime state).
     - SKIP jobs that are already up-to-date.
     - Never DELETE DB rows missing from YAML.
+    - KEEP a job edited in the app, unless ``reset`` names it (or is "*": every one).
 
     Returns:
         {"inserted": N, "updated": N, "unchanged": N}
@@ -141,6 +143,11 @@ async def sync_cron_jobs_from_yaml() -> Dict[str, int]:
                 job_data = _with_operator_switch(job_data, existing_row, start_disabled)
                 if existing_row is not None and (existing_row.metadata_json or {}).get(PAUSED_KEY):
                     job_data = {**job_data, "enabled": False}
+                if existing_row is not None and (existing_row.metadata_json or {}).get(EDITED_KEY):
+                    if reset not in (job_id, "*"):
+                        stats["unchanged"] += 1
+                        continue
+                    existing_row.metadata_json = {k: v for k, v in existing_row.metadata_json.items() if k != EDITED_KEY}
 
                 if existing_row is None:
                     # INSERT new job

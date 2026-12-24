@@ -53,6 +53,9 @@ class AgentLoader:
         - capabilities: [research, summarize]
         - skills: [ollama, browser]
     """
+
+    # The players of the RPG system share the role, the prompt and the mind files of rpg_master.
+    _RPG_ROLES = dict.fromkeys(("rpg", "rpg_npc", "rpg_boss", "rpg_paladin"), "rpg_master")
     
     @staticmethod
     def load_from_file(filepath: str) -> dict[str, AgentConfig]:
@@ -142,6 +145,7 @@ class AgentLoader:
             if not role_str:
                 role_str = AgentLoader._role_from_focus(props.get("focus"))
             role_str = str(role_str or "coordinator").strip().lower()
+            role_str = AgentLoader._RPG_ROLES.get(role_str, role_str)
             try:
                 role = AgentRole(role_str)
             except ValueError:
@@ -244,7 +248,7 @@ class AgentLoader:
             "memory": "memory",
             "conversational": "coordinator",
             "rpg_master": "rpg_master",
-            "rpg": "rpg_master",
+            **AgentLoader._RPG_ROLES,
         }
         return focus_to_role.get(focus_value, "coordinator")
 

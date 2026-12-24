@@ -3,7 +3,7 @@
 **Browser rule (ABSOLUTE):** ALWAYS use `aria-browser` for web access.
 NEVER `web_search` or `web_fetch`. No exceptions without human approval.
 
-**Model rule:** Source of truth = `aria_models/models.yaml`. Priority: free cloud for all reasoning and tool work, then paid (last resort). The local models only serve embeddings and sentiment.
+**Model rule:** Source of truth = `aria_models/models.yaml`, the setup this installation runs, and what the owner chose on the Models page. The main model does all reasoning and tool work: a free cloud model, or one on this computer. Paid is the last resort.
 
 ---
 

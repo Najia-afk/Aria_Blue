@@ -80,3 +80,17 @@ def test_with_the_setting_off_the_file_decides_as_before(cron, tmp_path, monkeyp
     assert stats == {"inserted": 1, "updated": 1, "unchanged": 0}
     assert [(job.id, job.enabled) for job in added] == [("morning_note", True)]
     assert row.enabled is True
+
+
+def test_a_job_edited_in_the_app_stays_as_edited_until_it_is_reset(cron, tmp_path, monkeypatch):
+    from aria_engine.job_attributes import EDITED_KEY
+
+    _sync(cron, tmp_path, monkeypatch, "true")
+    row = SimpleNamespace(**cron._transform_job(JOBS[1]), updated_at=None)
+    row.schedule, row.metadata_json = "0 0 5 * * *", {**row.metadata_json, EDITED_KEY: "now"}
+    monkeypatch.setattr(cron, "AsyncSessionLocal", lambda: _Session([row]))
+    for reset in (None, "morning_note"):
+        asyncio.run(cron.sync_cron_jobs_from_yaml(reset=reset))
+        assert row.schedule == "0 0 5 * * *"
+    asyncio.run(cron.sync_cron_jobs_from_yaml(reset="weekly_look"))
+    assert row.schedule == JOBS[1]["cron"] and EDITED_KEY not in row.metadata_json

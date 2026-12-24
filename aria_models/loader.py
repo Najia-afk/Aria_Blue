@@ -1,6 +1,14 @@
+"""The model catalog: ``models.yaml``, the setup of this installation, and what the app changed.
+
+Three layers, the later one wins: the file as it is written, the setup that ``ARIA_MODEL_SETUP``
+names (``setups`` in the file), and the overlay the running process was given with
+``set_overlay()`` (rows of the database, aria_engine/catalog_overlay.py).
+"""
 from __future__ import annotations
 
+import copy
 import json
+import os
 import re
 import time
 from pathlib import Path
@@ -13,6 +21,146 @@ CATALOG_PATH = Path(__file__).resolve().parent / "models.yaml"
 _CACHE_TTL_SECONDS = 300  # 5 minutes
 _cache: dict[str, Any] = {}
 _cache_timestamp: float = 0.0
+_overlay: dict[str, Any] = {}
+
+# What makes a model the one for general work; it moves as a whole when another becomes primary.
+_GENERAL_FIELDS = ("tasks", "tags", "focus_for", "priority")
+
+
+def _entry_id(name: Any) -> str:
+    """The catalog id of a route such as ``litellm/<id>``."""
+    return str(name or "").split("/", 1)[-1]
+
+
+def _key_is_set(entry: dict[str, Any]) -> bool:
+    """False when the entry names an environment variable for its key and that variable is empty."""
+    key = str((entry.get("litellm") or {}).get("api_key") or "")
+    return not key.startswith("os.environ/") or bool(os.environ.get(key.split("/", 1)[1]))
+
+
+def _set_primary(catalog: dict[str, Any], model_id: str) -> None:
+    """Give ``model_id`` the general work: the tasks, tags, focuses and profiles of the primary before it."""
+    models, routing = catalog["models"], catalog.setdefault("routing", {})
+    before = models.get(_entry_id(routing.get("primary")))
+    entry = models[model_id]
+    if isinstance(before, dict) and before is not entry:
+        own_tasks = list(entry.get("tasks") or [])
+        for field in _GENERAL_FIELDS:
+            if field in before:
+                entry[field] = before.pop(field)
+        entry["tasks"] = list(dict.fromkeys([*own_tasks, *(entry.get("tasks") or [])]))
+        entry["profiles"] = {**(before.get("profiles") or {}), **(entry.get("profiles") or {})}
+    routing["primary"] = f"litellm/{model_id}"
+
+
+def _set_task(catalog: dict[str, Any], task: str, model_id: str) -> None:
+    """Select ``model_id`` for one task; it takes the task's profile over when it has none of its own."""
+    models, chosen = catalog["models"], catalog.setdefault("task_models", {})
+    entry = models[model_id]
+    if task not in (entry.get("profiles") or {}):
+        known = [*models.values(), *(catalog.get("_left_out") or {}).values()]
+        profile = next((m["profiles"][task] for m in known if task in (m.get("profiles") or {})), None)
+        if profile is not None:
+            entry["profiles"] = {**(entry.get("profiles") or {}), task: dict(profile)}
+    if task not in (entry.get("tasks") or []):
+        entry["tasks"] = [*(entry.get("tasks") or []), task]
+    chosen[task] = model_id
+
+
+def _set_fallbacks(catalog: dict[str, Any], names: list[str]) -> None:
+    """The fallback order: these models, without the primary, the disabled and those without their key."""
+    models = catalog["models"]
+    for entry in models.values():
+        entry.pop("fallback_order", None)
+    primary = _entry_id(catalog.get("routing", {}).get("primary"))
+    usable = [n for n in names if n != primary and n in models
+              and models[n].get("enabled", True) and _key_is_set(models[n])]
+    for order, name in enumerate(usable, 1):
+        models[name]["fallback_order"] = order
+
+
+def _tokens(text: str) -> int:
+    """131072 for "131072" and for "128k"; 0 when it is no such number."""
+    found = re.fullmatch(r"(\d+)\s*(k?)", text.strip().lower())
+    return int(found[1]) * (1024 if found[2] else 1) if found else 0
+
+
+def _read_context_settings(models: dict[str, Any]) -> None:
+    """The context of a server this installation runs is a setting (``context_env``), not a fact of the file."""
+    for entry in models.values():
+        size = _tokens(os.environ.get(str(entry.get("context_env") or ""), ""))
+        if size:
+            entry["contextWindow"], entry["safe_prompt_tokens"] = size, int(size * 0.85)
+
+
+def list_setups(catalog: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
+    """The setups the catalog offers, by name."""
+    return dict((catalog if catalog is not None else _load_yaml_or_json(CATALOG_PATH)).get("setups") or {})
+
+
+def active_setup(catalog: dict[str, Any] | None = None) -> str:
+    """The name of the setup in force: ARIA_MODEL_SETUP, else the catalog's ``default_setup``."""
+    known = catalog if catalog is not None else _load_yaml_or_json(CATALOG_PATH)
+    return os.environ.get("ARIA_MODEL_SETUP", "").strip() or str(known.get("default_setup") or "")
+
+
+def _apply_setup(catalog: dict[str, Any], name: str) -> None:
+    """Turn the catalog as written into the catalog of one setup."""
+    setups = catalog.get("setups") or {}
+    if not name or not setups:
+        return
+    if name not in setups:
+        raise ValueError(f"ARIA_MODEL_SETUP={name!r} is no setup of models.yaml; it has: {', '.join(setups)}")
+    setup, models, optional = setups[name], catalog["models"], catalog.get("optional_models") or {}
+    for model_id in setup.get("models") or []:
+        models[model_id] = copy.deepcopy(optional[model_id])
+    catalog["_left_out"] = {m: models.pop(m) for m in setup.get("without") or [] if m in models}
+    if setup.get("primary"):
+        _set_primary(catalog, setup["primary"])
+    for task in ("sentiment", "embedding"):
+        if setup.get(task):
+            _set_task(catalog, task, setup[task])
+    if "fallbacks" in setup:
+        _set_fallbacks(catalog, setup["fallbacks"])
+    catalog.pop("_left_out", None)
+    _read_context_settings(models)
+
+
+def _apply_overlay(catalog: dict[str, Any], overlay: dict[str, Any]) -> None:
+    """Lay what the app changed over the catalog: {models: {id: fields}, primary, sentiment, fallbacks}.
+
+    A choice that names a model which is not there any more is left out: the layer below stands.
+    """
+    models = catalog["models"]
+    for model_id, fields in (overlay.get("models") or {}).items():
+        entry = models.setdefault(model_id, {})
+        for key, value in fields.items():
+            entry[key] = {**(entry.get(key) or {}), **value} if key == "litellm" else copy.deepcopy(value)
+
+    def usable(name: Any) -> bool:
+        return name in models and models[name].get("enabled", True)
+
+    if usable(overlay.get("primary")):
+        _set_primary(catalog, overlay["primary"])
+    if usable(overlay.get("sentiment")):
+        _set_task(catalog, "sentiment", overlay["sentiment"])
+    standing = [m for m, _ in sorted(((m, e["fallback_order"]) for m, e in models.items() if "fallback_order" in e),
+                                     key=lambda pair: pair[1])]
+    if overlay.get("fallbacks") is not None or overlay.get("models") or overlay.get("primary"):
+        chosen = overlay.get("fallbacks")
+        _set_fallbacks(catalog, list(chosen) if chosen is not None else standing)
+
+
+def set_overlay(overlay: dict[str, Any] | None) -> bool:
+    """Give this process what the app changed; True when that is something new. The next read sees it."""
+    global _overlay, _cache_timestamp
+    new = overlay or {}
+    if new == _overlay:
+        return False
+    _overlay = copy.deepcopy(new)
+    _cache.clear()
+    _cache_timestamp = 0.0
+    return True
 
 
 def _build_alias_index(catalog: dict[str, Any] | None) -> dict[str, str]:
@@ -171,12 +319,31 @@ def load_catalog(path: Path | None = None) -> dict[str, Any]:
     if not catalog_path.exists():
         return {}
     result = _load_yaml_or_json(catalog_path)
+    if result.get("models"):
+        _apply_setup(result, active_setup(result))
+        if path is None and _overlay:
+            _apply_overlay(result, _overlay)
     # v5+: materialize aggregated views from per-model tags
     if result.get("schema_version", 0) >= 5:
         result = _materialize_views(result)
     _cache[cache_key] = result
     _cache_timestamp = now
     return result
+
+
+def service_name(model_id: str) -> str:
+    """What the LiteLLM service calls a model: its id, or the name of the route the app gave it.
+
+    For code that asks the service itself and not through aria_engine.llm_gateway.
+    """
+    return str((get_model_entry(model_id) or {}).get("serviceName") or _entry_id(model_id))
+
+
+def load_base_catalog() -> dict[str, Any]:
+    """The catalog of this installation without what the app changed: what "Reload from YAML" goes back to."""
+    result = _load_yaml_or_json(CATALOG_PATH)
+    _apply_setup(result, active_setup(result))
+    return _materialize_views(result)
 
 
 def reload_models() -> dict[str, Any]:

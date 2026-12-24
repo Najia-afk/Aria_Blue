@@ -317,7 +317,7 @@ SwarmOrchestrator.execute(prompt, agents=["aria-analyst", "aria-creator", ...])
         └── trail (pheromone-ordered reasoning chain)
 ```
 
-Votes are parsed from structured `[VOTE: …] [CONFIDENCE: …]` tags. If tags are absent, a word-count heuristic infers agreement. Consensus is weighted by confidence and falls back to the highest-confidence single vote when no majority forms.
+Votes are parsed from structured `[VOTE: …] [CONFIDENCE: …]` tags. An answer without a clear tag, and a call that failed, count as a participant who did not agree. Consensus is weighted by confidence and falls back to the highest-confidence single vote when no majority forms.
 
 Requires 2–12 agents; raises `EngineError` outside that range.
 

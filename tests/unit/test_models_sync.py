@@ -3,18 +3,20 @@ from types import SimpleNamespace
 
 import pytest
 
+from aria_engine.catalog_overlay import ADDED
 from src.api.models_sync import sync_models_from_yaml
 
 
 @pytest.mark.asyncio
-async def test_sync_removes_rows_that_are_no_longer_in_the_catalog(monkeypatch):
+async def test_sync_removes_rows_that_left_the_catalog_and_keeps_the_ones_added_in_the_app(monkeypatch):
     from src.api.db import models as api_models
 
     monkeypatch.setitem(sys.modules, "db.models", api_models)
     LlmModelEntry = api_models.LlmModelEntry
 
-    retired = SimpleNamespace(id="retired-model")
-    session = _Session([retired])
+    retired = SimpleNamespace(id="retired-model", extra={})
+    added = SimpleNamespace(id="my-own-model", extra={ADDED: True})
+    session = _Session([retired, added])
     catalog = {
         "models": {
             "openrouter_free": {
@@ -23,7 +25,7 @@ async def test_sync_removes_rows_that_are_no_longer_in_the_catalog(monkeypatch):
             }
         }
     }
-    monkeypatch.setattr("aria_models.loader.reload_models", lambda: catalog)
+    monkeypatch.setattr("aria_models.loader.load_base_catalog", lambda: catalog)
 
     stats = await sync_models_from_yaml(lambda: session)
 

@@ -1,0 +1,52 @@
+# The optional parts of Aria. What is not named here is core and always there.
+#
+# On a new installation ARIA_MODULES in stacks/brain/.env says which ones are on (the installer asks);
+# after that the owner switches them on the Modules page, and the database keeps the answer.
+# ARIA_MODULES not set at all = every one is on: an installation from before this file keeps all it had.
+# Nothing is deleted when a part is switched off: its agents, jobs and data stay and come back with it.
+#
+#   default          what the installer proposes
+#   agents           ids of aria_mind/AGENTS.md that are switched with it
+#   personas         focus profiles that are switched with it
+#   skills           skills no other agent is given while it is off
+#   jobs             jobs of aria_mind/cron_jobs.yaml that are paused while it is off
+#   pages            dashboard paths left out of the menu while it is off
+#   compose_profile  containers it needs: chosen with the installer, not in the app
+#   settings         names in .env it needs to do anything
+modules:
+  rpg:
+    title: Role play
+    about: A game master and three players' agents for Pathfinder 2e sessions, with campaigns that are kept.
+    default: false
+    agents: [rpg_master, rpg_npc, rpg_boss, rpg_paladin]
+    personas: [rpg_master]
+    skills: [rpg_campaign, rpg_pathfinder]
+    pages: [/rpg]
+  publishing:
+    title: Public channels
+    about: She may post and answer on Moltbook and X with an account you give her. Needs a token of the platform.
+    default: false
+    agents: [publisher]
+    skills: [moltbook, x]
+    jobs: [moltbook_check, social_brief, social_post, social_publish, social_x, social_review]
+    settings: [MOLTBOOK_TOKEN, X_CLIENT_ID]
+  market:
+    title: Market data
+    about: Prices and a paper portfolio for the analyst.
+    default: true
+    skills: [market_data, portfolio]
+  monitoring:
+    title: Charts of the machine
+    about: Prometheus, Grafana and pgAdmin, three more containers.
+    default: false
+    compose_profile: monitoring
+  tracing:
+    title: Traces of requests
+    about: Jaeger, one more container.
+    default: false
+    compose_profile: tracing
+  tor:
+    title: Tor proxy
+    about: One more container. Nothing uses it by itself.
+    default: false
+    compose_profile: tor

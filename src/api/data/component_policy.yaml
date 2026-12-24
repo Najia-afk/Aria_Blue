@@ -81,6 +81,12 @@ stated:
   - {kind: model, name: ollama_embedding, licence: Apache-2.0,
      source: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5",
      read: "2026-12-19"}
+  - {kind: model, name: strata_chat, licence: Apache-2.0,
+     source: "https://huggingface.co/Qwen/Qwen4-35B-A3B",
+     read: "2026-12-24"}
+  - {kind: image, name: ghcr.io/niko1221/strata, licence: MIT,
+     source: "https://github.com/Niko1221/Strata/blob/main/LICENSE",
+     read: "2026-12-24"}
 
 # Dated exceptions: a component whose licence is outside the rule above and that stays for the
 # reason given. The check passes them and names each one in the notices. `decision` is "to decide"

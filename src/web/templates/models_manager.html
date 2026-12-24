@@ -1,9 +1,30 @@
 {# The Manage tab of the Models page: models.html imports this file and places its body. #}
 {% macro body() %}
+<!-- Which model does what -->
+<div class="section-card" id="modelChoices" style="margin-bottom:12px;">
+    <div style="display:flex;align-items:end;gap:12px;flex-wrap:wrap;">
+        <div class="form-group">
+            <label for="cPrimary">Main model (chat, tools, her own work)</label>
+            <select id="cPrimary" class="form-input mgmt-filter"></select>
+        </div>
+        <div class="form-group">
+            <label for="cFallback">When it fails or its quota is used up</label>
+            <select id="cFallback" class="form-input mgmt-filter"></select>
+        </div>
+        <div class="form-group">
+            <label for="cSentiment">Mood of messages</label>
+            <select id="cSentiment" class="form-input mgmt-filter"></select>
+        </div>
+        <button class="btn btn-primary btn-sm" onclick="saveChoices()">💾 Use these</button>
+        <button class="btn btn-secondary btn-sm" id="cReset" onclick="saveChoices(true)" style="display:none;">↩️ Back to models.yaml</button>
+    </div>
+    <p id="choicesNote" style="font-size:12px;color:var(--text-secondary);margin:10px 0 0;"></p>
+</div>
+
 <!-- Action Bar -->
 <div class="section-card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
     <button class="btn btn-primary btn-sm" onclick="openAddModal()">➕ Add Model</button>
-    <button class="btn btn-secondary btn-sm" onclick="syncFromYaml()">🔄 Sync from YAML</button>
+    <button class="btn btn-secondary btn-sm" onclick="syncFromYaml()" title="Read models.yaml again; models added or edited here are kept">🔄 Sync from YAML</button>
     <button class="btn btn-secondary btn-sm" onclick="loadModels()">♻️ Refresh</button>
     <div style="flex:1;"></div>
     <select id="filterProvider" class="form-input mgmt-filter" onchange="loadModels()">
@@ -39,6 +60,7 @@
             <div class="form-group">
                 <label for="fId">ID *</label>
                 <input id="fId" name="id" required maxlength="100" placeholder="my-model-id"
+                       pattern="[A-Za-z0-9][A-Za-z0-9._\-]*" title="Letters, digits, dot, dash and underscore. No slash."
                        class="form-input" autocomplete="off">
             </div>
             <div class="form-group">
@@ -79,12 +101,13 @@
             <div class="form-group">
                 <label for="fApiKey">API Key (or os.environ/VAR)</label>
                 <input id="fApiKey" name="litellm_api_key" maxlength="500"
-                       placeholder="os.environ/MY_PROVIDER_KEY" class="form-input">
+                       placeholder="os.environ/MY_PROVIDER_KEY, or none" class="form-input">
             </div>
             <div class="form-group">
                 <label for="fApiBase">API Base URL</label>
                 <input id="fApiBase" name="litellm_api_base" maxlength="500"
-                       placeholder="https://provider.example/v1" class="form-input">
+                       placeholder="http://192.168.1.50:1234/v1" class="form-input">
+                <small style="color:var(--text-tertiary);">A server of your own: the string above is <code>openai/&lt;model name&gt;</code>. On this computer it is reached as <code>host.docker.internal</code>, not <code>localhost</code>.</small>
             </div>
             <!-- Row 5: Costs -->
             <div class="form-group">
@@ -234,11 +257,94 @@
 const API = API_BASE_URL;
 let allModels = [];
 let editingId = null;
+let choicesNow = null;
 
 // The tab asks the API for nothing until it is shown.
 document.addEventListener('DOMContentLoaded', () => ModelsPage.whenShown('manage', loadModels));
 
+async function loadChoices() {
+    try {
+        const [choices, models] = await Promise.all([`${API}/models/choices`, `${API}/models/db?enabled=true`].map(async url => {
+            const resp = await fetch(url);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            return resp.json();
+        }));
+        choicesNow = choices;
+        const chat = models.filter(m => m.max_tokens > 0 && m.id !== choices.embedding);
+        const fill = (id, list, value, none) => {
+            const sel = document.getElementById(id);
+            sel.replaceChildren(...(none ? [new Option(none, '')] : []), ...list.map(m => new Option(m.name, m.id)));
+            setSelectValue(sel, value);
+        };
+        fill('cPrimary', chat.filter(m => m.tool_calling), choices.primary);
+        fill('cFallback', chat.filter(m => m.tool_calling), choices.fallbacks[0] || '', '— nobody —');
+        fill('cSentiment', chat, choices.sentiment);
+        const changed = Object.keys(choices.changed_in_app || {}).length > 0;
+        document.getElementById('cReset').style.display = changed ? '' : 'none';
+        document.getElementById('choicesNote').textContent =
+            `This installation runs the setup "${choices.setup_title}". ${changed ? 'You changed it here.' : 'Nothing is changed here.'} ` +
+            `Memory uses ${choices.embedding}, chosen when Aria was installed.`;
+    } catch (e) {
+        document.getElementById('choicesNote').textContent = 'The choices could not be read: ' + e.message;
+    }
+}
+
+async function saveChoices(reset = false) {
+    const body = reset ? {reset: true} : {};
+    if (!reset) {
+        // Only what was changed: a longer order of fallbacks stays when another field is saved.
+        const picked = id => document.getElementById(id).value;
+        const order = choicesNow?.fallbacks || [];
+        if (picked('cPrimary') !== choicesNow?.primary) body.primary = picked('cPrimary');
+        if (picked('cSentiment') !== choicesNow?.sentiment) body.sentiment = picked('cSentiment');
+        const first = picked('cFallback');
+        if (first !== (order[0] || '')) body.fallbacks = first ? [first, ...order.slice(1).filter(id => id !== first)] : [];
+        if (!Object.keys(body).length) return showToast('Nothing is changed.', 'success');
+    }
+    try {
+        const resp = await fetch(`${API}/models/choices`, {
+            method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body),
+        });
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+        showToast(`Main model: ${data.primary}. ${data.agents_moved.length} agents went with it.${data.problem ? ' But ' + data.problem : ''}`,
+                  data.problem ? 'error' : 'success');
+    } catch (e) {
+        showToast('Not saved: ' + e.message, 'error');
+    }
+    loadModels();
+}
+
+async function testModel(id, button) {
+    button.disabled = true;
+    const label = button.textContent;
+    button.textContent = '⏳ asking…';
+    try {
+        const resp = await fetch(`${API}/models/db/${encodeURIComponent(id)}/test`, {method: 'POST'});
+        const data = await resp.json();
+        if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+        showToast(`${id}: ${data.ok ? 'answered' : 'failed'} in ${(data.ms / 1000).toFixed(1)} s. ${data.detail}`, data.ok ? 'success' : 'error');
+    } catch (e) {
+        showToast(`${id}: ${e.message}`, 'error');
+    }
+    button.disabled = false;
+    button.textContent = label;
+}
+
+async function resetModel(id) {
+    if (!confirm(`Take the values of models.yaml for "${id}" again? What was changed here is lost.`)) return;
+    try {
+        const resp = await fetch(`${API}/models/db/sync?model_id=${encodeURIComponent(id)}`, {method: 'POST'});
+        if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || `HTTP ${resp.status}`);
+        showToast(`${id} is back to models.yaml ✅`, 'success');
+    } catch (e) {
+        showToast('Reset failed: ' + e.message, 'error');
+    }
+    loadModels();
+}
+
 async function loadModels() {
+    loadChoices();
     const provider = document.getElementById('filterProvider').value;
     const tier = document.getElementById('filterTier').value;
     const enabledOnly = document.getElementById('filterEnabled').checked;
@@ -291,6 +397,10 @@ function renderModels() {
         const caps = [];
         if (m.reasoning) caps.push('<span class="badge-cap" title="Reasoning">💭</span>');
         if (m.vision)    caps.push('<span class="badge-cap" title="Vision">👁️</span>');
+        const uses = {primary: '⭐ main model', fallback: '🛟 steps in', sentiment: '💜 mood', embedding: '🧬 memory'};
+        (m.in_use_for || []).forEach(use => caps.push(`<span class="badge-tier free">${uses[use] || escapeHtml(use)}</span>`));
+        if (m.added) caps.push('<span class="badge-tier paid" title="Not in models.yaml">added here</span>');
+        else if (m.app_managed) caps.push('<span class="badge-tier paid" title="Changed here; models.yaml no longer decides">edited</span>');
         if (m.tool_calling) caps.push('<span class="badge-cap" title="Tool Calling">🔧</span>');
         const disabledClass = m.enabled ? '' : 'disabled';
         const ctx = m.context_window ? `${(m.context_window/1000).toFixed(0)}K ctx` : '';
@@ -325,7 +435,9 @@ function renderModels() {
                 <button class="btn btn-secondary btn-sm" onclick="toggleEnabled('${escapeHtml(m.id)}', ${!m.enabled})" style="font-size:12px;">
                     ${m.enabled ? '🚫 Disable' : '✅ Enable'}
                 </button>
-                <button class="btn btn-secondary btn-sm" style="font-size:12px;color:#ef4444;" onclick="deleteModel('${escapeHtml(m.id)}')">🗑️ Delete</button>
+                <button class="btn btn-secondary btn-sm" onclick="testModel('${escapeHtml(m.id)}', this)" style="font-size:12px;">🔌 Test</button>
+                ${m.added ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;color:#ef4444;" onclick="deleteModel('${escapeHtml(m.id)}')">🗑️ Delete</button>` : ''}
+                ${m.app_managed && !m.added ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;" onclick="resetModel('${escapeHtml(m.id)}')">↩️ Reset</button>` : ''}
             </div>
         </div>`;
     }).join('');
@@ -419,9 +531,11 @@ async function saveModel(e) {
         }
         if (!resp.ok) {
             const err = await resp.json().catch(() => ({}));
-            throw new Error(err.detail || `HTTP ${resp.status}`);
+            throw new Error(Array.isArray(err.detail) ? err.detail.map(d => `${d.loc?.at(-1)}: ${d.msg}`).join('; ') : err.detail || `HTTP ${resp.status}`);
         }
-        showToast(editingId ? 'Model updated ✅' : 'Model created ✅', 'success');
+        const saved = await resp.json();
+        if (saved.problem) showToast(`Saved. Its route follows when the service answers: ${saved.problem}`, 'error');
+        else showToast(editingId ? 'Model updated ✅' : 'Model created ✅', 'success');
         closeModal();
         loadModels();
     } catch (e) {
@@ -437,7 +551,7 @@ async function toggleEnabled(id, newState) {
             method: 'PUT', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({enabled: newState}),
         });
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || `HTTP ${resp.status}`);
         showToast(`${id} ${newState ? 'enabled' : 'disabled'} ✅`, 'success');
         loadModels();
     } catch (e) {
@@ -449,7 +563,7 @@ async function deleteModel(id) {
     if (!confirm(`Delete model "${id}"? This cannot be undone.`)) return;
     try {
         const resp = await fetch(`${API}/models/db/${id}`, {method: 'DELETE'});
-        if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+        if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || `HTTP ${resp.status}`);
         showToast(`${id} deleted 🗑️`, 'success');
         loadModels();
     } catch (e) {
@@ -462,7 +576,7 @@ async function syncFromYaml() {
         const resp = await fetch(`${API}/models/db/sync`, {method: 'POST'});
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
-        showToast(`Synced: ${data.inserted} new, ${data.updated} updated (${data.total} total) ✅`, 'success');
+        showToast(`Synced: ${data.inserted} new, ${data.updated} updated, ${data.skipped || 0} kept as edited here ✅`, 'success');
         loadModels();
     } catch (e) {
         showToast('Sync failed: ' + e.message, 'error');
@@ -476,7 +590,7 @@ function showToast(msg, type = 'success') {
     el.className = `toast ${type}`;
     el.textContent = msg;
     document.body.appendChild(el);
-    setTimeout(() => el.remove(), 4000);
+    setTimeout(() => el.remove(), 7000);
 }
 </script>
 {% endmacro %}

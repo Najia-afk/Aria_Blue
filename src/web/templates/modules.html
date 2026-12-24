@@ -1,0 +1,78 @@
+{% extends "base.html" %}
+{% block title %}Modules{% endblock %}
+
+{% block extra_css %}
+<style>
+    .module-row { display: flex; gap: 16px; align-items: flex-start; padding: 16px 20px; margin-bottom: 12px; }
+    .module-row > div { flex: 1; min-width: 0; }
+    .module-row h2 { font-size: 16px; margin: 0 0 4px; }
+    .module-row p { margin: 0 0 6px; color: var(--text-secondary); font-size: 14px; }
+    .module-row small { color: var(--text-muted); overflow-wrap: anywhere; }
+    .module-row input { width: 20px; height: 20px; margin-top: 2px; }
+    .module-row .needs { color: var(--warning, #f39c12); }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1>🧩 Modules</h1>
+    <p id="setupLine" style="color:var(--text-secondary);">Reading…</p>
+    <p style="color:var(--text-secondary);">The core of Aria is always there. These parts are your choice. Switched off, a part keeps its data and comes back as it was.</p>
+    <div id="modules" aria-live="polite"></div>
+    <p id="modulesError" role="alert"></p>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const API = API_BASE_URL + '/modules';
+    const box = document.getElementById('modules'), problem = document.getElementById('modulesError');
+
+    function row(m) {
+        const comes = ['agents', 'skills', 'jobs'].filter(k => m[k].length).map(k => `${k}: ${m[k].join(', ')}`).join(' · ');
+        return `
+        <div class="section-card module-row">
+            <input type="checkbox" id="module-${escapeHtml(m.id)}" data-id="${escapeHtml(m.id)}" ${m.on ? 'checked' : ''} ${m.switchable ? '' : 'disabled'}>
+            <div>
+                <h2><label for="module-${escapeHtml(m.id)}">${escapeHtml(m.title)}</label></h2>
+                <p>${escapeHtml(m.about)}</p>
+                ${comes ? `<small>${escapeHtml(comes)}</small>` : ''}
+                ${m.switchable ? '' : '<small>Runs in containers of its own: run the installer again to switch it.</small>'}
+                ${m.on && m.missing_settings.length ? `<p class="needs">Not set in .env: ${escapeHtml(m.missing_settings.join(', '))}</p>` : ''}
+            </div>
+        </div>`;
+    }
+
+    async function load() {
+        try {
+            const resp = await fetch(API);
+            if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
+            const data = await resp.json();
+            document.getElementById('setupLine').textContent = `Models: ${data.setup.title}. Main model: ${data.setup.primary}.`;
+            box.innerHTML = data.modules.map(row).join('');
+        } catch (e) {
+            problem.textContent = 'The modules could not be read: ' + e.message;
+        }
+    }
+
+    box.addEventListener('change', async event => {
+        const input = event.target;
+        input.disabled = true;
+        problem.textContent = '';
+        try {
+            const resp = await fetch(`${API}/${encodeURIComponent(input.dataset.id)}`, {
+                method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: input.checked}),
+            });
+            if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || `HTTP ${resp.status}`);
+            sessionStorage.removeItem('aria.pagesOff');
+            if (window.hidePagesOfModules) window.hidePagesOfModules();
+        } catch (e) {
+            problem.textContent = 'Not switched: ' + e.message;
+        }
+        load();
+    });
+    load();
+})();
+</script>
+{% endblock %}

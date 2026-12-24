@@ -8,6 +8,32 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- An installer, `install.ps1` and `install.sh`: it looks at the computer, says which models fit, asks what you want on a page in the browser (or in
+  the terminal), writes the settings file and starts her. It needs only Docker, also on Windows. Run it again to choose anew; secrets, ports and data
+  stay, and the containers of a choice you dropped are stopped.
+- A model server you already run, here or on another machine (`own-server`, `openrouter-own-server`): the installer finds its models and tests that one
+  uses tools.
+- Setups in `aria_models/models.yaml` (`ARIA_MODEL_SETUP`): a Mac, any computer, an NVIDIA card, or the cloud with the card behind it. Without one
+  nothing changes.
+- Qwen4 on your own NVIDIA card through Strata, as an optional container: she thinks without a key and without a daily limit.
+- The Models page decides: main model, who steps in, mood; test a model; add your own server. A change works at once, in every process, and stays.
+- Modules (`aria_models/modules.yaml`, page *Modules*): role play, public channels and market data can be off. A new installation starts without the first two.
+- "Reset" for one agent, model or job, and "Reload from YAML" for jobs. What was edited in the app is marked and is no longer overwritten at a start.
+
+### Fixed
+- When the free requests of the day were used up, a model outside that quota was not asked in that turn, and her own cycles were skipped although it could answer.
+- A free model of the same provider account, added in the app, did not count against the free requests of the day.
+- A temperature of 0 was sent as 0.7: gateway, agent pool, agent form.
+- Agent form: the model was blank, because the row says `litellm/<id>` and the list `<id>`. Job form: the agents were a list of names that no longer exist, and
+  the text of a job was missing, so that saving it could not work.
+- A model added in the app was deleted at the next start, a job edited there was overwritten, and an edited model changed nothing that runs.
+- New installations: Aria lacked the skills `brainstorm` and `knowledge_graph`; the browser answered 401, because the API had no token for it, and was reported unhealthy;
+  the first start gave up while LiteLLM made its tables; `first-run.ps1` did not run in Windows PowerShell 5.1; the model download of Ollama did not read a list with Windows line ends.
+- A roundtable without a named synthesizer never had a synthesis: it asked the agent `main`, which is not there.
+- Swarm: only a clear vote counts. Answers without one, timeouts and errors counted as agreement and could end a swarm in the first round.
+- Scores of agents: a failed model call counted as a success; an unknown cost as a perfect one; the first result after a restart replaced the whole history.
+- The context of an agent in the pool grew without end; two spawns at once could pass the ceiling; short keywords were found inside other words ("ci" in "social").
 ---
 
 ## [4.4.0] — 2026-12-23 — A copilot for your copilot

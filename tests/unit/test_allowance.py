@@ -524,8 +524,6 @@ async def test_one_catalog_value_switches_enforcement_off_on_the_same_gateway(wo
         numbers = await world.allowance.snapshot()
         assert (numbers["enforce"], numbers["start"]) == (False, True)
         assert numbers["text"].endswith("Shown only: enforcement is off, nothing is skipped or refused.")
-        # The gateway's own copy of the catalog is the one it loaded first: the switch does not live there.
-        assert world.gateway._load_models()["allowance"]["enforce"] is True
     finally:
         monkeypatch.undo()
         loader.reload_models()

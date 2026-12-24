@@ -111,6 +111,8 @@ class LiteLLMSkill(BaseSkill):
         Returns:
             SkillResult with completion
         """
+        from aria_models.loader import service_name
+
         try:
             metadata: dict[str, Any] = {
                 "source": "aria_skills.litellm",
@@ -129,7 +131,7 @@ class LiteLLMSkill(BaseSkill):
                 metadata["aria_session_id"] = aria_session_id
 
             payload: dict[str, Any] = {
-                "model": model,
+                "model": service_name(model),
                 "messages": messages,
                 "temperature": temperature,
                 "max_tokens": max_tokens,

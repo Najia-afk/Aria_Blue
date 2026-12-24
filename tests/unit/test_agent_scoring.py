@@ -20,6 +20,8 @@ from aria_agents.scoring import (
     COLD_START_SCORE,
     PerformanceTracker,
     compute_pheromone,
+    normalized_token_cost,
+    prior_records,
     select_best_agent,
 )
 
@@ -136,6 +138,24 @@ def test_record_updates_score_and_returns_it(tracker):
     score = tracker.record("agent-a", success=True, duration_ms=1000, token_cost=0.1)
     assert score == tracker.get_score("agent-a")
     assert 0.0 <= score <= 1.0
+
+
+def test_a_cost_nobody_measured_is_neutral_and_not_perfect(tracker):
+    unknown = tracker.record("unknown", success=True, duration_ms=0)
+    free = tracker.record("free", success=True, duration_ms=0, token_cost=0.0)
+    dear = tracker.record("dear", success=True, duration_ms=0, token_cost=normalized_token_cost(10**6))
+
+    assert (free, unknown, dear) == pytest.approx((1.0, 0.95, 0.9))
+    assert normalized_token_cost(0) is None and normalized_token_cost(None) is None
+
+
+@pytest.mark.parametrize("score", [0.0, 0.31, 0.9])
+def test_the_records_that_stand_for_a_score_have_that_score(score):
+    assert compute_pheromone(prior_records(score)) == pytest.approx(score, abs=1e-6)
+
+
+def test_the_score_of_an_agent_without_history_stands_for_nothing():
+    assert prior_records(COLD_START_SCORE) == prior_records(None) == []
 
 
 def test_get_score_unknown_agent_returns_cold_start(tracker):

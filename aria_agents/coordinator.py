@@ -21,13 +21,17 @@ from aria_agents.scoring import (
     select_best_agent,
     COLD_START_SCORE,
     get_performance_tracker,
+    normalized_token_cost,
     PerformanceTracker,
 )
 
-# Keywords that trigger cross-focus collaboration
+# An explicit request for the view of several agents. A word such as "collaboration" in an
+# ordinary sentence is none: a roundtable costs one LLM call per agent and one for the synthesis.
 ROUNDTABLE_TRIGGERS = re.compile(
-    r"(cross-team|all perspectives|multi.?domain|collaboration|joint analysis|"
-    r"security.{0,20}data|data.{0,20}security|launch.{0,20}strategy|comprehensive.{0,20}review)",
+    r"(?<!not )(?<!n't )(?<!never )\b(?:start|run|hold|convene|open|call|organi[sz]e|launch)\s+(?:an?\s+|the\s+|another\s+)?(?:\w+\s+)?round.?table\b"
+    r"|\b(?:get|give|gather|collect|bring|hear|need|want|from)\b[^.?!\n]{0,20}\b(?:all|every|multiple|several)\s+perspectives?\b"
+    r"|\b(?:cross.team|cross.focus|multi.?domain|joint)\s+(?:analysis|review|assessment|discussion)\b"
+    r"|\bask\s+(?:all|every|each)\s+(?:of\s+)?(?:the\s+|your\s+)?(?:agents?|specialists?)\b",
     re.IGNORECASE
 )
 from aria_agents.loader import AgentLoader
@@ -107,11 +111,7 @@ class LLMAgent(BaseAgent):
         
         if not llm_skill:
             self.logger.warning("No LLM skill available, returning placeholder")
-            response = AgentMessage(
-                role="assistant",
-                content="[LLM not available]",
-                agent_id=self.id,
-            )
+            response = AgentMessage.failure("[LLM not available]", agent_id=self.id, role="assistant")
             self.add_to_context(response)
             return response
         
@@ -152,18 +152,21 @@ class LLMAgent(BaseAgent):
             )
             
             if result.success:
-                content = result.data.get("text", "")
+                response = AgentMessage(
+                    role="assistant",
+                    content=result.data.get("text") or "",
+                    agent_id=self.id,
+                )
+                tokens = (result.data.get("usage") or {}).get("total_tokens")
+                if tokens:
+                    response.metadata["tokens"] = tokens
             else:
-                content = f"[Error: {result.error}]"
+                response = AgentMessage.failure(
+                    f"[Error: {result.error}]", result.error, agent_id=self.id, role="assistant")
         except Exception as e:
             self.logger.error(f"LLM call failed: {e}")
-            content = f"[LLM Error: {e}]"
+            response = AgentMessage.failure(f"[LLM Error: {e}]", e, agent_id=self.id, role="assistant")
         
-        response = AgentMessage(
-            role="assistant",
-            content=content,
-            agent_id=self.id,
-        )
         self.add_to_context(response)
         return response
 
@@ -336,7 +339,9 @@ class AgentCoordinator:
         # Auto-detect if this needs roundtable collaboration
         if not agent_id and self.detect_roundtable_need(message):
             self.logger.info("Auto-detected roundtable need — gathering perspectives")
-            perspectives = await self.roundtable(message)
+            perspectives = {
+                aid: reply for aid, reply in (await self.roundtable(message)).items() if reply.succeeded
+            }
             if perspectives:
                 # Synthesize perspectives through main agent
                 synthesis_prompt = self._build_synthesis_prompt(message, perspectives)
@@ -358,50 +363,38 @@ class AgentCoordinator:
                 target_id = self._main_agent_id
         
         if not target_id:
-            return AgentMessage(
-                role="system",
-                content="No agents configured",
-            )
+            return AgentMessage.failure("No agents configured")
         
         agent = self._agents.get(target_id)
         if not agent:
-            return AgentMessage(
-                role="system",
-                content=f"Agent {target_id} not found",
-            )
+            return AgentMessage.failure(f"Agent {target_id} not found")
         
         # Execute with timing for performance tracking
         start = datetime.now(timezone.utc)
         try:
             result = await agent.process(message, **kwargs)
-            elapsed_ms = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
-            
-            # Record success
-            success = bool(result.content) and not result.content.startswith("[Error")
-            self._tracker.record(
-                agent_id=target_id,
-                success=success,
-                duration_ms=elapsed_ms,
-            )
-            
+            self._record(target_id, start, result)
             return result
             
         except Exception as e:
-            elapsed_ms = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
-            
-            # Record failure
-            self._tracker.record(
-                agent_id=target_id,
-                success=False,
-                duration_ms=elapsed_ms,
-            )
+            self._record(target_id, start, None)
             
             self.logger.error(f"Agent {target_id} failed: {e}")
-            return AgentMessage(
-                role="system",
-                content=f"[Error: {e}]",
-                agent_id=target_id,
-            )
+            return AgentMessage.failure(f"[Error: {e}]", e, agent_id=target_id)
+
+    def _record(
+        self, agent_id: str, start: datetime, reply: AgentMessage | None, task_type: str = "general",
+    ) -> int:
+        """Record how a call ended (``reply`` None: it raised). Returns its duration in ms."""
+        elapsed_ms = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
+        self._tracker.record(
+            agent_id=agent_id,
+            success=reply is not None and reply.succeeded,
+            duration_ms=elapsed_ms,
+            token_cost=normalized_token_cost(reply.metadata.get("tokens")) if reply is not None else None,
+            task_type=task_type,
+        )
+        return elapsed_ms
     
     def _build_synthesis_prompt(
         self, original_message: str, perspectives: dict[str, AgentMessage]
@@ -433,11 +426,7 @@ class AgentCoordinator:
                 return agent_id, response
             except Exception as e:
                 self.logger.error(f"Agent {agent_id} failed: {e}")
-                return agent_id, AgentMessage(
-                    role="system",
-                    content=f"Error: {e}",
-                    agent_id=agent_id,
-                )
+                return agent_id, AgentMessage.failure(f"Error: {e}", e, agent_id=agent_id)
         
         # Process all agents in parallel
         results = await asyncio.gather(*[
@@ -448,10 +437,10 @@ class AgentCoordinator:
     
     def detect_roundtable_need(self, message: str) -> bool:
         """
-        Auto-detect if a task needs cross-focus collaboration.
+        Auto-detect if a task asks for cross-focus collaboration.
         
-        Triggers on keywords indicating multi-domain work like
-        "launch", "promo", "security AND data review", etc.
+        Only an explicit request counts, like "start a roundtable",
+        "gather all perspectives" or "joint review".
         
         Args:
             message: The input message to analyze
@@ -489,7 +478,7 @@ class AgentCoordinator:
             exclude_main: Whether to exclude the main orchestrator agent
             
         Returns:
-            Dict of agent_id -> response message
+            Dict of agent_id -> response message; a failed one has ``succeeded`` False
         """
         # Default: all agents except the main orchestrator
         if agent_ids is None:
@@ -517,16 +506,15 @@ class AgentCoordinator:
                 f"Be concise and actionable."
             )
             
+            start = datetime.now(timezone.utc)
             try:
                 response = await agent.process(prompt)
+                self._record(agent_id, start, response, task_type="roundtable")
                 return agent_id, response
             except Exception as e:
+                self._record(agent_id, start, None, task_type="roundtable")
                 self.logger.error(f"Roundtable: {agent_id} failed: {e}")
-                return agent_id, AgentMessage(
-                    role="system",
-                    content=f"[Error from {agent_id}: {e}]",
-                    agent_id=agent_id,
-                )
+                return agent_id, AgentMessage.failure(f"[Error from {agent_id}: {e}]", e, agent_id=agent_id)
         
         # Gather all perspectives in parallel
         results = await asyncio.gather(*[_get_perspective(aid) for aid in targets])
@@ -565,6 +553,8 @@ class AgentCoordinator:
             f"Task: {ctx.task}"
         )
         response = await agent.process(prompt)
+        if not response.succeeded:
+            return [ctx.task]
         text = response.content
 
         # Try to parse numbered lines
@@ -590,14 +580,10 @@ class AgentCoordinator:
         response = await agent.process(prompt)
         elapsed = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
 
-        content = response.content
-        has_error = any(marker in content for marker in [
-            "[LLM Error:", "[Error:", "Failed:", "[LLM not available]"
-        ])
         return AgentResult(
             agent_id=agent_id,
-            success=not has_error,
-            output=content,
+            success=response.succeeded,
+            output=response.content,
             duration_ms=elapsed,
         )
 
@@ -618,7 +604,7 @@ class AgentCoordinator:
         response = await agent.process(prompt)
 
         content = response.content.upper()
-        passed = "PASS" in content and "FAIL" not in content
+        passed = response.succeeded and "PASS" in content and "FAIL" not in content
         return AgentResult(
             agent_id=agent_id,
             success=passed,
@@ -673,32 +659,16 @@ class AgentCoordinator:
         start = datetime.now(timezone.utc)
         try:
             response = await agent.process(ctx.task)
-            elapsed = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
-            
-            # Record performance
-            success = bool(response.content) and not response.content.startswith("[Error")
-            self._tracker.record(
-                agent_id=agent_id,
-                success=success,
-                duration_ms=elapsed,
-                task_type="parallel_task",
-            )
+            elapsed = self._record(agent_id, start, response, task_type="parallel_task")
             
             return AgentResult(
                 agent_id=agent_id,
-                success=success,
+                success=response.succeeded,
                 output=response.content,
                 duration_ms=elapsed,
             )
         except Exception as exc:
-            elapsed = int((datetime.now(timezone.utc) - start).total_seconds() * 1000)
-            
-            self._tracker.record(
-                agent_id=agent_id,
-                success=False,
-                duration_ms=elapsed,
-                task_type="parallel_task",
-            )
+            elapsed = self._record(agent_id, start, None, task_type="parallel_task")
             
             return AgentResult(
                 agent_id=agent_id,

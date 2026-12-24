@@ -131,7 +131,8 @@ def _images(root: Path) -> list:
 
 
 def _models(root: Path) -> list:
-    models = yaml.safe_load((root / MODELS).read_text(encoding="utf-8")).get("models", {})
+    catalog = yaml.safe_load((root / MODELS).read_text(encoding="utf-8"))
+    models = {**catalog.get("models", {}), **(catalog.get("optional_models") or {})}
     return [_component("model", name, str((entry.get("litellm") or {}).get("model", "")), MODELS)
             for name, entry in models.items()]
 

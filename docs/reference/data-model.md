@@ -825,7 +825,7 @@ Model `EngineAgentState`.
 - Foreign keys: none
 - Unique: none
 - Indexes: none
-- Written by: `aria_engine/agent_pool.py` (insert, update); `aria_engine/deferred.py` (update); `aria_engine/heartbeat.py` (update); `aria_engine/routing.py` (update); `src/api/agents_sync.py` (insert, update); `src/api/main.py` (update); `src/api/routers/agents_crud.py` (insert, update, delete); `src/api/routers/engine_roundtable.py` (update); `src/api/team_members.py` (insert, update)
+- Written by: `aria_engine/agent_pool.py` (insert, update); `aria_engine/deferred.py` (update); `aria_engine/heartbeat.py` (update); `aria_engine/routing.py` (update); `src/api/agents_sync.py` (insert, update); `src/api/installed_modules.py` (update); `src/api/routers/agents_crud.py` (insert, update, delete); `src/api/routers/engine_roundtable.py` (update); `src/api/routers/models_crud.py` (update); `src/api/team_members.py` (insert, update)
 - Clean-up: not stated in the model; rows are deleted by `src/api/routers/agents_crud.py`
 
 ### aria_engine.focus_profiles
@@ -849,7 +849,7 @@ Model `EngineConfigEntry`.
 - Foreign keys: none
 - Unique: none
 - Indexes: none
-- Written by: no code found
+- Written by: `src/api/installed_modules.py` (insert); `src/api/routers/models_crud.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_engine.agent_tools

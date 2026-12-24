@@ -153,7 +153,7 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/identity-flow", "/architecture", "/identity-flow", "Operations"),
     ("/performance", "/operations/health/", "/performance", "Operations"),
     ("/skill-stats", "/skill-health", "/skill-stats", "Agents"),
-    ("/models", "/models", "", "Agents"),
+    ("/models", "/models", "/models", "Agents"),
     ("/sessions", "/sessions", "", "Agents"),
     ("/operations/agents/aria/prompt", "/agents", "", "Agents"),
     ("/swarm-recap", "", "", ""),
@@ -187,7 +187,7 @@ def test_a_page_of_a_family_shows_its_siblings_as_tabs_under_the_labels_of_the_r
     assert [link["label"] for link in LINKS if not re.match(r"\S+ \w", link["label"]) or link["label"][0].isalnum()] == []
     assert [f["label"] for families in GROUPS.values() for f in families if f["label"][0].isalnum()] == []
     # A family of one page, a link of the bar and a page no link leads to have no strip.
-    for path in ("/memory-search", "/agents", "/models", "/", "/swarm-recap"):
+    for path in ("/memory-search", "/agents", "/", "/swarm-recap"):
         assert 'class="family-tabs"' not in dashboard.client.get(path).get_data(as_text=True), path
 
 

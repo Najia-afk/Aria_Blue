@@ -106,7 +106,11 @@ NAVIGATION = (
     _group(
         'Agents',
         _link('🤖 Agents', '/agents', '/agent-manager', '/operations/agents'),
-        _link('🧮 Models', '/models'),
+        _family(
+            '🧮 Models',
+            _link('🧮 Models', '/models'),
+            _link('🧩 Modules', '/modules'),
+        ),
         _link('🗨️ Sessions', '/sessions'),
         _link('🎭 Focus profiles', '/operations/focus/'),
         _family(
@@ -978,6 +982,11 @@ def create_app():
             session_id=session_id,
             user_display_name=user_display_name,
         )
+
+    @app.route('/modules')
+    def modules_page():
+        """The optional parts of this installation and their switches (aria_models/modules.yaml)."""
+        return render_template('modules.html')
 
     @app.route('/rpg')
     @app.route('/rpg/')

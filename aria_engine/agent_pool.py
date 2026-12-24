@@ -22,6 +22,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import Session as _OrmSession
 
+from aria_agents.base import BaseAgent
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError, IsolatedAgentError
 from db.models import EngineAgentState
@@ -29,6 +30,8 @@ from db.models import EngineAgentState
 logger = logging.getLogger("aria.engine.agent_pool")
 
 MAX_CONCURRENT_AGENTS = EngineConfig.limits.max_concurrent_agents
+COLD_START_SCORE = EngineConfig.limits.cold_start_score
+MAX_CONTEXT_MESSAGES = BaseAgent._MAX_CONTEXT_MESSAGES
 
 # Hard ceiling on active sub-agents by type prefix (last-resort cascade guard).
 # Primary defence is CB-aware spawn logic in the work cycle.
@@ -115,6 +118,10 @@ class EngineAgent:
     _context: list[dict[str, str]] = field(default_factory=list, repr=False)
     _focus_profile: dict | None = field(default=None, repr=False)  # populated by load_focus_profile()
 
+    def _remember(self, role: str, content: str) -> None:
+        self._context.append({"role": role, "content": content})
+        del self._context[:-MAX_CONTEXT_MESSAGES]
+
     async def process(self, message: str, **kwargs: Any) -> dict[str, Any]:
         """
         Process a message using the LLM gateway.
@@ -135,7 +142,7 @@ class EngineAgent:
         self.current_task = message[:200]
 
         # Add user message to context
-        self._context.append({"role": "user", "content": message})
+        self._remember("user", message)
 
         # Resolve focus profile — use cached, no DB call here
         fp = self._focus_profile  # dict or None, pre-loaded by load_focus_profile()
@@ -152,8 +159,8 @@ class EngineAgent:
         messages = []
         if effective_system:
             messages.append({"role": "system", "content": effective_system})
-        # Sliding window: keep last N context messages
-        context_window = kwargs.get("context_window", 50)
+        # Sliding window: last N context messages, of those that are kept
+        context_window = kwargs.get("context_window", MAX_CONTEXT_MESSAGES)
         messages.extend(self._context[-context_window:])
 
         # Apply focus temperature delta — additive, clamped to [0.0, 1.0]
@@ -188,9 +195,7 @@ class EngineAgent:
             )
 
             # Add assistant response to context
-            self._context.append(
-                {"role": "assistant", "content": response.content}
-            )
+            self._remember("assistant", response.content)
 
             self.status = "idle"
             self.current_task = None
@@ -310,6 +315,7 @@ class AgentPool:
         self._agents: dict[str, EngineAgent] = {}
         self._concurrency_semaphore = asyncio.Semaphore(MAX_CONCURRENT_AGENTS)
         self._skill_registry: Any | None = None
+        self._spawn_lock = asyncio.Lock()
 
     def set_llm_gateway(self, gateway: Any) -> None:
         """Set the LLM gateway for all agents."""
@@ -360,7 +366,7 @@ class AgentPool:
                 parent_agent_id=row.parent_agent_id,
                 model=row.model,
                 fallback_model=row.fallback_model,
-                temperature=row.temperature or 0.7,
+                temperature=0.7 if row.temperature is None else row.temperature,
                 max_tokens=row.max_tokens or 4096,
                 system_prompt=row.system_prompt or "",
                 focus_type=row.focus_type,
@@ -375,7 +381,9 @@ class AgentPool:
                     if row.current_session_id
                     else None
                 ),
-                pheromone_score=float(row.pheromone_score or 0.5),
+                pheromone_score=float(
+                    COLD_START_SCORE if row.pheromone_score is None else row.pheromone_score
+                ),
                 consecutive_failures=row.consecutive_failures or 0,
                 last_active_at=row.last_active_at,
                 metadata=row.metadata_json or {},
@@ -435,82 +443,89 @@ class AgentPool:
         Raises:
             EngineError: If agent already exists or pool is full.
         """
-        if agent_id in self._agents:
-            raise EngineError(f"Agent {agent_id!r} already exists")
+        async with self._spawn_lock:
+            if agent_id in self._agents:
+                raise EngineError(f"Agent {agent_id!r} already exists")
 
-        if len(self._agents) >= MAX_CONCURRENT_AGENTS:
-            raise EngineError(
-                f"Agent pool full ({MAX_CONCURRENT_AGENTS} max). "
-                "Terminate an agent first."
-            )
-
-        # Per-type ceiling: query DB for current sub-agent count before spawning.
-        # Uses rsplit to extract prefix: "sub-devsecops-7" → "sub-devsecops"
-        # Prevents cascade spawning when a circuit breaker is permanently open.
-        type_prefix = agent_id.rsplit("-", 1)[0] if "-" in agent_id else agent_id
-        if type_prefix in MAX_SUB_AGENTS_PER_TYPE:
-            async with self._db_engine.begin() as _check:
-                count_q = (
-                    select(func.count())
-                    .select_from(EngineAgentState)
-                    .where(
-                        EngineAgentState.agent_id.like(f"{type_prefix}-%"),
-                        EngineAgentState.status != "disabled",
-                    )
-                )
-                _count_result = await _check.execute(count_q)
-                current_count: int = _count_result.scalar_one()
-            ceiling = MAX_SUB_AGENTS_PER_TYPE[type_prefix]
-            if current_count >= ceiling:
+            if len(self._agents) >= MAX_CONCURRENT_AGENTS:
                 raise EngineError(
-                    f"Sub-agent ceiling reached: {type_prefix!r} has "
-                    f"{current_count}/{ceiling} active agents. "
-                    "Circuit breaker must reset or stale agents must be terminated first."
+                    f"Agent pool full ({MAX_CONCURRENT_AGENTS} max). "
+                    "Terminate an agent first."
                 )
 
-        # Insert to DB (upsert)
-        async with self._db_engine.begin() as conn:
-            stmt = pg_insert(EngineAgentState).values(
+            async with self._db_engine.begin() as conn:
+                await self._check_type_ceiling(conn, agent_id)
+
+                # Insert to DB (upsert)
+                stmt = pg_insert(EngineAgentState).values(
+                    agent_id=agent_id,
+                    display_name=display_name or agent_id,
+                    agent_type="agent",
+                    model=model or self.config.default_model,
+                    temperature=temperature,
+                    max_tokens=max_tokens,
+                    system_prompt=system_prompt,
+                    focus_type=focus_type,
+                    status="idle",
+                    enabled=True,
+                )
+                stmt = stmt.on_conflict_do_update(
+                    index_elements=["agent_id"],
+                    set_={
+                        "status": "idle",
+                        "model": stmt.excluded.model,
+                        "display_name": stmt.excluded.display_name,
+                        "system_prompt": stmt.excluded.system_prompt,
+                        "updated_at": func.now(),
+                    },
+                )
+                await conn.execute(stmt)
+
+            # Create in-memory agent
+            agent = EngineAgent(
                 agent_id=agent_id,
                 display_name=display_name or agent_id,
-                agent_type="agent",
                 model=model or self.config.default_model,
                 temperature=temperature,
                 max_tokens=max_tokens,
                 system_prompt=system_prompt,
                 focus_type=focus_type,
                 status="idle",
-                enabled=True,
             )
-            stmt = stmt.on_conflict_do_update(
-                index_elements=["agent_id"],
-                set_={
-                    "status": "idle",
-                    "model": stmt.excluded.model,
-                    "display_name": stmt.excluded.display_name,
-                    "system_prompt": stmt.excluded.system_prompt,
-                    "updated_at": func.now(),
-                },
-            )
-            await conn.execute(stmt)
-
-        # Create in-memory agent
-        agent = EngineAgent(
-            agent_id=agent_id,
-            display_name=display_name or agent_id,
-            model=model or self.config.default_model,
-            temperature=temperature,
-            max_tokens=max_tokens,
-            system_prompt=system_prompt,
-            focus_type=focus_type,
-            status="idle",
-        )
-        agent._llm_gateway = self._llm_gateway
-        await agent.load_focus_profile(self._db_engine)
-        self._agents[agent_id] = agent
+            agent._llm_gateway = self._llm_gateway
+            await agent.load_focus_profile(self._db_engine)
+            self._agents[agent_id] = agent
 
         logger.info("Spawned agent: %s (model=%s)", agent_id, agent.model)
         return agent
+
+    @staticmethod
+    async def _check_type_ceiling(conn: Any, agent_id: str) -> None:
+        """Refuse a sub-agent over the ceiling of its type, counted in the transaction that inserts it.
+
+        Prevents cascade spawning when a circuit breaker is permanently open. The advisory lock is
+        held until that transaction ends, so another process cannot count in between.
+        """
+        # Uses rsplit to extract prefix: "sub-devsecops-7" → "sub-devsecops"
+        type_prefix = agent_id.rsplit("-", 1)[0] if "-" in agent_id else agent_id
+        ceiling = MAX_SUB_AGENTS_PER_TYPE.get(type_prefix)
+        if ceiling is None:
+            return
+        await conn.execute(select(func.pg_advisory_xact_lock(func.hashtext(f"spawn:{type_prefix}"))))
+        current_count: int = (await conn.execute(
+            select(func.count())
+            .select_from(EngineAgentState)
+            .where(
+                EngineAgentState.agent_id.like(f"{type_prefix}-%"),
+                EngineAgentState.status != "disabled",
+            )
+        )).scalar_one()
+        if current_count >= ceiling:
+            raise EngineError(
+                f"Sub-agent ceiling reached: {type_prefix!r} has "
+                f"{current_count}/{ceiling} active agents. "
+                "Circuit breaker must reset or stale agents must be terminated first."
+            )
 
     def get_agent(self, agent_id: str) -> EngineAgent | None:
         """Get an agent by ID. Returns None if not found."""
@@ -560,6 +575,12 @@ class AgentPool:
         """Get summaries of all agents in the pool."""
         return [agent.get_summary() for agent in self._agents.values()]
 
+    def _orchestrator(self, agent_id: str) -> EngineAgent | None:
+        """The agent above all others, for "main": its old name, which the default synthesizer still has."""
+        if agent_id != "main":
+            return None
+        return next((a for a in self._agents.values() if a.parent_agent_id is None and a.enabled), None)
+
     async def process_with_agent(
         self,
         agent_id: str,
@@ -580,7 +601,7 @@ class AgentPool:
         Raises:
             EngineError: If agent not found.
         """
-        agent = self._agents.get(agent_id)
+        agent = self._agents.get(agent_id) or self._orchestrator(agent_id)
         if agent is None:
             raise EngineError(f"Agent {agent_id!r} not found in pool")
 
@@ -645,7 +666,11 @@ class AgentPool:
         agent_id: str,
         status: str | None = None,
     ) -> None:
-        """Persist agent runtime state to the database."""
+        """Persist agent runtime state to the database.
+
+        The pheromone score is not part of it: EngineRouter writes it, and the copy held here is
+        the one of the last load.
+        """
         agent = self._agents.get(agent_id)
         if agent is None:
             return
@@ -658,7 +683,6 @@ class AgentPool:
                     status=status or agent.status,
                     current_task=agent.current_task,
                     consecutive_failures=agent.consecutive_failures,
-                    pheromone_score=agent.pheromone_score,
                     last_active_at=agent.last_active_at,
                     updated_at=func.now(),
                 )

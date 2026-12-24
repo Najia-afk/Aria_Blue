@@ -4,3 +4,6 @@
 
 # Keep normal auto behavior for everything else
 * text=auto
+
+# Third-party files are kept byte for byte: a test compares their hashes
+src/web/static/vendor/** -text

@@ -84,6 +84,10 @@ Every model call goes through one gateway (LiteLLM). She thinks with free models
 
 You need a computer with Docker, about 20 GB of free disk, and a free key from OpenRouter. The guide explains every step, shows what you should see, and helps when something goes wrong: **[docs/operations/quickstart.md](docs/operations/quickstart.md)**. In short:
 
+The installer needs only Docker. It looks at the computer, asks on a page in your browser which models and extras you want, writes the settings and starts her: `powershell -ExecutionPolicy Bypass -File install.ps1` on Windows, `./install.sh` on macOS and Linux. With an NVIDIA card of 12 GB she can think on your own computer, without a key and without a daily limit; a model server you already run, here or on another machine, works too.
+
+By hand:
+
 1. `make check-env` writes the settings file `stacks/brain/.env`, with passwords made for you.
 2. Put your OpenRouter key into that file.
 3. `make doctor` checks the file.

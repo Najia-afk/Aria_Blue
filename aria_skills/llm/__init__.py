@@ -199,7 +199,9 @@ class LLMSkill(BaseSkill):
         if not self._client:
             raise RuntimeError("LLMSkill is not initialized")
 
-        payload = {"model": model, "messages": messages, **kwargs}
+        from aria_models.loader import service_name
+
+        payload = {"model": service_name(model), "messages": messages, **kwargs}
         resp = await self._client.post("/chat/completions", json=payload)
         resp.raise_for_status()
         return resp.json()

@@ -10,6 +10,7 @@ Endpoints:
     POST   /api/engine/cron/{job_id}/trigger — manually trigger a job
     GET    /api/engine/cron/{job_id}/history — execution history
     GET    /api/engine/cron/status         — scheduler status
+    POST   /api/engine/cron/sync           — read aria_mind/cron_jobs.yaml again; ?reset=<job id or *> drops edits
 """
 import logging
 import os
@@ -23,7 +24,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from aria_engine.scheduler import EngineScheduler, parse_schedule
 from aria_engine.exceptions import SchedulerError
-from aria_engine.job_attributes import ICON_KEY
+from aria_engine.job_attributes import EDITED_KEY, ICON_KEY
 
 logger = logging.getLogger("aria.api.engine_cron")
 
@@ -53,7 +54,7 @@ class CronJobCreate(BaseModel):
         max_length=100,
     )
     agent_id: str = Field(
-        "main",
+        "aria",
         description="Agent to execute this job",
         max_length=100,
     )
@@ -131,7 +132,13 @@ class CronJobResponse(BaseModel):
     agent_id: str
     enabled: bool
     payload_type: str
+    # What the job runs; the list leaves it out, one job carries it
+    payload: str | None = None
     session_mode: str
+    max_duration_seconds: int | None = None
+    retry_count: int | None = None
+    # Changed in the app: a restart keeps it, "reset" goes back to the file
+    edited: bool = False
     last_run_at: datetime | None = None
     last_status: str | None = None
     last_duration_ms: int | None = None
@@ -150,7 +157,8 @@ class CronJobResponse(BaseModel):
 
 def _as_response(job: dict[str, Any]) -> CronJobResponse:
     """A job as the routes answer it: its row, and the sign the file gives it."""
-    return CronJobResponse(**{**job, "icon": (job.get("metadata") or {}).get(ICON_KEY)})
+    held = job.get("metadata") or {}
+    return CronJobResponse(**{**job, "icon": held.get(ICON_KEY), "edited": bool(held.get(EDITED_KEY))})
 
 
 class CronJobListResponse(BaseModel):
@@ -271,6 +279,7 @@ async def create_cron_job(
 ) -> CronJobResponse:
     """Create a new cron job."""
     job_data = body.model_dump(exclude_none=True)
+    await _known_agent(job_data["agent_id"])
 
     try:
         job_id = await scheduler.add_job(job_data)
@@ -297,6 +306,14 @@ async def get_scheduler_status(
     return SchedulerStatusResponse(**status)
 
 
+@router.post("/sync")
+async def sync_from_file(reset: str | None = Query(None, max_length=100, description="A job id, or * for every edited job")) -> dict:
+    """Read aria_mind/cron_jobs.yaml again. Edits made in the app stay unless ``reset`` names the job, or is ``*``."""
+    from cron_sync import sync_cron_jobs_from_yaml
+
+    return {"status": "synced", **await sync_cron_jobs_from_yaml(reset=reset)}
+
+
 @router.get("/{job_id}", response_model=CronJobResponse)
 async def get_cron_job(
     job_id: str,
@@ -320,6 +337,8 @@ async def update_cron_job(
     if not updates:
         raise HTTPException(status_code=400, detail="No fields to update")
 
+    if "agent_id" in updates:
+        await _known_agent(updates["agent_id"])
     try:
         updated = await scheduler.update_job(job_id, updates)
     except SchedulerError as e:
@@ -330,8 +349,32 @@ async def update_cron_job(
 
     if "enabled" in updates:
         await _keep_switch(job_id, bool(updates["enabled"]))
+    if set(updates) - {"enabled"}:
+        await _keep_edit(job_id)
     job = await scheduler.get_job(job_id)
     return _as_response(job)
+
+
+async def _known_agent(agent_id: str) -> None:
+    """Refuse a job for an agent that is not there: it would fail at every run."""
+    from db import AsyncSessionLocal
+    from db.models import EngineAgentState
+    from sqlalchemy import select
+
+    async with AsyncSessionLocal() as db:
+        if (await db.execute(select(EngineAgentState.agent_id).where(EngineAgentState.agent_id == agent_id))).first() is None:
+            raise HTTPException(status_code=422, detail=f"There is no agent {agent_id!r}. Nothing was changed.")
+
+
+async def _keep_edit(job_id: str) -> None:
+    """Mark the job as edited in the app: the sync of the file leaves it alone from here on."""
+    from db import AsyncSessionLocal
+    from db.models import EngineCronJob
+
+    async with AsyncSessionLocal() as db:
+        if (row := await db.get(EngineCronJob, job_id)) is not None:
+            row.metadata_json = {**(row.metadata_json or {}), EDITED_KEY: datetime.now(timezone.utc).isoformat()}
+            await db.commit()
 
 
 async def _keep_switch(job_id: str, on: bool) -> None:

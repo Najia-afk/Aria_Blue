@@ -383,7 +383,7 @@ def test_background_delegation_actual_api_lifespan(
         constructor.assert_not_called()
         worker.stop.assert_not_awaited()
     assert all(task.cancelled for task in tasks)
-    assert sum(task.awaited for task in tasks) == 7
+    assert sum(task.awaited for task in tasks) == 8
     main.request_log.stop.assert_awaited_once()
     main.async_engine.dispose.assert_awaited_once()
 

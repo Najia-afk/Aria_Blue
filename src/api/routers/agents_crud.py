@@ -105,6 +105,16 @@ async def _get_db():
         yield db
 
 
+async def _reload_pool(request: Request | None) -> None:
+    """Give the change to the agents in memory: a roundtable or a swarm uses those, not the rows."""
+    pool = getattr(request.app.state, "agent_pool", None) if request is not None else None
+    if pool is not None:
+        try:
+            await pool.load_agents()
+        except Exception as exc:
+            logger.warning("Agents in memory not reloaded: %s", exc)
+
+
 def _dt_iso_utc(value: datetime | None) -> str | None:
     if value is None:
         return None
@@ -124,7 +134,7 @@ def _row_to_response(row) -> AgentResponse:
         parent_agent_id=getattr(row, "parent_agent_id", None),
         model=row.model,
         fallback_model=getattr(row, "fallback_model", None),
-        temperature=float(row.temperature or 0.7),
+        temperature=0.7 if row.temperature is None else float(row.temperature),
         max_tokens=row.max_tokens or 4096,
         system_prompt=row.system_prompt,
         focus_type=row.focus_type,
@@ -135,7 +145,7 @@ def _row_to_response(row) -> AgentResponse:
         current_session_id=str(row.current_session_id) if row.current_session_id else None,
         current_task=row.current_task,
         consecutive_failures=row.consecutive_failures or 0,
-        pheromone_score=float(row.pheromone_score or 0.5),
+        pheromone_score=0.5 if row.pheromone_score is None else float(row.pheromone_score),
         timeout_seconds=getattr(row, "timeout_seconds", None) or 600,
         rate_limit=getattr(row, "rate_limit", None) or {},
         last_active_at=_dt_iso_utc(row.last_active_at),
@@ -220,7 +230,7 @@ async def get_agent_db(agent_id: str):
 
 
 @router.post("/agents/db", response_model=AgentResponse, status_code=201)
-async def create_agent_db(body: AgentCreate):
+async def create_agent_db(body: AgentCreate, request: Request = None):
     """Create a new agent entry.
 
     ``isolated`` is not accepted in the metadata, whatever the agent id: no route sets the flag.
@@ -261,12 +271,13 @@ async def create_agent_db(body: AgentCreate):
         )
         db.add(row)
         await db.commit()
+        await _reload_pool(request)
         await db.refresh(row)
         return _row_to_response(row)
 
 
 @router.put("/agents/db/{agent_id}", response_model=AgentResponse)
-async def update_agent_db(agent_id: str, body: AgentUpdate):
+async def update_agent_db(agent_id: str, body: AgentUpdate, request: Request = None):
     """Update an existing agent. Only provided fields are changed.
 
     ``isolated``, and the skills, the system prompt and the mind files of an isolated
@@ -291,12 +302,13 @@ async def update_agent_db(agent_id: str, body: AgentUpdate):
         row.app_managed = True
         row.updated_at = datetime.now(timezone.utc)
         await db.commit()
+        await _reload_pool(request)
         await db.refresh(row)
         return _row_to_response(row)
 
 
 @router.delete("/agents/db/{agent_id}")
-async def delete_agent_db(agent_id: str):
+async def delete_agent_db(agent_id: str, request: Request = None):
     """Delete an agent entry. The row of an isolated agent is not deleted (409)."""
     from db.models import EngineAgentState
 
@@ -316,11 +328,12 @@ async def delete_agent_db(agent_id: str):
             )
         await db.delete(row)
         await db.commit()
+        await _reload_pool(request)
         return {"status": "deleted", "agent_id": agent_id}
 
 
 @router.post("/agents/db/{agent_id}/enable")
-async def enable_agent(agent_id: str):
+async def enable_agent(agent_id: str, request: Request = None):
     """Enable an agent."""
     from db.models import EngineAgentState
 
@@ -335,11 +348,12 @@ async def enable_agent(agent_id: str):
         row.status = "idle"
         row.updated_at = datetime.now(timezone.utc)
         await db.commit()
+        await _reload_pool(request)
         return {"status": "enabled", "agent_id": agent_id}
 
 
 @router.post("/agents/db/{agent_id}/disable")
-async def disable_agent(agent_id: str):
+async def disable_agent(agent_id: str, request: Request = None):
     """Disable an agent."""
     from db.models import EngineAgentState
 
@@ -354,6 +368,7 @@ async def disable_agent(agent_id: str):
         row.status = "disabled"
         row.updated_at = datetime.now(timezone.utc)
         await db.commit()
+        await _reload_pool(request)
         return {"status": "disabled", "agent_id": agent_id}
 
 
@@ -433,10 +448,10 @@ async def enable_all_agents():
 
 
 @router.post("/agents/db/sync")
-async def sync_agents_from_md(request: Request, force: bool = False):
+async def sync_agents_from_md(request: Request, force: bool = False, agent_id: str | None = Query(default=None, max_length=100)):
     """Sync agents from AGENTS.md → DB (upsert), then reload in-memory pool.
 
-    Pass ``?force=true`` to overwrite app-managed rows.
+    Pass ``?force=true`` to overwrite every edited row, ``?agent_id=`` to reset that one to the file.
     """
     try:
         from agents_sync import sync_agents_from_markdown
@@ -447,6 +462,15 @@ async def sync_agents_from_md(request: Request, force: bool = False):
     except ImportError:
         from .db import AsyncSessionLocal
 
+    if agent_id is not None:
+        from agents_sync import declared_agents
+        from db.models import EngineAgentState
+        if agent_id not in declared_agents():
+            raise HTTPException(404, f"'{agent_id}' is not in AGENTS.md. Nothing was changed.")
+        async with AsyncSessionLocal() as db:
+            if (row := (await db.execute(select(EngineAgentState).where(EngineAgentState.agent_id == agent_id))).scalar_one_or_none()) is not None:
+                row.app_managed = False
+                await db.commit()
     stats = await sync_agents_from_markdown(AsyncSessionLocal, force=force)
 
     # Reload the in-memory agent pool so roundtable/swarm see the new state

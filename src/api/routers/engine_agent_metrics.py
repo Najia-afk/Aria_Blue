@@ -173,7 +173,7 @@ async def get_all_metrics():
             created = created.replace(tzinfo=timezone.utc)
         uptime = int((now - created).total_seconds()) if created else 0
 
-        score = float(agent.pheromone_score or 0.5)
+        score = 0.5 if agent.pheromone_score is None else float(agent.pheromone_score)
         scores.append(score)
 
         agents.append(
@@ -261,7 +261,7 @@ async def get_agent_metrics(agent_id: str):
         display_name=agent.display_name or agent.agent_id,
         focus_type=agent.focus_type,
         status=agent.status or "idle",
-        pheromone_score=float(agent.pheromone_score or 0.5),
+        pheromone_score=0.5 if agent.pheromone_score is None else float(agent.pheromone_score),
         messages_processed=msg_count,
         total_tokens=int(stats.get("total_tokens", 0)),
         avg_latency_ms=int(stats.get("avg_latency_ms", 0)),

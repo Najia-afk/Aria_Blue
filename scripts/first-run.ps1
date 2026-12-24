@@ -29,7 +29,10 @@ function Write-Err   { param($Msg) Write-Host "[ERROR] $Msg" -ForegroundColor Re
 
 function New-Secret {
     $bytes = New-Object byte[] 32
-    [System.Security.Cryptography.RandomNumberGenerator]::Fill($bytes)
+    # Create(), not the static Fill(): Windows PowerShell 5.1 has only this one.
+    $source = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+    $source.GetBytes($bytes)
+    $source.Dispose()
     return [Convert]::ToBase64String($bytes) -replace '[/+=]','' | ForEach-Object { $_.Substring(0, [Math]::Min(43, $_.Length)) }
 }
 
@@ -135,6 +138,8 @@ Set-EnvValue "GRAFANA_PASSWORD"  $GrafanaPass
 Set-EnvValue "PGADMIN_PASSWORD"  $PgadminPass
 Set-EnvValue "ARIA_API_KEY"      $ApiKey
 Set-EnvValue "ARIA_ADMIN_KEY"    $AdminKey
+Set-EnvValue "ARIA_EDITOR_KEY"   (New-Secret)
+Set-EnvValue "STRATA_API_KEY"    (New-Secret)
 
 $AdminToken   = New-Secret
 $BrowserToken = New-Secret

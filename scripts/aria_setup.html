@@ -1,0 +1,262 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Set up Aria</title>
+<style>
+:root { color-scheme: dark; --bg: #0d0d12; --card: #14141c; --field: #1a1a26; --line: #2b2b3b; --text: #f8fafc; --soft: #a3b0c2;
+        --accent: #6366f1; --solid: #5b5eee; --good: #34d399; --bad: #f87171; --warn: #fbbf24; }
+@media (prefers-color-scheme: light) {
+  :root { color-scheme: light; --bg: #e9edf3; --card: #f8f9fc; --field: #fff; --line: #cbd5e1; --text: #0f172a; --soft: #475569;
+          --accent: #4649cc; --solid: #4649cc; --good: #047857; --bad: #b91c1c; --warn: #92400e; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.5 system-ui, "Segoe UI", sans-serif; }
+main { max-width: 860px; margin: 0 auto; padding: 32px 20px 120px; }
+h1 { margin: 0 0 4px; font-size: 28px; }
+h2 { margin: 0 0 4px; font-size: 19px; }
+p { margin: 0 0 12px; }
+.soft, small { color: var(--soft); font-size: 14px; }
+section { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 20px; margin-top: 18px; }
+.choice { display: grid; grid-template-columns: 22px 1fr; gap: 10px; padding: 12px; margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.choice:has(input:checked) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.choice input { margin: 5px 0 0; accent-color: var(--accent); }
+.tag { display: inline-block; margin-left: 6px; padding: 1px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; border: 1px solid currentColor; }
+.tag.good { color: var(--good); } .tag.warn { color: var(--warn); }
+.fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 12px; }
+label.field { display: block; font-size: 14px; font-weight: 600; }
+.field input, .field select { width: 100%; margin-top: 5px; padding: 10px 12px; font: inherit; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 8px; }
+.field small { font-weight: 400; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+button { padding: 10px 18px; font: inherit; font-weight: 600; color: var(--text); background: var(--field); border: 1px solid var(--line); border-radius: 8px; cursor: pointer; }
+button.main { color: #fff; background: var(--solid); border-color: var(--solid); }
+button:disabled { opacity: .55; cursor: wait; }
+.row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.said { margin-top: 10px; font-size: 14px; white-space: pre-line; overflow-wrap: anywhere; }
+.said.good { color: var(--good); } .said.bad { color: var(--bad); }
+footer { position: fixed; inset: auto 0 0 0; background: var(--card); border-top: 1px solid var(--line); }
+footer > div { max-width: 860px; margin: 0 auto; padding: 14px 20px; display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+footer .said { flex: 1; margin: 0; min-width: 200px; }
+pre { margin: 12px 0; padding: 12px; font-size: 13px; background: var(--field); border-radius: 8px; white-space: pre-wrap; }
+[hidden] { display: none !important; }
+a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main id="form" hidden>
+  <h1>Set up Aria</h1>
+  <p class="soft" id="computer"></p>
+
+  <section>
+    <h2>What she thinks with</h2>
+    <p class="soft">You can choose another model later on the Models page. This choice says what gets installed.</p>
+    <div id="found" class="said good" hidden></div>
+    <div id="setups" role="radiogroup" aria-label="What she thinks with"></div>
+  </section>
+
+  <section id="serverBox" hidden>
+    <h2>Your model server</h2>
+    <p class="soft">On this computer, on another one in your network, or on the internet. It must speak the OpenAI protocol and support tool calls.</p>
+    <div class="fields">
+      <label class="field">Address
+        <input id="base" autocomplete="off" spellcheck="false" placeholder="http://192.168.1.50:1234/v1">
+        <small>This computer: <code>localhost</code> and the port</small></label>
+      <label class="field">Key
+        <input id="serverKey" type="password" autocomplete="off"><small id="serverKeyNote">Empty when it asks for none</small></label>
+      <label class="field">Model
+        <input id="model" list="models" autocomplete="off" spellcheck="false"><datalist id="models"></datalist>
+        <small>The name the server gives it</small></label>
+      <label class="field">Context, in tokens
+        <input id="context" autocomplete="off" placeholder="128k"><small>As set in your server. She needs 64k, 128k is better</small></label>
+    </div>
+    <div class="row"><button id="list">Find its models</button><button id="try">Test the model</button></div>
+    <div id="serverSaid" class="said" role="status"></div>
+  </section>
+
+  <section id="keyBox">
+    <h2>OpenRouter key <span id="keyTag" class="tag"></span></h2>
+    <p class="soft">Gives access to free cloud models. Get one at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">openrouter.ai</a>.
+      A new account has 50 free requests a day; with 10 credits bought once it is 1,000.</p>
+    <label class="field">Key<input id="key" type="password" autocomplete="off" placeholder="sk-or-v1-..."><small id="keyNote"></small></label>
+  </section>
+
+  <section>
+    <h2>Extras</h2>
+    <p class="soft">Chat, memory, goals, agents, browser, sandbox and schedule are always there.</p>
+    <div id="modules"></div>
+  </section>
+
+  <section>
+    <h2>You</h2>
+    <div class="fields">
+      <label class="field">Your name<input id="name" autocomplete="name"><small>So that she knows who she talks to</small></label>
+      <label class="field">Your time zone<input id="timezone" list="zones" autocomplete="off"><datalist id="zones"></datalist></label>
+    </div>
+    <label class="choice" id="jobsBox"><input type="checkbox" id="jobs"><span><b>Let her work on her own from the start</b><br>
+      <small>Her schedule wakes her for goals, reviews and tidying. Each run uses model requests. You can switch every job later.</small></span></label>
+  </section>
+</main>
+<footer id="bar" hidden><div>
+  <div id="said" class="said" role="status"></div>
+  <button id="cancel">Cancel</button><button id="save" class="main">Install</button>
+</div></footer>
+
+<main id="after" hidden>
+  <h1 id="afterTitle"></h1>
+  <p class="soft" id="afterText" role="status"></p>
+  <pre id="lines"></pre>
+  <p id="strata" hidden>Her model is downloaded at the first start: 28 GB. Until then only a cloud model can answer.
+    See how far it is: <code>docker logs -f aria-strata</code></p>
+  <p><a id="open" hidden><button class="main">Open the chat</button></a></p>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const token = location.hash.slice(1) || sessionStorage.getItem('token') || '';
+sessionStorage.setItem('token', token);
+history.replaceState(null, '', '/');            // the token does not stay in the address bar
+const make = (tag, props = {}, ...children) => { const e = Object.assign(document.createElement(tag), props); e.append(...children); return e; };
+let now, installed = false;
+
+async function call(path, body) {
+  const answer = await fetch('/api/' + path, {method: body ? 'POST' : 'GET', headers: {'X-Setup-Token': token}, body: body && JSON.stringify(body)});
+  const data = await answer.json();
+  if (!answer.ok) throw new Error(data.error || 'HTTP ' + answer.status);
+  return data;
+}
+const say = (id, text, kind = '') => { $(id).textContent = text; $(id).className = 'said ' + kind; };
+const setup = () => now.setups.find(s => s.id === document.querySelector('[name=setup]:checked')?.value);
+const server = () => ({base: $('base').value.trim(), key: $('serverKey').value.trim(), name: $('model').value.trim(), context: $('context').value.trim()});
+
+function chosen() {
+  const s = setup();
+  $('serverBox').hidden = !s.needs_server;
+  $('keyBox').hidden = !s.can_use_key;
+  $('keyTag').textContent = s.needs_key ? 'needed' : 'optional';
+  $('keyTag').className = 'tag ' + (s.needs_key ? 'warn' : 'good');
+  $('keyNote').textContent = now.has_key ? 'There is one already. Leave this empty to keep it.'
+    : s.needs_key ? 'She cannot answer without it.' : 'The free models step in when your own model fails.';
+}
+
+function fill(models) {
+  $('models').replaceChildren(...models.map(m => new Option(m.context ? `${m.context} tokens` : '', m.id)));
+  if (models.length && !models.some(m => m.id === $('model').value)) $('model').value = models[0].id;
+  sizeOf(models);
+}
+let listed = [];
+function sizeOf(models = listed) {
+  listed = models;
+  const size = models.find(m => m.id === $('model').value)?.context;
+  if (size) $('context').value = size;
+}
+
+async function busy(button, words, work) {
+  const label = button.textContent;
+  button.disabled = true; button.textContent = words;
+  try { await work(); } finally { button.disabled = false; button.textContent = label; }
+}
+
+$('list').onclick = () => busy($('list'), 'Asking…', async () => {
+  try {
+    const {base, models} = await call('models', server());
+    $('base').value = base;
+    fill(models);
+    say('serverSaid', models.length ? 'It answers. Its models: ' + models.map(m => m.id).join(', ') : 'It answers, but it has no chat model loaded.', models.length ? 'good' : 'bad');
+  } catch (e) { say('serverSaid', e.message, 'bad'); }
+});
+$('try').onclick = () => busy($('try'), 'Asking… a cold model takes a while', async () => {
+  try { const r = await call('try', server()); say('serverSaid', r.detail, r.ok ? 'good' : 'bad'); }
+  catch (e) { say('serverSaid', e.message, 'bad'); }
+});
+$('model').onchange = () => sizeOf();
+
+$('cancel').onclick = async () => {
+  await call('cancel', {}).catch(() => {});
+  finish('Cancelled', 'Nothing was written. You can close this page.');
+};
+
+$('save').onclick = () => busy($('save'), 'Writing…', async () => {
+  const s = setup();
+  if (s.misfits.length && !confirm(`This may not run on this computer:\n${s.misfits.join('\n')}\n\nInstall it all the same?`)) return;
+  if (s.needs_key && !now.has_key && !$('key').value.trim() && !confirm('Without an OpenRouter key she cannot answer yet. Go on and add it later?')) return;
+  try {
+    const done = await call('save', {
+      setup: s.id, server: s.needs_server ? server() : null, key: s.can_use_key ? $('key').value : '',
+      modules: [...document.querySelectorAll('[name=module]:checked')].map(m => m.value),
+      name: $('name').value, timezone: $('timezone').value, jobs: $('jobs').checked ? 'on' : 'off',
+    });
+    installed = true;
+    finish('Your choice is saved', 'The installer builds and starts Aria now. The first time this takes several minutes: its window shows every step.', done.lines);
+    $('strata').hidden = !done.strata;
+    waitFor(done);
+  } catch (e) { say('said', installed ? '' : e.message, 'bad'); }
+});
+
+function finish(title, text, lines = []) {
+  $('form').hidden = $('bar').hidden = true;
+  $('after').hidden = false;
+  $('afterTitle').textContent = title;
+  $('afterText').textContent = text;
+  $('lines').textContent = lines.join('\n');
+  $('lines').hidden = !lines.length;
+  scrollTo(0, 0);
+}
+
+async function waitFor({web, api}) {
+  const started = Date.now();
+  const answers = url => fetch(url, {mode: 'no-cors', cache: 'no-store'}).then(() => true, () => false);
+  $('open').href = web + '/chat/';
+  if (!now.new) {                       // she may still be running with the choice before this one
+    $('open').hidden = false;
+    $('afterText').textContent = 'The installer builds and restarts what changed. Its window says when it is done.';
+    return;
+  }
+  while (!(await answers(web + '/') && await answers(api + '/health'))) {
+    const minutes = Math.floor((Date.now() - started) / 60000);
+    $('afterText').textContent = `The installer builds and starts Aria now. The first time this takes several minutes: its window shows every step.${minutes ? ` Waiting for ${minutes} min.` : ''}`;
+    await new Promise(r => setTimeout(r, 4000));
+  }
+  $('afterTitle').textContent = 'Aria is there';
+  $('afterText').textContent = 'She is ready. Models, extras and her schedule can be changed in the dashboard from now on.';
+  $('open').hidden = false;
+}
+
+(async () => {
+  try { now = await call('state'); }
+  catch (e) { return finish('This page does not open', e.message); }
+  const f = now.facts;
+  $('computer').textContent = `This computer: ${f.docker_ram_gb ?? '?'} GB of memory for Docker, ${f.disk_gb ?? '?'} GB of disk free, ` +
+    (f.gpu ? `${f.gpu.name} with ${f.gpu.vram_gb} GB.` : 'no NVIDIA card for Docker.');
+  // What fits comes first, what is proposed on top.
+  const rank = s => s.id === now.proposed ? 0 : s.misfits.length ? 2 : 1;
+  $('setups').append(...[...now.setups].sort((a, b) => rank(a) - rank(b)).map(s => make('label', {className: 'choice'},
+    make('input', {type: 'radio', name: 'setup', value: s.id, checked: s.id === now.proposed, onchange: chosen}),
+    make('span', {}, make('b', {textContent: s.title}),
+      s.id === now.proposed ? make('span', {className: 'tag good', textContent: now.new ? 'fits this computer best' : 'installed now'}) : '',
+      s.misfits.length ? make('span', {className: 'tag warn', textContent: 'may not run here'}) : '',
+      make('br'), make('small', {textContent: s.about}),
+      s.misfits.length ? make('small', {textContent: ' Here: ' + s.misfits.join('; ') + '.'}) : ''))));
+  $('modules').append(...now.modules.map(m => make('label', {className: 'choice'},
+    make('input', {type: 'checkbox', name: 'module', value: m.id, checked: m.on}),
+    make('span', {}, make('b', {textContent: m.title}), make('br'), make('small', {textContent: m.about})))));
+  if (now.found.length) {
+    $('found').hidden = false;
+    $('found').textContent = 'A model server answers on this computer: ' + now.found.map(s => `${s.base} (${s.models.slice(0, 4).map(m => m.id).join(', ')})`).join('; ') + '. You can use it: choose "A model server you already run".';
+  }
+  const first = now.server.base ? null : now.found[0];
+  $('base').value = now.server.base || first?.base || '';
+  $('model').value = now.server.name;
+  $('context').value = now.server.context;
+  if (first) fill(first.models);
+  if (now.server.has_key) $('serverKeyNote').textContent = 'There is one already. Leave this empty to keep it for the same address.';
+  $('name').value = now.name === 'Operator' ? '' : now.name;
+  $('timezone').value = now.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  $('zones').append(...(Intl.supportedValuesOf?.('timeZone') || []).map(z => new Option('', z)));
+  $('jobsBox').hidden = !now.new;
+  $('save').textContent = now.new ? 'Install' : 'Save and restart';
+  chosen();
+  $('form').hidden = $('bar').hidden = false;
+})();
+</script>
+</body>
+</html>

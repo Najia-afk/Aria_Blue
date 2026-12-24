@@ -538,7 +538,8 @@ def mind_files_page(root: Path) -> str:
     agents, jobs = _agents(root), _jobs(root)
     default = _names_in(root / "aria_engine/prompts.py", "MIND_FILE_SECTIONS")
     boot = _names_in(mind / "startup.py", "docs_in_order")
-    sizes = {path.name: path.stat().st_size for path in sorted(mind.glob("*.md")) if path.name != "README.md"}
+    # Counted as the repository holds the file: a checkout on Windows adds a character to each line.
+    sizes = {path.name: len(path.read_bytes().replace(b"\r\n", b"\n")) for path in sorted(mind.glob("*.md")) if path.name != "README.md"}
     rows = [[f"`{name}`", _size(size), _code(agent for agent, files in agents.items() if name in files) or "no agent",
              "yes" if name in boot else "no", _code(job["name"] for job in jobs if name in job.get("text", ""))]
             for name, size in sizes.items()]

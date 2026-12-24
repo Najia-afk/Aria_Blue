@@ -1,5 +1,5 @@
 # AUTO-GENERATED from aria_models/models.yaml
-# Source SHA-256: 8d097924534247c290ec1c0d43fc72af946bbf6331529e0c21da1f7631985524
+# Source SHA-256: d4470ece9f0c76b924ad7e38d272ae96291f0fd7935dc9a59e7976207e568fef
 # Do not hand-edit model_list — edit models.yaml and re-run:
 #   python scripts/generate_litellm_config.py
 
@@ -30,6 +30,44 @@ model_list:
       api_key: os.environ/OPEN_ROUTER_KEY
     model_info:
       max_tokens: 262144
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  - model_name: strata_chat
+    litellm_params:
+      model: openai/qwen4-35b-a3b
+      api_base: os.environ/STRATA_API_BASE
+      api_key: os.environ/STRATA_API_KEY
+    model_info:
+      max_tokens: 131072
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  - model_name: own_chat
+    litellm_params:
+      model: os.environ/OWN_MODEL_ROUTE
+      api_base: os.environ/OWN_MODEL_API_BASE
+      api_key: os.environ/OWN_MODEL_API_KEY
+    model_info:
+      max_tokens: 131072
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  - model_name: ollama_sentiment
+    litellm_params:
+      model: "ollama/qwen2.5:0.5b"
+      api_base: os.environ/OLLAMA_API_BASE
+    model_info:
+      max_tokens: 32768
+      input_cost_per_token: 0
+      output_cost_per_token: 0
+
+  - model_name: ollama_embedding
+    litellm_params:
+      model: ollama/nomic-embed-text
+      api_base: os.environ/OLLAMA_API_BASE
+    model_info:
+      max_tokens: 8192
       input_cost_per_token: 0
       output_cost_per_token: 0
 

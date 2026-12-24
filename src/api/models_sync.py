@@ -2,7 +2,8 @@
 Sync models.yaml → llm_models DB table on startup.
 
 Idempotent: inserts and updates catalog models, and removes rows no longer in the catalog.
-Respects ``app_managed`` for catalog rows — edited rows are skipped unless ``force=True``.
+Respects ``app_managed``: a row edited in the app is skipped unless ``force=True``, and a model
+added in the app stays, forced or not: the catalog has nothing to put in its place.
 Called from main.py lifespan.
 """
 import logging
@@ -23,11 +24,12 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
 
     Returns counts for inserted, updated, skipped, removed, and total catalog rows.
     """
+    from aria_engine.catalog_overlay import is_added
     from db.models import LlmModelEntry
 
     # Load catalog from disk
     try:
-        from aria_models.loader import reload_models
+        from aria_models.loader import load_base_catalog
     except ImportError:
         # Fallback: load directly from file
         import json
@@ -44,9 +46,9 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
         except json.JSONDecodeError:
             import yaml
             catalog = yaml.safe_load(content) or {}
-        reload_models = lambda: catalog  # noqa: E731
+        load_base_catalog = lambda: catalog  # noqa: E731
 
-    catalog = reload_models()
+    catalog = load_base_catalog()
     models_raw: dict[str, Any] = catalog.get("models", {})
 
     if not models_raw:
@@ -63,7 +65,7 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
         catalog_ids = set(models_raw)
         stale = await db.execute(select(LlmModelEntry))
         for row in stale.scalars().all():
-            if row.id not in catalog_ids:
+            if row.id not in catalog_ids and not is_added(row):
                 await db.delete(row)
                 deleted += 1
 
@@ -108,6 +110,7 @@ async def sync_models_from_yaml(db_factory, *, force: bool = False) -> dict[str,
             else:
                 for k, v in values.items():
                     setattr(row, k, v)
+                row.app_managed = False
                 row.updated_at = datetime.now(timezone.utc)
                 updated += 1
 

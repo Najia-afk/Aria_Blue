@@ -84,6 +84,20 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### Unreleased
+
+From 4.4.0: take the new compose file, then recreate `litellm`, `aria-browser`, `aria-api`, `aria-engine` and `aria-brain`. No image has to be rebuilt, no schema step runs.
+
+- **Nothing changes unasked.** Without `ARIA_MODEL_SETUP` the models are the ones of before (`openrouter-mlx`); without `ARIA_MODULES` every
+  part is on. To choose, run `install.ps1` or `./install.sh`, or write the two lines yourself.
+- **If you had uncommented the Ollama examples** in `aria_models/models.yaml`: take the new file and set `ARIA_MODEL_SETUP=openrouter-ollama` and
+  `COMPOSE_PROFILES=local-models`. The models are the same ones, so stored memories stay readable.
+- **What is edited in the app now stays.** Agents, models and jobs changed on their pages keep the change at a start. A job you changed there before this
+  version was overwritten at each start: it has the values of the file.
+- **The Models page now changes what runs.** A model edited there earlier, without effect until now, takes effect: look for the badge *edited*, and press *Reset* where
+  you do not want it.
+- Scores of agents start to count failed calls: they may go down for a while.
+
 ### 4.4.0 (23 December 2026)
 
 From 4.3.1: recreate `traefik` and `aria-api` with the new compose file, and restart engine and brain. If you use the editor access, set

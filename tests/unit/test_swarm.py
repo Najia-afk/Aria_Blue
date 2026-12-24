@@ -9,9 +9,9 @@ Tests cover:
 - SwarmResult.vote_count property
 - SwarmResult.to_dict() structure and key presence
 - SwarmOrchestrator._parse_vote() — explicit [VOTE:] tags
-- SwarmOrchestrator._parse_vote() — heuristic fallback from sentiment words
+- SwarmOrchestrator._parse_vote() — prose is never read as a vote
 - SwarmOrchestrator._parse_vote() — confidence clamping (0-1)
-- SwarmOrchestrator._calculate_consensus() — majority + weighted confidence
+- SwarmOrchestrator._calculate_consensus() — share of agreeing votes + confidence
 - SwarmOrchestrator._calculate_consensus() — empty input
 - SwarmOrchestrator._calculate_consensus() — unanimous result = 1.0
 - SwarmOrchestrator._build_trail() — empty votes
@@ -199,31 +199,34 @@ def test_parse_vote_confidence_clamped_below_zero():
     assert conf >= 0.0
 
 
-def test_parse_vote_heuristic_agree_words():
+@pytest.mark.parametrize("text", [
+    "I definitely agree, this is exactly correct and absolutely right.",
+    "No, however useful, but instead we should do X.",
+    "This is an observation about the topic.",
+    "Reply with [VOTE: agree|disagree|extend|pivot].",
+    "[VOTE: agree] or rather [VOTE: pivot]",
+])
+def test_an_answer_without_one_clear_tag_is_no_vote(text):
+    assert _make_orchestrator()._parse_vote(text) == ("none", 0.0)
+
+
+def test_prose_does_not_change_a_tagged_vote():
     orch = _make_orchestrator()
-    vote, conf = orch._parse_vote("I definitely agree, this is exactly correct and absolutely right.")
-    assert vote == "agree"
-    assert conf > 0.5
+    assert orch._parse_vote("[VOTE: agree] But no, however wrong it looks, instead of X.") == ("agree", 0.5)
 
 
-def test_parse_vote_heuristic_disagree_words():
-    orch = _make_orchestrator()
-    vote, conf = orch._parse_vote("I disagree. This is wrong and incorrect, but instead we should do X.")
-    assert vote == "disagree"
-    assert conf > 0.5
-
-
-def test_parse_vote_no_tag_defaults_to_extend():
-    orch = _make_orchestrator()
-    # Neutral content — no strong signal
-    vote, conf = orch._parse_vote("This is an observation about the topic.")
-    # Default when no clear signal is "extend" with confidence 0.5
-    assert conf == 0.5
+@pytest.mark.parametrize("text", [
+    "[vote:DISAGREE] [Confidence : 0.7]",
+    "**[ VOTE : Disagree ]** **[CONFIDENCE: 0.7]**",
+    "[VOTE: **disagree**] [CONFIDENCE: `0.7`]",
+    "Too early.\n- **VOTE:** disagree\n- **CONFIDENCE:** 0.7",
+])
+def test_harmless_variations_of_the_tags_are_read(text):
+    assert _make_orchestrator()._parse_vote(text) == ("disagree", 0.7)
 
 
 def test_parse_vote_invalid_confidence_falls_back():
     orch = _make_orchestrator()
-    # Use extend tag (no heuristic agree/disagree words) with a non-numeric confidence
     _, conf = orch._parse_vote("[VOTE: extend] [CONFIDENCE: xyz-invalid]")
     assert conf == 0.5
 
@@ -264,6 +267,28 @@ def test_calculate_consensus_three_agree_one_dissent():
     score = orch._calculate_consensus(votes)
     # Majority (75%) agree → score should exceed threshold
     assert score > DEFAULT_CONSENSUS_THRESHOLD
+
+
+def test_untagged_answers_never_converge():
+    votes = [_vote("a", vote="none", confidence=0.0), _vote("b", vote="none", confidence=0.0)]
+    assert _make_orchestrator()._calculate_consensus(votes) == 0.0
+
+
+@pytest.mark.parametrize("kind", ["pivot", "disagree"])
+def test_unanimous_opposition_is_no_consensus(kind):
+    votes = [_vote(name, vote=kind, confidence=1.0) for name in "abc"]
+    assert _make_orchestrator()._calculate_consensus(votes) == 0.0
+
+
+@pytest.mark.parametrize("others", [[], [_vote("b", vote="none", confidence=0.0)]])
+def test_one_confident_voice_of_two_is_no_consensus(others):
+    votes = [_vote("a", confidence=1.0), *others]
+    assert _make_orchestrator()._calculate_consensus(votes, 2) < DEFAULT_CONSENSUS_THRESHOLD
+
+
+def test_extend_agrees_with_agree():
+    votes = [_vote("a", vote="agree", confidence=0.8), _vote("b", vote="extend", confidence=0.8)]
+    assert _make_orchestrator()._calculate_consensus(votes) == pytest.approx(0.92)
 
 
 def test_calculate_consensus_score_between_0_and_1():
@@ -522,3 +547,72 @@ async def test_run_iteration_keeps_fast_votes_when_one_agent_times_out():
 
     assert [vote.agent_id for vote in votes] == ["fast"]
 
+
+def _executing(answers) -> SwarmOrchestrator:
+    """An orchestrator without a database whose agents answer what ``answers`` holds for them."""
+    async def process(agent_id, message, session_id):
+        prompts.append(message)
+        answer = answers[agent_id]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    prompts: list[str] = []
+    orch = _make_orchestrator()
+    orch.prompts = prompts
+    orch._create_session = AsyncMock()
+    orch._persist_message = AsyncMock()
+    orch._get_pheromone_weights = AsyncMock(return_value={})
+    orch._pool.process_with_agent = process
+    orch._router.update_scores = AsyncMock()
+    return orch
+
+
+@pytest.mark.asyncio
+async def test_a_failed_agent_is_neither_opinion_nor_credited_and_holds_consensus_back():
+    orch = _executing({
+        "good": {"content": "Do it. [VOTE: agree] [CONFIDENCE: 1.0]", "input_tokens": 900, "output_tokens": 100},
+        "dead": RuntimeError("yes I definitely agree"),
+    })
+
+    result = await orch.execute("topic", ["good", "dead"], max_iterations=2)
+
+    assert not result.converged and result.iterations == 2
+    assert {(v.agent_id, v.vote) for v in result.votes} == {("good", "agree"), ("dead", "none")}
+    assert result.vote_count == 4 and result.to_dict()["votes"][1]["vote"] == "none"
+    assert len(orch.prompts) == 5 and not any("definitely agree" in prompt for prompt in orch.prompts)
+    credited = {call.kwargs["agent_id"]: call.kwargs for call in orch._router.update_scores.await_args_list}
+    assert (credited["good"]["success"], credited["good"]["tokens"]) == (True, 1000)
+    assert (credited["dead"]["success"], credited["dead"]["tokens"]) == (False, None)
+
+
+@pytest.mark.asyncio
+async def test_a_swarm_in_which_nobody_answered_asks_nobody_for_a_consensus():
+    orch = _executing({"a": RuntimeError("down"), "b": {"content": ""}})
+
+    result = await orch.execute("topic", ["a", "b"], max_iterations=1)
+
+    assert len(orch.prompts) == 2
+    assert result.consensus == "(No votes to synthesize)" and not result.converged
+
+
+@pytest.mark.asyncio
+async def test_a_stored_score_of_zero_is_a_weight_of_zero(monkeypatch):
+    import aria_engine.swarm as swarm
+
+    class Session:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *_):
+            return False
+
+        async def execute(self, _statement):
+            from types import SimpleNamespace
+            return [SimpleNamespace(agent_id="worst", pheromone_score=0)]
+
+    orch = _make_orchestrator()
+    orch._async_session = Session
+    monkeypatch.setattr(swarm, "select", MagicMock())
+
+    assert await orch._get_pheromone_weights(["worst", "new"]) == {"worst": 0.0, "new": 0.5}

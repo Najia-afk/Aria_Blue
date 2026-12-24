@@ -57,6 +57,17 @@
    ]
   },
   {
+   "digest": "sha256:c68fb8aff36cdc62dd0691d28fbf1c1b915db94ee6d9d6b860740c8484df8a65",
+   "kind": "image",
+   "licence": "MIT",
+   "licence_source": "src/api/data/component_policy.yaml: https://github.com/Niko1221/Strata/blob/main/LICENSE (2026-12-24)",
+   "name": "ghcr.io/niko1221/strata",
+   "version": "0.2.41-cuda13",
+   "where": [
+    "stacks/brain/docker-compose.yml: aria-strata"
+   ]
+  },
+  {
    "digest": "sha256:121a7a9ece6dc10b969f1f96eed64b4f07dfac0d0b8abc070f7cb83bbde86f63",
    "kind": "image",
    "licence": null,
@@ -162,6 +173,28 @@
   {
    "digest": "",
    "kind": "model",
+   "licence": "Apache-2.0",
+   "licence_source": "src/api/data/component_policy.yaml: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5 (2026-12-19)",
+   "name": "ollama_embedding",
+   "version": "ollama/nomic-embed-text",
+   "where": [
+    "aria_models/models.yaml"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "model",
+   "licence": null,
+   "licence_source": "to confirm",
+   "name": "ollama_sentiment",
+   "version": "ollama/qwen2.5:0.5b",
+   "where": [
+    "aria_models/models.yaml"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "model",
    "licence": null,
    "licence_source": "to confirm",
    "name": "openrouter_free",
@@ -175,8 +208,30 @@
    "kind": "model",
    "licence": null,
    "licence_source": "to confirm",
+   "name": "own_chat",
+   "version": "os.environ/OWN_MODEL_ROUTE",
+   "where": [
+    "aria_models/models.yaml"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "model",
+   "licence": null,
+   "licence_source": "to confirm",
    "name": "sentiment_local",
    "version": "openai/mlx-community/Qwen3.5-4B-MLX-4bit",
+   "where": [
+    "aria_models/models.yaml"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "model",
+   "licence": "Apache-2.0",
+   "licence_source": "src/api/data/component_policy.yaml: https://huggingface.co/Qwen/Qwen4-35B-A3B (2026-12-24)",
+   "name": "strata_chat",
+   "version": "openai/qwen4-35b-a3b",
    "where": [
     "aria_models/models.yaml"
    ]

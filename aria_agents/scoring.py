@@ -15,17 +15,18 @@ Architecture note (A-01 — dual scoring):
     This module provides IN-MEMORY / FILE-backed pheromone scoring used by
     ``aria_agents.coordinator`` for fast, in-process agent-selection decisions.
 
-    ``aria_engine.routing`` maintains a SEPARATE DB-backed pheromone table
-    (``engine_agent_pheromones``) used for live routing weight updates that
-    survive restarts across the engine process.
+    ``aria_engine.routing`` keeps a SEPARATE score per agent in the database
+    (``aria_engine.agent_state.pheromone_score``), used for live routing. Only
+    the score is stored there, not its records: after a restart the router
+    starts from it with ``prior_records`` and blends new results into it.
 
     Both layers are intentional:
     - scoring.py  → fast, in-memory, coordinator-scope decisions
     - routing.py  → persistent, DB-backed, cross-restart routing memory
 
-    Scores CAN diverge after a restart (file-backed scores reload, DB scores
-    are independent). Unification is a future sprint item (requires schema
-    migration + coordinator refactor to delegate to routing.py).
+    Scores CAN diverge (each layer sees only its own interactions).
+    Unification is a future sprint item (requires schema migration +
+    coordinator refactor to delegate to routing.py).
 """
 import json
 import logging
@@ -41,10 +42,40 @@ from aria_engine.limits import LIMITS
 DECAY_FACTOR = LIMITS.decay_factor
 WEIGHTS = {"success": 0.6, "speed": 0.3, "cost": 0.1}
 COLD_START_SCORE = LIMITS.cold_start_score
+NEUTRAL_COST_SCORE = 0.5     # cost not known: neither cheap nor expensive
+TOKEN_COST_CAP = 20_000      # tokens of one answer, prompt included, that count as the highest cost
+PRIOR_RECORDS = 10           # how many records a score without its records stands for
 
 # Where to persist scores across restarts
 _SCORES_FILE = "pheromone_scores.json"
 _MEMORIES_PATH = os.environ.get("ARIA_MEMORIES_PATH", "/app/aria_memories")
+
+
+def normalized_token_cost(tokens: int | None) -> float | None:
+    """Tokens of one answer as a cost between 0 and 1; None when they are not known."""
+    if not tokens or tokens < 0:
+        return None
+    return min(tokens / TOKEN_COST_CAP, 1.0)
+
+
+def cost_score_of(token_cost: float | None) -> float:
+    """Cheaper is higher; a cost nobody measured is neutral, not perfect."""
+    if token_cost is None:
+        return NEUTRAL_COST_SCORE
+    return 1.0 - min(max(token_cost, 0.0), 1.0)
+
+
+def prior_records(score: float | None) -> list[dict[str, Any]]:
+    """Records that stand for a stored score whose own records are gone.
+
+    The cold-start score is what an agent without any history holds, so it stands for nothing.
+    """
+    if score is None or float(score) == COLD_START_SCORE:
+        return []
+    score = float(score)
+    record = {"success": score, "speed_score": score, "cost_score": score,
+              "created_at": datetime.now(timezone.utc).isoformat()}
+    return [record] * PRIOR_RECORDS
 
 
 def compute_pheromone(records: list[dict]) -> float:
@@ -124,7 +155,7 @@ class PerformanceTracker:
         agent_id: str,
         success: bool,
         duration_ms: int,
-        token_cost: float = 0.0,
+        token_cost: float | None = None,
         task_type: str = "general",
     ) -> float:
         """
@@ -134,7 +165,7 @@ class PerformanceTracker:
             agent_id: Which agent performed the task
             success: Did it succeed?
             duration_ms: How long it took
-            token_cost: Token cost (normalized 0-1, lower is better)
+            token_cost: Token cost (normalized 0-1, lower is better); None when not known
             task_type: Category of task for future task-specific routing
             
         Returns:
@@ -143,8 +174,7 @@ class PerformanceTracker:
         # Compute normalized speed score (faster = higher, cap at 30s)
         speed_score = max(0.0, 1.0 - (duration_ms / 30000))
         
-        # Compute normalized cost score (cheaper = higher)
-        cost_score = max(0.0, 1.0 - min(token_cost, 1.0))
+        cost_score = cost_score_of(token_cost)
         
         record = {
             "success": success,

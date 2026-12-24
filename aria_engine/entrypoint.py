@@ -35,6 +35,7 @@ class AriaEngine:
         self._ticket_executor = None
         self._cache_snapshots = None
         self._cache_snapshots_task = None
+        self._catalog_task = None
         self._agent_pool = None
         self._health_server = None
         self._db_engine = None
@@ -65,6 +66,12 @@ class AriaEngine:
 
         # Phase 2: Schema bootstrapping handled by ensure_schema() in API lifespan
         logger.info("✅ Phase 2: Schema ready (ORM-driven)")
+
+        # What the owner changed on the Models page, before anything asks which model is the primary
+        from aria_engine import catalog_overlay
+        catalog_overlay.follow(self.config)
+        await catalog_overlay.refresh(self._db_engine)
+        self._catalog_task = asyncio.create_task(catalog_overlay.keep_fresh(self._db_engine, changed=self._reload_agents))
 
         # Phase 3: Load agent state from DB
         await self._init_agents()
@@ -127,6 +134,10 @@ class AriaEngine:
             db_engine=self._db_engine,
         )
         await self._agent_pool.load_agents()
+
+    async def _reload_agents(self):
+        if self._agent_pool is not None:
+            await self._agent_pool.load_agents()
 
     async def _init_scheduler(self):
         """Start APScheduler with PostgreSQL job store."""
@@ -191,6 +202,8 @@ class AriaEngine:
 
     async def _cleanup(self):
         """Graceful shutdown."""
+        if self._catalog_task:
+            self._catalog_task.cancel()
         if self._ticket_executor:
             await self._ticket_executor.stop()
         if self._scheduler:

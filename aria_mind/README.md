@@ -38,7 +38,7 @@ Boot check: `startup.py` refuses to start without the file.
 
 | Agent | Declared mind files | Listed checkout file sizes |
 |---|---|---|
-| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 83.8 KB |
+| `aria` | `IDENTITY.md`, `SOUL.md`, `SKILLS.md`, `TOOLS.md`, `MEMORY.md`, `GOALS.md`, `AGENTS.md`, `SECURITY.md` | 83.9 KB |
 | `devops` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SECURITY.md` | 33.9 KB |
 | `analyst` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `MEMORY.md` | 29.1 KB |
 | `creator` | `IDENTITY.md`, `SOUL.md`, `TOOLS.md`, `SKILLS.md` | 32.2 KB |

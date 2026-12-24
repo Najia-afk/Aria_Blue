@@ -482,6 +482,21 @@ async def test_sync_keeps_app_managed_skills_even_when_tickets_is_declared(agent
         assert agents.rows[name].metadata_json == {"exclude_skills": ["browser"]}
 
 
+@pytest.mark.asyncio
+async def test_a_row_the_database_script_made_without_skills_gets_the_declared_ones(agents, registry):
+    """A new installation: stacks/brain/init-scripts makes the row of aria before the first sync."""
+    import agents_sync
+
+    [declared] = [a for a in agents_sync.declared_agents().values() if a["parent_agent_id"] is None]
+    agents.add(_AgentRow(agent_id=declared["agent_id"], app_managed=False, skills=[], metadata_json={}))
+    await agents_sync.sync_agents_from_markdown(lambda: agents)
+    row = agents.rows[declared["agent_id"]]
+    assert set(declared["skills"]) <= set(row.skills)
+    row.skills = [*row.skills, "added_by_hand"]
+    await agents_sync.sync_agents_from_markdown(lambda: agents)
+    assert "added_by_hand" in row.skills and len(row.skills) == len(set(row.skills))
+
+
 async def _update(agent_id, **fields):
     from routers.agents_crud import AgentUpdate, update_agent_db
 

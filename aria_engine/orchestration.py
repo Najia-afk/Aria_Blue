@@ -282,11 +282,16 @@ async def newest_round(db, entry: Any) -> Any:
     """The entry that holds the task now: a long one is a row of entries, each a round of the same session."""
     from db.models import TicketQueueEntry as Entry
 
+    seen = {str(entry.id)} if entry is not None else set()
     for _ in range(500):
         following = state_of(entry).get("continued")
-        if not following:
+        if not following or following in seen:
             break
-        entry = await db.get(Entry, uuid.UUID(following), populate_existing=True) or entry
+        seen.add(following)
+        newer = await db.get(Entry, uuid.UUID(following), populate_existing=True)
+        if newer is None:
+            break
+        entry = newer
     return entry
 
 

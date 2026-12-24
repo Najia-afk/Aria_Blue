@@ -9,7 +9,7 @@ One exception: ``isolated`` and the skills of an isolated agent are declared
 in AGENTS.md only, so they are written on every row, app-managed or not.
 
 When ``ARIA_SKILL_AUTO_WIRE=true`` (default), the ``skills`` column is
-NOT overwritten on existing rows — the auto-wiring engine in
+only added to, NOT overwritten, on existing rows — the auto-wiring engine in
 ToolRegistry.build_agent_skill_map() manages it instead.
 """
 import logging
@@ -268,6 +268,11 @@ async def sync_agents_from_markdown(
                 existing.focus_type = agent["focus_type"]
                 if not auto_wire or agent["isolated"]:
                     existing.skills = agent["skills"]
+                else:
+                    # The row of aria is made by the database script, without skills: what the file declares is
+                    # added to it. The wiring takes nothing of it away.
+                    held = existing.skills or []
+                    existing.skills = [*held, *(skill for skill in agent["skills"] if skill not in held)]
                 existing.capabilities = agent["capabilities"]
                 existing.timeout_seconds = agent["timeout_seconds"]
                 existing.rate_limit = agent["rate_limit"]
@@ -280,6 +285,7 @@ async def sync_agents_from_markdown(
                 else:
                     meta.pop("isolated", None)
                 existing.metadata_json = meta
+                existing.app_managed = False
                 existing.updated_at = now
                 updated += 1
             else:

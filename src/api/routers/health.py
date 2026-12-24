@@ -232,11 +232,13 @@ async def api_status():
                     logger.warning("Service probe future error: %s", e)
                     results[future_map[future]] = {
                         "status": "down", "code": None, "error": "timeout",
+                        "optional": future_map[future] in OPTIONAL_SERVICE_IDS,
                     }
             for future in not_done:
                 future.cancel()
                 results[future_map[future]] = {
                     "status": "down", "code": None, "error": "timeout",
+                    "optional": future_map[future] in OPTIONAL_SERVICE_IDS,
                 }
         finally:
             pool.shutdown(wait=False, cancel_futures=True)

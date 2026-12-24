@@ -332,6 +332,25 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
     return out
 
 
+def beside_the_quota(numbers: dict[str, Any], unmetered: list[str], *, first: bool) -> dict[str, Any]:
+    """The numbers when general work can also go to models that draw on no quota (a model of the owner's own).
+
+    A cycle then always starts: what the quota does not cover is answered by them. ``first``: they are
+    asked before the free models of the quota, so nothing of a normal day is counted at all.
+    """
+    if not unmetered:
+        return numbers
+    from aria_models.loader import get_model_display_name
+
+    names = ", ".join(get_model_display_name(name) for name in unmetered)
+    said = (f"Your requests go to {names}: no daily limit, nothing is counted. "
+            "The numbers that follow are the free cloud quota, used only when that model fails. " if first else
+            f"When this quota is used up, {names} answers instead, without a limit. ")
+    moved = numbers.get("moved")
+    return {**numbers, "start": True, "skip_text": "", "unmetered": unmetered, "text": said + numbers["text"],
+            **({"moved": {**moved, "start_held": True}} if moved else {})}
+
+
 async def ask_provider(url: str, headers: dict[str, str], timeout: float) -> tuple[int, Any]:
     """One GET: (status, parsed JSON or None). The only outbound call of the allowance."""
     import httpx
@@ -565,8 +584,10 @@ class Allowance:
             counts = await self._counts(conn, aliases, now - now % DAY)
             cycle = await self._cycle(conn, settings, aliases, now)
         blocked_until, blocked_rule = self._gateway.quota_block(key)
-        return balance(settings, self._report, counts, now, current=self._current(settings, now), cycle=cycle,
-                       blocked_until=blocked_until, blocked_rule=blocked_rule, moves=await self._moves(now))
+        numbers = balance(settings, self._report, counts, now, current=self._current(settings, now), cycle=cycle,
+                          blocked_until=blocked_until, blocked_rule=blocked_rule, moves=await self._moves(now))
+        return beside_the_quota(numbers, self._gateway.unmetered_models(key),
+                                first=self._gateway._quota_policy_key(self._gateway._build_model_candidates(None)[0]) != key)
 
     async def cycle_line(self) -> str:
         """The labelled line for the prompt of a cycle that is about to start; "" without an allowance block."""

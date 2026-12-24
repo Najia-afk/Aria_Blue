@@ -34,11 +34,175 @@ routing:
   timeout: 300
   retries: 2
 
-# Select one configured implementation per task. Optional Ollama examples appear below.
+# Select one configured implementation per task. A setup (below) may select another.
 task_models:
   sentiment: sentiment_local
   embedding: embedding
 
+# ═══════════════════════════════════════════════════════════════════
+# Setups: which models one installation runs. ARIA_MODEL_SETUP in stacks/brain/.env names one;
+# empty = `default_setup`, which is this file as it is written. The installer (install.ps1,
+# install.sh) offers these and writes the name. Applied by aria_models.loader.load_catalog().
+#
+#   models    entries of `optional_models` that join `models`
+#   without   entries of `models` this setup has no server for
+#   primary, sentiment, embedding   who does the task; left out = as written above
+#   fallbacks asked in this order when the primary fails or its quota is used up. One whose
+#             key (os.environ/NAME) is not set is left out.
+#   profiles  compose profiles the setup starts (COMPOSE_PROFILES)
+#   needs     what the installer checks: nvidia_vram_gb, driver, docker_ram_gb, disk_gb, key, os;
+#             server: it asks for the address of a model server (OWN_MODEL_* in stacks/brain/.env)
+# What the owner changes on the Models page is laid over this, from the database
+# (aria_engine/catalog_overlay.py), and "Reload from YAML" takes it away again.
+# ═══════════════════════════════════════════════════════════════════
+default_setup: openrouter-mlx
+setups:
+  openrouter-mlx:
+    title: Mac with an Apple chip
+    about: Free cloud models for the chat, a small MLX server on the Mac for memory and mood.
+    needs: {os: darwin, key: OPEN_ROUTER_KEY}
+  openrouter-ollama:
+    title: Free cloud chat, small local helpers
+    about: Free cloud models for the chat (OpenRouter), Ollama in a container for memory and mood. Runs on any computer.
+    models: [ollama_embedding, ollama_sentiment]
+    without: [sentiment_local, embedding]
+    sentiment: ollama_sentiment
+    embedding: ollama_embedding
+    profiles: [local-models]
+    needs: {docker_ram_gb: 10, disk_gb: 25, key: OPEN_ROUTER_KEY}
+  strata:
+    title: Everything on this computer (NVIDIA card)
+    about: Qwen4 on your own card for the chat, with no daily limit. Free cloud models step in only when a key is set and the card fails.
+    models: [strata_chat, ollama_embedding]
+    without: [sentiment_local, embedding]
+    primary: strata_chat
+    sentiment: strata_chat
+    embedding: ollama_embedding
+    fallbacks: [openrouter_free]
+    profiles: [strata, local-models]
+    needs: {nvidia_vram_gb: 11, driver: 580, docker_ram_gb: 28, disk_gb: 60}
+  openrouter-strata:
+    title: Free cloud chat, your NVIDIA card when the free quota is used up
+    about: Free cloud models first; Qwen4 on your own card answers when they fail or the day's free requests are gone.
+    models: [strata_chat, ollama_embedding]
+    without: [sentiment_local, embedding]
+    sentiment: strata_chat
+    embedding: ollama_embedding
+    fallbacks: [strata_chat]
+    profiles: [strata, local-models]
+    needs: {nvidia_vram_gb: 11, driver: 580, docker_ram_gb: 28, disk_gb: 60, key: OPEN_ROUTER_KEY}
+  own-server:
+    title: A model server you already run
+    about: LM Studio, vLLM, llama.cpp, Ollama, Strata, on this computer or another one. Anything that speaks the OpenAI protocol. Free cloud models step in only when a key is set and your server fails.
+    models: [own_chat, ollama_embedding]
+    without: [sentiment_local, embedding]
+    primary: own_chat
+    sentiment: own_chat
+    embedding: ollama_embedding
+    fallbacks: [openrouter_free]
+    profiles: [local-models]
+    needs: {docker_ram_gb: 10, disk_gb: 25, server: true}
+  openrouter-own-server:
+    title: Free cloud chat, your own model server when the free quota is used up
+    about: Free cloud models first; the server you already run answers when they fail or the day's free requests are gone.
+    models: [own_chat, ollama_embedding]
+    without: [sentiment_local, embedding]
+    sentiment: own_chat
+    embedding: ollama_embedding
+    fallbacks: [own_chat]
+    profiles: [local-models]
+    needs: {docker_ram_gb: 10, disk_gb: 25, server: true, key: OPEN_ROUTER_KEY}
+
+# Models a setup can bring in. Same fields as `models`. Switching the embedding model changes the
+# vector space: memories already stored need scripts/reembed_vectors.py.
+optional_models:
+  strata_chat:
+    provider: litellm
+    name: Qwen4 35B-A3B (Strata Local)
+    alias: Qwen4 35B-A3B (Strata Local)
+    _note: 'Runs on the NVIDIA card of this computer (compose profile "strata"). No quota, one card: long prompts wait for each other.'
+    tier: local
+    reasoning: true
+    tool_calling: true
+    input: [text]
+    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
+    contextWindow: 131072
+    safe_prompt_tokens: 112000
+    context_env: STRATA_CONTEXT    # when set, this setting decides both numbers above
+    maxTokens: 8192
+    routeSkill: litellm
+    litellm:
+      model: openai/qwen4-35b-a3b
+      api_base: os.environ/STRATA_API_BASE
+      api_key: os.environ/STRATA_API_KEY
+    provider_label: local/strata
+
+  # The server of the owner: its address, the name of its model and its key are settings, not facts of this file.
+  own_chat:
+    provider: litellm
+    name: Self-hosted Model Server
+    alias: Self-hosted Model Server
+    _note: 'Whatever OWN_MODEL_API_BASE points at. No quota. It must support tool calls: Aria works with tools.'
+    tier: local
+    reasoning: true
+    tool_calling: true
+    input: [text]
+    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
+    contextWindow: 131072
+    safe_prompt_tokens: 112000
+    context_env: OWN_MODEL_CONTEXT
+    maxTokens: 8192
+    routeSkill: litellm
+    litellm:
+      model: os.environ/OWN_MODEL_ROUTE    # openai/<OWN_MODEL_NAME>, put together in docker-compose.yml
+      api_base: os.environ/OWN_MODEL_API_BASE
+      api_key: os.environ/OWN_MODEL_API_KEY
+    provider_label: local/self-hosted
+
+  ollama_sentiment:
+    provider: litellm
+    name: Qwen2.5 0.5B (Ollama Local)
+    alias: Qwen2.5 0.5B (Ollama Local)
+    tier: local
+    tasks: [sentiment, ollama_default]
+    reasoning: false
+    input: [text]
+    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
+    contextWindow: 32768
+    maxTokens: 512
+    routeSkill: litellm
+    litellm:
+      model: ollama/qwen2.5:0.5b
+      api_base: os.environ/OLLAMA_API_BASE
+    provider_label: local/ollama
+    profiles:
+      sentiment: {temperature: 0.2, max_tokens: 256}
+
+  ollama_embedding:
+    provider: litellm
+    name: Nomic Embed Text (Ollama Local)
+    alias: Nomic Embed Text (Ollama Local)
+    tier: local
+    tasks: [embedding]
+    type: embedding
+    reasoning: false
+    input: [text]
+    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
+    dimensions: 768
+    embedding_space: nomic-embed-text-768d-v1
+    contextWindow: 8192
+    maxTokens: 0
+    routeSkill: litellm
+    purpose: semantic memory search
+    use_for: [embedding]
+    prompts: {query: 'search_query: ', document: 'search_document: ', similarity: 'classification: '}
+    litellm:
+      model: ollama/nomic-embed-text
+      api_base: os.environ/OLLAMA_API_BASE
+    provider_label: local/ollama
+    thinking_params: {}
+    profiles:
+      embedding: {max_tokens: 0}
 # Which model answered (19 December 2026). Every model call passes the LiteLLM service, and the
 # service returns the name that was asked for, not the model a provider's router chose (LiteLLM
 # issue 22709, present in the version installed). A provider that can say which model gave an
@@ -254,39 +418,6 @@ models:
       data: {temperature: 0.3, max_tokens: 4096}
       trader: {temperature: 0.4, max_tokens: 4096}
       research: {temperature: 0.2, max_tokens: 8192}
-
-  # Optional Ollama examples: uncomment both blocks and select their IDs in
-  # task_models. Switching embedding spaces requires a planned vector migration.
-  # ollama_sentiment:
-  #   provider: litellm
-  #   name: Ollama Sentiment Model (Local)
-  #   alias: Ollama Sentiment Model (Local)
-  #   tier: local
-  #   tasks: [sentiment, ollama_default]
-  #   contextWindow: 32768
-  #   maxTokens: 512
-  #   litellm:
-  #     model: ollama/qwen2.5:0.5b
-  #     api_base: os.environ/OLLAMA_API_BASE
-  #   provider_label: local/ollama
-  #   profiles: {sentiment: {temperature: 0.2, max_tokens: 256}}
-  # ollama_embedding:
-  #   provider: litellm
-  #   name: Nomic Embed Text (Optional Ollama)
-  #   alias: Nomic Embed Text (Optional Ollama)
-  #   tier: local
-  #   tasks: [embedding]
-  #   type: embedding
-  #   dimensions: 768
-  #   embedding_space: nomic-embed-text-768d-v1
-  #   contextWindow: 8192
-  #   maxTokens: 0
-  #   prompts: {query: 'search_query: ', document: 'search_document: ', similarity: 'classification: '}
-  #   litellm:
-  #     model: ollama/nomic-embed-text
-  #     api_base: os.environ/OLLAMA_API_BASE
-  #   provider_label: local/ollama
-  #   profiles: {embedding: {max_tokens: 0}}
 
   # Optional fixed free fallback: uncomment and replace the example model with
   # an available free model. It shares the OpenRouter account's free quota.

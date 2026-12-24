@@ -12,6 +12,28 @@ function escapeHtml(text) {
     return div.innerHTML.replace(/"/g, '&quot;').replace(/'/g, '&#039;');
 }
 
+// ── Select fields ───────────────────────────────────────────────────────────
+
+/**
+ * Show `value` in a select. A name with a route before it ("litellm/x") is the option "x", and the other
+ * way round. A value the list does not hold is added and named as such: a field is never silently blank,
+ * and saving the form never replaces what is stored.
+ */
+function setSelectValue(select, value, note = 'not in the list') {
+    const wanted = String(value ?? '');
+    const bare = text => text.split('/').slice(-1)[0];
+    const options = [...select.options];
+    const found = options.find(o => o.value === wanted) || (wanted && options.find(o => o.value && bare(o.value) === bare(wanted)));
+    if (!found && wanted) select.add(new Option(`${wanted} (${note})`, wanted));
+    select.value = found ? found.value : wanted;
+}
+
+/** A number from an input; `fallback` only when nothing usable was typed: 0 is a number. */
+function numberOr(text, fallback) {
+    const value = parseFloat(text);
+    return Number.isFinite(value) ? value : fallback;
+}
+
 // ── Schedules of jobs ────────────────────────────────────────────────────────
 
 /**

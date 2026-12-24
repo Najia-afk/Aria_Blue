@@ -1221,7 +1221,7 @@ async def get_swarm(session_id: str):
                     vote_type = vote_metadata.get("vote")
                     confidence = vote_metadata.get("confidence")
                     duration = vote_metadata.get("duration_ms")
-                    valid_vote = vote_type in ("agree", "disagree", "extend", "pivot")
+                    valid_vote = vote_type in ("agree", "disagree", "extend", "pivot", "none")
                     valid_confidence = _swarm_fraction(confidence)
                     valid_duration = _swarm_count(duration)
                     if any(key in vote_metadata for key in ("vote", "confidence", "duration_ms")) and not (

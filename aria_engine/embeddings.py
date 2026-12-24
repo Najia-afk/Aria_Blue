@@ -34,6 +34,7 @@ from aria_models.loader import (
     get_embedding_prompt,
     get_embedding_space,
     get_model_entry,
+    service_name,
 )
 from aria_engine.env import env
 
@@ -148,7 +149,7 @@ async def _request(
     async with httpx.AsyncClient() as client:
         response = await client.post(
             url,
-            json={"model": model, "input": prompt + bounded_text},
+            json={"model": service_name(model), "input": prompt + bounded_text},
             headers=headers,
             timeout=httpx.Timeout(timeout),
         )

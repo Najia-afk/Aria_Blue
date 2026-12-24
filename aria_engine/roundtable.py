@@ -49,6 +49,8 @@ class RoundtableTurn:
     round_number: int
     content: str
     duration_ms: int
+    failed: bool = False  # no answer: content says why, and is no contribution
+    tokens: int = 0       # 0: not known
     created_at: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
@@ -327,10 +329,13 @@ class Roundtable:
                 avg_ms = sum(t.duration_ms for t in agent_turns) // len(
                     agent_turns
                 )
+                answered = sum(1 for t in agent_turns if not t.failed)
+                spent = [t.tokens for t in agent_turns if t.tokens]
                 await self._router.update_scores(
                     agent_id=agent_id,
-                    success=True,
+                    success=answered * 2 > len(agent_turns),
                     duration_ms=avg_ms,
+                    tokens=sum(spent) // len(spent) if spent else None,
                 )
 
         logger.info(
@@ -377,11 +382,13 @@ class Roundtable:
             if metadata_marks_isolated(getattr(agent, "metadata", None)):
                 continue
             fp = getattr(agent, "_focus_profile", None)
-            delegation_level = (fp.get("delegation_level") if fp else None) or 2
+            delegation_level = fp.get("delegation_level") if fp else None
+            if delegation_level is None:
+                delegation_level = 2
             score = compute_specialty_match(topic, agent.focus_type or "")
 
             entry = (agent.agent_id, score, delegation_level)
-            if delegation_level == 1:
+            if delegation_level <= 1:
                 l1_entries.append(entry)
             elif delegation_level == 2:
                 l2_entries.append(entry)
@@ -511,6 +518,7 @@ class Roundtable:
     ) -> RoundtableTurn:
         """Get a single agent's response with timeout."""
         start = time.monotonic()
+        failed, tokens = False, 0
 
         try:
             response = await asyncio.wait_for(
@@ -521,10 +529,17 @@ class Roundtable:
                 ),
                 timeout=timeout,
             )
-            content = response.get("content", "") if isinstance(response, dict) else str(response)
+            if isinstance(response, dict):
+                content = response.get("content") or ""
+                tokens = (response.get("input_tokens") or 0) + (response.get("output_tokens") or 0)
+            else:
+                content = str(response)
+            failed = not content.strip()
         except asyncio.TimeoutError:
+            failed = True
             content = f"[{agent_id} timed out after {timeout}s]"
         except Exception as e:
+            failed = True
             content = f"[{agent_id} error: {e}]"
             logger.warning("Agent %s failed in round %d: %s", agent_id, round_number, e)
 
@@ -535,6 +550,8 @@ class Roundtable:
             round_number=round_number,
             content=content,
             duration_ms=duration_ms,
+            failed=failed,
+            tokens=tokens,
         )
 
         # Persist to DB
@@ -561,6 +578,10 @@ class Roundtable:
         Returns:
             Tuple of (synthesis text, duration_ms, chunk metadata).
         """
+        turns = [t for t in turns if not t.failed]
+        if not turns:
+            return self._fallback_synthesis(turns), 0, None
+
         context = self._build_context(turns, max_per_agent=500)
         context_for_prompt = context
         chunk_meta: dict[str, Any] | None = None
@@ -623,7 +644,8 @@ class Roundtable:
         turns: list[RoundtableTurn],
         max_per_agent: int = 300,
     ) -> str:
-        """Build context string from prior turns."""
+        """Build context string from prior turns; a failed call left nothing to discuss."""
+        turns = [t for t in turns if not t.failed]
         if not turns:
             return "(No prior discussion)"
 
@@ -750,6 +772,7 @@ class Roundtable:
 
     def _fallback_synthesis(self, turns: list[RoundtableTurn]) -> str:
         """Fallback synthesis when the synthesizer agent fails."""
+        turns = [t for t in turns if not t.failed]
         if not turns:
             return "(No discussion content to synthesize)"
 

@@ -40,8 +40,8 @@ def _load_models_yaml(path: Path) -> dict:
 
 
 def _sha256(path: Path) -> str:
-    """Compute SHA-256 hex digest of a file."""
-    return hashlib.sha256(path.read_bytes()).hexdigest()
+    """SHA-256 of a text file, the same whether git wrote its lines with LF or, on Windows, CRLF."""
+    return hashlib.sha256(path.read_bytes().replace(b"\r\n", b"\n")).hexdigest()
 
 
 def _load_existing_config(path: Path) -> dict:
@@ -114,8 +114,11 @@ def _format_scalar(value) -> str:
 
 
 def generate_model_list(catalog: dict) -> list[dict]:
-    """Generate litellm model_list entries from models.yaml catalog."""
-    models = catalog.get("models", {})
+    """Generate litellm model_list entries from models.yaml catalog.
+
+    The optional models are routed too: the one file then serves every setup of the catalog.
+    """
+    models = {**catalog.get("models", {}), **(catalog.get("optional_models") or {})}
     entries = []
 
     for model_id, entry in models.items():
@@ -283,7 +286,7 @@ def main() -> int:
         print(output)
     else:
         args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(output, encoding="utf-8")
+        args.output.write_text(output, encoding="utf-8", newline="\n")
         n_models = len(generate_model_list(catalog))
         print(f"Generated {args.output} ({n_models} model entries)")
 

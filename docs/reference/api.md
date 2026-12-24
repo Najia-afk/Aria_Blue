@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-427 routes. Every path is below the root path `/api` of the app.
+433 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -242,6 +242,7 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/engine/cron` | `list_cron_jobs` | api |
 | POST | `/engine/cron` | `create_cron_job` | api |
 | GET | `/engine/cron/status` | `get_scheduler_status` | api |
+| POST | `/engine/cron/sync` | `sync_from_file` | api |
 | GET | `/engine/cron/{job_id}` | `get_cron_job` | api |
 | PUT | `/engine/cron/{job_id}` | `update_cron_job` | api |
 | DELETE | `/engine/cron/{job_id}` | `delete_cron_job` | api |
@@ -492,6 +493,16 @@ Included without a route of its own in `src/api/routers/`:
 | PUT | `/models/db/{model_id}` | `update_model_db` | api |
 | DELETE | `/models/db/{model_id}` | `delete_model_db` | api |
 | POST | `/models/db/sync` | `sync_models_db` | api |
+| GET | `/models/choices` | `read_choices` | api |
+| PUT | `/models/choices` | `change_choices` | api |
+| POST | `/models/db/{model_id}/test` | `test_model` | api |
+
+## src/api/routers/modules.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/modules` | `list_modules` | api |
+| PUT | `/modules/{name}` | `switch_module` | api |
 
 ## src/api/routers/operations.py
 

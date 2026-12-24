@@ -2,6 +2,7 @@
 import asyncio
 import re
 import sys
+import uuid
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -60,9 +61,9 @@ def test_the_team_line_says_who_is_free_and_leaves_the_choice():
     from agents_sync import _parse_agents_md
 
     agents = {a["agent_id"]: a for a in _parse_agents_md((ROOT / "aria_mind/AGENTS.md").read_text(encoding="utf-8"))}
-    told = team.text(agents, {"creative", "social", "journalist", "research", "data", "devsecops"}, {"creator": 2})
+    told = team.text(agents, {"creative", "social", "journalist", "research", "data", "devsecops"}, {"creator": 2, "devops": 1})
     lines = {re.match(r"- (\S+) \((.*?)\)", line).group(1, 2) for line in told.splitlines() if line.startswith("- ")}
-    assert lines == {("creator", "at work on 2"), ("analyst", "free"), ("devops", "free"), ("memory", "free")}
+    assert lines == {("creator", "at work on 2 tasks"), ("analyst", "free"), ("devops", "at work on 1 task"), ("memory", "free")}
     assert "never a duty" in told and "focus: creative, social, journalist, research" in told and "publisher" not in told
     assert all(agents[name]["good_for"] for name, _ in lines) and len(told) < 1500
     assert team.text({"publisher": agents["publisher"]}, set(), {}) is None
@@ -74,6 +75,29 @@ def test_an_agent_that_hands_nothing_on_gets_no_team(monkeypatch):
     monkeypatch.setattr(agents_sync, "declared_agents", lambda: {"creator": {"skills": ["browser"]}})
     assert asyncio.run(team.context(None, _session("creator"))) == []
     assert asyncio.run(team.context(None, _session("aria"))) == []
+
+
+@pytest.mark.parametrize("links, newest, reads", [
+    ({1: 2, 2: 3, 3: None}, 3, 2),
+    ({1: 2, 2: 1}, 2, 1),      # a circle
+    ({1: 2}, 1, 1),            # the entry that follows is gone
+])
+def test_the_newest_round_is_found_and_a_broken_chain_ends(links, newest, reads):
+    from aria_engine.orchestration import newest_round
+
+    def key(number):
+        return uuid.UUID(int=number)
+
+    entries = {key(number): SimpleNamespace(id=key(number), work_state={"continued": str(key(after))} if after else {})
+               for number, after in links.items()}
+    read = []
+
+    async def get(_model, wanted, **_):
+        read.append(wanted)
+        return entries.get(wanted)
+
+    assert asyncio.run(newest_round(SimpleNamespace(get=get), entries[key(1)])).id == key(newest)
+    assert len(read) == reads
 
 
 def _who(monkeypatch, vectors):

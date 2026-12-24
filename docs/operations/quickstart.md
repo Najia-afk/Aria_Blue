@@ -14,10 +14,36 @@ Is Aria already running on this machine? Then do not use this page to change her
 | Memory | 16 GB in the computer, 8 GB of it for Docker. Docker Desktop: Settings, Resources, Memory. With 4 GB for Docker she can run, but it is tight |
 | Disk | 20 GB free. This is an estimate: the programs take about 13 GB, building takes more, and her data grows |
 | [Docker](https://docs.docker.com/get-started/get-docker/) | with Compose version 2. Docker Desktop has it |
-| Small tools | `git`, `make`, `bash`, `python3`. On a Mac: `xcode-select --install`. On Ubuntu or in WSL: `sudo apt install git make python3 python3-venv` |
-| An OpenRouter key | free, see the next part |
+| `git` | to get the files. Nothing else for the installer; the way by hand also needs `make`, `bash` and `python3` |
+| An OpenRouter key | free, see below. Not needed when a graphics card of your own does the thinking |
 
-**On Windows**, install WSL 2 and Docker Desktop, and switch on "WSL integration" in Docker Desktop. Then open the Ubuntu window and type every command there. Keep the folder inside Ubuntu (`~/aria`), not under `/mnt/c`.
+## The short way: the installer
+
+It looks at your computer, says which models fit, asks what you want, and starts her. It needs only Docker.
+
+**Windows**, in PowerShell:
+
+```powershell
+git clone https://github.com/Najia-afk/Aria_Blue.git aria
+cd aria
+powershell -ExecutionPolicy Bypass -File install.ps1
+```
+
+**macOS and Linux**, in a terminal:
+
+```bash
+git clone https://github.com/Najia-afk/Aria_Blue.git aria
+cd aria
+./install.sh
+```
+
+A page opens in your browser. It asks four things: which models she thinks with ([Local models](#local-models)), which extras you want, your OpenRouter key, and your name. What fits your computer is already chosen. Press *Install*: it writes the settings file `stacks/brain/.env`, builds, starts her, and shows a button to the chat when she is ready.
+
+The page exists only while the installer waits for you. It answers on this computer only, and it never shows a key that is already saved. Without a screen, or if you like it better, the same questions come in the terminal: `install.ps1 -Terminal`, `./install.sh --terminal`. `install.ps1 -Check` and `./install.sh --check` only say what fits; they change nothing.
+
+Run it again whenever you want other models or extras: the page then shows what you have. Your secrets, your ports and her memories stay.
+
+Then go on with [your first chat](#your-first-chat). The rest of this page explains the same steps by hand.
 
 What she costs and what leaves your computer: [the README](../../README.md#what-it-needs-what-it-costs-where-your-data-goes).
 
@@ -38,7 +64,9 @@ OpenRouter counts requests. One request is one call to a model, and one answer i
 
 The numbers are from the [OpenRouter FAQ](https://openrouter.ai/docs/faq), read on 23 December 2026. The count starts again at midnight UTC.
 
-## The path
+## The path by hand
+
+You need this only without the installer. On Windows, install WSL 2, switch on "WSL integration" in Docker Desktop, and type the commands in the Ubuntu window, with the folder inside Ubuntu (`~/aria`). Small tools: on a Mac `xcode-select --install`; on Ubuntu `sudo apt install git make python3 python3-venv`.
 
 Type one command after the other.
 
@@ -116,42 +144,47 @@ What each job does and when: [the list of jobs](../reference/jobs.md).
 
 ## Local models
 
-This part is optional. She can chat without it. With it she can **search her memories by meaning**. Without it she keeps her chats, but she cannot save or find such memories, and pages about memory stay almost empty.
+She needs one model to think and one small model to **search her memories by meaning**. What runs where is a *setup*. The installer offers the ones that fit your computer; by hand, write the name after `ARIA_MODEL_SETUP=` in `stacks/brain/.env`, and the containers it needs after `COMPOSE_PROFILES=`.
 
-Choose before you use her for long. The two ways make different number codes from a text, and codes of one kind cannot be compared with the other.
+| Setup | She thinks with | Memory and mood | Needs | `COMPOSE_PROFILES` |
+|---|---|---|---|---|
+| `openrouter-mlx` | free cloud models | a small server on the Mac: [MLX_SETUP.md](../../deploy/mac/MLX_SETUP.md) | a Mac with an Apple chip, an OpenRouter key | none |
+| `openrouter-ollama` | free cloud models | Ollama in a container | any computer, an OpenRouter key | `local-models` |
+| `strata` | Qwen4 on your graphics card, no daily limit | the card, and Ollama in a container | an NVIDIA card with 12 GB (RTX 20 to 50), driver 580 or newer, 28 GB of memory for Docker, 60 GB of disk | `strata,local-models` |
+| `openrouter-strata` | free cloud models; your card when they fail or the free requests of the day are used up | the card, and Ollama in a container | both of the above | `strata,local-models` |
+| `own-server` | a model server you already run, on this computer or another one | your server, and Ollama in a container | its address; a model that supports tool calls | `local-models` |
+| `openrouter-own-server` | free cloud models; your server when they fail or the free requests of the day are used up | your server, and Ollama in a container | both of the above | `local-models` |
 
-**A Mac with an Apple chip:** one small server on the Mac runs both local models. Follow [MLX_SETUP.md](../../deploy/mac/MLX_SETUP.md). It needs macOS 15 and Python 3.14. No other setting changes.
+With all but the first, set `OLLAMA_URL` and `OLLAMA_API_BASE` to `http://aria-ollama:11434`. The installer does all of this.
 
-**Linux, Windows, or a Mac with an Intel chip:** use Ollama, in a container. It is not switched on by default. Four changes make it work; do them before step 5, or run `make down` first:
+[Strata](https://github.com/Niko1221/Strata) is a free engine that shares a large model between the card and the memory of the computer. The first start downloads 28 GB: `docker logs -f aria-strata` shows how far it is. While she thinks, the card is busy; a game at the same time will be slow.
 
-1. Open `aria_models/models.yaml`. Find the two blocks `ollama_sentiment` and `ollama_embedding`. Remove the `# ` at the start of each of their lines, so that the names stand in the same column as the other models.
-2. In the same file, near the top under `task_models`, write:
+### A model server you already run
 
-   ```yaml
-   task_models:
-     sentiment: ollama_sentiment
-     embedding: ollama_embedding
-   ```
+LM Studio, vLLM, llama.cpp, Ollama, a Strata of your own: whatever speaks the OpenAI protocol, on this computer, on a NAS or another machine in your network, or on a server you rent. Choose *A model server you already run* in the installer, write its address, and press *Find its models* and *Test the model*. The test asks a question that needs a tool, because Aria works with tools and a model that ignores them is of no use to her.
 
-3. Write the new list for the model gateway:
+- **The address** ends with `/v1`: `http://my-nas.local:1234/v1`, or its number in your network. For this computer write `localhost`; the installer turns it into `host.docker.internal`, the name containers know it by.
+- **It must listen on the network**, not only on `127.0.0.1`, when it runs on another machine or on Linux. In LM Studio that is *Serve on Local Network*; for Ollama `OLLAMA_HOST=0.0.0.0`. Give it a key then: everybody in your network could use it.
+- **Its context** must be large: her own prompt and her tools take 45,000 to 70,000 tokens. 128k is good, less than 64k does not work well. Ollama starts models with far less; set `OLLAMA_CONTEXT_LENGTH`.
+- **A slow machine** answers slowly: each answer reads her whole prompt first. Without a graphics card that can take minutes.
 
-   ```bash
-   python3 -m venv .venv
-   .venv/bin/pip install pyyaml
-   .venv/bin/python scripts/generate_litellm_config.py
-   ```
+By hand these are `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY` and `OWN_MODEL_CONTEXT` in `stacks/brain/.env`. A second and a third server can be added on the Models page at any time, without the installer.
 
-   You see `Generated` and `5 model entries`.
-4. In `stacks/brain/.env`, set both lines to the container:
+**Docker sees too little memory on Windows?** It gets half of the computer. More is one file, `%UserProfile%\.wslconfig`, with `[wsl2]` and `memory=48GB`; then `wsl --shutdown` and start Docker Desktop again. That stops every container for a moment.
 
-   ```bash
-   OLLAMA_URL=http://aria-ollama:11434
-   OLLAMA_API_BASE=http://aria-ollama:11434
-   ```
+Choose before you use her for long. Ollama and MLX make different number codes from a text, and codes of one kind cannot be compared with the other: after a change of that model, `scripts/reembed_vectors.py` makes them again. The model she *thinks* with can be changed at any time on the Models page.
 
-Then run `make up`, and after it `make up-local`, which starts Ollama and downloads the two models. Ollama may take up to 5 GB of memory more (`OLLAMA_MEM_LIMIT`).
+*How far this was tested:* `strata` was installed from nothing and used on 24 December 2026, on Windows 11 with an RTX 5070 (12 GB) and 64 GB of memory: chat, tools, a work cycle, a roundtable, memory search. `own-server` was used on the same day with a separate Strata server at a network address. `openrouter-*` was tested without a key: the refusal, and the card stepping in. `install.sh` was tested on Linux up to the build, not on a Mac.
 
-*How far this was tested:* the settings, the generated list and the choice of the two models were checked on 23 December 2026. The download and the search with Ollama were not. If you try it, please tell us how it went.
+## Extras
+
+Role play, public channels and market data are parts you can leave out. Switch them on the Modules page (Agents, Models, *Modules*). Off means: their agents, tools and jobs rest, and everything they made stays. Charts of the machine, traces and Tor are containers of their own: run the installer again for them.
+
+## Where a setting comes from
+
+1. The files of the product hold the defaults: `aria_models/models.yaml`, `aria_mind/AGENTS.md`, `aria_mind/cron_jobs.yaml`.
+2. The installer writes your choice into `stacks/brain/.env`.
+3. What you change in the dashboard is kept in the database and wins. The page marks it *edited* and has a button to go back to the file. An update of Aria does not overwrite it.
 
 ## Telegram
 

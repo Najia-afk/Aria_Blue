@@ -358,9 +358,14 @@ class LLMSentimentClassifier:
             profiles = cfg.get("profiles", {})
             sentiment_profile = profiles.get("sentiment", profiles.get("routing", {}))
             self._model = sentiment_profile["model"]
+        self._given = bool(model)
 
     async def classify(self, text: str, context: list[str] | None = None) -> Sentiment:
         import httpx
+        from aria_models.loader import get_task_model, service_name
+
+        if not self._given:  # the owner may have chosen another since this was made
+            self._model = get_task_model("sentiment") or self._model
 
         context_str = ""
         if context:
@@ -383,7 +388,7 @@ class LLMSentimentClassifier:
             resp = await client.post(
                 f"{self._litellm_url}/v1/chat/completions",
                 json={
-                    "model": self._model,
+                    "model": service_name(self._model),
                     "messages": [{"role": "user", "content": prompt}],
                     "max_tokens": 200,
                     "temperature": 0.2,

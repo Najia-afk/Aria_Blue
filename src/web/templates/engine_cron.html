@@ -104,7 +104,7 @@
                 <div>
                     <label>Agent</label>
                     <select id="jobAgent">
-                        <option value="main">main</option>
+                        <option value="aria">aria</option>
                     </select>
                 </div>
             </div>
@@ -305,7 +305,7 @@ function openCreateModal() {
     document.getElementById('jobForm').reset();
     document.getElementById('jobId').value = '';
     document.getElementById('jobEnabled').checked = true;
-    loadAgentOptions('main');
+    loadAgentOptions('aria');
     document.getElementById('jobModal').classList.add('active');
 }
 

@@ -22,6 +22,8 @@ CORE_KEY = "core"
 ATTRIBUTE_KEYS = (THOUGHT_KEY, ORIGIN_KEY, ICON_KEY, CATCH_UP_KEY, DELIVER_KEY, CORE_KEY)
 # Not of the file: a pause, by whom and why. The sync keeps it and leaves the job off.
 PAUSED_KEY = "paused"
+# Not of the file: somebody changed the job in the app. The sync leaves it as it is until it is reset to the file.
+EDITED_KEY = "edited_in_app"
 
 
 def job_attributes(job: dict[str, Any] | None) -> dict[str, str]:

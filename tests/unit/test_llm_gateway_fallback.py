@@ -617,3 +617,60 @@ async def test_a_stream_that_falls_silent_ends_with_an_error(monkeypatch):
         async for chunk in gateway.stream(messages=[{"role": "user", "content": "hi"}], model="selected", strict_model=True):
             seen.append(chunk.content)
     assert seen == ["begun"]
+
+
+# ---------------------------------------------------------------------------
+# A used-up free quota and a model that does not draw on it (one on this computer)
+# ---------------------------------------------------------------------------
+
+@pytest.fixture
+def cloud_then_local(monkeypatch):
+    from aria_models import loader
+
+    monkeypatch.setenv("ARIA_MODEL_SETUP", "openrouter-strata")
+    monkeypatch.setenv("STRATA_API_KEY", "k")
+    loader.reload_models()
+    yield LLMGateway(EngineConfig())
+    monkeypatch.undo()
+    loader.reload_models()
+
+
+@pytest.mark.asyncio
+async def test_a_used_up_free_quota_is_answered_by_the_local_model_in_the_same_turn(cloud_then_local):
+    calls = []
+
+    async def answer(**kwargs):
+        calls.append(kwargs["model"])
+        if kwargs["model"].endswith("openrouter_free"):
+            raise _quota_answer("free-models-per-day; limit_source=openrouter_free_tier_daily")
+        return _fake_response("from this computer")
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=answer):
+        first = await cloud_then_local.complete(messages=[{"role": "user", "content": "hi"}])
+        second = await cloud_then_local.complete(messages=[{"role": "user", "content": "hi"}])
+    assert first.content == second.content == "from this computer"
+    assert [name.split("/")[-1] for name in calls] == ["openrouter_free", "strata_chat", "strata_chat"]
+
+
+@pytest.mark.asyncio
+async def test_what_the_allowance_keeps_back_goes_to_the_local_model(cloud_then_local, monkeypatch):
+    monkeypatch.setattr(cloud_then_local.allowance, "refusal", AsyncMock(return_value="Allowance: not sent."))
+    assert await cloud_then_local._allowance_gate(["openrouter_free", "strata_chat"]) == ["strata_chat"]
+    assert cloud_then_local.unmetered_models("openrouter_free_tier_daily") == ["strata_chat"]
+
+
+@pytest.mark.asyncio
+async def test_a_temperature_of_zero_is_sent_as_zero():
+    sent = AsyncMock(return_value=_fake_response())
+    with patch("aria_engine.llm_gateway.acompletion", sent):
+        await LLMGateway(EngineConfig()).complete(messages=[{"role": "user", "content": "hi"}], temperature=0.0)
+    assert sent.call_args.kwargs["temperature"] == 0.0
+
+
+def test_a_cycle_starts_when_a_model_needs_nothing_of_the_quota():
+    from aria_engine.allowance import beside_the_quota
+
+    kept_back = {"start": False, "skip_text": "not started", "text": "Yours now: 0 requests.", "moved": {"start_held": False}}
+    assert beside_the_quota(kept_back, [], first=False) is kept_back
+    numbers = beside_the_quota(kept_back, ["openrouter_free"], first=True)
+    assert numbers["start"] is True and numbers["skip_text"] == "" and numbers["moved"]["start_held"] is True

@@ -80,7 +80,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `MLX_ENABLED` | `false` | — | Add the MLX endpoint to API service-health checks. This does not enable or disable model routing; `task_models` in `aria_models/models.yaml` selects the backend. The compose file does not pass it |
+| `MLX_ENABLED` | `false` | — | Add the MLX endpoint to API service-health checks. This does not enable or disable model routing; `ARIA_MODEL_SETUP` selects the backend. The compose file does not pass it |
 | `MLX_URL` | `http://host.docker.internal:8080` | — | MLX server base URL for health checks |
 | `MLX_API_BASE` | `http://host.docker.internal:8080/v1` | — | MLX OpenAI-compatible endpoint for LiteLLM routing |
 
@@ -92,6 +92,13 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 |---|---|:---:|---|
 | `OLLAMA_URL` | `http://host.docker.internal:11434` | — | Ollama base URL |
 | `OLLAMA_API_BASE` | `http://host.docker.internal:11434` | — | Ollama API base (used by LiteLLM) |
+| `ARIA_MODEL_SETUP` | empty: `openrouter-mlx` | — | Which models this installation runs: a name of `setups` in `aria_models/models.yaml`. An unknown name stops the start with a message |
+| `ARIA_MODULES` | `all` when the line is missing | — | Optional parts that are on (`aria_models/modules.yaml`). After the first start the Modules page decides; a changed line counts as a new choice |
+| `COMPOSE_PROFILES` | empty | — | Containers beside the core ones: `strata`, `local-models`, `monitoring`, `tracing`, `tor` |
+| `STRATA_API_BASE` | `http://aria-strata:8080/v1` | — | Address of the Strata server (used by LiteLLM) |
+| `STRATA_API_KEY` | generated | — | Its key |
+| `STRATA_FAMILY`, `STRATA_MODEL`, `STRATA_CONTEXT`, `STRATA_PARALLEL`, `STRATA_VISION`, `STRATA_PORT` | `qwen4-35b-a3b`, `compact`, `128k`, fitted, `off`, `8083` | — | What the `aria-strata` container runs, and the port on this computer. Aria reads `STRATA_CONTEXT` too, so she never sends more than fits |
+| `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY`, `OWN_MODEL_CONTEXT` | empty | — | A model server you already run (setups `own-server`, `openrouter-own-server`): its address with `/v1`, the name of its model, its key or `not-needed`, how many tokens it holds (`131072` or `128k`) |
 
 ---
 

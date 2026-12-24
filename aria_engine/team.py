@@ -29,7 +29,8 @@ def text(agents: dict[str, dict[str, Any]], personas: set[str], busy: dict[str, 
         if agent.get("isolated") or not agent.get("delegate_focus"):
             continue
         takes = [focus for focus in agent["delegate_focus"] if focus in personas] or agent["delegate_focus"][:1]
-        state = f"at work on {busy[name]}" if busy.get(name) else "free"
+        count = busy.get(name)
+        state = f"at work on {count} {'task' if count == 1 else 'tasks'}" if count else "free"
         lines.append(f"- {name} ({state}): {agent.get('good_for') or agent['display_name']}. focus: {', '.join(takes)}")
     return HEADING + "\n" + "\n".join(lines) if lines else None
 

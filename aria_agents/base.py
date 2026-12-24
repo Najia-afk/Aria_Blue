@@ -124,6 +124,18 @@ class AgentMessage:
             "metadata": self.metadata,
         }
 
+    @classmethod
+    def failure(
+        cls, content: str, error: Any = None, agent_id: str | None = None, role: str = "system",
+    ) -> "AgentMessage":
+        """A reply that stands for a call that failed; ``metadata["error"]`` marks it."""
+        return cls(role=role, content=content, agent_id=agent_id, metadata={"error": str(error or content)})
+
+    @property
+    def succeeded(self) -> bool:
+        """Whether an agent really answered. The text is never searched for words like "error"."""
+        return "error" not in self.metadata and bool((self.content or "").strip())
+
 
 class BaseAgent(ABC):
     """

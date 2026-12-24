@@ -9,6 +9,7 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 | dperson/torproxy | latest | stacks/brain/docker-compose.yml: tor-proxy | – | to confirm | to confirm |
 | ghcr.io/berriai/litellm | v1.114.2 | stacks/brain/docker-compose.yml: litellm | – | to confirm | to confirm |
 | ghcr.io/browserless/chromium | v2.66.0 | stacks/brain/docker-compose.yml: aria-browser | – | to confirm | to confirm |
+| ghcr.io/niko1221/strata | 0.2.41-cuda13 | stacks/brain/docker-compose.yml: aria-strata | MIT | src/api/data/component_policy.yaml: https://github.com/Niko1221/Strata/blob/main/LICENSE (2026-12-24) | allowed |
 | grafana/grafana | 13.1.0 | stacks/brain/docker-compose.yml: grafana | – | to confirm | to confirm |
 | jaegertracing/all-in-one | 1.76.0 | stacks/brain/docker-compose.yml: jaeger | – | to confirm | to confirm |
 | ollama/ollama | 0.17.7 | stacks/brain/docker-compose.yml: aria-ollama, stacks/brain/docker-compose.yml: aria-ollama-models | – | to confirm | to confirm |

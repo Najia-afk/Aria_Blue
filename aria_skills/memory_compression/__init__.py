@@ -23,16 +23,19 @@ from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, l
 from aria_engine.env import env
 from aria_skills.registry import SkillRegistry
 
-# Load default compression model from models.yaml (single source of truth)
+# The models come from the catalog (single source of truth), asked at each call: the owner may choose another
 try:
     from aria_models.loader import (
         get_primary_model as _get_primary,
         get_task_model as _get_task_model,
         normalize_temperature as _normalize_temperature,
+        service_name as _service_name,
     )
-    _DEFAULT_COMPRESSION_MODEL = _get_primary()
 except Exception:
-    _DEFAULT_COMPRESSION_MODEL = ""
+    def _get_primary() -> str:
+        return ""
+    def _service_name(model_id: str) -> str:
+        return model_id
     def _get_task_model(task: str) -> str:
         return ""
     def _normalize_temperature(model_id: str, temperature: float | None) -> float | None:
@@ -250,7 +253,7 @@ class MemoryCompressor:
 
         prompt = instruction + "\n\nMemories:\n" + "\n".join(f"- {c}" for c in contents[:20])
         fallback_model = _get_task_model("local_fast") or _get_primary()
-        candidate_models = [_DEFAULT_COMPRESSION_MODEL or fallback_model]
+        candidate_models = [_get_task_model("memory_compression") or fallback_model]
         if fallback_model not in candidate_models:
             candidate_models.append(fallback_model)
 
@@ -262,7 +265,7 @@ class MemoryCompressor:
                     resp = await client.post(
                         f"{litellm_url}/v1/chat/completions",
                         json={
-                            "model": candidate_model,
+                            "model": _service_name(candidate_model),
                             "messages": [{"role": "user", "content": prompt}],
                             "max_tokens": 1500,
                             "temperature": _normalize_temperature(candidate_model, 0.3),

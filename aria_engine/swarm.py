@@ -13,6 +13,7 @@ Topology: fully-connected mesh (every agent sees every other agent's output).
 """
 import asyncio
 import logging
+import re
 import time
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -41,6 +42,22 @@ MAX_AGENTS = 12
 CONSENSUS_MAX_TRAIL_CHARS = 12_000
 CONSENSUS_CHUNK_CHARS = 8_000
 MAX_TRAIL_VOTES = 40
+COLD_START_SCORE = EngineConfig.limits.cold_start_score
+
+NO_VOTE = "none"  # no tag, two tags that contradict each other, or no answer at all
+# "extend" is "agree, and more" in the words of the prompt. "disagree" and "pivot" turn against
+# the current direction: all of them together still agree on nothing.
+AGREEING_VOTES = ("agree", "extend")
+# A tag in brackets anywhere, or on a line of its own.
+_VOTE_TAG = re.compile(
+    r"\[\s*vote\s*:\s*(agree|disagree|extend|pivot)\s*\]"
+    r"|^[-#>\s]*vote\s*:\s*(agree|disagree|extend|pivot)\s*\.?\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
+_CONFIDENCE_TAG = re.compile(
+    r"\[\s*confidence\s*:\s*([\d.]+)\s*\]|^[-#>\s]*confidence\s*:\s*([\d.]+)\s*$",
+    re.IGNORECASE | re.MULTILINE,
+)
 
 
 @dataclass
@@ -49,9 +66,11 @@ class SwarmVote:
     agent_id: str
     iteration: int
     content: str
-    vote: str          # "agree" | "disagree" | "extend" | "pivot"
+    vote: str          # "agree" | "disagree" | "extend" | "pivot" | "none"
     confidence: float  # 0.0 – 1.0
     duration_ms: int
+    failed: bool = False  # no answer: content says why, and is nobody's opinion
+    tokens: int = 0       # 0: not known
     created_at: datetime = field(
         default_factory=lambda: datetime.now(timezone.utc)
     )
@@ -223,7 +242,9 @@ class SwarmOrchestrator:
             all_votes.extend(iteration_votes)
 
             # Calculate consensus from this iteration
-            consensus_score = self._calculate_consensus(iteration_votes)
+            consensus_score = self._calculate_consensus(
+                iteration_votes, len(agent_ids),
+            )
 
             logger.info(
                 "Swarm iteration %d: %d votes, consensus=%.3f",
@@ -311,16 +332,18 @@ class SwarmOrchestrator:
             metadata=consensus_meta,
         )
 
-        # Update pheromone scores — boost agents who voted with consensus
+        # Update pheromone scores — credit agents who voted, whatever they voted
         for agent_id in agent_ids:
             agent_votes = [v for v in all_votes if v.agent_id == agent_id]
             if agent_votes:
-                avg_confidence = sum(v.confidence for v in agent_votes) / len(agent_votes)
+                cast = sum(1 for v in agent_votes if v.vote != NO_VOTE)
                 avg_ms = sum(v.duration_ms for v in agent_votes) // len(agent_votes)
+                spent = [v.tokens for v in agent_votes if v.tokens]
                 await self._router.update_scores(
                     agent_id=agent_id,
-                    success=avg_confidence > 0.5,
+                    success=cast * 2 > len(agent_votes),
                     duration_ms=avg_ms,
+                    tokens=sum(spent) // len(spent) if spent else None,
                 )
 
         logger.info(
@@ -407,6 +430,7 @@ class SwarmOrchestrator:
     ) -> SwarmVote:
         """Get a single agent's vote for this iteration."""
         start = time.monotonic()
+        failed, tokens = False, 0
 
         try:
             response = await asyncio.wait_for(
@@ -417,14 +441,17 @@ class SwarmOrchestrator:
                 ),
                 timeout=timeout,
             )
-            content = (
-                response.get("content", "")
-                if isinstance(response, dict)
-                else str(response)
-            )
+            if isinstance(response, dict):
+                content = response.get("content") or ""
+                tokens = (response.get("input_tokens") or 0) + (response.get("output_tokens") or 0)
+            else:
+                content = str(response)
+            failed = not content.strip()
         except asyncio.TimeoutError:
+            failed = True
             content = f"[{agent_id} timed out after {timeout}s]"
         except Exception as e:
+            failed = True
             content = f"[{agent_id} error: {e}]"
             logger.warning(
                 "Agent %s failed in swarm iteration %d: %s",
@@ -433,8 +460,7 @@ class SwarmOrchestrator:
 
         duration_ms = int((time.monotonic() - start) * 1000)
 
-        # Parse vote signal from content
-        vote_type, confidence = self._parse_vote(content)
+        vote_type, confidence = (NO_VOTE, 0.0) if failed else self._parse_vote(content)
 
         vote = SwarmVote(
             agent_id=agent_id,
@@ -443,6 +469,8 @@ class SwarmOrchestrator:
             vote=vote_type,
             confidence=confidence,
             duration_ms=duration_ms,
+            failed=failed,
+            tokens=tokens,
         )
 
         await self._persist_message(
@@ -452,6 +480,7 @@ class SwarmOrchestrator:
                 "vote": vote_type,
                 "confidence": confidence,
                 "duration_ms": duration_ms,
+                **({"failed": True} if failed else {}),
             },
         )
 
@@ -462,85 +491,45 @@ class SwarmOrchestrator:
         Parse vote direction and confidence from agent response.
 
         Agents are prompted to include [VOTE: agree|disagree|extend|pivot]
-        and [CONFIDENCE: 0.0-1.0] in their response. Falls back to
-        heuristic analysis if not found.
+        and [CONFIDENCE: 0.0-1.0] in their response. Case, spaces and markdown
+        do not matter. Without one clear vote tag the vote is "none": what an
+        agent thinks is never guessed from its prose.
         """
-        import re
+        plain = re.sub(r"[*_`\\]", "", content)
 
-        content_lower = content.lower()
+        cast = {(m.group(1) or m.group(2)).lower() for m in _VOTE_TAG.finditer(plain)}
+        if len(cast) != 1:
+            return NO_VOTE, 0.0
 
-        # Try explicit vote tag
-        vote_match = re.search(
-            r"\[vote:\s*(agree|disagree|extend|pivot)\]",
-            content_lower,
-        )
-        vote_type = vote_match.group(1) if vote_match else "extend"
-
-        # Try explicit confidence tag
-        conf_match = re.search(
-            r"\[confidence:\s*([\d.]+)\]",
-            content_lower,
-        )
+        confidence = 0.5
+        conf_match = _CONFIDENCE_TAG.search(plain)
         if conf_match:
             try:
-                confidence = float(conf_match.group(1))
-                confidence = max(0.0, min(1.0, confidence))
+                confidence = min(1.0, float(conf_match.group(1) or conf_match.group(2)))
             except ValueError:
-                confidence = 0.5
-        else:
-            # Heuristic: estimate confidence from language
-            confidence = 0.5
-            strong_agree = len(re.findall(
-                r"\b(agree|correct|exactly|definitely|absolutely|yes)\b",
-                content_lower,
-            ))
-            strong_disagree = len(re.findall(
-                r"\b(disagree|wrong|incorrect|no|however|but|instead)\b",
-                content_lower,
-            ))
-            if strong_agree > strong_disagree:
-                vote_type = "agree" if not vote_match else vote_type
-                confidence = min(0.5 + strong_agree * 0.1, 0.9)
-            elif strong_disagree > strong_agree:
-                vote_type = "disagree" if not vote_match else vote_type
-                confidence = min(0.5 + strong_disagree * 0.1, 0.9)
+                pass
 
-        return vote_type, round(confidence, 3)
+        return cast.pop(), round(confidence, 3)
 
-    def _calculate_consensus(self, votes: list[SwarmVote]) -> float:
+    def _calculate_consensus(
+        self, votes: list[SwarmVote], participants: int | None = None,
+    ) -> float:
         """
         Calculate consensus score from an iteration's votes.
 
-        Uses weighted agreement: agents who agree with the majority
-        and have high confidence contribute more to the score.
+        60% is the share of the participants who agree, 40% their average
+        confidence. A participant without a vote counts in the share like one
+        who does not agree. Without a majority the score is at most the share,
+        so one confident voice is no consensus.
         """
-        if not votes:
+        total = max(participants or 0, len(votes))
+        agreeing = [v.confidence for v in votes if v.vote in AGREEING_VOTES]
+        if not agreeing:
             return 0.0
 
-        # Count vote types
-        vote_counts: dict[str, int] = {}
-        for v in votes:
-            vote_counts[v.vote] = vote_counts.get(v.vote, 0) + 1
-
-        # Majority vote type
-        majority_type = max(vote_counts, key=vote_counts.get)
-        majority_count = vote_counts[majority_type]
-
-        # Base consensus: fraction of agents in majority
-        base = majority_count / len(votes)
-
-        # Weight by confidence of majority voters
-        majority_confidences = [
-            v.confidence for v in votes if v.vote == majority_type
-        ]
-        avg_confidence = (
-            sum(majority_confidences) / len(majority_confidences)
-            if majority_confidences
-            else 0.5
-        )
-
-        # Combined score: 60% agreement ratio + 40% confidence
-        return base * 0.6 + avg_confidence * 0.4
+        share = len(agreeing) / total
+        score = share * 0.6 + sum(agreeing) / len(agreeing) * 0.4
+        return score if len(agreeing) * 2 > total else min(score, share)
 
     def _build_trail(
         self,
@@ -550,8 +539,9 @@ class SwarmOrchestrator:
         """
         Build the stigmergy trail — prior contributions weighted by
         pheromone scores. Higher-scored agents' contributions appear
-        more prominently.
+        more prominently. A failed call left no contribution.
         """
+        votes = [v for v in votes if not v.failed]
         if not votes:
             return "(No prior swarm activity)"
 
@@ -607,6 +597,7 @@ class SwarmOrchestrator:
             f"  disagree = oppose the current direction\n"
             f"  extend = agree but add significant new information\n"
             f"  pivot = propose an entirely different approach\n"
+            f"An answer without the VOTE tag is read, but not counted as a vote.\n"
         )
 
     async def _build_consensus(
@@ -623,6 +614,10 @@ class SwarmOrchestrator:
         Uses the highest-scoring agent to synthesize, weighted by
         both pheromone score and vote confidence.
         """
+        votes = [v for v in votes if not v.failed]
+        if not votes:
+            return self._fallback_consensus(votes), None
+
         trail = self._build_trail(votes, pheromone_weights)
         trail_for_prompt = trail
         chunk_meta: dict[str, Any] | None = None
@@ -692,6 +687,7 @@ class SwarmOrchestrator:
 
     def _fallback_consensus(self, votes: list[SwarmVote]) -> str:
         """Generate a simple consensus when LLM synthesis fails."""
+        votes = [v for v in votes if not v.failed]
         if not votes:
             return "(No votes to synthesize)"
 
@@ -818,7 +814,7 @@ class SwarmOrchestrator:
                 result = await session.execute(stmt)
                 for row in result:
                     weights[row.agent_id] = float(
-                        row.pheromone_score or 0.5
+                        COLD_START_SCORE if row.pheromone_score is None else row.pheromone_score
                     )
         except Exception as e:
             logger.warning("Failed to load pheromone weights: %s", e)
@@ -826,7 +822,7 @@ class SwarmOrchestrator:
         # Fill missing with cold-start score
         for aid in agent_ids:
             if aid not in weights:
-                weights[aid] = 0.5
+                weights[aid] = COLD_START_SCORE
 
         return weights
 

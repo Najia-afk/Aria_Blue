@@ -12,7 +12,7 @@ Features:
 import logging
 import re
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Iterable
 
 from sqlalchemy import select, update, func
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -20,7 +20,12 @@ from db.models import EngineAgentState
 
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError
-from aria_agents.scoring import compute_pheromone as _compute_pheromone
+from aria_agents.scoring import (
+    compute_pheromone as _compute_pheromone,
+    cost_score_of,
+    normalized_token_cost,
+    prior_records,
+)
 
 logger = logging.getLogger("aria.engine.routing")
 
@@ -37,23 +42,38 @@ WEIGHTS = {
     "recency": 0.15,         # Recent success rate (last 10 interactions)
 }
 
-# Fallback specialty patterns (used when DB is unavailable or table is empty)
+
+def _compile_keywords(keywords: Iterable[str]) -> re.Pattern | None:
+    """One pattern for the keywords of a focus; None when there is none.
+
+    A keyword is the beginning of a word ("analy" finds "analysis"), never its middle. One of three
+    letters or fewer is a whole word, or "ci" would still find "city" and "art" would find "article".
+    """
+    parts = [
+        re.escape(word) + (r"s?(?!\w)" if len(word) <= 3 else "")
+        for word in (str(keyword).strip() for keyword in keywords) if word
+    ]
+    return re.compile(r"(?<!\w)(" + "|".join(parts) + ")", re.IGNORECASE) if parts else None
+
+
+# Fallback specialty patterns (used for a focus the DB does not describe, or without a DB)
 _FALLBACK_PATTERNS: dict[str, re.Pattern] = {
-    "social":       re.compile(r"(social|post|tweet|moltbook|community|engage|share|content)", re.IGNORECASE),
-    "analysis":     re.compile(r"(analy|metric|data|report|review|insight|trend|stat)", re.IGNORECASE),
-    "devops":       re.compile(r"(deploy|docker|server|ci|cd|build|test|infra|monitor|debug)", re.IGNORECASE),
-    "devsecops":    re.compile(r"(deploy|docker|server|ci|cd|build|test|infra|monitor|debug|security|vulnerability|patch)", re.IGNORECASE),
-    "creative":     re.compile(r"(creat|write|art|story|design|brand|visual|content|blog)", re.IGNORECASE),
-    "research":     re.compile(r"(research|paper|study|learn|explore|investigate|knowledge)", re.IGNORECASE),
-    "data":         re.compile(r"(analy|metric|data|report|insight|trend|stat|pipeline|ml|query|sql)", re.IGNORECASE),
-    "orchestrator": re.compile(r"(strategy|plan|coordinate|orchestrate|decide|priority|goal|overview)", re.IGNORECASE),
-    "journalist":   re.compile(r"(report|article|news|investigate|story|lead|headline|press|coverage)", re.IGNORECASE),
-    "rpg_master":   re.compile(r"(rpg|campaign|quest|npc|dungeon|character|encounter|lore|world)", re.IGNORECASE),
-    "trader":       re.compile(r"(trade|trader|portfolio|market|crypto|token|price|bull|bear|invest|asset|coin|defi|swap)", re.IGNORECASE),
+    focus: _compile_keywords(keywords.split("|")) for focus, keywords in {
+        "social":       "social|post|tweet|moltbook|community|engage|share|content",
+        "analysis":     "analy|metric|data|report|review|insight|trend|stat",
+        "devops":       "deploy|docker|server|ci|cd|build|test|infra|monitor|debug",
+        "devsecops":    "deploy|docker|server|ci|cd|build|test|infra|monitor|debug|security|vulnerability|patch",
+        "creative":     "creat|write|art|story|design|brand|visual|content|blog",
+        "research":     "research|paper|study|learn|explore|investigate|knowledge",
+        "data":         "analy|metric|data|report|insight|trend|stat|pipeline|ml|query|sql",
+        "orchestrator": "strategy|plan|coordinate|orchestrate|decide|priority|goal|overview",
+        "journalist":   "report|article|news|investigate|story|lead|headline|press|coverage",
+        "rpg_master":   "rpg|campaign|quest|npc|dungeon|character|encounter|lore|world",
+        "trader":       "trade|trader|portfolio|market|crypto|token|price|bull|bear|invest|asset|coin|defi|swap",
+    }.items()
 }
 
-# Live cache — populated by EngineRouter.initialize_patterns() from DB.
-# Falls back to _FALLBACK_PATTERNS when empty or DB is unavailable.
+# Live cache — EngineRouter.initialize_patterns() lays the patterns of the DB over the fallback.
 SPECIALTY_PATTERNS: dict[str, re.Pattern] = dict(_FALLBACK_PATTERNS)
 
 # Patterns that suggest a question benefits from multiple perspectives
@@ -171,13 +191,16 @@ class EngineRouter:
         self._db_engine = db_engine
         # In-memory record cache per agent (synced to DB periodically)
         self._records: dict[str, list[dict[str, Any]]] = {}
+        # What the score stored before this process started stands for, per agent
+        self._priors: dict[str, list[dict[str, Any]]] = {}
         self._total_invocations = 0
 
     async def initialize_patterns(self) -> int:
         """
         Load focus profile expertise_keywords from DB and compile SPECIALTY_PATTERNS.
         Idempotent — safe to call multiple times for cache refresh.
-        Falls back to _FALLBACK_PATTERNS if DB unavailable or table empty.
+        Falls back to _FALLBACK_PATTERNS if DB unavailable or table empty, and for
+        a focus the DB does not describe.
 
         Returns:
             Number of focus profiles loaded from DB.
@@ -201,13 +224,11 @@ class EngineRouter:
 
             new_patterns: dict[str, re.Pattern] = {}
             for row in rows:
-                keywords: list[str] = row.expertise_keywords or []
-                if not keywords:
-                    continue
-                pattern_str = "(" + "|".join(re.escape(k) for k in keywords) + ")"
-                new_patterns[row.focus_id] = re.compile(pattern_str, re.IGNORECASE)
+                pattern = _compile_keywords(row.expertise_keywords or [])
+                if pattern is not None:
+                    new_patterns[row.focus_id] = pattern
 
-            SPECIALTY_PATTERNS = new_patterns
+            SPECIALTY_PATTERNS = {**_FALLBACK_PATTERNS, **new_patterns}
             logger.info("initialize_patterns: loaded %d focus profiles", len(new_patterns))
             return len(new_patterns)
 
@@ -361,7 +382,8 @@ class EngineRouter:
         agent_id: str,
         success: bool,
         duration_ms: int,
-        token_cost: float = 0.0,
+        token_cost: float | None = None,
+        tokens: int | None = None,
     ) -> float:
         """
         Update pheromone scores after an interaction.
@@ -373,14 +395,17 @@ class EngineRouter:
             agent_id: The agent that handled the interaction.
             success: Whether the interaction succeeded.
             duration_ms: Duration in milliseconds.
-            token_cost: Normalized token cost (0.0-1.0).
+            token_cost: Normalized token cost (0.0-1.0); None when not known.
+            tokens: Tokens of one answer, read when token_cost is not given.
 
         Returns:
             Updated pheromone score.
         """
         # Compute normalized speed score (faster = higher, cap at 30s)
         speed_score = max(0.0, 1.0 - (duration_ms / 30000))
-        cost_score = max(0.0, 1.0 - min(token_cost, 1.0))
+        if token_cost is None:
+            token_cost = normalized_token_cost(tokens)
+        cost_score = cost_score_of(token_cost)
 
         record = {
             "success": success,
@@ -389,6 +414,10 @@ class EngineRouter:
             "duration_ms": duration_ms,
             "created_at": datetime.now(timezone.utc).isoformat(),
         }
+
+        if agent_id not in self._priors:
+            stored = prior_records(await self._load_score(agent_id))
+            self._priors.setdefault(agent_id, stored)
 
         if agent_id not in self._records:
             self._records[agent_id] = []
@@ -403,7 +432,7 @@ class EngineRouter:
             ]
 
         # Recompute pheromone score
-        new_score = compute_pheromone_score(self._records[agent_id])
+        new_score = compute_pheromone_score(self._priors[agent_id] + self._records[agent_id])
 
         # Persist to DB
         await self._persist_score(agent_id, new_score)
@@ -455,6 +484,16 @@ class EngineRouter:
             for row in rows
         }
 
+    async def _load_score(self, agent_id: str) -> float | None:
+        """The score stored for an agent; None when it has no row."""
+        async with self._db_engine.begin() as conn:
+            result = await conn.execute(
+                select(EngineAgentState.pheromone_score)
+                .where(EngineAgentState.agent_id == agent_id)
+            )
+            stored = result.scalar_one_or_none()
+        return None if stored is None else float(stored)
+
     async def _persist_score(
         self,
         agent_id: str,
@@ -503,7 +542,9 @@ class EngineRouter:
                 "status": row.status,
                 "skills": row.skills or [],
                 "capabilities": row.capabilities or [],
-                "pheromone_score": float(row.pheromone_score or 0.5),
+                "pheromone_score": float(
+                    COLD_START_SCORE if row.pheromone_score is None else row.pheromone_score
+                ),
                 "consecutive_failures": row.consecutive_failures,
                 "recent_success_rate": (
                     round(success_rate, 3) if success_rate is not None else None

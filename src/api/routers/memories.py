@@ -38,6 +38,7 @@ try:
         get_sentiment_settings as _get_sentiment_settings,
         get_task_model as _get_task_model,
         normalize_temperature as _normalize_temperature,
+        service_name as _service_name,
     )
 except ImportError:
     def _get_embedding_model() -> str:
@@ -50,6 +51,8 @@ except ImportError:
         return ""
     def _get_task_model(task: str) -> str:
         return ""
+    def _service_name(model_id: str) -> str:
+        return model_id
     def _normalize_temperature(model_id: str, temperature: float | None) -> float | None:
         return temperature
 
@@ -676,7 +679,7 @@ async def summarize_session(
                     resp = await client.post(
                         f"{LITELLM_URL}/v1/chat/completions",
                         json={
-                            "model": candidate_model,
+                            "model": _service_name(candidate_model),
                             "messages": [{"role": "user", "content": prompt}],
                             "max_tokens": 1500,
                             "temperature": _normalize_temperature(candidate_model, 0.3),

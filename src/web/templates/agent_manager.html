@@ -325,9 +325,10 @@ const API = API_BASE_URL;
 let allAgents = [];
 let allModels = [];
 let editingId = null;
+let partsOff = [];   // the optional parts that are off (GET /modules): their agents are not shown
 
 document.addEventListener('DOMContentLoaded', async () => {
-    await loadModels();
+    await Promise.all([loadModels(), loadPersonas(), loadParts()]);
     await loadAgents();
 });
 
@@ -348,17 +349,40 @@ function populateModelDropdowns() {
     while (selModel.options.length > 1) selModel.remove(1);
     while (selFallback.options.length > 1) selFallback.remove(1);
     allModels.forEach(m => {
-        const opt1 = new Option(`${m.name} (${m.id})`, m.id);
-        const opt2 = new Option(`${m.name} (${m.id})`, m.id);
-        selModel.add(opt1);
-        selFallback.add(opt2);
+        if ((m.in_use_for || []).includes('embedding')) return;
+        const label = `${m.name} (${m.id})${(m.in_use_for || []).includes('primary') ? ' · main model' : ''}`;
+        selModel.add(new Option(label, `litellm/${m.id}`));
+        selFallback.add(new Option(label, `litellm/${m.id}`));
     });
+}
+
+async function loadParts() {
+    try {
+        const resp = await fetch(`${API}/modules`);
+        if (resp.ok) partsOff = (await resp.json()).modules.filter(m => !m.on && m.agents.length);
+    } catch (e) { /* every agent is shown */ }
+}
+
+async function loadPersonas() {
+    try {
+        const resp = await fetch(`${API}/engine/focus`);
+        if (!resp.ok) return;
+        const data = await resp.json();
+        for (const p of data.filter(one => one.enabled !== false)) {
+            for (const id of ['fFocus', 'filterFocus']) {
+                const sel = document.getElementById(id);
+                if (![...sel.options].some(o => o.value === p.focus_id)) {
+                    sel.add(new Option(`${p.emoji || '🎭'} ${p.display_name || p.focus_id}`, p.focus_id));
+                }
+            }
+        }
+    } catch (e) { /* the personas typed in the page stay */ }
 }
 
 function populateParentDropdown() {
     const sel = document.getElementById('fParent');
     while (sel.options.length > 1) sel.remove(1);
-    allAgents.filter(a => a.agent_type === 'agent' || a.agent_type === 'sub_aria').forEach(a => {
+    allAgents.forEach(a => {
         sel.add(new Option(`${a.display_name || a.agent_id} (${a.agent_id})`, a.agent_id));
     });
 }
@@ -383,9 +407,17 @@ async function loadAgents() {
         allAgents = [];
         showToast('Failed to load agents: ' + e.message, 'error');
     }
+    const away = new Set(partsOff.flatMap(m => m.agents));
+    const hidden = allAgents.filter(a => away.has(a.agent_id) && !a.enabled).length;
+    allAgents = allAgents.filter(a => !away.has(a.agent_id) || a.enabled);
     renderAgents();
     populateParentDropdown();
-    document.getElementById('agentCount').textContent = `${allAgents.length} agents`;
+    const count = document.getElementById('agentCount');
+    count.textContent = `${allAgents.length} agents`;
+    if (hidden) {
+        const link = Object.assign(document.createElement('a'), {href: '/modules', textContent: `${hidden} more in modules that are off`});
+        count.append(' · ', link);
+    }
 }
 
 function renderAgents() {
@@ -402,7 +434,7 @@ function renderAgents() {
         const statusEmoji = {idle:'💤', busy:'⚡', error:'❌', disabled:'🚫'}[statusClass] || '❓';
         const focusEmoji = {orchestrator:'🎯', devsecops:'🔒', data:'📊', trader:'📈', creative:'🎨', social:'🌐', journalist:'📰', memory:'💾', conversational:'💬'}[a.focus_type] || '';
         const disabledClass = a.enabled ? '' : 'disabled';
-        const score = parseFloat(a.pheromone_score || 0.5);
+        const score = numberOr(a.pheromone_score, 0.5);
         const scorePercent = Math.round(score * 100);
         const scoreColor = score >= 0.7 ? '#16a34a' : score >= 0.4 ? '#eab308' : '#dc2626';
         const parentLabel = a.parent_agent_id ? `↳ ${a.parent_agent_id}` : 'Top-level';
@@ -415,6 +447,7 @@ function renderAgents() {
                 <h4 title="${a.display_name || a.agent_id}">${a.display_name || a.agent_id}</h4>
                 <div class="badges">
                     <span class="badge-type ${typeClass}">${typeEmoji} ${typeLabel}</span>
+                    ${a.app_managed ? '<span class="badge-type" title="Changed here; AGENTS.md no longer decides">✏️ edited</span>' : ''}
                     <span class="badge-status ${statusClass}">${statusEmoji} ${statusClass}</span>
                 </div>
             </div>
@@ -441,6 +474,7 @@ function renderAgents() {
                 <button class="btn btn-secondary btn-sm" onclick="toggleEnabled('${a.agent_id}', ${!a.enabled})" style="font-size:12px;">
                     ${a.enabled ? '🚫 Disable' : '✅ Enable'}
                 </button>
+                ${a.app_managed ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;" title="Take the values of AGENTS.md again" onclick="resetAgent('${a.agent_id}')">↩️ Reset</button>` : ''}
                 <button class="btn btn-secondary btn-sm" style="font-size:12px;color:#ef4444;" onclick="deleteAgent('${a.agent_id}')">🗑️ Delete</button>
             </div>
         </div>`;
@@ -478,12 +512,12 @@ async function openEditModal(id) {
     document.getElementById('fId').disabled = true;
     document.getElementById('fName').value = a.display_name || '';
     document.getElementById('fType').value = a.agent_type || 'agent';
-    document.getElementById('fParent').value = a.parent_agent_id || '';
-    document.getElementById('fModel').value = a.model || '';
-    document.getElementById('fFallback').value = a.fallback_model || '';
-    document.getElementById('fFocus').value = a.focus_type || '';
+    setSelectValue(document.getElementById('fParent'), a.parent_agent_id);
+    setSelectValue(document.getElementById('fModel'), a.model, 'not an enabled model');
+    setSelectValue(document.getElementById('fFallback'), a.fallback_model, 'not an enabled model');
+    setSelectValue(document.getElementById('fFocus'), a.focus_type);
     document.getElementById('fTimeout').value = a.timeout_seconds || 600;
-    document.getElementById('fTemp').value = a.temperature || 0.7;
+    document.getElementById('fTemp').value = a.temperature ?? 0.7;
     document.getElementById('fMaxTokens').value = a.max_tokens || 4096;
     document.getElementById('fPrompt').value = a.system_prompt || '';
     document.getElementById('fSkills').value = (a.skills || []).join(', ');
@@ -507,7 +541,7 @@ async function saveAgent(e) {
         fallback_model: document.getElementById('fFallback').value || null,
         focus_type: document.getElementById('fFocus').value || null,
         timeout_seconds: parseInt(document.getElementById('fTimeout').value) || 600,
-        temperature: parseFloat(document.getElementById('fTemp').value) || 0.7,
+        temperature: numberOr(document.getElementById('fTemp').value, 0.7),
         max_tokens: parseInt(document.getElementById('fMaxTokens').value) || 4096,
         system_prompt: document.getElementById('fPrompt').value || null,
         skills: document.getElementById('fSkills').value.split(',').map(s => s.trim()).filter(Boolean),
@@ -565,12 +599,24 @@ async function deleteAgent(id) {
     }
 }
 
+async function resetAgent(id) {
+    if (!confirm(`Take the values of AGENTS.md for "${id}" again? What was changed here is lost.`)) return;
+    try {
+        const resp = await fetch(`${API}/agents/db/sync?agent_id=${encodeURIComponent(id)}`, {method: 'POST'});
+        if (!resp.ok) throw new Error((await resp.json().catch(() => ({}))).detail || `HTTP ${resp.status}`);
+        showToast(`${id} is back to AGENTS.md ✅`, 'success');
+        loadAgents();
+    } catch (e) {
+        showToast('Reset failed: ' + e.message, 'error');
+    }
+}
+
 async function syncFromMd() {
     try {
         const resp = await fetch(`${API}/agents/db/sync`, {method: 'POST'});
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         const data = await resp.json();
-        showToast(`Synced: ${data.inserted} new, ${data.updated} updated (${data.total} total) ✅`, 'success');
+        showToast(`Synced: ${data.inserted} new, ${data.updated} updated, ${data.skipped || 0} kept as edited here (${data.total} total) ✅`, 'success');
         loadAgents();
     } catch (e) {
         showToast('Sync failed: ' + e.message, 'error');

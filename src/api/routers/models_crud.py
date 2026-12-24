@@ -7,26 +7,37 @@ Endpoints:
   POST   /models/db                — create a new model
   PUT    /models/db/{model_id}     — update a model
   DELETE /models/db/{model_id}     — delete a model
-  POST   /models/db/sync           — re-sync from models.yaml → DB
+  POST   /models/db/sync           — re-sync from models.yaml → DB; ?model_id= resets one row to the catalog
+  GET    /models/choices           — which model does the general work, the sentiment, and the fallbacks
+  PUT    /models/choices           — change them; {"reset": true} goes back to the catalog
+  POST   /models/db/{model_id}/test — one short question through the LiteLLM service
+
+A change is in force at once in this process and within half a minute in the engine
+(aria_engine/catalog_overlay.py). A model added here gets its route at the LiteLLM service.
 """
 import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
+
+from aria_engine.catalog_overlay import ADDED, is_added
 
 logger = logging.getLogger("aria.api.models_crud")
 
 router = APIRouter(tags=["Models DB"])
 
+NO_KEY = "none"  # what the owner types for a server that asks for no key
+
 
 # ── Pydantic Schemas ─────────────────────────────────────────────────────────
 
 class ModelCreate(BaseModel):
-    id: str = Field(..., min_length=1, max_length=100)
+    # A slash would read as "provider/model" everywhere else, and the request would leave the LiteLLM service.
+    id: str = Field(..., min_length=1, max_length=100, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     name: str = Field(..., min_length=1, max_length=300)
     provider: str = Field(default="litellm", max_length=50)
     tier: str = Field(default="free", max_length=30)
@@ -94,9 +105,12 @@ class ModelResponse(BaseModel):
     enabled: bool
     sort_order: int
     app_managed: bool = False
+    added: bool = False      # made in the app; the catalog knows nothing of it
+    in_use_for: list[str] = []  # primary, sentiment, embedding, fallback
     extra: dict
     created_at: str | None
     updated_at: str | None
+    problem: str = ""        # saved, but the LiteLLM service has not got the route yet
 
 
 # ── Helpers ──────────────────────────────────────────────────────────────────
@@ -121,7 +135,53 @@ def _dt_iso_utc(value: datetime | None) -> str | None:
     return dt.isoformat()
 
 
-def _row_to_response(row) -> ModelResponse:
+def _used_for(model_id: str) -> list[str]:
+    """What the catalog in force sends to this model."""
+    from aria_models.loader import get_embedding_model, get_fallback_chain, get_primary_model, get_task_model
+
+    return [use for use, there in (
+        ("primary", model_id == get_primary_model()), ("sentiment", model_id == get_task_model("sentiment")),
+        ("embedding", model_id == get_embedding_model()),
+        ("fallback", any(item["model"].split("/", 1)[-1] == model_id for item in get_fallback_chain())),
+    ) if there]
+
+
+async def _in_force() -> str:
+    """Bring a change to the gateway of this process and to the LiteLLM service; returns what went wrong, or ""."""
+    from aria_engine import catalog_overlay
+    from db import async_engine
+
+    await catalog_overlay.refresh(async_engine)
+    return (await catalog_overlay.register_routes(async_engine))["error"]
+
+
+def _place(model: str | None, api_base: str | None) -> tuple[str, str]:
+    """Who a request goes to: the server of the address, else the provider named before the slash."""
+    from urllib.parse import urlsplit
+
+    base = api_base or ""
+    return (model or "").split("/", 1)[0], (urlsplit(base).netloc or base).lower()
+
+
+def _key_to_keep(typed: str | None) -> str | None:
+    """"none" as LiteLLM wants it: its OpenAI client refuses to start without any key."""
+    return "not-needed" if (typed or "").strip().lower() == NO_KEY else typed
+
+
+def _key_is_there(key: str | None) -> bool:
+    """Whether there is a key; for a reference to a setting (os.environ/NAME), whether that setting has a value."""
+    import os
+
+    return bool(os.environ.get(key.split("/", 1)[1])) if (key or "").startswith("os.environ/") else bool(key)
+
+
+def _not_in_use(model_id: str) -> None:
+    used = [use for use in _used_for(model_id) if use != "fallback"]
+    if used:
+        raise HTTPException(409, f"'{model_id}' does the {', '.join(used)} work now. Choose another model for it first. Nothing was changed.")
+
+
+def _row_to_response(row, problem: str = "") -> ModelResponse:
     return ModelResponse(
         id=row.id,
         name=row.name,
@@ -137,16 +197,19 @@ def _row_to_response(row) -> ModelResponse:
         cost_output=float(row.cost_output or 0),
         cost_cache_read=float(row.cost_cache_read or 0),
         litellm_model=row.litellm_model,
-        litellm_api_key_set=bool(row.litellm_api_key),
+        litellm_api_key_set=_key_is_there(row.litellm_api_key),
         litellm_api_base=row.litellm_api_base,
         route_skill=row.route_skill,
         aliases=row.aliases or [],
         enabled=row.enabled,
         sort_order=row.sort_order,
         app_managed=getattr(row, "app_managed", False) or False,
+        added=bool((row.extra or {}).get("added_in_app")),
+        in_use_for=_used_for(row.id),
         extra=row.extra or {},
         created_at=_dt_iso_utc(row.created_at),
         updated_at=_dt_iso_utc(row.updated_at),
+        problem=problem,
     )
 
 
@@ -205,11 +268,18 @@ async def create_model_db(body: ModelCreate):
         if existing.scalar_one_or_none():
             raise HTTPException(409, f"Model '{body.id}' already exists")
 
-        row = LlmModelEntry(**body.model_dump())
+        values = body.model_dump()
+        if not values.get("litellm_model"):
+            raise HTTPException(422, "litellm_model: say where the model is, as provider/name (openai/<name> with an API base for a server of your own).")
+        values["extra"] = {**values["extra"], ADDED: True}
+        values["litellm_api_key"] = _key_to_keep(values.get("litellm_api_key"))
+        row = LlmModelEntry(**{**values, "app_managed": True})
         db.add(row)
         await db.commit()
+        if problem := await _in_force():
+            logger.warning("Model %s saved without a route: %s", body.id, problem)
         await db.refresh(row)
-        return _row_to_response(row)
+        return _row_to_response(row, problem)
 
 
 @router.put("/models/db/{model_id}", response_model=ModelResponse)
@@ -226,13 +296,25 @@ async def update_model_db(model_id: str, body: ModelUpdate):
             raise HTTPException(404, f"Model '{model_id}' not found")
 
         updates = body.model_dump(exclude_unset=True)
+        if updates.get("enabled") is False:
+            _not_in_use(model_id)
+        moved = _place(updates.get("litellm_model", row.litellm_model), updates.get("litellm_api_base", row.litellm_api_base)) \
+            != _place(row.litellm_model, row.litellm_api_base)
+        if moved and row.litellm_api_key and not updates.get("litellm_api_key"):
+            raise HTTPException(422, "The model moves to another server, and the stored key belongs to the old one. "
+                                     f"Type the key of the new server, or \"{NO_KEY}\" when it asks for none. Nothing was changed.")
+        if "litellm_api_key" in updates:
+            updates["litellm_api_key"] = _key_to_keep(updates["litellm_api_key"])
+        if "extra" in updates:
+            updates["extra"] = {**(updates["extra"] or {}), **({ADDED: True} if is_added(row) else {})}
         for k, v in updates.items():
             setattr(row, k, v)
         row.app_managed = True
         row.updated_at = datetime.now(timezone.utc)
         await db.commit()
+        problem = await _in_force()
         await db.refresh(row)
-        return _row_to_response(row)
+        return _row_to_response(row, problem)
 
 
 @router.delete("/models/db/{model_id}")
@@ -247,16 +329,21 @@ async def delete_model_db(model_id: str):
         row = result.scalar_one_or_none()
         if not row:
             raise HTTPException(404, f"Model '{model_id}' not found")
+        if not is_added(row):
+            raise HTTPException(409, f"'{model_id}' comes from models.yaml and would be back at the next start. Disable it instead. Nothing was changed.")
+        _not_in_use(model_id)
         await db.delete(row)
         await db.commit()
+        await _in_force()
         return {"status": "deleted", "model_id": model_id}
 
 
 @router.post("/models/db/sync")
-async def sync_models_db(force: bool = False):
+async def sync_models_db(force: bool = False, model_id: str | None = Query(default=None, max_length=100)):
     """Re-sync models.yaml → DB (upsert).
 
-    Pass ``?force=true`` to overwrite app-managed rows.
+    Pass ``?force=true`` to overwrite every edited row, ``?model_id=`` to overwrite that one. A model
+    that was added in the app is never touched.
     """
     try:
         from models_sync import sync_models_from_yaml
@@ -267,5 +354,116 @@ async def sync_models_db(force: bool = False):
     except ImportError:
         from .db import AsyncSessionLocal
 
+    if model_id is not None:
+        from db.models import LlmModelEntry
+        async with AsyncSessionLocal() as db:
+            row = await db.get(LlmModelEntry, model_id)
+            if row is None or is_added(row):
+                raise HTTPException(404, f"'{model_id}' is no model of models.yaml. Nothing was changed.")
+            row.app_managed = False
+            await db.commit()
     stats = await sync_models_from_yaml(AsyncSessionLocal, force=force)
+    await _in_force()
     return {"status": "synced", **stats}
+
+
+# ── Which model does what ────────────────────────────────────────────────────
+
+class Choices(BaseModel):
+    primary: str | None = Field(default=None, max_length=100)
+    sentiment: str | None = Field(default=None, max_length=100)
+    fallbacks: list[str] | None = Field(default=None, max_length=10)
+    reset: bool = False
+
+
+def _choices_in_force() -> dict[str, Any]:
+    from aria_models.loader import active_setup, get_embedding_model, get_fallback_chain, get_primary_model, get_task_model, list_setups
+
+    setup = active_setup()
+    return {
+        "primary": get_primary_model(), "sentiment": get_task_model("sentiment"), "embedding": get_embedding_model(),
+        "fallbacks": [item["model"].split("/", 1)[-1] for item in get_fallback_chain()],
+        "setup": setup, "setup_title": (list_setups().get(setup) or {}).get("title", setup),
+    }
+
+
+@router.get("/models/choices")
+async def read_choices():
+    """Which model does what now, and whether that differs from the catalog of this installation."""
+    from aria_engine.catalog_overlay import CHOICES_KEY
+    from db.models import EngineConfigEntry
+
+    async for db in _get_db():
+        row = await db.get(EngineConfigEntry, CHOICES_KEY)
+        return {**_choices_in_force(), "changed_in_app": dict(row.value or {}) if row is not None else {}}
+
+
+@router.put("/models/choices")
+async def change_choices(body: Choices, request: Request = None):
+    """Choose who does the general work, scores sentiment, or steps in. The embedding model is chosen at
+    install: another one lies in another vector space, and what is stored would have to be embedded again."""
+    from aria_engine.catalog_overlay import CHOICES_KEY
+    from aria_models.loader import get_primary_model, load_base_catalog, load_catalog
+    from db.models import EngineAgentState, EngineConfigEntry
+    from routers.agents_crud import _reload_pool
+
+    models, before = load_catalog().get("models", {}), get_primary_model()
+    for name in (body.primary, body.sentiment, *(body.fallbacks or [])):
+        entry = models.get(name) if name else None
+        if name and (entry is None or not entry.get("enabled", True) or entry.get("type") == "embedding"):
+            raise HTTPException(422, f"'{name}' is no enabled chat model. Nothing was changed.")
+    if body.primary and models[body.primary].get("tool_calling") is not True:
+        raise HTTPException(422, f"'{body.primary}' is not marked for tool calling, and Aria works with tools. Nothing was changed.")
+
+    async for db in _get_db():
+        row = await db.get(EngineConfigEntry, CHOICES_KEY)
+        held = {} if body.reset or row is None else dict(row.value or {})
+        held |= body.model_dump(exclude={"reset"}, exclude_none=True)
+        if row is None:
+            db.add(EngineConfigEntry(key=CHOICES_KEY, value=held, description="Models chosen in the app, over models.yaml", updated_by="owner"))
+        else:
+            row.value, row.updated_by, row.updated_at = held, "owner", datetime.now(timezone.utc)
+        # The agents that ran on the primary go with it; one that was given another model keeps it. In the same
+        # transaction: the engine reads its agents again as soon as it sees the choice.
+        after = body.primary or (load_base_catalog()["routing"]["primary"].split("/", 1)[-1] if body.reset else before)
+        moved = []
+        if after != before:
+            agents = (await db.execute(select(EngineAgentState))).scalars().all()
+            for agent in agents:
+                if (agent.model or "").split("/", 1)[-1] == before:
+                    agent.model = f"litellm/{after}"
+                    moved.append(agent.agent_id)
+        await db.commit()
+        problem = await _in_force()
+        if moved:
+            await _reload_pool(request)
+        return {**_choices_in_force(), "changed_in_app": held, "agents_moved": moved, "problem": problem}
+
+
+@router.post("/models/db/{model_id}/test")
+async def test_model(model_id: str):
+    """One short question to the model, through the LiteLLM service as every request goes. Says what came back."""
+    import time
+
+    import httpx
+    from aria_engine.env import env
+    from aria_models.loader import get_model_entry
+
+    entry = get_model_entry(model_id)
+    if entry is None:
+        raise HTTPException(404, f"Model '{model_id}' not found, or disabled")
+    service, name = (env("LITELLM_URL") or "").rstrip("/").removesuffix("/v1"), entry.get("serviceName") or model_id
+    embedding, started = entry.get("type") == "embedding", time.monotonic()
+    path, body = ("/v1/embeddings", {"model": name, "input": "hello"}) if embedding else (
+        "/v1/chat/completions", {"model": name, "max_tokens": 400, "messages": [{"role": "user", "content": "Answer with the one word: ready"}]})
+    try:
+        async with httpx.AsyncClient(timeout=90.0) as client:
+            answer = await client.post(service + path, json=body, headers={"Authorization": f"Bearer {env('LITELLM_MASTER_KEY')}"})
+        data = answer.json()
+        took = round((time.monotonic() - started) * 1000)
+        if answer.status_code != 200:
+            return {"ok": False, "ms": took, "detail": str((data.get("error") or {}).get("message") or data)[:300]}
+        said = f"a vector of {len(data['data'][0]['embedding'])} numbers" if embedding else (data["choices"][0]["message"].get("content") or "")[:200]
+        return {"ok": True, "ms": took, "detail": said, "answered_by": data.get("model")}
+    except Exception as exc:
+        return {"ok": False, "ms": round((time.monotonic() - started) * 1000), "detail": f"no answer ({type(exc).__name__})"}

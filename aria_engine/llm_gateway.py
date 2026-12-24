@@ -29,6 +29,7 @@ import litellm
 from litellm import acompletion, token_counter
 
 from aria_engine import guard_events
+from aria_engine.catalog_overlay import SERVICE_PREFIX
 from aria_engine.allowance import REFUSED_KIND, Allowance, ask_provider, guard_line, turn_class
 from aria_engine.config import EngineConfig
 from aria_engine.env import env
@@ -162,10 +163,11 @@ class LLMGateway:
             print(chunk.content, end="")
     """
 
+    _models_config: dict[str, Any] | None = None  # a catalog of its own; None: the one in force
+
     def __init__(self, config: EngineConfig, db_engine: "AsyncEngine | None" = None):
         self.config = config
         self._db_engine = db_engine          # set via initialize() at boot
-        self._models_config: dict[str, Any] | None = None
         self._cb = CircuitBreaker(name="llm", threshold=5, reset_after=30.0)
         self._latency_samples: list[float] = []
         self._spend_cache: tuple[float, float] | None = None  # (monotonic_ts, spend_usd)
@@ -211,10 +213,8 @@ class LLMGateway:
             logger.debug("CB persist failed (non-fatal): %s", exc)
 
     def _load_models(self) -> dict[str, Any]:
-        """Lazy-load models.yaml configuration."""
-        if self._models_config is None:
-            self._models_config = load_catalog()
-        return self._models_config
+        """The catalog in force. The loader caches it, and drops its cache when the app changed a model."""
+        return self._models_config if self._models_config is not None else load_catalog()
 
     def _resolve_model(self, model: str) -> tuple[str, dict[str, Any]]:
         """Resolve model alias to (litellm_model_string, extra_kwargs).
@@ -276,7 +276,8 @@ class LLMGateway:
         base = (env("LITELLM_URL") or "").rstrip("/")
         if str(entry.get("routeSkill") or "").lower() != "litellm" or not base:
             return False
-        kwargs["model"] = f"openai/{model_id}"  # the service speaks the OpenAI protocol
+        # A model added or changed in the app has a name of its own at the service (catalog_overlay.py).
+        kwargs["model"] = f"openai/{entry.get('serviceName') or model_id}"  # the service speaks the OpenAI protocol
         kwargs["api_base"] = base if base.endswith("/v1") else f"{base}/v1"
         kwargs["api_key"] = env("LITELLM_MASTER_KEY") or "not-set"
         return True
@@ -292,7 +293,8 @@ class LLMGateway:
         if not answered:
             return None
         asked = normalize_model_id(alias)
-        if via_service and normalize_model_id(str(answered).split("/", 1)[-1]) == asked:
+        name = str(answered).split("/", 1)[-1]
+        if via_service and (normalize_model_id(name) == asked or name.startswith(SERVICE_PREFIX)):
             return None
         return answered
 
@@ -312,10 +314,12 @@ class LLMGateway:
         return candidates
 
     def _is_paid_model(self, candidate: str) -> bool:
-        """Look up a candidate's tier in the catalog (bare id, no 'litellm/' prefix)."""
+        """Whether a candidate (bare id, no 'litellm/' prefix) costs money: its tier says so, or its price."""
         bare = candidate.split("/", 1)[1] if "/" in candidate else candidate
         models = self._load_models().get("models", {})
-        return isinstance(models, dict) and models.get(bare, {}).get("tier") == "paid"
+        entry = (models.get(bare) if isinstance(models, dict) else None) or {}
+        cost = entry.get("cost") or {}
+        return entry.get("tier") == "paid" or any(float(cost.get(side) or 0) > 0 for side in ("input", "output"))
 
     async def _get_today_spend_usd(self) -> float:
         """Total model_usage.cost_usd since UTC midnight, cached for 5 minutes.
@@ -615,19 +619,34 @@ class LLMGateway:
         self._record_attempt(model, "not_sent", error=reason)
         return LLMError(reason)
 
-    async def _allowance_gate(self, candidates: list[str]) -> None:
-        """Keep back a request the daily allowance does not cover (S-147).
+    def _outside_quota_of(self, candidate: str, others: list[str]) -> list[str]:
+        """The models of ``others`` that draw on another quota than ``candidate``, or on none."""
+        key = self._quota_policy_key(candidate)
+        return [other for other in others if self._quota_policy_key(other) != key]
 
-        Raises AllowanceRefusal with the allowance's own text and marks the usage row
+    def unmetered_models(self, key: str) -> list[str]:
+        """The models general work would be sent to that need nothing of this quota and cost nothing."""
+        return [name for name in self._build_model_candidates(None)
+                if self._quota_policy_key(name) != key and not self._is_paid_model(name)]
+
+    async def _allowance_gate(self, candidates: list[str]) -> list[str]:
+        """Keep back a request the daily allowance does not cover (S-147); returns who may be asked.
+
+        A free model outside the quota (one of the owner's own) is asked instead when there is one.
+        Otherwise raises AllowanceRefusal with the allowance's own text and marks the usage row
         allowance_refused. It is not a provider failure: neither the circuit breaker nor the
         quota cooldown hears of it.
         """
         reason = await self.allowance.refusal(turn_class(), candidates)
         if reason:
+            others = [c for c in self._outside_quota_of(candidates[0], candidates) if not self._is_paid_model(c)]
+            if others:
+                return others
             self._record_attempt(candidates[0], REFUSED_KIND, error=reason)
             guard_events.record("allowance", "request_kept_back", reason, source="llm_gateway",
                                 period=guard_events.DAY)
             raise AllowanceRefusal(reason)
+        return candidates
 
     def _is_circuit_open(self) -> bool:
         """Check if circuit breaker is open."""
@@ -789,7 +808,7 @@ class LLMGateway:
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
             raise self._refused(model, "All configured LLM candidates are in quota cooldown")
-        await self._allowance_gate(candidates)
+        candidates = await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -805,7 +824,7 @@ class LLMGateway:
             kwargs: dict[str, Any] = {
                 "model": resolved_model,
                 "messages": provider_messages,
-                "temperature": temperature or self.config.default_temperature,
+                "temperature": self.config.default_temperature if temperature is None else temperature,
                 "max_tokens": max_tokens or self.config.default_max_tokens,
                 "drop_params": True,  # let litellm drop unsupported params per provider
             }
@@ -906,10 +925,14 @@ class LLMGateway:
                 last_error = e
                 if _worth_asking_again(e) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
                     candidates.append(candidate)
-                has_next = idx < len(candidates) - 1
                 quota_exhausted = self._is_quota_error(e, candidate)
                 if quota_exhausted:
                     self._activate_quota_cooldown(candidate, e)
+                    # The rest of that quota is used up too; a model outside it can still answer.
+                    candidates[idx + 1:] = self._outside_quota_of(candidate, candidates[idx + 1:])
+                has_next = idx < len(candidates) - 1
+                if quota_exhausted:
+                    pass
                 else:
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-failure")
@@ -917,9 +940,9 @@ class LLMGateway:
                     candidate, "quota_refused" if quota_exhausted else "rotated" if has_next else "failed",
                     started=start, error=e,
                 )
-                # Candidate-specific errors can recover on another free model;
-                # an account-wide free quota cannot.
-                if has_next and not quota_exhausted:
+                # Candidate-specific errors can recover on another free model; an account-wide
+                # free quota only on a model that does not draw on it.
+                if has_next:
                     logger.info(
                         "LLM candidate %s failed; rotating to fallback %s: %s",
                         candidate,
@@ -971,7 +994,7 @@ class LLMGateway:
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
             raise self._refused(model, "All configured LLM candidates are in quota cooldown")
-        await self._allowance_gate(candidates)
+        candidates = await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
         for idx, candidate in enumerate(candidates):
@@ -987,7 +1010,7 @@ class LLMGateway:
             kwargs: dict[str, Any] = {
                 "model": resolved_model,
                 "messages": provider_messages,
-                "temperature": temperature or self.config.default_temperature,
+                "temperature": self.config.default_temperature if temperature is None else temperature,
                 "max_tokens": max_tokens or self.config.default_max_tokens,
                 "stream": True,
                 "drop_params": True,  # let litellm drop unsupported params per provider
@@ -1090,6 +1113,8 @@ class LLMGateway:
                 quota_exhausted = self._is_quota_error(e, candidate)
                 if quota_exhausted:
                     self._activate_quota_cooldown(candidate, e)
+                    candidates[idx + 1:] = self._outside_quota_of(candidate, candidates[idx + 1:])
+                    has_next = idx < len(candidates) - 1
                 else:
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-stream-fail")
@@ -1100,7 +1125,7 @@ class LLMGateway:
                 # Same reasoning as complete(): try the next candidate on any
                 # pre-stream error (before any chunk has been emitted), not
                 # just retriable ones.
-                if has_next and not quota_exhausted:
+                if has_next:
                     logger.info(
                         "LLM streaming candidate %s failed; rotating to fallback %s: %s",
                         candidate,
