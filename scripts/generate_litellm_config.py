@@ -132,8 +132,9 @@ def generate_model_list(catalog: dict) -> list[dict]:
             params["api_base"] = litellm_params["api_base"]
         if "api_key" in litellm_params:
             params["api_key"] = litellm_params["api_key"]
-        if "dimensions" in litellm_params:
-            params["dimensions"] = litellm_params["dimensions"]
+        for name in ("dimensions", "timeout", "max_retries"):
+            if name in litellm_params:
+                params[name] = litellm_params[name]
 
         # Build model_info section
         cost = entry.get("cost", {})
@@ -142,6 +143,8 @@ def generate_model_list(catalog: dict) -> list[dict]:
             "input_cost_per_token": cost.get("input", 0),
             "output_cost_per_token": cost.get("output", 0),
         }
+        if entry.get("type") == "image":
+            model_info = {"mode": "image_generation"}
 
         entries.append({
             "model_name": model_id,

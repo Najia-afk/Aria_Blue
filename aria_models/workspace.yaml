@@ -66,6 +66,9 @@ retention:
       consolidations: {days: 14, patterns: ["knowledge/consolidations/consolidation_[0-9]*.json"]}
       # The pictures browser__look takes when she asks for one (aria_skills/browser/hands.py).
       browser_screenshots: {days: 14, patterns: ["research/screenshots/browser_[0-9]*.png"]}
+      # The pictures she makes with images__make (src/api/pictures.py; the folder is `pictures.make.folder` of
+      # models.yaml). One she marks "keep", or that a ticket names, stays.
+      made_pictures: {days: 90, patterns: ["work/images/????-??-??_[0-9]*.png", "work/images/*.part"]}
 
 chat_attachments:
   max_file_bytes: 10485760

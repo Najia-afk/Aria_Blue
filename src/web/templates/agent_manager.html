@@ -297,7 +297,7 @@ function populateModelDropdowns() {
     while (selModel.options.length > 1) selModel.remove(1);
     while (selFallback.options.length > 2) selFallback.remove(2);
     allModels.forEach(m => {
-        if ((m.in_use_for || []).includes('embedding')) return;
+        if ((m.in_use_for || []).includes('embedding') || m.kind === 'image') return;
         const label = `${m.name} (${m.id})${(m.in_use_for || []).includes('primary') ? ' · main model' : ''}`;
         selModel.add(new Option(label, `litellm/${m.id}`));
         selFallback.add(new Option(label, `litellm/${m.id}`));

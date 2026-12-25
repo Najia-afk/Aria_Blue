@@ -140,6 +140,7 @@ Set-EnvValue "ARIA_API_KEY"      $ApiKey
 Set-EnvValue "ARIA_ADMIN_KEY"    $AdminKey
 Set-EnvValue "ARIA_EDITOR_KEY"   (New-Secret)
 Set-EnvValue "STRATA_API_KEY"    (New-Secret)
+Set-EnvValue "IMAGES_API_KEY"    (New-Secret)
 
 $AdminToken   = New-Secret
 $BrowserToken = New-Secret

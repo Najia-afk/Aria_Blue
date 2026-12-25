@@ -120,6 +120,42 @@ def test_the_context_of_an_own_server_is_a_setting(catalog, written, size):
     assert entry["contextWindow"] == size and entry["safe_prompt_tokens"] < size
 
 
+@pytest.mark.parametrize("setup, model, setting", [("strata", "strata_chat", "STRATA_VISION"), ("own-server", "own_chat", "OWN_MODEL_VISION")])
+@pytest.mark.parametrize("written, sees", [("on", True), ("cpu", True), ("off", False), ("", False), ("maybe", False)])
+def test_whether_a_server_at_home_sees_pictures_is_a_setting(catalog, setup, model, setting, written, sees):
+    known = catalog(setup, **{setting: written})
+    entry = known["models"][model]
+    assert loader.sees_images(entry) is sees and ("image" in loader.load_base_catalog()["models"][model]["input"]) is sees  # the row of the Models page
+    assert loader.get_vision_model(model) == (model if sees else "")
+
+
+def test_the_box_vision_of_the_models_page_has_an_effect(catalog):
+    base = catalog("")["models"]
+    known = catalog("", catalog_overlay.build([_row("mine", vision=True)], None, base))
+    assert loader.sees_images(known["models"]["mine"])  # the row still says input_types ["text"], as the page leaves it
+    edited = {"extra": {}, "input_types": ["text", "image"], "vision": False}
+    assert not loader.sees_images(catalog("", catalog_overlay.build([_row("sentiment_local", **edited)], None, base))["models"]["sentiment_local"])
+
+
+def test_an_image_model_joins_any_setup_and_answers_no_chat(catalog, caplog):
+    assert catalog("strata", ARIA_IMAGE_MODEL="")["models"].keys() == catalog("strata")["models"].keys() and loader.get_image_model() == ""
+    catalog("strata", ARIA_IMAGE_MODEL="home_image", IMAGES_API_KEY="k")
+    assert loader.get_image_model() == "home_image" and not loader.is_chat_model(loader.get_model_entry("home_image"))
+    assert loader.get_primary_model() == "strata_chat" and loader.get_vision_model("strata_chat") == ""
+    catalog("strata", ARIA_IMAGE_MODEL="strata_chat")
+    assert loader.get_image_model() == "" and "no image model" in caplog.text
+
+
+def test_an_image_model_of_the_models_page_gets_a_route_that_draws(catalog):
+    base = catalog("")["models"]
+    row = _row("painter", extra={catalog_overlay.ADDED: True, catalog_overlay.KIND: "image"})
+    known = catalog("", catalog_overlay.build([row], {"primary": None}, base))
+    assert loader.get_image_model() == "painter" and known["models"]["painter"]["serviceName"] == "app-painter"
+    route = catalog_overlay._route(row, catalog_overlay.kind_of(row, base))
+    assert route["model_info"]["mode"] == "image_generation" and route["litellm_params"]["timeout"] > 600
+    assert route["model_info"]["id"] != catalog_overlay._route(row, "chat")["model_info"]["id"]
+
+
 def test_code_that_asks_the_service_itself_uses_the_name_of_the_route(catalog):
     base = catalog("")["models"]
     catalog("", catalog_overlay.build([_row("mine")], None, base))

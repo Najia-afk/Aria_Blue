@@ -182,12 +182,12 @@ async def is_agent_isolated(db: Any, agent_id: str | None) -> bool:
     return metadata_marks_isolated(row[0]) if row else False
 
 
-def _max_skills_per_agent(default: int = 30) -> int:
+def _max_skills_per_agent(default: int = 32) -> int:
     """The setting ARIA_MAX_SKILLS_PER_AGENT; ``default`` when it is unset or not a positive number.
 
     The most skills one agent is wired with (ToolRegistry.build_agent_skill_map). It bounds the
     tool schemas sent with every call and is not a provider limit. The default holds every
-    candidate skill of every declared agent (the orchestrator has the most, 27), with room for
+    candidate skill of every declared agent (the orchestrator has the most, 29), with room for
     skills added by hand in the agent table.
     """
     raw = os.getenv("ARIA_MAX_SKILLS_PER_AGENT", "").strip()

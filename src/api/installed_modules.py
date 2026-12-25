@@ -93,7 +93,9 @@ async def switch(db, name: str, on: bool) -> dict[str, Any]:
 async def wire_agent_skills(registry, session_factory) -> tuple[int, int]:
     """Compute agent -> skills from the manifests and keep it; the skills of a part that is off go to its own agents only."""
     async with session_factory() as db:
-        off = catalog.members(await state(db), "skills", state=False)
+        # A part without the model it needs is as good as off: nobody is offered a tool that cannot work.
+        on = {name: standing and name not in catalog.without_model() for name, standing in (await state(db)).items()}
+        off = catalog.members(on, "skills", state=False)
         rows = (await db.execute(select(EngineAgentState))).scalars().all()
         own = {agent: set(module.get("skills") or []) for module in catalog.list_modules().values() for agent in module.get("agents") or []}
         skill_map = registry.build_agent_skill_map([

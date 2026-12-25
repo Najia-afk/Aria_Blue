@@ -778,6 +778,7 @@ from routers.admin import router as admin_router, files_router
 from routers.models_config import router as models_config_router
 from routers.models_crud import router as models_crud_router
 from routers.modules import router as modules_router
+from routers.pictures import router as pictures_router
 from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
 from routers.data_health import router as data_health_router, data_health_loop
 import memory_guard
@@ -858,6 +859,7 @@ app.include_router(files_router, dependencies=_api_deps)  # Read-only file brows
 app.include_router(models_config_router, dependencies=_api_deps)
 app.include_router(models_crud_router, dependencies=_api_deps)
 app.include_router(modules_router, dependencies=_api_deps)  # the optional parts and their switches
+app.include_router(pictures_router, dependencies=_api_deps)  # she looks at a picture, and makes one
 app.include_router(working_memory_router, dependencies=_api_deps)
 app.include_router(data_health_router, dependencies=_api_deps)
 app.include_router(memory_guard_router, dependencies=_api_deps)  # S-245: container memory as this process sees it

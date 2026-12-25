@@ -81,7 +81,7 @@ def test_an_installation_from_before_keeps_its_models_and_every_part_unasked(run
     run.env_file.write_text("DB_PASSWORD=old\nOPEN_ROUTER_KEY=sk-or-v1-abc\n", encoding="utf-8")
     _, env = run()
     assert env["ARIA_MODEL_SETUP"] == "openrouter-mlx" and env["COMPOSE_PROFILES"] == ""
-    assert {"rpg", "publishing", "market"} == set(env["ARIA_MODULES"].split(",")) and env["DB_PASSWORD"] == "old"
+    assert {"rpg", "publishing", "market", "images"} == set(env["ARIA_MODULES"].split(",")) and env["DB_PASSWORD"] == "old"
 
 
 def test_an_old_database_without_its_settings_stops_the_installer(run, capsys):
@@ -100,6 +100,24 @@ def test_an_old_settings_file_gets_the_key_a_new_choice_needs_and_a_doubled_line
     run.env_file.write_text("ARIA_MODEL_SETUP=openrouter-mlx\nDB_PASSWORD=old\nARIA_MODEL_SETUP=openrouter-ollama\n", encoding="utf-8")
     _, env = run("--setup", "openrouter-strata")
     assert env["ARIA_MODEL_SETUP"] == "openrouter-strata" and len(env["STRATA_API_KEY"]) > 30 and env["DB_PASSWORD"] == "old"
+
+
+def test_she_looks_at_pictures_when_the_owner_says_so_and_a_choice_by_hand_stays(run, capsys):
+    assert run()[1]["STRATA_VISION"] == "off" and "cannot look" in capsys.readouterr().out
+    assert run("--pictures", "on")[1]["STRATA_VISION"] == "on" and "she can look" in capsys.readouterr().out
+    run.env_file.write_text(run.env_file.read_text(encoding="utf-8").replace("STRATA_VISION=on", "STRATA_VISION=gpu"), encoding="utf-8")
+    assert run()[1]["STRATA_VISION"] == "gpu" and run("--pictures", "on")[1]["STRATA_VISION"] == "gpu"
+    assert run("--pictures", "off")[1]["STRATA_VISION"] == "off"
+    env = run("--setup", "own-server", "--server", "http://one:1/v1", "--server-model", "m", "--pictures", "on")[1]
+    assert env["OWN_MODEL_VISION"] == "on" and env["STRATA_VISION"] == "off"
+
+
+def test_the_model_that_draws_brings_its_tool_and_its_key_and_goes_again(run):
+    _, env = run("--modules", "image_server")
+    assert set(env["ARIA_MODULES"].split(",")) == {"images", "image_server"} and "images" in env["COMPOSE_PROFILES"].split(",")
+    assert env["ARIA_IMAGE_MODEL"] == "home_image" and len(env["IMAGES_API_KEY"]) > 30
+    _, env = run("--modules", "images")
+    assert env["ARIA_IMAGE_MODEL"] == "" and "images" not in env["COMPOSE_PROFILES"].split(",")
 
 
 @pytest.mark.parametrize("typed, written", [("plain-key", "plain-key"), ("a$b#c", "'a$b#c'"), ("it's", "it's")])

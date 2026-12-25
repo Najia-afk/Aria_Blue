@@ -9,6 +9,7 @@
    "name": "alpine",
    "version": "3.20.6",
    "where": [
+    "stacks/brain/docker-compose.yml: aria-images-models",
     "stacks/brain/docker-compose.yml: certs-init"
    ]
   },
@@ -54,6 +55,17 @@
    "version": "v2.66.0",
    "where": [
     "stacks/brain/docker-compose.yml: aria-browser"
+   ]
+  },
+  {
+   "digest": "sha256:dc14eeb7bf7cb18b9fa86e3ea61aafbcdbd9f1afa1d9dd53c0d0be7eeeb4b2f8",
+   "kind": "image",
+   "licence": "MIT",
+   "licence_source": "src/api/data/component_policy.yaml: https://github.com/leejet/stable-diffusion.cpp/blob/master/LICENSE (2026-12-25)",
+   "name": "ghcr.io/leejet/stable-diffusion.cpp",
+   "version": "master-vulkan",
+   "where": [
+    "stacks/brain/docker-compose.yml: aria-images"
    ]
   },
   {
@@ -166,6 +178,17 @@
    "licence_source": "src/api/data/component_policy.yaml: https://huggingface.co/google/embeddinggemma-2 (2026-12-19)",
    "name": "embedding",
    "version": "openai/mlx-community/embeddinggemma-2-4bit",
+   "where": [
+    "aria_models/models.yaml"
+   ]
+  },
+  {
+   "digest": "",
+   "kind": "model",
+   "licence": "Apache-2.0",
+   "licence_source": "src/api/data/component_policy.yaml: https://huggingface.co/black-forest-labs/FLUX.2-klein-4B, https://huggingface.co/Qwen/Qwen3-4B, https://huggingface.co/black-forest-labs/FLUX.2-small-decoder (2026-12-25)",
+   "name": "home_image",
+   "version": "openai/flux2-klein-4b",
    "where": [
     "aria_models/models.yaml"
    ]

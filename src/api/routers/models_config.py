@@ -109,8 +109,8 @@ async def api_models_available():
     Returns ``{"models": [...]}``, each entry carrying ``provider``,
     ``id``, ``name``, ``tier``, context info and capability flags so
     the frontend can group by provider without extra transformation.
-    ``embedding`` marks a model that makes vectors and cannot chat; ``ready``
-    is false while the key it needs is missing.
+    ``embedding`` marks a model that makes vectors and ``image`` one that draws:
+    neither can chat; ``ready`` is false while the key it needs is missing.
     """
     from aria_models.loader import get_model_entry
     from routers.models_crud import _key_is_there
@@ -118,6 +118,7 @@ async def api_models_available():
     def marks(model_id: str, key: str | None) -> dict[str, bool]:
         return {
             "embedding": (get_model_entry(model_id) or {}).get("type") == "embedding",
+            "image": (get_model_entry(model_id) or {}).get("type") == "image",
             "ready": not key or _key_is_there(key),
         }
 

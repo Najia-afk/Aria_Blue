@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-433 routes. Every path is below the root path `/api` of the app.
+436 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -529,6 +529,14 @@ Included without a route of its own in `src/api/routers/`:
 | GET | `/jobs/live` | `get_jobs_live` | api |
 | GET | `/jobs/{job_id}` | `get_scheduled_job` | api |
 | POST | `/jobs/sync` | `sync_jobs` | api |
+
+## src/api/routers/pictures.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| POST | `/pictures/look` | `look_at` | api |
+| POST | `/pictures/make` | `make` | api |
+| GET | `/pictures` | `list_pictures` | api |
 
 ## src/api/routers/proposals.py
 

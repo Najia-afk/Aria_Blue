@@ -2391,7 +2391,7 @@ main:has(.chat-container) > .container {
             const resp = await fetch('/api/models/available');
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const data = await resp.json();
-            modelsData = (data.models || data || []).filter(m => !m.embedding);
+            modelsData = (data.models || data || []).filter(m => !m.embedding && !m.image);
 
             select.innerHTML = '';
 

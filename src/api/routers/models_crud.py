@@ -17,14 +17,14 @@ A change is in force at once in this process and within half a minute in the eng
 """
 import logging
 from datetime import datetime, timezone
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aria_engine.catalog_overlay import ADDED, is_added
+from aria_engine.catalog_overlay import ADDED, KIND, is_added, kind_of
 
 logger = logging.getLogger("aria.api.models_crud")
 
@@ -58,6 +58,7 @@ class ModelCreate(BaseModel):
     enabled: bool = True
     sort_order: int = 100
     extra: dict = Field(default_factory=dict)
+    kind: Literal["chat", "image"] = "chat"  # image: it draws, through POST /v1/images/generations
 
 
 class ModelUpdate(BaseModel):
@@ -81,6 +82,7 @@ class ModelUpdate(BaseModel):
     enabled: bool | None = None
     sort_order: int | None = None
     extra: dict | None = None
+    kind: Literal["chat", "image"] | None = None  # of a model that was added in the app
 
 
 class ModelResponse(BaseModel):
@@ -106,7 +108,8 @@ class ModelResponse(BaseModel):
     sort_order: int
     app_managed: bool = False
     added: bool = False      # made in the app; the catalog knows nothing of it
-    in_use_for: list[str] = []  # primary, sentiment, embedding, fallback
+    in_use_for: list[str] = []  # primary, sentiment, embedding, image, fallback
+    kind: str = "chat"       # chat, image or embedding
     extra: dict
     created_at: str | None
     updated_at: str | None
@@ -137,22 +140,40 @@ def _dt_iso_utc(value: datetime | None) -> str | None:
 
 def _used_for(model_id: str) -> list[str]:
     """What the catalog in force sends to this model."""
-    from aria_models.loader import get_embedding_model, get_fallback_chain, get_primary_model, get_task_model
+    from aria_models.loader import get_embedding_model, get_fallback_chain, get_image_model, get_primary_model, get_task_model
 
     return [use for use, there in (
         ("primary", model_id == get_primary_model()), ("sentiment", model_id == get_task_model("sentiment")),
-        ("embedding", model_id == get_embedding_model()),
+        ("embedding", model_id == get_embedding_model()), ("image", model_id == get_image_model()),
         ("fallback", any(item["model"].split("/", 1)[-1] == model_id for item in get_fallback_chain())),
     ) if there]
 
 
-async def _in_force() -> str:
+async def _in_force(request: Request | None = None) -> str:
     """Bring a change to the gateway of this process and to the LiteLLM service; returns what went wrong, or ""."""
     from aria_engine import catalog_overlay
+    from aria_models.modules import without_model
     from db import async_engine
 
+    lacked = without_model()
     await catalog_overlay.refresh(async_engine)
+    registry = getattr(request.app.state, "tool_registry", None) if request is not None else None
+    if registry is not None and without_model() != lacked:  # a part has its model now, or lost it: its tools come or go
+        import installed_modules
+        from db import AsyncSessionLocal
+        await installed_modules.wire_agent_skills(registry, AsyncSessionLocal)
     return (await catalog_overlay.register_routes(async_engine))["error"]
+
+
+def _see_alike(values: dict[str, Any], held: list[str] | None = None) -> dict[str, Any]:
+    """``vision`` and ``input_types`` say the same: the one that was given decides, ``vision`` when both were."""
+    from aria_models.loader import with_images
+
+    if values.get("vision") is not None:
+        values["input_types"] = with_images(values.get("input_types") or held, values["vision"])
+    elif values.get("input_types") is not None:
+        values["vision"] = "image" in values["input_types"]
+    return values
 
 
 def _place(model: str | None, api_base: str | None) -> tuple[str, str]:
@@ -176,13 +197,17 @@ def _key_is_there(key: str | None) -> bool:
 
 
 def _not_in_use(model_id: str) -> None:
-    used = [use for use in _used_for(model_id) if use != "fallback"]
+    used = [use for use in _used_for(model_id) if use not in ("fallback", "image")]
     if used:
         raise HTTPException(409, f"'{model_id}' does the {', '.join(used)} work now. Choose another model for it first. Nothing was changed.")
 
 
+
 def _row_to_response(row, problem: str = "") -> ModelResponse:
+    from aria_models.loader import load_catalog
+
     return ModelResponse(
+        kind=kind_of(row, load_catalog().get("models")),
         id=row.id,
         name=row.name,
         provider=row.provider,
@@ -257,7 +282,7 @@ async def get_model_db(model_id: str):
 
 
 @router.post("/models/db", response_model=ModelResponse, status_code=201)
-async def create_model_db(body: ModelCreate):
+async def create_model_db(body: ModelCreate, request: Request = None):
     """Create a new LLM model entry."""
     from db.models import LlmModelEntry
 
@@ -269,21 +294,23 @@ async def create_model_db(body: ModelCreate):
             raise HTTPException(409, f"Model '{body.id}' already exists")
 
         values = body.model_dump()
+        given = {name: values[name] for name in ("vision", "input_types") if name in body.model_fields_set}
+        values |= _see_alike(given)
         if not values.get("litellm_model"):
             raise HTTPException(422, "litellm_model: say where the model is, as provider/name (openai/<name> with an API base for a server of your own).")
-        values["extra"] = {**values["extra"], ADDED: True}
+        values["extra"] = {**values["extra"], ADDED: True, KIND: values.pop("kind")}
         values["litellm_api_key"] = _key_to_keep(values.get("litellm_api_key"))
         row = LlmModelEntry(**{**values, "app_managed": True})
         db.add(row)
         await db.commit()
-        if problem := await _in_force():
+        if problem := await _in_force(request):
             logger.warning("Model %s saved without a route: %s", body.id, problem)
         await db.refresh(row)
         return _row_to_response(row, problem)
 
 
 @router.put("/models/db/{model_id}", response_model=ModelResponse)
-async def update_model_db(model_id: str, body: ModelUpdate):
+async def update_model_db(model_id: str, body: ModelUpdate, request: Request = None):
     """Update an existing model. Only provided fields are changed."""
     from db.models import LlmModelEntry
 
@@ -295,8 +322,9 @@ async def update_model_db(model_id: str, body: ModelUpdate):
         if not row:
             raise HTTPException(404, f"Model '{model_id}' not found")
 
-        updates = body.model_dump(exclude_unset=True)
-        if updates.get("enabled") is False:
+        updates = _see_alike(body.model_dump(exclude_unset=True), row.input_types)
+        kind = updates.pop("kind", None)
+        if updates.get("enabled") is False or (kind == "image" and is_added(row)):
             _not_in_use(model_id)
         moved = _place(updates.get("litellm_model", row.litellm_model), updates.get("litellm_api_base", row.litellm_api_base)) \
             != _place(row.litellm_model, row.litellm_api_base)
@@ -306,19 +334,21 @@ async def update_model_db(model_id: str, body: ModelUpdate):
         if "litellm_api_key" in updates:
             updates["litellm_api_key"] = _key_to_keep(updates["litellm_api_key"])
         if "extra" in updates:
-            updates["extra"] = {**(updates["extra"] or {}), **({ADDED: True} if is_added(row) else {})}
+            updates["extra"] = {**(updates["extra"] or {}), **({ADDED: True, KIND: kind_of(row)} if is_added(row) else {})}
+        if kind and is_added(row):  # what a catalog model is, the catalog says
+            updates["extra"] = {**(updates.get("extra") or row.extra or {}), KIND: kind}
         for k, v in updates.items():
             setattr(row, k, v)
         row.app_managed = True
         row.updated_at = datetime.now(timezone.utc)
         await db.commit()
-        problem = await _in_force()
+        problem = await _in_force(request)
         await db.refresh(row)
         return _row_to_response(row, problem)
 
 
 @router.delete("/models/db/{model_id}")
-async def delete_model_db(model_id: str):
+async def delete_model_db(model_id: str, request: Request = None):
     """Delete a model entry."""
     from db.models import LlmModelEntry
 
@@ -334,12 +364,12 @@ async def delete_model_db(model_id: str):
         _not_in_use(model_id)
         await db.delete(row)
         await db.commit()
-        await _in_force()
+        await _in_force(request)
         return {"status": "deleted", "model_id": model_id}
 
 
 @router.post("/models/db/sync")
-async def sync_models_db(force: bool = False, model_id: str | None = Query(default=None, max_length=100)):
+async def sync_models_db(force: bool = False, model_id: str | None = Query(default=None, max_length=100), request: Request = None):
     """Re-sync models.yaml → DB (upsert).
 
     Pass ``?force=true`` to overwrite every edited row, ``?model_id=`` to overwrite that one. A model
@@ -363,7 +393,7 @@ async def sync_models_db(force: bool = False, model_id: str | None = Query(defau
             row.app_managed = False
             await db.commit()
     stats = await sync_models_from_yaml(AsyncSessionLocal, force=force)
-    await _in_force()
+    await _in_force(request)
     return {"status": "synced", **stats}
 
 
@@ -403,14 +433,14 @@ async def change_choices(body: Choices, request: Request = None):
     """Choose who does the general work, scores sentiment, or steps in. The embedding model is chosen at
     install: another one lies in another vector space, and what is stored would have to be embedded again."""
     from aria_engine.catalog_overlay import CHOICES_KEY
-    from aria_models.loader import get_primary_model, load_base_catalog, load_catalog
+    from aria_models.loader import get_primary_model, is_chat_model, load_base_catalog, load_catalog
     from db.models import EngineAgentState, EngineConfigEntry
     from routers.agents_crud import _reload_pool
 
     models, before = load_catalog().get("models", {}), get_primary_model()
     for name in (body.primary, body.sentiment, *(body.fallbacks or [])):
         entry = models.get(name) if name else None
-        if name and (entry is None or not entry.get("enabled", True) or entry.get("type") == "embedding"):
+        if name and (not is_chat_model(entry) or not entry.get("enabled", True)):
             raise HTTPException(422, f"'{name}' is no enabled chat model. Nothing was changed.")
     if body.primary and models[body.primary].get("tool_calling") is not True:
         raise HTTPException(422, f"'{body.primary}' is not marked for tool calling, and Aria works with tools. Nothing was changed.")
@@ -453,6 +483,9 @@ async def test_model(model_id: str):
     if entry is None:
         raise HTTPException(404, f"Model '{model_id}' not found, or disabled")
     service, name = (env("LITELLM_URL") or "").rstrip("/").removesuffix("/v1"), entry.get("serviceName") or model_id
+    if entry.get("type") == "image":
+        from pictures import try_out
+        return await try_out(model_id)
     embedding, started = entry.get("type") == "embedding", time.monotonic()
     path, body = ("/v1/embeddings", {"model": name, "input": "hello"}) if embedding else (
         "/v1/chat/completions", {"model": name, "max_tokens": 400, "messages": [{"role": "user", "content": "Answer with the one word: ready"}]})

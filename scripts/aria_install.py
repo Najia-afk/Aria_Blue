@@ -6,7 +6,8 @@ Python container and then build and start the containers. Nothing but Docker is 
 
     python scripts/aria_install.py --facts '{"os": "windows", ...}' --page PORT      a page in the browser asks
     python scripts/aria_install.py --facts '{"os": "windows", ...}' [--setup NAME] [--server ADDRESS]
-                                   [--modules a,b] [--name NAME] [--timezone ZONE] [--jobs on|off] [--yes] [--dry-run]
+                                   [--modules a,b] [--pictures on|off] [--name NAME] [--timezone ZONE] [--jobs on|off]
+                                   [--yes] [--dry-run]
 
 Both ways go through look(), decide() and write(); scripts/aria_setup_page.py is the page.
 
@@ -35,6 +36,7 @@ KEY = "OPEN_ROUTER_KEY"
 # Host ports of the core services: a busy one moves to the next free number.
 PORTS = ("ARIA_API_PORT", "ARIA_WEB_PORT", "TRAEFIK_HTTP_PORT", "TRAEFIK_HTTPS_PORT", "TRAEFIK_DASH_PORT", "STRATA_PORT")
 OLLAMA_CONTAINER = "http://aria-ollama:11434"
+SEES = ("on", "yes", "true", "1", "gpu", "cpu")  # what a setting such as STRATA_VISION says when pictures are read
 
 
 def load(name):
@@ -83,6 +85,18 @@ def standing_modules(env, modules):
     named = {m.strip() for m in env.get("ARIA_MODULES", "all").split(",")}
     return {name for name, m in modules.items()
             if (m["compose_profile"] in profiles if m.get("compose_profile") else name in named or "all" in named)}
+
+
+def looks_at_pictures(setup, env):
+    """Whether the settings file has pictures on for this setup; None when the setup has no such choice."""
+    asked = setup.get("pictures")
+    return env.get(asked["setting"], "").strip().lower() in SEES if asked else None
+
+
+def with_brought(names, modules):
+    """The chosen parts and those they bring with them, in the order of the catalog."""
+    wanted = {*names, *(more for name in names for more in modules[name].get("brings") or [])}
+    return [name for name in modules if name in wanted]
 
 
 def free_port(wanted, busy):
@@ -136,6 +150,9 @@ def settings_for(setup_name, setup, module_names, modules, env, facts, *, new):
     }
     if "local-models" in profiles:
         values |= {"OLLAMA_URL": OLLAMA_CONTAINER, "OLLAMA_API_BASE": OLLAMA_CONTAINER}
+    draws = next((modules[m]["image_model"] for m in module_names if modules[m].get("image_model")), "")
+    if draws or env.get("ARIA_IMAGE_MODEL") in [m.get("image_model") for m in modules.values() if m.get("image_model")]:
+        values["ARIA_IMAGE_MODEL"] = draws  # one the owner wrote himself stays
     if new:  # a running installation keeps its ports: its own containers are what keeps them busy
         taken = set(facts.get("busy_ports") or [])
         for name in PORTS:
@@ -231,13 +248,16 @@ def look(args):
 
 
 def decide(seen, answers):
-    """The settings the answers lead to: {NAME: value}. answers: setup, modules, key, name, timezone, jobs, server."""
+    """The settings the answers lead to: {NAME: value}. answers: setup, modules, pictures, key, name, timezone, jobs, server."""
     env, setup = seen["env"], seen["setups"].get(answers.get("setup"))
     if setup is None:
         raise CannotInstall(f"There is no setup {answers.get('setup')!r}; there are {', '.join(seen['setups'])}.")
     if unknown := [name for name in answers["modules"] if name not in seen["modules"]]:
         raise CannotInstall(f"There is no part {', '.join(unknown)}; there are {', '.join(seen['modules'])}.")
-    values = settings_for(answers["setup"], setup, answers["modules"], seen["modules"], env, seen["facts"], new=seen["new"])
+    parts = with_brought(answers["modules"], seen["modules"])
+    values = settings_for(answers["setup"], setup, parts, seen["modules"], env, seen["facts"], new=seen["new"])
+    if answers.get("pictures") in ("on", "off") and setup.get("pictures") and (answers["pictures"] == "on") != looks_at_pictures(setup, env):
+        values[setup["pictures"]["setting"]] = answers["pictures"]  # "cpu" or "gpu", written by hand, stays while it is on
     if (setup.get("needs") or {}).get("server"):
         server = answers.get("server") or {}
         base, name = own_server.address(server.get("base") or env.get("OWN_MODEL_API_BASE", "")), server.get("name") or env.get("OWN_MODEL_NAME", "")
@@ -252,6 +272,8 @@ def decide(seen, answers):
         values["OWN_MODEL_API_KEY"] = server.get("key") or kept or own_server.NO_KEY
     if "strata" in values["COMPOSE_PROFILES"].split(",") and not env.get("STRATA_API_KEY"):
         values["STRATA_API_KEY"] = secrets.token_urlsafe(32)  # a settings file from before there was Strata
+    if "images" in values["COMPOSE_PROFILES"].split(",") and not env.get("IMAGES_API_KEY"):
+        values["IMAGES_API_KEY"] = secrets.token_urlsafe(32)
     if answers.get("key"):
         values[KEY] = answers["key"]
     values |= {k: v for k, v in (("ARIA_OPERATOR_NAME", answers.get("name")), ("ARIA_OPERATOR_TIMEZONE", answers.get("timezone"))) if v}
@@ -264,12 +286,14 @@ def summary(seen, answers, values):
     """What the choice means, line by line."""
     env, setup = seen["env"], seen["setups"][answers["setup"]]
     lines = [f"Models:   {setup['title']}",
-             f"Extras:   {', '.join(seen['modules'][m]['title'] for m in answers['modules']) or 'none'}",
+             f"Extras:   {', '.join(seen['modules'][m]['title'] for m in with_brought(answers['modules'], seen['modules'])) or 'none'}",
              f"Profiles: {values['COMPOSE_PROFILES'] or 'core only'}"]
     if "OWN_MODEL_NAME" in values:
         lines.append(f"Server:   {values['OWN_MODEL_NAME']} at {values['OWN_MODEL_API_BASE']}")
         if 0 < own_server.tokens(values["OWN_MODEL_CONTEXT"]) < own_server.NEEDED:
             lines.append(f"Note:     {values['OWN_MODEL_CONTEXT']} tokens are few: her own prompt and tools take 45,000 to 70,000")
+    if setup.get("pictures"):
+        lines.append(f"Pictures: {'she can look at them' if looks_at_pictures(setup, {**env, **values}) else 'she cannot look at them'}")
     lines += [f"Port:     {name} = {values[name]} ({env[name]} is in use)" for name in PORTS if name in values]
     lines += [f"Note:     {reason}" for reason in misfits(setup, seen["facts"])]
     if (setup.get("needs") or {}).get("key") == KEY and not answers.get("key") and not seen["has_key"]:
@@ -306,6 +330,9 @@ def ask_all(args, seen):
                 raise CannotInstall(f"--server-model: the server has {', '.join(m['id'] for m in there) or 'no model'}. Name one.")
             server |= {"name": there[0]["id"], "context": args.server_context or there[0]["context"]}
         answers["server"] = server if args.yes or args.server else ask_server(env, found)
+    asked = (setups.get(answers["setup"]) or {}).get("pictures")
+    if args.pictures or (asked and not args.yes):
+        answers["pictures"] = args.pictures or ("on" if ask_yes(f"\n{asked['about']}\nSwitch it on?", looks_at_pictures(setups[answers["setup"]], env)) else "off")
     if args.modules is not None:
         answers["modules"] = list(modules) if args.modules == "all" else [m.strip() for m in args.modules.split(",") if m.strip()]
     else:
@@ -336,6 +363,7 @@ def main(argv=None):
     parser.add_argument("--server-model", help="the name it gives the model; not needed when it has one only")
     parser.add_argument("--server-context", help="how many tokens it holds, such as 128k")
     parser.add_argument("--modules", help="optional parts, comma separated; '' for none, 'all' for every one")
+    parser.add_argument("--pictures", choices=("on", "off"), help="whether her own model reads pictures (setups with Strata or a server of yours)")
     parser.add_argument("--name", help="your name, so that she knows who she talks to")
     parser.add_argument("--timezone", help="your time zone, such as Europe/Zurich")
     parser.add_argument("--jobs", choices=("on", "off"), help="whether her scheduled jobs start switched on")

@@ -4,11 +4,12 @@ Generated from `src/api/data/stack_components.json` by `scripts/component_invent
 
 | Component | Version | Where | Licence | Read from | Standing |
 |---|---|---|---|---|---|
-| alpine | 3.20.6 | stacks/brain/docker-compose.yml: certs-init | – | to confirm | to confirm |
+| alpine | 3.20.6 | stacks/brain/docker-compose.yml: aria-images-models, stacks/brain/docker-compose.yml: certs-init | – | to confirm | to confirm |
 | dpage/pgadmin4 | 9.20.0 | stacks/brain/docker-compose.yml: pgadmin | – | to confirm | to confirm |
 | dperson/torproxy | latest | stacks/brain/docker-compose.yml: tor-proxy | – | to confirm | to confirm |
 | ghcr.io/berriai/litellm | v1.114.2 | stacks/brain/docker-compose.yml: litellm | – | to confirm | to confirm |
 | ghcr.io/browserless/chromium | v2.66.0 | stacks/brain/docker-compose.yml: aria-browser | – | to confirm | to confirm |
+| ghcr.io/leejet/stable-diffusion.cpp | master-vulkan | stacks/brain/docker-compose.yml: aria-images | MIT | src/api/data/component_policy.yaml: https://github.com/leejet/stable-diffusion.cpp/blob/master/LICENSE (2026-12-25) | allowed |
 | ghcr.io/niko1221/strata | 0.2.41-cuda13 | stacks/brain/docker-compose.yml: aria-strata | MIT | src/api/data/component_policy.yaml: https://github.com/Niko1221/Strata/blob/main/LICENSE (2026-12-24) | allowed |
 | grafana/grafana | 13.1.0 | stacks/brain/docker-compose.yml: grafana | – | to confirm | to confirm |
 | jaegertracing/all-in-one | 1.76.0 | stacks/brain/docker-compose.yml: jaeger | – | to confirm | to confirm |

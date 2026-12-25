@@ -66,9 +66,11 @@ services:
       ARIA_MODEL_SETUP: ${ARIA_MODEL_SETUP:-}
       STRATA_API_KEY: ${STRATA_API_KEY:-}
       STRATA_CONTEXT: ${STRATA_CONTEXT:-}
+      STRATA_VISION: ${STRATA_VISION:-off}
       OWN_MODEL_ROUTE: openai/${OWN_MODEL_NAME:-default}
       OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
       OWN_MODEL_CONTEXT: ${OWN_MODEL_CONTEXT:-}
+      OWN_MODEL_VISION: ${OWN_MODEL_VISION:-}
       LLM_LOCAL_TIMEOUT_SECONDS: ${LLM_LOCAL_TIMEOUT_SECONDS:-600}
       ENGINE_HEALTH_PORT: ${ENGINE_HEALTH_PORT:-8081}
       # Full URL for heartbeat API posts (not the routing prefix API_BASE_URL)
@@ -286,6 +288,8 @@ services:
       OWN_MODEL_ROUTE: openai/${OWN_MODEL_NAME:-default}
       OWN_MODEL_API_BASE: ${OWN_MODEL_API_BASE:-http://host.docker.internal:8080/v1}
       OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
+      IMAGES_API_BASE: http://aria-images:8368/v1
+      IMAGES_API_KEY: ${IMAGES_API_KEY:-}
       LITELLM_INTERNAL_PORT: ${LITELLM_INTERNAL_PORT:-4000}
     volumes:
       - ./litellm-config.yaml:/app/config.yaml:ro
@@ -386,6 +390,61 @@ services:
     networks:
       - backend
 
+  # Optional model that draws, on the processor (stable-diffusion.cpp, MIT; FLUX.2 klein 4B, Apache-2.0).
+  # The project publishes this image under a moving tag only, so it is pinned by digest. It holds a Vulkan
+  # and a processor build: --backend cpu leaves the graphics card to the chat model.
+  # Measured with 8 threads of a desktop processor: 512x512 in 3 minutes with 4.6 GB of memory.
+  aria-images:
+    image: ghcr.io/leejet/stable-diffusion.cpp:master-vulkan@sha256:dc14eeb7bf7cb18b9fa86e3ea61aafbcdbd9f1afa1d9dd53c0d0be7eeeb4b2f8
+    container_name: aria-images
+    restart: unless-stopped
+    profiles: ["images"]
+    # It waits for the files: a start of all containers does not stop for the download, or fail with it.
+    entrypoint: ["/bin/sh", "-c", "until [ -f /models/ready ]; do sleep 5; done; exec /sd-server \"$$@\"", "sd-server"]
+    command:
+      # The name LiteLLM calls it by stands in --cors-origins: a request to any other name is refused.
+      # --weight-residency-ttl: seconds without work after which the model leaves the memory.
+      ["--listen-ip", "0.0.0.0", "--listen-port", "8368", "--cors-origins", "http://aria-images:8368", "--api-key", "${IMAGES_API_KEY:-}",
+       "--no-media-view", "--model-dir", "/models", "--output-dir", "/tmp", "--backend", "cpu", "--threads", "${IMAGES_THREADS:-4}",
+       "--diffusion-model", "/models/diffusion.gguf", "--llm", "/models/text.gguf", "--vae", "/models/vae.safetensors",
+       "--cfg-scale", "1.0", "--steps", "4", "--weight-residency-ttl", "300"]
+    user: "65534:65534"
+    read_only: true
+    tmpfs:
+      - /tmp:size=100m,mode=1777
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - aria_image_models:/models:ro
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/8368"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 1800s
+    networks:
+      - backend
+    mem_limit: ${IMAGES_MEM_LIMIT:-8g}
+    cpus: ${IMAGES_THREADS:-4}
+
+  # Downloads the files of that model once (5.2 GB) and checks each against its SHA-256; then it ends.
+  aria-images-models:
+    image: alpine:3.20.6@sha256:de4fe7064d8f98419ea6b49190df1abbf43450c1702eeb864fe9ced453c1cc5f
+    container_name: aria-images-models
+    profiles: ["images"]
+    restart: "no"
+    environment:
+      ARIA_IMAGE_MODEL: ${ARIA_IMAGE_MODEL:-home_image}
+    entrypoint: ["/bin/sh", "/image_model_pull.sh"]
+    volumes:
+      - ../../aria_models/models.yaml:/models.yaml:ro
+      - ../../scripts/image_model_pull.sh:/image_model_pull.sh:ro
+      - aria_image_models:/models
+    networks:
+      - backend
+
   # Prometheus for metrics (optional: docker compose --profile monitoring up -d)
   prometheus:
     image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
@@ -466,8 +525,10 @@ services:
       ARIA_MODEL_SETUP: ${ARIA_MODEL_SETUP:-}
       STRATA_API_KEY: ${STRATA_API_KEY:-}
       STRATA_CONTEXT: ${STRATA_CONTEXT:-}
+      STRATA_VISION: ${STRATA_VISION:-off}
       OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
       OWN_MODEL_CONTEXT: ${OWN_MODEL_CONTEXT:-}
+      OWN_MODEL_VISION: ${OWN_MODEL_VISION:-}
       LLM_LOCAL_TIMEOUT_SECONDS: ${LLM_LOCAL_TIMEOUT_SECONDS:-600}
       OPEN_ROUTER_KEY: ${OPEN_ROUTER_KEY:-${OPENROUTER_API_KEY:-}}
       # Local LLM (Ollama - native on host)
@@ -657,11 +718,17 @@ services:
       # (aria_models/modules.yaml; not set at all = every one, as before they could be chosen)
       ARIA_MODEL_SETUP: ${ARIA_MODEL_SETUP:-}
       ARIA_MODULES: ${ARIA_MODULES-all}
+      # The model that draws, if any, and how many pictures she may make a day (empty = pictures.make in models.yaml)
+      ARIA_IMAGE_MODEL: ${ARIA_IMAGE_MODEL:-}
+      IMAGES_API_KEY: ${IMAGES_API_KEY:-}
+      ARIA_IMAGES_PER_DAY: ${ARIA_IMAGES_PER_DAY:-}
       STRATA_API_KEY: ${STRATA_API_KEY:-}
       STRATA_CONTEXT: ${STRATA_CONTEXT:-}
+      STRATA_VISION: ${STRATA_VISION:-off}
       OWN_MODEL_ROUTE: openai/${OWN_MODEL_NAME:-default}
       OWN_MODEL_API_KEY: ${OWN_MODEL_API_KEY:-}
       OWN_MODEL_CONTEXT: ${OWN_MODEL_CONTEXT:-}
+      OWN_MODEL_VISION: ${OWN_MODEL_VISION:-}
       LLM_LOCAL_TIMEOUT_SECONDS: ${LLM_LOCAL_TIMEOUT_SECONDS:-600}
       GRAFANA_URL: ${GRAFANA_URL:-http://grafana:3000}
       PROMETHEUS_URL: ${PROMETHEUS_URL:-http://prometheus:9090}
@@ -916,6 +983,7 @@ volumes:
   aria_pg_data:
   aria_ollama_models:
   aria_strata_data:
+  aria_image_models:
   prometheus_data:
   grafana_data:
   aria_data:

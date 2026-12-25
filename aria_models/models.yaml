@@ -50,6 +50,8 @@ task_models:
 #   fallbacks asked in this order when the primary fails or its quota is used up. One whose
 #             key (os.environ/NAME) is not set is left out.
 #   profiles  compose profiles the setup starts (COMPOSE_PROFILES)
+#   pictures  the question of the installer whether she can look at pictures: the setting it writes (on or off)
+#             and what that costs. The entry's vision_env reads the same setting.
 #   needs     what the installer checks: nvidia_vram_gb, driver, docker_ram_gb, disk_gb, key, os;
 #             server: it asks for the address of a model server (OWN_MODEL_* in stacks/brain/.env)
 # What the owner changes on the Models page is laid over this, from the database
@@ -81,6 +83,9 @@ setups:
     fallbacks: [openrouter_free]
     profiles: [strata, local-models]
     needs: {nvidia_vram_gb: 11, driver: 580, docker_ram_gb: 28, disk_gb: 60}
+    pictures:
+      setting: STRATA_VISION
+      about: "She can look at pictures: what you send her, a screenshot, a chart. Costs a download of 0.9 GB and about 1 GB of memory. On a card with less than 24 GB the processor reads the picture: nothing more on the card, some seconds for each picture. From 24 GB on the card reads it, with about 1.3 GB while it does."
   openrouter-strata:
     title: Free cloud chat, your NVIDIA card when the free quota is used up
     about: Free cloud models first; Qwen4 on your own card answers when they fail or the day's free requests are gone.
@@ -91,6 +96,9 @@ setups:
     fallbacks: [strata_chat]
     profiles: [strata, local-models]
     needs: {nvidia_vram_gb: 11, driver: 580, docker_ram_gb: 28, disk_gb: 60, key: OPEN_ROUTER_KEY}
+    pictures:
+      setting: STRATA_VISION
+      about: "She can look at pictures: what you send her, a screenshot, a chart. Costs a download of 0.9 GB and about 1 GB of memory. On a card with less than 24 GB the processor reads the picture: nothing more on the card, some seconds for each picture. From 24 GB on the card reads it, with about 1.3 GB while it does."
   own-server:
     title: A model server you already run
     about: LM Studio, vLLM, llama.cpp, Ollama, Strata, on this computer or another one. Anything that speaks the OpenAI protocol. Free cloud models step in only when a key is set and your server fails.
@@ -102,6 +110,9 @@ setups:
     fallbacks: [openrouter_free]
     profiles: [local-models]
     needs: {docker_ram_gb: 10, disk_gb: 25, server: true}
+    pictures:
+      setting: OWN_MODEL_VISION
+      about: "She can look at pictures: what you send her, a screenshot, a chart. Only when the model on your server reads images (a vision model)."
   openrouter-own-server:
     title: Free cloud chat, your own model server when the free quota is used up
     about: Free cloud models first; the server you already run answers when they fail or the day's free requests are gone.
@@ -112,6 +123,9 @@ setups:
     fallbacks: [own_chat]
     profiles: [local-models]
     needs: {docker_ram_gb: 10, disk_gb: 25, server: true, key: OPEN_ROUTER_KEY}
+    pictures:
+      setting: OWN_MODEL_VISION
+      about: "She can look at pictures: what you send her, a screenshot, a chart. Only when the model on your server reads images (a vision model)."
 
 # Models a setup can bring in. Same fields as `models`. Switching the embedding model changes the
 # vector space: memories already stored need scripts/reembed_vectors.py.
@@ -125,6 +139,7 @@ optional_models:
     reasoning: true
     tool_calling: true
     input: [text]
+    vision_env: STRATA_VISION      # when set, this setting decides whether "image" is in the line above
     cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
     contextWindow: 131072
     safe_prompt_tokens: 112000
@@ -147,6 +162,7 @@ optional_models:
     reasoning: true
     tool_calling: true
     input: [text]
+    vision_env: OWN_MODEL_VISION
     cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
     contextWindow: 131072
     safe_prompt_tokens: 112000
@@ -158,6 +174,32 @@ optional_models:
       api_base: os.environ/OWN_MODEL_API_BASE
       api_key: os.environ/OWN_MODEL_API_KEY
     provider_label: local/self-hosted
+
+  # A model that draws (type: image). It joins when ARIA_IMAGE_MODEL names it, whatever the setup is; the installer
+  # writes that for the part "image_server" of modules.yaml. Another server is added on the Models page, kind "Pictures".
+  home_image:
+    provider: litellm
+    name: FLUX.2 klein 4B (drawn by the processor)
+    alias: FLUX.2 klein 4B (drawn by the processor)
+    _note: 'Compose profile "images": stable-diffusion.cpp on the processor, one picture at a time. Four steps, made for them.'
+    tier: local
+    type: image
+    reasoning: false
+    input: [text]
+    cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
+    routeSkill: litellm
+    litellm:
+      model: openai/flux2-klein-4b
+      api_base: os.environ/IMAGES_API_BASE
+      api_key: os.environ/IMAGES_API_KEY
+      timeout: 3600        # seconds; the service gives up after 600 by itself, and a processor may need more
+      max_retries: 0       # a second try would draw the same picture twice
+    provider_label: local/stable-diffusion
+    # What the container aria-images-models downloads once and checks (scripts/image_model_pull.sh): one file a line.
+    files:
+      - {file: diffusion.gguf, sha256: d1023499ef3f2f82ff7c50e6778495195c1b6cc34835741778868428111f9ff4, url: "https://huggingface.co/leejet/FLUX.2-klein-4B-GGUF/resolve/3b1f5a9dc3abb32238b053aeb3d823c30afdacbd/flux-2-klein-4b-Q4_0.gguf"}
+      - {file: text.gguf, sha256: 7485fe6f11af29433bc51cab58009521f205840f5b4ae3a32fa7f92e8534fdf5, url: "https://huggingface.co/Qwen/Qwen3-4B-GGUF/resolve/bc640142c66e1fdd12af0bd68f40445458f3869b/Qwen3-4B-Q4_K_M.gguf"}
+      - {file: vae.safetensors, sha256: ea4273f02d1fafbf8e1d1c2cf6018ed8748652eb0bf34f2dd91171f16f15ab62, url: "https://huggingface.co/black-forest-labs/FLUX.2-small-decoder/resolve/a3efc24f613ef42d9428af62fdbd6f5fd8856c4a/full_encoder_small_decoder.safetensors"}
 
   ollama_sentiment:
     provider: litellm
@@ -249,6 +291,27 @@ allowance:
     kinds:
       hold: "requests held back: they start no cycle and no wake-up, until released, until their time, or until the run of the ticket they are held for opens"
       advance: "requests of the day's even refill that are there now"
+
+# ═══════════════════════════════════════════════════════════════════════
+# Pictures: she looks at one (vision__look_at) and makes one (images__make). Read by src/api/pictures.py through
+# aria_models.loader.get_picture_settings(). How long her pictures are kept: aria_models/workspace.yaml.
+# ═══════════════════════════════════════════════════════════════════════
+pictures:
+  # Pixels are held to chat_attachments.max_image_pixels and bytes to max_file_bytes of workspace.yaml: one limit for both ways in.
+  look:
+    max_side: 1536               # a larger picture is made smaller before a model gets it
+    max_tokens: 4096             # of the answer, with what a thinking model thinks before it
+    wait_seconds: 240            # then the tool answers "still looking"; the same call again picks the answer up
+    keep_answer_seconds: 900     # how long such an answer waits for her
+  make:
+    per_day: 20                  # pictures that were made, by UTC day; the setting named below wins
+    per_day_env: ARIA_IMAGES_PER_DAY
+    folder: work/images          # below aria_memories/
+    sizes: [512x512, 768x768, 1024x1024, 1024x576, 576x1024, 1024x768, 768x1024]
+    default_size: 512x512        # a processor at home draws it in minutes; four times the pixels, more than four times the time
+    max_prompt_chars: 2000
+    wait_seconds: 240            # then the tool answers "still being made"; the file is there when it is ready
+    timeout_seconds: 3600        # one picture; a processor at home takes minutes
 
 # ═══════════════════════════════════════════════════════════════════════
 # Sentiment scoring (S-241). Read through aria_models.loader.get_sentiment_settings().

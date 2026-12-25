@@ -83,6 +83,13 @@
                     <option value="paid">Paid</option>
                 </select>
             </div>
+            <div class="form-group">
+                <label for="fKind">What it does</label>
+                <select id="fKind" class="form-input" onchange="showKind()">
+                    <option value="chat">Answers in words</option>
+                    <option value="image">Pictures: it draws (POST /v1/images/generations)</option>
+                </select>
+            </div>
             <!-- Row 3 -->
             <div class="form-group">
                 <label for="fContextWindow">Context Window</label>
@@ -139,7 +146,7 @@
                         <input type="checkbox" id="fReasoning" name="reasoning" title="Off: a model on your own machine answers without thinking first, which is much faster on a slow one"> 💭 Reasoning
                     </label>
                     <label style="display:flex;align-items:center;gap:4px;">
-                        <input type="checkbox" id="fVision" name="vision"> 👁️ Vision
+                        <input type="checkbox" id="fVision" name="vision" title="It reads images: you can send it pictures in the chat, and she can look at them with it"> 👁️ Vision
                     </label>
                     <label style="display:flex;align-items:center;gap:4px;">
                         <input type="checkbox" id="fToolCalling" name="tool_calling"> 🔧 Tool Calling
@@ -270,7 +277,7 @@ async function loadChoices() {
             return resp.json();
         }));
         choicesNow = choices;
-        const chat = models.filter(m => m.max_tokens > 0 && m.id !== choices.embedding);
+        const chat = models.filter(m => m.kind === 'chat' && m.max_tokens > 0 && m.id !== choices.embedding);
         const fill = (id, list, value, none) => {
             const sel = document.getElementById(id);
             sel.replaceChildren(...(none ? [new Option(none, '')] : []), ...list.map(m => new Option(m.name, m.id)));
@@ -397,7 +404,7 @@ function renderModels() {
         const caps = [];
         if (m.reasoning) caps.push('<span class="badge-cap" title="Reasoning">💭</span>');
         if (m.vision)    caps.push('<span class="badge-cap" title="Vision">👁️</span>');
-        const uses = {primary: '⭐ main model', fallback: '🛟 steps in', sentiment: '💜 mood', embedding: '🧬 memory'};
+        const uses = {primary: '⭐ main model', fallback: '🛟 steps in', sentiment: '💜 mood', embedding: '🧬 memory', image: '🎨 draws'};
         (m.in_use_for || []).forEach(use => caps.push(`<span class="badge-tier free">${uses[use] || escapeHtml(use)}</span>`));
         if (m.added) caps.push('<span class="badge-tier paid" title="Not in models.yaml">added here</span>');
         else if (m.app_managed) caps.push('<span class="badge-tier paid" title="Changed here; models.yaml no longer decides">edited</span>');
@@ -445,10 +452,20 @@ function renderModels() {
 
 // ── Modal ──────────────────────────────────────────────────────
 
+// Only an added model says what it is; of the others models.yaml says it.
+function showKind(m = null) {
+    const select = document.getElementById('fKind');
+    if (m) setSelectValue(select, m.kind === 'image' ? 'image' : 'chat');
+    select.disabled = Boolean(m && !m.added);
+    const words = select.value !== 'image';
+    ['fReasoning', 'fVision', 'fToolCalling'].forEach(id => { document.getElementById(id).closest('label').style.display = words ? 'flex' : 'none'; });
+}
+
 function openAddModal() {
     editingId = null;
     document.getElementById('modalTitle').textContent = 'Add Model';
     document.getElementById('modelForm').reset();
+    showKind({added: true, kind: 'chat'});
     document.getElementById('fEnabled').checked = true;
     document.getElementById('fId').disabled = false;
     document.getElementById('modelModal').style.display = 'flex';
@@ -462,6 +479,7 @@ function openEditModal(id) {
     document.getElementById('fId').value = m.id;
     document.getElementById('fId').disabled = true;
     document.getElementById('fName').value = m.name;
+    showKind(m);
     document.getElementById('fProvider').value = m.provider;
     document.getElementById('fTier').value = m.tier;
     document.getElementById('fContextWindow').value = m.context_window;
@@ -512,6 +530,9 @@ async function saveModel(e) {
         sort_order: parseInt(document.getElementById('fSortOrder').value) || 100,
         route_skill: document.getElementById('fRouteSkill').value || null,
     };
+
+    const kind = document.getElementById('fKind');
+    if (!kind.disabled) body.kind = kind.value;
 
     // Only include api_key if user typed something (avoid blanking it on edit)
     const keyVal = document.getElementById('fApiKey').value;
