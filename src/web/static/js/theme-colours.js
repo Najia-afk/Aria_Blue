@@ -72,14 +72,16 @@
 
     // ── Chart.js ─────────────────────────────────────────────────────────────
 
-    const asked = new WeakMap();   // object -> {key: {from, to}}
-    function adapt(object, key, change) {
+    // What the page asked for, by chart (or dataset) and place: Chart.js copies its options at every update.
+    const asked = new WeakMap();
+    function adapt(owner, object, key, change, place = key) {
         if (!object || object[key] == null) return;
-        const held = asked.get(object) || {};
-        const from = held[key] && held[key].to === object[key] ? held[key].from : object[key];
+        const held = asked.get(owner) || {};
+        const before = held[place], now = object[key];
+        const from = before && String(before.to) === String(now) ? before.from : now;
         const to = Array.isArray(from) ? from.map(change) : typeof from === 'string' ? change(from) : from;
-        held[key] = { from, to };
-        asked.set(object, held);
+        held[place] = { from, to };
+        asked.set(owner, held);
         if (object[key] !== to) object[key] = to;
     }
 
@@ -90,15 +92,12 @@
             const given = isLight() && parse(colour);   // a white grid line on white
             return given && luminance(given.rgb) > 0.5 ? `rgba(15, 23, 42, ${Math.max(given.a, 0.08).toFixed(2)})` : colour;
         };
-        for (const scale of Object.values(raw.scales || {})) {
-            adapt(scale?.ticks, 'color', text);
-            adapt(scale?.title, 'color', text);
-            adapt(scale?.pointLabels, 'color', text);
-            adapt(scale?.grid, 'color', line);
-            adapt(scale?.angleLines, 'color', line);
+        for (const [axis, scale] of Object.entries(raw.scales || {})) {
+            for (const part of ['ticks', 'title', 'pointLabels']) adapt(chart, scale?.[part], 'color', text, `${axis}.${part}`);
+            for (const part of ['grid', 'angleLines']) adapt(chart, scale?.[part], 'color', line, `${axis}.${part}`);
         }
-        adapt(raw.plugins?.legend?.labels, 'color', text);
-        adapt(raw.plugins?.title, 'color', text);
+        adapt(chart, raw.plugins?.legend?.labels, 'color', text, 'legend');
+        adapt(chart, raw.plugins?.title, 'color', text, 'title');
     }
 
     function chartData(chart) {
@@ -110,7 +109,7 @@
             return readable(given ? write(given.rgb, Math.max(given.a, 0.85)) : colour, SHAPE);
         };
         for (const set of chart.config._config.data?.datasets || []) {
-            for (const key of ['borderColor', 'backgroundColor', 'pointBackgroundColor', 'pointBorderColor']) adapt(set, key, shape);
+            for (const key of ['borderColor', 'backgroundColor', 'pointBackgroundColor', 'pointBorderColor']) adapt(set, set, key, shape);
         }
     }
 

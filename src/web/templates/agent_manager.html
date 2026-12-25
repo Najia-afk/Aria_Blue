@@ -293,9 +293,9 @@ async function loadModels() {
 function populateModelDropdowns() {
     const selModel = document.getElementById('fModel');
     const selFallback = document.getElementById('fFallback');
-    // Clear existing options except first
+    // What is not a model stays: the empty choice, and "wait" for the fallback
     while (selModel.options.length > 1) selModel.remove(1);
-    while (selFallback.options.length > 1) selFallback.remove(1);
+    while (selFallback.options.length > 2) selFallback.remove(2);
     allModels.forEach(m => {
         if ((m.in_use_for || []).includes('embedding')) return;
         const label = `${m.name} (${m.id})${(m.in_use_for || []).includes('primary') ? ' · main model' : ''}`;

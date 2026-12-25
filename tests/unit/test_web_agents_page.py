@@ -68,6 +68,31 @@ def test_the_form_keeps_what_it_does_not_know_and_ticks_the_skills(viewer, dashb
     viewer.locator("#fSkillsList input[value=browser]").check()
     viewer.locator("#fSkillsList input[value=llm]").uncheck()
     assert viewer.input_value("#fSkills") == "gone, browser"
+    viewer.select_option("#fFallback", "none")  # no other model speaks for it
+    assert viewer.locator("#fFallback option").evaluate_all("all => all.map(one => one.value)") == ["", "none", "litellm/m"]
+
+
+def test_a_chart_reads_in_white_mode_and_gets_its_own_colours_back_in_the_dark(viewer, dashboard):
+    open_page(viewer, dashboard, "/embedding-explorer")
+    # The other tests draw with a stand-in for Chart.js; here it is the library itself.
+    viewer.add_script_tag(path=str(ROOT / "src" / "web" / "static" / "vendor" / "js" / "chart.umd.min.js"))
+    seen = viewer.evaluate("""() => {
+        document.head.appendChild(document.createElement('script')).dispatchEvent(new Event('load'));
+        const chart = new Chart(document.body.appendChild(document.createElement('canvas')), {type: 'line',
+            data: {labels: ['a'], datasets: [{data: [1], borderColor: '#fbbf24'}]},
+            options: {animation: false, scales: {y: {ticks: {color: '#a0a0b0'}, grid: {color: 'rgba(255,255,255,0.05)'}}}}});
+        const colours = theme => {
+            document.documentElement.setAttribute('data-theme', theme);
+            window.dispatchEvent(new CustomEvent('aria-theme-changed'));
+            chart.update();
+            const {ticks, grid} = chart.options.scales.y;
+            return [ticks.color, grid.color, chart.data.datasets[0].borderColor];
+        };
+        return ['light', 'dark', 'light', 'dark'].map(colours);
+    }""")
+    asked = ["#a0a0b0", "rgba(255,255,255,0.05)", "#fbbf24"]
+    assert seen[1] == seen[3] == asked and seen[0] == seen[2]
+    assert all(one != other for one, other in zip(seen[0], asked))
 
 
 def test_an_agent_is_enabled_and_disabled_by_its_row():

@@ -192,6 +192,8 @@ deploy() {
             --exclude '/aria_memories' \
             --exclude '/aria_vault' \
             --exclude '/instance' \
+            --exclude '/stacks/brain/secrets' \
+            --exclude '/stacks/brain/certs' \
             --exclude '/deploy.log' \
             --exclude '*.pyc' \
             --exclude '.env' \
