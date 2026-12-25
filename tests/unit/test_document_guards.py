@@ -335,6 +335,13 @@ def test_operations_are_one_folder_and_how_it_is_built_is_another():
     assert not any(built.values()), f"a command to run, deploy or restore belongs to docs/operations/: {built}"
 
 
+@pytest.mark.parametrize("name", ["README.md", "ARCHITECTURE.md", "llms.txt"])
+def test_no_page_types_the_version_that_version_py_owns(name):
+    """The README said 4.4 for six releases."""
+    typed = re.findall(r"[Vv]ersion \**\d+\.\d+", (ROOT / name).read_text(encoding="utf-8"))
+    assert not typed, f"{name}: {typed}. The version is written once, in aria_engine/version.py."
+
+
 def test_one_page_holds_the_quick_start_and_the_others_point_to_it():
     page = (ROOT / QUICK_START).read_text(encoding="utf-8")
     assert "make up" in page

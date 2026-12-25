@@ -48,7 +48,7 @@ export PYTHONPATH="$PWD/src/api:$PYTHONPATH"
 
 ### Environment Configuration
 
-All secrets and configuration live in `stacks/brain/.env`. **Never commit `.env` files.** See `.env.example` for the full list of required variables.
+Keys live in `stacks/brain/.env`. **Never commit `.env` files.** `.env.example` names every variable. Ports, limits and switches are listed in `aria_models/settings.yaml` and changed on the Settings page.
 
 ---
 

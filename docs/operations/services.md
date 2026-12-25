@@ -30,7 +30,7 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 | **jaeger** | jaegertracing/all-in-one:1.76.0 | 16686, 4317 | tracing | Distributed tracing |
 
 > **22 services defined**: 12 without a profile (`certs-init` runs once and exits) + 1 tor + 3 monitoring + 1 tracing + 2 local-models + 1 strata + 2 images. Optional profiles need not be active; see [host-services.md](host-services.md) for local-model choices.
-> Traefik ports use env vars: `TRAEFIK_HTTP_PORT` (8088 in a new settings file; the compose file falls back to 8080), `TRAEFIK_HTTPS_PORT` (default 8443), `TRAEFIK_DASH_PORT` (default 8081).
+> Ports are changed on the Settings page. Traefik uses `TRAEFIK_HTTP_PORT` (8088 in a new settings file; the compose file falls back to 8080), `TRAEFIK_HTTPS_PORT` (default 8443), `TRAEFIK_DASH_PORT` (default 8081).
 > aria-web port uses `ARIA_WEB_PORT` (default 5050; macOS reserves 5000).
 
 **Volumes:** `aria_pg_data` · `aria_ollama_models` · `aria_strata_data` · `aria_image_models` · `prometheus_data` · `grafana_data` · `aria_data` · `aria_logs`

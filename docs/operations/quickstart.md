@@ -166,7 +166,7 @@ LM Studio, vLLM, llama.cpp, Ollama, a Strata of your own: whatever speaks the Op
 - **The address** ends with `/v1`: `http://my-nas.local:1234/v1`, or its number in your network. For this computer write `localhost`; the installer turns it into `host.docker.internal`, the name containers know it by.
 - **It must listen on the network**, not only on `127.0.0.1`, when it runs on another machine or on Linux. In LM Studio that is *Serve on Local Network*; for Ollama `OLLAMA_HOST=0.0.0.0`. Give it a key then: everybody in your network could use it.
 - **Its context** must be large: her own prompt and her tools take 45,000 to 70,000 tokens. 128k is good, less than 64k does not work well. Ollama starts models with far less; set `OLLAMA_CONTEXT_LENGTH`.
-- **A slow machine** answers slowly: the first answer reads her whole prompt, about 60,000 tokens. She waits up to ten minutes for a machine of yours; set `LLM_LOCAL_TIMEOUT_SECONDS=1800` when it needs longer; the next answers are much quicker, because the server remembers the prompt.
+- **A slow machine** answers slowly: the first answer reads her whole prompt, about 60,000 tokens. She waits up to ten minutes for a machine of yours; give her more on the Settings page (*Seconds a model at home may take*) when it needs longer; the next answers are much quicker, because the server remembers the prompt.
 - **A NAS or mini PC without a graphics card:** llama.cpp in Docker (`ghcr.io/ggml-org/llama.cpp`), with `--ctx-size 131072 --parallel 1` and a key in `LLAMA_API_KEY`. Let the processor do the work (`--device none --threads` with two less than it has cores) and compare: on a Core Ultra 7 it wrote 20 tokens a second, the graphics built into it 8. Ollama has no key of its own: use it only where nobody else is in the network.
 - **Let the server keep her prompt.** Its start is the same in every new chat. With `--cache-disk` and a folder that stays, llama.cpp reads it once and takes it from the disk after that, also after a restart. Add `--checkpoint-min-step 1024`, or a part is read again.
 
@@ -213,7 +213,7 @@ More: [configuration.md](configuration.md#telegram).
 This part is optional. [Tailscale](https://tailscale.com/) makes a private network between your own devices. Nobody else can enter it.
 
 1. Install Tailscale on the computer and on the phone, with the same account.
-2. Your computer now has a name like `my-computer.tail1234.ts.net`. The middle part is your network's name. Write it in `stacks/brain/.env`: `TAILNET_NAME=tail1234`.
+2. Your computer now has a name like `my-computer.tail1234.ts.net`. The middle part is your network's name. Write `tail1234` on the Settings page, *Name of your tailnet*, or `TAILNET_NAME=tail1234` in `stacks/brain/.env`.
 3. Tell the front door, and open it for your own devices:
 
    ```bash
@@ -221,7 +221,7 @@ This part is optional. [Tailscale](https://tailscale.com/) makes a private netwo
    tailscale serve --bg http://127.0.0.1:8088
    ```
 
-   `8088` is `TRAEFIK_HTTP_PORT` in your settings file.
+   `8088` is `TRAEFIK_HTTP_PORT`: the web entrance on the Settings page.
 4. On the phone, open `https://my-computer.tail1234.ts.net/chat/` with your own names.
 
 Never use `tailscale funnel`: it opens the page to the whole internet. Everybody you invite into your Tailscale network can open the dashboard too.
@@ -244,7 +244,7 @@ Look at the messages of one service first: `docker logs --tail 50 aria-api`. Oth
 |---|---|---|
 | `Docker daemon is not running` | Docker is installed, but not started | Start Docker Desktop, wait until it is ready, try again |
 | `make doctor` says `FAIL OPEN_ROUTER_KEY` | The example text is still there | Put your own key on that line, step 3 |
-| `port is already allocated` or `address already in use` | Another program uses 8000, 5050, 8088, 8443 or 8081 | Change the port in `stacks/brain/.env`: `ARIA_API_PORT`, `ARIA_WEB_PORT`, `TRAEFIK_HTTP_PORT`, `TRAEFIK_HTTPS_PORT` or `TRAEFIK_DASH_PORT`. Then `make down`, `make up`, and use the new number in the addresses |
+| `port is already allocated` or `address already in use` | Another program uses 8000, 5050, 8088, 8443 or 8081 | Change the port in `stacks/brain/.env`: `ARIA_API_PORT`, `ARIA_WEB_PORT`, `TRAEFIK_HTTP_PORT`, `TRAEFIK_HTTPS_PORT` or `TRAEFIK_DASH_PORT`. Then `make down`, `make up`, and use the new number in the addresses. Once she runs, ports are changed on the Settings page |
 | A service stops again and again, or `Exited (137)` | Docker has too little memory | Give Docker 8 GB, then `make down` and `make up` |
 | `no space left on device` | The disk of Docker is full | `docker system df` shows what takes the space; `docker builder prune` frees what building left behind |
 | `Permission denied` for `aria_memories`, on Linux or WSL | The containers write as user 1001, the folder belongs to you | `sudo chown -R 1001 aria_memories stacks/brain/secrets`, then `docker restart aria-api aria-engine` |

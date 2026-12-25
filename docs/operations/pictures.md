@@ -46,7 +46,7 @@ Choose *A model that draws, on this computer* in the installer (`--modules image
 | 512x512 | 5 min 49 s | 3 min 11 s |
 | 1024x1024 | not measured | 10 min 49 s |
 
-More threads: `IMAGES_THREADS` in `.env`, at most as many as Docker has. When a picture takes longer than four minutes, she is told that it goes on by itself, and finds it later.
+More threads: *Processor threads for drawing* on the Settings page (`IMAGES_THREADS`), at most as many as Docker has. When a picture takes longer than four minutes, she is told that it goes on by itself, and finds it later.
 
 ### Which model for which machine
 

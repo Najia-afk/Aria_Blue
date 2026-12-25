@@ -6,7 +6,7 @@
 
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE) [![CI](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml/badge.svg)](https://github.com/Najia-afk/Aria_Blue/actions/workflows/ci.yml)
 
-Version **4.4** · [What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
+[What is new](CHANGELOG.md) · [Start her](#quick-start) · [Every document](docs/index.md)
 
 ## A day with her
 
@@ -54,6 +54,7 @@ Her soul and identity are files she reads and cannot change. The rest guides her
 | **Try things** | A sandbox for code, experiments and a test runner |
 | **Sit in your code editor** | As a chat model in VS Code or Continue, or as a copilot of the agent you code with (MCP): it hands her work, she does it with her own team and lab and gives back the answer: [see it](docs/copilot.md) |
 | **Speak** | Chat with files, Telegram, and social platforms, with a check before anything is published |
+| **Be set up by you** | Models, agents, jobs, ports, memory and limits are changed on pages of the dashboard. Keys stay in one file |
 | **Stay safe** | Signed requests, a consent gate, private chats, a log of every refusal |
 
 Each point in detail: [ARCHITECTURE.md](ARCHITECTURE.md#what-she-can-do-in-detail). All her tools: [docs/reference/tools.md](docs/reference/tools.md).
@@ -78,7 +79,7 @@ Data moves along one path, and each layer talks only to the one next to it:
    Database          PostgreSQL with pgvector     the service aria-db of stacks/brain/docker-compose.yml
 ```
 
-Every model call goes through one gateway (LiteLLM). She thinks with free models of one provider; local models on the machine turn text into vectors and read its mood. The pages of [docs/reference/](docs/reference/) are generated from the code, and a test fails when they are out of date. More: [ARCHITECTURE.md](ARCHITECTURE.md).
+Every model call goes through one gateway (LiteLLM). She thinks with free models of one provider, or with a model on your own machine; local models on the machine turn text into vectors and read its mood. The pages of [docs/reference/](docs/reference/) are generated from the code, and a test fails when they are out of date. More: [ARCHITECTURE.md](ARCHITECTURE.md).
 
 ## Quick Start
 
@@ -100,11 +101,11 @@ She answers you at once. Her schedule waits until you switch its jobs on (Operat
 
 ## What it needs, what it costs, where your data goes
 
-**Memory.** The memory limits of the services that start by default add up to about 5.9 GiB, and the headless browser has no limit. The limits are the `*_MEM_LIMIT` settings of `stacks/brain/.env.example` and the values written in `stacks/brain/docker-compose.yml`. A limit is a ceiling, not a need: a container VM of 8 GiB holds every limit and leaves room for the browser, while the 2 GiB default of some container runtimes is too small. The optional profiles and the model servers on the host (Ollama, MLX) come on top.
+**Memory.** The memory limits of the services that start by default add up to about 5.9 GiB, and the headless browser has no limit. You change them on the Settings page; the defaults stand in `aria_models/settings.yaml` and `stacks/brain/docker-compose.yml`. A limit is a ceiling, not a need: a container VM of 8 GiB holds every limit and leaves room for the browser, while the 2 GiB default of some container runtimes is too small. The optional profiles and the model servers on the host (Ollama, MLX) come on top.
 
 **Disk.** The six pinned images are about 2 GB to download (compressed, arm64, read from the registries on 2026-12-18) and several times that on disk. The services of this repository are built on the machine as further images. Together they take about 13 GB, and building needs more: keep 20 GB free. That figure is an estimate. The database volume, `aria_memories/` and the backups grow with use.
 
-**Requests and cost.** Reasoning runs on free models of one provider, OpenRouter, and a free model costs nothing per request. What the provider limits is the number of free-model requests per account and UTC day: 50 for an account that has bought fewer than 10 credits, 1,000 once it has bought 10, and 20 a minute in both cases ([provider FAQ](https://openrouter.ai/docs/faq), read on 2026-12-18). Her scheduled work is sized for the 1,000; 50 are spent within a few work cycles, so keep the jobs off with a new account. No file of this repository holds the limit: the engine reads it from the provider and shares it out as the `allowance:` block of `aria_models/models.yaml` says ([how it works](docs/operations/configuration.md#api-keys)). A paid model is called only when it is chosen by name and its own key is set.
+**Requests and cost.** With a model on your own machine there is no limit and no cost. Otherwise reasoning runs on free models of one provider, OpenRouter, and a free model costs nothing per request. What the provider limits is the number of free-model requests per account and UTC day: 50 for an account that has bought fewer than 10 credits, 1,000 once it has bought 10, and 20 a minute in both cases ([provider FAQ](https://openrouter.ai/docs/faq), read on 2026-12-18). Her scheduled work is sized for the 1,000; 50 are spent within a few work cycles, so keep the jobs off with a new account. No file of this repository holds the limit: the engine reads it from the provider and shares it out as the `allowance:` block of `aria_models/models.yaml` says ([how it works](docs/operations/configuration.md#api-keys)). A paid model is called only when it is chosen by name and its own key is set.
 
 **Where your data goes.** The database, her memories and the embedding and sentiment models stay on the machine. This leaves it:
 
@@ -123,7 +124,7 @@ She answers you at once. Her schedule waits until you switch its jobs on (Operat
 | The web sites she opens | When a browser tool is called | Page requests from the headless browser |
 | api.osv.dev | Once a day, by the job `advisory_watch` | Names and versions of the installed packages, to look up known weaknesses |
 
-Keys, tokens and the names of these settings: `stacks/brain/.env.example`.
+Keys, tokens and their names: `stacks/brain/.env.example`.
 
 ## Where things are
 
@@ -135,7 +136,7 @@ Every document is on one map, each with the question it answers: [docs/index.md]
 | [`aria_mind/`](aria_mind/) | Her own files: what each agent is told ([`AGENTS.md`](aria_mind/AGENTS.md) says which agent loads which file), the scheduled jobs (`cron_jobs.yaml`), her soul and identity, and [`CHANGES.md`](aria_mind/CHANGES.md), what each deploy changed for her |
 | [`aria_engine/`](aria_engine/) | The engine: chat, scheduler, sessions, tool execution, allowance, guards; the ticket catalog and executor in `aria_engine/tickets/` |
 | [`aria_skills/`](aria_skills/) | One folder for each skill: `skill.json`, the code, `SKILL.md`. How to write one: [`HOW_TO_ADD_A_SKILL.md`](aria_skills/HOW_TO_ADD_A_SKILL.md) |
-| [`aria_agents/`](aria_agents/), [`aria_models/`](aria_models/) | Agent loading and orchestration; the model catalog [`models.yaml`](aria_models/models.yaml) and its loader |
+| [`aria_agents/`](aria_agents/), [`aria_models/`](aria_models/) | Agent loading and orchestration; the model catalog [`models.yaml`](aria_models/models.yaml) and its loader; what the Settings page offers ([`settings.yaml`](aria_models/settings.yaml)) |
 | [`src/api/`](src/api/) | The API: [`routers/`](src/api/routers/), the ORM models in [`db/models.py`](src/api/db/models.py), the schema steps in `db/session.py` |
 | [`src/web/`](src/web/) | The dashboard: `app.py` with the one registry of its menu, [`templates/`](src/web/templates/), `static/` |
 | [`stacks/brain/`](stacks/brain/) | The stack: [`docker-compose.yml`](stacks/brain/docker-compose.yml), `.env.example`, the gateway and proxy configuration |
@@ -172,4 +173,4 @@ Before these comes decision 0: Aria is autonomous and stays so. A change is addi
 - **The model gateway** (LiteLLM) is under MIT, except for its `enterprise` folder.
 - **The role-play part** uses names from Pathfinder, which belong to Paizo Inc. The licence of Aria does not cover them.
 
-**Status, 23 December 2026, version 4.4.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).
+**Status.** One person builds Aria in their free time and uses her every day. The project is young and moves fast. Things may break, and an answer to your question may take a while. You use her at your own risk, so begin small, keep backups, and do not trust her with what you cannot afford to lose. Ideas, reports and help are welcome: [CONTRIBUTING.md](CONTRIBUTING.md).

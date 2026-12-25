@@ -10,7 +10,7 @@ Fixes are made for the newest version only.
 
 ## What you should know before you run her
 
-**The dashboard has no login.** Whoever can open it can read the chats and give her work. By default it answers on your own computer only. Never make it reachable from the internet. For your own phone, use a private network such as Tailscale: [how](docs/operations/quickstart.md#open-her-on-your-phone). The [editor access](docs/operations/editor.md) has a key of its own (`ARIA_EDITOR_KEY`), is off by default and refuses web pages. Without that key it is as open as the dashboard.
+**The dashboard has no login.** Whoever can open it can read the chats and give her work. By default it answers on your own computer only. Never make it reachable from the internet. For your own phone, use a private network such as Tailscale: [how](docs/operations/quickstart.md#open-her-on-your-phone). The [editor access](docs/operations/editor.md) has a key of its own (`ARIA_EDITOR_KEY`), is off by default and refuses web pages. Without that key it is as open as the dashboard. The Settings page shows no key and cannot touch the running containers: a change counts only after a command on the computer itself.
 
 **One owner, one machine.** Aria is made for one person who trusts everybody in the same private network. She is not made for several users who must not see each other's data.
 

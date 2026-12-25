@@ -1,12 +1,12 @@
 # Aria Blue ⚡️ — Architecture
 
-> **Version 4.1, 23 December 2026.** Three live diagrams on the dashboard (Operations, *How she works*) show the system as it runs; [the README](README.md#how-she-works-in-three-pictures) has pictures of them. "How Aria Thinks" and the drawing of her memory below are her own words of February 2026, kept as she wrote them.
+> Three live diagrams on the dashboard (Operations, *How she works*) show the system as it runs; [the README](README.md#how-she-works-in-three-pictures) has pictures of them. "How Aria Thinks" and the drawing of her memory below are her own words of February 2026, kept as she wrote them.
 
 ## Overview
 
 Aria is an autonomous AI agent built on a layered architecture. She decides herself what to work on and how: alone, or together with specialist agents when that is faster or cheaper. She has her own work cycle, goals and a lasting memory, and her work can be seen on the dashboard.
 
-Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM: OpenRouter for reasoning, Moonshot/Kimi when chosen by name, and local models on the host for embeddings and sentiment.
+Built on a native Python engine (`aria_engine`) with multi-model LLM routing via LiteLLM: OpenRouter or a model on the owner's machine for reasoning, Moonshot/Kimi when chosen by name, and local models for embeddings and sentiment.
 
 ---
 
@@ -252,9 +252,11 @@ In scheduled-session chat transcripts (including archives), user messages of at 
 - Agents is one page with tabs, and Models is one page with tabs.
 - Patterns ranks what recurs in her tickets, job runs, tool calls and memories, read from its own store. Performance shows each run of her review jobs.
 
-**Built, and switched off until a maintenance window.**
+- Settings holds ports, memory, limits and switches. The list with its defaults is `aria_models/settings.yaml`, a change is kept in `aria_engine.config`, and `scripts/aria_settings.py` on the host writes it for Docker: the API reaches neither the file with the keys nor the containers for it.
 
-- Deferred loading of tools and reference sections (`aria_engine/deferred.py`): off unless `ARIA_DEFERRED_LOADING` is set.
+**Built, and switched off.**
+
+- Deferred loading of tools and reference sections (`aria_engine/deferred.py`): *Light tool list* on the Settings page. In a test on 25 December 2026 it took 28 % off the tokens of a step, and eight of eight tasks were still solved.
 - Reading goals and proposals from ticket rows: the setting `GOALS_READ_FROM_TICKETS` is unset. Today a goal is written to both stores and read from the goal table.
 - A history of the files of her workspace: it needs the git program in the API image and the setting `ARIA_WORKSPACE_GIT_DIR`. Until then the tool answers that history is not available.
 
@@ -425,7 +427,7 @@ This list stood in the README until 19 December 2026. Versions are not repeated 
 | Local models | [MLX](https://github.com/ml-explore/mlx) for sentiment and embeddings on Apple Silicon; optional [Ollama](https://ollama.com/) routes are selected in the model catalog |
 | API | [FastAPI](https://fastapi.tiangolo.com/) and [Strawberry GraphQL](https://strawberry.rocks/) |
 | ORM | [SQLAlchemy 2.0](https://www.sqlalchemy.org/), async |
-| Database | [PostgreSQL](https://www.postgresql.org/) with pgvector; Aria's database and LiteLLM's are separate |
+| Database | [PostgreSQL](https://www.postgresql.org/) with pgvector; Aria's tables and those of LiteLLM stand in schemas of their own |
 | Dashboard | [Flask](https://flask.palletsprojects.com/) and [Chart.js](https://www.chartjs.org/) |
 | Containers | [Docker Compose](https://docs.docker.com/compose/) |
 | Monitoring | [Prometheus](https://prometheus.io/) and [Grafana](https://grafana.com/), an optional profile |

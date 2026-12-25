@@ -4,7 +4,8 @@
 
 Good to know:
 
-- Built with Python 3.14, FastAPI, Flask, PostgreSQL with pgvector, and LiteLLM. She thinks with free models through OpenRouter; memory search uses a local model.
+- Built with Python 3.14, FastAPI, Flask, PostgreSQL with pgvector, and LiteLLM. She thinks with free models through OpenRouter or with a model on the owner's machine; memory search uses a local model.
+- Models, agents, jobs, ports and limits are changed on pages of the dashboard and kept in the database; keys stay in `stacks/brain/.env`.
 - The dashboard has no login. It must never be reachable from the internet.
 - She can be used from a code editor, as an OpenAI-compatible chat model and as an MCP server; off by default: docs/operations/editor.md
 - After a vote of her agents she can add personas, agents and scheduled jobs. Tools and guides are offers; hard rules are only what the code holds.

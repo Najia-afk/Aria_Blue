@@ -1,6 +1,7 @@
 # Environment Variables Reference
 
 All variables for the Aria Brain stack. Copy `.env.example` → `.env` and fill in the required ones.  
+Ports, memory, limits and switches are changed on the Settings page ([how](../../docs/operations/configuration.md#settings)); after its import they stand as one block at the end of `.env`, which a script writes.  
 Generated from `.env.example` + source scan of `aria_engine/`, `src/api/`, `aria_mind/`, `aria_skills/`.
 
 **Shared defaults (S-254).** A variable that several modules read has its default written once, in
@@ -96,7 +97,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 | `STRATA_API_BASE` | `http://aria-strata:8080/v1` | — | Address of the Strata server (used by LiteLLM) |
 | `STRATA_API_KEY` | generated | — | Its key |
 | `STRATA_FAMILY`, `STRATA_MODEL`, `STRATA_CONTEXT`, `STRATA_PARALLEL`, `STRATA_VISION`, `STRATA_PORT` | `qwen4-35b-a3b`, `compact`, `128k`, fitted, `off`, `8083` | — | What the `aria-strata` container runs, and the port on this computer. Aria reads `STRATA_CONTEXT` too, so she never sends more than fits, and `STRATA_VISION` (`off`, `on`, `cpu`, `gpu`), so she knows whether she can look at pictures |
-| `LLM_LOCAL_TIMEOUT_SECONDS` | `600` | — | How long she waits for the first word, and between words, of a model on a machine of yours; a cloud model has 90 seconds |
+| `LLM_LOCAL_TIMEOUT_SECONDS` | `600` | — | How long she waits for the first word, and between words, of a model on a machine of yours; for a cloud model the Models page says it |
 | `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY`, `OWN_MODEL_CONTEXT` | empty | — | A model server you already run (setups `own-server`, `openrouter-own-server`): its address with `/v1`, the name of its model, its key or `not-needed`, how many tokens it holds (`131072` or `128k`) |
 | `OWN_MODEL_VISION` | empty: no | — | `on` when that model reads images: she then looks at pictures with it |
 | `ARIA_IMAGE_MODEL` | empty | — | The model that draws: `home_image` is the container of the profile `images`. Empty: none, or the one added on the Models page |

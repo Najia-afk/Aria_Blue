@@ -10,6 +10,8 @@ plan first and acts only when told to.
 | Check the env file | `python3 scripts/aria_doctor.py check` (`make doctor`) | no |
 | Check it and leave the verdicts for the checklist of the home page | `python3 scripts/aria_doctor.py check --report instance/doctor_report.json` | writes that one file (no value in it); each run replaces it |
 | Keep the defaults an instance ran with, when it is older than the safe defaults of the compose file ([UPGRADING.md](../UPGRADING.md#safe-defaults-and-the-instance-directory)) | `python3 scripts/aria_doctor.py pin`, then `pin --write` | `pin` no; `pin --write` appends to `stacks/brain/.env` the names it does not set |
+| Hand the ports, limits and switches of the env file to the Settings page, once | `python3 scripts/aria_settings.py import` | moves those lines of `stacks/brain/.env` into one block at its end; no value changes |
+| Bring a change of the Settings page to Docker | `python3 scripts/aria_settings.py show`, then `apply` | `show` no; `apply` writes that block and recreates the services concerned, never the database |
 | Host services | `python3 deploy/templates/render.py --out <folder>` | writes unit files into `<folder>`; installs nothing |
 | Rotate backups | `bash scripts/aria_backup_rotate.sh --dry-run` | no (`--dry-run`); without it: copies and removes snapshots |
 | Export | `bash scripts/aria_export.sh` | no; with `--yes`: writes one archive |
@@ -45,7 +47,7 @@ order; `--env-file <file>` checks another file.
 | `com.aria.host-stats` | macOS | `deploy/mac/host-stats-server.py` (it asks `vm_stat` and `sysctl`: no Linux unit) |
 | `com.aria.mlx-server` | macOS, Apple Silicon | the local model server; rendered only with `--mlx-python`; the model comes from the catalog |
 
-Backup settings, all in `stacks/brain/.env`:
+Backup settings, all in `stacks/brain/.env`; `KEEP_DAYS` and the address, folder and switch of the NAS are changed on the Settings page:
 
 | Name | Meaning |
 |------|---------|

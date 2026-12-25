@@ -35,6 +35,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 - The job `session_cleanup` put chats of the owner into the archive after one day, not after 30. It is off; where it is still on, it waits 30 days.
 
+### Documents
+- Every document of the root folder and the pages they lead to were read against the code: old version numbers, a wrong count of model setups, an old time
+  limit and the advice to edit ports in `.env` are corrected. A test keeps version numbers out of the README and the architecture page.
+
 ### Removed
 - `ARIA_EMAIL` and `ARIA_EMAIL_PASSWORD`. Nothing read them, and the password was handed to a container.
 

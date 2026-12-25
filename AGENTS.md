@@ -9,7 +9,7 @@ Aria is an autonomous AI agent for one owner on one machine. Python 3.14, FastAP
 ## Hard rules
 
 1. **One way for data:** database ↔ ORM ↔ API ↔ `api_client` ↔ skills ↔ agents. No SQL and no ORM in a skill.
-2. **No secret in a file that git tracks.** Real values live in `stacks/brain/.env`. Never print or commit it. A new setting goes into `stacks/brain/.env.example`.
+2. **No secret in a file that git tracks.** Real values live in `stacks/brain/.env`. Never print or commit it. A new key goes into `stacks/brain/.env.example`; a setting that is no secret also into `aria_models/settings.yaml`, which the Settings page shows.
 3. **No model name in Python.** Models come from `aria_models/models.yaml`.
 4. **Aria writes only under `aria_memories/`.**
 5. **Never change** `aria_mind/SOUL.md`, `aria_mind/IDENTITY.md`, `aria_mind/soul/`, or the dated records in `aria_souvenirs/` and `docs/archive/`.

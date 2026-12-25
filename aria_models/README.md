@@ -9,6 +9,9 @@ Single source of truth for model definitions and routing.
 - Generated LiteLLM config: `stacks/brain/litellm-config.yaml`
 - Active implementations: `task_models` in `models.yaml`
 
+The other lists of this folder: `modules.yaml` (the optional parts), `settings.yaml` (what the Settings page offers, with
+defaults), `workspace.yaml` (rules and periods for her files) and `api_access.yaml` (what Aria may call of the API).
+
 The selected embedding model owns its dimensions, task prompts, and `embedding_space` identity. If
 the model or prompts change, re-embed stored vectors before using semantic retrieval:
 `python scripts/reembed_vectors.py` reports candidates without writing; `--apply` requires a
