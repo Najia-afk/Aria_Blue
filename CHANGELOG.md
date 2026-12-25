@@ -10,6 +10,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 - The nightly test run inside `aria-engine` finds the reference pages: one test failed there because `docs/reference` was not mounted. Recreate `aria-engine`.
+- The Settings page opens through Traefik too (ports 80 and 443). Traefik sent its requests to the API without the owner's key, and the API refused
+  them. Settings, goals, proposals, directions and the service controls now go through the web server, which adds that key. Restart `traefik`.
+
+### Changed
+- Security is a line of its own in the Operations menu. It was a tab behind Settings.
+- The Sentiment page shows neutral messages from the start. "Hide neutral" was ticked, so a day with only neutral messages looked empty.
 
 ---
 

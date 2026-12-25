@@ -53,6 +53,16 @@ http:
       middlewares:
         - secure-headers
 
+    # What only the owner may do: the web server adds the owner's key, Traefik does not hold it.
+    owner-api-http:
+      rule: "PathPrefix(`/api/settings`) || PathPrefix(`/api/goals`) || PathPrefix(`/api/proposals`) || PathPrefix(`/api/directions`) || PathPrefix(`/api/admin/services`)"
+      priority: 120
+      entryPoints:
+        - web
+      service: portal
+      middlewares:
+        - secure-headers
+
     api-http:
       rule: "PathPrefix(`/api/`) || Path(`/api`)"
       priority: 100
@@ -150,6 +160,17 @@ http:
     # The key of a chat connection is written by the web server, not by the API.
     ws-token:
       rule: "PathPrefix(`/api/ws-token/`)"
+      priority: 120
+      entryPoints:
+        - websecure
+      service: portal
+      middlewares:
+        - secure-headers
+      tls: {}
+
+    # What only the owner may do: the web server adds the owner's key, Traefik does not hold it.
+    owner-api:
+      rule: "PathPrefix(`/api/settings`) || PathPrefix(`/api/goals`) || PathPrefix(`/api/proposals`) || PathPrefix(`/api/directions`) || PathPrefix(`/api/admin/services`)"
       priority: 120
       entryPoints:
         - websecure

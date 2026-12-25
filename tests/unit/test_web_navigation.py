@@ -53,7 +53,7 @@ PAGES = [link["href"] for link in LINKS if not link.get("disabled") and not link
 BAR = [link for group, link in _web_module().nav_links() if not group]
 GROUPS = {entry["label"]: entry["families"] for entry in _web_module().NAVIGATION if "families" in entry}
 FAMILIES = [family for families in GROUPS.values() for family in families]
-MOST_ENTRIES = 22
+MOST_ENTRIES = 23
 # What the browser lays out: the strip under the header, the page shown in it, the bar or its button.
 LAID_OUT = """() => {
     const box = selector => document.querySelector(selector).getBoundingClientRect();

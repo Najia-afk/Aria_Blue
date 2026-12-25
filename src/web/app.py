@@ -140,15 +140,12 @@ NAVIGATION = (
             _link('💓 Heartbeat', '/heartbeat'),
             _link('📝 Self-reviews', '/performance'),
         ),
+        _link('🛡️ Security', '/security'),
         _link('📖 API docs', '/api/docs', target='_blank'),
     ),
     _group(
         'Settings',
-        _family(
-            '⚙️ Settings',
-            _link('⚙️ Settings', '/settings'),
-            _link('🛡️ Security', '/security'),
-        ),
+        _link('⚙️ Settings', '/settings'),
         _link('✨ Soul & Identity', '/soul'),
     ),
 )
