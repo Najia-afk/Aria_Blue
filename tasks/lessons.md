@@ -433,6 +433,11 @@ throwing `tool_call_id ":0" has no response message`.
 - **The quota counts requests, not tokens.** A smaller prompt saves latency; only
   fewer iterations save quota. 70% of a work cycle's requests are bookkeeping.
 
+### 2026-12-25 — A stand-in that did too much
+
+- **Before a fallback is added, walk through every kind of failure.** A slow machine at home, meant for a used-up quota, also took over after every slow answer, and the second try at the fast model was lost without a word.
+- **A setting nobody reads is worse than none.** `routing.timeout` and `routing.retries` stood in the catalog for months while the gateway used a number of its own. A new key gets its reader, and a test that changes it, in the same change.
+- **Compare with the days before.** "After a timeout: who answered, how fast" for the last four days showed the cause in one query. Hours of explaining the slow machine had not.
 ## Sessions, schedules and memory
 
 ### Bugs & Patterns
