@@ -18,10 +18,69 @@ export PATH=/Applications/Docker.app/Contents/Resources/bin:/usr/local/bin:/usr/
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ARIA_DIR="$(dirname "$SCRIPT_DIR")"
 case "${1:-}" in
-    "") config_keys='DB_USER|DB_NAME|VAULT_DIR' ;;
-    --nas-only) config_keys='NAS_BACKUP_[A-Z_]+|VAULT_DIR' ;;
+    "") config_keys='DB_USER|DB_NAME|VAULT_DIR|ARIA_INSTANCE_DIR'; REPORT_PART=local ;;
+    --nas-only) config_keys='NAS_BACKUP_[A-Z_]+|VAULT_DIR|ARIA_INSTANCE_DIR'; REPORT_PART=nas ;;
     *) echo "Usage: aria_backup.sh [--nas-only]" >&2; exit 2 ;;
 esac
+
+# What became of this run, for the home page and for Aria: instance/backup_report.json, one part for each
+# of the two jobs, read by GET /health/degraded. Written at every end of the script. REPORT_REASON is always
+# one of the fixed sentences below: no path, address, user or secret of this host.
+REPORT_DONE=false
+REPORT_RUN_DIR=""
+REPORT_REASON="it stopped before it began"
+
+write_report() {
+    local code=$? folder="${ARIA_INSTANCE_DIR:-}"
+    case "${folder}" in
+        "") folder="${ARIA_DIR}/instance" ;;
+        /*) ;;
+        *) folder="${ARIA_DIR}/stacks/brain/${folder}" ;;  # relative to the compose file, as Compose reads it
+    esac
+    python3 - "${folder}" "${REPORT_PART}" "${REPORT_DONE}" "${REPORT_RUN_DIR}" "${REPORT_REASON}" 2>/dev/null <<'PY' ||
+import fcntl, json, os, sys, tempfile
+from datetime import datetime
+
+folder, part, done, run, reason = sys.argv[1:6]
+if not os.path.isdir(folder):
+    os.makedirs(folder)
+    os.chmod(folder, 0o755)
+fcntl.flock(os.open(folder, os.O_RDONLY), fcntl.LOCK_EX)  # the two jobs can end at the same moment
+path = os.path.join(folder, "backup_report.json")
+try:
+    with open(path, encoding="utf-8") as held:
+        report = json.load(held)
+except (OSError, ValueError):
+    report = {}
+report = report if isinstance(report, dict) else {}
+entry = report.get(part)
+entry = report[part] = entry if isinstance(entry, dict) else {}
+now = datetime.now().astimezone().isoformat(timespec="seconds")
+if done == "true":
+    sizes = {file.name: file.stat().st_size for file in os.scandir(run)
+             if file.is_file() and not file.name.startswith(".")}
+    entry["last_success"] = {"at": now, "run": os.path.basename(run), "bytes": sum(sizes.values())}
+    report["settings_copy_encrypted"] = (
+        True if "private_config.tar.gz.enc" in sizes else False if "private_config.tar.gz" in sizes else None)
+else:
+    entry["last_failure"] = {"at": now, "reason": reason}
+handle, new = tempfile.mkstemp(prefix=".backup_report.", dir=folder)
+try:
+    with os.fdopen(handle, "w", encoding="utf-8") as out:
+        out.write(json.dumps(report, indent=1) + "\n")
+    os.chmod(new, 0o644)  # the containers read it as another user
+    os.replace(new, path)
+except BaseException:
+    os.unlink(new)
+    raise
+PY
+        echo "NOTE: the backup report could not be written; the result of this run is not changed by that." >&2 || true
+    # bash 3.2 ends with 0 after an unset variable when there is an EXIT trap: a run that stopped early has failed.
+    if [ "${REPORT_DONE}" != true ] && [ "${code}" -eq 0 ]; then
+        exit 1
+    fi
+}
+trap write_report EXIT
 
 # Source environment from .env if available
 # Uses grep to safely extract KEY=VALUE pairs, skipping values with spaces
@@ -60,6 +119,7 @@ JSON_EXPORT="${RUN_DIR}/aria_export.json"
 # before Docker Desktop finished starting the stack). Without this, the
 # first docker exec below fails silently (stderr is discarded per-command)
 # and set -e kills the whole run with zero backup content.
+REPORT_REASON="the database did not answer for five minutes"
 DB_WAIT_DEADLINE=$((SECONDS + 300))
 until docker exec "${DB_CONTAINER}" pg_isready -U "${DB_USER}" >/dev/null 2>&1; do
     if [ "${SECONDS}" -ge "${DB_WAIT_DEADLINE}" ]; then
@@ -70,11 +130,13 @@ until docker exec "${DB_CONTAINER}" pg_isready -U "${DB_USER}" >/dev/null 2>&1; 
 done
 
 # Ensure backup directory exists
+REPORT_REASON="the folder of the backups could not be written"
 mkdir -p "${BACKUP_ROOT}"
 mkdir "${RUN_DIR}"
 
 echo "[$(date -Iseconds)] Starting full DB backup..."
 
+REPORT_REASON="a copy of the database failed"
 # Global objects (roles/tablespaces) for full-cluster recovery
 docker exec "${DB_CONTAINER}" pg_dumpall \
     -U "${DB_USER}" \
@@ -153,10 +215,12 @@ echo "[$(date -Iseconds)] litellm schema backup: ${LITELLM_SCHEMA_FILE} (${LITEL
 # The separate litellm-schema dump above is the complete LiteLLM-owned object set.
 
 # Archive ignored memory files separately from the database.
+REPORT_REASON="the copy of her files failed"
 tar -czf "${RUN_DIR}/aria_memories.tar.gz" -C "${ARIA_DIR}" aria_memories
 tar -tzf "${RUN_DIR}/aria_memories.tar.gz" >/dev/null
 
 # Settings and login tokens, which Git does not hold (the X login was lost for want of this copy).
+REPORT_REASON="the copy of the settings failed"
 private=()
 for name in stacks/brain/.env stacks/brain/secrets; do
     [ -e "${ARIA_DIR}/${name}" ] && private+=("${name}")
@@ -198,9 +262,12 @@ fi
 echo "[$(date -Iseconds)] JSON export: ${JSON_EXPORT}"
 
 # Publish only completed snapshots to the NAS job.
+REPORT_REASON="the check of the finished copy failed"
 gzip -t "${RUN_DIR}"/*.sql.gz
 ln -sfn "${RUN_DIR}" "${BACKUP_ROOT}/latest"
 
+REPORT_RUN_DIR="${RUN_DIR}"
+REPORT_DONE=true
 echo "[$(date -Iseconds)] Local DB and memory backup complete. run=${RUN_DIR}"
 }
 
@@ -220,6 +287,7 @@ same_sizes() {
     done
 }
 
+REPORT_REASON="there is no finished backup to deliver"
 RUN_DIR=$(readlink "${BACKUP_ROOT}/latest") || {
     echo "No completed local backup to deliver." >&2
     exit 1
@@ -234,7 +302,9 @@ fi
 # launchd job only. Password lives in stacks/brain/.env (gitignored, not
 # referenced by any docker-compose.yml service environment block, so it
 # never reaches an Aria container). Keep local copies on any NAS failure.
+REPORT_REASON="the delivery to the NAS is not switched on"
 if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
+    REPORT_REASON="the NAS could not be reached"
     NAS_VERIFIED=false
     verified_runs=()
     NAS_MOUNT_CLEANUP_FAILED=false
@@ -262,14 +332,17 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
     NAS_PASS="${NAS_BACKUP_PASSWORD:-}"
 
     if [ -z "${NAS_PASS}" ]; then
+        REPORT_REASON="the password of the NAS is not set"
         echo "[$(date -Iseconds)] WARNING: NAS_BACKUP_PASSWORD not set in .env; skipping NAS push."
     elif [ "${NAS_MOUNT_CLEANUP_FAILED}" = "true" ]; then
+        REPORT_REASON="an earlier connection to the NAS is still open"
         echo "[$(date -Iseconds)] NAS push skipped because a stale SMB mount could not be cleared."
     else
         NAS_MOUNT_DIR=$(mktemp -d /tmp/aria_nas_backup.XXXXXX)
         NAS_PASS_ENC=$(printf '%s' "${NAS_PASS}" | python3 -c "import sys, urllib.parse; print(urllib.parse.quote(sys.stdin.read(), safe=''))")
         if mount_smbfs "//${NAS_BACKUP_USER}:${NAS_PASS_ENC}@${NAS_BACKUP_HOST}/${NAS_BACKUP_SHARE}" "${NAS_MOUNT_DIR}" 2>&1; then
             NAS_SYNC_FAILED=false
+            REPORT_REASON="the newest backup is not complete"
             for local_run in "${BACKUP_ROOT}"/20??????_??????; do
                 [ -d "${local_run}" ] && [ ! -L "${local_run}" ] || continue
                 run_timestamp="${local_run##*/}"
@@ -318,9 +391,13 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
             done
             if [ "${NAS_SYNC_FAILED}" = "true" ]; then
                 NAS_VERIFIED=false
+                REPORT_REASON="a copy to the NAS failed or is not the same as the original"
                 echo "[$(date -Iseconds)] WARNING: one or more local runs were not synchronized to NAS."
             fi
             if ! umount "${NAS_MOUNT_DIR}" 2>&1; then
+                if [ "${NAS_VERIFIED}" = "true" ]; then
+                    REPORT_REASON="the connection to the NAS could not be closed"
+                fi
                 NAS_VERIFIED=false
                 echo "[$(date -Iseconds)] WARNING: unmount of ${NAS_MOUNT_DIR} failed -- next run will clean it up."
             fi
@@ -337,11 +414,15 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
         echo "[$(date -Iseconds)] ERROR: NAS delivery or unmount failed; retaining local runs." >&2
         exit 1
     fi
+    REPORT_REASON="there is no finished backup of today to deliver"
     if [ "$(readlink "${BACKUP_ROOT}/latest")" != "${RUN_DIR}" ] ||
         [[ "${RUN_DIR##*/}" != "$(date +%Y%m%d)"_* ]]; then
         echo "No current verified snapshot; retaining local runs." >&2
         exit 1
     fi
+    # The copy is there. What follows only removes old copies on this machine.
+    REPORT_RUN_DIR="${RUN_DIR}"
+    REPORT_DONE=true
     echo "[$(date -Iseconds)] NAS delivery verified for ${#verified_runs[@]} run(s); latest=${RUN_DIR##*/}"
     if [ "${ARIA_BACKUP_RETAIN_ALL:-false}" = "true" ]; then
         echo "[$(date -Iseconds)] Retention disabled by ARIA_BACKUP_RETAIN_ALL; all local runs retained."

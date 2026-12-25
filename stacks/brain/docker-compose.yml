@@ -810,6 +810,8 @@ services:
       - ../../aria_memories:/aria_memories
       # Rotating OAuth tokens (X). Mounted here only: no agent-facing route can read it.
       - ./secrets:/run/aria-secrets
+      # The instance directory: the reports of the doctor and of the backup, and the identity overlay
+      - ${ARIA_INSTANCE_DIR:-../../instance}:/instance:ro
       # Mount aria_agents for soul file browser (read-only)
       - ../../aria_agents:/aria_agents:ro
       # Mount aria_souvenirs for soul file browser (read-only)
