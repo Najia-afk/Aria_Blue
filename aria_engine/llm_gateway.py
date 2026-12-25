@@ -222,16 +222,24 @@ def steady_first(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return moved
 
 
-async def slow_start_of_agent(db: Any, config: EngineConfig, agent_id: str, model: str | None = None) -> float:
-    """What a job of this agent needs on top of its time limit: the slowest machine at home that may answer it."""
+async def slow_start_of_agent(db: Any, config: EngineConfig, agent_id: str, model: str | None = None) -> tuple[float, bool]:
+    """What a job of this agent needs on top of its time limit, for the slowest machine at home that may answer it,
+    and whether one will: its own model is there, or the quota of its own is blocked now."""
     from aria_engine.chat_engine import settings_of_agent
-    from db.models import EngineAgentState
+    from db.models import EngineAgentState, EngineProviderQuotaState
 
     names = [(await settings_of_agent(db, config, agent_id, model=model or None))["model"]]
     agent = await db.get(EngineAgentState, agent_id)
     if getattr(agent, "fallback_model", None) != NO_STAND_IN:
         names += [str(name) for name in get_routing_config().get("fallbacks", [])]
-    return max(slow_start_seconds(name) for name in names)
+    slow = [slow_start_seconds(name) for name in names]
+    if slow[0] or not max(slow):
+        return max(slow), bool(slow[0])
+    entry = (load_catalog().get("models", {}) or {}).get(normalize_model_id(names[0])) or {}
+    key = (entry.get("retry_policy") or {}).get("quota_key")
+    held = await db.get(EngineProviderQuotaState, key) if key else None
+    until = getattr(held, "blocked_until", None)
+    return max(slow), bool(until and until.timestamp() > _wall_clock())
 
 
 class LLMGateway:

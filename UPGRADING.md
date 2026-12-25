@@ -84,9 +84,9 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
-### Unreleased
+### 4.8.0 (25 December 2026)
 
-Take the new compose file, then **recreate** `aria-api` (a restart is not enough: it gets a new mount), and restart `aria-engine`, `aria-brain` and
+From 4.7.0: take the new compose file, then **recreate** `aria-api` (a restart is not enough: it gets a new mount), and restart `aria-engine`, `aria-brain` and
 `aria-web`. No image has to be rebuilt, no schema step runs, no variable is new.
 
 - **`aria-api` now sees the instance directory** at `/instance`, read-only, as `aria-engine` does and as this page said before. If you have files in

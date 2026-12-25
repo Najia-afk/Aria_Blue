@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.8.0] — 2026-12-25 — Nothing fails unseen
+
 ### Added
 - The home page says in one line at its top when a provider refuses its key (since when, and what to do), when there was no backup for days, and when the
   backup did not reach the NAS. It says nothing when all is well. System health always shows both.
@@ -17,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Aria's `health__check_system` and `health__get_full_status` say the same two things, and her morning letter may use them.
 
 ### Fixed
+- Jobs that a machine at home answers run one after the other. They waited there for each other until their time was over, and none got through.
 - `aria-api` was told to read the instance directory but did not have it mounted: the checklist of the home page never saw the report of the doctor.
 
 ---

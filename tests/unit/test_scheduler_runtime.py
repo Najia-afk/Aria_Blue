@@ -492,15 +492,49 @@ async def test_scheduler_reconcile_loop_calls_db_reload():
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("fallback, seconds", [(None, 900), ("none", 0)])
-async def test_a_job_gets_the_time_of_the_slow_machine_that_may_answer_it(monkeypatch, fallback, seconds):
+@pytest.mark.parametrize("fallback, blocked_for, expected", [
+    (None, 60, (900, True)), (None, -60, (900, False)), ("none", 60, (0, False))])
+async def test_a_job_gets_the_time_of_the_slow_machine_that_may_answer_it(monkeypatch, fallback, blocked_for, expected):
     from aria_engine import llm_gateway
 
     monkeypatch.setattr("aria_engine.chat_engine.settings_of_agent", AsyncMock(return_value={"model": "cloud"}))
     monkeypatch.setattr(llm_gateway, "get_routing_config", lambda: {"fallbacks": ["nas"]})
     monkeypatch.setattr(llm_gateway, "slow_start_seconds", lambda name: 900.0 if name == "nas" else 0.0)
-    db = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(fallback_model=fallback)))
-    assert await llm_gateway.slow_start_of_agent(db, None, "aria") == seconds
+    monkeypatch.setattr(llm_gateway, "load_catalog", lambda: {"models": {"cloud": {"retry_policy": {"quota_key": "q"}}}})
+    row = SimpleNamespace(fallback_model=fallback, blocked_until=datetime.now(timezone.utc) + timedelta(seconds=blocked_for))
+    assert await llm_gateway.slow_start_of_agent(SimpleNamespace(get=AsyncMock(return_value=row)), None, "aria") == expected
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("at_home, together", [(True, 1), (False, 2)])
+async def test_jobs_that_a_machine_at_home_answers_run_one_after_the_other_and_the_wait_is_not_their_time(monkeypatch, at_home, together):
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._job_semaphore, scheduler._home_turn = asyncio.Semaphore(5), asyncio.Lock()
+    now, most = 0, 0
+
+    async def turn(**_):
+        nonlocal now, most
+        now += 1
+        most = max(most, now)
+        await asyncio.sleep(0.6)
+        now -= 1
+        return {}
+
+    ended = []
+    monkeypatch.setattr("aria_engine.scheduler.runs", MagicMock(open_run=AsyncMock(), end_run=AsyncMock()))
+    for name, value in {"_allowance_skip": "", "_delivery_plan": (None, ""), "_slow_start": (0, at_home), "_write_heartbeat_log": None,
+                        "_run_redo_steps": None}.items():
+        setattr(scheduler, name, AsyncMock(return_value=value))
+    scheduler._run_store, scheduler._dispatch_to_agent = MagicMock(), turn
+
+    async def state(job_id, **fields):
+        ended.append(fields.get("status"))
+
+    scheduler._update_job_state = state
+    await asyncio.gather(*(scheduler._execute_job(
+        job_id=name, agent_id="aria", payload_type="prompt", payload="go", session_mode="isolated", max_duration=1, retry_count=0,
+        manual=True) for name in ("one", "two")))
+    assert most == together and ended.count("success") == 2  # one second each: the second did not run out while it waited
 
 
 @pytest.mark.asyncio
