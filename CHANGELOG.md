@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.6.0] — 2026-12-25 — Hands in the browser
+
 ### Added
 - Aria can walk through a web site with her own hands: open a page that stays open, click, type, choose, scroll, go back, take a screenshot
   (`browser__open_tab`, `browser__act`, `browser__look`, `browser__close_tab`). Each chat gets a fresh private browser without logins, which closes

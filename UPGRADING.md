@@ -84,6 +84,12 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.6.0 (25 December 2026)
+
+From 4.5.0: restart `aria-api`, `aria-engine`, `aria-brain` and `aria-web`. No image has to be rebuilt, no schema step runs.
+
+- **A model on a slow machine of your own:** untick *Reasoning* on the Models page, or it thinks for minutes before every answer.
+
 ### 4.5.0 (25 December 2026)
 
 From 4.4.0: take the new compose file, then recreate `litellm`, `aria-browser`, `aria-api`, `aria-engine` and `aria-brain`, and restart `aria-web`. No image has to be rebuilt, no schema step runs.
