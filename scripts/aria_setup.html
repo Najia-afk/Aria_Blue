@@ -73,6 +73,11 @@ a { color: var(--accent); }
     <div id="serverSaid" class="said" role="status"></div>
   </section>
 
+  <section id="picturesBox">
+    <h2>Pictures</h2>
+    <label class="choice"><input type="checkbox" id="pictures"><span><small id="picturesAbout"></small></span></label>
+  </section>
+
   <section id="keyBox">
     <h2>OpenRouter key <span id="keyTag" class="tag"></span></h2>
     <p class="soft">Gives access to free cloud models. Get one at <a href="https://openrouter.ai/settings/keys" target="_blank" rel="noopener noreferrer">openrouter.ai</a>.
@@ -107,6 +112,7 @@ a { color: var(--accent); }
   <pre id="lines"></pre>
   <p id="strata" hidden>Her model is downloaded at the first start: 28 GB. Until then only a cloud model can answer.
     See how far it is: <code>docker logs -f aria-strata</code></p>
+  <p id="draws" hidden>The model that draws is downloaded once, 5.2 GB: <code>docker logs -f aria-images-models</code></p>
   <p><a id="open" hidden><button class="main">Open the chat</button></a></p>
 </main>
 
@@ -131,6 +137,8 @@ const server = () => ({base: $('base').value.trim(), key: $('serverKey').value.t
 function chosen() {
   const s = setup();
   $('serverBox').hidden = !s.needs_server;
+  $('picturesBox').hidden = !s.pictures;
+  if (s.pictures) { $('picturesAbout').textContent = s.pictures.about; $('pictures').checked = s.pictures.on; }
   $('keyBox').hidden = !s.can_use_key;
   $('keyTag').textContent = s.needs_key ? 'needed' : 'optional';
   $('keyTag').className = 'tag ' + (s.needs_key ? 'warn' : 'good');
@@ -183,11 +191,13 @@ $('save').onclick = () => busy($('save'), 'Writing…', async () => {
     const done = await call('save', {
       setup: s.id, server: s.needs_server ? server() : null, key: s.can_use_key ? $('key').value : '',
       modules: [...document.querySelectorAll('[name=module]:checked')].map(m => m.value),
+      pictures: s.pictures ? ($('pictures').checked ? 'on' : 'off') : null,
       name: $('name').value, timezone: $('timezone').value, jobs: $('jobs').checked ? 'on' : 'off',
     });
     installed = true;
     finish('Your choice is saved', 'The installer builds and starts Aria now. The first time this takes several minutes: its window shows every step.', done.lines);
     $('strata').hidden = !done.strata;
+    $('draws').hidden = !done.draws;
     waitFor(done);
   } catch (e) { say('said', installed ? '' : e.message, 'bad'); }
 });

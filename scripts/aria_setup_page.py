@@ -31,6 +31,7 @@ def state(seen, found):
         "new": seen["new"], "proposed": seen["proposed"], "facts": {k: facts.get(k) for k in ("os", "docker_ram_gb", "disk_gb", "gpu")},
         "setups": [{"id": name, "title": s["title"], "about": s["about"], "misfits": installer.misfits(s, facts),
                     "needs_key": (s.get("needs") or {}).get("key") == installer.KEY, "needs_server": bool((s.get("needs") or {}).get("server")),
+                    "pictures": {"about": s["pictures"]["about"], "on": installer.looks_at_pictures(s, env)} if s.get("pictures") else None,
                     "can_use_key": installer.KEY == (s.get("needs") or {}).get("key") or "openrouter_free" in (s.get("fallbacks") or [])}
                    for name, s in seen["setups"].items()],
         "modules": [{"id": name, "title": m["title"], "about": m["about"], "on": name in seen["on"]} for name, m in seen["modules"].items()],
@@ -64,6 +65,7 @@ def serve(seen, port, token, host="0.0.0.0"):
     def save(asked):
         answers = {"setup": asked.get("setup"), "modules": [str(m) for m in asked.get("modules") or []], "server": asked.get("server"),
                    **{name: str(asked.get(name) or "").strip() for name in ("key", "name", "timezone")},
+                   "pictures": asked.get("pictures"),
                    "jobs": asked.get("jobs") if seen["new"] and asked.get("jobs") in ("on", "off") else None}
         values = installer.decide(seen, answers)
         lines = installer.summary(seen, answers, values)
@@ -74,7 +76,7 @@ def serve(seen, port, token, host="0.0.0.0"):
         print("\n".join(lines))
         port_of = lambda name: values.get(name) or seen["env"].get(name)  # noqa: E731
         return {"lines": lines, "web": f"http://127.0.0.1:{port_of('ARIA_WEB_PORT')}", "api": f"http://127.0.0.1:{port_of('ARIA_API_PORT')}",
-                "strata": "strata" in values["COMPOSE_PROFILES"].split(",")}
+                "strata": "strata" in values["COMPOSE_PROFILES"].split(","), "draws": "images" in values["COMPOSE_PROFILES"].split(",")}
 
     calls = {"/api/models": list_models, "/api/try": try_model, "/api/save": save, "/api/cancel": lambda _: {}}
 

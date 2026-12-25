@@ -31,6 +31,7 @@ def _shown(name: str, module: dict, on: bool) -> dict:
         # Containers are started by compose, which the app cannot do: the installer switches them.
         "switchable": not module.get("compose_profile"),
         "missing_settings": [key for key in module.get("settings") or [] if not os.environ.get(key)],
+        "missing_model": name in catalog.without_model(),
     }
 
 

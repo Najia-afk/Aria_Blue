@@ -33,6 +33,7 @@ How to run, deploy, back up and restore: one folder, `docs/operations/`.
 | [docs/operations/configuration.md](operations/configuration.md) | Which keys and settings does the stack need, how is the daily allowance shared, how are seeds loaded? |
 | [docs/copilot.md](copilot.md) | What does it look like when Claude or Copilot hands work to Aria, and what is it good for? With pictures. |
 | [docs/operations/editor.md](operations/editor.md) | How do I use Aria from VS Code, Continue or another editor, as a chat model or as an MCP server, and how could a full agent mode be built? |
+| [docs/operations/pictures.md](operations/pictures.md) | How can she look at a picture and make one, what does it cost, and which model draws on which machine? |
 | [docs/operations/services.md](operations/services.md) | Which services run, from which images, on which ports? |
 | [docs/operations/host-services.md](operations/host-services.md) | Which model servers run on the host, how do they start at login, and how are their launchd or systemd units rendered? |
 | [docs/operations/runbook.md](operations/runbook.md) | Which command checks health, restarts a service, finds an error, exports an instance or uninstalls it? |

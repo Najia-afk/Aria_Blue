@@ -39,6 +39,7 @@
                 <p>${escapeHtml(m.about)}</p>
                 ${comes ? `<small>${escapeHtml(comes)}</small>` : ''}
                 ${m.switchable ? '' : '<small>Runs in containers of its own: run the installer again to switch it.</small>'}
+                ${m.on && m.missing_model ? '<p class="needs">No model that draws yet: run the installer again and choose the one for this computer, or add yours on the <a href="/models">Models page</a> (kind "Pictures"). Until then she has no such tool.</p>' : ''}
                 ${m.on && m.missing_settings.length ? `<p class="needs">Not set in .env: ${escapeHtml(m.missing_settings.join(', '))}</p>` : ''}
             </div>
         </div>`;

@@ -15,6 +15,9 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 | **litellm** | ghcr.io/berriai/litellm:v1.114.2 | — (internal) | default | LLM model router |
 | **aria-ollama** | ollama/ollama:0.17.7 | — (internal) | local-models | Optional containerized Ollama server |
 | **aria-ollama-models** | ollama/ollama:0.17.7 | — | local-models | One-shot pull job for selected Ollama models |
+| **aria-strata** | ghcr.io/niko1221/strata:0.2.41-cuda13 | 8083 | strata | Optional chat model on an NVIDIA card |
+| **aria-images** | ghcr.io/leejet/stable-diffusion.cpp:master-vulkan, by digest | — (internal) | images | Optional model that draws, on the processor ([pictures.md](pictures.md)) |
+| **aria-images-models** | alpine:3.20.6 | — | images | One-shot download of its files, checked by SHA-256 |
 | **aria-brain** | Custom (Python) | — | default | Agent runtime |
 | **aria-web** | Custom (Flask) | 5050 | default | Dashboard UI |
 | **aria-api** | Custom (FastAPI) | 8000 | default | REST API backend |
@@ -26,11 +29,11 @@ The owner of these facts is `stacks/brain/docker-compose.yml`. The table below i
 | **sandbox-egress** | Custom (Python) | — (internal) | default | Filtering proxy, the sandbox's only route to the internet |
 | **jaeger** | jaegertracing/all-in-one:1.76.0 | 16686, 4317 | tracing | Distributed tracing |
 
-> **19 services defined**: 12 without a profile (`certs-init` runs once and exits) + 1 tor + 3 monitoring + 1 tracing + 2 local-models. Optional profiles need not be active; see [host-services.md](host-services.md) for local-model choices.
+> **22 services defined**: 12 without a profile (`certs-init` runs once and exits) + 1 tor + 3 monitoring + 1 tracing + 2 local-models + 1 strata + 2 images. Optional profiles need not be active; see [host-services.md](host-services.md) for local-model choices.
 > Traefik ports use env vars: `TRAEFIK_HTTP_PORT` (8088 in a new settings file; the compose file falls back to 8080), `TRAEFIK_HTTPS_PORT` (default 8443), `TRAEFIK_DASH_PORT` (default 8081).
 > aria-web port uses `ARIA_WEB_PORT` (default 5050; macOS reserves 5000).
 
-**Volumes:** `aria_pg_data` · `aria_ollama_models` · `prometheus_data` · `grafana_data` · `aria_data` · `aria_logs`
+**Volumes:** `aria_pg_data` · `aria_ollama_models` · `aria_strata_data` · `aria_image_models` · `prometheus_data` · `grafana_data` · `aria_data` · `aria_logs`
 
 **Networks:** `frontend` · `backend` · `data` · `monitoring` · `sandbox-net` · `sandbox-egress` · `docker-api` (all bridge; `sandbox-net` and `docker-api` are internal)
 

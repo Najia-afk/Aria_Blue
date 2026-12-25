@@ -8,11 +8,14 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
 import re
 import time
 from pathlib import Path
 from typing import Any
+
+logger = logging.getLogger("aria.models")
 
 
 CATALOG_PATH = Path(__file__).resolve().parent / "models.yaml"
@@ -25,6 +28,9 @@ _overlay: dict[str, Any] = {}
 
 # What makes a model the one for general work; it moves as a whole when another becomes primary.
 _GENERAL_FIELDS = ("tasks", "tags", "focus_for", "priority")
+
+IMAGE = "image"  # ``type`` of a model that draws. A model that only sees pictures is a chat model with "image" in ``input``.
+_NOT_CHAT = ("embedding", IMAGE)
 
 
 def _entry_id(name: Any) -> str:
@@ -93,6 +99,31 @@ def _read_context_settings(models: dict[str, Any]) -> None:
             entry["contextWindow"], entry["safe_prompt_tokens"] = size, int(size * 0.85)
 
 
+_ON, _OFF = frozenset({"on", "yes", "true", "1", "gpu", "cpu"}), frozenset({"off", "no", "false", "0"})
+
+
+def _read_vision_settings(models: dict[str, Any]) -> None:
+    """Whether a server this installation runs reads pictures is a setting too (``vision_env``). Empty: as written."""
+    for entry in models.values():
+        said = os.environ.get(str(entry.get("vision_env") or ""), "").strip().lower()
+        if said in _ON | _OFF:
+            entry["input"] = with_images(entry.get("input"), said in _ON)
+            entry["vision"] = said in _ON
+
+
+def _join_image_model(catalog: dict[str, Any]) -> None:
+    """Add the image model that ARIA_IMAGE_MODEL names (an entry of ``optional_models``), whatever the setup.
+
+    A name that is none is said in the log and left out: she can work without drawing.
+    """
+    name = os.environ.get("ARIA_IMAGE_MODEL", "").strip()
+    entry = (catalog.get("optional_models") or {}).get(name) if name else None
+    if entry and entry.get("type") == IMAGE:
+        catalog["models"][name] = copy.deepcopy(entry)
+    elif name:
+        logger.warning("ARIA_IMAGE_MODEL=%r is no image model of models.yaml; left out", name)
+
+
 def list_setups(catalog: dict[str, Any] | None = None) -> dict[str, dict[str, Any]]:
     """The setups the catalog offers, by name."""
     return dict((catalog if catalog is not None else _load_yaml_or_json(CATALOG_PATH)).get("setups") or {})
@@ -124,6 +155,7 @@ def _apply_setup(catalog: dict[str, Any], name: str) -> None:
         _set_fallbacks(catalog, setup["fallbacks"])
     catalog.pop("_left_out", None)
     _read_context_settings(models)
+    _read_vision_settings(models)
 
 
 def _apply_overlay(catalog: dict[str, Any], overlay: dict[str, Any]) -> None:
@@ -321,6 +353,7 @@ def load_catalog(path: Path | None = None) -> dict[str, Any]:
     result = _load_yaml_or_json(catalog_path)
     if result.get("models"):
         _apply_setup(result, active_setup(result))
+        _join_image_model(result)
         if path is None and _overlay:
             _apply_overlay(result, _overlay)
     # v5+: materialize aggregated views from per-model tags
@@ -343,6 +376,7 @@ def load_base_catalog() -> dict[str, Any]:
     """The catalog of this installation without what the app changed: what "Reload from YAML" goes back to."""
     result = _load_yaml_or_json(CATALOG_PATH)
     _apply_setup(result, active_setup(result))
+    _join_image_model(result)
     return _materialize_views(result)
 
 
@@ -455,6 +489,60 @@ def get_model_entry(model_id: str, catalog: dict[str, Any] | None = None) -> dic
     models = catalog.get("models", {}) if catalog else {}
     normalized = normalize_model_id(model_id, catalog=catalog)
     return models.get(normalized)
+
+
+def is_chat_model(entry: dict[str, Any] | None) -> bool:
+    """Whether a catalog entry answers in words: no embedding model, and none that draws."""
+    return bool(entry) and entry.get("type") not in _NOT_CHAT
+
+
+def with_images(kinds: list[str] | None, sees: bool) -> list[str]:
+    """The input kinds of a model with "image" there or not."""
+    others = [kind for kind in kinds or ["text"] if kind != "image"]
+    return [*others, "image"] if sees else others
+
+
+def sees_images(entry: dict[str, Any] | None) -> bool:
+    return is_chat_model(entry) and "image" in (entry.get("input") or [])
+
+
+def costs_money(entry: dict[str, Any]) -> bool:
+    cost = entry.get("cost") or {}
+    return entry.get("tier") == "paid" or any(float(cost.get(side) or 0) > 0 for side in ("input", "output"))
+
+
+def get_vision_model(own: str = "", catalog: dict[str, Any] | None = None) -> str:
+    """Who looks at a picture for an agent that runs on ``own``: that model when it sees, else the first that does.
+
+    The order is that of ``routing.tier_order``. A picture never goes from a model at home to the cloud, and a
+    model that costs money is not chosen here: the agent has to run on it. "" when nobody sees.
+    """
+    catalog = catalog or load_catalog()
+    own_id, models = normalize_model_id(own, catalog), catalog.get("models", {})
+    if sees_images(models.get(own_id)):
+        return own_id
+    at_home = (models.get(own_id) or {"tier": "local"}).get("tier") == "local"  # a model nobody knows counts as one at home
+    order = get_routing_config(catalog)["tier_order"]
+    able = [(order.index(entry["tier"]), name) for name, entry in models.items()
+            if sees_images(entry) and entry.get("enabled", True) and _key_is_set(entry) and entry.get("tier") in order
+            and not costs_money(entry) and (entry["tier"] == "local" or not at_home)]
+    return min(able, key=lambda pair: pair[0])[1] if able else ""
+
+
+def get_image_model(catalog: dict[str, Any] | None = None) -> str:
+    """The model that draws: the first enabled one of ``type: image`` whose key is there; "" when there is none."""
+    models = (catalog or load_catalog()).get("models", {})
+    return next((name for name, entry in models.items()
+                 if entry.get("type") == IMAGE and entry.get("enabled", True) and _key_is_set(entry)), "")
+
+
+def get_picture_settings(kind: str) -> dict[str, Any]:
+    """The limits of ``pictures.look`` or ``pictures.make`` in models.yaml; a setting named by ``per_day_env`` wins."""
+    settings = dict((load_catalog().get("pictures") or {})[kind])
+    said = os.environ.get(str(settings.get("per_day_env") or ""), "").strip()
+    if said.isdigit():
+        settings["per_day"] = int(said)
+    return settings
 
 
 def get_route_skill(model_id: str, catalog: dict[str, Any] | None = None) -> str | None:

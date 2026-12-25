@@ -165,11 +165,11 @@ def prepare(session_id: str, ids: list[str], model: str) -> list[dict]:
         raise AttachmentError("Attachments exceed the per-send size limit.")
     if sum(len(item["text"]) for item in items) > policy["max_text_chars"]:
         raise AttachmentError("Extracted text exceeds the per-send character limit.")
-    from aria_models.loader import get_model_entry
+    from aria_models.loader import get_model_entry, is_chat_model, sees_images
     entry = get_model_entry(model)
-    if not entry or entry.get("type") == "embedding":
+    if not is_chat_model(entry):
         raise AttachmentError("The selected model is not a chat model in the catalog.")
-    if any(item["mime"].startswith("image/") for item in items) and "image" not in entry.get("input", []):
+    if any(item["mime"].startswith("image/") for item in items) and not sees_images(entry):
         raise AttachmentError("The selected model does not accept images. Choose a catalog image-capable model.")
     return items
 

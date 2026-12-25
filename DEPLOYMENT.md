@@ -10,6 +10,7 @@ This guide was split on 2026-12-19. How to run, deploy, back up and restore Aria
 | Which keys and settings does the stack need, how is the daily allowance shared, how are seeds loaded? | [docs/operations/configuration.md](docs/operations/configuration.md) |
 | Which services run, from which images, on which ports? | [docs/operations/services.md](docs/operations/services.md) |
 | How do I use Aria from my code editor? | [docs/operations/editor.md](docs/operations/editor.md) |
+| How can she look at a picture and make one? | [docs/operations/pictures.md](docs/operations/pictures.md) |
 | Which model servers run on the host, how do they start at login, and how are their launchd or systemd units rendered? | [docs/operations/host-services.md](docs/operations/host-services.md) |
 | Which command checks health, restarts a service, finds an error, exports an instance or uninstalls it? | [docs/operations/runbook.md](docs/operations/runbook.md) |
 

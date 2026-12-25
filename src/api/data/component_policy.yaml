@@ -87,6 +87,13 @@ stated:
   - {kind: image, name: ghcr.io/niko1221/strata, licence: MIT,
      source: "https://github.com/Niko1221/Strata/blob/main/LICENSE",
      read: "2026-12-24"}
+  - {kind: image, name: ghcr.io/leejet/stable-diffusion.cpp, licence: MIT,
+     source: "https://github.com/leejet/stable-diffusion.cpp/blob/master/LICENSE",
+     read: "2026-12-25"}
+  # Three files, each under Apache-2.0: the model, its text encoder and its picture decoder.
+  - {kind: model, name: home_image, licence: Apache-2.0,
+     source: "https://huggingface.co/black-forest-labs/FLUX.2-klein-4B, https://huggingface.co/Qwen/Qwen3-4B, https://huggingface.co/black-forest-labs/FLUX.2-small-decoder",
+     read: "2026-12-25"}
 
 # Dated exceptions: a component whose licence is outside the rule above and that stays for the
 # reason given. The check passes them and names each one in the notices. `decision` is "to decide"

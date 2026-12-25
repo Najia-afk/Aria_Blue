@@ -29,3 +29,10 @@ def members(on: dict[str, bool], kind: str, *, state: bool) -> set[str]:
     """What the parts in ``state`` list under ``kind`` (agents, skills, jobs, personas, pages)."""
     return {str(item) for name, module in list_modules().items() if on.get(name, True) is state
             for item in module.get(kind) or []}
+
+
+def without_model() -> set[str]:
+    """The parts whose kind of model (``needs_model``) this installation does not have."""
+    from aria_models.loader import get_image_model
+
+    return {name for name, module in list_modules().items() if module.get("needs_model") == "image" and not get_image_model()}

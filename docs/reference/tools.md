@@ -3,7 +3,7 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-391 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+394 tools in 48 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
@@ -21,6 +21,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `goals` | 3 | 8 | `api_client` | — |
 | `health` | 2 | 5 | `api_client` | active |
 | `hourly_goals` | 4 | 5 | `api_client`, `goals` | — |
+| `images` | 3 | 2 | `api_client` | active |
 | `input_guard` | 0 | 8 | — | active |
 | `knowledge_graph` | 3 | 5 | `api_client` | active |
 | `litellm` | 2 | 4 | `api_client` | active |
@@ -51,6 +52,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `telegram` | 3 | 4 | `api_client` | active |
 | `tickets` | 4 | 21 | `api_client` | active |
 | `unified_search` | 3 | 5 | `api_client` | active |
+| `vision` | 2 | 1 | `api_client` | active |
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
 
@@ -322,6 +324,15 @@ Manage Aria's hourly goals and micro-tasks for short-term focus.
 | `hourly_goals__complete_goal` | `goal_id`* | Mark an hourly goal as completed. |
 | `hourly_goals__get_day_summary` | — | Get hourly goal completion statistics and day summary. |
 | `hourly_goals__clear_past_goals` | — | Clear completed or expired hourly goals from past periods. Not available at present: the API has no route that deletes hourly goals, so the answer is a failure and nothing changes. |
+
+## images
+
+Make a picture from words. An image model draws it; it is kept as a PNG file of yours.
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `images__make` | `prompt`*, `size`, `name` | Make one picture from words. It is saved as a PNG in your files and the answer is its path, not the picture. Say what is to be seen, the style and the light, in plain sentences. On a slow machine it… |
+| `images__list` | — | Your newest pictures, those being made now, what failed, and how many you can still make today. |
 
 ## input_guard
 
@@ -743,6 +754,14 @@ Unified search across semantic memories, the skill graph, the knowledge graph, k
 | `unified_search__graph_search` | `query`*, `limit` | Search the knowledge graph you write and the skill graph, by words: an entity matches when its name holds a word of the query, or its description holds at least half of the words. backend_counts give… |
 | `unified_search__semantic_archive_search` | `query`*, `limit`, `role` | Archive semantic search is currently held and returns 503. Use the archive text backend in unified search instead. |
 | `unified_search__memory_search` | `query`*, `limit`, `category` | Search key-value memories only, by words, in keys and values. A result reads '<key>: <value>'. |
+
+## vision
+
+Look at a picture: a screenshot, a chart, a photo sent in the chat. A model that sees answers your question in words.
+
+| Tool | Arguments | What it does |
+|---|---|---|
+| `vision__look_at` | `path`*, `question` | Look at one picture and get words back. For a screenshot from browser__look, a picture you made, or one that was sent in this chat. Ask what you want to know: the text on it, whether a page looks rig… |
 
 ## working_memory
 

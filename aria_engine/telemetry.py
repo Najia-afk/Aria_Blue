@@ -20,9 +20,11 @@ PROVIDER_REQUEST_KINDS = frozenset({"tool_iteration", "final", "summary", "strea
 # Recorded, never counted as a request: quota_refused (the provider answered with its quota
 # error), not_sent (refused before any provider: quota cooldown, circuit breaker),
 # allowance_refused (kept back by the daily allowance: aria_engine/allowance.py), ws_turn (token
-# estimates of a WebSocket turn), sentiment (the local scorer), external (POST /model-usage).
+# estimates of a WebSocket turn), sentiment (the local scorer), external (POST /model-usage), image (a
+# picture asked of an image model: minutes on a processor, which would spoil every average of the others;
+# the day's number of `pictures.make` in aria_models/models.yaml counts those that were made).
 # NULL: the row was written before the column existed.
-OTHER_USAGE_KINDS = frozenset({"quota_refused", "not_sent", "allowance_refused", "ws_turn", "sentiment", "external"})
+OTHER_USAGE_KINDS = frozenset({"quota_refused", "not_sent", "allowance_refused", "ws_turn", "sentiment", "external", "image"})
 _STORED_TEXT_LIMIT = 200
 
 

@@ -20,6 +20,8 @@ python scripts/generate_litellm_config.py
 
 **The Models page** lies over the list. There you choose the main model and the one that steps in, test a model, change one, or add your own server. It takes effect at once, stays after a restart and an update, and "Reset" goes back to the list. The model for memory search is chosen at install, because another one cannot read what the first one stored.
 
+**Pictures.** Whether a model sees pictures is `input: [text, image]` in the list; for Strata and a server of yours a setting decides it (`vision_env`), on the Models page the box *Vision*. A model that draws has `type: image`: it answers no chat and is used by one tool only. How to switch both on: [pictures.md](docs/operations/pictures.md).
+
 **When the free requests are used up**, a model that does not draw on them (one on your computer) answers in the same turn, and her own work goes on with it.
 
 More: [the models as a table](docs/reference/models.md) (generated) and [how code reads the list](aria_models/README.md).

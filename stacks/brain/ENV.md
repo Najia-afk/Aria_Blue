@@ -94,12 +94,17 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 | `OLLAMA_API_BASE` | `http://host.docker.internal:11434` | — | Ollama API base (used by LiteLLM) |
 | `ARIA_MODEL_SETUP` | empty: `openrouter-mlx` | — | Which models this installation runs: a name of `setups` in `aria_models/models.yaml`. An unknown name stops the start with a message |
 | `ARIA_MODULES` | `all` when the line is missing | — | Optional parts that are on (`aria_models/modules.yaml`). After the first start the Modules page decides; a changed line counts as a new choice |
-| `COMPOSE_PROFILES` | empty | — | Containers beside the core ones: `strata`, `local-models`, `monitoring`, `tracing`, `tor` |
+| `COMPOSE_PROFILES` | empty | — | Containers beside the core ones: `strata`, `local-models`, `images`, `monitoring`, `tracing`, `tor` |
 | `STRATA_API_BASE` | `http://aria-strata:8080/v1` | — | Address of the Strata server (used by LiteLLM) |
 | `STRATA_API_KEY` | generated | — | Its key |
-| `STRATA_FAMILY`, `STRATA_MODEL`, `STRATA_CONTEXT`, `STRATA_PARALLEL`, `STRATA_VISION`, `STRATA_PORT` | `qwen4-35b-a3b`, `compact`, `128k`, fitted, `off`, `8083` | — | What the `aria-strata` container runs, and the port on this computer. Aria reads `STRATA_CONTEXT` too, so she never sends more than fits |
+| `STRATA_FAMILY`, `STRATA_MODEL`, `STRATA_CONTEXT`, `STRATA_PARALLEL`, `STRATA_VISION`, `STRATA_PORT` | `qwen4-35b-a3b`, `compact`, `128k`, fitted, `off`, `8083` | — | What the `aria-strata` container runs, and the port on this computer. Aria reads `STRATA_CONTEXT` too, so she never sends more than fits, and `STRATA_VISION` (`off`, `on`, `cpu`, `gpu`), so she knows whether she can look at pictures |
 | `LLM_LOCAL_TIMEOUT_SECONDS` | `600` | — | How long she waits for the first word, and between words, of a model on a machine of yours; a cloud model has 90 seconds |
 | `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY`, `OWN_MODEL_CONTEXT` | empty | — | A model server you already run (setups `own-server`, `openrouter-own-server`): its address with `/v1`, the name of its model, its key or `not-needed`, how many tokens it holds (`131072` or `128k`) |
+| `OWN_MODEL_VISION` | empty: no | — | `on` when that model reads images: she then looks at pictures with it |
+| `ARIA_IMAGE_MODEL` | empty | — | The model that draws: `home_image` is the container of the profile `images`. Empty: none, or the one added on the Models page |
+| `ARIA_IMAGES_PER_DAY` | empty: 20, from `aria_models/models.yaml` | — | How many pictures she may make in one UTC day |
+| `IMAGES_API_KEY` | generated | — | Key of the container `aria-images` |
+| `IMAGES_THREADS`, `IMAGES_MEM_LIMIT` | `4`, `8g` | — | Processor threads and memory of that container |
 
 ---
 
@@ -153,7 +158,7 @@ old constraint back either: v2 stores a text that was said twice. The database r
 | `ENGINE_HEALTH_PORT` | `8081` | — | Internal health-check port for the engine |
 | `ARIA_CONSENT_MODE` | `enforced` | — | Tool execution consent mode. `enforced` = high-impact tools require consent token in args. `disabled` = all gates open. Values: `enforced` \| `disabled` |
 | `SKILL_BACKFILL_ON_STARTUP` | `true` | — | Auto-register any missing skills into the DB when the engine starts |
-| `ARIA_MAX_SKILLS_PER_AGENT` | `30` | — | The most skills one agent is wired with at API start (`aria_engine/tool_registry.py`). Bounds the tool schemas sent with every call; the compose file does not pass it yet, so the default applies |
+| `ARIA_MAX_SKILLS_PER_AGENT` | `32` | — | The most skills one agent is wired with at API start (`aria_engine/tool_registry.py`). Bounds the tool schemas sent with every call; the compose file does not pass it yet, so the default applies |
 | `ARIA_DEFERRED_LOADING` | `false` | — | Deferred loading (`aria_engine/deferred.py`). `true`: a request of an agent that is not isolated carries the tools it called with success in the window and the tools it pinned, and `deferred__find_tool` finds the others; the reference sections of its mind files move out of the prompt and are listed there with the call that returns each. `false`: every request is what it was; a session created while it was `true` keeps `deferred__read_reference`. The compose file does not pass it yet, so the default applies |
 | `ARIA_DEFERRED_WINDOW_DAYS` | `7` | — | The window of the carried set: the days of `aria_data.skill_invocations` read for an agent's own successful calls |
 | `ARIA_ALWAYS_LOADED_WORDS` | `rule,operator,consent,instructions,trust` | — | Comma-separated words. Under deferred loading a reference section of a mind file (a section inside `<details>`) that names one of them stays in the prompt; with an empty value every reference section moves |

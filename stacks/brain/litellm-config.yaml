@@ -1,5 +1,5 @@
 # AUTO-GENERATED from aria_models/models.yaml
-# Source SHA-256: f39f0a76d2b2731a6f864b5dddb2740e8d3c61027fd4bf051bc34af2f5791270
+# Source SHA-256: 00b3deb50ad0158c8314959ddf2ff116dc5e3eb5f59e3e496c954a0fbf257edb
 # Do not hand-edit model_list — edit models.yaml and re-run:
 #   python scripts/generate_litellm_config.py
 
@@ -52,6 +52,16 @@ model_list:
       max_tokens: 131072
       input_cost_per_token: 0
       output_cost_per_token: 0
+
+  - model_name: home_image
+    litellm_params:
+      model: openai/flux2-klein-4b
+      api_base: os.environ/IMAGES_API_BASE
+      api_key: os.environ/IMAGES_API_KEY
+      timeout: 3600
+      max_retries: 0
+    model_info:
+      mode: image_generation
 
   - model_name: ollama_sentiment
     litellm_params:

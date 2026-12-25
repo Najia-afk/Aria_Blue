@@ -148,6 +148,7 @@ fill_env "ARIA_API_KEY" "$API_KEY"
 fill_env "ARIA_ADMIN_KEY" "$ADMIN_KEY"
 fill_env "ARIA_EDITOR_KEY" "$EDITOR_KEY"
 fill_env "STRATA_API_KEY" "$(generate_secret)"
+fill_env "IMAGES_API_KEY" "$(generate_secret)"
 
 ADMIN_TOKEN=$(generate_secret)
 BROWSER_TOKEN=$(generate_secret)

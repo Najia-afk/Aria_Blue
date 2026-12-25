@@ -7,7 +7,7 @@
 #   ./install.sh --setup own-server --server http://192.168.1.50:1234/v1 --server-model NAME --yes
 #   ./install.sh --check                 says what fits this computer, changes nothing
 #
-# Other options: --server-context 128k  --modules a,b  --name NAME  --timezone ZONE  --jobs on|off  --no-start
+# Other options: --server-context 128k  --modules a,b  --pictures on|off  --name NAME  --timezone ZONE  --jobs on|off  --no-start
 # Keys are read from the environment: OPEN_ROUTER_KEY, OWN_MODEL_API_KEY.
 # Run it again at any time to choose other models or extras: secrets and data are kept.
 set -euo pipefail
@@ -139,5 +139,8 @@ docker run --rm -v "$ROOT:/aria" -w /aria --user "$(id -u):$(id -g)" "$PYTHON" \
 say "Aria is there: $WEB/chat/"
 case "$(setting COMPOSE_PROFILES)" in *strata*)
     echo "Her local model loads now, about a minute. The very first time it is downloaded before that: 28 GB. Follow it: docker logs -f aria-strata" ;;
+esac
+case ",$(setting COMPOSE_PROFILES)," in *,images,*)
+    echo "The model that draws is downloaded once, 5.2 GB. Follow it: docker logs -f aria-images-models" ;;
 esac
 echo "  Models: $WEB/models#manage   Extras: $WEB/modules   Her schedule: $WEB/operations/cron/"

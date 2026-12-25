@@ -28,6 +28,7 @@ logger = logging.getLogger("aria.engine.catalog_overlay")
 CHOICES_KEY = "model_choices"
 SERVICE_PREFIX = "app-"
 ADDED = "added_in_app"  # llm_models.extra: the row is no copy of a catalog entry
+KIND = "kind"           # llm_models.extra of an added row: "image" for a model that draws
 REFRESH_SECONDS = 30.0
 _configs: list[Any] = []
 _routes_lock = asyncio.Lock()
@@ -47,7 +48,8 @@ def row_fields(row: Any) -> dict[str, Any]:
     return {
         "name": row.name, "provider": row.provider, "tier": row.tier,
         "reasoning": bool(row.reasoning), "vision": bool(row.vision), "tool_calling": bool(row.tool_calling),
-        "input": list(row.input_types or ["text"]), "contextWindow": row.context_window, "maxTokens": row.max_tokens,
+        # The box "Vision" of the Models page decides: a row may still hold the kinds from before it was ticked.
+        "input": loader.with_images(row.input_types, bool(row.vision)), "contextWindow": row.context_window, "maxTokens": row.max_tokens,
         "cost": {"input": float(row.cost_input or 0), "output": float(row.cost_output or 0),
                  "cacheRead": float(row.cost_cache_read or 0), "cacheWrite": 0},
         "enabled": bool(row.enabled), "routeSkill": row.route_skill or "litellm", "aliases": list(row.aliases or []),
@@ -57,6 +59,11 @@ def row_fields(row: Any) -> dict[str, Any]:
 
 def is_added(row: Any) -> bool:
     return bool((row.extra or {}).get(ADDED))
+
+
+def kind_of(row: Any, base: dict[str, Any] | None = None) -> str:
+    """What a row is: chat, image or embedding. An added row says it itself, the catalog says it of the others."""
+    return str((row.extra or {}).get(KIND) or ((base or {}).get(row.id) or {}).get("type") or "chat")
 
 
 def own_route(row: Any, base: dict[str, Any]) -> bool:
@@ -105,6 +112,8 @@ def build(rows: list[Any], choices: dict[str, Any] | None, base: dict[str, Any])
             fields["litellm"] = {"model": row.litellm_model, "api_base": row.litellm_api_base, "api_key": row.litellm_api_key}
         if is_added(row):
             fields |= _shared_account(row, base)
+            if kind_of(row) == loader.IMAGE:
+                fields["type"] = loader.IMAGE
         elif _another_provider(row, base):
             fields |= {"provider_label": row.provider, "retry_policy": {}}
         models[row.id] = fields
@@ -169,6 +178,9 @@ def _route(row: Any, mode: str = "chat") -> dict[str, Any]:
     prices = {f"{side}_cost_per_token": float(getattr(row, f"cost_{side}") or 0) / 1_000_000 for side in ("input", "output")}
     if row.tier != "paid" or any(prices.values()):  # without a price the service makes one up, and it counts as money spent
         params.update(prices)
+    if mode == loader.IMAGE:  # the service gives up after ten minutes by itself, and a second try would draw twice
+        mode = "image_generation"
+        params.update(timeout=loader.get_picture_settings("make")["timeout_seconds"], max_retries=0)
     mark = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:16]
     return {
         "model_name": SERVICE_PREFIX + row.id,
@@ -195,7 +207,7 @@ async def _register(db_engine: Any) -> dict[str, Any]:
         rows, _ = await _read(db_engine)
         base = loader.load_base_catalog()["models"]
         wanted = {route["model_info"]["id"]: route for route in
-                  (_route(row, (base.get(row.id) or {}).get("type") or "chat") for row in rows if own_route(row, base) and (row.id in base or is_added(row)))}
+                  (_route(row, kind_of(row, base)) for row in rows if own_route(row, base) and (row.id in base or is_added(row)))}
         service = (env("LITELLM_URL") or "").rstrip("/").removesuffix("/v1")
         headers = {"Authorization": f"Bearer {env('LITELLM_MASTER_KEY')}"}
         async with httpx.AsyncClient(base_url=service, headers=headers, timeout=20.0) as client:

@@ -1,0 +1,30 @@
+{
+  "name": "aria-images",
+  "version": "1.0.0",
+  "layer": 3,
+  "status": "active",
+  "description": "Make a picture from words. An image model draws it; it is kept as a PNG file of yours.",
+  "author": "Aria Blue",
+  "dependencies": ["api_client"],
+  "focus_affinity": ["orchestrator", "creative"],
+  "tools": [
+    {
+      "name": "make",
+      "description": "Make one picture from words. It is saved as a PNG in your files and the answer is its path, not the picture. Say what is to be seen, the style and the light, in plain sentences. On a slow machine it answers being_made after some minutes: it goes on by itself, you need not wait. Nothing is posted anywhere.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "prompt": { "type": "string", "description": "What the picture shows" },
+          "size": { "type": "string", "description": "Width x height, e.g. 512x512 (default) or 1024x576. images__list names the sizes. A larger one takes much longer" },
+          "name": { "type": "string", "description": "A short name for the file" }
+        },
+        "required": ["prompt"]
+      }
+    },
+    {
+      "name": "list",
+      "description": "Your newest pictures, those being made now, what failed, and how many you can still make today.",
+      "input_schema": { "type": "object", "properties": {} }
+    }
+  ]
+}

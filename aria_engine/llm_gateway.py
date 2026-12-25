@@ -128,6 +128,16 @@ def _worth_asking_again(error: Exception) -> bool:
         "guided_decoding" in text and "grammar" in text)
 
 
+def _error_text(answer: Any) -> str:
+    """The reason in an error answer of the LiteLLM service, on one short line."""
+    try:
+        said = answer.json()
+        said = (said.get("error") or {}).get("message") or said
+    except (ValueError, AttributeError):
+        said = getattr(answer, "text", "")
+    return " ".join(str(said).split())[:200]
+
+
 def _wall_clock() -> float:
     """Epoch seconds: a quota block ends at a wall-clock instant, in whichever process reads it."""
     return time.time()
@@ -334,7 +344,7 @@ class LLMGateway:
 
         return litellm_model, extra
 
-    def _through_service(self, alias: str, kwargs: dict[str, Any], thinking: bool = False) -> bool:
+    def _through_service(self, alias: str, kwargs: dict[str, Any], thinking: bool = False, at_once: bool = False) -> bool:
         """Send this request to the LiteLLM service when the catalog routes the model through it.
 
         The owner's design (19 December 2026): her gateway holds the guards, the LiteLLM service
@@ -361,8 +371,8 @@ class LLMGateway:
             kwargs.update(timeout=limit, max_retries=0)
             kwargs["extra_headers"] = {**kwargs.get("extra_headers", {}),
                                        "x-litellm-timeout": str(limit), "x-litellm-num-retries": "0"}
-        if entry.get("serviceName") and entry.get("tier") == "local" and not entry.get("reasoning"):
-            # "Reasoning" is off for it on the Models page. llama.cpp, vLLM and Strata read this switch; a model
+        if entry.get("tier") == "local" and (at_once or (entry.get("serviceName") and not entry.get("reasoning"))):
+            # "Reasoning" is off for it on the Models page, or this request wants a plain answer. llama.cpp, vLLM and Strata read this switch; a model
             # that thinks anyway writes for minutes on a processor before its first word.
             body = kwargs.setdefault("extra_body", {})
             body["chat_template_kwargs"] = {**body.get("chat_template_kwargs", {}), "enable_thinking": thinking}
@@ -902,6 +912,7 @@ class LLMGateway:
         enable_thinking: bool = False,
         call_kind: str | None = None,
         strict_model: bool = False,
+        at_once: bool = False,
     ) -> LLMResponse:
         """
         Send a completion request to the LLM.
@@ -916,6 +927,7 @@ class LLMGateway:
             call_kind: Kind of the usage row when the caller knows it ("summary");
                 otherwise the answer decides (tool_iteration or final)
             strict_model: Do not silently rotate to another catalog model.
+            at_once: A model at home answers without thinking first, whatever its page says.
 
         Returns:
             LLMResponse with content, thinking, tool_calls, usage stats
@@ -963,7 +975,7 @@ class LLMGateway:
                 thinking_params = build_thinking_params(resolved_model, enable=True)
                 kwargs.update(thinking_params)
 
-            via_service = self._through_service(candidate, kwargs, thinking=enable_thinking)
+            via_service = self._through_service(candidate, kwargs, thinking=enable_thinking, at_once=at_once)
             time_limit = self._time_for(candidate, max_tokens or self.config.default_max_tokens)
             start = time.monotonic()
             try:
@@ -1094,6 +1106,55 @@ class LLMGateway:
         if isinstance(last_error, asyncio.TimeoutError):
             raise LLMError(f"LLM completion timed out after {self.LLM_TIMEOUT}s")
         raise LLMError(f"LLM completion failed: {last_error}")
+
+    async def make_image(self, prompt: str, *, model: str, size: str, timeout: float) -> bytes:
+        """One picture from the image model ``model``, through the LiteLLM service like every other call.
+
+        No other model steps in. A server that draws and is broken says nothing about the chat models, so the
+        circuit breaker hears of nothing here. Neither the log nor the usage row holds the prompt.
+        """
+        import base64
+        import binascii
+
+        import httpx
+
+        if not self._filter_quota_cooldown_candidates([model]):
+            raise self._refused(model, "The quota of the image model is used up")
+        await self._allowance_gate([model])
+        call: dict[str, Any] = {}
+        if not self._through_service(model, call):
+            raise self._refused(model, f"The image model {model} has no route through the LiteLLM service")
+        # num_retries: the service would ask three times, and a server at home would draw three times. It also drops
+        # response_format for a model it does not know, and some servers answer with an address then.
+        body = {"model": call["model"].split("/", 1)[1], "prompt": prompt, "size": size, "n": 1, "num_retries": 0}
+        if self._is_local(model):
+            body["extra_body"] = {"response_format": "b64_json"}
+        start = time.monotonic()
+        try:
+            async with httpx.AsyncClient(timeout=httpx.Timeout(timeout, connect=10.0)) as client:
+                answer = await client.post(f"{call['api_base']}/images/generations", json=body,
+                                           headers={"Authorization": f"Bearer {call['api_key']}"})
+            if answer.status_code != 200:
+                raise LLMError(f"The image model answered HTTP {answer.status_code}: {_error_text(answer)}")
+            data = base64.b64decode(answer.json()["data"][0]["b64_json"], validate=True)
+            cost = float(answer.headers.get("x-litellm-response-cost") or 0)
+        except asyncio.CancelledError:
+            self._record_attempt(model, "image", started=start, error="cancelled by the caller")
+            raise
+        except LLMError as exc:
+            self._record_attempt(model, "image", started=start, error=exc)
+            raise
+        except httpx.TimeoutException as exc:
+            self._record_attempt(model, "image", started=start, error=type(exc).__name__)
+            raise LLMError(f"The image model gave no picture within {timeout:g}s") from exc
+        except httpx.HTTPError as exc:
+            self._record_attempt(model, "image", started=start, error=type(exc).__name__)
+            raise LLMError(f"The LiteLLM service could not be asked ({type(exc).__name__})") from exc
+        except (ValueError, KeyError, IndexError, TypeError, binascii.Error) as exc:
+            self._record_attempt(model, "image", started=start, error=f"no picture in the answer ({type(exc).__name__})")
+            raise LLMError("The image model answered without a picture (it must give b64_json)") from exc
+        self._record_attempt(model, "image", started=start, answer=LLMResponse(content="", cost_usd=cost))
+        return data
 
     async def stream(
         self,

@@ -16,6 +16,7 @@ param(
     [string]$ServerModel,
     [string]$ServerContext,
     [string]$Modules,
+    [ValidateSet('on', 'off')][string]$Pictures,
     [string]$Name,
     [string]$TimeZone,
     [ValidateSet('on', 'off')][string]$Jobs,
@@ -100,13 +101,14 @@ $factsFile = Join-Path $instance 'install-facts.json'
 [IO.File]::WriteAllText($factsFile, ($facts | ConvertTo-Json -Compress -Depth 4))
 
 $profilesBefore = Split-Profiles (Read-Setting 'COMPOSE_PROFILES')
-$answered = $Yes -or $Check -or $Terminal -or $Setup -or $Name -or $TimeZone -or $Jobs -or $PSBoundParameters.ContainsKey('Modules')
+$answered = $Yes -or $Check -or $Terminal -or $Setup -or $Name -or $TimeZone -or $Jobs -or $Pictures -or $PSBoundParameters.ContainsKey('Modules')
 $question = @()
 if ($Setup) { $question += '--setup', $Setup }
 if ($Server) { $question += '--server', $Server }
 if ($ServerModel) { $question += '--server-model', $ServerModel }
 if ($ServerContext) { $question += '--server-context', $ServerContext }
 if ($PSBoundParameters.ContainsKey('Modules')) { $question += "--modules=$Modules" }
+if ($Pictures) { $question += '--pictures', $Pictures }
 if ($Name) { $question += '--name', $Name }
 if ($TimeZone) { $question += '--timezone', $TimeZone }
 if ($Jobs) { $question += '--jobs', $Jobs }
@@ -193,6 +195,9 @@ Say "`nAria is there: $web/chat/"
 if ($profilesNow -contains 'strata') {
     Write-Host 'Her local model loads now, about a minute. The very first time it is downloaded before that: 28 GB. Until then only a cloud model can answer.'
     Write-Host '  Follow it:  docker logs -f aria-strata'
+}
+if ($profilesNow -contains 'images') {
+    Write-Host 'The model that draws is downloaded once, 5.2 GB. Follow it:  docker logs -f aria-images-models'
 }
 Write-Host "  Models: $web/models#manage   Extras: $web/modules   Her schedule: $web/operations/cron/"
 Write-Host "  Stop:   docker compose -f stacks/brain/docker-compose.yml down   (her data stays)"

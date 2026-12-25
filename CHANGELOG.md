@@ -8,7 +8,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.7.0] — 2026-12-25 — She sees
+
+### Added
+- Aria can look at a picture (`vision__look_at`): a screenshot, a chart, a photo sent in the chat. Her own model looks when it sees, else the first that does;
+  from a model at home nothing goes to the cloud. The installer asks whether Strata or a server of yours reads pictures (`STRATA_VISION`, `OWN_MODEL_VISION`).
+- Aria can make a picture (`images__make`, `images__list`), an optional part that is off and not seen without a model that draws. The installer offers one
+  for the processor (stable-diffusion.cpp with FLUX.2 klein 4B, both under licences for commercial use); any server with `/v1/images/generations` can be
+  added on the Models page. 20 a day (`ARIA_IMAGES_PER_DAY`), kept 90 days. How, how fast and for which machine: `docs/operations/pictures.md`.
+
+### Changed
+- An agent may hold 32 skills instead of 30, so that the two new ones push out nothing.
+
 ### Fixed
+- The box *Vision* on the Models page had no effect: a picture was refused all the same. It decides now.
+- With `STRATA_VISION=on` the chat still refused pictures, because the catalog did not know. It follows the setting.
 - A model at home read her whole prompt again in every session, because the clock stands at the end of the instructions. What changes now stands before the
   question: the server keeps the rest, and a next cycle starts in seconds instead of minutes.
 - White mode: the chosen page number, the labels of the memory explorer and the amber figures of the diagram can be read.
