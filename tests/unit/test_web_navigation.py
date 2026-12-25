@@ -127,8 +127,9 @@ def test_every_link_of_the_registry_opens_a_page(dashboard, href):
 
 def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashboard):
     header = _header(dashboard.client.get("/thoughts").get_data(as_text=True))
-    # The logo, the links of the bar, then one entry for each family: its first page under its label.
-    entries = [(link["href"], link["label"]) for link in BAR] + [(family["pages"][0]["href"], family["label"]) for family in FAMILIES]
+    # The logo, then in the order of the registry a link of the bar, or one entry for each family: its first page under its label.
+    entries = [(page["href"], entry["label"]) for item in _web_module().NAVIGATION
+               for entry in item.get("families", (item,)) for page in entry.get("pages", (entry,))[:1]]
     assert re.findall(r'<a href="([^"]+)"', header) == ["/"] + [href for href, _ in entries]
     assert [unescape(label) for label in re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', header)] == [label for _, label in entries]
     assert len(entries) <= MOST_ENTRIES < len(LINKS)
