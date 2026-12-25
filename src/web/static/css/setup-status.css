@@ -18,6 +18,27 @@
     margin-left: 8px;
 }
 
+/* The lines at the top of the home page: a provider refuses its key, a backup did not run. */
+.home-notices[hidden] {
+    display: none;
+}
+.home-notice {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border: 1px solid var(--border-color);
+    border-left: 4px solid currentColor;
+    border-radius: 8px;
+    background: var(--bg-secondary);
+    font-size: 14px;
+    font-weight: 600;
+}
+.home-notice.red {
+    color: var(--danger);
+}
+.home-notice.amber {
+    color: var(--warning);
+}
+
 /* The first-run guide (U-11): the empty state of a page and the set-up checklist. */
 .first-run {
     background: var(--bg-secondary);

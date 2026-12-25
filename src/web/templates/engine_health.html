@@ -255,6 +255,8 @@
     font-size: 0.85rem;
 }
 
+.watch-text { margin: 0 0 12px; font-size: 0.8rem; color: var(--text-primary, #e0e0e0); }
+
 @media (max-width: 768px) {
     .subsystem-grid { grid-template-columns: 1fr; }
     .health-header { flex-direction: column; gap: 8px; align-items: flex-start; }
@@ -291,6 +293,13 @@
         <!-- Populated by JS -->
     </div>
     <p class="status-source" id="notInstalled" hidden></p>
+
+    <!-- How old the last backup is, and whether a provider refuses its key: always shown -->
+    <div class="metrics-section">
+        <h3>Backup and provider keys</h3>
+        <p class="watch-text" id="backupSetUp" hidden></p>
+        <div class="subsystem-grid" id="watchGrid"></div>
+    </div>
 
     <!-- System Metrics (CPU, Memory, Disk) -->
     <div class="metrics-section">
@@ -356,11 +365,15 @@
         btn.classList.add('loading');
 
         try {
-            const [healthResp, statusResp, hostResp] = await Promise.allSettled([
+            const [healthResp, statusResp, hostResp, watchResp] = await Promise.allSettled([
                 fetch(`${API}/health`),
                 fetch(`${API}/status`),
                 fetch(`${API}/host-stats`),
+                fetch(`${API}/health/degraded`),
             ]);
+
+            renderWatch(watchResp.status === 'fulfilled' && watchResp.value.ok
+                ? await watchResp.value.json().catch(() => ({})) : {});
 
             if (healthResp.status === 'fulfilled' && healthResp.value.ok) {
                 const health = await healthResp.value.json();
@@ -466,6 +479,41 @@
         if (grid.innerHTML === '') {
             grid.innerHTML = '<div style="grid-column:1/-1;text-align:center;color:var(--text-muted);padding:20px;">No subsystem data available.</div>';
         }
+    }
+
+    // The states and sentences are the API's (GET /health/degraded); a missing answer is said, not guessed.
+    function renderWatch(answer) {
+        const day = value => value ? new Date(value).toLocaleString() : 'none recorded';
+        const size = bytes => Number.isFinite(bytes) ? `${(bytes / 1e6).toFixed(1)} MB` : 'not recorded';
+        const missing = { state: 'unknown', text: 'not available' };
+        const backup = answer.backup || {};
+        const encrypted = { true: 'encrypted', false: 'not encrypted' }[backup.settings_copy_encrypted] || 'not recorded';
+        const kept = (label, part) => ({ label, ...(part || missing), rows: !part ? [] : [
+            ['Last success', day(part.last_success_at)], ['Last failure', day(part.last_failure_at)],
+            ['Size', size(part.bytes)], ['Copy of the settings', encrypted]] });
+        const none = { ...missing, text: 'No provider key is watched here.' };
+        const keys = !Array.isArray(answer.provider_keys) ? [missing] : answer.provider_keys.length ? answer.provider_keys : [none];
+        const cards = [kept('Backup on this machine', backup.local), kept('Copy on the NAS', backup.nas),
+            ...keys.map(key => ({ label: `Key for ${key.provider || 'the providers'}`, ...key, rows: [] }))];
+        const words = { ok: 'ok', old: 'old', failed: 'failed', refused: 'refused', no_refusal: 'no refusal seen' };
+        const tone = card => card.state === 'refused' || card.level === 'red' ? 'err' : card.level === 'amber' ? 'warn'
+            : card.state === 'ok' || card.state === 'no_refusal' ? 'up' : 'off';
+        document.getElementById('watchGrid').innerHTML = cards.map(card => `
+            <div class="subsystem-card">
+                <div class="subsystem-card-header">
+                    <span class="subsystem-name">${esc(card.label)}</span>
+                    <span class="status-badge ${tone(card)}">${words[card.state] || 'unknown'}</span>
+                </div>
+                <p class="watch-text">${esc(card.text)}</p>
+                <div class="subsystem-metrics">${card.rows.map(([label, value]) => `
+                    <div class="metric-row">
+                        <span class="metric-label">${esc(label)}</span>
+                        <span class="metric-value">${esc(value)}</span>
+                    </div>`).join('')}</div>
+            </div>`).join('');
+        const setUp = document.getElementById('backupSetUp');
+        setUp.textContent = backup.set_up || '';
+        setUp.hidden = !backup.set_up;
     }
 
     function renderMetrics(metrics) {

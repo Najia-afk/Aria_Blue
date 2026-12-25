@@ -234,6 +234,8 @@
 {% endblock %}
 
 {% block content %}
+{# What needs the owner today, in the words of the API; filled by degraded-banner.js, and only when something is wrong. #}
+<div id="home-notices" class="home-notices" role="status" hidden></div>
 <div class="hero">
     <div class="hero-content">
         <div class="hero-icon">🌟</div>
