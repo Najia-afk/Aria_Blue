@@ -567,7 +567,7 @@
     }
     /* What had no traffic in the period is muted; in a trace all but its path is. */
     .flow-node.is-quiet {
-        opacity: 0.55;
+        opacity: var(--quiet, 0.55);
     }
     /* A child with requests that failed says so in the warning colour. */
     .flow-node.has-failures .flow-node-sub {
@@ -647,7 +647,7 @@
     [data-theme="light"] .flow-colour-cyan { --flow-colour: #0e7490; }
     [data-theme="light"] .flow-colour-violet { --flow-colour: #6d28d9; }
     [data-theme="light"] .flow-colour-teal { --flow-colour: #0f766e; }
-    [data-theme="light"] .flow-colour-green { --flow-colour: #15803d; }
+    [data-theme="light"] .flow-colour-green { --flow-colour: #166534; }
     [data-theme="light"] .flow-colour-blue { --flow-colour: #1d4ed8; }
     [data-theme="light"] .flow-colour-orange { --flow-colour: #c2410c; }
     [data-theme="light"] .flow-colour-yellow { --flow-colour: #a16207; }

@@ -234,7 +234,7 @@
         font-size: 11px;
         color: var(--text-secondary);
         text-transform: uppercase;
-        background: rgba(0,0,0,0.2);
+        background: var(--shade, rgba(0,0,0,0.2));
     }
     .data-table tr:last-child td { border-bottom: none; }
 
@@ -333,7 +333,7 @@
         <option value="720">Last 30 Days</option>
     </select>
     <button class="btn btn-primary" onclick="loadDashboard()">↻ Refresh</button>
-    <button class="btn btn-secondary" onclick="warmupCache()" style="background:#1a3a2a;color:#4ade80;border:1px solid #2d5a3d;padding:10px 14px;border-radius:8px;cursor:pointer;">🔥 Warm Up</button>
+    <button class="btn btn-secondary" onclick="warmupCache()" style="background: var(--light-tint-green, #1a3a2a);color: var(--on-light-green, #4ade80);border:1px solid #2d5a3d;padding:10px 14px;border-radius:8px;cursor:pointer;">🔥 Warm Up</button>
     <button class="btn btn-secondary" onclick="invalidateCache()" style="background:var(--bg-tertiary);color:var(--text-secondary);border:1px solid var(--border-color);padding:10px 14px;border-radius:8px;cursor:pointer;">🗑️ Invalidate All</button>
     <span id="uptime-badge" style="font-size:11px;color:var(--text-muted);margin-left:auto;"></span>
 </div>

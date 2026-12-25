@@ -8,7 +8,7 @@ Two independent launchd agents, one script (`scripts/aria_backup.sh`):
 
 | Job | When | What |
 |---|---|---|
-| `com.aria.daily-backup` | login + 03:15 | Local snapshot only: all DB dumps, `aria_memories.tar.gz` and `private_config.tar.gz` into `~/aria_vault/backups/postgres_daily/<timestamp>/`, gzip-tested, then `latest` is updated. Never touches the NAS, never deletes. |
+| `com.aria.daily-backup` | login + 03:15 | Local snapshot only: all DB dumps, `aria_memories.tar.gz` and the settings into `~/aria_vault/backups/postgres_daily/<timestamp>/`, gzip-tested, then `latest` is updated. Never touches the NAS, never deletes. |
 | `com.aria.nas-backup` | 04:00 | `--nas-only`: mounts the NAS backup share, copies every completed run that is not yet verified, checks SHA-256 of each file against the NAS copy, unmounts, then deletes Mac copies older than 7 days **only if** they are NAS-verified. NAS copies are never overwritten or pruned. |
 
 - The NAS job is started through an SSH login to this Mac (`deploy/mac/com.aria.nas-backup.plist`).
@@ -21,8 +21,17 @@ Two independent launchd agents, one script (`scripts/aria_backup.sh`):
   `ARIA_BACKUP_RETAIN_ALL=true`. Copying, SHA-256 verification and unmounting still
   run; retention is skipped and `.restore-approved` is left unchanged.
 - Any NAS failure (mount, copy, checksum, unmount) exits 1 and keeps every local run.
-- `private_config.tar.gz` holds `stacks/brain/.env` and `stacks/brain/secrets`, **not encrypted**, on the Mac and
-  on the NAS: whoever reads a snapshot has every key. `scripts/aria_export.sh` leaves this file out.
+- `private_config.tar.gz` holds `stacks/brain/.env` and `stacks/brain/secrets`. `scripts/aria_export.sh` leaves it out.
+  As it is, it is **not encrypted**: whoever reads a snapshot has every key. With a public key at
+  `~/aria_vault/backup_public.pem` the snapshot holds only `private_config.tar.gz.enc`, which neither this host
+  nor the NAS account can open. Make the pair once, on another computer, and keep the private key where the
+  backup account cannot read it. **Without it the copy of the settings is lost**, so keep it at two places:
+
+  ```bash
+  openssl req -x509 -newkey rsa:4096 -nodes -days 36500 -subj /CN=aria-backup -keyout backup_private.pem -out backup_public.pem
+  # to open a copy
+  openssl smime -decrypt -inform DER -inkey backup_private.pem -in private_config.tar.gz.enc -out private_config.tar.gz
+  ```
 - Not covered: Git history, Docker volumes other than the database.
 
 The local job uses `DB_NAME` for the application database, matching Compose's

@@ -49,7 +49,7 @@
   .focus-card:hover {
     border-color: var(--accent, #7c3aed);
   }
-  .focus-card.disabled-card { opacity: .55; }
+  .focus-card.disabled-card { opacity: var(--quiet, .55); }
 
   .card-header-row {
     display: flex; justify-content: space-between; align-items: flex-start;
@@ -70,17 +70,17 @@
     font-size: 10px; padding: 2px 7px; border-radius: 6px;
     font-weight: 600; color: #fff; letter-spacing: 0.3px;
   }
-  .badge-l1 { background: #4c1d95; color: #ddd6fe; }
-  .badge-l2 { background: #1e3a5f; color: #93c5fd; }
-  .badge-l3 { background: #292524; color: #a8a29e; }
+  .badge-l1 { background: var(--light-tint-violet, #4c1d95); color: var(--on-light-violet, #ddd6fe); }
+  .badge-l2 { background: var(--light-tint-blue, #1e3a5f); color: var(--on-light-blue, #93c5fd); }
+  .badge-l3 { background: var(--light-tint-grey, #292524); color: var(--on-light-grey, #a8a29e); }
 
   .badge-model {
     font-size: 10px; padding: 2px 7px; border-radius: 6px;
-    background: #713f12; color: #fde047; font-family: monospace; font-weight: 600;
+    background: var(--light-tint-amber, #713f12); color: var(--on-light-amber, #fde047); font-family: monospace; font-weight: 600;
   }
   .badge-off {
     font-size: 10px; padding: 2px 7px; border-radius: 6px;
-    background: #292524; color: #78716c; font-weight: 600;
+    background: var(--light-tint-grey, #292524); color: var(--on-light-grey, #78716c); font-weight: 600;
   }
 
   /* ── Meta row ─────────────────────────────────────────────── */
@@ -94,8 +94,8 @@
   }
   .card-meta span { display: flex; align-items: center; gap: 2px; }
   .card-meta strong { color: var(--text-primary, #e8eefc); font-weight: 600; }
-  .temp-hot { color: #f87171 !important; }
-  .temp-cold { color: #60a5fa !important; }
+  .temp-hot { color: var(--on-light-red, #f87171) !important; }
+  .temp-cold { color: var(--on-light-blue, #60a5fa) !important; }
 
   /* ── Description ──────────────────────────────────────────── */
   .card-desc {
@@ -408,7 +408,7 @@
     </div>
   </form>
   <div class="focus-modal-footer">
-    <button class="btn btn-secondary btn-sm" id="btnDelete" onclick="deleteProfile()" style="display:none;color:#ef4444">🗑 Delete</button>
+    <button class="btn btn-secondary btn-sm" id="btnDelete" onclick="deleteProfile()" style="display:none;color:var(--on-light-red, #ef4444)">🗑 Delete</button>
     <button class="btn btn-secondary btn-sm" onclick="closeModal()">Cancel</button>
     <button class="btn btn-primary btn-sm" onclick="saveProfile(event)">💾 Save</button>
   </div>
@@ -474,7 +474,7 @@ async function loadProfiles() {
           <button class="btn btn-secondary btn-sm" onclick="event.stopPropagation(); toggleEnabled('${p.focus_id}', ${!p.enabled})">
             ${p.enabled ? '🚫 Disable' : '✅ Enable'}
           </button>
-          <button class="btn btn-secondary btn-sm" style="color:#ef4444" onclick="event.stopPropagation(); deleteProfileById('${p.focus_id}')">🗑️ Delete</button>
+          <button class="btn btn-secondary btn-sm" style="color:var(--on-light-red, #ef4444)" onclick="event.stopPropagation(); deleteProfileById('${p.focus_id}')">🗑️ Delete</button>
         </div>
       </div>`;
   }).join('');

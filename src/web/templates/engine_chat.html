@@ -410,7 +410,7 @@ main:has(.chat-container) > .container {
     word-wrap: break-word;
     max-height: 400px;
     overflow-y: auto;
-    background: rgba(0, 0, 0, 0.15);
+    background: var(--shade, rgba(0, 0, 0, 0.15));
     border-top: 1px solid rgba(102, 126, 234, 0.08);
 }
 
@@ -1051,7 +1051,7 @@ main:has(.chat-container) > .container {
 .session-type-badge.running     { background: rgba(72,199,142,0.22); color: var(--text-primary); font-weight: 600; }
 
 /* Ghost session */
-.session-item.ghost-session { opacity: 0.5; }
+.session-item.ghost-session { opacity: var(--quiet, 0.5); }
 .session-item.ghost-session:hover { opacity: 0.8; }
 .session-item-title.ghost-label { color: var(--text-muted,#888); font-style: italic; }
 
@@ -1101,7 +1101,7 @@ main:has(.chat-container) > .container {
     border-color: rgba(102, 126, 234, 0.3);
 }
 
-.session-item.archived { opacity: 0.5; }
+.session-item.archived { opacity: var(--quiet, 0.5); }
 .session-item.archived .session-item-title { font-style: italic; }
 
 /* Grouped by job or by agent: the header of a group opens and closes it */
@@ -1685,11 +1685,11 @@ main:has(.chat-container) > .container {
     background: var(--bg-secondary, #1a1a2e);
     border-bottom: 1px solid var(--border-color, #2a2a3e);
     font-size: 11px;
-    opacity: 0.6;
+    opacity: var(--quiet, 0.6);
     transition: opacity 0.2s;
 }
 .graph-path-bar:hover { opacity: 1; }
-.graph-path-bar.has-path { opacity: 0.7; }
+.graph-path-bar.has-path { opacity: var(--quiet, 0.7); }
 .graph-path-bar.has-path:hover { opacity: 1; }
 .graph-path-toggle {
     display: flex;

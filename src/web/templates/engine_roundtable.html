@@ -268,7 +268,7 @@
         font-size: 11px;
         color: var(--text-secondary);
         text-transform: uppercase;
-        background: rgba(0,0,0,0.2);
+        background: var(--shade, rgba(0,0,0,0.2));
     }
     .data-table tr:last-child td { border-bottom: none; }
     .data-table tr:hover { background: rgba(255,255,255,0.02); }
@@ -378,7 +378,7 @@
         gap: 0.45rem;
     }
     .chunk-notice[data-kind="swarm_consensus"] h4 {
-        color: #38bdf8;
+        color: var(--on-light-cyan, #38bdf8);
     }
     .chunk-notice .content {
         font-size: 0.86rem;
@@ -1281,10 +1281,10 @@ function renderTimeline(rt) {
                 html += `
                     <div class="turn-card" style="border-left: 3px solid ${color};">
                         <div class="turn-header">
-                            <span class="turn-agent" style="color: ${color};">${esc(v.agent_id)}</span>
+                            <span class="turn-agent" style="color: ${AriaColours.readable(color)};">${esc(v.agent_id)}</span>
                             <div class="turn-meta">
                                 ${voteBadge(v.outcome_available === false ? 'unknown' : v.vote)}
-                                <span title="Confidence" style="color:${confColor};font-weight:600;">${v.outcome_available === false ? '—' : confPct + '%'}</span>
+                                <span title="Confidence" style="color:${AriaColours.readable(confColor)};font-weight:600;">${v.outcome_available === false ? '—' : confPct + '%'}</span>
                                 ${v.outcome_available !== false && v.duration_ms != null ? `<span>${Math.round(safeNumber(v.duration_ms, 0))}ms</span>` : ''}
                             </div>
                         </div>
@@ -1332,7 +1332,7 @@ function renderTimeline(rt) {
             html += `
                 <div class="turn-card" style="border-left: 3px solid ${color};">
                     <div class="turn-header">
-                        <span class="turn-agent" style="color: ${color};">${esc(turnAgent(t))}</span>
+                        <span class="turn-agent" style="color: ${AriaColours.readable(color)};">${esc(turnAgent(t))}</span>
                         <div class="turn-meta">
                             <span>${esc(roundLabel(rt, r))}</span>
                             ${safeNumber(t.duration_ms, 0) > 0 ? `<span>${Math.round(safeNumber(t.duration_ms, 0))}ms</span>` : ''}
@@ -1415,7 +1415,7 @@ function renderHistoryRows() {
                 <td>${typeBadge} ${sourceBadge}</td>
                 <td>${esc(item.title || '(untitled)')}</td>
                 <td>${(item.participants || []).map(a =>
-                    `<span style="color:${agentColor(a)}">${esc(a)}</span>`
+                    `<span style="color:${AriaColours.readable(agentColor(a))}">${esc(a)}</span>`
                 ).join(', ')}</td>
                 <td>${isJob ? '—' : item.message_count || 0}</td>
                 <td>${fmtDate(item.created_at)}</td>

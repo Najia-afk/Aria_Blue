@@ -71,3 +71,26 @@ class BackupDeliveryTest(unittest.TestCase):
                 if mode == "keep_all":
                     self.assertTrue((old.parent / ".restore-approved").is_file())
                     self.assertEqual(len(list(old.glob("[!.]*"))), 7)
+
+    def test_with_a_public_key_only_its_owner_opens_the_settings(self):
+        script = Path(__file__).resolve().parents[1] / "scripts/aria_backup.sh"
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for folder in ("scripts", "aria_memories", "stacks/brain", "aria_vault"):
+                (root / folder).mkdir(parents=True)
+            (root / "scripts/aria_backup.sh").write_text(script.read_text())
+            (root / "stacks/brain/.env").write_text("SOME_TOKEN=fixture-value\n")
+            subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-subj", "/CN=test", "-days", "2",
+                            "-keyout", "private.pem", "-out", "aria_vault/backup_public.pem"],
+                           cwd=root, check=True, capture_output=True)
+            subprocess.run(["bash", "-c", "docker() { echo fixture; }; set -e; source scripts/aria_backup.sh"], cwd=root, check=True,
+                           capture_output=True, env={"HOME": tmp, "PATH": "/usr/bin:/bin:/usr/sbin:/sbin"})
+
+            latest = root / "aria_vault/backups/postgres_daily/latest"
+            self.assertFalse((latest / "private_config.tar.gz").exists())
+            self.assertNotIn(b"fixture-value", (latest / "private_config.tar.gz.enc").read_bytes())
+            opened = subprocess.run(
+                "openssl smime -decrypt -inform DER -inkey private.pem -in "
+                "aria_vault/backups/postgres_daily/latest/private_config.tar.gz.enc | tar -xzO stacks/brain/.env",
+                shell=True, cwd=root, check=True, capture_output=True)
+            self.assertEqual(opened.stdout, b"SOME_TOKEN=fixture-value\n")

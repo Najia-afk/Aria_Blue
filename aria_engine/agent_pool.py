@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import Session as _OrmSession
 
 from aria_agents.base import BaseAgent
-from aria_engine.config import EngineConfig
+from aria_engine.config import NO_STAND_IN, EngineConfig
 from aria_engine.exceptions import EngineError, IsolatedAgentError
 from db.models import EngineAgentState
 
@@ -192,6 +192,7 @@ class EngineAgent:
                 ),
                 tools=kwargs.get("tools"),
                 enable_thinking=kwargs.get("enable_thinking", False),
+                **({"strict_model": True} if self.fallback_model == NO_STAND_IN else {}),
             )
 
             # Add assistant response to context

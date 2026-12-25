@@ -596,6 +596,14 @@ async def delete_social_post(post_id: str, db: AsyncSession = Depends(get_db)):
     return {"deleted": True, "id": post_id}
 
 
+async def _row_of_post(db: AsyncSession, post_id: str | None, except_row: uuid.UUID) -> uuid.UUID | None:
+    """The other row that already holds this id of a platform."""
+    if not post_id:
+        return None
+    return (await db.execute(select(SocialPost.id).where(
+        SocialPost.post_id == post_id, SocialPost.id != except_row).limit(1))).scalar_one_or_none()
+
+
 @router.patch("/social/{post_id}")
 async def update_social_post(post_id: str, body: UpdateSocialPost, request: Request, db: AsyncSession = Depends(get_db)):
     row = await _social_row(db, post_id)
@@ -615,6 +623,15 @@ async def update_social_post(post_id: str, body: UpdateSocialPost, request: Requ
         if not sender:
             logger.warning("Sent record refused: id=%s platform=%s, the call names no registered agent", row.id, becomes)
             raise HTTPException(status_code=403, detail=RECORD_REFUSED)
+    if (twin := await _row_of_post(db, updates.get("post_id"), row.id)) is not None:
+        # The platform answered with a post that is recorded already: this draft says the same. It is
+        # put away, or it would be offered to the publisher again every day.
+        row.platform = UNPOSTED
+        row.metadata_json = {**(row.metadata_json or {}), "same_post_as": str(twin)}
+        await db.commit()
+        await db.refresh(row)
+        logger.info("Draft put away: id=%s says the same as the published row %s", row.id, twin)
+        return row.to_dict()
     if "metadata" in updates:
         row.metadata_json = {**(row.metadata_json or {}), **without_server_keys(updates.pop("metadata"))}
     for key, value in updates.items():

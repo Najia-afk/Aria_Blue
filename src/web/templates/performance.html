@@ -10,7 +10,7 @@
     .tab-btn { padding: 12px 24px; background: none; border: none; border-bottom: 2px solid transparent; margin-bottom: -2px; color: var(--text-secondary); font-size: 14px; font-weight: 600; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 8px; }
     .tab-btn:hover { color: var(--text-primary); background: rgba(255,255,255,0.03); }
     .tab-btn.active { color: var(--accent-primary); border-bottom-color: var(--accent-primary); }
-    .tab-btn .badge { font-size: 11px; padding: 2px 7px; border-radius: 10px; background: rgba(124,58,237,0.15); color: #a855f7; font-weight: 700; }
+    .tab-btn .badge { font-size: 11px; padding: 2px 7px; border-radius: 10px; background: rgba(124,58,237,0.15); color: var(--on-light-violet, #a855f7); font-weight: 700; }
     .tab-panel { display: none; }
     .tab-panel.active { display: block; }
 
@@ -21,15 +21,15 @@
     .stat-card .value { font-size: 22px; font-weight: 700; color: var(--text-primary); }
     .stat-card.blue .value { color: var(--accent-blue); }
     .stat-card.green .value { color: var(--success); }
-    .stat-card.purple .value { color: #a855f7; }
-    .stat-card.orange .value { color: #f59e0b; }
+    .stat-card.purple .value { color: var(--on-light-violet, #a855f7); }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
 
 
     /* Performance Cards */
     .section-title { font-size: 15px; font-weight: 600; margin: 20px 0 12px; display: flex; align-items: center; gap: 8px; }
     .performance-list { display: grid; gap: 12px; }
     .performance-card { background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: 12px; overflow: hidden; }
-    .performance-card-header { padding: 12px 16px; background: rgba(0,0,0,0.15); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
+    .performance-card-header { padding: 12px 16px; background: var(--shade, rgba(0,0,0,0.15)); border-bottom: 1px solid var(--border-color); display: flex; justify-content: space-between; align-items: center; }
     .performance-period { font-weight: 600; font-size: 14px; display: flex; align-items: center; gap: 6px; }
     .performance-date { font-size: 11px; color: var(--text-muted); }
     .performance-card-body { padding: 14px 16px; }

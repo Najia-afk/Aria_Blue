@@ -52,6 +52,8 @@ def model_failed(error: object) -> str:
     text = str(error)
     if "timed out" in text.lower():
         return f"There is no answer to this: {_TIMED_OUT}, also when it was asked once more."
+    if "refuses the key" in text or "AuthenticationError" in text:
+        return "There is no answer to this: the provider refuses my key, it has expired or was withdrawn. Only a new key helps."
     if "quota cooldown" in text.lower() or "free-models-per-day" in text.lower():
         return "There is no answer to this: my free model requests of today are used up. They come back at midnight UTC."
     return "There is no answer to this: the model could not be reached or refused the request."

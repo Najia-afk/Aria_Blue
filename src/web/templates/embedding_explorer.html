@@ -16,7 +16,7 @@
         <label class="ctrl-label">Dims:</label>
         <label class="method-pill"><input type="radio" name="dims" value="2" checked onchange="onDimsChange()"> 2D</label>
         <label class="method-pill"><input type="radio" name="dims" value="3" onchange="onDimsChange()"> 3D</label>
-        <span id="dims3dWarn" style="display:none;font-size:0.75rem;color:#f59e0b;">⚠ Large projection — may be slow</span>
+        <span id="dims3dWarn" style="display:none;font-size:0.75rem;color:var(--on-light-amber, #f59e0b);">⚠ Large projection — may be slow</span>
     </div>
     <div id="zAxisRow" style="display:none;gap:0.5rem;align-items:center;">
         <label class="ctrl-label">Z axis:</label>
@@ -74,7 +74,7 @@
         <div class="card" style="margin-bottom:1rem;">
             <div class="card-header"><h3>How to read this</h3></div>
             <div class="card-body" style="font-size:0.82rem;color:var(--text-muted);">
-                <p id="projectionWarning" role="status" style="color:#f59e0b;" hidden></p>
+                <p id="projectionWarning" role="status" style="color:var(--on-light-amber, #f59e0b);" hidden></p>
                 <div id="projectionGuide"></div>
             </div>
         </div>

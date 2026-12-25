@@ -260,6 +260,9 @@ class _Rows:
         ids = [str(row.metadata_json[REFUSAL_KEY].get("redo_draft_id")) for row in refused]
         return {row_id: self.rows[row_id].to_dict() for row_id in ids if row_id in self.rows}
 
+    async def row_of_post(self, _db, post_id, except_row):
+        return next((row.id for row in self.rows.values() if post_id and row.post_id == post_id and row.id != except_row), None)
+
     async def latest(self, _db, _platform):
         return self.latest_url
 
@@ -288,6 +291,7 @@ def social(models, monkeypatch):
     for helper, fake in {
         "registered_caller": store.caller, "_social_row": store.row, "_is_registered": store.is_registered,
         "_refused_today": store.refused_today, "_redos_of": store.redos_of, "_latest_url": store.latest,
+        "_row_of_post": store.row_of_post,
     }.items():
         monkeypatch.setattr(router, helper, fake)
 
@@ -355,6 +359,20 @@ def test_a_note_about_the_system_is_not_stored_as_a_social_post(social, platform
         assert refused.status_code == 422
         assert "moltbook_draft" in refused.json()["detail"] and "create_activity" in refused.json()["detail"]
     assert [row.platform for row in store.rows.values()] == ["social_brief"]
+
+
+def test_a_draft_that_became_a_post_already_recorded_is_put_away_and_not_offered_again(social):
+    http, store = social
+    first, second = _save(http).json()["id"], _save(http).json()["id"]
+    sent = {"platform": "moltbook", "post_id": "p-1", "metadata": {"status": "published"}}
+
+    assert http.patch(f"/social/{first}", json=sent, headers=_as("publisher")).json()["platform"] == "moltbook"
+    assert http.patch(f"/social/{second}", json=sent, headers=_as("publisher")).status_code == 200
+
+    away = store.rows[second]
+    assert (away.platform, away.post_id, str(away.metadata_json["same_post_as"])) == ("unposted", None, first)
+    gate = http.get(f"/social/{second}/publishable", params={"platform": "moltbook_draft"}, headers=_as("publisher"))
+    assert gate.json()["publishable"] is False
 
 
 def test_a_text_that_was_never_posted_cannot_become_a_draft_or_a_post(social, models):

@@ -9,6 +9,7 @@ pytest.importorskip("flask")
 pytest.importorskip("flask_wtf")
 pytest.importorskip("requests")
 
+from tests.unit.test_chat_phone_layout import browser as browser  # noqa: E402
 from tests.unit.test_dashboard_numbers import open_page, settle, viewer  # noqa: E402, F401
 from tests.unit.test_soul_and_swarm_pages import ROOT, dashboard  # noqa: E402, F401
 from tests.unit.test_web_navigation import LINKS, MERGED  # noqa: E402

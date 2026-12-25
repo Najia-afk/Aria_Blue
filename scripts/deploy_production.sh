@@ -189,7 +189,10 @@ deploy() {
             --exclude '__pycache__' \
             --exclude '.venv' \
             --exclude 'node_modules' \
-            --exclude 'aria_memories/logs' \
+            --exclude '/aria_memories' \
+            --exclude '/aria_vault' \
+            --exclude '/instance' \
+            --exclude '/deploy.log' \
             --exclude '*.pyc' \
             --exclude '.env' \
                 -e "ssh -i $SSH_KEY -o StrictHostKeyChecking=$SSH_STRICT_HOST_KEY_CHECKING" \

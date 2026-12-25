@@ -94,11 +94,12 @@
                 </select>
             </div>
             <div class="form-group">
-                <label for="fFallback">Fallback Model</label>
+                <label for="fFallback">When its model does not answer</label>
                 <select id="fFallback" name="fallback_model" class="form-input">
-                    <option value="">— None —</option>
+                    <option value="">Use the fallbacks of the Models page</option>
+                    <option value="none">Wait: no other model speaks for it</option>
                 </select>
-                <small>Kept with the agent. Chats and jobs use the shared fallbacks of the Models page.</small>
+                <small>A model chosen here is kept with the agent; the fallbacks of the Models page still decide.</small>
             </div>
             <!-- Row 4: Focus & Status -->
             <div class="form-group">
@@ -175,7 +176,7 @@
     position: relative;
 }
 .agent-card:hover { border-color: var(--accent, #7c3aed); }
-.agent-card.disabled { opacity: .55; }
+.agent-card.disabled { opacity: var(--quiet, .55); }
 .agent-card .card-header {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px;
 }
@@ -204,18 +205,18 @@
 }
 .skill-ticks { display: flex; flex-wrap: wrap; gap: 4px 12px; max-height: 130px; overflow-y: auto; margin-top: 6px; font-size: 12px; }
 .skill-ticks label { display: flex; align-items: center; gap: 4px; margin: 0; }
-.badge-loaded { background: #14532d; color: #86efac; }
+.badge-loaded { background: var(--light-tint-green, #14532d); color: var(--on-light-green, #86efac); }
 .badge-type { font-size: 10px; padding: 2px 6px; border-radius: 6px; font-weight: 600; }
-.badge-type.agent      { background: #164e63; color: #67e8f9; }
-.badge-type.sub_agent  { background: #1e3a5f; color: #93c5fd; }
-.badge-type.sub_aria   { background: #3b0764; color: #d8b4fe; }
-.badge-type.swarm      { background: #713f12; color: #fde047; }
-.badge-type.focus      { background: #14532d; color: #86efac; }
+.badge-type.agent      { background: var(--light-tint-cyan, #164e63); color: var(--on-light-cyan, #67e8f9); }
+.badge-type.sub_agent  { background: var(--light-tint-blue, #1e3a5f); color: var(--on-light-blue, #93c5fd); }
+.badge-type.sub_aria   { background: var(--light-tint-violet, #3b0764); color: var(--on-light-violet, #d8b4fe); }
+.badge-type.swarm      { background: var(--light-tint-amber, #713f12); color: var(--on-light-amber, #fde047); }
+.badge-type.focus      { background: var(--light-tint-green, #14532d); color: var(--on-light-green, #86efac); }
 .badge-status { font-size: 10px; padding: 2px 6px; border-radius: 6px; }
-.badge-status.idle     { background: #1e293b; color: #94a3b8; }
-.badge-status.busy     { background: #14532d; color: #86efac; }
-.badge-status.error    { background: #450a0a; color: #fca5a5; }
-.badge-status.disabled { background: #292524; color: #78716c; }
+.badge-status.idle     { background: var(--light-tint-grey, #1e293b); color: var(--on-light-grey, #94a3b8); }
+.badge-status.busy     { background: var(--light-tint-green, #14532d); color: var(--on-light-green, #86efac); }
+.badge-status.error    { background: var(--light-tint-red, #450a0a); color: var(--on-light-red, #fca5a5); }
+.badge-status.disabled { background: var(--light-tint-grey, #292524); color: var(--on-light-grey, #78716c); }
 .score-bar {
     height: 4px; border-radius: 2px; background: var(--border, #333); margin-top: 4px;
     overflow: hidden;
@@ -454,7 +455,7 @@ function renderAgents() {
                 ${a.focus_type ? `<span>${focusEmoji} ${a.focus_type}</span>` : ''}
                 <span>📎 ${parentLabel}</span>
             </div>
-            ${a.fallback_model ? `<div class="card-detail">🔄 Fallback: ${a.fallback_model}</div>` : ''}
+            ${a.fallback_model ? `<div class="card-detail">${a.fallback_model === 'none' ? '⏸️ No other model speaks for it' : `🔄 Fallback: ${a.fallback_model}`}</div>` : ''}
             <div class="card-detail">🌡️ temp=${a.temperature} · tokens=${a.max_tokens} · timeout=${a.timeout_seconds}s</div>
             ${skills.length ? `<div class="card-skills">${skills.map(s => `<span class="skill-tag">🔧 ${s}</span>`).join('')}</div>` : ''}
             ${caps.length ? `<div class="card-detail">⚡ ${caps.join(', ')}</div>` : ''}
@@ -463,7 +464,7 @@ function renderAgents() {
                 <div class="score-bar" style="flex:1;">
                     <div class="fill" style="width:${scorePercent}%;background:${scoreColor};"></div>
                 </div>
-                ${a.consecutive_failures > 0 ? `<span style="color:#ef4444;">⚠️ ${a.consecutive_failures} fails</span>` : ''}
+                ${a.consecutive_failures > 0 ? `<span style="color:var(--on-light-red, #ef4444);">⚠️ ${a.consecutive_failures} fails</span>` : ''}
             </div>
             ${a.good_for ? `<div class="card-detail" title="${escapeHtml(a.good_for)}">🤝 ${escapeHtml(a.good_for)}</div>` : ''}
             ${whatItDid(a.agent_id)}
@@ -476,7 +477,7 @@ function renderAgents() {
                     ${a.enabled ? '🚫 Disable' : '✅ Enable'}
                 </button>
                 ${a.app_managed && a.in_file !== false ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;" title="Take the values of AGENTS.md again" onclick="resetAgent('${a.agent_id}')">↩️ Reset</button>` : ''}
-                <button class="btn btn-secondary btn-sm" style="font-size:12px;color:#ef4444;" onclick="deleteAgent('${a.agent_id}')">🗑️ Delete</button>
+                <button class="btn btn-secondary btn-sm" style="font-size:12px;color:var(--on-light-red, #ef4444);" onclick="deleteAgent('${a.agent_id}')">🗑️ Delete</button>
             </div>
         </div>`;
     }).join('');

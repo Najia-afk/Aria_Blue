@@ -454,6 +454,8 @@ class ChatEngine:
             # S-147: the provider requests of this turn carry the class of its session.
             from aria_engine.allowance import begin_turn as begin_allowance_turn
             begin_allowance_turn(session)
+            from aria_engine.llm_gateway import begin_turn as begin_model_turn
+            await begin_model_turn(db, session.agent_id)
             # DA-4: the turn of a scheduled or a delegated session belongs to a run.
             from aria_engine.runs import begin_turn as begin_run_turn
             await begin_run_turn(self._db_factory, session)

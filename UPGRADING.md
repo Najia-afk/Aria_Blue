@@ -84,9 +84,9 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
-### Unreleased
+### 4.5.0 (25 December 2026)
 
-From 4.4.0: take the new compose file, then recreate `litellm`, `aria-browser`, `aria-api`, `aria-engine` and `aria-brain`. No image has to be rebuilt, no schema step runs.
+From 4.4.0: take the new compose file, then recreate `litellm`, `aria-browser`, `aria-api`, `aria-engine` and `aria-brain`, and restart `aria-web`. No image has to be rebuilt, no schema step runs.
 
 - **Nothing changes unasked.** Without `ARIA_MODEL_SETUP` the models are the ones of before (`openrouter-mlx`); without `ARIA_MODULES` every
   part is on. To choose, run `install.ps1` or `./install.sh`, or write the two lines yourself.
@@ -96,6 +96,7 @@ From 4.4.0: take the new compose file, then recreate `litellm`, `aria-browser`, 
   version was overwritten at each start: it has the values of the file.
 - **The Models page now changes what runs.** A model edited there earlier, without effect until now, takes effect: look for the badge *edited*, and press *Reset* where
   you do not want it.
+- **Encrypted settings in the backup** are off until you put a public key in place ([backups](docs/operations/backups-and-restore.md)).
 - Scores of agents start to count failed calls: they may go down for a while.
 
 ### 4.4.0 (23 December 2026)

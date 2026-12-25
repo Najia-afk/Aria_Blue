@@ -19,6 +19,7 @@ import re
 import time
 import uuid
 import warnings
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, TYPE_CHECKING
 
@@ -30,8 +31,8 @@ from litellm import acompletion, token_counter
 
 from aria_engine import guard_events
 from aria_engine.catalog_overlay import SERVICE_PREFIX
-from aria_engine.allowance import REFUSED_KIND, Allowance, ask_provider, guard_line, turn_class
-from aria_engine.config import EngineConfig
+from aria_engine.allowance import KEY_REFUSED, KEY_REFUSED_TEXT, REFUSED_KIND, Allowance, ask_provider, guard_line, turn_class
+from aria_engine.config import NO_STAND_IN, EngineConfig
 from aria_engine.env import env
 from aria_engine.circuit_breaker import CircuitBreaker
 from aria_engine.exceptions import AllowanceRefusal, LLMError, safe_fire_and_forget
@@ -51,6 +52,21 @@ warnings.filterwarnings(
 )
 
 logger = logging.getLogger("aria.engine.llm")
+
+_own_model_only: ContextVar[bool] = ContextVar("aria_own_model_only", default=False)
+
+
+async def begin_turn(db: Any, agent_id: str | None) -> None:
+    """Whether another model may answer the requests of this turn, as the Agents page says."""
+    alone = False
+    try:
+        from db.models import EngineAgentState
+
+        agent = await db.get(EngineAgentState, agent_id) if agent_id else None
+        alone = getattr(agent, "fallback_model", None) == NO_STAND_IN
+    except Exception as exc:
+        logger.warning("Fallback setting of agent %s not read, the shared fallbacks apply: %s", agent_id, exc)
+    _own_model_only.set(alone)
 
 
 @dataclass
@@ -457,6 +473,19 @@ class LLMGateway:
             logger.warning("Quota %s exhausted; requests held back until %s (%s)", key, _utc_text(deadline), rule)
             safe_fire_and_forget(self._quota_persist(key), name="quota-block-persist")
 
+    def _key_is_refused(self, exc: Exception, candidate: str) -> bool:
+        """Whether the provider of a shared quota does not know the key (any more): every request on it will fail."""
+        return getattr(exc, "status_code", None) == 401 and self._quota_policy_key(candidate) is not None
+
+    def refuse_key(self, key: str) -> None:
+        """Hold back the requests of a quota whose key the provider refuses, as for a quota that is used up.
+        The provider's counter lifts it once it answers again: a new key needs no other step."""
+        now = _wall_clock()
+        if self.quota_block(key)[1] != KEY_REFUSED:
+            logger.error("Quota %s: %s", key, KEY_REFUSED_TEXT)
+        self._quota_blocked_until[key], self._quota_block_set[key] = now + 3600, (now, KEY_REFUSED)
+        safe_fire_and_forget(self._quota_persist(key), name="quota-block-persist")
+
     def quota_block(self, key: str) -> tuple[float, str]:
         """(wall-clock end, rule) of the block that stands on this quota key; (0.0, "") when none does."""
         until = self._quota_blocked_until.get(key, 0.0)
@@ -506,8 +535,8 @@ class LLMGateway:
         now = _wall_clock()
         for key, until, rule in rows:
             policy = self._quota_policy(key)
-            if not policy or until is None or until.timestamp() <= now:
-                continue  # a key the catalog no longer names, or a block that has ended
+            if not policy or until is None or until.timestamp() <= now or rule == KEY_REFUSED:
+                continue  # a key the catalog no longer names, a block that has ended, or a restart with a new key
             bound = quota_deadline(policy, "", now)[0]
             if min(until.timestamp(), bound) > now:
                 self._quota_blocked_until[key] = min(until.timestamp(), bound)
@@ -636,6 +665,10 @@ class LLMGateway:
                 await name_the_answer(sessions, row_id, answered)
         except Exception as exc:
             logger.info("The model that answered %s was not learned (non-fatal): %s", answer_id, exc)
+
+    def _why_nobody(self, model: str | None) -> str:
+        rules = {self.quota_block(key)[1] for name in self._build_model_candidates(model) if (key := self._quota_policy_key(name))}
+        return KEY_REFUSED_TEXT if KEY_REFUSED in rules else "All configured LLM candidates are in quota cooldown"
 
     def _refused(self, model: str | None, reason: str) -> LLMError:
         """The error of a call that was sent to no provider; its usage row is marked not_sent."""
@@ -838,12 +871,12 @@ class LLMGateway:
             raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
         candidates = self._build_model_candidates(model)
-        if strict_model:
+        if strict_model or _own_model_only.get():
             candidates = candidates[:1]
         candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
-            raise self._refused(model, "All configured LLM candidates are in quota cooldown")
+            raise self._refused(model, self._why_nobody(model))
         candidates = await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
@@ -963,14 +996,16 @@ class LLMGateway:
                 if _worth_asking_again(e) and not self._is_local(candidate) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
                     candidates.append(candidate)
                 quota_exhausted = self._is_quota_error(e, candidate)
+                key_refused = not quota_exhausted and self._key_is_refused(e, candidate)
                 if quota_exhausted:
                     self._activate_quota_cooldown(candidate, e)
+                elif key_refused:
+                    self.refuse_key(self._quota_policy_key(candidate))
+                if quota_exhausted or key_refused:
                     # The rest of that quota is used up too; a model outside it can still answer.
                     candidates[idx + 1:] = self._outside_quota_of(candidate, candidates[idx + 1:])
                 has_next = idx < len(candidates) - 1
-                if quota_exhausted:
-                    pass
-                else:
+                if not (quota_exhausted or key_refused):  # neither says that the models cannot be reached
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-failure")
                 self._record_attempt(
@@ -1025,12 +1060,12 @@ class LLMGateway:
             raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
         candidates = self._build_model_candidates(model)
-        if strict_model:
+        if strict_model or _own_model_only.get():
             candidates = candidates[:1]
         candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
-            raise self._refused(model, "All configured LLM candidates are in quota cooldown")
+            raise self._refused(model, self._why_nobody(model))
         candidates = await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
@@ -1150,8 +1185,12 @@ class LLMGateway:
                     raise LLMError(f"LLM streaming failed: {e}") from e
 
                 quota_exhausted = self._is_quota_error(e, candidate)
+                key_refused = not quota_exhausted and self._key_is_refused(e, candidate)
                 if quota_exhausted:
                     self._activate_quota_cooldown(candidate, e)
+                elif key_refused:
+                    self.refuse_key(self._quota_policy_key(candidate))
+                if quota_exhausted or key_refused:
                     candidates[idx + 1:] = self._outside_quota_of(candidate, candidates[idx + 1:])
                     has_next = idx < len(candidates) - 1
                 else:

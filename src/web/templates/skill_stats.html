@@ -76,8 +76,8 @@
     }
     .stat-card.blue .value { color: var(--accent-blue); }
     .stat-card.green .value { color: var(--success); }
-    .stat-card.orange .value { color: #f59e0b; }
-    .stat-card.purple .value { color: #a855f7; }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
+    .stat-card.purple .value { color: var(--on-light-violet, #a855f7); }
 
     .charts-row {
         display: grid;
@@ -119,7 +119,7 @@
         font-size: 11px;
         color: var(--text-secondary);
         text-transform: uppercase;
-        background: rgba(0,0,0,0.2);
+        background: var(--shade, rgba(0,0,0,0.2));
     }
     .data-table tr:last-child td { border-bottom: none; }
 
@@ -131,7 +131,7 @@
         font-weight: 700;
     }
     .status-badge.ok { background: rgba(34,197,94,0.2); color: var(--success); }
-    .status-badge.warn { background: rgba(245,158,11,0.2); color: #f59e0b; }
+    .status-badge.warn { background: rgba(245,158,11,0.2); color: var(--on-light-amber, #f59e0b); }
     .status-badge.fail { background: rgba(239,68,68,0.2); color: var(--danger); }
 
     .story-list {
@@ -174,7 +174,7 @@
     .story-link-btn {
         border: 1px solid var(--border-color);
         background: rgba(59,130,246,0.12);
-        color: #93c5fd;
+        color: var(--on-light-blue, #93c5fd);
         border-radius: 8px;
         font-size: 11px;
         font-weight: 700;
@@ -215,19 +215,19 @@
         font-size: 11px;
         font-weight: 700;
         background: rgba(59,130,246,0.2);
-        color: #60a5fa;
+        color: var(--on-light-blue, #60a5fa);
     }
     .certainty-pill.high {
         background: rgba(34,197,94,0.2);
-        color: #86efac;
+        color: var(--on-light-green, #86efac);
     }
     .certainty-pill.medium {
         background: rgba(245,158,11,0.22);
-        color: #fcd34d;
+        color: var(--on-light-amber, #fcd34d);
     }
     .certainty-pill.low {
         background: rgba(239,68,68,0.22);
-        color: #fca5a5;
+        color: var(--on-light-red, #fca5a5);
         animation: confidenceLowPulse 1.8s ease-in-out infinite;
     }
 
@@ -349,7 +349,7 @@
     .attempt-event {
         border: 1px solid var(--border-color);
         border-radius: 8px;
-        background: rgba(15,23,42,0.7);
+        background: var(--light-tint-grey, rgba(15,23,42,0.7));
         padding: 7px 9px;
         font-size: 12px;
         color: var(--text-primary);
@@ -376,7 +376,7 @@
     .trace-pathfinder-title {
         font-size: 13px;
         font-weight: 700;
-        color: #bfdbfe;
+        color: var(--on-light-blue, #bfdbfe);
     }
     .trace-pathfinder-meta {
         font-size: 11px;
@@ -399,14 +399,14 @@
         padding: 4px 8px;
         border-radius: 999px;
         border: 1px solid var(--border-color);
-        background: rgba(15,23,42,0.8);
+        background: var(--light-tint-grey, rgba(15,23,42,0.8));
         font-size: 11px;
         color: var(--text-secondary);
         max-width: 100%;
     }
     .trace-step-kind {
         font-weight: 700;
-        color: #93c5fd;
+        color: var(--on-light-blue, #93c5fd);
     }
     .trace-step-target {
         color: var(--text-primary);

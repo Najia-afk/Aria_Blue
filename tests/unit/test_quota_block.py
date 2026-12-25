@@ -133,10 +133,12 @@ def world(monkeypatch):
     clock = SimpleNamespace(now=float(NOW))
     monkeypatch.setattr(llm_gateway, "_wall_clock", lambda: clock.now)
     monkeypatch.setattr(allowance, "_now", lambda: clock.now)
-    counter = SimpleNamespace(remaining=0, asked=0)
+    counter = SimpleNamespace(remaining=0, asked=0, status=200)
 
     async def ask_provider(url, headers, timeout):
         counter.asked += 1
+        if counter.status != 200:
+            return counter.status, {"error": {"message": "API key expired."}}
         used = 1000 - counter.remaining
         return 200, {"data": {"free_model_daily_requests": {"used": used, "limit": 1000, "remaining": counter.remaining}}}
 
@@ -483,3 +485,47 @@ def test_the_route_shows_the_block_as_she_reads_it(world, monkeypatch):
 
     assert (answer["blocked_until"], answer["blocked_rule"]) == ("2026-12-18T00:01:00Z", "provider_header")
     assert "nothing is sent before 00:01 UTC" in answer["text"]
+
+
+# ── The provider refuses the key ─────────────────────────────────────────────
+
+def _key_expired():
+    import litellm
+    return litellm.AuthenticationError(message="OpenrouterException - API key expired.", llm_provider="openrouter", model="any")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["complete", "stream"])
+async def test_a_refused_key_is_asked_once_and_the_circuit_of_the_other_models_stays_closed(world, path):
+    from aria_engine.exceptions import LLMError
+
+    world.provider.outcomes[:] = [_key_expired()]
+    with pytest.raises(LLMError):
+        await world.ask(path)
+    with pytest.raises(LLMError, match="refuses the key"):
+        await world.ask(path)
+
+    assert len(world.provider.calls) == 1  # not the spare of the same key, and not again
+    assert world.gateway.quota_block(KEY)[1] == "key_refused" and world.gateway._cb._failures == 0
+
+
+@pytest.mark.asyncio
+async def test_no_cycle_starts_on_a_refused_key_until_the_counter_answers_again(world):
+    world.counter.status = 401
+    numbers = await world.gateway.allowance.snapshot(refresh=True)
+    assert (numbers["enforce"], numbers["start"]) == (True, False) and "refuses the key" in numbers["skip_text"]
+
+    world.counter.status, world.counter.remaining = 200, 999
+    world.gateway.allowance._asked = None
+    assert (await world.gateway.allowance.snapshot(refresh=True))["start"] is True
+    assert world.gateway.quota_block(KEY) == (0.0, "")
+
+
+@pytest.mark.asyncio
+async def test_a_model_without_that_key_answers_and_the_cycle_starts(world, monkeypatch):
+    monkeypatch.setattr(world.gateway, "_quota_policy_key", lambda name: KEY if name == world.primary else None)
+    world.provider.outcomes[:] = [_key_expired()]
+    assert await world.ask() == "ok"
+    assert await world.ask() == "ok" and len(world.provider.calls) == 3  # the second one goes there at once
+    world.counter.status = 401
+    assert (await world.gateway.allowance.snapshot(refresh=True))["start"] is True

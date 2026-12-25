@@ -78,7 +78,7 @@ const API = API_BASE_URL;
 let network = null;
 
 function esc(s) { return (s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;'); }
-const fix = yes => `<span style="color:${yes ? '#10b981' : '#f59e0b'};">${yes ? 'yes' : 'not yet'}</span>`;
+const fix = yes => `<span style="color:${yes ? 'var(--success)' : 'var(--warning)'};">${yes ? 'yes' : 'not yet'}</span>`;
 
 async function loadData() {
     const res = await fetch(`${API}/lessons/dashboard`);

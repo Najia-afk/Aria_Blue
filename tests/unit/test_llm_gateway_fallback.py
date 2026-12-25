@@ -653,6 +653,30 @@ async def test_a_used_up_free_quota_is_answered_by_the_local_model_in_the_same_t
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("choice, asked", [(None, ["openrouter_free", "strata_chat"]), ("none", ["openrouter_free"])])
+async def test_no_other_model_speaks_for_an_agent_that_waits_for_its_own(cloud_then_local, choice, asked):
+    import asyncio
+
+    from aria_engine import llm_gateway
+
+    calls = []
+
+    async def answer(**kwargs):
+        calls.append(kwargs["model"].split("/")[-1])
+        if calls[-1] == "openrouter_free":
+            raise _quota_answer("free-models-per-day; limit_source=openrouter_free_tier_daily")
+        return _fake_response("from this computer")
+
+    await llm_gateway.begin_turn(SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(fallback_model=choice))), "publisher")
+    try:
+        with patch("aria_engine.llm_gateway.acompletion", side_effect=answer):
+            said = await asyncio.gather(cloud_then_local.complete(messages=[{"role": "user", "content": "hi"}]), return_exceptions=True)
+    finally:
+        await llm_gateway.begin_turn(None, None)
+    assert calls == asked and isinstance(said[0], Exception) == (choice == "none")
+
+
+@pytest.mark.asyncio
 async def test_what_the_allowance_keeps_back_goes_to_the_local_model(cloud_then_local, monkeypatch):
     monkeypatch.setattr(cloud_then_local.allowance, "refusal", AsyncMock(return_value="Allowance: not sent."))
     assert await cloud_then_local._allowance_gate(["openrouter_free", "strata_chat"]) == ["strata_chat"]

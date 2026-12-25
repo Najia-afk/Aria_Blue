@@ -20,6 +20,10 @@ except ImportError:
         "Fix: pip install 'pydantic-settings>=2.0'"
     )
 
+# The value of an agent's fallback model that says: no other model speaks for it, it waits.
+NO_STAND_IN = "none"
+
+
 def _resolve_default_model() -> str:
     """Resolve default model from models.yaml (avoids hardcoded name)."""
     try:

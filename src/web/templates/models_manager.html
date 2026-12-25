@@ -187,7 +187,7 @@
     position: relative;
 }
 .model-mgmt-card:hover { border-color: var(--accent, #7c3aed); }
-.model-mgmt-card.disabled { opacity: .55; }
+.model-mgmt-card.disabled { opacity: var(--quiet, .55); }
 .model-mgmt-card .card-header {
     display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; margin-bottom: 8px;
 }
@@ -208,9 +208,9 @@
     display: flex; gap: 6px; margin-top: 10px; border-top: 1px solid var(--border, #333); padding-top: 10px;
 }
 .badge-tier { font-size: 10px; padding: 2px 6px; border-radius: 6px; font-weight: 600; }
-.badge-tier.local { background: #164e63; color: #67e8f9; }
-.badge-tier.free  { background: #14532d; color: #86efac; }
-.badge-tier.paid  { background: #713f12; color: #fde047; }
+.badge-tier.local { background: var(--light-tint-cyan, #164e63); color: var(--on-light-cyan, #67e8f9); }
+.badge-tier.free  { background: var(--light-tint-green, #14532d); color: var(--on-light-green, #86efac); }
+.badge-tier.paid  { background: var(--light-tint-amber, #713f12); color: var(--on-light-amber, #fde047); }
 .badge-cap { font-size: 11px; }
 
 /* Modal */
@@ -436,7 +436,7 @@ function renderModels() {
                     ${m.enabled ? '🚫 Disable' : '✅ Enable'}
                 </button>
                 <button class="btn btn-secondary btn-sm" onclick="testModel('${escapeHtml(m.id)}', this)" style="font-size:12px;">🔌 Test</button>
-                ${m.added ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;color:#ef4444;" onclick="deleteModel('${escapeHtml(m.id)}')">🗑️ Delete</button>` : ''}
+                ${m.added ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;color:var(--on-light-red, #ef4444);" onclick="deleteModel('${escapeHtml(m.id)}')">🗑️ Delete</button>` : ''}
                 ${m.app_managed && !m.added ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;" onclick="resetModel('${escapeHtml(m.id)}')">↩️ Reset</button>` : ''}
             </div>
         </div>`;

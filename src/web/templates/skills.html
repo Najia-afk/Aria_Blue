@@ -13,7 +13,7 @@
     .stat-card h4 { font-size: 11px; color: var(--text-muted); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.03em; }
     .stat-card .value { font-size: 26px; font-weight: 700; color: var(--text-primary); }
     .stat-card.green .value { color: var(--success); }
-    .stat-card.orange .value { color: #f59e0b; }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
     .stat-card.red .value { color: var(--danger); }
     .stat-card.blue .value { color: var(--accent-primary); }
 
@@ -35,7 +35,7 @@
     .health-dot.healthy { background: var(--success); box-shadow: 0 0 6px var(--success); }
     .health-dot.degraded { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
     .health-dot.unavailable { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
-    .layer-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(124,58,237,0.15); color: #a855f7; }
+    .layer-badge { display: inline-block; padding: 2px 8px; border-radius: 10px; font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(124,58,237,0.15); color: var(--on-light-violet, #a855f7); }
     .skill-card-stats { display: flex; gap: 16px; font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
     .skill-card-stats span { display: flex; align-items: center; gap: 4px; }
     .skill-card-meta { font-size: 11px; color: var(--text-muted); }
@@ -53,7 +53,7 @@
     }
     .usage-badge.never-used {
         background: rgba(245, 158, 11, 0.15);
-        color: #f59e0b;
+        color: var(--on-light-amber, #f59e0b);
         border: 1px solid rgba(245, 158, 11, 0.28);
         cursor: help;
     }

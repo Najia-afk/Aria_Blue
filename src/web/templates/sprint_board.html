@@ -31,13 +31,13 @@
     .goal-card-title { font-size:0.8rem; font-weight:600; color:var(--text-primary); line-height:1.3; margin-bottom:0.25rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
     .goal-card-meta { display:flex; gap:0.4rem; align-items:center; flex-wrap:wrap; }
     .priority-badge { font-size:0.7rem; padding:0.1rem 0.35rem; border-radius:4px; font-weight:600; }
-    .priority-1 { background:rgba(244,67,54,0.2); color:#ef5350; }
-    .priority-2 { background:rgba(255,152,0,0.2); color:#ffa726; }
-    .priority-3 { background:rgba(255,235,59,0.2); color:#ffee58; }
-    .priority-4 { background:rgba(76,175,80,0.2); color:#66bb6a; }
-    .priority-5 { background:rgba(158,158,158,0.2); color:#9e9e9e; }
+    .priority-1 { background:rgba(244,67,54,0.2); color:var(--on-light-red, #ef5350); }
+    .priority-2 { background:rgba(255,152,0,0.2); color:var(--on-light-amber, #ffa726); }
+    .priority-3 { background:rgba(255,235,59,0.2); color:var(--on-light-amber, #ffee58); }
+    .priority-4 { background:rgba(76,175,80,0.2); color:var(--on-light-green, #66bb6a); }
+    .priority-5 { background:rgba(158,158,158,0.2); color:var(--on-light-grey, #9e9e9e); }
     .due-badge { font-size:0.65rem; color:var(--text-muted); }
-    .due-badge.overdue { color:#ef5350; }
+    .due-badge.overdue { color:var(--on-light-red, #ef5350); }
 
     /* Progress bar */
     .progress-bar-mini { height:4px; background:var(--bg-tertiary); border-radius:2px; margin-top:0.35rem; overflow:hidden; }
@@ -52,12 +52,12 @@
     .archive-table th, .archive-table td { padding:0.6rem 0.8rem; text-align:left; border-bottom:1px solid var(--border-color); font-size:0.8rem; }
     .archive-table th { color:var(--text-muted); font-weight:600; text-transform:uppercase; font-size:0.7rem; }
     .archive-table tr:hover { background:var(--bg-secondary); }
-    .status-completed { color:#66bb6a; }
-    .status-cancelled { color:#78909c; }
-    .status-on_hold { color:#ab47bc; }
-    .status-paused { color:#ef5350; }
-    .status-active { color:#42a5f5; }
-    .status-pending { color:#ffa726; }
+    .status-completed { color:var(--on-light-green, #66bb6a); }
+    .status-cancelled { color:var(--on-light-grey, #78909c); }
+    .status-on_hold { color:var(--on-light-pink, #ab47bc); }
+    .status-paused { color:var(--on-light-red, #ef5350); }
+    .status-active { color:var(--on-light-blue, #42a5f5); }
+    .status-pending { color:var(--on-light-amber, #ffa726); }
 
     /* Quick Add Modal */
     .modal-overlay { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:1000; align-items:center; justify-content:center; }
@@ -270,7 +270,7 @@ async function loadBoard() {
                 try {
                     html += renderGoalCard(g, { view: 'board' });
                 } catch (cardErr) {
-                    html += `<div class="goal-card" style="color:#ef5350;font-size:0.75rem;">Error: ${escapeHtml(cardErr.message)}<br>${escapeHtml(g.title || g.goal_id || 'unknown')}</div>`;
+                    html += `<div class="goal-card" style="color:var(--on-light-red, #ef5350);font-size:0.75rem;">Error: ${escapeHtml(cardErr.message)}<br>${escapeHtml(g.title || g.goal_id || 'unknown')}</div>`;
                 }
             }
             container.innerHTML = html;
@@ -281,7 +281,7 @@ async function loadBoard() {
     } catch (err) {
         // Show error visually on the board
         const el = document.getElementById('cards-backlog');
-        if (el) el.innerHTML = `<div style="color:#ef5350;padding:1rem;font-size:0.8rem;">Board load error: ${escapeHtml(err.message)}</div>`;
+        if (el) el.innerHTML = `<div style="color:var(--on-light-red, #ef5350);padding:1rem;font-size:0.8rem;">Board load error: ${escapeHtml(err.message)}</div>`;
         console.error('loadBoard error:', err);
     }
 }

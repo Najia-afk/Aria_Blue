@@ -79,9 +79,9 @@
     gap: 4px;
 }
 
-.save-status.saved { color: #00d26a; }
-.save-status.unsaved { color: #ffc107; }
-.save-status.error { color: #ff4444; }
+.save-status.saved { color: var(--on-light-green, #00d26a); }
+.save-status.unsaved { color: var(--on-light-amber, #ffc107); }
+.save-status.error { color: var(--on-light-red, #ff4444); }
 
 /* ── Editor Area ─────────────────────────────────────────────── */
 .prompt-content {
@@ -295,10 +295,13 @@
         loadTemplateVars();
     });
 
+    const editorTheme = () => AriaColours.isLight() ? 'default' : 'material-darker';
+    window.addEventListener('aria-theme-changed', () => editor?.setOption('theme', editorTheme()));
+
     function initEditor() {
         editor = CodeMirror.fromTextArea(document.getElementById('promptEditor'), {
             mode: 'markdown',
-            theme: 'material-darker',
+            theme: editorTheme(),
             lineNumbers: true,
             lineWrapping: true,
             autofocus: true,

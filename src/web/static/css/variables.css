@@ -46,8 +46,7 @@
        --bg-primary since it needs transparency for the blur to show through. */
     --header-bg: rgba(20, 20, 28, 0.8);
 
-    /* Chart series palette — shared across both themes so data colors stay
-       consistent and legible regardless of light/dark background. Modeled
+    /* Chart series palette. White mode has darker values of the same hues. Modeled
        on the categorical palette used by financial dashboards (TokenLogic's
        Aave Financials): distinct hues at consistent saturation/lightness. */
     --chart-1: #3b82f6; /* blue */
@@ -113,8 +112,7 @@
    Applied via [data-theme="light"] on <html>, toggled by base.html's
    theme-toggle button (persisted to localStorage, applied pre-paint via
    an early inline script to avoid a flash of the wrong theme). Only the
-   tokens that actually differ between themes are redeclared here — accent
-   colors, chart palette, spacing/radius/typography/z-index stay the same
+   tokens that actually differ between themes are redeclared here — spacing/radius/typography/z-index stay the same
    in both themes. */
 [data-theme="light"] {
     --bg-primary: #e9edf3;
@@ -129,10 +127,14 @@
     --text-dim: #566277;
     /* S-191: on light surfaces the accent and the status colours are text too: 4.5:1 or more on each surface */
     --accent-primary: #4649cc;
+    --accent-secondary: #6d28d9;
     --accent-cyan: #0b6177;
-    --success: #046c4e;
+    --accent-pink: #be185d;
+    --accent-gradient: linear-gradient(135deg, #4f46e5 0%, #7c3aed 50%, #be185d 100%); /* white text on it: 5.7:1 or more */
+    --info: #1d4ed8;
+    --success: #065f46;
     --warning: #92400e;
-    --danger: #b91c1c;
+    --danger: #a31515;
     /* Text colours of components drawn for the dark theme, on a light surface: color: var(--on-light-x, <dark colour>) */
     --on-light-indigo: #3730a3;
     --on-light-cyan: #155e75;
@@ -140,8 +142,28 @@
     --on-light-green: #065f46;
     --on-light-blue: #1d4ed8;
     --on-light-amber: #92400e;
-    --on-light-red: #b91c1c;
+    --on-light-red: #a31515;
+    --on-light-pink: #be185d;
     --on-light-grey: #475569;
+    /* Surfaces of labels drawn dark for the dark theme: background: var(--light-tint-x, <dark colour>) */
+    --light-tint-green: #d1f0de;
+    --light-tint-cyan: #cdeaf2;
+    --light-tint-blue: #d9e5fb;
+    --light-tint-violet: #e8dffb;
+    --light-tint-amber: #f8e8c4;
+    --light-tint-red: #f9dada;
+    --light-tint-grey: #e1e6ee;
+    --shade: rgba(15, 23, 42, 0.05); /* a head row or a bar slightly darker than its surface */
+    --quiet: 0.8; /* what is off or without traffic: muted, and still readable */
+
+    --chart-1: #2563eb;
+    --chart-2: #15803d;
+    --chart-3: #b45309;
+    --chart-4: #9333ea;
+    --chart-5: #0e7490;
+    --chart-6: #dc2626;
+    --chart-7: #db2777;
+    --chart-8: #475569;
     --tint-text-l: 20%; /* lightness of text on a tinted chip whose hue is computed */
 
     --border-subtle: rgba(15, 23, 42, 0.06);

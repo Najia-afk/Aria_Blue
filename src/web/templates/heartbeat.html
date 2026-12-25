@@ -594,7 +594,7 @@
 
 .log-detail-badge.warn {
     background: rgba(245, 158, 11, 0.14);
-    color: #f59e0b;
+    color: var(--on-light-amber, #f59e0b);
 }
 
 /* Toast */
@@ -658,7 +658,7 @@
     display: flex; gap: 6px; margin-top: 10px; padding-top: 10px;
     border-top: 1px solid var(--border-subtle, #333);
 }
-.job-card.disabled { opacity: .55; }
+.job-card.disabled { opacity: var(--quiet, .55); }
 
 /* Loading */
 .loading {

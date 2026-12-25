@@ -59,6 +59,6 @@ if [ ! -d "${RUN_DIR}" ] || [ "${RUN_DIR%/*}" != "${BACKUP_ROOT}" ]; then
 fi
 # COPYFILE_DISABLE: macOS tar then adds no ._ entries, so the archive unpacks the same everywhere.
 # private_config.tar.gz holds the keys and stays in the snapshot: an export may be handed on.
-COPYFILE_DISABLE=1 tar -cf "${OUT}" --exclude private_config.tar.gz -C "${BACKUP_ROOT}" "${RUN_DIR##*/}"
+COPYFILE_DISABLE=1 tar -cf "${OUT}" --exclude 'private_config.tar.gz*' -C "${BACKUP_ROOT}" "${RUN_DIR##*/}"
 tar -tf "${OUT}" >/dev/null
 echo "Exported: ${OUT}"

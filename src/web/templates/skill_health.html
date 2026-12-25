@@ -54,7 +54,7 @@
     .stat-card h4 { font-size: 11px; color: var(--text-muted); text-transform: uppercase; margin-bottom: 4px; letter-spacing: 0.03em; }
     .stat-card .value { font-size: 24px; font-weight: 700; color: var(--text-primary); }
     .stat-card.green .value { color: var(--success); }
-    .stat-card.orange .value { color: #f59e0b; }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
     .stat-card.red .value { color: var(--danger); }
     .stat-card.blue .value { color: var(--accent-primary); }
 
@@ -81,11 +81,11 @@
     .health-dot.degraded { background: #f59e0b; box-shadow: 0 0 6px #f59e0b; }
     .health-dot.unhealthy { background: var(--danger); box-shadow: 0 0 6px var(--danger); }
 
-    .layer-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: rgba(139,92,246,0.15); color: #a78bfa; letter-spacing: 0.05em; flex-shrink: 0; }
-    .layer-badge.L0 { background: rgba(239,68,68,0.15); color: #ef4444; }
-    .layer-badge.L1 { background: rgba(59,130,246,0.15); color: #60a5fa; }
-    .layer-badge.L2 { background: rgba(16,185,129,0.15); color: #34d399; }
-    .layer-badge.L4 { background: rgba(107,114,128,0.15); color: #9ca3af; }
+    .layer-badge { font-size: 10px; font-weight: 700; padding: 1px 6px; border-radius: 4px; background: rgba(139,92,246,0.15); color: var(--on-light-violet, #a78bfa); letter-spacing: 0.05em; flex-shrink: 0; }
+    .layer-badge.L0 { background: rgba(239,68,68,0.15); color: var(--on-light-red, #ef4444); }
+    .layer-badge.L1 { background: rgba(59,130,246,0.15); color: var(--on-light-blue, #60a5fa); }
+    .layer-badge.L2 { background: rgba(16,185,129,0.15); color: var(--on-light-green, #34d399); }
+    .layer-badge.L4 { background: rgba(107,114,128,0.15); color: var(--on-light-grey, #9ca3af); }
 
     .score-badge {
         font-size: 13px;
@@ -93,9 +93,9 @@
         padding: 2px 10px;
         border-radius: 999px;
     }
-    .score-badge.healthy { background: rgba(34,197,94,0.15); color: #22c55e; }
-    .score-badge.degraded { background: rgba(245,158,11,0.15); color: #f59e0b; }
-    .score-badge.unhealthy { background: rgba(239,68,68,0.15); color: #ef4444; }
+    .score-badge.healthy { background: rgba(34,197,94,0.15); color: var(--on-light-green, #22c55e); }
+    .score-badge.degraded { background: rgba(245,158,11,0.15); color: var(--on-light-amber, #f59e0b); }
+    .score-badge.unhealthy { background: rgba(239,68,68,0.15); color: var(--on-light-red, #ef4444); }
 
     .health-card-stats { display: flex; gap: 14px; font-size: 12px; color: var(--text-secondary); margin-bottom: 6px; flex-wrap: wrap; }
     .health-card-stats span { display: flex; align-items: center; gap: 3px; }
@@ -124,7 +124,7 @@
     .pattern-card.critical { border-left-color: var(--danger); }
     .pattern-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; }
     .pattern-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
-    .pattern-count { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(239,68,68,0.15); color: #ef4444; }
+    .pattern-count { font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: rgba(239,68,68,0.15); color: var(--on-light-red, #ef4444); }
     .pattern-suggestion { font-size: 12px; color: var(--text-secondary); line-height: 1.5; margin-top: 4px; }
     .pattern-meta { font-size: 11px; color: var(--text-muted); margin-top: 6px; }
 

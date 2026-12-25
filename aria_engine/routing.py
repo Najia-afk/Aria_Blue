@@ -18,7 +18,7 @@ from sqlalchemy import select, update, func
 from sqlalchemy.ext.asyncio import AsyncEngine
 from db.models import EngineAgentState
 
-from aria_engine.config import EngineConfig
+from aria_engine.config import NO_STAND_IN, EngineConfig
 from aria_engine.exceptions import EngineError
 from aria_agents.scoring import (
     compute_pheromone as _compute_pheromone,
@@ -365,6 +365,8 @@ class EngineRouter:
                 chain.append({"agent_id": current_id, "model": model})
 
             # Step 2: Fallback model on the same agent
+            if fallback == NO_STAND_IN:
+                break
             if fallback and fallback != model:
                 chain.append({"agent_id": current_id, "model": fallback})
 

@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.5.0] — 2026-12-25 — Your computer, your models
+
 ### Added
 - An installer, `install.ps1` and `install.sh`: it looks at the computer, says which models fit, asks what you want on a page in the browser (or in
   the terminal), writes the settings file and starts her. It needs only Docker, also on Windows. Run it again to choose anew; secrets, ports and data
@@ -22,6 +26,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - The allowance of model requests stands with the models now; the jobs that failed have a page of their own under the schedule.
 - One Agents page without tabs: a tag says which agents are loaded, each card shows what the agent did and leads to its sessions and its prompt.
 - An agent you add on the Agents page can say what it is good for: then Aria hands it such work at once. Before, only you could talk to it.
+- The copy of your settings in a backup can be encrypted with a public key, so that the account that stores it cannot read it.
+- An agent can wait for its own model: with *Wait: no other model speaks for it* on the Agents page nobody steps in for it. Meant for one that speaks in public.
 - "Reset" for one agent, model or job, and "Reload from YAML" for jobs. What was edited in the app is marked and is no longer overwritten at a start.
 
 ### Removed
@@ -29,6 +35,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   you press *Delete* on the Agents page.
 
 ### Fixed
+- White mode: labels, tables, charts and the graphs in chats, roundtables and knowledge used the pale colours of the dark theme and could not be read. Charts and
+  graphs are adapted when they are drawn, also those of old conversations, and change at once with the theme.
 - When the free requests of the day were used up, a model outside that quota was not asked in that turn, and her own cycles were skipped although it could answer.
 - A free model of the same provider account, added in the app, did not count against the free requests of the day.
 - A model on a slow machine of your own was given up after 90 seconds, before it had read the prompt. It now has ten minutes (`LLM_LOCAL_TIMEOUT_SECONDS`).
@@ -36,6 +44,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - A chat, a job or a delegation used the main model and a temperature of 0.7, whatever the Agents page said of that agent. Now its model, temperature and
   length of answer count; what you choose in one chat still goes first. Work handed to an agent on a slow machine of your own was cut off after four
   minutes; it gets the time that machine needs to read the prompt.
+- An expired key was not noticed: her cycles started every 15 minutes, all failed, and the failures also locked out the models that work. Nothing is sent on a
+  key the provider refuses, the reason is shown, another model answers when there is one, and a new key is noticed by itself.
+- A draft could be offered to the publisher every day although its text was out already: the platform answered with the post that was recorded before, and that could
+  not be saved. The draft is put away under *unposted*.
+- `scripts/deploy_production.sh` deleted what Aria had written on the other machine: it now leaves `aria_memories/`, the vault and `instance/` alone.
 - When the model of one agent could not be reached, that agent failed although the main model was there. The main model steps in, except where that would send
   the work of a machine at home to the cloud.
 - A model server of your own was given a made-up price, which also counted towards the daily spending limit.

@@ -434,15 +434,12 @@ async def test_pacing_alone_never_refuses_a_request(world):
     assert await _ask_model(world, AGENT) == "ok"
 
 
-@pytest.mark.parametrize("case", ["no-key", "placeholder-key", "answer-without-the-counter"])
+@pytest.mark.parametrize("case", ["no-key", "answer-without-the-counter"])
 @pytest.mark.asyncio
 async def test_without_a_reported_limit_it_is_unknown_and_nothing_is_refused(world, monkeypatch, case):
     world.db.counts = {AGENT: 5000}
     if case == "no-key":
         monkeypatch.delenv("OPEN_ROUTER_KEY")
-    elif case == "placeholder-key":
-        monkeypatch.setenv("OPEN_ROUTER_KEY", "sk-or-v1-your-key-here")
-        world.provider.answer = (401, {"error": {"message": "No auth credentials found", "code": 401}})
     else:
         world.provider.answer = (200, {"data": {"label": "a-key-label", "usage": 0, "limit": None}})
 

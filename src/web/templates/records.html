@@ -45,7 +45,7 @@
         vertical-align: top;
     }
     .data-table th {
-        background: rgba(0,0,0,0.2);
+        background: var(--shade, rgba(0,0,0,0.2));
         font-weight: 600;
         color: var(--text-secondary);
         font-size: 11px;
@@ -78,8 +78,8 @@
     .pill-status-ok { background: rgba(34,197,94,0.18); color: var(--success); }
     .pill-status-err { background: rgba(239,68,68,0.18); color: var(--danger); }
     .pill-status-unk { background: rgba(148,163,184,0.2); color: var(--text-muted); }
-    .pill-skill { background: rgba(139,92,246,0.18); color: #c4b5fd; border:1px solid rgba(139,92,246,0.35); }
-    .pill-action { background: rgba(34,211,238,0.15); color: #67e8f9; border:1px solid rgba(34,211,238,0.35); }
+    .pill-skill { background: rgba(139,92,246,0.18); color: var(--on-light-violet, #c4b5fd); border:1px solid rgba(139,92,246,0.35); }
+    .pill-action { background: rgba(34,211,238,0.15); color: var(--on-light-cyan, #67e8f9); border:1px solid rgba(34,211,238,0.35); }
     .empty-state { text-align: center; padding: 26px 16px; color: var(--text-secondary); }
 </style>
 {% endblock %}

@@ -35,6 +35,8 @@ LINE_KEY = "allowance_line"   # chat_sessions.metadata: the line the server wrot
 REFUSED_KIND = "allowance_refused"   # call_kind of the usage row of a request that was not sent
 REFUSAL_MARK = "Allowance: not sent."
 SKIP_MARK = "Allowance: cycle not started."
+KEY_REFUSED = "key_refused"  # the rule of a block that stands because the provider does not know the key (any more)
+KEY_REFUSED_TEXT = "The provider refuses the key, it has expired or was withdrawn: nothing is sent until there is a new one."
 HOLD, ADVANCE = "hold", "advance"   # allowance_moves.kind: the keys of the catalog's allowance.moves.kinds (S-276)
 UNREAD = "Your allowance could not be read just now; nothing is skipped or refused because of that."
 DAY = 86400
@@ -230,14 +232,18 @@ def balance(settings: dict, report: dict | None, counts: dict, now: float, *,
     cycle = dict(cycle or {})
     limit = int(report["limit"]) if report and report.get("limit") else None
     blocked = blocked_until > now
-    held = f" The provider's quota is used up: nothing is sent before {_clock(blocked_until)}." if blocked else ""
+    refused = blocked and blocked_rule == KEY_REFUSED
+    held = "" if not blocked else f" {KEY_REFUSED_TEXT}" if refused else (
+        f" The provider's quota is used up: nothing is sent before {_clock(blocked_until)}.")
     out: dict[str, Any] = {
         "enforce": bool(settings.get("enforce")) and limit is not None, "limit": limit,
         "limit_read_at": report.get("read_at") if report else None, "cycle": cycle,
         "blocked_until": blocked_until if blocked else None, "blocked_rule": blocked_rule if blocked else None,
     }
     if limit is None:  # never zero: nothing is counted against anyone
-        out.update(basis="unknown", start=True, skip_text="", refusal="",
+        waits = refused and bool(settings.get("enforce"))
+        out.update(basis="unknown", enforce=waits, start=not waits, refusal="",
+                   skip_text=f"{SKIP_MARK}{held} No session was created and nothing failed." if waits else "",
                    text="The provider has not reported a daily limit (unknown): nothing is skipped or refused." + held)
         return out
 
@@ -469,7 +475,9 @@ class Allowance:
                     str(counter["url"]), {"Authorization": f"Bearer {api_key}"}, float(counter["timeout_seconds"]),
                 )
                 report = report_from_answer(body, counter.get("field"), _now()) if status == 200 else None
-                if report is None:
+                if status == 401:
+                    self._gateway.refuse_key(key)
+                elif report is None:
                     logger.info("Quota %s: the provider reported no counter (HTTP %s); the last report stands", key, status)
                 else:
                     self._report = report

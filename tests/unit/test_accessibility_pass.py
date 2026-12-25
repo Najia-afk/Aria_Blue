@@ -10,11 +10,10 @@ import pytest
 
 WEB = Path(__file__).resolve().parents[2] / "src" / "web"
 TEMPLATES, CSS = WEB / "templates", WEB / "static" / "css"
-# Pages whose components were coloured for the dark theme (review 5, Accessibility).
-RECOLOURED = ["memory_consolidation.html", "working_memory.html", "memory_cache.html",
-              "memory_explorer.html", "engine_chat.html", "engine_operations.html", "engine_roundtable.html"]
+PAGES = sorted(path.name for path in TEMPLATES.glob("*.html"))
 # Text colours that only read on a dark surface: pastels and light greys.
-DARK_ONLY = "c7d2fe a5b4fc 67e8f9 c4b5fd a78bfa 6ee7b7 93c5fd 60a5fa fbbf24 ffc107 ffd93d ffd27d cbd5e1 9ca3af 00d26a".split()
+DARK_ONLY = ("c7d2fe a5b4fc 67e8f9 c4b5fd a78bfa 6ee7b7 93c5fd 60a5fa fbbf24 ffc107 ffd93d ffd27d cbd5e1 9ca3af 00d26a "
+             "f59e0b 22c55e 10b981 4ade80 34d399 86efac fde047 facc15 f87171 fca5a5 ef4444 a855f7 8b5cf6 06b6d4 94a3b8 e0e0e0").split()
 FIELDS = ["engine_chat.html", "memories.html", "thoughts.html", "working_memory.html", "memory_explorer.html", "memory_search.html"]
 
 
@@ -37,13 +36,22 @@ def light_theme():
 def test_every_text_colour_of_the_light_theme_reads_at_4_5_to_1_on_each_light_surface():
     theme = light_theme()
     text = [name for name in theme if name.startswith(("--text-", "--on-light-"))
-            or name in ("--accent-primary", "--accent-cyan", "--success", "--warning", "--danger")]
-    assert len(text) == 17  # four text tokens, the accent, cyan, three status colours, eight counterparts
+            or name in ("--accent-primary", "--accent-secondary", "--accent-pink", "--accent-cyan",
+                        "--success", "--warning", "--danger", "--info")]
+    assert len(text) == 21  # four text tokens, four accents, four status colours, nine counterparts
     for surface in ("--bg-primary", "--bg-secondary", "--bg-tertiary"):
         low = {name: round(contrast(theme[name], theme[surface]), 2) for name in text if contrast(theme[name], theme[surface]) < 4.5}
         assert low == {}, surface
     solid = re.search(r"--accent-solid:\s*(#[0-9a-fA-F]{6})", (CSS / "variables.css").read_text()).group(1)
     assert contrast("#ffffff", solid) >= 4.5 and contrast("#ffffff", theme["--accent-primary"]) >= 4.5
+
+
+def test_a_label_on_a_tint_and_the_data_of_a_chart_are_seen_in_the_light_theme():
+    theme = light_theme()
+    tints = [name.removeprefix("--light-tint-") for name in theme if name.startswith("--light-tint-")]
+    assert len(tints) == 7
+    assert [one for one in tints if contrast(theme[f"--light-tint-{one}"], theme[f"--on-light-{one}"]) < 4.5] == []
+    assert [n for n in range(1, 9) if contrast(theme[f"--chart-{n}"], theme["--bg-secondary"]) < 3] == []
 
 
 def test_light_surfaces_reduce_glare_without_sacrificing_contrast():
@@ -52,11 +60,11 @@ def test_light_surfaces_reduce_glare_without_sacrificing_contrast():
         assert 0.75 <= luminance(theme[surface]) <= 0.92, surface
 
 
-@pytest.mark.parametrize("name", RECOLOURED)
+@pytest.mark.parametrize("name", PAGES)
 def test_a_text_colour_drawn_for_the_dark_theme_has_its_counterpart_for_the_light_one(name):
     page = (TEMPLATES / name).read_text()
     bare = re.findall(r"(?<![-\w])color:\s*#(?:%s)\b" % "|".join(DARK_ONLY), page, re.I)
-    assert bare == [] and "var(--on-light-" in page
+    assert bare == []
 
 
 def test_a_chip_whose_hue_is_computed_takes_the_lightness_of_its_text_from_the_theme():

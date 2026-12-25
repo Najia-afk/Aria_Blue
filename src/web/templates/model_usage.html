@@ -47,7 +47,7 @@
         padding: 2px 7px;
         border-radius: 10px;
         background: rgba(124,58,237,0.15);
-        color: #a855f7;
+        color: var(--on-light-violet, #a855f7);
         font-weight: 700;
     }
     .tab-panel { display: none; }
@@ -70,8 +70,8 @@
     .stat-card .value { font-size: 22px; font-weight: 700; color: var(--text-primary); }
     .stat-card.blue .value { color: var(--accent-blue); }
     .stat-card.green .value { color: var(--success); }
-    .stat-card.purple .value { color: #a855f7; }
-    .stat-card.orange .value { color: #f59e0b; }
+    .stat-card.purple .value { color: var(--on-light-violet, #a855f7); }
+    .stat-card.orange .value { color: var(--on-light-amber, #f59e0b); }
     /* S-185: "not available" is words, not a figure; readable in both themes. */
     .stat-card .value.unavailable { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
     .stats-sub { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
@@ -120,7 +120,7 @@
         font-size: 13px;
     }
     .data-table th {
-        background: rgba(0,0,0,0.2);
+        background: var(--shade, rgba(0,0,0,0.2));
         font-weight: 600;
         color: var(--text-secondary);
         font-size: 11px;
@@ -133,7 +133,7 @@
     .provider-badge {
         display: inline-block; padding: 2px 8px;
         background: rgba(124,58,237,0.15); border-radius: 10px;
-        font-size: 11px; color: #a855f7;
+        font-size: 11px; color: var(--on-light-violet, #a855f7);
     }
     .success-badge {
         display: inline-block; padding: 2px 8px;
@@ -146,7 +146,7 @@
         border-radius: 8px; font-size: 10px; font-weight: 600; margin-left: 4px;
     }
     .source-badge.litellm { background: rgba(0,212,255,0.15); color: var(--accent-blue); }
-    .source-badge.skills { background: rgba(124,58,237,0.15); color: #a855f7; }
+    .source-badge.skills { background: rgba(124,58,237,0.15); color: var(--on-light-violet, #a855f7); }
     .source-badge.merged { background: rgba(34,197,94,0.15); color: var(--success); }
 
     .empty-state { text-align: center; padding: 50px 20px; color: var(--text-secondary); }

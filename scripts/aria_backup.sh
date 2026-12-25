@@ -164,6 +164,15 @@ done
 if [ "${#private[@]}" -gt 0 ]; then
     (umask 077 && tar -czf "${RUN_DIR}/private_config.tar.gz" --exclude '*.tmp' -C "${ARIA_DIR}" "${private[@]}")
     tar -tzf "${RUN_DIR}/private_config.tar.gz" >/dev/null
+    # With a public key beside the backups, only its owner reads this copy: not this Mac, not the NAS account.
+    if [ -f "${VAULT_DIR}/backup_public.pem" ]; then
+        openssl smime -encrypt -binary -aes256 -outform DER -in "${RUN_DIR}/private_config.tar.gz" \
+            -out "${RUN_DIR}/private_config.tar.gz.enc" "${VAULT_DIR}/backup_public.pem"
+        [ -s "${RUN_DIR}/private_config.tar.gz.enc" ]
+        rm "${RUN_DIR}/private_config.tar.gz"
+    else
+        echo "[$(date -Iseconds)] NOTE: ${VAULT_DIR}/backup_public.pem is not there; private_config.tar.gz is not encrypted."
+    fi
 fi
 
 # Also create a lightweight JSON export for quick inspection.
@@ -287,9 +296,11 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
                 if [ -f "${local_run}/aria_memories.tar.gz" ]; then
                     files+=(./aria_memories.tar.gz)
                 fi
-                if [ -f "${local_run}/private_config.tar.gz" ]; then
-                    files+=(./private_config.tar.gz)
-                fi
+                for private_copy in private_config.tar.gz private_config.tar.gz.enc; do
+                    if [ -f "${local_run}/${private_copy}" ]; then
+                        files+=("./${private_copy}")
+                    fi
+                done
                 if [ ! -L "${remote_run}" ] &&
                     rsync -rt --ignore-existing "${local_run}/" "${remote_run}/" &&
                     (cd "${local_run}" && shasum -a 256 ./*.sql.gz "${files[@]}") |
@@ -356,9 +367,7 @@ if [ "${NAS_BACKUP_ENABLED:-false}" = "true" ]; then
             if [ -f "${local_run}/aria_memories.tar.gz" ]; then
                 rm "${local_run}/aria_memories.tar.gz"
             fi
-            if [ -f "${local_run}/private_config.tar.gz" ]; then
-                rm "${local_run}/private_config.tar.gz"
-            fi
+            rm -f "${local_run}/private_config.tar.gz" "${local_run}/private_config.tar.gz.enc"
             rm -f "${local_run}/SHA256SUMS"
             rm "${local_run}/.nas-verified"
             rmdir "${local_run}"

@@ -134,10 +134,10 @@
     text-transform: uppercase;
 }
 
-.status-badge.up { background: rgba(0,210,106,0.15); color: #00d26a; }
-.status-badge.warn { background: rgba(255,193,7,0.15); color: #ffc107; }
-.status-badge.err { background: rgba(255,68,68,0.15); color: #ff4444; }
-.status-badge.off { background: rgba(136,136,136,0.15); color: #888; }
+.status-badge.up { background: rgba(0,210,106,0.15); color: var(--on-light-green, #00d26a); }
+.status-badge.warn { background: rgba(255,193,7,0.15); color: var(--on-light-amber, #ffc107); }
+.status-badge.err { background: rgba(255,68,68,0.15); color: var(--on-light-red, #ff4444); }
+.status-badge.off { background: rgba(136,136,136,0.15); color: var(--on-light-grey, #888); }
 
 .subsystem-metrics {
     display: flex;
@@ -231,7 +231,7 @@
 .error-item-source {
     font-size: 0.75rem;
     font-weight: 600;
-    color: #ff4444;
+    color: var(--on-light-red, #ff4444);
 }
 
 .error-item-time {
