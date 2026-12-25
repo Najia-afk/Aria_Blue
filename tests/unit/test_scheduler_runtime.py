@@ -511,38 +511,6 @@ async def test_a_job_gets_the_time_of_the_slow_machine_that_may_answer_it(monkey
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("at_home, together", [(True, 1), (False, 2)])
-async def test_jobs_that_a_machine_at_home_answers_run_one_after_the_other_and_the_wait_is_not_their_time(monkeypatch, at_home, together):
-    scheduler = EngineScheduler.__new__(EngineScheduler)
-    scheduler._job_semaphore, scheduler._home_turn = asyncio.Semaphore(5), asyncio.Lock()
-    now, most = 0, 0
-
-    async def turn(**_):
-        nonlocal now, most
-        now += 1
-        most = max(most, now)
-        await asyncio.sleep(0.6)
-        now -= 1
-        return {}
-
-    ended = []
-    monkeypatch.setattr("aria_engine.scheduler.runs", MagicMock(open_run=AsyncMock(), end_run=AsyncMock()))
-    for name, value in {"_allowance_skip": "", "_delivery_plan": (None, ""), "_slow_start": (0, at_home), "_write_heartbeat_log": None,
-                        "_run_redo_steps": None}.items():
-        setattr(scheduler, name, AsyncMock(return_value=value))
-    scheduler._run_store, scheduler._dispatch_to_agent = MagicMock(), turn
-
-    async def state(job_id, **fields):
-        ended.append(fields.get("status"))
-
-    scheduler._update_job_state = state
-    await asyncio.gather(*(scheduler._execute_job(
-        job_id=name, agent_id="aria", payload_type="prompt", payload="go", session_mode="isolated", max_duration=1, retry_count=0,
-        manual=True) for name in ("one", "two")))
-    assert most == together and ended.count("success") == 2  # one second each: the second did not run out while it waited
-
-
-@pytest.mark.asyncio
 async def test_failed_prompt_session_is_retained():
     scheduler = EngineScheduler.__new__(EngineScheduler)
     http = MagicMock()

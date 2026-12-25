@@ -11,7 +11,6 @@ Features:
 - Dynamic job management (add/remove/update at runtime)
 """
 import asyncio
-import contextlib
 import json
 import logging
 import re
@@ -393,7 +392,6 @@ class EngineScheduler:
         self._scheduler: AsyncScheduler | None = None
         self._running = False
         self._job_semaphore = asyncio.Semaphore(MAX_CONCURRENT_JOBS)
-        self._home_turn = asyncio.Lock()  # a machine at home answers one at a time: jobs do not wait there on their own time
         # ORM session maker for queries that need mapped instances
         self._session_factory = async_sessionmaker(
             self._db_engine, expire_on_commit=False,
@@ -866,10 +864,8 @@ class EngineScheduler:
                 await self._record_skip(job_id, job_name, skip_reason)
                 await runs.record_skipped(self._run_store(), job_id=job_id, agent_id=agent_id, reason=skip_reason)
                 return
-            at_home = False
             if payload_type == "prompt":
-                more, at_home = await self._slow_start(agent_id, model)
-                max_duration += more
+                max_duration += await self._slow_start(agent_id, model)
             attempt = 0
             max_attempts = retry_count + 1
             last_error: str | None = None
@@ -896,20 +892,19 @@ class EngineScheduler:
                         owner_delivery.owner_chat()  # a wrong chat number is said before a turn is spent on it
 
                     # Execute with timeout
-                    async with self._home_turn if at_home else contextlib.nullcontext():
-                        dispatch_result = await asyncio.wait_for(
-                            self._dispatch_to_agent(
-                                job_id=job_id,
-                                agent_id=agent_id,
-                                payload_type=payload_type,
-                                payload=payload,
-                                session_mode=session_mode,
-                                model=model,
-                                job_name=resolve_cron_job_display_name(job_name, job_id),
-                                execution_timeout=max_duration,
-                            ),
-                            timeout=max_duration,
-                        ) or {}
+                    dispatch_result = await asyncio.wait_for(
+                        self._dispatch_to_agent(
+                            job_id=job_id,
+                            agent_id=agent_id,
+                            payload_type=payload_type,
+                            payload=payload,
+                            session_mode=session_mode,
+                            model=model,
+                            job_name=resolve_cron_job_display_name(job_name, job_id),
+                            execution_timeout=max_duration,
+                        ),
+                        timeout=max_duration,
+                    ) or {}
                     delivered = await self._deliver(job_id, delivery, dispatch_result) if delivery else ""
                     await runs.end_run(self._run_store(), runs.outcome_of(dispatch_result))
 
@@ -1141,18 +1136,17 @@ class EngineScheduler:
                 step = await resp.json()
         return step if isinstance(step, dict) else {}
 
-    async def _slow_start(self, agent_id: str, model: str) -> tuple[int, bool]:
-        """(seconds on top of the job's own limit when a machine at home may have to answer, whether one will).
-        It reads the whole prompt before its first word, and may still be busy with other work."""
+    async def _slow_start(self, agent_id: str, model: str) -> int:
+        """Seconds on top of the job's own limit when a machine at home may have to answer: it reads the
+        whole prompt before its first word, and may still be busy with other work."""
         from aria_engine.llm_gateway import slow_start_of_agent
 
         try:
             async with self._session_factory() as db:
-                seconds, at_home = await slow_start_of_agent(db, self.config, agent_id, model)
-            return int(seconds), at_home
+                return int((await slow_start_of_agent(db, self.config, agent_id, model))[0])
         except Exception as exc:
             logger.warning("Job of %s keeps its own time limit: %s", agent_id, exc)
-            return 0, False
+            return 0
 
     async def _run_redo_steps(self, editor: str, max_duration: int) -> None:
         """After a job of ``editor``: run what follows a draft its editor check refused today.

@@ -26,7 +26,7 @@ A slow machine showed problems nobody had seen while the cloud was fast:
 - The clock stood at the end of her instructions. One changed minute made the machine read everything again, tens of
   thousands of words. The clock now stands before the question. A next cycle begins in about a minute instead of eighteen.
 - The model thought before every small answer. That can be switched off for a model.
-- Jobs waited for each other until their time was over. At home they now run one after the other.
+- Jobs ended before a slow machine had read their text. They get more time now.
 
 ## The day the key expired
 
