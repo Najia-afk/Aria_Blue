@@ -6,6 +6,7 @@ default: joining them is a change of value, decided by the operator, not a move.
 """
 
 import os
+from pathlib import Path
 
 DEFAULTS: dict[str, str | None] = {
     "ARIA_API_URL": "http://aria-api:8000/api",
@@ -24,3 +25,10 @@ DEFAULTS: dict[str, str | None] = {
 def env(name: str) -> str | None:
     """The value of a variable of DEFAULTS: the environment's, else its one default."""
     return os.environ.get(name, DEFAULTS[name])
+
+
+def memories_root() -> Path:
+    """The one folder Aria writes in. The containers mount it at two places: the API at /aria_memories."""
+    named = os.environ.get("ARIA_MEMORIES_PATH")
+    places = [Path(named)] if named else [Path("/app/aria_memories"), Path("/aria_memories")]
+    return next((place for place in places if place.is_dir()), Path("aria_memories"))

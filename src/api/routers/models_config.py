@@ -109,7 +109,18 @@ async def api_models_available():
     Returns ``{"models": [...]}``, each entry carrying ``provider``,
     ``id``, ``name``, ``tier``, context info and capability flags so
     the frontend can group by provider without extra transformation.
+    ``embedding`` marks a model that makes vectors and cannot chat; ``ready``
+    is false while the key it needs is missing.
     """
+    from aria_models.loader import get_model_entry
+    from routers.models_crud import _key_is_there
+
+    def marks(model_id: str, key: str | None) -> dict[str, bool]:
+        return {
+            "embedding": (get_model_entry(model_id) or {}).get("type") == "embedding",
+            "ready": not key or _key_is_there(key),
+        }
+
     # ── Try DB first ─────────────────────────────────────────────
     try:
         from db.models import LlmModelEntry
@@ -142,6 +153,7 @@ async def api_models_available():
                         "display_name": r.name,
                         "cost_input": float(r.cost_input or 0),
                         "cost_output": float(r.cost_output or 0),
+                        **marks(r.id, r.litellm_api_key),
                     }
                     for r in rows
                 ]
@@ -171,6 +183,7 @@ async def api_models_available():
             "thinking": entry.get("reasoning", False),
             "vision": "image" in entry.get("input", []),
             "display_name": entry.get("name", model_id),
+            **marks(model_id, litellm_cfg.get("api_key")),
         })
 
     return {"models": models_list, "source": "yaml"}

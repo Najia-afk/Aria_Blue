@@ -466,7 +466,7 @@ async def test_sync_keeps_app_managed_skills_even_when_tickets_is_declared(agent
     import agents_sync
 
     monkeypatch.setenv("ARIA_SKILL_AUTO_WIRE", auto_wire)
-    selected = {"analyst", "aria-local", "aria_talk", "creator", "devops", "memory", "rpg_master"}
+    selected = {"analyst", "aria_talk", "creator", "devops", "memory", "rpg_master"}
     declared = agents_sync._parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
     for agent in declared:
         if agent["agent_id"] in selected:

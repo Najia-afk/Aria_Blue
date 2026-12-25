@@ -21,6 +21,8 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
+import agents_sync
+
 logger = logging.getLogger("aria.api.agents_crud")
 
 router = APIRouter(tags=["Agents DB"])
@@ -45,6 +47,7 @@ class AgentCreate(BaseModel):
     timeout_seconds: int = 600
     rate_limit: dict = Field(default_factory=dict)
     metadata: dict = Field(default_factory=dict)
+    good_for: str = Field(default="", max_length=300, description="What Aria can hand to it; empty: only the owner talks to it")
 
 
 class AgentUpdate(BaseModel):
@@ -64,6 +67,7 @@ class AgentUpdate(BaseModel):
     timeout_seconds: int | None = None
     rate_limit: dict | None = None
     metadata: dict | None = None
+    good_for: str | None = Field(default=None, max_length=300)
 
 
 class AgentResponse(BaseModel):
@@ -90,6 +94,8 @@ class AgentResponse(BaseModel):
     last_active_at: str | None
     app_managed: bool = False
     metadata: dict
+    good_for: str = ""
+    in_file: bool = False  # aria_mind/AGENTS.md declares it: what it is good for is written there
     created_at: str | None
     updated_at: str | None
 
@@ -105,8 +111,34 @@ async def _get_db():
         yield db
 
 
+def _declared_in_file(agent_id: str) -> dict[str, Any] | None:
+    declared = agents_sync.declared_agents().get(agent_id)
+    return None if declared is None or declared.get("in_app") else declared
+
+
+def _set_good_for(row, text: str) -> None:
+    """Make an agent of the owner one Aria can hand work to, or take that back."""
+    declared, text = _declared_in_file(row.agent_id), " ".join(text.split())
+    if declared is not None:
+        if text != declared.get("good_for", ""):
+            raise HTTPException(409, f"What '{row.agent_id}' is good for is written in aria_mind/AGENTS.md. Nothing was changed.")
+        return
+    held = dict(row.metadata_json or {})
+    if text:
+        held = {"mind_files": agents_sync.MIND_FILES, **held, "added": {**held.get("added", {}), "good_for": text}}
+    else:
+        held.pop("added", None)
+    row.metadata_json = held
+
+
 async def _reload_pool(request: Request | None) -> None:
-    """Give the change to the agents in memory: a roundtable or a swarm uses those, not the rows."""
+    """Give the change to the agents in memory: a roundtable or a swarm uses those, not the rows,
+    and Aria hands work to the ones that say what they are good for."""
+    try:
+        async for db in _get_db():
+            await agents_sync.load_added(db)
+    except Exception as exc:
+        logger.warning("Added agents not read again: %s", exc)
     pool = getattr(request.app.state, "agent_pool", None) if request is not None else None
     if pool is not None:
         try:
@@ -127,7 +159,10 @@ def _dt_iso_utc(value: datetime | None) -> str | None:
 
 
 def _row_to_response(row) -> AgentResponse:
+    declared = _declared_in_file(row.agent_id)
     return AgentResponse(
+        good_for=(declared or (row.metadata_json or {}).get("added") or {}).get("good_for", ""),
+        in_file=declared is not None,
         agent_id=row.agent_id,
         display_name=row.display_name or "",
         agent_type=getattr(row, "agent_type", None) or "agent",
@@ -269,8 +304,14 @@ async def create_agent_db(body: AgentCreate, request: Request = None):
             rate_limit=body.rate_limit,
             metadata_json=body.metadata,
         )
+        _set_good_for(row, body.good_for)
         db.add(row)
         await db.commit()
+        registry = getattr(request.app.state, "tool_registry", None) if request is not None else None
+        if registry is not None:  # the skills every agent has, which the others get at the start
+            import installed_modules
+            from db import AsyncSessionLocal
+            await installed_modules.wire_agent_skills(registry, AsyncSessionLocal)
         await _reload_pool(request)
         await db.refresh(row)
         return _row_to_response(row)
@@ -297,8 +338,11 @@ async def update_agent_db(agent_id: str, body: AgentUpdate, request: Request = N
         _keep_isolation(row, updates)
         if "metadata" in updates:
             updates["metadata_json"] = updates.pop("metadata")
+        good_for = updates.pop("good_for", None)
         for key, value in updates.items():
             setattr(row, key, value)
+        if good_for is not None:
+            _set_good_for(row, good_for)
         row.app_managed = True
         row.updated_at = datetime.now(timezone.utc)
         await db.commit()
@@ -463,9 +507,8 @@ async def sync_agents_from_md(request: Request, force: bool = False, agent_id: s
         from .db import AsyncSessionLocal
 
     if agent_id is not None:
-        from agents_sync import declared_agents
         from db.models import EngineAgentState
-        if agent_id not in declared_agents():
+        if _declared_in_file(agent_id) is None:
             raise HTTPException(404, f"'{agent_id}' is not in AGENTS.md. Nothing was changed.")
         async with AsyncSessionLocal() as db:
             if (row := (await db.execute(select(EngineAgentState).where(EngineAgentState.agent_id == agent_id))).scalar_one_or_none()) is not None:

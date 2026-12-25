@@ -5,6 +5,7 @@ import gzip
 import os
 import sys
 import uuid
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -190,7 +191,7 @@ def test_legacy_bdbe_data_upgrades_in_order_then_supports_normal_chat(legacy_dat
 
 @pytest.mark.parametrize("privacy", ["normal", "private"])
 def test_actual_claim_lock_recovery_and_child_privacy(real_database, privacy):
-    from db.models import EngineChatMessage, EngineChatSession, TicketQueueEntry
+    from db.models import EngineAgentState, EngineChatMessage, EngineChatSession, TicketQueueEntry
     from routers import ticket_queue
 
     async def scenario():
@@ -201,6 +202,7 @@ def test_actual_claim_lock_recovery_and_child_privacy(real_database, privacy):
                    "model": None, "session_id": None, "parent_owner": "owner",
                    "parent_sensitivity": "personal"}
         async with factory() as db:
+            db.add(EngineAgentState(agent_id="creator", model="litellm/sentiment_local", temperature=0.0, max_tokens=700))
             db.add(EngineChatSession(id=parent_id, agent_id="aria", privacy_mode=privacy,
                                      owner_id="owner", sensitivity="personal", status="active"))
             db.add(TicketQueueEntry(id=entry_id, entry_kind="chat", queued_by="aria",
@@ -228,6 +230,9 @@ def test_actual_claim_lock_recovery_and_child_privacy(real_database, privacy):
             entry = await db.get(TicketQueueEntry, entry_id)
             child = await db.get(EngineChatSession, entry.session_id)
             assert entry.state == "claimed" and entry.attempts == 1
+            # What the Agents page says of it, and the time a model at home needs to read the prompt.
+            assert (child.model, child.temperature, child.max_tokens) == ("sentiment_local", 0.0, 700)
+            assert claimed[0]["timeout_seconds"] > 600 and entry.lease_expires_at - entry.claimed_at > timedelta(seconds=claimed[0]["timeout_seconds"])
             assert child.privacy_mode == privacy and child.metadata_json["started_by_session"] == str(parent_id)
             assert child.active_turns == {str(entry.reserved_turn_id): "running"}
             if privacy == "private":

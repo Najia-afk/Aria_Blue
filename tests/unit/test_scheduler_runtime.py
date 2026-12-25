@@ -743,3 +743,24 @@ async def test_run_now_says_that_somebody_asked():
     assert await scheduler.trigger_job("off") is True
     await asyncio.sleep(0)
     assert scheduler._execute_job.call_args.kwargs["manual"] is True
+
+
+@pytest.mark.asyncio
+async def test_the_history_of_a_job_is_its_runs_also_the_failed_and_the_open_one():
+    started = datetime(2026, 12, 24, 12, tzinfo=timezone.utc)
+    rows = [
+        SimpleNamespace(id=number, session_id=None, provider_requests=1, started_at=started, outcome=outcome, error=error,
+                        ended_at=outcome and started + timedelta(seconds=18))
+        for number, (outcome, error) in enumerate([(None, None), ("success", None), ("failed", "no model")])
+    ]
+    session = MagicMock(execute=AsyncMock(return_value=MagicMock(**{"scalars.return_value.all.return_value": rows})))
+    session.__aenter__, session.__aexit__ = AsyncMock(return_value=session), AsyncMock(return_value=False)
+    scheduler = EngineScheduler.__new__(EngineScheduler)
+    scheduler._session_factory = lambda: session
+
+    with patch("aria_engine.scheduler.runs.runs_of_job"):
+        history = await scheduler.get_job_history("work_cycle")
+
+    assert [(one["success"], one["details"]["outcome"], one["duration_ms"]) for one in history] == [
+        (None, "running", None), (True, "success", 18000), (False, "failed", 18000)]
+    assert history[2]["details"]["error"] == "no model"

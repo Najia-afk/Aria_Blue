@@ -178,3 +178,11 @@ def test_the_generated_route_file_serves_every_setup():
     raw = yaml.safe_load(loader.CATALOG_PATH.read_text(encoding="utf-8"))
     routed = {entry["model_name"] for entry in generate_model_list(raw)}
     assert {m for setup in raw["setups"].values() for m in setup.get("models") or []} <= routed
+
+
+@pytest.mark.parametrize("fields, price", [
+    ({}, 0.0), ({"tier": "paid", "cost_input": 2.5}, 2.5e-06), ({"tier": "paid"}, None),
+])
+def test_the_service_makes_up_no_price_for_a_model_that_costs_nothing(fields, price):
+    route = catalog_overlay._route(_row("mine", **fields))
+    assert route["litellm_params"].get("input_cost_per_token") == price

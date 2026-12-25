@@ -109,6 +109,7 @@ NAVIGATION = (
         _family(
             '🧮 Models',
             _link('🧮 Models', '/models'),
+            _link('🎟️ Allowance', '/operations/allowance/'),
             _link('🧩 Modules', '/modules'),
         ),
         _link('🗨️ Sessions', '/sessions'),
@@ -131,7 +132,7 @@ NAVIGATION = (
         _family(
             '⏰ Schedule',
             _link('⏰ Cron jobs', '/operations/cron/'),
-            _link('🎟️ Allowance and failed jobs', '/operations/allowance/'),
+            _link('⚠️ Failed jobs', '/operations/failed-jobs/'),
         ),
         _family(
             '🩺 Health',
@@ -897,9 +898,8 @@ def create_app():
     @app.route('/agents')
     @app.route('/agents/')
     def agents_page():
-        """The one Agents page: the Agent Manager, with what the pool holds and its performance as tabs."""
-        tab = request.args.get('tab')
-        return render_template('agent_manager.html', tab=tab if tab in ('loaded', 'performance') else 'agents')
+        """The one Agents page: a card for each agent, with a tag when it is loaded and what it did."""
+        return render_template('agent_manager.html')
 
     @app.route('/swarm-recap')
     @app.route('/swarm-recap/')
@@ -911,8 +911,8 @@ def create_app():
     @app.route('/agent-dashboard')
     @app.route('/agent-dashboard/')
     def agent_dashboard_page():
-        """The performance block is a tab of the Agents page."""
-        return redirect('/agents?tab=performance', code=301)
+        """How the agents do stands on their cards on the Agents page."""
+        return redirect('/agents', code=301)
 
     @app.route('/rate-limits')
     def rate_limits():
@@ -940,8 +940,8 @@ def create_app():
 
     @app.route('/operations/agents/')
     def operations_agents():
-        """What the pool holds is a tab of the Agents page."""
-        return redirect('/agents?tab=loaded', code=301)
+        """What the pool holds is a tag on the cards of the Agents page."""
+        return redirect('/agents', code=301)
 
     @app.route('/operations/agents/<agent_id>/prompt')
     def operations_agent_prompt(agent_id):
@@ -954,8 +954,14 @@ def create_app():
     @app.route('/operations/allowance')
     @app.route('/operations/allowance/')
     def operations_allowance():
-        """Today's allowance, and the jobs that failed or were skipped with their reason (S-183)."""
-        return render_template('engine_allowance.html')
+        """Today's allowance of model requests (S-183)."""
+        return render_template('engine_allowance.html', part='allowance')
+
+    @app.route('/operations/failed-jobs')
+    @app.route('/operations/failed-jobs/')
+    def operations_failed_jobs():
+        """The jobs that failed or were skipped, with their reason (S-183)."""
+        return render_template('engine_allowance.html', part='jobs')
 
     @app.route('/operations/focus/')
     @app.route('/operations/focus')

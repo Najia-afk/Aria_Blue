@@ -79,7 +79,7 @@ stated:
      source: "https://huggingface.co/google/embeddinggemma-2",
      read: "2026-12-19"}
   - {kind: model, name: ollama_embedding, licence: Apache-2.0,
-     source: "https://huggingface.co/nomic-ai/nomic-embed-text-v1.5",
+     source: "https://huggingface.co/Qwen/Qwen3-Embedding-0.6B",
      read: "2026-12-19"}
   - {kind: model, name: strata_chat, licence: Apache-2.0,
      source: "https://huggingface.co/Qwen/Qwen4-35B-A3B",

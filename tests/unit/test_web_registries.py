@@ -43,9 +43,8 @@ def test_the_heartbeat_page_types_no_job_name():
 
 
 def test_the_focus_select_of_an_agent_is_filled_from_the_focus_profiles():
-    page = PAGES["engine_agents_mgmt.html"]
-    select = page[page.index('<select id="panelFocusType">'):]
-    assert re.findall(r'<option value="([^"]*)"', select[:select.index("</select>")]) == [""]
-    assert "fetch(`${API}/focus`)" in page
-    filled = page[page.index("function addFocusOption"):page.index("async function loadFocusOptions")]
-    assert "textContent" in filled and "innerHTML" not in filled
+    page = PAGES["agent_manager.html"]
+    for name in ("fFocus", "filterFocus"):
+        select = page[page.index(f'<select id="{name}"'):]
+        assert re.findall(r'<option value="([^"]*)"', select[:select.index("</select>")]) == [""]
+    assert "fetch(`${API}/engine/focus`)" in page

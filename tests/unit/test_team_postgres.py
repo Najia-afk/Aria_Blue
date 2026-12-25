@@ -149,6 +149,35 @@ def test_an_agent_gets_no_skill_that_no_delegate_holds(world):
     asyncio.run(run())
 
 
+def test_an_agent_of_the_owner_is_handed_work_when_it_says_what_for_and_is_not_hers_to_retire(world, monkeypatch):
+    from fastapi import HTTPException
+    from routers import agents_crud
+
+    async def database():
+        async with world.factory() as db:
+            yield db
+
+    monkeypatch.setattr(agents_crud, "_get_db", database)
+
+    async def run():
+        await world.start()
+        made = await agents_crud.create_agent_db(agents_crud.AgentCreate(agent_id="translator", model="m", good_for=" letters  in French "))
+        assert (made.good_for, made.in_file) == ("letters in French", False)
+        there = world.team()["translator"]
+        assert there["delegate_focus"] == ["translator"] and there["mind_files"] and not there["added"]
+        assert (await world.call("DELETE", "/translator")).status_code == 404
+
+        await agents_crud.disable_agent("translator")
+        assert "translator" not in world.team()
+        await agents_crud.enable_agent("translator")
+        assert "translator" in world.team()
+        assert (await agents_crud.update_agent_db("translator", agents_crud.AgentUpdate(good_for=""))).good_for == ""
+        assert "translator" not in world.team()
+
+        with pytest.raises(HTTPException, match="409"):
+            await agents_crud.update_agent_db("creator", agents_crud.AgentUpdate(good_for="something else"))
+    asyncio.run(run())
+
 def test_her_jobs_and_the_core_that_stays(world, monkeypatch):
     import cron_sync
     from db.models import EngineCronJob

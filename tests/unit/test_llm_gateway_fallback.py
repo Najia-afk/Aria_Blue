@@ -707,3 +707,16 @@ def test_a_cycle_starts_when_a_model_needs_nothing_of_the_quota():
     assert beside_the_quota(kept_back, [], first=False) is kept_back
     numbers = beside_the_quota(kept_back, ["openrouter_free"], first=True)
     assert numbers["start"] is True and numbers["skip_text"] == "" and numbers["moved"]["start_held"] is True
+
+
+@pytest.mark.parametrize("asked, local, order", [
+    ("own", {"own", "main"}, ["own", "main", "spare"]),  # the server at home is off, the card beside it works
+    ("cloud", set(), ["cloud", "main", "spare"]),
+    ("own", {"own"}, ["own", "spare"]),                  # what stays at home does not go to the cloud by itself
+    (None, set(), ["main", "spare"]),
+])
+def test_the_main_model_steps_in_for_an_agent_on_another_one(monkeypatch, asked, local, order):
+    gateway = LLMGateway(EngineConfig(default_model="main"))
+    monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: ["spare"])
+    monkeypatch.setattr(gateway, "_is_local", lambda name: name in local)
+    assert gateway._build_model_candidates(asked) == order

@@ -11,6 +11,7 @@ from typing import Any
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
+from aria_skills.turn_identity import acting_session
 
 try:
     from aria_models.loader import get_primary_model as _get_primary_model
@@ -145,9 +146,14 @@ class ModelSwitcherSkill(BaseSkill):
 
     @logged_method()
     async def get_current_model(self, **kwargs) -> SkillResult:
-        """Get the currently active model."""
+        """The model of the chat this is asked in; outside a turn, the one set here."""
+        model, session = self._current_model, acting_session()
+        if session and self._api:
+            held = await self._api.get(f"/engine/chat/sessions/{session}")
+            if held.success and isinstance(held.data, dict):
+                model = held.data.get("model") or model
         return SkillResult.ok({
-            "model": self._current_model,
+            "model": model,
             "thinking_enabled": self._thinking_enabled,
             "total_switches": len(self._switch_history),
         })

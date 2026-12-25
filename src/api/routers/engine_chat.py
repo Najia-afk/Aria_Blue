@@ -43,7 +43,7 @@ ws_router = APIRouter(tags=["Engine Chat WebSocket"])
 class CreateSessionRequest(BaseModel):
     """Request body for creating a new chat session."""
     agent_id: str = Field(default="aria", description="Agent owning this session")
-    model: str | None = Field(default=None, description="LLM model (defaults to config)")
+    model: str | None = Field(default=None, description="LLM model (defaults to the agent's own)")
     session_type: str = Field(default="interactive", description="Session type")
     title: str | None = Field(default=None, max_length=200, description="Session title (auto-generated if omitted)")
     system_prompt: str | None = Field(default=None, description="Override system prompt")

@@ -26,7 +26,6 @@ from who_can import _cosine, _persona_text
 ALIKE = 0.82         # duplicates measured 0.84 to 0.89, different personas at most 0.78 (23 December 2026)
 VOTE_KEPT = timedelta(days=2)
 MOST_PERSONAS, MOST_AGENTS = 6, 4
-MIND_FILES = ["IDENTITY.md", "SOUL.md", "TOOLS.md"]
 _VOTE = re.compile(r"\bVOTE\W{0,4}\s*(yes|no)\b", re.I)
 HOW_TO_VOTE = (
     "Ask your agents first: agent_manager__start_roundtable with a topic that begins 'New {kind}: {name}', says what it is "
@@ -146,7 +145,7 @@ async def add_agent(db, *, name: str, good_for: str, focus: str, skills: list[st
     row.display_name, row.focus_type, row.enabled, row.app_managed = name.strip()[:100], focus, True, True
     row.skills, row.capabilities = sorted(core | set(skills)), []
     row.model, row.fallback_model, row.timeout_seconds, row.rate_limit = model.model, model.fallback_model, model.timeout_seconds, {}
-    row.metadata_json = {"mind_files": MIND_FILES, "added": {"good_for": " ".join(good_for.split())[:300], **vote}}
+    row.metadata_json = {"mind_files": agents_sync.MIND_FILES, "added": {"good_for": " ".join(good_for.split())[:300], **vote}}
     if there is None:
         db.add(row)
     told = {"agent": agent_id, "focus": focus, "skills": sorted(skills), "nearest": near, "likeness": round(score, 2),

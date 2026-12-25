@@ -125,3 +125,30 @@ def test_a_refusal_names_the_specialist_that_has_the_skill_and_never_the_isolate
     social, public = asyncio.run(scenario())
     assert "It belongs to: creator." in social and "start_background_delegation" in social and "publisher" not in social
     assert public.endswith("No specialist you can hand a task to has it.")
+
+
+def test_the_figures_of_an_agent_come_from_its_answers_also_in_a_swarm_of_others(factory):  # noqa: F811
+    from db.models import EngineChatMessage, EngineChatSession
+    from routers.engine_agent_metrics import _msg_stats_for_agent
+
+    async def scenario():
+        own, swarm = uuid.uuid4(), uuid.uuid4()
+        async with factory() as db:
+            db.add_all([EngineChatSession(id=sid, agent_id=agent, session_type="interactive", metadata_json={}, status="active")
+                        for sid, agent in ((own, "analyst"), (swarm, "aria"))])
+            await db.flush()
+            rows = [
+                (own, "user", {}, {}),
+                (own, "tool", {"latency_ms": 9}, {}),
+                (own, "assistant", {"latency_ms": 2000, "tokens_input": 100, "tokens_output": 10}, {}),
+                (own, "assistant", {"latency_ms": 4000, "tokens_input": 200}, {"turn_resolution": "interrupted"}),
+                (swarm, "swarm-1", {}, {"agent_id": "analyst", "failed": True}),
+            ]
+            db.add_all([EngineChatMessage(session_id=sid, role=role, content="words", metadata_json=said, created_at=NOW, **figures)
+                        for sid, role, figures, said in rows])
+            await db.commit()
+            return await _msg_stats_for_agent(db, "analyst")
+
+    stats = asyncio.run(scenario())["analyst"]
+    assert dict(stats) == {"agent_id": "analyst", "msg_count": 5, "total_tokens": 310, "avg_latency_ms": 3000,
+                           "error_count": 2, "last_message_at": NOW}

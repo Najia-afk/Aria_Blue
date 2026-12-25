@@ -169,6 +169,16 @@ async def test_get_current_model(switcher):
     assert result.data["model"] == "deepseek-r1"
 
 
+@pytest.mark.asyncio
+async def test_the_current_model_is_the_one_of_the_chat_that_asks(switcher):
+    switcher._current_model = "main-model"
+    switcher._api = MagicMock(get=AsyncMock(return_value=SkillResult.ok({"model": "nas-model"})))
+    with patch("aria_skills.model_switcher.acting_session", return_value="s-1"):
+        assert (await switcher.get_current_model()).data["model"] == "nas-model"
+        switcher._api.get.return_value = SkillResult.fail("gone")
+        assert (await switcher.get_current_model()).data["model"] == "main-model"
+    switcher._api.get.assert_awaited_with("/engine/chat/sessions/s-1")
+
 # ---------------------------------------------------------------------------
 # Thinking mode
 # ---------------------------------------------------------------------------

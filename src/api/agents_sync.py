@@ -125,6 +125,7 @@ def _parse_agents_md(text: str) -> list[dict[str, Any]]:
             "skills": skills if isinstance(skills, list) else [],
             "capabilities": capabilities if isinstance(capabilities, list) else [],
             "timeout_seconds": timeout_seconds,
+            "max_tokens": data.get("max_tokens") or 4096,
             "rate_limit": rate_limit if isinstance(rate_limit, dict) else {},
             "mind_files": mind_files,
             "isolated": data.get("isolated") is True,
@@ -141,6 +142,7 @@ _declared: tuple[Path, float, dict[str, dict[str, Any]]] | None = None
 # What she added to her team herself (src/api/team_members.py), read from the table by load_added().
 _added_agents: dict[str, dict[str, Any]] = {}
 _added_focus: dict[str, list[str]] = {}
+MIND_FILES = ["IDENTITY.md", "SOUL.md", "TOOLS.md"]  # what an agent reads that was added in the app
 
 
 def declared_agents() -> dict[str, dict[str, Any]]:
@@ -166,7 +168,8 @@ def declared_agents() -> dict[str, dict[str, Any]]:
 
 
 async def load_added(db) -> None:
-    """Read the personas and agents she added, at the start and after each change."""
+    """Read the personas and agents that were added, by her or by the owner in the app, at the start and after each change.
+    ``added`` marks what she added herself: only that counts towards her limit and only that she may retire."""
     global _added_agents, _added_focus
     from db.models import EngineAgentState
 
@@ -178,7 +181,7 @@ async def load_added(db) -> None:
             agents[row.agent_id] = {
                 "agent_id": row.agent_id, "display_name": row.display_name or row.agent_id, "agent_type": "sub_agent",
                 "parent_agent_id": "aria", "focus_type": row.focus_type, "skills": list(row.skills or []), "capabilities": [],
-                "mind_files": held.get("mind_files", []), "isolated": False, "added": True,
+                "mind_files": held.get("mind_files", []), "isolated": False, "in_app": True, "added": bool(added.get("roundtable")),
                 "good_for": added.get("good_for", ""), "delegate_focus": [row.agent_id],
             }
         if names := [one["focus"] for one in held.get("added_focus", [])]:
@@ -275,6 +278,7 @@ async def sync_agents_from_markdown(
                     existing.skills = [*held, *(skill for skill in agent["skills"] if skill not in held)]
                 existing.capabilities = agent["capabilities"]
                 existing.timeout_seconds = agent["timeout_seconds"]
+                existing.max_tokens = agent["max_tokens"]
                 existing.rate_limit = agent["rate_limit"]
                 # Persist mind_files in metadata_json
                 meta = dict(existing.metadata_json or {})
@@ -301,6 +305,7 @@ async def sync_agents_from_markdown(
                     capabilities=agent["capabilities"],
                     enabled=True,
                     timeout_seconds=agent["timeout_seconds"],
+                    max_tokens=agent["max_tokens"],
                     rate_limit=agent["rate_limit"],
                     metadata_json={
                         **({"mind_files": agent["mind_files"]} if agent.get("mind_files") else {}),

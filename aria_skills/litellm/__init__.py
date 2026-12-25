@@ -75,7 +75,7 @@ class LiteLLMSkill(BaseSkill):
             return self._status
         
         try:
-            resp = await self._client.get("/health")
+            resp = await self._client.get("/health/liveliness")  # /health asks every model for an answer
             self._status = SkillStatus.AVAILABLE if resp.status_code == 200 else SkillStatus.ERROR
         except Exception as e:
             self.logger.error(f"Health check failed: {e}")

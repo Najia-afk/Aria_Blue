@@ -174,9 +174,9 @@
    "digest": "",
    "kind": "model",
    "licence": "Apache-2.0",
-   "licence_source": "src/api/data/component_policy.yaml: https://huggingface.co/nomic-ai/nomic-embed-text-v1.5 (2026-12-19)",
+   "licence_source": "src/api/data/component_policy.yaml: https://huggingface.co/Qwen/Qwen3-Embedding-0.6B (2026-12-19)",
    "name": "ollama_embedding",
-   "version": "ollama/nomic-embed-text",
+   "version": "ollama/qwen3-embedding:0.6b",
    "where": [
     "aria_models/models.yaml"
    ]

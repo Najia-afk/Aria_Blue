@@ -99,7 +99,7 @@ from aria_engine.session_titles import (
     humanize_session_label,
     resolve_cron_job_display_name,
 )
-from db.models import EngineCronJob, ActivityLog
+from db.models import EngineCronJob
 
 # aria-api base URL.
 # Inside Docker: ENGINE_API_BASE_URL is unset, so the default "http://aria-api:8000"
@@ -1784,30 +1784,23 @@ class EngineScheduler:
         self, job_id: str, limit: int = 50
     ) -> list[dict[str, Any]]:
         """
-        Get execution history for a job from activity_log.
+        The runs of a job, newest first, as aria_engine/runs.py wrote them.
 
-        Cron job executions are logged as activities with
-        action='cron_execution' and details.job=<job_id>.
+        ``success`` is None while a run is open; ``details`` holds its outcome in full.
         """
-        stmt = (
-            select(ActivityLog)
-            .where(
-                ActivityLog.action == "cron_execution",
-                ActivityLog.details["job"].astext == job_id,
-            )
-            .order_by(ActivityLog.created_at.desc())
-            .limit(limit)
-        )
-
         async with self._session_factory() as session:
-            result = await session.execute(stmt)
-            rows = result.scalars().all()
+            rows = (await session.execute(runs.runs_of_job(job_id, limit))).scalars().all()
 
         return [
             {
-                "id": str(r.id), "action": r.action, "skill": r.skill,
-                "details": r.details, "success": r.success,
-                "created_at": r.created_at, "duration_ms": (r.details or {}).get("duration_ms"),
+                "id": str(r.id), "action": "cron_execution", "skill": None,
+                "details": {
+                    "outcome": r.outcome or "running", "error": r.error, "provider_requests": r.provider_requests,
+                    "session_id": str(r.session_id) if r.session_id else None,
+                },
+                "success": None if r.outcome is None else r.outcome == runs.SUCCESS,
+                "created_at": r.started_at,
+                "duration_ms": round((r.ended_at - r.started_at).total_seconds() * 1000) if r.ended_at else None,
             }
             for r in rows
         ]

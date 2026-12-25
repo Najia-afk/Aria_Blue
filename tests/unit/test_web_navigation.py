@@ -37,7 +37,7 @@ TABS = {"/model-manager": "/models#manage", "/models/manager": "/models#manage",
 FOLDED = {"/operations": "/", "/operations/": "/", "/services": "/architecture", "/task-queue": "/tickets"}
 
 # Addresses that one link replaced (14-X): each redirects to a tab of the page that link opens.
-MERGED = {"/agent-manager": "/agents", "/operations/agents/": "/agents?tab=loaded"}
+MERGED = {"/agent-manager": "/agents", "/operations/agents/": "/agents"}
 
 
 def _web_module():
@@ -116,7 +116,7 @@ def test_the_folded_pages_have_no_link_and_the_service_controls_are_served_as_th
     page = dashboard.client.get("/architecture").get_data(as_text=True)
     assert page.index('id="flow"') < page.index('<a href="/services/controls">Service controls (admin)</a>')
     # The sub-pages of the hub are as they were.
-    for path in ("/operations/cron/", "/operations/health/", "/operations/allowance/"):
+    for path in ("/operations/cron/", "/operations/health/", "/operations/allowance/", "/operations/failed-jobs/"):
         assert dashboard.client.get(path).status_code == 200, path
 
 
@@ -154,6 +154,7 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     ("/performance", "/operations/health/", "/performance", "Operations"),
     ("/skill-stats", "/skill-health", "/skill-stats", "Agents"),
     ("/models", "/models", "/models", "Agents"),
+    ("/operations/allowance/", "/models", "/operations/allowance/", "Agents"),
     ("/sessions", "/sessions", "", "Agents"),
     ("/operations/agents/aria/prompt", "/agents", "", "Agents"),
     ("/swarm-recap", "", "", ""),

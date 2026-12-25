@@ -689,7 +689,7 @@
                             ${entries.map(r => `
                                 <tr>
                                     <td>${new Date(r.created_at || r.executed_at || r.timestamp || Date.now()).toLocaleString()}</td>
-                                    <td><span class="status-badge ${r.success === false ? 'failed' : 'success'}">${r.success === false ? 'failed' : 'success'}</span></td>
+                                    <td><span class="status-badge ${r.success === false ? 'failed' : 'success'}">${esc((r.details && r.details.outcome) || (r.success === false ? 'failed' : 'success'))}</span></td>
                                     <td>${r.duration_ms ? r.duration_ms + 'ms' : '—'}</td>
                                     <td style="max-width:300px;overflow:hidden;text-overflow:ellipsis;">${esc((r.details && r.details.error) || r.error || '—')}</td>
                                 </tr>

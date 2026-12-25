@@ -96,7 +96,7 @@
         "type": "object",
         "properties": {
           "goal_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Goal ID"
           },
           "status": {
@@ -128,7 +128,7 @@
         "type": "object",
         "properties": {
           "goal_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Goal ID"
           }
         },
@@ -160,7 +160,7 @@
         "type": "object",
         "properties": {
           "parent_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Parent goal ID"
           },
           "title": {
@@ -185,7 +185,7 @@
         "type": "object",
         "properties": {
           "parent_id": {
-            "type": "integer",
+            "type": "string",
             "description": "Parent goal ID"
           },
           "subtask_id": {

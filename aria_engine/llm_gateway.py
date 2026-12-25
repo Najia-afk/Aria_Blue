@@ -65,6 +65,7 @@ class LLMResponse:
     cost_usd: float = 0.0
     latency_ms: int = 0
     finish_reason: str = ""
+    answered_by: str = ""  # the catalog model that wrote it: another one when the model asked for failed
 
 
 def unwrap_json_message_envelope(content: str) -> str:
@@ -97,6 +98,7 @@ class StreamChunk:
     tool_call_delta: dict[str, Any] | None = None
     finish_reason: str | None = None
     is_thinking: bool = False
+    answered_by: str = ""  # the catalog model that wrote it: another one when the model asked for failed
 
 
 def _worth_asking_again(error: Exception) -> bool:
@@ -148,6 +150,21 @@ def quota_deadline(policy: dict[str, Any], error_text: str, now: float) -> tuple
             if now < reset <= midnight:
                 return reset + margin, "provider_header"
     return midnight + margin, "utc_midnight"
+
+
+def _local_seconds() -> float:
+    try:
+        return float(os.environ.get("LLM_LOCAL_TIMEOUT_SECONDS") or 600)
+    except ValueError:
+        return 600.0
+
+
+def slow_start_seconds(model: str) -> float:
+    """What a turn needs on top when its model runs on a machine of the owner's own: it reads the whole
+    prompt before its first word, minutes on a processor. 0 for a cloud model."""
+    from aria_models.loader import get_model_entry
+
+    return _local_seconds() if (get_model_entry(model) or {}).get("tier") == "local" else 0.0
 
 
 class LLMGateway:
@@ -305,9 +322,15 @@ class LLMGateway:
         return [normalize_model_id(str(m)) for m in fallbacks]
 
     def _build_model_candidates(self, primary_model: str | None) -> list[str]:
-        """Build ordered unique candidate list: primary + configured fallbacks."""
-        primary = normalize_model_id(primary_model or self.config.default_model)
+        """Build ordered unique candidate list: the model asked for, the main model, the configured fallbacks.
+
+        The main model does not step in where that would send work of a machine at home to the cloud.
+        """
+        main = normalize_model_id(self.config.default_model)
+        primary = normalize_model_id(primary_model or main)
         candidates: list[str] = [primary]
+        if main and main != primary and (self._is_local(main) or not self._is_local(primary)):
+            candidates.append(main)
         for fallback in self._get_fallback_chain():
             if fallback and fallback not in candidates:
                 candidates.append(fallback)
@@ -777,12 +800,7 @@ class LLMGateway:
         A machine at home reads the whole prompt before its first word, and may have to load the model
         before that: that is slow, not broken. One that is off refuses the connection at once.
         """
-        if not self._is_local(candidate):
-            return self.LLM_TIMEOUT
-        try:
-            return max(self.LLM_TIMEOUT, float(os.environ.get("LLM_LOCAL_TIMEOUT_SECONDS") or 600))
-        except ValueError:
-            return max(self.LLM_TIMEOUT, 600.0)
+        return max(self.LLM_TIMEOUT, _local_seconds()) if self._is_local(candidate) else self.LLM_TIMEOUT
 
     def _time_for(self, candidate: str, max_tokens: int) -> float:
         """Seconds for one answer of at most ``max_tokens``: a longer answer than the usual gets more, in proportion."""
@@ -922,6 +940,7 @@ class LLMGateway:
                     thinking=thinking,
                     tool_calls=tool_calls,
                     model=resolved_model,
+                    answered_by=candidate,
                     input_tokens=getattr(usage, "prompt_tokens", 0),
                     output_tokens=getattr(usage, "completion_tokens", 0),
                     cost_usd=(getattr(response, "_hidden_params", {}).get("response_cost") or 0.0),
@@ -1084,6 +1103,7 @@ class LLMGateway:
                         tool_call_delta=tool_call_delta,
                         finish_reason=chunk.choices[0].finish_reason,
                         is_thinking=bool(getattr(delta, "reasoning_content", "")),
+                        answered_by=candidate,
                     )
 
                 self._cb.record_success()

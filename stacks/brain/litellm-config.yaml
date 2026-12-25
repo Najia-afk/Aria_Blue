@@ -1,5 +1,5 @@
 # AUTO-GENERATED from aria_models/models.yaml
-# Source SHA-256: d4470ece9f0c76b924ad7e38d272ae96291f0fd7935dc9a59e7976207e568fef
+# Source SHA-256: f39f0a76d2b2731a6f864b5dddb2740e8d3c61027fd4bf051bc34af2f5791270
 # Do not hand-edit model_list — edit models.yaml and re-run:
 #   python scripts/generate_litellm_config.py
 
@@ -64,8 +64,9 @@ model_list:
 
   - model_name: ollama_embedding
     litellm_params:
-      model: ollama/nomic-embed-text
+      model: "ollama/qwen3-embedding:0.6b"
       api_base: os.environ/OLLAMA_API_BASE
+      dimensions: 768
     model_info:
       max_tokens: 8192
       input_cost_per_token: 0

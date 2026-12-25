@@ -238,3 +238,45 @@ async def test_the_default_synthesizer_of_a_roundtable_is_the_orchestrator():
     assert (await pool.process_with_agent("main", "synthesize"))["content"] == "the synthesis"
     with pytest.raises(EngineError, match="not found"):
         await pool.process_with_agent("nobody", "hello")
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("change, edited", [({"temperature": 0.0}, True), ({"focus_type": "data"}, False)])
+async def test_an_edit_in_the_app_is_kept_at_the_next_start_and_a_focus_she_changes_is_no_edit(change, edited):
+    database = _Database()
+    pool = _pool(database)
+    agent = pool._agents["analyst"] = EngineAgent(agent_id="analyst", model="m")
+    agent.load_focus_profile = AsyncMock()
+
+    await pool.update_agent_config("analyst", **change)
+
+    assert ("app_managed" in database.updates[0]) is edited
+    assert {name: agent.get_summary()[name] for name in change} == change
+
+
+# ── A chat with an agent ─────────────────────────────────────────────────────
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("own, asked, got", [
+    ({"model": "litellm/other", "temperature": 0.0, "max_tokens": 900}, {}, ("other", 0.0, 900)),
+    ({"model": "litellm/other", "temperature": 0.0, "max_tokens": 900},
+     {"model": "main", "temperature": 0.4, "max_tokens": 50}, ("main", 0.4, 50)),
+    ({"model": "litellm/off", "temperature": 0.2, "max_tokens": 900}, {}, ("main", 0.2, 900)),
+    ({"model": "litellm/gone", "temperature": 0.2, "max_tokens": 900}, {}, ("main", 0.2, 900)),
+    (None, {}, ("main", 0.7, 4096)),
+])
+async def test_a_chat_uses_what_the_agents_page_says_unless_it_names_something_else(monkeypatch, own, asked, got):
+    from aria_engine.chat_engine import ChatEngine
+
+    entries = {"litellm/other": {"model": "x"}, "litellm/off": {"model": "x", "enabled": False}}
+    monkeypatch.setattr("aria_models.loader.get_model_entry", entries.get)
+    monkeypatch.setattr("aria_models.loader.normalize_model_id", lambda model: model.split("/")[-1])
+    db = MagicMock(commit=AsyncMock(), refresh=AsyncMock(), get=AsyncMock(return_value=own and SimpleNamespace(**own)))
+    db.__aenter__, db.__aexit__ = AsyncMock(return_value=db), AsyncMock(return_value=False)
+    engine = object.__new__(ChatEngine)
+    engine.config = SimpleNamespace(default_model="main", default_temperature=0.7, default_max_tokens=4096)
+    engine._db_factory, engine._session_to_dict = lambda: db, lambda session: session
+
+    session = await engine.create_session("analyst", **asked)
+
+    assert (session.model, session.temperature, session.max_tokens) == got

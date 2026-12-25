@@ -107,8 +107,21 @@ def _agent_of_focus() -> dict[str, str]:
     }
 
 
-def _lease() -> timedelta:
-    return timedelta(seconds=int(_delegation().DELEGATE_BUDGET["max_seconds"]) + int(_settings()["lease_margin_seconds"]))
+def _seconds_of(metadata: Any) -> int:
+    """How long the turn of a delegated session may take: written in it when it was opened, by its model."""
+    held = metadata.get("tool_budget") if isinstance(metadata, dict) else None
+    return int((held or {}).get("max_seconds") or _delegation().DELEGATE_BUDGET["max_seconds"])
+
+
+async def _turn_seconds(db: AsyncSession, session_id) -> int:
+    from db.models import EngineChatSession
+
+    return _seconds_of((await db.execute(
+        select(EngineChatSession.metadata_json).where(EngineChatSession.id == session_id))).scalar_one_or_none())
+
+
+def _lease(turn_seconds: int) -> timedelta:
+    return timedelta(seconds=turn_seconds + int(_settings()["lease_margin_seconds"]))
 
 
 def _handed_in() -> str:
@@ -391,7 +404,7 @@ async def _reclaim(db: AsyncSession, request: Request) -> list[dict]:
     expired = []
     for entry in rows:
         if is_running(entry.session_id):
-            entry.lease_expires_at = now + _lease()
+            entry.lease_expires_at = now + _lease(await _turn_seconds(db, entry.session_id))
         else:
             expired.append(await _expire(db, request, entry, now))
     return expired
@@ -525,6 +538,7 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
     """Claim one chat entry after locking its parent and existing child, without starting inference."""
     from aria_engine import memory_scope, private_session
     from aria_engine.allowance import CLASS_KEY, CLASSES
+    from aria_engine.chat_engine import budget_with, settings_of_agent
     from aria_engine.tool_registry import is_agent_isolated
     from aria_models import workspace
     candidate = (await db.execute(
@@ -599,14 +613,14 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
             return await _refuse_chat_entry(db, entry_id, "The specialist's session cannot take this work any more.")
     else:
         child_id = uuid.uuid4()
+        settings = await settings_of_agent(db, engine.config, target, model=payload.get("model"))
         scope = memory_scope.scope_of_new_session(memory_scope.scope_of_session(parent), "scoped")
         child = EngineChatSession(
             id=child_id, agent_id=target, session_type="scoped", privacy_mode=parent.privacy_mode,
             owner_id=scope.owner_id, sensitivity=scope.sensitivity, provenance=scope.reader,
             title=(private_session.TITLE if parent.privacy_mode == "private"
                    else f"Agent: {payload.get('focus', '')} — {payload['task'][:80]}"),
-            model=payload.get("model") or engine.config.default_model,
-            temperature=engine.config.default_temperature, max_tokens=engine.config.default_max_tokens,
+            **settings,
             context_window=50,
             system_prompt=(private_session.with_notice(system_prompt)
                            if parent.privacy_mode == "private" else system_prompt),
@@ -614,7 +628,8 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
             message_count=0, total_tokens=0, total_cost=0,
             metadata_json={
                 "origin": "api", "focus": payload.get("focus"), "persistent": True,
-                "tools_allowed": payload.get("tools") or [], "tool_budget": dict(_delegation().DELEGATE_BUDGET),
+                "tools_allowed": payload.get("tools") or [],
+                "tool_budget": budget_with(_delegation().DELEGATE_BUDGET, settings["model"]),
                 SESSION_STARTER_KEY: str(parent_id), CLASS_KEY: entry.request_class,
             },
             created_at=now, updated_at=now,
@@ -636,7 +651,8 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
     entry.claim_context = snapshot
     child.active_turns = {str(entry.reserved_turn_id): "running"}
     entry.attempts = (entry.attempts or 0) + 1
-    entry.claimed_at, entry.lease_expires_at, entry.session_id = now, now + _lease(), child_id
+    seconds = _seconds_of(child.metadata_json)
+    entry.claimed_at, entry.lease_expires_at, entry.session_id = now, now + _lease(seconds), child_id
     await db.execute(
         update(EngineChatSession).where(EngineChatSession.id == parent_id).values(
             updated_at=now,
@@ -650,7 +666,7 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         "idempotency_key": str(entry.claim_key), "prompt": prompt, "enable_tools": True, "tools_expected": bool(payload.get("tools")),
         "claim_generation": str(entry.claim_generation), "reserved_turn_id": str(entry.reserved_turn_id),
         "lease_expires_at": entry.lease_expires_at.isoformat(),
-        "timeout_seconds": int(_delegation().DELEGATE_BUDGET["max_seconds"]) + int(_settings()["message_margin_seconds"]),
+        "timeout_seconds": seconds + int(_settings()["message_margin_seconds"]),
     }
 
 
@@ -843,7 +859,8 @@ async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
         await db.rollback()
         raise HTTPException(409, f"Refused: another run was opened on the ticket at the same moment. {NOTHING_STORED}")
     entry.state, entry.claim_key, entry.attempts = CLAIMED, uuid.uuid4(), (entry.attempts or 0) + 1
-    entry.claimed_at, entry.lease_expires_at, entry.session_id, entry.run_id = now, now + _lease(), session_id, run.id
+    seconds = await _turn_seconds(db, session_id)
+    entry.claimed_at, entry.lease_expires_at, entry.session_id, entry.run_id = now, now + _lease(seconds), session_id, run.id
     db.add(_event(ticket, _on_behalf(entry, request), "run_opened", run_id=run.id, from_state=was, to_state=ticket.state,
                   details={"entry": str(entry.id), "by": EXECUTOR, "agent": entry.agent_id, "session_id": str(session_id),
                            "attempt": entry.attempts, "lease_expires_at": entry.lease_expires_at.isoformat()}))
@@ -851,11 +868,10 @@ async def claim_next(request: Request, db: AsyncSession = Depends(get_db)):
     await _hold_spent(db, ticket, now)
     await ticket_mirror.carry(db, ticket)
     await db.commit()
-    budget = int(_delegation().DELEGATE_BUDGET["max_seconds"])
     answer["claimed"] = {
         "entry": str(entry.id), "ticket_id": ticket.ticket_id, "agent_id": entry.agent_id, "session_id": str(session_id),
         "idempotency_key": str(entry.claim_key), "prompt": prompt, "lease_expires_at": entry.lease_expires_at.isoformat(),
-        "timeout_seconds": budget + int(known["message_margin_seconds"]),
+        "timeout_seconds": seconds + int(known["message_margin_seconds"]),
     }
     return answer
 

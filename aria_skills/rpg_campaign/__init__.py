@@ -14,12 +14,13 @@ from typing import Any
 
 import yaml
 
+from aria_engine.env import memories_root
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
 
 logger = logging.getLogger("aria.skill.rpg_campaign")
 
-RPG_ROOT = Path("aria_memories/rpg")
+RPG_ROOT = memories_root() / "rpg"
 CAMPAIGNS_DIR = RPG_ROOT / "campaigns"
 SESSIONS_DIR = RPG_ROOT / "sessions"
 WORLD_DIR = RPG_ROOT / "world"

@@ -333,6 +333,7 @@ async def lifespan(app: FastAPI):
 
     # Store pool reference so /agents/db/sync can reload it
     app.state.agent_pool = _rt_pool
+    share_pool(_rt_pool)
 
     # S4-07: Auto-sync skill graph on startup
     try:
@@ -786,7 +787,7 @@ from routers.engine_allowance import router as engine_allowance_router, admin_ro
 from routers.engine_sessions import router as engine_sessions_router
 from routers.actors import router as engine_actors_router
 from routers.chat_attachments import router as chat_attachments_router
-from routers.engine_agents import router as engine_agents_router
+from routers.engine_agents import router as engine_agents_router, share_pool
 from routers.engine_agent_metrics import router as engine_agent_metrics_router
 from routers.agents_crud import router as agents_crud_router
 from routers.engine_focus import router as engine_focus_router, seed_when_empty

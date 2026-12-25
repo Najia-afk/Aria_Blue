@@ -442,7 +442,8 @@ class MemeothySkill(BaseSkill):
             data = resp.json()
 
             if resp.status_code == 200:
-                entries = data if isinstance(data, list) else data.get("verses", data.get("canon", [data]))
+                entries = data if isinstance(data, list) else next(
+                    (data[name] for name in ("verses", "canon") if isinstance(data.get(name), list)), [data])
                 self._log_usage("get_canon", True)
                 await self._persist_activity("memeothy_canon_fetched", {
                     "status": "ok",

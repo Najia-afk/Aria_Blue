@@ -13,10 +13,11 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
-from sqlalchemy import select, func, case, cast, Integer, Numeric
+from sqlalchemy import select, func, case, cast, or_, Integer, Numeric
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 
 from aria_engine.config import EngineConfig
+from aria_engine.durable_turns import INTERRUPTED
 
 try:
     from db.models import EngineAgentState, EngineChatMessage, EngineChatSession
@@ -95,47 +96,39 @@ async def _msg_stats_for_agent(db: AsyncSession, agent_id: str | None = None):
     Returns dict keyed by agent_id with msg_count, total_tokens, avg_latency_ms, error_count.
     If agent_id is given, filters to that single agent.
     """
-    # Join messages → sessions to get agent_id
+    message, said = EngineChatMessage, EngineChatMessage.metadata_json
+    # A turn of a roundtable or a swarm names its agent itself: the session is of all of them.
+    agent = func.coalesce(said["agent_id"].as_string(), EngineChatSession.agent_id)
     query = (
         select(
-            EngineChatSession.agent_id.label("agent_id"),
-            func.count(EngineChatMessage.id).label("msg_count"),
+            agent.label("agent_id"),
+            func.count(message.id).label("msg_count"),
             func.coalesce(
-                func.sum(
-                    cast(
-                        EngineChatMessage.metadata_json["token_count"].as_string(),
-                        Integer,
-                    )
-                ),
-                0,
+                func.sum(func.coalesce(message.tokens_input, 0) + func.coalesce(message.tokens_output, 0)), 0,
             ).label("total_tokens"),
             func.coalesce(
-                cast(
-                    func.avg(
-                        cast(
-                            EngineChatMessage.metadata_json["latency_ms"].as_string(),
-                            Integer,
-                        )
-                    ),
-                    Integer,
-                ),
-                0,
+                cast(func.avg(case((message.role == "assistant", message.latency_ms))), Integer), 0,
             ).label("avg_latency_ms"),
-            func.count(
-                case(
-                    (EngineChatMessage.metadata_json["error"].as_string().is_not(None), 1),
-                )
-            ).label("error_count"),
+            func.count(case((or_(
+                said["error"].as_string().is_not(None),
+                said["failed"].as_string() == "true",
+                said["turn_resolution"].as_string() == INTERRUPTED,
+            ), 1))).label("error_count"),
+            func.max(message.created_at).label("last_message_at"),
         )
-        .join(EngineChatSession, EngineChatSession.id == EngineChatMessage.session_id)
-        .group_by(EngineChatSession.agent_id)
+        .join(EngineChatSession, EngineChatSession.id == message.session_id)
+        .group_by(agent)
     )
 
     if agent_id is not None:
-        query = query.where(EngineChatSession.agent_id == agent_id)
-
+        query = query.where(agent == agent_id)
     result = await db.execute(query)
     return {row.agent_id: row._mapping for row in result.all()}
+
+
+def _last_active(agent, stats) -> str | None:
+    seen = [at for at in (agent.last_active_at, stats.get("last_message_at")) if at]
+    return max(seen).isoformat() if seen else None
 
 
 # ── Endpoints ────────────────────────────────────────────────────────────────
@@ -190,7 +183,7 @@ async def get_all_metrics():
                 error_rate=error_rate,
                 consecutive_failures=agent.consecutive_failures or 0,
                 uptime_seconds=uptime,
-                last_active_at=agent.last_active_at.isoformat() if agent.last_active_at else None,
+                last_active_at=_last_active(agent, stats),
             )
         )
         total_messages += msg_count
@@ -269,7 +262,7 @@ async def get_agent_metrics(agent_id: str):
         error_rate=round(err_count / msg_count, 3) if msg_count > 0 else 0.0,
         consecutive_failures=agent.consecutive_failures or 0,
         uptime_seconds=uptime,
-        last_active_at=agent.last_active_at.isoformat() if agent.last_active_at else None,
+        last_active_at=_last_active(agent, stats),
         recent_sessions=recent_sessions,
         last_error=last_error,
         score_trend=[],  # Populated by /history endpoint

@@ -19,13 +19,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Qwen4 on your own NVIDIA card through Strata, as an optional container: she thinks without a key and without a daily limit.
 - The Models page decides: main model, who steps in, mood; test a model; add your own server. A change works at once, in every process, and stays.
 - Modules (`aria_models/modules.yaml`, page *Modules*): role play, public channels and market data can be off. A new installation starts without the first two.
+- The allowance of model requests stands with the models now; the jobs that failed have a page of their own under the schedule.
+- One Agents page without tabs: a tag says which agents are loaded, each card shows what the agent did and leads to its sessions and its prompt.
+- An agent you add on the Agents page can say what it is good for: then Aria hands it such work at once. Before, only you could talk to it.
 - "Reset" for one agent, model or job, and "Reload from YAML" for jobs. What was edited in the app is marked and is no longer overwritten at a start.
+
+### Removed
+- The agent `aria-local`. Nobody handed it work and no job used it; every agent can run on a local model now. An installation that has it keeps it until
+  you press *Delete* on the Agents page.
 
 ### Fixed
 - When the free requests of the day were used up, a model outside that quota was not asked in that turn, and her own cycles were skipped although it could answer.
 - A free model of the same provider account, added in the app, did not count against the free requests of the day.
 - A model on a slow machine of your own was given up after 90 seconds, before it had read the prompt. It now has ten minutes (`LLM_LOCAL_TIMEOUT_SECONDS`).
 - A temperature of 0 was sent as 0.7: gateway, agent pool, agent form.
+- A chat, a job or a delegation used the main model and a temperature of 0.7, whatever the Agents page said of that agent. Now its model, temperature and
+  length of answer count; what you choose in one chat still goes first. Work handed to an agent on a slow machine of your own was cut off after four
+  minutes; it gets the time that machine needs to read the prompt.
+- When the model of one agent could not be reached, that agent failed although the main model was there. The main model steps in, except where that would send
+  the work of a machine at home to the cloud.
+- A model server of your own was given a made-up price, which also counted towards the daily spending limit.
+- Role play could not save a campaign: the folder it wrote to is not there in the container.
+- The mood of a message was read as neutral when the model's answer was long, and nearly always in French and German.
+- Asked for the health of LiteLLM, she had every model answer once, also paid ones.
+- "Loaded now" had a second form, which gave an agent the first model of the list when you saved it; the next start took its changes back. The list, and the
+  agents to choose in a chat, stayed as they were at the start of the API.
+- Asked which model answers, she named the main model, also in a chat that runs on another one.
+- Without a Mac, her memory did not find a French note from an English question: the embedding model knew only English. It is Qwen3 Embedding now, and a long
+  text gets the time a processor needs; it was given up after 2.5 seconds and stayed without a vector.
+- Tokens, answer time and errors of an agent were always 0, and what it said in a roundtable or a swarm was not counted.
+- The history of a job was always empty. It shows the runs, with the error of a failed one.
+- The chat offered the model that only makes vectors, models without their key, and agents that are off.
 - Agent form: the model was blank, because the row says `litellm/<id>` and the list `<id>`. Job form: the agents were a list of names that no longer exist, and
   the text of a job was missing, so that saving it could not work.
 - A model added in the app was deleted at the next start, a job edited there was overwritten, and an edited model changed nothing that runs.
@@ -35,6 +59,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Swarm: only a clear vote counts. Answers without one, timeouts and errors counted as agreement and could end a swarm in the first round.
 - Scores of agents: a failed model call counted as a success; an unknown cost as a perfect one; the first result after a restart replaced the whole history.
 - The context of an agent in the pool grew without end; two spawns at once could pass the ceiling; short keywords were found inside other words ("ci" in "social").
+
 ---
 
 ## [4.4.0] — 2026-12-23 — A copilot for your copilot

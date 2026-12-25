@@ -44,7 +44,7 @@ from aria_engine.durable_turns import (
     track_turn,
 )
 from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError, is_allowance_refusal_tool_result
-from aria_engine.llm_gateway import LLMGateway, LLMResponse
+from aria_engine.llm_gateway import LLMGateway, LLMResponse, slow_start_seconds
 from aria_engine.runs import ends_its_run
 from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
@@ -100,6 +100,34 @@ class ChatResponse:
             "context_tokens_before": self.context_tokens_before,
             "context_tokens_after": self.context_tokens_after,
         }
+
+
+async def settings_of_agent(
+    db: AsyncSession, config: EngineConfig, agent_id: str | None, *,
+    model: str | None = None, temperature: float | None = None, max_tokens: int | None = None,
+) -> dict[str, Any]:
+    """The model, temperature and length of answer of a new session: what is asked for here, else what
+    the Agents page says of the agent, else the defaults. Every place that opens a session asks this."""
+    from aria_models.loader import get_model_entry, normalize_model_id
+    from db.models import EngineAgentState
+
+    own = await db.get(EngineAgentState, agent_id) if agent_id else None
+    if own is not None:
+        entry = get_model_entry(own.model)
+        if model is None and entry and entry.get("enabled", True):
+            model = normalize_model_id(own.model)
+        temperature = own.temperature if temperature is None else temperature
+        max_tokens = max_tokens or own.max_tokens
+    return {
+        "model": model or config.default_model,
+        "temperature": config.default_temperature if temperature is None else temperature,
+        "max_tokens": max_tokens or config.default_max_tokens,
+    }
+
+
+def budget_with(budget: dict[str, Any], model: str) -> dict[str, Any]:
+    """The bounds of a delegated turn for the model that does it."""
+    return {**budget, "max_seconds": budget["max_seconds"] + slow_start_seconds(model)}
 
 
 class ChatEngine:
@@ -216,11 +244,11 @@ class ChatEngine:
 
         Args:
             agent_id: Agent owning this session.
-            model: LLM model to use (defaults to config.default_model).
+            model: LLM model to use (defaults to the agent's own, then config.default_model).
             session_type: 'interactive', 'cron', 'subagent', etc.
             system_prompt: Override system prompt (normally assembled by PromptAssembler).
-            temperature: Override temperature.
-            max_tokens: Override max tokens.
+            temperature: Override temperature (defaults to the agent's own).
+            max_tokens: Override max tokens (defaults to the agent's own).
             context_window: Number of messages to keep in context.
             metadata: Arbitrary JSON metadata.
             privacy_mode: 'private' for a session that is not kept (S-176); it gets the fixed title.
@@ -239,6 +267,10 @@ class ChatEngine:
         scoped = {} if scope is None else {
             "owner_id": scope.owner_id, "sensitivity": scope.sensitivity, "provenance": scope.reader}
         async with self._db_factory() as db:
+            settings = await settings_of_agent(
+                db, self.config, agent_id, model=model, temperature=temperature, max_tokens=max_tokens)
+            if isinstance(budget := (metadata or {}).get("tool_budget"), dict) and budget.get("max_seconds"):
+                metadata = {**metadata, "tool_budget": budget_with(budget, settings["model"])}
             session = EngineChatSession(
                 **scoped,
                 id=session_id,
@@ -246,9 +278,7 @@ class ChatEngine:
                 session_type=session_type,
                 privacy_mode=privacy_mode,
                 title=private_session.TITLE if privacy_mode == private_session.PRIVATE else title,
-                model=model or self.config.default_model,
-                temperature=temperature or self.config.default_temperature,
-                max_tokens=max_tokens or self.config.default_max_tokens,
+                **settings,
                 context_window=context_window,
                 system_prompt=system_prompt,
                 status="active",
@@ -620,6 +650,7 @@ class ChatEngine:
             total_input_tokens = 0
             total_output_tokens = 0
             total_cost = 0.0
+            answered_by = session.model
             accounted_input_tokens = 0
             accounted_output_tokens = 0
             accounted_cost = 0.0
@@ -764,6 +795,7 @@ class ChatEngine:
                 total_input_tokens += llm_response.input_tokens
                 total_output_tokens += llm_response.output_tokens
                 total_cost += llm_response.cost_usd
+                answered_by = getattr(llm_response, "answered_by", "") or answered_by
                 final_content = llm_response.content
                 final_thinking = llm_response.thinking or final_thinking
                 if llm_response.thinking:
@@ -1155,7 +1187,7 @@ class ChatEngine:
                 thinking=final_thinking,
                 tool_calls=accumulated_tool_calls if accumulated_tool_calls else None,
                 tool_results=accumulated_tool_results if accumulated_tool_results else None,
-                model=session.model,
+                model=answered_by,
                 tokens_input=total_input_tokens,
                 tokens_output=total_output_tokens,
                 cost=total_cost,
@@ -1202,7 +1234,7 @@ class ChatEngine:
                 thinking=final_thinking,
                 tool_calls=accumulated_tool_calls if accumulated_tool_calls else None,
                 tool_results=accumulated_tool_results if accumulated_tool_results else None,
-                model=session.model or "",
+                model=answered_by or "",
                 input_tokens=total_input_tokens,
                 output_tokens=total_output_tokens,
                 total_tokens=total_input_tokens + total_output_tokens,

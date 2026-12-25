@@ -102,7 +102,6 @@ This is the **only config file** the auto-wiring engine reads. Get this right an
 | aria_talk | social | `social`, `creative`, `journalist` |
 | memory | memory | `memory`, `cognitive` |
 | rpg_master | rpg_master | `rpg_master` |
-| aria-local | conversational | *(none — only gets L0-L2 skills)* |
 
 **Example:** `"focus_affinity": ["devsecops"]` → only devops + aria (orchestrator gets L1-L2) get this skill.
 

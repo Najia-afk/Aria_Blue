@@ -2391,7 +2391,7 @@ main:has(.chat-container) > .container {
             const resp = await fetch('/api/models/available');
             if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
             const data = await resp.json();
-            modelsData = data.models || data || [];
+            modelsData = (data.models || data || []).filter(m => !m.embedding);
 
             select.innerHTML = '';
 
@@ -2438,7 +2438,8 @@ main:has(.chat-container) > .container {
                     if (m.thinking) caps.push('💭');
                     if (m.vision) caps.push('👁️');
 
-                    opt.textContent = `${name}${ctxStr} ${caps.join('')}`;
+                    opt.disabled = m.ready === false;
+                    opt.textContent = `${name}${ctxStr} ${caps.join('')}${opt.disabled ? ' · needs a key' : ''}`;
                     opt.title = [
                         `Model: ${id}`,
                         ctx ? `Context: ${formatNum(ctx)} tokens` : '',
@@ -2540,7 +2541,7 @@ main:has(.chat-container) > .container {
             const resp = await fetch('/api/engine/agents');
             const data = await resp.json();
             const select = document.getElementById('agentSelector');
-            const agents = data.agents || data || [];
+            const agents = (data.agents || data || []).filter(a => a.enabled !== false);
             agents.forEach(a => {
                 const opt = document.createElement('option');
                 opt.value = a.agent_id || a.id;

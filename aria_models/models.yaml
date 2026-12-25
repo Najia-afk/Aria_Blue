@@ -180,8 +180,9 @@ optional_models:
 
   ollama_embedding:
     provider: litellm
-    name: Nomic Embed Text (Ollama Local)
-    alias: Nomic Embed Text (Ollama Local)
+    name: Qwen3 Embedding 0.6B (Ollama Local)
+    alias: Qwen3 Embedding 0.6B (Ollama Local)
+    _note: 'Finds a French note from an English question and the other way round; a model for English only does not.'
     tier: local
     tasks: [embedding]
     type: embedding
@@ -189,16 +190,20 @@ optional_models:
     input: [text]
     cost: {input: 0, output: 0, cacheRead: 0, cacheWrite: 0}
     dimensions: 768
-    embedding_space: nomic-embed-text-768d-v1
+    embedding_space: qwen3-embedding-0.6b-768d-v1
     contextWindow: 8192
     maxTokens: 0
     routeSkill: litellm
     purpose: semantic memory search
     use_for: [embedding]
-    prompts: {query: 'search_query: ', document: 'search_document: ', similarity: 'classification: '}
+    prompts:
+      query: "Instruct: Given a question, retrieve the memory that answers it\nQuery: "
+      document: ''
+      similarity: "Instruct: Retrieve semantically similar text\nQuery: "
     litellm:
-      model: ollama/nomic-embed-text
+      model: ollama/qwen3-embedding:0.6b
       api_base: os.environ/OLLAMA_API_BASE
+      dimensions: 768    # the model gives 1024; the first 768 stand on their own
     provider_label: local/ollama
     thinking_params: {}
     profiles:

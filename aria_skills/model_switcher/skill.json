@@ -39,7 +39,7 @@
     },
     {
       "name": "get_current_model",
-      "description": "Get the currently active model name and thinking mode status.",
+      "description": "Get the model that answers in this chat and the thinking mode status.",
       "parameters": {
         "type": "object",
         "properties": {}

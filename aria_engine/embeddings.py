@@ -48,6 +48,8 @@ EMBED_REMOTE_RETRY_AFTER_SECONDS = int(os.environ.get("EMBED_REMOTE_RETRY_AFTER_
 EMBED_IDLE_SECONDS = float(os.environ.get("EMBED_IDLE_SECONDS", "240"))
 EMBED_COLD_START_TIMEOUT_SECONDS = float(os.environ.get("EMBED_COLD_START_TIMEOUT_SECONDS", "20"))
 EMBED_RETRY_BACKOFF_SECONDS = 1.5
+# A text to store gets more time the longer it is: a processor without a card reads about twice this fast.
+DOCUMENT_CHARACTERS_A_SECOND = 300
 
 # All three are read on time.monotonic().
 _breaker_until = 0.0  # interactive calls are answered without a request until then
@@ -194,6 +196,8 @@ async def embed_text(
     cold = not bulk and is_cold(started)
     if not bulk:
         timeout = EMBED_COLD_START_TIMEOUT_SECONDS if cold else EMBED_REMOTE_TIMEOUT_SECONDS
+        if purpose == "document":
+            timeout += len(text) / DOCUMENT_CHARACTERS_A_SECOND
     try:
         vector = await _request_with_retries(text, timeout, retries, purpose)
     except Exception as exc:

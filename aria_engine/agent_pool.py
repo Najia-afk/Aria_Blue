@@ -272,6 +272,7 @@ class EngineAgent:
             "parent_agent_id": self.parent_agent_id,
             "model": self.model,
             "fallback_model": self.fallback_model,
+            "temperature": self.temperature,
             "status": self.status,
             "enabled": self.enabled,
             "focus_type": self.focus_type,
@@ -734,7 +735,8 @@ class AgentPool:
             update_vals["temperature"] = temperature
         if skills is not None:
             update_vals["skills"] = skills
-
+        if {"model", "system_prompt", "temperature", "skills"} & update_vals.keys():
+            update_vals["app_managed"] = True  # the sync at the next start keeps it; a focus alone is no edit
         async with self._db_engine.begin() as conn:
             await conn.execute(
                 update(EngineAgentState)

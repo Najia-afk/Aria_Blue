@@ -1,5 +1,6 @@
 {% extends "base.html" %}
-{% block title %}Allowance and Failed Jobs{% endblock %}
+{# Two pages: the day's model requests (with the models) and the jobs that did not run (with the schedule). #}
+{% block title %}{{ "Allowance" if part == 'allowance' else "Failed Jobs" }}{% endblock %}
 
 {% block extra_css %}
 {% include "_operator_status.html" %}
@@ -100,13 +101,14 @@
 
 {% block content %}
 <div class="status-header">
-    <h1>Allowance and Failed Jobs</h1>
+    <h1>{{ "Allowance" if part == 'allowance' else "Failed Jobs" }}</h1>
     <div class="status-header-tools">
         <span>Read at <span id="status-read-at">-</span>, your local time</span>
         <button class="btn btn-secondary" type="button" id="status-refresh">Refresh</button>
     </div>
 </div>
 
+{% if part == 'allowance' %}
 <section class="status-card" aria-labelledby="allowance-heading">
     <h2 id="allowance-heading">Today's allowance of model requests</h2>
     <p class="status-source">From <code>GET /engine/allowance</code>. The day is the provider's day, in UTC.</p>
@@ -141,6 +143,7 @@
     <p id="allowance-text">-</p>
 </section>
 
+{% else %}
 <section class="status-card" aria-labelledby="jobs-heading">
     <h2 id="jobs-heading">Scheduled jobs whose last run failed or was skipped</h2>
     <p class="status-source">From <code>GET /engine/cron</code>: the last status and the last error of each job.</p>
@@ -164,10 +167,12 @@
         </table>
     </div>
 </section>
+{% endif %}
 {% endblock %}
 
 {% block extra_js %}
 <script data-page-script>
+    {% if part == 'allowance' %}
     function showAllowance(allowance) {
         const hers = allowance.agent || {};
         showApiValue('allowance-limit', allowance.limit);
@@ -184,6 +189,11 @@
             ([name, reserve]) => [name.replace(/_/g, ' '), reserve.used, reserve.size], 'The answer names no reserve.');
     }
 
+    async function loadPage() {
+        showAllowance(await readApi('/engine/allowance') || {});
+        document.getElementById('status-read-at').textContent = new Date().toLocaleString();
+    }
+    {% else %}
     function reasonCell(reason) {
         if (typeof reason !== 'string' || reason.length <= 200) return reason;
         const container = document.createElement('div');
@@ -236,11 +246,8 @@
         return cells;
     }
 
-    async function loadAllowancePage() {
-        const [allowance, cron, runs] = await Promise.all([
-            readApi('/engine/allowance'), readApi('/engine/cron'), readApi(failedRunsPath()),
-        ]);
-        showAllowance(allowance || {});
+    async function loadPage() {
+        const [cron, runs] = await Promise.all([readApi('/engine/cron'), readApi(failedRunsPath())]);
         showRows('jobs-not-run', jobsWithLastStatus(cron, JOB_FAILED, JOB_SKIPPED), jobCells,
             "No job's last run failed or was skipped.");
         showRows('runs-not-done', skipsAsOne(failedRuns(runs)), groupedRunCells, 'No run is recorded as failed or skipped.');
@@ -249,7 +256,8 @@
 
     document.getElementById('runs-rows').textContent = RUN_ROWS;
     document.getElementById('runs-statuses').textContent = RUN_STATUSES.join(' or ');
-    document.getElementById('status-refresh').addEventListener('click', loadAllowancePage);
-    loadAllowancePage();
+    {% endif %}
+    document.getElementById('status-refresh').addEventListener('click', loadPage);
+    loadPage();
 </script>
 {% endblock %}

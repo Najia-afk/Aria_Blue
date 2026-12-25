@@ -4,17 +4,9 @@
 {% block content %}
 <div class="hero hero-compact">
     <h1 class="hero-title">🤖 Agent Manager</h1>
-    <p class="hero-subtitle">Create, edit, enable/disable Aria agents &amp; sub-agents — DB-backed CRUD</p>
+    <p class="hero-subtitle">Create, edit, enable/disable Aria agents &amp; sub-agents, and see how they do</p>
 </div>
 
-<!-- Tabs: the Agent Manager first; what the pool holds now and how the agents perform next to it -->
-<div class="agents-tabs" id="agentsTabs" role="tablist" data-shown="{{ tab|default('agents') }}">
-    <a class="agents-tab" role="tab" data-tab="agents" href="/agents">Agents</a>
-    <a class="agents-tab" role="tab" data-tab="loaded" href="/agents?tab=loaded">Loaded now</a>
-    <a class="agents-tab" role="tab" data-tab="performance" href="/agents?tab=performance">Performance</a>
-</div>
-
-<div data-tab-pane="agents">
 <!-- Action Bar -->
 <div class="section-card" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap;">
     <button class="btn btn-primary btn-sm" onclick="openAddModal()">➕ Add Agent</button>
@@ -31,14 +23,7 @@
     </select>
     <select id="filterFocus" class="form-input mgmt-filter" onchange="loadAgents()">
         <option value="">All Focus</option>
-        <option value="orchestrator">🎯 Orchestrator</option>
-        <option value="devsecops">🔒 DevSecOps</option>
-        <option value="data">📊 Data</option>
-        <option value="social">🌐 Social</option>
-        <option value="creative">🎨 Creative</option>
-        <option value="memory">💾 Memory</option>
-        <option value="trader">📈 Trader</option>
-    </select>
+                </select>
     <select id="filterStatus" class="form-input mgmt-filter" onchange="loadAgents()">
         <option value="">All Status</option>
         <option value="idle">💤 Idle</option>
@@ -50,6 +35,7 @@
         <input type="checkbox" id="filterEnabled" onchange="loadAgents()"> Enabled only
     </label>
     <span id="agentCount" style="font-size:13px;color:var(--text-tertiary);">0 agents</span>
+    <span id="agentTotals" style="font-size:13px;color:var(--text-tertiary);"></span>
 </div>
 
 <!-- Agents Grid -->
@@ -94,6 +80,12 @@
                     <option value="">— None (top-level) —</option>
                 </select>
             </div>
+            <div class="form-group" style="grid-column:1/-1;">
+                <label for="fGoodFor">Good for</label>
+                <input id="fGoodFor" name="good_for" maxlength="300" class="form-input"
+                       placeholder="e.g. translating letters, checking recipes">
+                <small id="fGoodForHint"></small>
+            </div>
             <!-- Row 3: Model & Fallback -->
             <div class="form-group">
                 <label for="fModel">Model *</label>
@@ -106,26 +98,19 @@
                 <select id="fFallback" name="fallback_model" class="form-input">
                     <option value="">— None —</option>
                 </select>
+                <small>Kept with the agent. Chats and jobs use the shared fallbacks of the Models page.</small>
             </div>
             <!-- Row 4: Focus & Status -->
             <div class="form-group">
                 <label for="fFocus">Focus Type</label>
                 <select id="fFocus" name="focus_type" class="form-input">
                     <option value="">— None —</option>
-                    <option value="orchestrator">🎯 Orchestrator</option>
-                    <option value="devsecops">🔒 DevSecOps</option>
-                    <option value="data">📊 Data</option>
-                    <option value="trader">📈 Trader</option>
-                    <option value="creative">🎨 Creative</option>
-                    <option value="social">🌐 Social</option>
-                    <option value="journalist">📰 Journalist</option>
-                    <option value="memory">💾 Memory</option>
-                    <option value="conversational">💬 Conversational</option>
                 </select>
             </div>
             <div class="form-group">
                 <label for="fTimeout">Timeout (seconds)</label>
                 <input id="fTimeout" name="timeout_seconds" type="number" min="10" value="600" class="form-input">
+                <small>Kept with the agent. The limit of a job is set in the schedule.</small>
             </div>
             <!-- Row 5: Temperature & Max Tokens -->
             <div class="form-group">
@@ -145,10 +130,11 @@
             </div>
             <!-- Row 7: Skills -->
             <div class="form-group" style="grid-column:1/-1;">
-                <label for="fSkills">Skills (comma-separated)</label>
-                <input id="fSkills" name="skills" maxlength="500"
+                <label for="fSkills">Skills (comma-separated, or tick them below)</label>
+                <input id="fSkills" name="skills"
                        placeholder="goals, schedule, database, llm, health"
-                       class="form-input">
+                       class="form-input" oninput="tickSkills()">
+                <div id="fSkillsList" class="skill-ticks"></div>
             </div>
             <!-- Row 8: Capabilities -->
             <div class="form-group" style="grid-column:1/-1;">
@@ -174,52 +160,7 @@
     </form>
 </div>
 </div>
-</div>
-
-<div data-tab-pane="loaded" hidden>
-{% include "engine_agents_mgmt.html" %}
-</div>
-
-<div data-tab-pane="performance" hidden>
-{% include "engine_agent_dashboard.html" %}
-</div>
-
-<script>
-// One page, three tabs. A tab asks the API when it is first shown, not before.
-(function () {
-    const bar = document.getElementById('agentsTabs');
-    const started = {};
-
-    function showTab(name) {
-        document.querySelectorAll('[data-tab-pane]').forEach(pane => { pane.hidden = pane.dataset.tabPane !== name; });
-        bar.querySelectorAll('.agents-tab').forEach(tab => {
-            const shown = tab.dataset.tab === name;
-            tab.classList.toggle('active', shown);
-            tab.setAttribute('aria-selected', shown ? 'true' : 'false');
-        });
-        const start = (window.AGENT_TABS || {})[name];
-        if (start && !started[name]) { started[name] = true; start(); }
-    }
-
-    bar.querySelectorAll('.agents-tab').forEach(tab => tab.addEventListener('click', event => {
-        event.preventDefault();
-        history.replaceState(null, '', tab.getAttribute('href'));
-        showTab(tab.dataset.tab);
-    }));
-    showTab(bar.dataset.shown);
-})();
-</script>
-
 <style>
-.agents-tabs { display: flex; gap: 4px; margin: 0 0 16px; border-bottom: 1px solid var(--border, #333); overflow-x: auto; }
-.agents-tab {
-    padding: 8px 16px; font-size: 13px; text-decoration: none; color: var(--text-secondary, #aaa);
-    border-bottom: 2px solid transparent; margin-bottom: -1px;
-    /* A tab is one line: on a phone the strip scrolls, a name does not break. */
-    flex-shrink: 0; white-space: nowrap; overflow-wrap: normal;
-}
-.agents-tab:hover { color: var(--text-primary, #fff); }
-.agents-tab.active { background: var(--accent-solid); color: #fff; border-bottom-color: var(--accent, #7c3aed); border-radius: 6px 6px 0 0; font-weight: 600; }
 .agents-mgmt-grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(360px, 100%), 1fr));
@@ -259,8 +200,11 @@
     color: var(--accent, #7c3aed);
 }
 .agent-card .card-actions {
-    display: flex; gap: 6px; margin-top: 10px; border-top: 1px solid var(--border, #333); padding-top: 10px;
+    display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; border-top: 1px solid var(--border, #333); padding-top: 10px;
 }
+.skill-ticks { display: flex; flex-wrap: wrap; gap: 4px 12px; max-height: 130px; overflow-y: auto; margin-top: 6px; font-size: 12px; }
+.skill-ticks label { display: flex; align-items: center; gap: 4px; margin: 0; }
+.badge-loaded { background: #14532d; color: #86efac; }
 .badge-type { font-size: 10px; padding: 2px 6px; border-radius: 6px; font-weight: 600; }
 .badge-type.agent      { background: #164e63; color: #67e8f9; }
 .badge-type.sub_agent  { background: #1e3a5f; color: #93c5fd; }
@@ -325,11 +269,14 @@ const API = API_BASE_URL;
 let allAgents = [];
 let allModels = [];
 let editingId = null;
+let loaded = null;    // the agents the running Aria knows (GET /engine/agents); null: not answered
+let figures = {};     // agent_id -> what it did (GET /engine/agents/metrics)
 let partsOff = [];   // the optional parts that are off (GET /modules): their agents are not shown
 
 document.addEventListener('DOMContentLoaded', async () => {
-    await Promise.all([loadModels(), loadPersonas(), loadParts()]);
+    await Promise.all([loadModels(), loadPersonas(), loadParts(), loadSkills()]);
     await loadAgents();
+    pollWhenVisible(loadAgents, 30000);
 });
 
 // ── Load Data ──────────────────────────────────────────────────
@@ -356,6 +303,55 @@ function populateModelDropdowns() {
     });
 }
 
+async function loadSkills() {
+    try {
+        const resp = await fetch(`${API}/skills`);
+        if (!resp.ok) return;
+        const names = ((await resp.json()).skills || []).map(s => s.skill_name || s.canonical_name).filter(Boolean).sort();
+        document.getElementById('fSkillsList').replaceChildren(...names.map(name => {
+            const label = document.createElement('label');
+            const box = Object.assign(document.createElement('input'), {type: 'checkbox', value: name});
+            box.onchange = () => {
+                const others = typedSkills().filter(skill => skill !== name);
+                document.getElementById('fSkills').value = (box.checked ? [...others, name] : others).join(', ');
+            };
+            label.append(box, name);
+            return label;
+        }));
+    } catch (e) { /* the text field stays */ }
+}
+
+function typedSkills() {
+    return document.getElementById('fSkills').value.split(',').map(s => s.trim()).filter(Boolean);
+}
+
+function tickSkills() {
+    const typed = typedSkills();
+    document.querySelectorAll('#fSkillsList input').forEach(box => { box.checked = typed.includes(box.value); });
+}
+
+async function loadRunning() {
+    const read = async url => {
+        try {
+            const resp = await fetch(url);
+            return resp.ok ? await resp.json() : null;
+        } catch (e) { return null; }
+    };
+    const [pool, metrics] = await Promise.all([read(`${API}/engine/agents`), read(`${API}/engine/agents/metrics`)]);
+    loaded = pool && new Set(pool.agents.filter(a => a.enabled).map(a => a.agent_id));
+    figures = Object.fromEntries(((metrics || {}).agents || []).map(a => [a.agent_id, a]));
+    document.getElementById('agentTotals').textContent =
+        metrics ? `${metrics.total_messages} messages · ${metrics.total_errors} errors` : '';
+}
+
+function whatItDid(id) {
+    const f = figures[id];
+    if (!f) return '';
+    const last = f.last_active_at ? new Date(f.last_active_at).toLocaleString() : 'never';
+    const speed = f.avg_latency_ms ? ` · ${(f.avg_latency_ms / 1000).toFixed(1)} s an answer` : '';
+    return `<div class="card-detail">📈 ${f.messages_processed} messages${speed} · ${f.error_count} errors · last active ${last}</div>`;
+}
+
 async function loadParts() {
     try {
         const resp = await fetch(`${API}/modules`);
@@ -376,7 +372,7 @@ async function loadPersonas() {
                 }
             }
         }
-    } catch (e) { /* the personas typed in the page stay */ }
+    } catch (e) { /* the form still shows the agent's own focus */ }
 }
 
 function populateParentDropdown() {
@@ -400,7 +396,7 @@ async function loadAgents() {
     if (enabledOnly) url += `enabled=true&`;
 
     try {
-        const resp = await fetch(url);
+        const [resp] = await Promise.all([fetch(url), loadRunning()]);
         if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
         allAgents = await resp.json();
     } catch (e) {
@@ -448,6 +444,7 @@ function renderAgents() {
                 <div class="badges">
                     <span class="badge-type ${typeClass}">${typeEmoji} ${typeLabel}</span>
                     ${a.app_managed ? '<span class="badge-type" title="Changed here; AGENTS.md no longer decides">✏️ edited</span>' : ''}
+                    ${loaded && loaded.has(a.agent_id) ? '<span class="badge-type badge-loaded" title="The running Aria knows this agent and can use it">🟢 loaded</span>' : ''}
                     <span class="badge-status ${statusClass}">${statusEmoji} ${statusClass}</span>
                 </div>
             </div>
@@ -468,13 +465,17 @@ function renderAgents() {
                 </div>
                 ${a.consecutive_failures > 0 ? `<span style="color:#ef4444;">⚠️ ${a.consecutive_failures} fails</span>` : ''}
             </div>
+            ${a.good_for ? `<div class="card-detail" title="${escapeHtml(a.good_for)}">🤝 ${escapeHtml(a.good_for)}</div>` : ''}
+            ${whatItDid(a.agent_id)}
             ${a.current_task ? `<div class="card-detail">📋 ${a.current_task}</div>` : ''}
             <div class="card-actions">
                 <button class="btn btn-secondary btn-sm" onclick="openEditModal('${a.agent_id}')" style="font-size:12px;">✏️ Edit</button>
+                <a class="btn btn-secondary btn-sm" href="/sessions?agent=${encodeURIComponent(a.agent_id)}" style="font-size:12px;">📂 Sessions</a>
+                <a class="btn btn-secondary btn-sm" href="/operations/agents/${encodeURIComponent(a.agent_id)}/prompt" style="font-size:12px;">📝 Prompt</a>
                 <button class="btn btn-secondary btn-sm" onclick="toggleEnabled('${a.agent_id}', ${!a.enabled})" style="font-size:12px;">
                     ${a.enabled ? '🚫 Disable' : '✅ Enable'}
                 </button>
-                ${a.app_managed ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;" title="Take the values of AGENTS.md again" onclick="resetAgent('${a.agent_id}')">↩️ Reset</button>` : ''}
+                ${a.app_managed && a.in_file !== false ? `<button class="btn btn-secondary btn-sm" style="font-size:12px;" title="Take the values of AGENTS.md again" onclick="resetAgent('${a.agent_id}')">↩️ Reset</button>` : ''}
                 <button class="btn btn-secondary btn-sm" style="font-size:12px;color:#ef4444;" onclick="deleteAgent('${a.agent_id}')">🗑️ Delete</button>
             </div>
         </div>`;
@@ -487,7 +488,13 @@ function openAddModal() {
     editingId = null;
     document.getElementById('modalTitle').textContent = 'Add Agent';
     document.getElementById('agentForm').reset();
+    tickSkills();
     document.getElementById('fEnabled').checked = true;
+    document.getElementById('fType').value = 'sub_agent';
+    setSelectValue(document.getElementById('fParent'), 'aria');
+    const main = allModels.find(m => (m.in_use_for || []).includes('primary'));
+    if (main) document.getElementById('fModel').value = `litellm/${main.id}`;
+    showGoodFor({});
     document.getElementById('fId').disabled = false;
     document.getElementById('agentModal').style.display = 'flex';
 }
@@ -521,9 +528,19 @@ async function openEditModal(id) {
     document.getElementById('fMaxTokens').value = a.max_tokens || 4096;
     document.getElementById('fPrompt').value = a.system_prompt || '';
     document.getElementById('fSkills').value = (a.skills || []).join(', ');
+    tickSkills();
     document.getElementById('fCapabilities').value = (a.capabilities || []).join(', ');
     document.getElementById('fEnabled').checked = a.enabled;
+    showGoodFor(a);
     document.getElementById('agentModal').style.display = 'flex';
+}
+
+function showGoodFor(a) {
+    const field = document.getElementById('fGoodFor');
+    field.value = a.good_for || '';
+    field.disabled = Boolean(a.in_file);
+    document.getElementById('fGoodForHint').textContent = a.in_file
+        ? 'Written in AGENTS.md.' : 'Aria hands it such work. Empty: only you talk to it.';
 }
 
 function closeModal() {
@@ -544,10 +561,12 @@ async function saveAgent(e) {
         temperature: numberOr(document.getElementById('fTemp').value, 0.7),
         max_tokens: parseInt(document.getElementById('fMaxTokens').value) || 4096,
         system_prompt: document.getElementById('fPrompt').value || null,
-        skills: document.getElementById('fSkills').value.split(',').map(s => s.trim()).filter(Boolean),
+        skills: typedSkills(),
         capabilities: document.getElementById('fCapabilities').value.split(',').map(s => s.trim()).filter(Boolean),
         enabled: document.getElementById('fEnabled').checked,
     };
+    const goodFor = document.getElementById('fGoodFor');
+    if (!goodFor.disabled) body.good_for = goodFor.value;
 
     try {
         let resp;

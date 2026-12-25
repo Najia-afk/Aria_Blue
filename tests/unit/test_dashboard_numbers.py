@@ -487,12 +487,14 @@ STATUS_TABLES = ("allowance-reserves", "jobs-not-run", "runs-not-done")
 def test_allowance_page_labels_every_figure_and_types_no_number_and_no_markup(dashboard):
     html = dashboard.client.get("/operations/allowance/").get_data(as_text=True)
     page = html[html.index('<main id="main-content">'):html.index("</main>")]
+    jobs = dashboard.client.get("/operations/failed-jobs/").get_data(as_text=True)
 
     # Each figure stands behind the label that says what it is, and starts empty: the page types no number.
     for name in ALLOWANCE_FIGURES:
         assert re.search(rf'<dt>[^<]+</dt>\s*<dd id="{name}">-</dd>', page), name
     assert not re.search(r">\s*\d", page)
-    assert [f'<tbody id="{body}"></tbody>' in page for body in STATUS_TABLES] == [True, True, True]
+    assert [f'<tbody id="{body}"></tbody>' in page for body in STATUS_TABLES] == [True, False, False]
+    assert [f'<tbody id="{body}"></tbody>' in jobs for body in STATUS_TABLES] == [False, True, True]
     # What the API answers goes on the page as text: neither the page nor the shared script writes markup.
     assert "/static/js/operator-status.js?v=" in html
     for written in (STATIC / "js" / "operator-status.js", STATIC.parent / "templates" / "engine_allowance.html"):
@@ -532,6 +534,8 @@ def test_allowance_page_shows_the_figures_of_the_api_and_each_job_that_did_not_r
         "allowance-reset-at": "16/06/2026, 12:00:00", "allowance-enforce": "on",
         "allowance-text": "Yours now: 37 requests; 437 are still yours today."}
     assert viewer.evaluate(TABLE_ROWS, "allowance-reserves") == [["operator chat", "7", "100"], ["operator jobs", "0", "50"]]
+    seen_jobs = open_page(viewer, dashboard, "/operations/failed-jobs/")
+    settle(viewer, ALLOWANCE_LOADED)
     assert viewer.evaluate(TABLE_ROWS, "jobs-not-run") == [
         ["social_post", "failed", "All configured LLM candidates are in quota cooldown", "not available", "5 of 12"],
         ["work_cycle", "skipped", "Allowance: cycle not started.", "not available", "not available"]]
@@ -539,7 +543,7 @@ def test_allowance_page_shows_the_figures_of_the_api_and_each_job_that_did_not_r
         ["not available", "social_post", "error", "Timeout after 300s"],
         ["not available", "work_cycle", "skipped", "Allowance: cycle not started."]]
 
-    assert "/api/heartbeat?status=error,skipped&limit=20" in seen.requests
+    assert "/api/heartbeat?status=error,skipped&limit=20" in seen_jobs.requests
     assert {call["method"] for call in dashboard.sent} == {"GET"}
     for call in dashboard.sent:
         assert call["headers"].get("X-API-Key") == STANDARD and ADMIN not in call["headers"].values()
@@ -560,7 +564,7 @@ def test_allowance_job_columns_remain_readable_with_a_long_error(viewer, dashboa
         "/heartbeat": {"heartbeats": [{"job_name": "database_maintenance", "status": "error",
                                        "details": {"raw": reason}}]},
     })
-    seen = open_page(viewer, dashboard, "/operations/allowance/")
+    seen = open_page(viewer, dashboard, "/operations/failed-jobs/")
     settle(viewer, ALLOWANCE_LOADED)
 
     table = viewer.locator("#jobs-not-run").locator("..")
@@ -589,8 +593,15 @@ def test_allowance_page_says_not_available_where_the_api_answers_no_figure(viewe
     settle(viewer, ALLOWANCE_LOADED)
 
     assert set(texts(viewer, *ALLOWANCE_FIGURES, "allowance-text").values()) == {"not available"}
-    assert [viewer.evaluate(TABLE_ROWS, body) for body in STATUS_TABLES] == [[["not available"]]] * 3
-    for words in ("#allowance-limit", "#jobs-not-run td", ".status-table th", ".status-figures dt"):
+    assert viewer.evaluate(TABLE_ROWS, "allowance-reserves") == [["not available"]]
+    for words in ("#allowance-limit", ".status-table th", ".status-figures dt"):
+        assert viewer.evaluate(CONTRAST, words) >= 4.5
+    assert seen.errors == []
+
+    seen = open_page(viewer, dashboard, "/operations/failed-jobs/", theme)
+    settle(viewer, ALLOWANCE_LOADED)
+    assert [viewer.evaluate(TABLE_ROWS, body) for body in STATUS_TABLES[1:]] == [[["not available"]]] * 2
+    for words in ("#jobs-not-run td", ".status-table th"):
         assert viewer.evaluate(CONTRAST, words) >= 4.5
     assert seen.errors == []
 
@@ -633,7 +644,7 @@ def test_home_asks_the_three_questions_first_and_types_no_answer(dashboard):
     # The status card read ONLINE whatever the API said (Review 5, finding 8).
     assert "ONLINE</span>" not in page and '<span class="stat-value" id="stat-status">-</span>' in page
     # What needs the operator leads to the page where it is decided, or explained.
-    assert page.count('<a href="/proposals">') == 1 and page.count('<a href="/operations/allowance/">') == 2
+    assert page.count('<a href="/proposals">') == 1 and page.count('<a href="/operations/failed-jobs/">') == 2
     assert "/static/js/operator-status.js?v=" in html
 
 
@@ -841,7 +852,7 @@ def test_home_shows_the_runs_of_today_and_the_size_of_the_database_and_each_figu
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
 @pytest.mark.parametrize("path, current", [
-    ("/agents", ".agents-tab.active"), ("/models", ".models-tab.active"), ("/tickets", ".tickets-views button[aria-pressed='true']")])
+    ("/models", ".models-tab.active"), ("/tickets", ".tickets-views button[aria-pressed='true']")])
 def test_the_tab_that_is_shown_is_white_on_the_accent_and_reads_in_both_themes(viewer, dashboard, path, current, theme):
     open_page(viewer, dashboard, path, theme)
     viewer.wait_for_selector(current)
@@ -849,17 +860,6 @@ def test_the_tab_that_is_shown_is_white_on_the_accent_and_reads_in_both_themes(v
     for selector in shown:
         assert viewer.evaluate("selector => getComputedStyle(document.querySelector(selector)).backgroundColor", selector) == ACCENT_SURFACE
         assert viewer.evaluate(CONTRAST, selector) >= 4.5, selector
-
-
-def test_agents_fits_a_phone_on_each_tab_and_no_tab_breaks_inside_its_name(viewer, dashboard):
-    viewer.set_viewport_size({"width": 390, "height": 900})
-    open_page(viewer, dashboard, "/agents")
-    for name in ("agents", "loaded", "performance"):
-        viewer.click(f".agents-tab[data-tab='{name}']")
-        viewer.wait_for_selector(f".agents-tab.active[data-tab='{name}']")
-        assert viewer.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), name
-    # One box for a tab: its name stands on one line.
-    assert viewer.evaluate("[...document.querySelectorAll('.agents-tab')].map(tab => tab.getClientRects().length)") == [1, 1, 1]
 
 
 def test_home_never_shows_a_record_written_out_as_the_latest_activity(viewer, dashboard):
@@ -904,9 +904,11 @@ MARKED = {
     "/operations/allowance/": ({
         "/engine/allowance": {"limit": MARKUP, "used": MARKUP, "basis": MARKUP, "text": MARKUP, "agent": {"left_now": MARKUP},
                               "reserves": {"operator_chat": {"used": MARKUP, "size": MARKUP}}},
+    }, ALLOWANCE_LOADED, ["#allowance-limit", "#allowance-text", "#allowance-reserves"]),
+    "/operations/failed-jobs/": ({
         "/engine/cron": {"jobs": [{"name": MARKUP, "last_status": "failed", "last_error": MARKUP}]},
         "/heartbeat": {"heartbeats": [{"job_name": MARKUP, "status": "error", "details": {"raw": MARKUP}}]},
-    }, ALLOWANCE_LOADED, ["#allowance-limit", "#allowance-text", "#allowance-reserves", "#jobs-not-run", "#runs-not-done"]),
+    }, ALLOWANCE_LOADED, ["#jobs-not-run", "#runs-not-done"]),
     "/sessions": ({**SESSIONS_API, "/engine/sessions/stats": {"ghost_sessions": MARKUP},
                    "/sessions/hourly": {"hours": MARKUP, "items": []}}, SESSIONS_LOADED, ["#stat-ghosts"]),
     "/memory-cache": ({"/memory-cache/analytics": {"period_hours": MARKUP, "memory_totals": {"total": 1}}},
@@ -941,7 +943,8 @@ def test_markup_in_an_answer_is_shown_as_text_on_the_corrected_pages(viewer, das
 # ── Every corrected page, without a browser ──────────────────────────────────
 
 @pytest.mark.parametrize("path, title, heading", [
-    ("/operations/allowance/", "Allowance and Failed Jobs", "<h1>Allowance and Failed Jobs</h1>"),
+    ("/operations/allowance/", "Allowance", "<h1>Allowance</h1>"),
+    ("/operations/failed-jobs/", "Failed Jobs", "<h1>Failed Jobs</h1>"),
     ("/sessions", "Agent Sessions", "<h1>💬 Agent Sessions</h1>"),
     ("/chat/", "Aria Chat", 'id="chatTitle"'),
     ("/memory-cache", "Memory Cache", "<h1>🧠 Memory Cache</h1>"),

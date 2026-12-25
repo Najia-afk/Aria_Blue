@@ -94,6 +94,14 @@ def cron_runs_since(since):
             .group_by(EngineRun.outcome))
 
 
+def runs_of_job(job_id: str, limit: int):
+    """The latest runs of a job, newest first, as a query: its history in the schedule."""
+    from db.models import EngineRun
+
+    return (select(EngineRun).where(EngineRun.kind == CRON, EngineRun.job_id == job_id)
+            .order_by(EngineRun.started_at.desc()).limit(limit))
+
+
 async def open_run(
     db_factory, *, kind: str, job_id: str | None = None, agent_id: str | None = None,
     session_id=None, started_by_session=None,

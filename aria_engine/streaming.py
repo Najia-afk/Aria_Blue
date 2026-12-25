@@ -927,6 +927,7 @@ class StreamManager:
                             await authorize_turn_work(self._db_factory, tracked_turn)
                             check_at = time.monotonic() + STREAM_CHECK_SECONDS
 
+                        accumulator.model = getattr(chunk, "answered_by", "") or accumulator.model
                         # Stream thinking tokens
                         if chunk.thinking:
                             accumulator.thinking += chunk.thinking

@@ -71,3 +71,20 @@ def test_direct_embedding_is_refused_before_any_transport(monkeypatch, purpose):
             "synthetic input", timeout=2, purpose=purpose,
             direct_endpoint=("http://localhost:8080/v1", "local-model"),
         ))
+
+
+def test_a_long_text_to_store_gets_more_time_than_a_question(monkeypatch):
+    given = []
+
+    async def request(text, timeout, retries, purpose):
+        given.append(timeout)
+        return [1.0]
+
+    monkeypatch.setattr(embeddings, "_request_with_retries", request)
+    monkeypatch.setattr(embeddings, "_memory_cache", lambda: None)
+    monkeypatch.setattr(embeddings, "is_cold", lambda *_: False)
+    monkeypatch.setattr(embeddings, "_breaker_until", 0.0)
+    for purpose in ("query", "document"):
+        asyncio.run(embeddings.embed_text("x" * 6000, purpose=purpose))
+
+    assert given == [embeddings.EMBED_REMOTE_TIMEOUT_SECONDS, embeddings.EMBED_REMOTE_TIMEOUT_SECONDS + 20]

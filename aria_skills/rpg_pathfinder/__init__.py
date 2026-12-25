@@ -16,6 +16,7 @@ from typing import Any
 
 import yaml
 
+from aria_engine.env import memories_root
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus, logged_method
 from aria_skills.registry import SkillRegistry
 
@@ -23,7 +24,7 @@ logger = logging.getLogger("aria.skill.rpg_pathfinder")
 
 # ── Constants ────────────────────────────────────────────────────────────────
 
-RPG_ROOT = Path("aria_memories/rpg")
+RPG_ROOT = memories_root() / "rpg"
 CHARACTERS_DIR = RPG_ROOT / "characters"
 ENCOUNTERS_DIR = RPG_ROOT / "encounters"
 

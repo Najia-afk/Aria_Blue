@@ -1,6 +1,6 @@
 /**
  * What the operator's status views read, and how an answer is reduced (S-183, S-184):
- * the home page and /operations/allowance/. Included by templates/_operator_status.html.
+ * the home page, /operations/allowance/ and /operations/failed-jobs/. Included by templates/_operator_status.html.
  *
  * Every figure these views show is a value of an API answer, put on the page with showApiValue
  * (utils.js): the words "not available" stand where an answer does not hold it. Nothing here

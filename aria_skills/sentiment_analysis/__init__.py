@@ -379,8 +379,8 @@ class LLMSentimentClassifier:
             "- dominance: submissive vs assertive\n\n"
             "Also identify:\n"
             "- primary_emotion: one of [neutral, happy, angry, frustrated, confused, excited, sad, satisfied]\n"
-            "- labels: other relevant emotion tags\n\n"
-            'Return JSON only: {"valence": float, "arousal": float, "dominance": float, '
+            "- labels: at most three other emotion tags, in English\n\n"
+            'Return JSON only, on one line: {"valence": float, "arousal": float, "dominance": float, '
             '"confidence": float, "primary_emotion": str, "labels": [str]}'
         )
 
@@ -390,7 +390,7 @@ class LLMSentimentClassifier:
                 json={
                     "model": service_name(self._model),
                     "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": 200,
+                    "max_tokens": 500,  # cut off, the JSON cannot be read
                     "temperature": 0.2,
                 },
                 headers={"Authorization": f"Bearer {self._litellm_key}"},

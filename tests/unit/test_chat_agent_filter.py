@@ -50,9 +50,10 @@ def open_filter_chat(page):
         state.requests.append(path)
         payload = {}
         if path == "/api/engine/agents":
-            payload = {"agents": [{"agent_id": agent} for agent in ("aria", "devops")]}
+            payload = {"agents": [{"agent_id": "aria"}, {"agent_id": "devops"}, {"agent_id": "rpg_boss", "enabled": False}]}
         elif path == "/api/models/available":
-            payload = {"models": [{"id": f"model-{agent}"} for agent in ("aria", "devops")]}
+            payload = {"models": [{"id": "model-aria", "ready": True}, {"id": "model-devops", "ready": False},
+                                  {"id": "vectors", "embedding": True}]}
         elif path == "/api/engine/sessions":
             payload = {"sessions": sessions}
         elif path.startswith("/api/ws-token/"):
@@ -122,6 +123,13 @@ def assert_aria_conversation(page, state):
     assert page.locator("#agentSelector").input_value() == "aria"
     assert urlsplit(page.evaluate("window.__sockets.at(-1).url")).path == f"/ws/chat/{ARIA}"
     assert state.errors == []
+
+
+def test_only_what_can_answer_is_offered(page):
+    open_filter_chat(page)
+    offered = page.eval_on_selector_all("#modelSelector option", "all => all.map(o => [o.value, o.disabled])")
+    assert offered == [["", False], ["model-aria", False], ["model-devops", True]]
+    assert page.eval_on_selector_all("#agentSelector option", "all => all.map(o => o.value)") == ["", "aria", "devops"]
 
 
 @pytest.mark.parametrize("agent", ["", "devops"])

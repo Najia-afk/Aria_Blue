@@ -178,3 +178,12 @@ async def test_skill_saving_throw(tmp_path):
         result = await skill.saving_throw(save_bonus=10, dc=18, save_type="reflex")
     assert result.success
     assert result.data["save_type"] == "reflex"
+
+
+def test_the_campaigns_are_kept_in_the_folder_that_is_mounted(tmp_path, monkeypatch):
+    from aria_engine.env import memories_root
+
+    monkeypatch.setenv("ARIA_MEMORIES_PATH", str(tmp_path))
+    assert memories_root() == tmp_path
+    monkeypatch.setenv("ARIA_MEMORIES_PATH", str(tmp_path / "not there"))
+    assert not memories_root().is_absolute()

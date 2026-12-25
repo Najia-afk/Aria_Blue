@@ -166,6 +166,9 @@ def _route(row: Any, mode: str = "chat") -> dict[str, Any]:
     params = row_fields(row)["litellm"]
     if str(params.get("model") or "").startswith("os.environ/"):  # the service resolves addresses and keys, not this one
         params["model"] = env(params["model"].split("/", 1)[1]) or params["model"]
+    prices = {f"{side}_cost_per_token": float(getattr(row, f"cost_{side}") or 0) / 1_000_000 for side in ("input", "output")}
+    if row.tier != "paid" or any(prices.values()):  # without a price the service makes one up, and it counts as money spent
+        params.update(prices)
     mark = hashlib.sha256(json.dumps(params, sort_keys=True).encode()).hexdigest()[:16]
     return {
         "model_name": SERVICE_PREFIX + row.id,

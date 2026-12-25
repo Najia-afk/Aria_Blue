@@ -132,6 +132,8 @@ def generate_model_list(catalog: dict) -> list[dict]:
             params["api_base"] = litellm_params["api_base"]
         if "api_key" in litellm_params:
             params["api_key"] = litellm_params["api_key"]
+        if "dimensions" in litellm_params:
+            params["dimensions"] = litellm_params["dimensions"]
 
         # Build model_info section
         cost = entry.get("cost", {})

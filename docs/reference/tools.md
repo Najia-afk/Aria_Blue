@@ -412,7 +412,7 @@ Switch between LLM models and toggle thinking/reasoning mode. Use no_think for f
 |---|---|---|
 | `model_switcher__list_models` | — | List all available LLM models and show current active model. |
 | `model_switcher__switch_model` | `model`*, `reason` | Switch to a different LLM model. All models defined in aria_models/models.yaml. Use list_models to see current catalog. |
-| `model_switcher__get_current_model` | — | Get the currently active model name and thinking mode status. |
+| `model_switcher__get_current_model` | — | Get the model that answers in this chat and the thinking mode status. |
 | `model_switcher__set_thinking_mode` | `enabled`*, `reason` | Toggle thinking/reasoning mode. Use enabled=true for complex tasks (code, math, analysis). Use enabled=false (/no_think) for simple queries (faster, cheaper). |
 | `model_switcher__get_thinking_mode` | — | Get current thinking mode status and which models support it. |
 | `model_switcher__get_switch_history` | `limit` | Get recent model and thinking mode switch history. |

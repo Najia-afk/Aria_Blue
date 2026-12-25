@@ -456,6 +456,9 @@ def test_real_streaming_writer_final_aggregate_is_recognized(api, streaming):
 
 
 class _QueueStore:
+    async def get(self, _model, _key):
+        return None  # the Agents page says nothing of the specialist
+
     def __init__(self):
         self.sessions = {
             PARENT: SimpleNamespace(id=PARENT, agent_id="aria", status="active", privacy_mode="normal",

@@ -24,15 +24,22 @@ logger = logging.getLogger("aria.api.engine_agents")
 
 router = APIRouter(prefix="/engine/agents", tags=["engine-agents"])
 
-# ── Cached fallback pool (avoids creating a new DB engine per request) ────
+# The pool of this process: the one roundtables use (main.py hands it over), else one made on first use.
 _fallback_pool: AgentPool | None = None
 _fallback_pool_lock = None  # initialized lazily
+
+
+def share_pool(pool: AgentPool | None) -> None:
+    """One pool for every route: a second one would not hear of an edit made through the first."""
+    global _fallback_pool
+    _fallback_pool = pool
 
 
 class AgentSummary(BaseModel):
     agent_id: str
     display_name: str = ""
     model: str = ""
+    temperature: float | None = None
     status: str = "idle"
     focus_type: str | None = None
     current_session_id: str | None = None

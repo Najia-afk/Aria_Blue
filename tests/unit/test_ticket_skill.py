@@ -23,7 +23,7 @@ SKILL = ROOT / "aria_skills" / "tickets"
 MANIFEST = json.loads((SKILL / "skill.json").read_text(encoding="utf-8"))
 DECLARED = {tool["name"]: tool["parameters"] for tool in MANIFEST["tools"]}
 CALL = re.compile(r"\btickets__([a-z_]+)\((\{.*?\})\)")
-TICKET_AGENTS = {"analyst", "aria-local", "aria_talk", "creator", "devops", "memory", "rpg_master"}
+TICKET_AGENTS = {"analyst", "aria_talk", "creator", "devops", "memory", "rpg_master"}
 
 
 def _registry() -> ToolRegistry:
@@ -291,12 +291,12 @@ def test_a_full_cap_can_drop_tickets_despite_an_additive_update(monkeypatch):
 
     registry = _registry()
     agent = next(a for a in _parse_agents_md((ROOT / "aria_mind" / "AGENTS.md").read_text(encoding="utf-8"))
-                 if a["agent_id"] == "aria-local")
+                 if a["agent_id"] == "aria_talk")
     row = {"agent_id": agent["agent_id"], "focus_type": agent["focus_type"],
            "skills": [s for s in agent["skills"] if s != "tickets"], "isolated": False}
-    before = registry.build_agent_skill_map([row])["aria-local"]
+    before = registry.build_agent_skill_map([row])["aria_talk"]
     monkeypatch.setattr(registry, "MAX_SKILLS_PER_AGENT", len(before))
-    after = registry.build_agent_skill_map([{**row, "skills": [*before, "tickets"]}])["aria-local"]
+    after = registry.build_agent_skill_map([{**row, "skills": [*before, "tickets"]}])["aria_talk"]
 
     assert after == before
     assert "tickets" not in after
