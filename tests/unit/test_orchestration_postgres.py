@@ -21,6 +21,7 @@ class Model:
     def __init__(self):
         self.asked, self.at_once, self.most, self.release = [], 0, 0, asyncio.Event()
         self.script = {}
+        self.meet = 0
 
     def estimate_tokens_for_messages(self, **_):
         return 1
@@ -37,6 +38,8 @@ class Model:
         self.most = max(self.most, self.at_once)
         try:
             await asyncio.sleep(0.02)
+            while self.most < self.meet:  # nobody leaves before that many were here together
+                await asyncio.sleep(0.01)
             if SLOW in last:
                 await self.release.wait()
         finally:
@@ -199,8 +202,10 @@ def test_three_tasks_run_at_once_the_chats_take_turns_and_a_slow_one_holds_up_no
         first, second = await one.session(), await one.session()
         mine = [(await one.hand_on(first, task))["entry"] for task in (f"{SLOW} one", "two", "three", "four")]
         theirs = (await one.hand_on(second, "five"))["entry"]
+        one.model.meet = 3
         assert await one.worker.tick() and not await one.worker.tick()  # full
-        assert {str(key) for key in one.worker._running} == {mine[0], mine[1], theirs}
+        running = {str(key) for key in one.worker._running}  # the third is one of the first chat: which one is a matter of milliseconds
+        assert len(running) == 3 and {mine[0], theirs} < running
         slow = one.worker._running[uuid.UUID(mine[0])][0]
         while [key for key in (*mine[1:], theirs) if (await one.entry(key)).state != "closed"]:
             await one.worker.tick()
