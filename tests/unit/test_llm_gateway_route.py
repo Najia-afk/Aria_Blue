@@ -50,6 +50,24 @@ def test_a_model_at_home_thinks_first_only_when_its_page_or_the_chat_says_so(gat
     assert kwargs.get("extra_body") == sent
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("tier", ["local", "free"])
+async def test_a_slow_machine_at_home_is_asked_once_with_all_the_time_it_has(gateway, monkeypatch, tier):
+    """Without a limit in the request both stations on the way stop at ten minutes and ask again."""
+    sent = []
+
+    async def acompletion(**kwargs):
+        sent.append(kwargs)
+        return _answer("nas")
+
+    monkeypatch.setenv("LLM_LOCAL_TIMEOUT_SECONDS", "1800")
+    monkeypatch.setattr(gateway, "_load_models", lambda: {"models": {"nas": {"tier": tier, "routeSkill": "litellm", "reasoning": True}}})
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=acompletion):
+        await gateway.complete(messages=[{"role": "user", "content": "hi"}], model="nas", strict_model=True, max_tokens=100)
+    limits = (sent[0].get("timeout"), sent[0].get("max_retries"), sent[0].get("extra_headers"))
+    assert limits == ((1800, 0, {"x-litellm-timeout": "1800", "x-litellm-num-retries": "0"}) if tier == "local" else (None, None, None))
+
+
 def test_another_route_or_no_service_address_leaves_the_request_for_the_provider(gateway, monkeypatch):
     kwargs = {"model": "hosted/other", "api_key": "provider-key", "api_base": "https://provider.example/v1"}
     assert gateway._through_service("straight", kwargs) is False and kwargs["model"] == "hosted/other"

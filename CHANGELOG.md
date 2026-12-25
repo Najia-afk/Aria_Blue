@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- A model at home that needed more than ten minutes never answered: the library and LiteLLM each gave up after ten minutes and started again, twice, and what
+  was given up kept the machine busy. It is asked once, with the time set in `LLM_LOCAL_TIMEOUT_SECONDS`.
+
 ---
 
 ## [4.6.0] — 2026-12-25 — Hands in the browser

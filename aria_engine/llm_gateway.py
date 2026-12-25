@@ -325,6 +325,13 @@ class LLMGateway:
         kwargs["model"] = f"openai/{entry.get('serviceName') or model_id}"  # the service speaks the OpenAI protocol
         kwargs["api_base"] = base if base.endswith("/v1") else f"{base}/v1"
         kwargs["api_key"] = env("LITELLM_MASTER_KEY") or "not-set"
+        if entry.get("tier") == "local":
+            # The library and the service each give up after ten minutes and ask again, twice, without a word. A slow
+            # machine then starts to read from the beginning and never ends; what was given up keeps it busy.
+            limit = int(self._time_for(model_id, kwargs.get("max_tokens") or self.config.default_max_tokens))
+            kwargs.update(timeout=limit, max_retries=0)
+            kwargs["extra_headers"] = {**kwargs.get("extra_headers", {}),
+                                       "x-litellm-timeout": str(limit), "x-litellm-num-retries": "0"}
         if entry.get("serviceName") and entry.get("tier") == "local" and not entry.get("reasoning"):
             # "Reasoning" is off for it on the Models page. llama.cpp, vLLM and Strata read this switch; a model
             # that thinks anyway writes for minutes on a processor before its first word.
