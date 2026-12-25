@@ -8,6 +8,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- The nightly test run inside `aria-engine` finds the reference pages: one test failed there because `docs/reference` was not mounted. Recreate `aria-engine`.
+
 ---
 
 ## [4.10.0] — 2026-12-25 — Tidied up

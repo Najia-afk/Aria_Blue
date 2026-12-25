@@ -135,6 +135,7 @@ services:
       - ../../src/web/static/vendor/versions.json:/app/src/web/static/vendor/versions.json:ro
       - ../../THIRD_PARTY_NOTICES.md:/app/THIRD_PARTY_NOTICES.md:ro
       - ../../docs/legal/third-party:/app/docs/legal/third-party:ro
+      - ../../docs/reference:/app/docs/reference:ro
       - ../../tasks/lessons.md:/app/tasks/lessons.md:ro
       - ../../aria_agents:/aria_agents:ro
       # db.models needed by agent_pool, routing, heartbeat
