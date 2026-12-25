@@ -1,6 +1,7 @@
 """The memory refresh and the knowledge graph against the disposable PostgreSQL (scripts/test_real_postgres.sh)."""
 import asyncio
 import uuid
+import zlib
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -33,7 +34,8 @@ def vector(position, tilt=0.0):
 
 
 async def embed(texts):
-    return [vector(hash(value) % 700) for value in texts]
+    # The same place in every run, and none of those the rows below use: two texts in one place are near copies.
+    return [vector(20 + zlib.crc32(value.encode()) % 700) for value in texts]
 
 
 def test_a_refresh_deletes_what_it_replaces_and_keeps_what_is_the_only_copy(factory):
