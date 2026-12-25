@@ -13,6 +13,7 @@ One row per dated folder of `aria_souvenirs/`, newest first. **The latest souven
 
 | Date | Folder | Sprint | What it holds | Start here |
 |---|---|---|---|---|
+| 2026-12-24 | `aria_v4_241226` | — | From 4.4.0 to 4.8.1: an installer with choices, models at home, an expired key, hands in the browser and eyes for pictures | [INDEX.md](aria_v4_241226/INDEX.md) |
 | 2026-12-21 | `aria_v3_211226` | 17 | Sanitized history review, goal-to-ticket sprint and chat/actor/graph work | [INDEX.md](aria_v3_211226/INDEX.md) |
 | 2026-12-18 | `aria_v3_181226` | 12 | Review day after Sprint 11: the reviews, the proposed Sprint 12 board, the review council's resolution, the first tickets | [INDEX.md](aria_v3_181226/INDEX.md) |
 | 2026-12-13 | `aria_v3_131226` | 11 | Recovery and hardening after two months unattended: backups, failed scheduled runs, search, guardrails, the work-cycle contract, the social loop | [INDEX.md](aria_v3_131226/INDEX.md) |

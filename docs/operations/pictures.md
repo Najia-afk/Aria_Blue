@@ -39,7 +39,7 @@ Choose *A model that draws, on this computer* in the installer (`--modules image
 
 - **Download:** 5.2 GB, once. `docker logs -f aria-images-models` shows how far it is.
 - **Memory:** 4.4 to 5.5 GB while it draws and for five minutes after, then 0.4 GB. Strata plans with the whole memory of Docker: with both, give Docker 34 GB or more.
-- **Time**, measured on an Intel Core i9-14900K under Docker Desktop:
+- **Time**, measured on a fast desktop processor under Docker Desktop:
 
 | Size | 4 threads (as installed) | 8 threads |
 |---|---|---|
@@ -56,7 +56,7 @@ Looked up on 25 December 2026. Code and weights of everything recommended here m
 |---|---|---|---|
 | NVIDIA card with 12 GB that the chat model fills | FLUX.2 klein 4B on the processor, the container above | [Apache-2.0](https://huggingface.co/black-forest-labs/FLUX.2-klein-4B), program [MIT](https://github.com/leejet/stable-diffusion.cpp/blob/master/LICENSE) | Measured above. On the card it needs about 13 GB in full precision (its model card): it does not fit beside the chat model |
 | NAS or PC with a processor and 64 GB | The same container | the same | Memory is no question. Slower than above: a NAS processor has fewer and slower cores. Not measured |
-| Mac with an M5 Ultra and 96 GB | FLUX.2 klein 4B on the Mac itself, see below. For the best quality [Qwen-Image-2512](https://huggingface.co/Qwen/Qwen-Image-2512) | Apache-2.0, both | [Measured by others](https://github.com/theNetworkChuck/mac-studio-m5-ultra-local-ai/blob/main/docs/tests/images.md) with another program, mflux: 1.8 s for 1024x1024. Qwen-Image took [44 s and 52 GB on an M5 Max](https://datagram.net/whitepapers/image-generation-on-apple-silicon): tight beside a large chat model |
+| Mac with much memory | FLUX.2 klein 4B on the Mac itself, see below. For the best quality [Qwen-Image-2512](https://huggingface.co/Qwen/Qwen-Image-2512) | Apache-2.0, both | [Measured by others](https://github.com/theNetworkChuck/mac-studio-m5-ultra-local-ai/blob/main/docs/tests/images.md) with another program, mflux: 1.8 s for 1024x1024. Qwen-Image took [44 s and 52 GB on an M5 Max](https://datagram.net/whitepapers/image-generation-on-apple-silicon): tight beside a large chat model |
 
 **Between the two:** [Z-Image Turbo](https://huggingface.co/Tongyi-MAI/Z-Image-Turbo) (Apache-2.0) follows a description more closely and needs three to five times as long.
 

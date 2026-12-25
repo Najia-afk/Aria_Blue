@@ -180,7 +180,7 @@ With Strata or a server of yours the installer asks whether she can look at pict
 
 Choose before you use her for long. Ollama and MLX make different number codes from a text, and codes of one kind cannot be compared with the other: after a change of that model, `scripts/reembed_vectors.py` makes them again. The model she *thinks* with can be changed at any time on the Models page.
 
-*How far this was tested:* `strata` was installed from nothing and used on 24 December 2026, on Windows 11 with an RTX 5070 (12 GB) and 64 GB of memory: chat, tools, a work cycle, a roundtable, memory search. `own-server` was used on the same day with a separate Strata server at a network address. A model on a NAS (Intel Core Ultra 7, 64 GB, Qwen4 35B, added on the Models page) needed 15 minutes to read her prompt once; after that a new chat answered in 12 to 15 seconds, tools included. `openrouter-*` was tested without a key: the refusal, and the card stepping in. `install.sh` was tested on Linux up to the build, not on a Mac.
+*How far this was tested:* `strata` was installed from nothing and used on 24 December 2026, on Windows with an NVIDIA card of 12 GB: chat, tools, a work cycle, a roundtable, memory search. `own-server` was used on the same day with a separate Strata server at a network address. A model on a NAS (Intel Core Ultra 7, 64 GB, Qwen4 35B, added on the Models page) needed 15 minutes to read her prompt once; after that a new chat answered in 12 to 15 seconds, tools included. `openrouter-*` was tested without a key: the refusal, and the card stepping in. `install.sh` was tested on Linux up to the build, not on a Mac.
 
 ## Extras
 
