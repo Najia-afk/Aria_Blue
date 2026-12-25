@@ -84,6 +84,13 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.9.0 (25 December 2026)
+
+- Schema: nothing. Rebuild: nothing. Variables: nothing. Restart `aria-api`, `aria-engine`, `aria-brain` and `aria-web`.
+- No agent is set to *Only a model at home* by itself. An agent set so needs a model at home as its own, or one under the fallbacks of the Models page.
+- It keeps words from cloud models, not from the internet: a tool such as the browser or a post still sends what the agent gives it, and files, goals and
+  tickets it writes are read by every agent. Give it only the skills it needs.
+
 ### 4.8.1 (25 December 2026)
 
 From 4.8.0: restart `litellm`, `aria-api`, `aria-engine` and `aria-brain`. With a model on a machine of your own, restart `litellm` at every

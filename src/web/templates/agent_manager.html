@@ -98,6 +98,7 @@
                 <select id="fFallback" name="fallback_model" class="form-input">
                     <option value="">Use the fallbacks of the Models page</option>
                     <option value="none">Wait: no other model speaks for it</option>
+                    <option value="home">Only a model at home: nothing goes to a cloud model</option>
                 </select>
                 <small>A model chosen here is kept with the agent; the fallbacks of the Models page still decide.</small>
             </div>
@@ -293,9 +294,9 @@ async function loadModels() {
 function populateModelDropdowns() {
     const selModel = document.getElementById('fModel');
     const selFallback = document.getElementById('fFallback');
-    // What is not a model stays: the empty choice, and "wait" for the fallback
+    // What is not a model stays: the empty choice, "wait" and "only at home" for the fallback
     while (selModel.options.length > 1) selModel.remove(1);
-    while (selFallback.options.length > 2) selFallback.remove(2);
+    while (selFallback.options.length > 3) selFallback.remove(3);
     allModels.forEach(m => {
         if ((m.in_use_for || []).includes('embedding') || m.kind === 'image') return;
         const label = `${m.name} (${m.id})${(m.in_use_for || []).includes('primary') ? ' · main model' : ''}`;
@@ -444,6 +445,7 @@ function renderAgents() {
                 <h4 title="${a.display_name || a.agent_id}">${a.display_name || a.agent_id}</h4>
                 <div class="badges">
                     <span class="badge-type ${typeClass}">${typeEmoji} ${typeLabel}</span>
+                    ${a.fallback_model === 'home' ? '<span class="badge-type" title="Only a model at home answers for it">🏠 at home</span>' : ''}
                     ${a.app_managed ? '<span class="badge-type" title="Changed here; AGENTS.md no longer decides">✏️ edited</span>' : ''}
                     ${loaded && loaded.has(a.agent_id) ? '<span class="badge-type badge-loaded" title="The running Aria knows this agent and can use it">🟢 loaded</span>' : ''}
                     <span class="badge-status ${statusClass}">${statusEmoji} ${statusClass}</span>
@@ -455,7 +457,7 @@ function renderAgents() {
                 ${a.focus_type ? `<span>${focusEmoji} ${a.focus_type}</span>` : ''}
                 <span>📎 ${parentLabel}</span>
             </div>
-            ${a.fallback_model ? `<div class="card-detail">${a.fallback_model === 'none' ? '⏸️ No other model speaks for it' : `🔄 Fallback: ${a.fallback_model}`}</div>` : ''}
+            ${a.fallback_model && a.fallback_model !== 'home' ? `<div class="card-detail">${a.fallback_model === 'none' ? '⏸️ No other model speaks for it' : `🔄 Fallback: ${a.fallback_model}`}</div>` : ''}
             <div class="card-detail">🌡️ temp=${a.temperature} · tokens=${a.max_tokens} · timeout=${a.timeout_seconds}s</div>
             ${skills.length ? `<div class="card-skills">${skills.map(s => `<span class="skill-tag">🔧 ${s}</span>`).join('')}</div>` : ''}
             ${caps.length ? `<div class="card-detail">⚡ ${caps.join(', ')}</div>` : ''}

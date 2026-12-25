@@ -20,6 +20,7 @@ import logging
 import re
 import time
 import uuid
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any
@@ -27,9 +28,10 @@ from typing import Any
 from sqlalchemy import Text, and_, case, cast, func, or_, select, update
 from sqlalchemy.dialects.postgresql import JSONB, JSONPATH
 
-from aria_engine.config import EngineConfig
+from aria_engine.config import AT_HOME, EngineConfig
 from aria_engine.context_manager import running_task, tool_result_cap, tool_schema_tokens
 from aria_engine.exceptions import AllowanceRefusal, EngineError, SessionError
+from aria_engine.llm_gateway import speaking_for
 from aria_engine.transcript import normalize_tool_transcript
 
 logger = logging.getLogger("aria.engine.conversation_summary")
@@ -530,6 +532,9 @@ async def _fold(
         reached = next((i for i, row in enumerate(rows) if not summary or not summary.through >= row.mark), len(rows))
         own_only = bool(summary and summary.own_model) or any(row.attachments for row in rows[reached:cut])
         model, strict = _model(session, engine.config, own_only)
+        at_home = getattr(session, "sensitivity", None) == AT_HOME
+        if at_home:
+            model, strict = session.model or engine.config.default_model, own_only
 
         while True:
             asked = any(said[reached:cut])
@@ -541,7 +546,8 @@ async def _fold(
                     break
                 calls -= 1
                 lines, taken = await _batch(engine._db_factory, rows[reached:cut], _input_room(model))
-                text = await _ask(engine, model, strict, text, lines, min(left, SUMMARY_CALL_SECONDS))
+                with speaking_for(AT_HOME) if at_home else nullcontext():
+                    text = await _ask(engine, model, strict, text, lines, min(left, SUMMARY_CALL_SECONDS))
                 passed, reached = sum(said[reached:reached + taken]), reached + taken
             else:
                 passed, reached = 0, max(reached, cut)

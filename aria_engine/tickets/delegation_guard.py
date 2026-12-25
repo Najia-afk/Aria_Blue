@@ -6,6 +6,7 @@ import json
 
 from aria_engine import memory_scope
 from aria_engine.allowance import CLASSES
+from aria_engine.config import AT_HOME
 from aria_engine.tool_registry import is_agent_isolated
 from aria_models import workspace
 
@@ -61,7 +62,7 @@ def chat_child_matches(parent, child, entry) -> bool:
         and child.owner_id == parent.owner_id
         and child.sensitivity in memory_scope.classes()
         and child.sensitivity not in workspace.value("memory_scope", "refused_at_write")
-        and child.sensitivity in memory_scope.classes_for(memory_scope.scope_of_session(parent).reader)
+        and child.sensitivity in (AT_HOME, *memory_scope.classes_for(memory_scope.scope_of_session(parent).reader))
         and isinstance(metadata, dict) and metadata.get("started_by_session") == str(parent.id)
     )
 

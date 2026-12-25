@@ -653,7 +653,7 @@ async def test_a_used_up_free_quota_is_answered_by_the_local_model_in_the_same_t
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("choice, asked", [(None, ["openrouter_free", "strata_chat"]), ("none", ["openrouter_free"])])
+@pytest.mark.parametrize("choice, asked", [(None, ["openrouter_free", "strata_chat"]), ("none", ["openrouter_free"]), ("home", ["strata_chat"])])
 async def test_no_other_model_speaks_for_an_agent_that_waits_for_its_own(cloud_then_local, choice, asked):
     import asyncio
 

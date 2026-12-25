@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 
 from tests.unit.test_memory_scope import _Db, _as, scope  # noqa: F401
 
-CLASSES = ["public", "internal", "personal", "secret"]
+CLASSES = ["public", "internal", "personal", "home", "secret"]
 KINDS = ["memory", "semantic_memory", "session", "archived_session"]
 
 

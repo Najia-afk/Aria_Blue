@@ -27,6 +27,8 @@ import ticket_mirror
 from agents_sync import declared_agents
 from aria_engine import orchestration
 from aria_engine import runs as engine_runs
+from aria_engine.config import AT_HOME
+from aria_engine.llm_gateway import only_at_home
 from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
 from aria_engine.tickets import catalog
 from aria_engine.tickets.delegation_guard import chat_child_matches as _chat_child_matches
@@ -615,6 +617,8 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         child_id = uuid.uuid4()
         settings = await settings_of_agent(db, engine.config, target, model=payload.get("model"))
         scope = memory_scope.scope_of_new_session(memory_scope.scope_of_session(parent), "scoped")
+        if await only_at_home(db, target):
+            scope = scope._replace(sensitivity=AT_HOME)
         child = EngineChatSession(
             id=child_id, agent_id=target, session_type="scoped", privacy_mode=parent.privacy_mode,
             owner_id=scope.owner_id, sensitivity=scope.sensitivity, provenance=scope.reader,
@@ -635,6 +639,8 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
             created_at=now, updated_at=now,
         )
         db.add(child)
+    if child.sensitivity == AT_HOME:
+        orchestration.put(entry, **{"class": AT_HOME})
     if not isinstance(child.model, str) or not child.model.strip():
         return await _refuse_chat_entry(db, entry_id, "No model is set for the specialist.")
     if said := orchestration.state_of(entry).get("mail"):  # what was said to it is read with this turn

@@ -23,7 +23,7 @@ import yaml
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker
 
-from aria_engine.config import NO_STAND_IN
+from aria_engine.config import AT_HOME, NO_STAND_IN
 from aria_models.loader import (
     get_fallback_chain,
     get_model_entry,
@@ -248,7 +248,7 @@ async def sync_agents_from_markdown(
                     if not get_model_entry(existing.model):
                         existing.model = agent["model"]
                         model_repaired = True
-                    if existing.fallback_model not in (None, "", NO_STAND_IN) and not get_model_entry(existing.fallback_model):
+                    if existing.fallback_model not in (None, "", NO_STAND_IN, AT_HOME) and not get_model_entry(existing.fallback_model):
                         existing.fallback_model = agent["fallback_model"]
                         model_repaired = True
                     if model_repaired:

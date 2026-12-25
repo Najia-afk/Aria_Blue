@@ -8,6 +8,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.9.0] — 2026-12-25 — Some work stays at home
+
+### Added
+- An agent can be set to *Only a model at home* (Agents page, "When its model does not answer"). No cloud model is asked in its sessions, also not
+  when its own model is down, and what it hands on stays at home too. Its history is kept as usual.
+- When Aria hands such an agent work while a cloud model answers for her, she is told that it is done, not what was said. The owner reads it in the
+  session. Memories written there have the new class `home`, which no cloud turn receives.
+
 ### Removed
 - Jobs at home no longer wait for each other in Aria. How many requests run at once is decided by the model server alone.
 

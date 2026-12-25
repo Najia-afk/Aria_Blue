@@ -489,7 +489,7 @@ class StreamManager:
             from aria_engine.allowance import begin_turn as begin_allowance_turn
             begin_allowance_turn(session)
             from aria_engine.llm_gateway import begin_turn as begin_model_turn
-            await begin_model_turn(db, session.agent_id)
+            await begin_model_turn(db, session.agent_id, getattr(session, "sensitivity", None))
 
             from aria_engine import guard_events, private_session
             if private_session.is_over(session):

@@ -12,6 +12,8 @@ from typing import Any
 
 from sqlalchemy import func, select
 
+from aria_engine.config import AT_HOME
+
 logger = logging.getLogger("aria.engine.team")
 
 HANDS_ON = "agent_manager"  # the skill of an agent that can hand work on
@@ -23,7 +25,11 @@ HEADING = (
     "agent_manager__who_can says who fits. Checking what comes back and deciding stay with you.")
 
 
-def text(agents: dict[str, dict[str, Any]], personas: set[str], busy: dict[str, int]) -> str | None:
+AT_HOME_NOTE = " Only a model at home answers for it: its words stay there, you are told that it is done."
+
+
+def text(agents: dict[str, dict[str, Any]], personas: set[str], busy: dict[str, int],
+         at_home: frozenset[str] | set[str] = frozenset()) -> str | None:
     lines = []
     for name, agent in agents.items():
         if agent.get("isolated") or not agent.get("delegate_focus"):
@@ -31,7 +37,8 @@ def text(agents: dict[str, dict[str, Any]], personas: set[str], busy: dict[str, 
         takes = [focus for focus in agent["delegate_focus"] if focus in personas] or agent["delegate_focus"][:1]
         count = busy.get(name)
         state = f"at work on {count} {'task' if count == 1 else 'tasks'}" if count else "free"
-        lines.append(f"- {name} ({state}): {agent.get('good_for') or agent['display_name']}. focus: {', '.join(takes)}")
+        lines.append(f"- {name} ({state}): {agent.get('good_for') or agent['display_name']}. focus: {', '.join(takes)}"
+                     + ("." + AT_HOME_NOTE if name in at_home else ""))
     return HEADING + "\n" + "\n".join(lines) if lines else None
 
 
@@ -44,13 +51,15 @@ async def context(db, session: Any) -> list[dict[str, str]]:
         if HANDS_ON not in agents.get(session.agent_id, {}).get("skills", []):
             return []
         from aria_engine.memory_cache import in_savepoint
-        from db.models import FocusProfileEntry, TicketQueueEntry
+        from db.models import EngineAgentState, FocusProfileEntry, TicketQueueEntry
 
         personas = await in_savepoint(db, "team_personas", select(FocusProfileEntry.focus_id).where(FocusProfileEntry.enabled.is_(True)))
         busy = await in_savepoint(db, "team_at_work", select(TicketQueueEntry.agent_id, func.count()).where(
             TicketQueueEntry.state == "claimed").group_by(TicketQueueEntry.agent_id))
+        home = await in_savepoint(db, "team_at_home", select(EngineAgentState.agent_id).where(EngineAgentState.fallback_model == AT_HOME))
         told = text(agents, {row[0] for row in personas.all()} if personas is not None else set(),
-                    {row[0]: row[1] for row in busy.all()} if busy is not None else {})
+                    {row[0]: row[1] for row in busy.all()} if busy is not None else {},
+                    {row[0] for row in home.all()} if home is not None else set())
     except Exception as exc:
         logger.warning("Team not read, this turn goes on without it: %s", type(exc).__name__)
         return []

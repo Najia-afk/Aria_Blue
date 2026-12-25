@@ -24,6 +24,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine import private_session
+from aria_engine.config import AT_HOME
 from aria_engine.telemetry import usage_row
 from config import ARIA_AGENTS_ROOT
 from db.session import AsyncSessionLocal
@@ -444,7 +445,8 @@ async def _sync_engine_queue(db: AsyncSession) -> int:
         session_type = None
         session_metadata = None
         live = (await db.execute(
-            select(EngineChatSession.session_type, EngineChatSession.metadata_json, EngineChatSession.privacy_mode)
+            select(EngineChatSession.session_type, EngineChatSession.metadata_json, EngineChatSession.privacy_mode,
+                   EngineChatSession.sensitivity)
             .where(EngineChatSession.id == session_id)
             .with_for_update(read=True, key_share=True, skip_locked=True)
         )).first()
@@ -454,11 +456,13 @@ async def _sync_engine_queue(db: AsyncSession) -> int:
             await defer(message_id)
             continue
         if live is not None:
-            session_type, session_metadata, privacy_mode = live
-            source = EngineChatMessage if privacy_mode == private_session.NORMAL else None
+            session_type, session_metadata, privacy_mode, held = live
+            # The scorer can ask a cloud model: a chat that stays at home is not scored.
+            source = EngineChatMessage if privacy_mode == private_session.NORMAL and held != AT_HOME else None
         else:
             archived = (await db.execute(
-                select(EngineChatSessionArchive.session_type, EngineChatSessionArchive.metadata_json)
+                select(EngineChatSessionArchive.session_type, EngineChatSessionArchive.metadata_json,
+                       EngineChatSessionArchive.sensitivity)
                 .where(EngineChatSessionArchive.id == session_id)
                 .with_for_update(read=True, key_share=True, skip_locked=True)
             )).first()
@@ -469,7 +473,8 @@ async def _sync_engine_queue(db: AsyncSession) -> int:
                 continue
             source = EngineChatMessageArchive if archived is not None else None
             if archived is not None:
-                session_type, session_metadata = archived
+                session_type, session_metadata, held = archived
+                source = source if held != AT_HOME else None
 
         if source is not None:
             msg = (await db.execute(

@@ -27,6 +27,7 @@ from typing import Any, NamedTuple
 from sqlalchemy import and_, func, or_, select
 
 from aria_engine import memory_scope
+from aria_engine.config import AT_HOME
 
 logger = logging.getLogger("aria.engine.orchestration")
 
@@ -313,6 +314,8 @@ def readable(entry: Any, session: Any) -> bool:
     """Whether a session may read the words of this work: the class of the chat it came from decides."""
     held = state_of(entry).get("class") or (entry.work_payload or {}).get("parent_sensitivity")
     reader = memory_scope.scope_of_session(session).reader
+    if held == AT_HOME:  # also not for the one that asked, when a cloud model answers there
+        return held in memory_scope.classes_for(reader)
     if held is None and entry.entry_kind == "ticket":
         return True  # queued before the class was kept: the ticket and its result are read as any ticket
     return str(entry.queued_by_session) == str(session.id) or held in memory_scope.classes_for(reader)
@@ -324,7 +327,8 @@ HEADING = (
     "go on with it, ask again, hand it on, tell the owner, or nothing. A result is the word of the one who did the "
     "work: check its evidence before you credit it. Each is given to you once; the whole of it stays readable with "
     "agent_manager__list_background_delegations and agent_manager__read_delegate_transcript.")
-WITHHELD = "it came from a chat of the owner, so its words stay there; it is told in that chat"
+WITHHELD = ("its words stay where they were written: in a chat of the owner, or with an agent only a model at home answers "
+            "for; the owner reads them there")
 
 
 def _line(entry: Any, ticket: Any, event: Any, session: Any, chars: int) -> dict[str, Any]:

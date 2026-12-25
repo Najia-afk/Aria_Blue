@@ -23,9 +23,11 @@ from typing import Any
 from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field, computed_field
 
-from aria_engine.config import EngineConfig
+from aria_engine import memory_scope, orchestration
+from aria_engine.config import AT_HOME, EngineConfig
 from aria_engine.session_manager import NativeSessionManager
 from aria_engine.turns_in_progress import is_running, running_seconds
+from caller_scope import caller_scope
 from deps import SESSION_STARTER_KEY, calling_session_id, started_by_calling_session, verified_caller
 
 logger = logging.getLogger("aria.api.sessions")
@@ -529,6 +531,8 @@ async def read_session_transcript(
     session = await _session_started_by_caller(mgr, session_id, request)
     if session is None:
         raise HTTPException(404, TRANSCRIPT_REFUSED)
+    if session.get("sensitivity") == AT_HOME and AT_HOME not in memory_scope.classes_for((await caller_scope(request)).reader):
+        return {"session_id": session["session_id"], "agent_id": session.get("agent_id"), "withheld": orchestration.WITHHELD}
     page_chars = max(1, config.DELEGATE_TRANSCRIPT_PAGE_CHARS)
     entries = _transcript_entries(await _all_messages(mgr, session["session_id"]))
     return {

@@ -29,7 +29,7 @@ from sqlalchemy import select, update, func, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from aria_engine import conversation_summary, orchestration
-from aria_engine.config import EngineConfig
+from aria_engine.config import AT_HOME, EngineConfig
 from aria_engine.context_manager import make_room, running_task, shorten_result, tool_result_cap, tool_schema_tokens
 from aria_engine.deferred import tools_for_turn
 from aria_engine.durable_turns import (
@@ -44,7 +44,7 @@ from aria_engine.durable_turns import (
     track_turn,
 )
 from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError, is_allowance_refusal_tool_result
-from aria_engine.llm_gateway import LLMGateway, LLMResponse, slow_start_of_agent
+from aria_engine.llm_gateway import LLMGateway, LLMResponse, only_at_home, slow_start_of_agent
 from aria_engine.runs import ends_its_run
 from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
@@ -78,6 +78,7 @@ class ChatResponse:
     context_notice: str | None = None
     context_tokens_before: int | None = None
     context_tokens_after: int | None = None
+    stays_at_home: bool = False  # the session is of class home: no cloud model may be given the answer
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -272,6 +273,8 @@ class ChatEngine:
                 db, self.config, agent_id, model=model, temperature=temperature, max_tokens=max_tokens)
             if isinstance(budget := (metadata or {}).get("tool_budget"), dict) and budget.get("max_seconds"):
                 metadata = {**metadata, "tool_budget": await budget_with(db, self.config, budget, agent_id, settings["model"])}
+            if await only_at_home(db, agent_id):
+                scoped["sensitivity"] = AT_HOME
             session = EngineChatSession(
                 **scoped,
                 id=session_id,
@@ -456,7 +459,7 @@ class ChatEngine:
             from aria_engine.allowance import begin_turn as begin_allowance_turn
             begin_allowance_turn(session)
             from aria_engine.llm_gateway import begin_turn as begin_model_turn
-            await begin_model_turn(db, session.agent_id)
+            await begin_model_turn(db, session.agent_id, getattr(session, "sensitivity", None))
             # DA-4: the turn of a scheduled or a delegated session belongs to a run.
             from aria_engine.runs import begin_turn as begin_run_turn
             await begin_run_turn(self._db_factory, session)
@@ -1245,6 +1248,7 @@ class ChatEngine:
                 latency_ms=elapsed_ms,
                 finish_reason=final_finish_reason,
                 iterations=intermediate_assistant_count,
+                stays_at_home=getattr(session, "sensitivity", None) == AT_HOME,
                 context_compacted=bool(context_compaction_meta),
                 context_notice=(
                     context_compaction_meta.get("notice")

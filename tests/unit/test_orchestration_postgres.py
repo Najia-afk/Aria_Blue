@@ -94,8 +94,8 @@ class World:
         assert answer.status_code == status, answer.text
         return answer.json()
 
-    async def hand_on(self, session, task, agent="creator", status=202, **body):
-        return await self.call("POST", "/engine/chat/delegations", session, status=status, request_id=str(uuid.uuid4()),
+    async def hand_on(self, session, task, agent="creator", status=202, by="aria", **body):
+        return await self.call("POST", "/engine/chat/delegations", session, by=by, status=status, request_id=str(uuid.uuid4()),
                                task=task, focus="research", agent=agent, **body)
 
     async def entry(self, key):
@@ -664,4 +664,43 @@ def test_a_word_to_running_work_is_read_at_its_next_round_and_a_question_can_be_
         await one.look()
         assert (await one.call("POST", f"/engine/chat/delegations/{asks}/cancel", chat, stop=True))["state"] == "withdrawn"
         await one.call("POST", f"/engine/chat/delegations/{asks}/message", chat, status=409, message="Red")
+    world.run(scenario)
+
+# ── An agent only a model at home answers for ────────────────────────────────
+
+def test_what_an_agent_at_home_answers_never_reaches_the_chat_that_asked_and_is_kept(world):
+    async def scenario(one):
+        from aria_engine.config import AT_HOME
+        from db.models import EngineAgentState, EngineChatSession
+
+        async with one.factory() as db:
+            await db.execute(update(EngineAgentState).where(EngineAgentState.agent_id == "creator").values(fallback_model=AT_HOME))
+            await db.commit()
+        chat = await one.session()
+        entry = (await one.hand_on(chat, "sort the letters"))["entry"]
+        await one.work()
+        done = await one.entry(entry)
+        async with one.factory() as db:
+            child = await db.get(EngineChatSession, done.session_id)
+        assert child.sensitivity == AT_HOME and child.privacy_mode == "normal"
+        assert [row.content for row in await one.messages(child.id, "assistant")] == ["Result of sort the letters"]
+        for scope in ("chat", "all"):
+            told = json.dumps(await one.call("GET", "/engine/chat/delegations", chat, scope=scope))
+            assert "withheld" in told and "Result of" not in told, scope
+        await one.look()
+        assert "Result of sort the letters" not in one.model.words() and "withheld" in one.model.words()
+
+        # The way that waits for the answer: created and asked on a turn of the chat.
+        opened = await one.call("POST", "/engine/chat/sessions", chat, status=201, agent_id="creator", session_type="scoped")
+        path = f"/engine/chat/sessions/{opened['id']}/messages"
+        assert "stays at home" in (await one.call("POST", path, chat, content="TASK: count them"))["content"]
+        assert (await one.call("POST", path, None, content="TASK: weigh them"))["content"] == "Result of weigh them"  # the owner
+
+        # What it hands on itself stays at home too, and it reads the result.
+        below = (await one.hand_on(child.id, "look closer", agent="analyst", by="creator"))["entry"]
+        await one.work()
+        async with one.factory() as db:
+            assert (await db.get(EngineChatSession, (await one.entry(below)).session_id)).sensitivity == AT_HOME
+        assert "Result of look closer" in json.dumps(await one.call("GET", "/engine/chat/delegations", child.id, by="creator"))
+
     world.run(scenario)

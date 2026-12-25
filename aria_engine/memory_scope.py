@@ -17,10 +17,12 @@ from typing import Any, NamedTuple
 
 from sqlalchemy import func, select
 
+from aria_engine.config import AT_HOME
 from aria_models import workspace
 
 # The readers the catalog gives classes to. A caller is one of them; what it writes records which.
 OWNER_CHAT, OPERATOR, AGENT_WORK, PUBLIC_POST = "owner_chat", "operator", "agent_work", "public_post"
+HOME = "at_home"  # the reader of a session of class ``home``: no cloud model answers there
 SERVER = "server"  # provenance of a row a seeder or a background job writes
 REFUSED = "A memory of class {name!r} is not stored. Leave the secret out and write the rest."
 NOT_A_DIRECTION = (
@@ -91,13 +93,18 @@ def scope_of_session(session: Any, isolated: bool = False) -> Scope:
     session_id = getattr(session, "id", None)
     if isolated:
         return Scope(PUBLIC_POST, owner, default_class(), session_id)
+    if held == AT_HOME:
+        return Scope(HOME, owner, held, session_id)
     if held == owner_chat_class():
         return Scope(OWNER_CHAT, owner, held, session_id)
     return Scope(AGENT_WORK, owner, held if held in classes() else default_class(), session_id)
 
 
 def scope_of_new_session(caller: Scope, session_type: str) -> Scope:
-    """What a new session holds: a chat the operator opens is the owner's own; anything else is agent work."""
+    """What a new session holds: a chat the operator opens is the owner's own; anything else is agent work.
+    What is started from a session that stays at home stays there too."""
+    if caller.sensitivity == AT_HOME:
+        return caller._replace(sensitivity=AT_HOME)
     own = caller.reader == OPERATOR and session_type in _catalog("owner_chat_session_types")
     return caller._replace(sensitivity=owner_chat_class() if own else default_class())
 

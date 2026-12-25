@@ -19,6 +19,7 @@ import re
 import time
 import uuid
 import warnings
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, TYPE_CHECKING
@@ -32,7 +33,7 @@ from litellm import acompletion, token_counter
 from aria_engine import guard_events
 from aria_engine.catalog_overlay import SERVICE_PREFIX
 from aria_engine.allowance import KEY_REFUSED, KEY_REFUSED_TEXT, REFUSED_KIND, Allowance, ask_provider, guard_line, turn_class
-from aria_engine.config import NO_STAND_IN, EngineConfig
+from aria_engine.config import AT_HOME, NO_STAND_IN, EngineConfig
 from aria_engine.env import env
 from aria_engine.circuit_breaker import CircuitBreaker
 from aria_engine.exceptions import AllowanceRefusal, LLMError, safe_fire_and_forget
@@ -53,20 +54,42 @@ warnings.filterwarnings(
 
 logger = logging.getLogger("aria.engine.llm")
 
-_own_model_only: ContextVar[bool] = ContextVar("aria_own_model_only", default=False)
+# Who may answer the requests of this turn: NO_STAND_IN, AT_HOME or, when it is empty, any of the shared models.
+_who_speaks: ContextVar[str] = ContextVar("aria_who_speaks", default="")
+NOBODY_AT_HOME = ("Only a model at home may answer here, and there is none for this agent. Nothing was sent. The owner can "
+                  "choose one for the agent, or name one under the fallbacks on the Models page.")
 
 
-async def begin_turn(db: Any, agent_id: str | None) -> None:
-    """Whether another model may answer the requests of this turn, as the Agents page says."""
-    alone = False
+async def only_at_home(db: Any, agent_id: str | None) -> bool:
+    """Whether the Agents page says that only a model at home answers for this agent."""
+    from db.models import EngineAgentState
+
+    agent = await db.get(EngineAgentState, agent_id) if agent_id else None
+    return getattr(agent, "fallback_model", None) == AT_HOME
+
+
+@contextmanager
+def speaking_for(choice: str | None):
+    """Hold the choice of an agent (its fallback model) for the requests made inside."""
+    token = _who_speaks.set(choice if choice in (NO_STAND_IN, AT_HOME) else "")
+    try:
+        yield
+    finally:
+        _who_speaks.reset(token)
+
+
+async def begin_turn(db: Any, agent_id: str | None, sensitivity: str | None = None) -> None:
+    """Who may answer the requests of this turn: as the Agents page says, and as the class of the session says."""
+    choice = ""
     try:
         from db.models import EngineAgentState
 
         agent = await db.get(EngineAgentState, agent_id) if agent_id else None
-        alone = getattr(agent, "fallback_model", None) == NO_STAND_IN
+        choice = getattr(agent, "fallback_model", None)
     except Exception as exc:
         logger.warning("Fallback setting of agent %s not read, the shared fallbacks apply: %s", agent_id, exc)
-    _own_model_only.set(alone)
+    choice = AT_HOME if sensitivity == AT_HOME else choice
+    _who_speaks.set(choice if choice in (NO_STAND_IN, AT_HOME) else "")
 
 
 @dataclass
@@ -233,8 +256,8 @@ async def slow_start_of_agent(db: Any, config: EngineConfig, agent_id: str, mode
     if getattr(agent, "fallback_model", None) != NO_STAND_IN:
         names += [str(name) for name in get_routing_config().get("fallbacks", [])]
     slow = [slow_start_seconds(name) for name in names]
-    if slow[0] or not max(slow):
-        return max(slow), bool(slow[0])
+    if slow[0] or not max(slow) or getattr(agent, "fallback_model", None) == AT_HOME:
+        return max(slow), bool(slow[0] or max(slow))
     entry = (load_catalog().get("models", {}) or {}).get(normalize_model_id(names[0])) or {}
     key = (entry.get("retry_policy") or {}).get("quota_key")
     held = await db.get(EngineProviderQuotaState, key) if key else None
@@ -422,6 +445,17 @@ class LLMGateway:
         for fallback in self._get_fallback_chain():
             if fallback and fallback not in candidates:
                 candidates.append(fallback)
+        return candidates
+
+    def _may_answer(self, model: str | None, strict_model: bool) -> list[str]:
+        """The candidates this turn allows. Raises when only a model at home may answer and there is none."""
+        candidates = self._build_model_candidates(model)
+        if strict_model or _who_speaks.get() == NO_STAND_IN:
+            candidates = candidates[:1]
+        if _who_speaks.get() == AT_HOME:
+            candidates = [name for name in candidates if self._is_local(name)]
+            if not candidates:
+                raise self._refused(model, NOBODY_AT_HOME)
         return candidates
 
     def _is_paid_model(self, candidate: str) -> bool:
@@ -965,9 +999,7 @@ class LLMGateway:
         if self._is_circuit_open():
             raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
-        candidates = self._build_model_candidates(model)
-        if strict_model or _own_model_only.get():
-            candidates = candidates[:1]
+        candidates = self._may_answer(model, strict_model)
         candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:
@@ -1206,9 +1238,7 @@ class LLMGateway:
         if self._is_circuit_open():
             raise self._refused(model, "Circuit breaker open — too many consecutive failures")
 
-        candidates = self._build_model_candidates(model)
-        if strict_model or _own_model_only.get():
-            candidates = candidates[:1]
+        candidates = self._may_answer(model, strict_model)
         candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._filter_quota_cooldown_candidates(candidates)
         if not candidates:

@@ -118,10 +118,12 @@ def api(scope, monkeypatch):
     return box
 
 
-def test_the_catalog_names_four_classes_and_every_reader_receives_only_those(scope):
+def test_the_catalog_names_the_classes_and_every_reader_receives_only_those(scope):
     from aria_models import workspace
 
-    assert scope.classes() == ("public", "internal", "personal", "secret")
+    assert scope.classes() == ("public", "internal", "personal", "home", "secret")
+    assert [reader for reader in (scope.OWNER_CHAT, scope.OPERATOR, scope.AGENT_WORK, scope.HOME) if "home" in scope.classes_for(reader)] == [
+        scope.OPERATOR, scope.HOME]
     assert scope.classes_for(scope.OWNER_CHAT) == ("public", "internal", "personal")
     assert scope.classes_for(scope.AGENT_WORK) == ("public", "internal")
     assert scope.classes_for(scope.PUBLIC_POST) == scope.classes_for("a reader nobody named") == ("public",)
@@ -262,7 +264,9 @@ def test_a_search_on_agent_work_gets_no_personal_row_and_is_told_how_many(api):
 
     own = api.read_as(api.scope.OWNER_CHAT, "personal").http.get("/memories/search", params={"query": "tea"})
     assert own.json()["withheld"] == {}  # B-64: a personal memory is usable in the owner's session at once
+    assert api.db.classes_read("SELECT aria_data.semantic_memories.id") == [["public", "internal", "personal"]]
     # A reader that receives every class a row can hold: nothing is added to the index read (S-145).
+    api.read_as(api.scope.HOME, "home").http.get("/memories/search", params={"query": "tea"})
     assert len(api.db.sql) == 1 and "sensitivity IN" not in api.db.sql[0]
 
 

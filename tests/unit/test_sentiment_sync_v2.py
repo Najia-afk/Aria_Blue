@@ -69,7 +69,7 @@ class _QueueDb:
         if "FROM aria_engine.chat_sessions " in sql:
             item = self._current()
             return _Result([] if item.id in self.locked else [
-                ("interactive", {}, item.privacy)
+                ("interactive", {}, item.privacy, item.sensitivity)
             ])
         if "FROM aria_engine.chat_messages " in sql:
             return _Result([self._current()])
@@ -97,9 +97,9 @@ class _QueueDb:
         self.commits += 1
 
 
-def _message(session_id, *, privacy="normal"):
+def _message(session_id, *, privacy="normal", sensitivity="personal"):
     return SimpleNamespace(
-        id=uuid.uuid4(), session_id=session_id, privacy=privacy,
+        id=uuid.uuid4(), session_id=session_id, privacy=privacy, sensitivity=sensitivity,
         agent_id="test", role="user", content="Repeated synthetic message text",
         model=None, tokens_input=None, tokens_output=None, created_at=None,
     )
@@ -134,11 +134,12 @@ def test_distinct_repeated_text_burst_and_retry_use_source_identity(scorer):
 def test_contended_item_is_deferred_and_private_content_not_copied(scorer):
     blocked = _message(uuid.uuid4())
     private = _message(uuid.uuid4(), privacy="private")
+    at_home = _message(uuid.uuid4(), sensitivity="home")
     normal = _message(uuid.uuid4())
-    db = _QueueDb([blocked, private, normal], locked={blocked.id})
+    db = _QueueDb([blocked, private, at_home, normal], locked={blocked.id})
     assert asyncio.run(scorer._sync_engine_queue(db)) == 1
     assert db.deferred == [blocked.id]
-    assert private.id in db.deleted
+    assert {private.id, at_home.id} <= set(db.deleted)
     assert set(db.inserted) == {normal.id}
     assert [item.id for item in db.items] == [blocked.id]
 

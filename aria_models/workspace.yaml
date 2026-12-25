@@ -1038,7 +1038,8 @@ lessons:
 # an export or a public post. The column defaults of the schema are these values.
 memory_scope:
   # The classes, least to most sensitive. A row holds exactly one.
-  classes: [public, internal, personal, secret]
+  # home: a session only a model at home answers (the choice of an agent on the Agents page), and what comes from it.
+  classes: [public, internal, personal, home, secret]
   # What a row holds until something says more: the column default, and a write with no turn behind it.
   default_class: internal
   # A session the owner opens himself, and what is written from it.
@@ -1053,7 +1054,8 @@ memory_scope:
   # Which classes a reader receives. A reader not named here receives what public_post does.
   readers:
     owner_chat: [public, internal, personal]   # a turn of the owner's own session
-    operator: [public, internal, personal]     # no turn: the dashboard, the operator key
+    operator: [public, internal, personal, home]   # no turn: the dashboard, the operator key
+    at_home: [public, internal, personal, home]    # a turn that goes to no cloud model
     agent_work: [public, internal]             # a turn of a scheduled or a delegated session
     public_post: [public]                      # an isolated agent: what it reads can be published
   # THE ONE EXCEPTION to "a turn never lowers a class" (memory_scope.class_of_direction): one short

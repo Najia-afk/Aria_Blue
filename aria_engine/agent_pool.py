@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from sqlalchemy.orm import Session as _OrmSession
 
 from aria_agents.base import BaseAgent
-from aria_engine.config import NO_STAND_IN, EngineConfig
+from aria_engine.config import EngineConfig
 from aria_engine.exceptions import EngineError, IsolatedAgentError
 from db.models import EngineAgentState
 
@@ -182,18 +182,19 @@ class EngineAgent:
         effective_model = kwargs.get("model") or focus_model or self.model
 
         try:
-            response = await self._llm_gateway.complete(
-                messages=messages,
-                model=effective_model,
-                temperature=effective_temp,
-                max_tokens=_budget_cap(
-                    caller=kwargs.get("max_tokens", self.max_tokens),
-                    fp=fp,
-                ),
-                tools=kwargs.get("tools"),
-                enable_thinking=kwargs.get("enable_thinking", False),
-                **({"strict_model": True} if self.fallback_model == NO_STAND_IN else {}),
-            )
+            from aria_engine.llm_gateway import speaking_for
+            with speaking_for(self.fallback_model):
+                response = await self._llm_gateway.complete(
+                    messages=messages,
+                    model=effective_model,
+                    temperature=effective_temp,
+                    max_tokens=_budget_cap(
+                        caller=kwargs.get("max_tokens", self.max_tokens),
+                        fp=fp,
+                    ),
+                    tools=kwargs.get("tools"),
+                    enable_thinking=kwargs.get("enable_thinking", False),
+                )
 
             # Add assistant response to context
             self._remember("assistant", response.content)

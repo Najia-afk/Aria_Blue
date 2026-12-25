@@ -22,6 +22,8 @@ except ImportError:
 
 # The value of an agent's fallback model that says: no other model speaks for it, it waits.
 NO_STAND_IN = "none"
+# And the value that says: only a model at home speaks for it, never one in the cloud.
+AT_HOME = "home"
 
 
 def _resolve_default_model() -> str:

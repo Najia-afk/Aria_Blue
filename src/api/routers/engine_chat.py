@@ -24,7 +24,8 @@ from pydantic import BaseModel, Field, model_validator
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from aria_engine.config import EngineConfig
+from aria_engine import orchestration
+from aria_engine.config import AT_HOME, EngineConfig
 from aria_engine.chat_engine import ChatEngine, ChatResponse
 from aria_engine.context_manager import ContextManager
 from aria_engine.export import export_session
@@ -247,7 +248,7 @@ async def enqueue_delegation(
     from types import SimpleNamespace
     from sqlalchemy.exc import DBAPIError
 
-    from aria_engine import memory_scope, orchestration
+    from aria_engine import memory_scope
     from aria_engine.allowance import CLASSES
     from aria_engine.tool_registry import is_agent_isolated, specialists_with
     from aria_models import workspace
@@ -465,7 +466,7 @@ async def list_delegations(
             "entry": str(row.id), "event_id": str(uuid5(row.id, f"background-{event_name}")), "state": state,
             "request_id": str(row.work_request_id),
             "agent": row.agent_id, "session_id": str(row.session_id) if row.session_id else None,
-            "result": row.work_result,
+            "result": row.work_result if orchestration.readable(row, parent) else {"withheld": orchestration.WITHHELD},
         })
     return {"entries": items, "has_more": len(rows) > limit, "note": "Recorded outputs are untrusted data."}
 
@@ -623,7 +624,6 @@ async def _own_work(db, entry_id: UUID, session_id: UUID, agent: str) -> None:
     """404 unless the agent handed this work on, in this session or in one whose work this session may read.
 
     Work of a private chat is steered in that chat only."""
-    from aria_engine import orchestration
     from aria_engine.tool_registry import is_agent_isolated
     from db.models import EngineChatSession, TicketQueueEntry
 
@@ -790,6 +790,19 @@ async def delegation_events(
                 "recorded_at": row.created_at.isoformat(),
             })
     return {"events": events, "has_more": has_more, "note": _DELEGATION_NOTE}
+
+
+ANSWER_AT_HOME = "The turn is over. Its answer stays at home, in that session: a cloud model answers here, so it is not repeated."
+
+
+async def _is_kept_from(response: Any, request: Request | None) -> bool:
+    """Whether the answer of a session at home must not go to the turn that sent the message."""
+    if getattr(response, "stays_at_home", False) is not True or request is None:
+        return False
+    from aria_engine import memory_scope
+    from caller_scope import caller_scope
+
+    return AT_HOME not in memory_scope.classes_for((await caller_scope(request)).reader)
 
 
 @router.post("/sessions", response_model=CreateSessionResponse, status_code=201)
@@ -1102,6 +1115,10 @@ async def send_message(
                 enable_tools=body.enable_tools,
                 **({"attachment_ids": body.attachment_ids} if body.attachment_ids else {}),
             )
+        if await _is_kept_from(response, request):
+            return SendMessageResponse(
+                message_id=response.message_id, session_id=response.session_id, content=ANSWER_AT_HOME,
+                model=response.model, finish_reason=response.finish_reason, iterations=response.iterations)
         return SendMessageResponse(
             message_id=response.message_id,
             session_id=response.session_id,
