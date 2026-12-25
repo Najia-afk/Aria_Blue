@@ -38,6 +38,9 @@ retention:
   backups:
     local_keep_days: 7
     destination_keep_days: 30
+    # A newest good copy older than this is called old: on the home page, on System health and by Aria's
+    # health tool (src/api/watch_report.py). The copy is made once a day.
+    old_after_hours: 36
   # Machine files of aria_memories/: written by jobs and the heartbeat, read by nobody after a while.
   # The hourly session clean-up of the API removes a file of a kind below when it is older than `days`,
   # at most `batch` files a pass, and logs what it removed (src/api/workspace_retention.py). A file that a

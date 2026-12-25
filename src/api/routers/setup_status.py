@@ -2,16 +2,17 @@
 
 GET /health/degraded answers the line the dashboard shows at the top of every page. It reads what
 the one embedding function last saw; before that function's first request it asks the local model
-server for its health path. No model is called.
+server for its health path. No model is called. It also answers how old the last backup is, from the
+report `scripts/aria_backup.sh` leaves in the instance directory, and which provider refuses its key
+(watch_report.py): the home page, System health and the health skill read them here.
 
 GET /health/setup answers which page has nothing to show yet and the set-up checklist. Its first
 step is the report `aria_doctor.py check --report` leaves in the instance directory: one file that
 each run of the doctor replaces. The route writes nothing.
 """
 import asyncio
-import json
 import logging
-from pathlib import Path
+from datetime import datetime, timezone
 
 import httpx
 from fastapi import APIRouter, Depends
@@ -22,6 +23,7 @@ from aria_engine import embeddings
 from config import ARIA_INSTANCE_PATH, SERVICE_URLS
 from db.models import ActivityLog, EngineChatSession, Goal
 from deps import get_db
+from watch_report import backup_answer, keys_answer, notices, read_instance_report
 
 logger = logging.getLogger("aria.setup_status")
 
@@ -32,6 +34,7 @@ WITHOUT_EMBEDDINGS = ("no recall", "no semantic writes")
 # What scores sentiment then, per SENTIMENT_METHOD (sentiment_autoscorer.py).
 SENTIMENT_WITHOUT_EMBEDDINGS = {"semantic": "lexicon", "lexicon": "lexicon",
                                 "auto": "model, then lexicon", "llm": "model, then lexicon"}
+BACKUP_REPORT_NAME = "backup_report.json"
 # The service of config.SERVICE_URLS that serves the catalog's embedding model.
 MODEL_SERVER = "ollama"
 PROBE_SECONDS = 1.0
@@ -74,15 +77,18 @@ def degraded_answer(state: dict, sentiment_method: str) -> dict:
 
 @router.get("/health/degraded")
 async def degraded():
-    """What is off for want of a local model, and the line that says so."""
+    """What is off for want of a local model, how old the last backup is, and which provider refuses its key."""
+    from routers.engine_allowance import provider_keys
     from sentiment_autoscorer import SENTIMENT_METHOD
-    return degraded_answer(await embeddings_state(), SENTIMENT_METHOD)
+    backup = backup_answer(read_instance_report(ARIA_INSTANCE_PATH, BACKUP_REPORT_NAME), datetime.now(timezone.utc))
+    keys = keys_answer(provider_keys())
+    return {**degraded_answer(await embeddings_state(), SENTIMENT_METHOD),
+            "backup": backup, "provider_keys": keys, "notices": notices(backup, keys)}
 
 
 # ── U-11: the first-run guide ────────────────────────────────────────────────
 
 DOCTOR_REPORT_NAME = "doctor_report.json"
-REPORT_MAX_BYTES = 65536
 FAILED_NAMES_SHOWN = 5
 # The stores a page shows; a page with none of their rows has an empty state.
 LOOKED_AT = {"conversations": EngineChatSession, "activities": ActivityLog, "goals": Goal}
@@ -90,16 +96,8 @@ LOOKED_AT = {"conversations": EngineChatSession, "activities": ActivityLog, "goa
 
 def read_doctor_report(instance_path: str) -> dict | None:
     """The doctor's last report, or None: no instance directory, no report, or one that cannot be read."""
-    if not instance_path:
-        return None
-    path = Path(instance_path) / DOCTOR_REPORT_NAME
-    try:
-        if not path.is_file() or path.stat().st_size > REPORT_MAX_BYTES:
-            return None
-        report = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    counts = report.get("counts") if isinstance(report, dict) else None
+    report = read_instance_report(instance_path, DOCTOR_REPORT_NAME)
+    counts = report.get("counts") if report else None
     if not isinstance(counts, dict) or not all(type(counts.get(verdict)) is int for verdict in ("FAIL", "WARN")):
         return None
     return report

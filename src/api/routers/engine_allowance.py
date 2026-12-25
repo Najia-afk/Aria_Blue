@@ -31,6 +31,11 @@ def configure_allowance(gateway: Any) -> None:
     _gateway = gateway
 
 
+def provider_keys() -> list[dict[str, Any]]:
+    """Which provider refuses its key, as the gateway of this process knows it; [] before the gateway runs."""
+    return _gateway.provider_keys() if _gateway is not None else []
+
+
 def _readable(value: Any, key: str = "") -> Any:
     """The numbers as JSON: every instant (a key ending in ``_at`` or ``_until``) as an ISO time in UTC."""
     if isinstance(value, dict):

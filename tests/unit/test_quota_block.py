@@ -510,6 +510,40 @@ async def test_a_refused_key_is_asked_once_and_the_circuit_of_the_other_models_s
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["complete", "stream"])
+async def test_a_refused_key_is_named_since_its_first_refusal_until_the_provider_accepts_it(world, path):
+    assert [key["refused_since"] for key in world.gateway.provider_keys()] == [None]
+    world.provider.outcomes[:] = [_key_expired()]
+    with pytest.raises(LLMError):
+        await world.ask(path)
+    world.clock.now += 5 * HOUR   # the block of one hour has ended and nobody asked: the key is still the old one
+    assert world.gateway.quota_block(KEY) == (0.0, "")
+    [key] = world.gateway.provider_keys()
+    assert key == {"provider": "openrouter", "refused_since": NOW}  # nothing else: no key, no part of one
+
+    world.provider.outcomes[:] = [_key_expired()]
+    with pytest.raises(LLMError):
+        await world.ask(path)
+    assert world.gateway.provider_keys()[0]["refused_since"] == NOW   # not the time of the second refusal
+    world.clock.now += 2 * HOUR
+    assert await world.ask(path) == "ok"
+    assert world.gateway.provider_keys() == [{"provider": "openrouter", "refused_since": None}]
+
+
+@pytest.mark.asyncio
+async def test_the_counter_says_when_a_key_is_refused_and_when_it_is_accepted_and_no_key_is_not_judged(world, monkeypatch):
+    world.counter.status = 401
+    await world.gateway.allowance.snapshot(refresh=True)
+    assert world.gateway.provider_keys()[0]["refused_since"] == NOW
+    world.counter.status, world.gateway.allowance._asked = 200, None
+    world.clock.now += 2 * HOUR   # no block stands any more: only the answer of the counter can say it
+    await world.gateway.allowance.snapshot(refresh=True)
+    assert world.gateway.provider_keys()[0]["refused_since"] is None
+    monkeypatch.delenv("OPEN_ROUTER_KEY")
+    assert world.gateway.provider_keys() == []
+
+
+@pytest.mark.asyncio
 async def test_no_cycle_starts_on_a_refused_key_until_the_counter_answers_again(world):
     world.counter.status = 401
     numbers = await world.gateway.allowance.snapshot(refresh=True)

@@ -475,6 +475,8 @@ class Allowance:
                     str(counter["url"]), {"Authorization": f"Bearer {api_key}"}, float(counter["timeout_seconds"]),
                 )
                 report = report_from_answer(body, counter.get("field"), _now()) if status == 200 else None
+                if status == 200:
+                    self._gateway.accept_key(key)
                 if status == 401:
                     self._gateway.refuse_key(key)
                 elif report is None:

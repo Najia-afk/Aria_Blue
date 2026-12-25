@@ -55,7 +55,7 @@ _NUMBERS = (
     "retention.files.batch", "retention.files.archived_working_days",
     "artifacts.results.default_limit", "artifacts.results.max_limit",
     "retention.request_log.days", "retention.backups.local_keep_days",
-    "retention.backups.destination_keep_days",
+    "retention.backups.destination_keep_days", "retention.backups.old_after_hours",
     "digests.review.default_hours", "digests.review.max_hours", "digests.review.rows",
     "digests.review.text_chars", "digests.brief.feedback_posts", "digests.brief.feedback_chars",
     "digests.brief.published_posts", "digests.brief.activities", "digests.brief.text_chars",

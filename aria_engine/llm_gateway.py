@@ -257,6 +257,7 @@ class LLMGateway:
         self._spend_cache: tuple[float, float] | None = None  # (monotonic_ts, spend_usd)
         self._quota_blocked_until: dict[str, float] = {}          # wall-clock end of a block, per quota key
         self._quota_block_set: dict[str, tuple[float, str]] = {}  # when it was set or ended, and by what
+        self._key_refused_since: dict[str, float] = {}           # the first refusal of a key that was not accepted since
         self.allowance = Allowance(self)     # the daily allowance (S-147); works once initialize() ran
 
         # Configure litellm
@@ -547,7 +548,26 @@ class LLMGateway:
         if self.quota_block(key)[1] != KEY_REFUSED:
             logger.error("Quota %s: %s", key, KEY_REFUSED_TEXT)
         self._quota_blocked_until[key], self._quota_block_set[key] = now + 3600, (now, KEY_REFUSED)
+        self._key_refused_since.setdefault(key, now)
         safe_fire_and_forget(self._quota_persist(key), name="quota-block-persist")
+
+    def accept_key(self, key: str | None) -> None:
+        """The provider answered with this key: it is not refused (any more)."""
+        self._key_refused_since.pop(key or "", None)
+
+    def provider_keys(self) -> list[dict[str, Any]]:
+        """Per provider key this process can judge (a quota key of the catalog): the provider's label, and since when
+        (epoch seconds) the key is refused, None when no refusal was seen. The block of an hour can have ended: until
+        the provider accepts the key it counts as refused. Never the key itself. A provider without a key is left out."""
+        found: dict[str, dict[str, Any]] = {}
+        for alias, entry in self._load_models().get("models", {}).items():
+            key = self._quota_policy_key(alias)
+            if not key or key in found:
+                continue
+            since = self._key_refused_since.get(key)
+            if since is not None or self._resolve_model(alias)[1].get("api_key"):
+                found[key] = {"provider": str(entry.get("provider_label") or key), "refused_since": since}
+        return list(found.values())
 
     def quota_block(self, key: str) -> tuple[float, str]:
         """(wall-clock end, rule) of the block that stands on this quota key; (0.0, "") when none does."""
@@ -558,6 +578,7 @@ class LLMGateway:
         """End the block on a quota key now and store that; True when one stood here. ``by``: operator, counter."""
         stood = self._quota_blocked_until.pop(key, 0.0) > _wall_clock()
         self._quota_block_set[key] = (_wall_clock(), f"cleared_by_{by}")
+        self.accept_key(key)
         if stood:
             logger.warning("Quota %s: block ended by the %s", key, by)
         await self._quota_persist(key)
@@ -628,6 +649,7 @@ class LLMGateway:
         ended = row is not None and (row[0] is None or row[0].timestamp() <= _wall_clock())
         if ended and row[1] is not None and row[1].timestamp() > since:
             self._quota_blocked_until.pop(key, None)
+            self.accept_key(key)
             logger.warning("Quota %s: block ended in the stored state (the operator or another process)", key)
 
     def _filter_quota_cooldown_candidates(self, candidates: list[str]) -> list[str]:
@@ -985,6 +1007,7 @@ class LLMGateway:
                 )
                 elapsed_ms = int((time.monotonic() - start) * 1000)
                 self._cb.record_success()
+                self.accept_key(self._quota_policy_key(candidate))
                 safe_fire_and_forget(self._cb_persist(), name="cb-persist-success")
                 self._latency_samples.append(elapsed_ms)
 
@@ -1260,6 +1283,7 @@ class LLMGateway:
                     )
 
                 self._cb.record_success()
+                self.accept_key(self._quota_policy_key(candidate))
                 safe_fire_and_forget(self._cb_persist(), name="cb-persist-stream-ok")
                 if idx > 0:
                     logger.info(
