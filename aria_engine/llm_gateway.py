@@ -151,6 +151,13 @@ def _worth_asking_again(error: Exception) -> bool:
         "guided_decoding" in text and "grammar" in text)
 
 
+def _reason_of(error: Exception, quota_exhausted: bool, key_refused: bool) -> str:
+    """Why a model gave no answer, in the words of routing.stand_in_when (aria_models.loader.STAND_IN_REASONS)."""
+    if quota_exhausted or key_refused:
+        return "quota" if quota_exhausted else "key"
+    return "timeout" if isinstance(error, asyncio.TimeoutError) else "error"
+
+
 def _error_text(answer: Any) -> str:
     """The reason in an error answer of the LiteLLM service, on one short line."""
     try:
@@ -807,9 +814,28 @@ class LLMGateway:
         key = self._quota_policy_key(candidate)
         return [other for other in others if self._quota_policy_key(other) != key]
 
+    def _who_follows(self, error: Exception, reason: str, asked: list[str], rest: list[str]) -> list[str]:
+        """Who is asked after the last of ``asked`` gave no answer, as routing.retries and routing.stand_in_when say."""
+        rule, last = get_routing_config(), asked[-1]
+        if reason in ("quota", "key"):  # the rest of that quota is used up too; a model outside it can still answer
+            rest = self._outside_quota_of(last, rest)
+        elif _worth_asking_again(error) and not self._is_local(last) and asked.count(last) <= int(rule["retries"]):
+            return [last, *rest]
+        return rest if reason in rule["stand_in_when"] else []
+
+    def _not_held_back(self, candidates: list[str]) -> list[str]:
+        """The candidates without the ones whose quota is blocked; the others only when that is a reason to step in."""
+        free = self._filter_quota_cooldown_candidates(candidates)
+        if free and candidates[0] not in free:
+            rule = self.quota_block(self._quota_policy_key(candidates[0]))[1]
+            if ("key" if rule == KEY_REFUSED else "quota") not in get_routing_config()["stand_in_when"]:
+                return []
+        return free
+
     def unmetered_models(self, key: str) -> list[str]:
         """The models general work would be sent to that need nothing of this quota and cost nothing."""
-        return [name for name in self._build_model_candidates(None)
+        names = self._build_model_candidates(None)
+        return [name for name in (names if "quota" in get_routing_config()["stand_in_when"] else names[:1])
                 if self._quota_policy_key(name) != key and not self._is_paid_model(name)]
 
     async def _allowance_gate(self, candidates: list[str]) -> list[str]:
@@ -823,7 +849,7 @@ class LLMGateway:
         reason = await self.allowance.refusal(turn_class(), candidates)
         if reason:
             others = [c for c in self._outside_quota_of(candidates[0], candidates) if not self._is_paid_model(c)]
-            if others:
+            if others and "quota" in get_routing_config()["stand_in_when"]:
                 return others
             self._record_attempt(candidates[0], REFUSED_KIND, error=reason)
             guard_events.record("allowance", "request_kept_back", reason, source="llm_gateway",
@@ -945,10 +971,6 @@ class LLMGateway:
         except Exception:
             return max(1, int(len(text.split()) * 1.35))
 
-    # Seconds one attempt may take. The free router answers 98 of 100 requests within this time, and
-    # the last candidate is asked a second time when it did not: another provider often answers.
-    LLM_TIMEOUT: float = 90.0
-
     def _is_local(self, candidate: str) -> bool:
         """Whether a candidate runs on a machine of the owner's own (tier ``local``)."""
         entry = (self._load_models().get("models", {}) or {}).get(normalize_model_id(candidate)) or {}
@@ -960,7 +982,8 @@ class LLMGateway:
         A machine at home reads the whole prompt before its first word, and may have to load the model
         before that: that is slow, not broken. One that is off refuses the connection at once.
         """
-        return max(self.LLM_TIMEOUT, _local_seconds()) if self._is_local(candidate) else self.LLM_TIMEOUT
+        limit = float(get_routing_config()["timeout"])
+        return max(limit, _local_seconds()) if self._is_local(candidate) else limit
 
     def _time_for(self, candidate: str, max_tokens: int) -> float:
         """Seconds for one answer of at most ``max_tokens``: a longer answer than the usual gets more, in proportion."""
@@ -1001,7 +1024,7 @@ class LLMGateway:
 
         candidates = self._may_answer(model, strict_model)
         candidates = await self._filter_candidates_by_budget(candidates)
-        candidates = self._filter_quota_cooldown_candidates(candidates)
+        candidates = self._not_held_back(candidates)
         if not candidates:
             raise self._refused(model, self._why_nobody(model))
         candidates = await self._allowance_gate(candidates)
@@ -1123,17 +1146,14 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
-                if _worth_asking_again(e) and not self._is_local(candidate) and idx == len(candidates) - 1 and candidates.count(candidate) < 2:
-                    candidates.append(candidate)
                 quota_exhausted = self._is_quota_error(e, candidate)
                 key_refused = not quota_exhausted and self._key_is_refused(e, candidate)
                 if quota_exhausted:
                     self._activate_quota_cooldown(candidate, e)
                 elif key_refused:
                     self.refuse_key(self._quota_policy_key(candidate))
-                if quota_exhausted or key_refused:
-                    # The rest of that quota is used up too; a model outside it can still answer.
-                    candidates[idx + 1:] = self._outside_quota_of(candidate, candidates[idx + 1:])
+                candidates[idx + 1:] = self._who_follows(
+                    e, _reason_of(e, quota_exhausted, key_refused), candidates[:idx + 1], candidates[idx + 1:])
                 has_next = idx < len(candidates) - 1
                 if not (quota_exhausted or key_refused):  # neither says that the models cannot be reached
                     self._cb.record_failure()
@@ -1167,7 +1187,7 @@ class LLMGateway:
                 raise LLMError(f"LLM completion failed: {e}") from e
 
         if isinstance(last_error, asyncio.TimeoutError):
-            raise LLMError(f"LLM completion timed out after {self.LLM_TIMEOUT}s")
+            raise LLMError(f"LLM completion timed out after {self._patience(candidates[-1]):g}s")
         raise LLMError(f"LLM completion failed: {last_error}")
 
     async def make_image(self, prompt: str, *, model: str, size: str, timeout: float) -> bytes:
@@ -1240,7 +1260,7 @@ class LLMGateway:
 
         candidates = self._may_answer(model, strict_model)
         candidates = await self._filter_candidates_by_budget(candidates)
-        candidates = self._filter_quota_cooldown_candidates(candidates)
+        candidates = self._not_held_back(candidates)
         if not candidates:
             raise self._refused(model, self._why_nobody(model))
         candidates = await self._allowance_gate(candidates)
@@ -1351,10 +1371,6 @@ class LLMGateway:
                 raise
             except Exception as e:
                 last_error = e
-                if (_worth_asking_again(e) and not self._is_local(candidate) and not streamed_any_chunk
-                        and idx == len(candidates) - 1 and candidates.count(candidate) < 2):
-                    candidates.append(candidate)
-                has_next = idx < len(candidates) - 1
 
                 # If we've already emitted any chunk, we cannot safely switch
                 # providers mid-stream without breaking turn semantics.
@@ -1370,10 +1386,10 @@ class LLMGateway:
                     self._activate_quota_cooldown(candidate, e)
                 elif key_refused:
                     self.refuse_key(self._quota_policy_key(candidate))
-                if quota_exhausted or key_refused:
-                    candidates[idx + 1:] = self._outside_quota_of(candidate, candidates[idx + 1:])
-                    has_next = idx < len(candidates) - 1
-                else:
+                candidates[idx + 1:] = self._who_follows(
+                    e, _reason_of(e, quota_exhausted, key_refused), candidates[:idx + 1], candidates[idx + 1:])
+                has_next = idx < len(candidates) - 1
+                if not (quota_exhausted or key_refused):
                     self._cb.record_failure()
                     safe_fire_and_forget(self._cb_persist(), name="cb-persist-stream-fail")
                 self._record_attempt(
@@ -1406,7 +1422,7 @@ class LLMGateway:
                 raise LLMError(f"LLM streaming failed: {e}") from e
 
         if isinstance(last_error, asyncio.TimeoutError):
-            raise LLMError(f"LLM streaming timed out after {self.LLM_TIMEOUT}s")
+            raise LLMError(f"LLM streaming timed out after {self._patience(candidates[-1]):g}s")
         raise LLMError(f"LLM streaming failed: {last_error}")
 
     def get_stats(self) -> dict[str, Any]:

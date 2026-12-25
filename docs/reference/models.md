@@ -21,5 +21,6 @@ Generated from `aria_models/models.yaml` by `scripts/generate_reference_docs.py`
 - `primary`: `"litellm/openrouter_free"`
 - `bypass`: `false`
 - `tier_order`: `["local", "free", "paid"]`
-- `timeout`: `300`
-- `retries`: `2`
+- `timeout`: `120`
+- `retries`: `1`
+- `stand_in_when`: `["quota", "key", "timeout", "error"]`

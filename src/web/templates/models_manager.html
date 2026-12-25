@@ -8,8 +8,23 @@
             <select id="cPrimary" class="form-input mgmt-filter"></select>
         </div>
         <div class="form-group">
-            <label for="cFallback">When it fails or its quota is used up</label>
+            <label for="cFallback">Who steps in for it</label>
             <select id="cFallback" class="form-input mgmt-filter"></select>
+        </div>
+        <div class="form-group">
+            <label for="cWhen">When it steps in</label>
+            <select id="cWhen" class="form-input mgmt-filter">
+                <option value="quota,key">Only when no request is left or the key is refused</option>
+                <option value="quota,key,timeout,error">Also when it is too slow or fails</option>
+            </select>
+        </div>
+        <div class="form-group">
+            <label for="cTimeout">Seconds to wait for a cloud answer</label>
+            <input id="cTimeout" type="number" min="5" max="1800" class="form-input" style="width:110px;">
+        </div>
+        <div class="form-group">
+            <label for="cRetries">Ask it again when too slow (times)</label>
+            <input id="cRetries" type="number" min="0" max="5" class="form-input" style="width:110px;">
         </div>
         <div class="form-group">
             <label for="cSentiment">Mood of messages</label>
@@ -286,6 +301,9 @@ async function loadChoices() {
         fill('cPrimary', chat.filter(m => m.tool_calling), choices.primary);
         fill('cFallback', chat.filter(m => m.tool_calling), choices.fallbacks[0] || '', '— nobody —');
         fill('cSentiment', chat, choices.sentiment);
+        setSelectValue(document.getElementById('cWhen'), (choices.stand_in_when || []).join(','));
+        document.getElementById('cTimeout').value = choices.timeout;
+        document.getElementById('cRetries').value = choices.retries;
         const changed = Object.keys(choices.changed_in_app || {}).length > 0;
         document.getElementById('cReset').style.display = changed ? '' : 'none';
         document.getElementById('choicesNote').textContent =
@@ -306,6 +324,10 @@ async function saveChoices(reset = false) {
         if (picked('cSentiment') !== choicesNow?.sentiment) body.sentiment = picked('cSentiment');
         const first = picked('cFallback');
         if (first !== (order[0] || '')) body.fallbacks = first ? [first, ...order.slice(1).filter(id => id !== first)] : [];
+        if (picked('cWhen') !== (choicesNow?.stand_in_when || []).join(',')) body.stand_in_when = picked('cWhen').split(',').filter(Boolean);
+        for (const [id, name] of [['cTimeout', 'timeout'], ['cRetries', 'retries']]) {
+            if (picked(id) !== '' && Number(picked(id)) !== choicesNow?.[name]) body[name] = Number(picked(id));
+        }
         if (!Object.keys(body).length) return showToast('Nothing is changed.', 'success');
     }
     try {

@@ -18,7 +18,7 @@ python scripts/generate_litellm_config.py
 
 **A setup** names which models one installation runs: the `setups:` block of the list, chosen by `ARIA_MODEL_SETUP`. The four there are, and what each needs: [quick start](docs/operations/quickstart.md#local-models).
 
-**The Models page** lies over the list. There you choose the main model and the one that steps in, test a model, change one, or add your own server. It takes effect at once, stays after a restart and an update, and "Reset" goes back to the list. The model for memory search is chosen at install, because another one cannot read what the first one stored.
+**The Models page** lies over the list. There you choose the main model, the one that steps in and when it does, how long an answer may take, test a model, change one, or add your own server. It takes effect at once, stays after a restart and an update, and "Reset" goes back to the list. The model for memory search is chosen at install, because another one cannot read what the first one stored.
 
 **Pictures.** Whether a model sees pictures is `input: [text, image]` in the list; for Strata and a server of yours a setting decides it (`vision_env`), on the Models page the box *Vision*. A model that draws has `type: image`: it answers no chat and is used by one tool only. How to switch both on: [pictures.md](docs/operations/pictures.md).
 

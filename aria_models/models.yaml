@@ -31,8 +31,12 @@ routing:
   primary: litellm/openrouter_free
   bypass: false
   tier_order: [local, free, paid]
-  timeout: 300
-  retries: 2
+  # What follows when a model does not answer. The owner changes these three on the Models page.
+  timeout: 120   # seconds for one answer; one longer than usual gets more in proportion. A model at home has a limit of its own (LLM_LOCAL_TIMEOUT_SECONDS)
+  retries: 1     # how often the same cloud model is asked again when it was too slow, before anybody else is
+  # When the models under `fallbacks` step in: quota = its requests are used up, key = its key is refused,
+  # timeout = too slow, also after the retries, error = anything else went wrong.
+  stand_in_when: [quota, key, timeout, error]
 
 # Select one configured implementation per task. A setup (below) may select another.
 task_models:

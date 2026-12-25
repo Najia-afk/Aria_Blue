@@ -1,5 +1,5 @@
 # AUTO-GENERATED from aria_models/models.yaml
-# Source SHA-256: 00b3deb50ad0158c8314959ddf2ff116dc5e3eb5f59e3e496c954a0fbf257edb
+# Source SHA-256: f7c88f18412ddee58de6f3e28324ea7186381c4e02831cbd3aa18c7327eebdf0
 # Do not hand-edit model_list — edit models.yaml and re-run:
 #   python scripts/generate_litellm_config.py
 

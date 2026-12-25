@@ -158,8 +158,12 @@ def _apply_setup(catalog: dict[str, Any], name: str) -> None:
     _read_vision_settings(models)
 
 
+ROUTING_CHOICES = ("timeout", "retries", "stand_in_when")  # of the block `routing`, what the app may change
+
+
 def _apply_overlay(catalog: dict[str, Any], overlay: dict[str, Any]) -> None:
-    """Lay what the app changed over the catalog: {models: {id: fields}, primary, sentiment, fallbacks}.
+    """Lay what the app changed over the catalog: {models: {id: fields}, primary, sentiment, fallbacks,
+    and what ROUTING_CHOICES names}.
 
     A choice that names a model which is not there any more is left out: the layer below stands.
     """
@@ -181,6 +185,8 @@ def _apply_overlay(catalog: dict[str, Any], overlay: dict[str, Any]) -> None:
     if overlay.get("fallbacks") is not None or overlay.get("models") or overlay.get("primary"):
         chosen = overlay.get("fallbacks")
         _set_fallbacks(catalog, list(chosen) if chosen is not None else standing)
+    catalog.setdefault("routing", {}).update(
+        {name: copy.deepcopy(overlay[name]) for name in ROUTING_CHOICES if overlay.get(name) is not None})
 
 
 def set_overlay(overlay: dict[str, Any] | None) -> bool:
@@ -802,6 +808,9 @@ def build_agent_routing(catalog: dict[str, Any] | None = None) -> dict[str, Any]
     }
 
 
+STAND_IN_REASONS = ("quota", "key", "timeout", "error")  # what models.yaml may name under routing.stand_in_when
+
+
 def get_routing_config(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
     """Return normalized routing config from models.yaml."""
     catalog = catalog or load_catalog()
@@ -814,6 +823,7 @@ def get_routing_config(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
         "fallbacks": routing.get("fallbacks", []),
         "timeout": routing.get("timeout", 600),
         "retries": routing.get("retries", 2),
+        "stand_in_when": [reason for reason in STAND_IN_REASONS if reason in routing.get("stand_in_when", STAND_IN_REASONS)],
         "bypass": bool(routing.get("bypass", False)),
         "tier_order": tier_order,
     }

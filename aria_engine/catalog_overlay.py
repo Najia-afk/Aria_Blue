@@ -2,7 +2,7 @@
 
 ``aria_models/models.yaml`` and the setup of the installation are the defaults. A row of
 ``aria_engine.llm_models`` that was edited or added in the app, and the choices in
-``aria_engine.config`` (key ``model_choices``: primary, sentiment, fallbacks), are laid over them.
+``aria_engine.config`` (key ``model_choices``: primary, sentiment, fallbacks and when they step in) are laid over them.
 Every process that sends model requests reads them here at its start and on a timer, so a change
 takes effect without a restart. A database that cannot be read leaves what stands.
 
@@ -118,7 +118,7 @@ def build(rows: list[Any], choices: dict[str, Any] | None, base: dict[str, Any])
             fields |= {"provider_label": row.provider, "retry_policy": {}}
         models[row.id] = fields
     overlay: dict[str, Any] = {"models": models} if models else {}
-    for name in ("primary", "sentiment", "fallbacks"):
+    for name in ("primary", "sentiment", "fallbacks", *loader.ROUTING_CHOICES):
         if (choices or {}).get(name) is not None:
             overlay[name] = choices[name]
     return overlay

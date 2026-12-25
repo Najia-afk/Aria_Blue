@@ -53,6 +53,7 @@ open:
     /analysis/compression/history: "Memory compressions done before"
     /analysis/sentiment/status: "Whether the mood model works"
     /models/available: "Which models exist"
+    /models/choices: "Which model answers you, who steps in and when, how long an answer may take"
     /models/pricing: "What the models cost"
     /litellm/global-spend: "What the models cost so far"
     /rate-limits: "The limits of the outside services"

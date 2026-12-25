@@ -32,6 +32,14 @@ def _fake_response(content: str = "ok") -> SimpleNamespace:
     return SimpleNamespace(choices=[choice], usage=usage, _hidden_params={})
 
 
+def _rule(monkeypatch, **changed):
+    """The block `routing` of models.yaml with other values."""
+    from aria_engine import llm_gateway
+
+    stated = llm_gateway.get_routing_config
+    monkeypatch.setattr(llm_gateway, "get_routing_config", lambda *args: {**stated(*args), **changed})
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize("streaming", [False, True])
 async def test_external_completion_timeout_is_reported_without_fallback_masking(monkeypatch, streaming):
@@ -39,7 +47,7 @@ async def test_external_completion_timeout_is_reported_without_fallback_masking(
     from aria_engine.exceptions import LLMError
 
     gateway = LLMGateway(EngineConfig())
-    gateway.LLM_TIMEOUT = 0.01
+    _rule(monkeypatch, timeout=0.01)
     monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: ["fallback-model"])
 
     async def times_out(**kwargs):
@@ -550,7 +558,7 @@ async def test_a_longer_answer_gets_more_time(monkeypatch):
     import asyncio
 
     gateway = LLMGateway(EngineConfig(default_max_tokens=4096))
-    gateway.LLM_TIMEOUT = 0.1
+    _rule(monkeypatch, timeout=0.1)
     monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: [])
 
     async def writes_long(**kwargs):
@@ -570,7 +578,7 @@ async def test_a_model_that_did_not_answer_in_time_is_asked_once_more(monkeypatc
     import asyncio
 
     gateway = LLMGateway(EngineConfig())
-    gateway.LLM_TIMEOUT = 0.05
+    _rule(monkeypatch, timeout=0.05)
     monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: [])
     asked = []
 
@@ -603,7 +611,7 @@ async def test_a_stream_that_falls_silent_ends_with_an_error(monkeypatch):
     from aria_engine.exceptions import LLMError
 
     gateway = LLMGateway(EngineConfig())
-    gateway.LLM_TIMEOUT = 0.05
+    _rule(monkeypatch, timeout=0.05)
 
     async def answers(**_kwargs):
         async def chunks():
@@ -689,7 +697,7 @@ async def test_a_slow_machine_at_home_gets_more_time_than_the_cloud_and_is_not_a
     import asyncio
 
     monkeypatch.setenv("LLM_LOCAL_TIMEOUT_SECONDS", "0.3")
-    cloud_then_local.LLM_TIMEOUT = 0.05
+    _rule(monkeypatch, timeout=0.05)
     asked = []
 
     async def slow(**kwargs):
@@ -744,3 +752,65 @@ def test_the_main_model_steps_in_for_an_agent_on_another_one(monkeypatch, asked,
     monkeypatch.setattr(gateway, "_get_fallback_chain", lambda: ["spare"])
     monkeypatch.setattr(gateway, "_is_local", lambda name: name in local)
     assert gateway._build_model_candidates(asked) == order
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+@pytest.mark.parametrize("when, retries, cloud, asked, answered", [
+    (["quota", "key"], 1, ["slow", "ok"], ["cloud", "cloud"], True),
+    (["quota", "key"], 1, ["slow", "slow"], ["cloud", "cloud"], False),
+    (["quota", "key"], 2, ["slow", "slow", "ok"], ["cloud"] * 3, True),
+    (["quota", "key"], 1, ["broken"], ["cloud"], False),
+    (["quota", "key"], 1, ["used up"], ["cloud", "home"], True),
+    (["quota", "key"], 1, ["slow", "used up"], ["cloud", "cloud", "home"], True),
+    (["quota", "key", "timeout", "error"], 1, ["slow", "slow"], ["cloud", "cloud", "home"], True),
+    (["quota", "key", "timeout", "error"], 0, ["slow"], ["cloud", "home"], True),
+    (["timeout"], 0, ["used up"], ["cloud"], False),
+])
+async def test_the_setting_says_when_another_model_steps_in(cloud_then_local, monkeypatch, streaming, when, retries, cloud, asked, answered):
+    import asyncio
+
+    from aria_engine.exceptions import LLMError
+
+    _rule(monkeypatch, timeout=0.05, retries=retries, stand_in_when=when)
+    monkeypatch.setenv("LLM_LOCAL_TIMEOUT_SECONDS", "5")
+    calls, left = [], list(cloud)
+
+    async def answer(**kwargs):
+        calls.append("cloud" if kwargs["model"].endswith("openrouter_free") else "home")
+        turn = left.pop(0) if calls[-1] == "cloud" else "ok"
+        if turn == "slow":
+            await asyncio.sleep(1)
+        if turn == "broken":
+            raise RuntimeError("the provider fell over")
+        if turn == "used up":
+            raise _quota_answer("free-models-per-day; limit_source=openrouter_free_tier_daily")
+        if not streaming:
+            return _fake_response("said")
+
+        async def chunks():
+            delta = SimpleNamespace(content="said", tool_calls=None, reasoning_content=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason="stop")])
+        return chunks()
+
+    async def ask():
+        question = {"messages": [{"role": "user", "content": "hi"}], "max_tokens": 100}
+        if streaming:
+            return "".join([chunk.content async for chunk in cloud_then_local.stream(**question)])
+        return (await cloud_then_local.complete(**question)).content
+
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=answer):
+        if answered:
+            assert await ask() == "said"
+        else:
+            with pytest.raises(LLMError):
+                await ask()
+        assert calls == asked
+        if cloud == ["used up"]:  # and the next request, while the quota is blocked
+            calls.clear()
+            if answered:
+                assert await ask() == "said" and calls == ["home"]
+            else:
+                with pytest.raises(LLMError):
+                    await ask()
+                assert calls == []

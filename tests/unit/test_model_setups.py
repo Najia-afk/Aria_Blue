@@ -76,6 +76,15 @@ def test_the_owner_chooses_another_main_model_and_an_own_one_gets_a_route_of_its
     assert "app-mine" not in str(loader.load_base_catalog()["models"])
 
 
+def test_when_another_model_steps_in_is_written_once_and_the_owner_changes_it(catalog):
+    written = loader.get_routing_config(catalog())
+    assert all(written[name] is not None for name in loader.ROUTING_CHOICES) and set(written["stand_in_when"]) <= set(loader.STAND_IN_REASONS)
+    chosen = {"stand_in_when": ["key", "quota", "a word nobody knows"], "timeout": 45.0, "retries": 0}
+    known = loader.get_routing_config(catalog("", catalog_overlay.build([], chosen, loader.load_base_catalog()["models"])))
+    assert (known["stand_in_when"], known["timeout"], known["retries"]) == (["quota", "key"], 45.0, 0)
+    assert known["fallbacks"] == written["fallbacks"]
+
+
 def test_a_choice_whose_model_is_gone_or_off_leaves_the_catalog_standing(catalog):
     catalog("", {"primary": "gone"})
     assert loader.get_primary_model() == "openrouter_free"

@@ -10,6 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [4.9.1] — 2026-12-25 — Who steps in, and when, is a setting
+
+### Added
+- `routing.stand_in_when` in `aria_models/models.yaml` and on the Models page: the reasons for which another model steps in (`quota`, `key`, `timeout`,
+  `error`). With a slow machine at home, *Only when no request is left or the key is refused* keeps the work in the cloud as long as it can.
+- `routing.timeout` and `routing.retries` have an effect, and are on the Models page. They stood in the file and nothing read them; 90 seconds were
+  written in the code.
+
+### Fixed
+- A cloud model that was too slow is asked again before another one steps in. With a model at home behind it, it was not: one slow answer cost up to
+  half an hour.
+
+---
+
 ## [4.9.0] — 2026-12-25 — Some work stays at home
 
 ### Added

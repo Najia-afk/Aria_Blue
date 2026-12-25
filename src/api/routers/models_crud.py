@@ -403,16 +403,20 @@ class Choices(BaseModel):
     primary: str | None = Field(default=None, max_length=100)
     sentiment: str | None = Field(default=None, max_length=100)
     fallbacks: list[str] | None = Field(default=None, max_length=10)
+    stand_in_when: list[str] | None = Field(default=None, description="When the fallbacks step in: quota, key, timeout, error")
+    timeout: float | None = Field(default=None, ge=5, le=1800, description="Seconds for one answer of a cloud model")
+    retries: int | None = Field(default=None, ge=0, le=5, description="How often a cloud model that was too slow is asked again")
     reset: bool = False
 
 
 def _choices_in_force() -> dict[str, Any]:
-    from aria_models.loader import active_setup, get_embedding_model, get_fallback_chain, get_primary_model, get_task_model, list_setups
+    from aria_models.loader import ROUTING_CHOICES, active_setup, get_embedding_model, get_fallback_chain, get_primary_model, get_routing_config, get_task_model, list_setups
 
     setup = active_setup()
     return {
         "primary": get_primary_model(), "sentiment": get_task_model("sentiment"), "embedding": get_embedding_model(),
         "fallbacks": [item["model"].split("/", 1)[-1] for item in get_fallback_chain()],
+        **{name: get_routing_config()[name] for name in ROUTING_CHOICES},
         "setup": setup, "setup_title": (list_setups().get(setup) or {}).get("title", setup),
     }
 
@@ -430,10 +434,10 @@ async def read_choices():
 
 @router.put("/models/choices")
 async def change_choices(body: Choices, request: Request = None):
-    """Choose who does the general work, scores sentiment, or steps in. The embedding model is chosen at
+    """Choose who does the general work, scores sentiment, or steps in, and when. The embedding model is chosen at
     install: another one lies in another vector space, and what is stored would have to be embedded again."""
     from aria_engine.catalog_overlay import CHOICES_KEY
-    from aria_models.loader import get_primary_model, is_chat_model, load_base_catalog, load_catalog
+    from aria_models.loader import STAND_IN_REASONS, get_primary_model, is_chat_model, load_base_catalog, load_catalog
     from db.models import EngineAgentState, EngineConfigEntry
     from routers.agents_crud import _reload_pool
 
@@ -442,6 +446,8 @@ async def change_choices(body: Choices, request: Request = None):
         entry = models.get(name) if name else None
         if name and (not is_chat_model(entry) or not entry.get("enabled", True)):
             raise HTTPException(422, f"'{name}' is no enabled chat model. Nothing was changed.")
+    if unknown := set(body.stand_in_when or []) - set(STAND_IN_REASONS):
+        raise HTTPException(422, f"No reason to step in: {', '.join(sorted(unknown))}. There are {', '.join(STAND_IN_REASONS)}. Nothing was changed.")
     if body.primary and models[body.primary].get("tool_calling") is not True:
         raise HTTPException(422, f"'{body.primary}' is not marked for tool calling, and Aria works with tools. Nothing was changed.")
 

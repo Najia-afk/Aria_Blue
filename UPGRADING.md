@@ -84,6 +84,12 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.9.1 (25 December 2026)
+
+- Schema, rebuild, variables: nothing. Restart `aria-api`, `aria-engine`, `aria-brain` and `aria-web`.
+- An answer of a cloud model may take 120 seconds instead of 90, and a slow model is asked once more before another one steps in.
+- A slow machine at home behind a cloud model: on the Models page choose *Only when no request is left or the key is refused* under "When it steps in".
+
 ### 4.9.0 (25 December 2026)
 
 - Schema: nothing. Rebuild: nothing. Variables: nothing. Restart `aria-api`, `aria-engine`, `aria-brain` and `aria-web`.
