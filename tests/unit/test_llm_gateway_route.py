@@ -72,6 +72,52 @@ def test_what_changes_stands_before_the_question_so_that_a_server_at_home_reads_
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_each_request_says_whether_it_stays_at_home_also_when_another_model_steps_in(gateway, monkeypatch, streaming):
+    from aria_engine import llm_gateway as gate
+    from aria_engine.config import AT_HOME
+    from aria_engine.operator_notice import SEPARATOR
+
+    read, offered = [], []
+
+    async def chunks():
+        yield SimpleNamespace(choices=[SimpleNamespace(
+            delta=SimpleNamespace(content="ok", tool_calls=None, reasoning_content=None), finish_reason="stop")])
+
+    async def acompletion(**kwargs):
+        read.append(kwargs["messages"])
+        offered.append(kwargs["tools"])
+        if kwargs["model"] == "openai/cloud":
+            raise RuntimeError("no answer")
+        return chunks() if streaming else _answer("nas")
+
+    async def ask():
+        read.clear()
+        asked = dict(messages=[{"role": "system", "content": f"Who I am{SEPARATOR}## Current Context\n- **Time:** 05:06 UTC\n"},
+                               {"role": "user", "content": "hi"}], model="cloud", tools=["all", "of", "them"], tools_at_home=["few"])
+        if streaming:
+            assert [part.content async for part in gateway.stream(**asked)] == ["ok"]
+        else:
+            await gateway.complete(**asked)
+
+    monkeypatch.setattr(gateway, "_load_models", lambda: {"models": {
+        "cloud": {"tier": "free", "routeSkill": "litellm"}, "nas": {"tier": "local", "routeSkill": "litellm"}}})
+    monkeypatch.setattr(gateway, "_build_model_candidates", lambda model: ["cloud", "nas"])
+    monkeypatch.setattr(gate, "_worth_asking_again", lambda error: False)
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=acompletion):
+        await ask()
+        assert offered == [["all", "of", "them"], ["few"]]  # paid by the call: everything. At home: the short list
+        assert gate.READ_IN_THE_CLOUD in read[0][0]["content"]
+        # The model at home gets its own line, beside the clock, and its instructions stay the same from turn to turn.
+        assert gate.READ_AT_HOME in read[1][1]["content"] and read[1][0]["content"] == "Who I am"
+        with gate.speaking_for(AT_HOME):
+            await ask()
+        assert len(read) == 1 and gate.READ_ONLY_AT_HOME in read[0][1]["content"]
+    plain = [{"role": "system", "content": "Summarise."}, {"role": "user", "content": "hi"}]
+    assert gate.with_reader(plain, False) is plain
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("tier", ["local", "free"])
 async def test_a_slow_machine_at_home_is_asked_once_with_all_the_time_it_has(gateway, monkeypatch, tier):
     """Without a limit in the request both stations on the way stop at ten minutes and ask again."""

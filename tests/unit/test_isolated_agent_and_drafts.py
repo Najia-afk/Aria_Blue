@@ -149,7 +149,7 @@ def test_deferred_loading_leaves_the_isolated_agent_the_tools_it_holds(monkeypat
     # the same lookups without the flag: the carried set and the engine's tools
     carried = [t["function"]["name"] for t in _turn({"pinned_tools": ["x__get_status"]}).carried]
     assert carried[:2] == ["x__get_status", "x__reply"] and carried[2:] == [
-        deferred.FIND, deferred.PIN, deferred.UNPIN, deferred.READ,
+        deferred.FIND, deferred.PIN, deferred.UNPIN, deferred.AWAY, deferred.READ,
     ]
 
 

@@ -59,9 +59,10 @@ groups:
     items:
       LLM_LOCAL_TIMEOUT_SECONDS: {title: Seconds a model at home may take, kind: number, min: 30, max: 7200, default: "600"}
       ARIA_BACKGROUND_DELEGATION_ENABLED: {title: Agents work in the background, kind: switch, default: "true"}
-      ARIA_DEFERRED_LOADING: {title: Light tool list, about: "Only the tools she uses come with each request; she finds the others by name", kind: switch, default: "false"}
-      ARIA_DEFERRED_WINDOW_DAYS: {title: "Light tool list: days looked at", kind: number, min: 1, max: 365, default: "30"}
-      ARIA_DEFERRED_MIN_CALLS: {title: "Light tool list: calls before it starts", kind: number, min: 0, max: 100000, default: "300"}
+      ARIA_DEFERRED_LOADING: {title: Light tool list, about: "Only the tools she uses come along, she finds the others. home: for a model at home, where tokens cost time; a cloud model is paid by the call and gets them all", kind: choice, choices: ["off", home, always], default: home}
+      ARIA_DEFERRED_WINDOW_DAYS: {title: "Light tool list: days looked at", kind: number, min: 1, max: 365, default: "7"}
+      ARIA_DEFERRED_MIN_CALLS: {title: "Light tool list: calls before it starts", kind: number, min: 0, max: 100000, default: "50"}
+      ARIA_ALWAYS_LOADED_TOOLS: {title: "Light tool list: always there", about: "Whole skills or single tools (skill__tool), separated by commas", kind: text, default: "input_guard,skill_guide,api_client__find_endpoint,api_client__call_endpoint,agent_manager__who_can,agent_manager__start_background_delegation"}
       ARIA_MAX_SKILLS_PER_AGENT: {title: Skills one agent holds at most, kind: number, min: 1, max: 100, default: "32"}
       SANDBOX_TIMEOUT: {title: Seconds a program in her lab may run, kind: number, min: 5, max: 3600, default: "60"}
       PRIVATE_SESSION_IDLE_HOURS: {title: Hours until a quiet private chat is erased, about: "0: only when you end it", kind: number, min: 0, max: 8760, default: "6"}

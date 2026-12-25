@@ -1,22 +1,27 @@
 """
 Deferred loading (S-271): a request carries the tools an agent uses and the rules it must always see.
 
-Off unless ARIA_DEFERRED_LOADING is set; then every request is what it is without this module.
+ARIA_DEFERRED_LOADING says for whom: ``home`` (the default) for the requests a model at home reads, where every token
+costs time; a request to the cloud is paid by the call, so it carries every tool and needs no search. ``always`` for both,
+``off`` for none: then every request is what it is without this module.
 On, for an agent that is not isolated:
 
 - Tools. The carried set is a projection, never a typed list: the tools the agent called with
-  success in the last ARIA_DEFERRED_WINDOW_DAYS days (aria_data.skill_invocations, written by both
-  tool loops) and the tools it pinned. Every other tool it holds is deferred: its name stays
+  success in the last ARIA_DEFERRED_WINDOW_DAYS whole days (aria_data.skill_invocations, written by both
+  tool loops), the tools it pinned and the core of ARIA_ALWAYS_LOADED_TOOLS. Every other tool it holds is deferred: its name stays
   in view, and deferred__find_tool sends its manual with the next request of the same turn. Nothing is
   dropped. An agent with fewer than ARIA_DEFERRED_MIN_CALLS such calls carries everything. What may run is decided where it was: the capability map of the tool loops and the
   consent gate of ToolRegistry.execute.
 - Documents. IDENTITY.md and SOUL.md stay whole. In any other mind file the reference part is what
   the file itself folds into <details>, cut at its headings. A section that names a rule word
   (ARIA_ALWAYS_LOADED_WORDS) stays in the prompt; any other moves and is listed there with the call
-  that returns it, deferred__read_reference.
+  that returns it, deferred__read_reference. Only with ``always``.
 
 Pins are kept in agent_state.metadata["pinned_tools"]: deferred__unpin_tool removes a name, and a
 name the agent no longer holds leaves the list the next time it is written.
+
+After much exploring the carried set is long for a week. deferred__put_away shortens it at once: the names stand in
+agent_state.metadata["put_away_tools"] until the tool is called with success again. It takes nothing from the agent.
 
 A prompt that lists moved sections always has the call that returns them: a session created while
 the setting was on keeps deferred__read_reference, and only that, after it is switched off.
@@ -30,6 +35,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable
 
+from aria_engine import tool_finder
 from aria_engine.tool_registry import ToolResult, metadata_marks_isolated
 
 logger = logging.getLogger("aria.engine.deferred")
@@ -38,24 +44,48 @@ ENGINE_SKILL = "deferred"  # the tools the engine answers itself: no folder unde
 FIND = f"{ENGINE_SKILL}__find_tool"
 PIN = f"{ENGINE_SKILL}__pin_tool"
 UNPIN = f"{ENGINE_SKILL}__unpin_tool"
+AWAY = f"{ENGINE_SKILL}__put_away"
 READ = f"{ENGINE_SKILL}__read_reference"
-OWN = (FIND, PIN, UNPIN, READ)
+OWN = (FIND, PIN, UNPIN, AWAY, READ)
+TEAM_LEAD = "agent_manager__retire_team_member"  # who holds this may also tidy the list of another agent
 REFERENCE_HEADING = "## Reference parts (moved out of this prompt by the server)"
 PINS_KEY = "pinned_tools"
+HOME, ALWAYS = "home", "always"
+AWAY_KEY = "put_away_tools"  # {tool: when}, beside the pins
 WHOLE_FILES = frozenset({"IDENTITY.md", "SOUL.md"})
-FOUND_PER_CALL = 8  # the schemas one search adds to a turn
+FOUND_PER_CALL = 8  # the schemas one search adds to a turn, found by words
+FOUND_BY_MEANING = 5  # by meaning the right one stands further up: fewer manuals do
 
 _HEADING = re.compile(r"#{1,2} +(.*?)\s*")
 _WORD = re.compile(r"[a-z0-9]+")
 
 
+def mode(config: Any) -> str:
+    """off, home (only for a model at home: a request to the cloud costs a call, so it brings every tool) or always."""
+    value = str(getattr(config, "deferred_loading", "") or "").strip().lower()
+    return HOME if value == HOME else ALWAYS if value in (ALWAYS, "true", "1", "yes") else "off"
+
+
 def is_on(config: Any) -> bool:
-    """Whether deferred loading is switched on. A configuration without the setting has it off."""
-    return bool(getattr(config, "deferred_loading", False))
+    """Whether every request is light, so that the reference parts leave the prompt too. The prompt is written once for
+    a session, before it is known who answers: with ``home`` it stays whole."""
+    return mode(config) == ALWAYS
+
+
+def _at_home(model: str | None) -> bool:
+    from aria_models.loader import get_model_entry
+
+    return (get_model_entry(str(model or "")) or {}).get("tier") == "local"
 
 
 def _window_days(config: Any) -> int:
     return max(1, int(config.deferred_window_days))
+
+
+def _core(config: Any, held: Any) -> set[str]:
+    """The held tools that are carried whatever the agent used: named one by one, or by their skill."""
+    named = {name.strip() for name in str(getattr(config, "always_loaded_tools", "") or "").split(",")} - {""}
+    return {name for name in held if name in named or name.partition("__")[0] in named}
 
 
 def _rule_words(config: Any) -> list[str]:
@@ -156,12 +186,18 @@ class TurnTools:
         allowed_skills: list[str] | None,
         deferred: "_DeferredTurn | None" = None,
         scope_id: str | None = None,
+        at_home: list[dict[str, Any]] | None = None,
     ):
         self._registry = registry
         self._deferred = deferred
         self.carried = carried
+        self.at_home = at_home  # what a model at home gets in place of ``carried``; None when it gets the same
         self.allowed_skills = allowed_skills
         self.scope_id = str(scope_id or "").strip() or None
+
+    def for_model(self, model: str | None) -> list[dict[str, Any]] | None:
+        """The list this model gets when it answers itself: its size counts against its context."""
+        return self.at_home if self.at_home is not None and _at_home(model) else self.carried
 
     async def execute(self, tool_call_id: str, function_name: str, arguments: str | dict[str, Any]) -> ToolResult:
         """Run one call of the turn: the engine answers its own tools, the registry every other, as before."""
@@ -202,7 +238,7 @@ async def tools_for_turn(
     when the setting is off, and nothing else of this module.
     """
     whole = TurnTools(registry, tools, allowed_skills, scope_id=scope_id)
-    on = is_on(config)
+    on = mode(config) != "off"
     if not tools or not (on or REFERENCE_HEADING in (system_prompt or "")):
         return whole
     try:
@@ -212,16 +248,26 @@ async def tools_for_turn(
                 return whole
             least = int(getattr(config, "deferred_min_calls", 0) or 0)
             called = await _called_with_success(db, agent_id, _window_days(config), *([least] if least else [])) if on else set()
+            away = await _still_away(db, agent_id, metadata.get(AWAY_KEY)) if on else set()
         held = {tool["function"]["name"]: tool for tool in tools}
         # Too little work to know what this agent uses: every tool is carried.
-        keep = (called | set(metadata.get(PINS_KEY) or [])) & held.keys() if on and called is not None else set()
+        pins = set(metadata.get(PINS_KEY) or [])
+        known = (called | pins) & held.keys() if on and called is not None else set()
+        keep = known - (away - pins) | _core(config, held) if known else set(held)
     except Exception as exc:
         logger.warning("Deferred loading skipped for agent %s, every tool is carried: %s", agent_id, exc)
         return whole
-    turn = _DeferredTurn(config, db_factory, agent_id, metadata, held, keep or set(held), OWN if on else (READ,))
+    if on:
+        tool_finder.warm(tools)  # in the background: the first search shall not wait
+    only_home = mode(config) == HOME
+    if only_home and not known and REFERENCE_HEADING not in (system_prompt or ""):
+        return whole  # nothing to leave out: a search would find nothing
+    turn = _DeferredTurn(config, db_factory, agent_id, metadata, held, keep, OWN if on else (READ,))
     return TurnTools(
-        registry, turn.carried, [*allowed_skills, ENGINE_SKILL] if allowed_skills else allowed_skills, turn,
-        scope_id=scope_id,
+        registry, [*tools, *turn.own_schemas(READ)] if only_home and REFERENCE_HEADING in (system_prompt or "") else
+        tools if only_home else turn.carried,
+        [*allowed_skills, ENGINE_SKILL] if allowed_skills else allowed_skills, turn,
+        scope_id=scope_id, at_home=turn.carried if only_home else None,
     )
 
 
@@ -242,20 +288,59 @@ async def _agent_metadata(db: Any, agent_id: str | None) -> dict[str, Any] | Non
     return metadata if isinstance(metadata, dict) else {}
 
 
-async def _called_with_success(db: Any, agent_id: str, days: int, least: int = 0) -> set[str] | None:
-    """The tools the agent called with success in the last ``days`` days. A tool that only refused is not one.
+def _today() -> datetime:
+    return datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
 
+
+async def _called_with_success(db: Any, agent_id: str, days: int, least: int = 0) -> set[str] | None:
+    """The tools the agent called with success in the ``days`` days before today (UTC). A tool that only refused is not one.
+
+    Whole days, so the list changes once a day: it stands at the head of the request, and a model server that keeps
+    what it has read starts again from there when it changes.
     None when it made fewer than ``least`` such calls: a new agent has not shown yet what it uses.
     """
     from db.models import SkillInvocation
     from sqlalchemy import func, select
 
-    since = datetime.now(timezone.utc) - timedelta(days=days)
-    its_own = (SkillInvocation.agent_id == agent_id, SkillInvocation.success.is_(True), SkillInvocation.created_at >= since)
+    today = _today()
+    its_own = (SkillInvocation.agent_id == agent_id, SkillInvocation.success.is_(True),
+               SkillInvocation.created_at >= today - timedelta(days=days), SkillInvocation.created_at < today)
     if least and int((await db.execute(select(func.count()).select_from(SkillInvocation).where(*its_own))).scalar_one()) < least:
         return None
     result = await db.execute(select(SkillInvocation.tool_name).distinct().where(*its_own))
     return {row[0] for row in result.fetchall()}
+
+
+async def _still_away(db: Any, agent_id: str, away: Any) -> set[str]:
+    """The tools put away and not called with success since. Like the window it looks at whole days before today."""
+    if not isinstance(away, dict) or not away:
+        return set()
+    from db.models import SkillInvocation
+    from sqlalchemy import func, select
+
+    result = await db.execute(
+        select(SkillInvocation.tool_name, func.max(SkillInvocation.created_at))
+        .where(SkillInvocation.agent_id == agent_id, SkillInvocation.success.is_(True),
+               SkillInvocation.tool_name.in_(list(away)), SkillInvocation.created_at < _today())
+        .group_by(SkillInvocation.tool_name)
+    )
+    last = {row[0]: row[1] for row in result.fetchall()}
+    return {name for name, when in away.items() if name not in last or last[name] <= datetime.fromisoformat(when)}
+
+
+async def _use(db: Any, agent_id: str, days: int) -> list[tuple[str, int]]:
+    """The tools the agent called with success in the window and today, with the number of calls, the least used first."""
+    from db.models import SkillInvocation
+    from sqlalchemy import func, select
+
+    result = await db.execute(
+        select(SkillInvocation.tool_name, func.count())
+        .where(SkillInvocation.agent_id == agent_id, SkillInvocation.success.is_(True),
+               SkillInvocation.created_at >= _today() - timedelta(days=days))
+        .group_by(SkillInvocation.tool_name)
+    )
+    return sorted(((row[0], int(row[1])) for row in result.fetchall() if not row[0].startswith(f"{ENGINE_SKILL}__")),
+                  key=lambda use: (use[1], use[0]))
 
 
 def _schema(name: str, description: str, argument: str, about: str, required: bool = True) -> dict[str, Any]:
@@ -308,10 +393,10 @@ class _DeferredTurn:
         self._mind_files = metadata.get("mind_files")
         self._held = held
         self._deferred = {name: tool for name, tool in held.items() if name not in keep}
-        answers = {FIND: self._find, PIN: self._pin, UNPIN: self._unpin, READ: self._read}
+        answers = {FIND: self._find, PIN: self._pin, UNPIN: self._unpin, AWAY: self._put_away, READ: self._read}
         self._own = {name: answers[name] for name in own}
         self._carried_while = (
-            f"listed while you called it with success in the last {_window_days(config)} days, "
+            f"listed while you called it with success in the last {_window_days(config)} days or it belongs to the core, "
             f"found with {FIND} otherwise"
         )
         # Registry order, then the engine's tools, then what the turn finds: the head of the list
@@ -320,22 +405,36 @@ class _DeferredTurn:
             schema for schema in self._own_schemas() if schema["function"]["name"] in self._own
         ]
 
+    def own_schemas(self, *names: str) -> list[dict[str, Any]]:
+        return [schema for schema in self._own_schemas() if schema["function"]["name"] in names]
+
     def _own_schemas(self) -> list[dict[str, Any]]:
         by_skill: dict[str, list[str]] = {}
         for name in self._deferred:
             skill, _, tool = name.partition("__")
             by_skill.setdefault(skill, []).append(tool or skill)
         # By name: what she cannot see she does not look for.
+        put_away = _schema(
+            AWAY,
+            "Shorten a tool list that grew too long after much exploring. Nothing is lost: a tool put away is listed by name, "
+            f"{FIND} brings it, and it is carried again the day after you call it with success. Without names you get what was "
+            "used and how often, the least used first. The core stays. One call is the whole cost, so name whole skills and do it in "
+            "one go; a model at home reads the changed list once more. In doubt about a large clear-out you can ask a roundtable, "
+            "which costs several requests; for a few tools it costs more than it saves.",
+            "names", "Tools (skill__method) or whole skills, separated by commas.", required=False,
+        )
+        put_away["function"]["parameters"]["properties"]["agent_id"] = {
+            "type": "string", "description": "An agent of your team whose list you tidy. Leave it out for your own."}
         shelf = "; ".join(f"{skill}__: {', '.join(sorted(names))}" for skill, names in sorted(by_skill.items()))
         return [
             _schema(
                 FIND,
                 f"Find a tool you hold that is not listed in this request. {len(self._deferred)} of your "
                 f"tools are deferred, by skill: {shelf or 'none'}. They stay yours: a tool found here is "
-                "sent with your next request in this same turn, so you call it right after. Search with "
-                "words of its name or description. A call by its full name, skill__tool, works too: when an argument is wrong "
+                "sent with your next request in this same turn, so you call it right after. Say in everyday words "
+                "what you want to do, in any language. A call by its full name, skill__tool, works too: when an argument is wrong "
                 "the answer says so, and its manual is in your next request.",
-                "query", "Words of the tool's name or description, or the name of a skill.", required=False,
+                "query", "What you want to do, or words of a tool's name.", required=False,
             ),
             _schema(
                 PIN,
@@ -347,6 +446,7 @@ class _DeferredTurn:
                 f"Take back a pin. The tool stays yours: {self._carried_while}.",
                 "name", "The exact tool name, as skill__method.",
             ),
+            put_away,
             _schema(
                 READ,
                 "Return one reference section of your mind files that the server moved out of your system "
@@ -388,7 +488,7 @@ class _DeferredTurn:
 
     async def _find(self, args: dict[str, Any]) -> dict[str, Any]:
         words = _WORD.findall(str(args.get("query") or "").lower())
-        words = [word for word in words if len(word) > 1] or words  # "a", "of": no search words beside longer ones
+        words = [word for word in words if len(word) > 2] or words  # "of", "de", "ca" begin many other words
         if not words:
             return {"deferred": sorted(self._deferred), "note": "Search with words of a name to have its tool sent."}
         scores = {name: _score(words, tool) for name, tool in self._held.items()}
@@ -398,6 +498,9 @@ class _DeferredTurn:
             every or (name for name, (hits, _) in scores.items() if hits),
             key=lambda name: (-scores[name][1], len(name), name),
         )
+        together = await tool_finder.ranked(str(args["query"]), self._held, ranked)
+        if together is not None:
+            ranked = together[:FOUND_BY_MEANING]
         deferred = [name for name in ranked if name in self._deferred]
         found = [
             {"name": name, "description": self._held[name]["function"].get("description", "")}
@@ -409,6 +512,7 @@ class _DeferredTurn:
             "found": found,
             "already_listed": [name for name in ranked if name not in deferred][:FOUND_PER_CALL],
             "more_matches": max(0, len(deferred) - FOUND_PER_CALL),
+            "matched_by": "words" if together is None else "meaning",
             "note": (
                 "A found tool is in your next request of this same turn: call it by its exact name. "
                 "Nothing useful? Use other words, or an empty query for every deferred name."
@@ -433,22 +537,61 @@ class _DeferredTurn:
 
     async def _write_pins(self, change: Callable[[list[str]], list[str]]) -> list[str]:
         """Apply ``change`` to the agent's pins and store them. A name it no longer holds leaves the list here."""
+        def write(metadata: dict[str, Any]) -> None:
+            metadata[PINS_KEY] = change([name for name in metadata.get(PINS_KEY) or [] if name in self._held])
+
+        return (await self._write_row(self._agent_id, write))[PINS_KEY]
+
+    async def _write_row(self, agent_id: str, change: Callable[[dict[str, Any]], None]) -> dict[str, Any]:
+        """Change the metadata in the row of an agent that is not isolated, and store it."""
         from db.models import EngineAgentState
         from sqlalchemy import select
 
         async with self._db_factory() as db:
             result = await db.execute(
-                select(EngineAgentState).where(EngineAgentState.agent_id == self._agent_id).with_for_update()
+                select(EngineAgentState).where(EngineAgentState.agent_id == agent_id).with_for_update()
             )
             agent = result.scalar_one_or_none()
             if agent is None or metadata_marks_isolated(agent.metadata_json):
-                raise LookupError("this agent has no row that keeps pins")
+                raise LookupError(f"the agent {agent_id!r} has no row that keeps this")
             metadata = dict(agent.metadata_json or {})
-            pins = change([name for name in metadata.get(PINS_KEY) or [] if name in self._held])
-            metadata[PINS_KEY] = pins
+            change(metadata)
             agent.metadata_json = metadata
             await db.commit()
-        return pins
+        return metadata
+
+    async def _put_away(self, args: dict[str, Any]) -> dict[str, Any]:
+        whose = str(args.get("agent_id") or "").strip() or self._agent_id
+        if whose != self._agent_id and TEAM_LEAD not in self._held:
+            return {"error": "Only the agent that leads the team tidies the list of another agent"}
+        days = _window_days(self._config)
+        async with self._db_factory() as db:
+            metadata = await _agent_metadata(db, whose)
+            if metadata is None:
+                return {"error": f"The tools of {whose!r} are fixed"}
+            use = await _use(db, whose, days)
+        there = {name for name, _ in use} | set(metadata.get(PINS_KEY) or [])
+        core = _core(self._config, there)
+        named = {name.strip() for name in str(args.get("names") or "").split(",")} - {""}
+        if not named:
+            return {"agent_id": whose, "days": days, "used": [{"name": name, "calls": calls} for name, calls in use if name not in core],
+                    "core": sorted(core), "pinned": metadata.get(PINS_KEY) or []}
+        gone = {name for name in there - core if name in named or name.partition("__")[0] in named}
+        if not gone:
+            return {"error": "None of these was used lately or pinned, or it belongs to the core",
+                    "close": sorted({near for name in named for near in difflib.get_close_matches(name, there - core, n=3)})}
+        now = datetime.now(timezone.utc)
+
+        def write(row: dict[str, Any]) -> None:
+            # What was put away longer ago than the window has left it by itself.
+            old = {name: when for name, when in (row.get(AWAY_KEY) or {}).items()
+                   if datetime.fromisoformat(when) > now - timedelta(days=days + 1)}
+            row[AWAY_KEY] = {**old, **dict.fromkeys(sorted(gone), now.isoformat())}
+            row[PINS_KEY] = [name for name in row.get(PINS_KEY) or [] if name not in gone]
+
+        await self._write_row(whose, write)
+        return {"agent_id": whose, "put_away": sorted(gone), "still_there": len(there - gone),
+                "note": "From the next turn on. A tool called with success again is back the day after."}
 
     async def _read(self, args: dict[str, Any]) -> dict[str, Any]:
         from aria_engine.prompts import PromptAssembler

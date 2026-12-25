@@ -627,7 +627,8 @@ class ChatEngine:
                 messages = await self._build_context(
                     db, session, content,
                     tool_tokens=tool_schema_tokens(
-                        self.gateway, session.model or self.config.default_model, tools_for_llm,
+                        self.gateway, session.model or self.config.default_model,
+                        turn_tools.for_model(session.model or self.config.default_model),
                     ),
                     turn=tracked_turn,
                 )
@@ -684,12 +685,13 @@ class ChatEngine:
                 if turn_deadline is not None and time.monotonic() > turn_deadline:
                     budget_exhausted = True
                     break
-                active_tools = tools_for_llm
+                active_tools, light_tools = tools_for_llm, turn_tools.at_home
                 if delegation_blocked_reason:
                     active_tools = self._filter_tools_for_turn(
                         tools_for_llm,
                         delegation_blocked=True,
                     )
+                    light_tools = self._filter_tools_for_turn(light_tools, delegation_blocked=True)
                     if not delegation_guidance_added:
                         messages.append({
                             "role": "system",
@@ -705,7 +707,8 @@ class ChatEngine:
                 # ── ST-15: Pre-flight token guard ─────────────────────────────
                 # S-172: the schemas sent with this request count against the limits.
                 _tool_tokens = tool_schema_tokens(
-                    self.gateway, session.model or self.config.default_model, active_tools,
+                    self.gateway, session.model or self.config.default_model,
+                    active_tools if turn_tools.for_model(session.model or self.config.default_model) is turn_tools.carried else light_tools,
                 )
                 _iter_tokens = self.gateway.estimate_tokens_for_messages(
                     model=session.model or self.config.default_model,
@@ -784,6 +787,7 @@ class ChatEngine:
                         temperature=session.temperature,
                         max_tokens=session.max_tokens,
                         tools=active_tools,
+                        **({"tools_at_home": light_tools} if light_tools is not None else {}),
                         enable_thinking=enable_thinking,
                         **({"strict_model": True} if attachments or any(
                             isinstance(m.get("content"), list) for m in messages) else {}),

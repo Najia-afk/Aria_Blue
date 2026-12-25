@@ -5,7 +5,7 @@ import asyncio
 import json
 import sys
 import uuid
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock
@@ -18,16 +18,16 @@ for _p in (ROOT / "src" / "api", ROOT):
         sys.path.insert(0, str(_p))
 
 import aria_engine.chat_engine as chat_engine
-from aria_engine import deferred, prompts
+from aria_engine import deferred, prompts, tool_finder
 from aria_engine.chat_engine import ChatEngine
 from aria_engine.config import EngineConfig
-from aria_engine.deferred import FIND, PIN, READ, UNPIN, split_mind_file, tools_for_turn
+from aria_engine.deferred import AWAY, FIND, PIN, READ, UNPIN, split_mind_file, tools_for_turn
 from aria_engine.llm_gateway import LLMResponse
 from aria_engine.prompts import PromptAssembler
 from aria_engine.tool_registry import ToolRegistry, ToolResult
 from tests.test_streaming_activity import _FakeDb
 
-OWN = [FIND, PIN, UNPIN, READ]
+OWN = [FIND, PIN, UNPIN, AWAY, READ]
 SKILLS = ["notes", "maps"]
 MIND = str(ROOT / "aria_mind" / "soul")
 OFF = SimpleNamespace(default_model="test-model")
@@ -88,6 +88,13 @@ class _Db:
 
 def _no_lookup():
     raise AssertionError("the setting is off: nothing is looked up")
+
+
+@pytest.fixture(autouse=True)
+def no_embedding_model(monkeypatch):
+    """The background run and the search by meaning ask no model here; a test that needs them gives its own vectors."""
+    monkeypatch.setattr(tool_finder, "_vectors", {})
+    monkeypatch.setattr(tool_finder, "_not_before", float("inf"))
 
 
 @pytest.fixture
@@ -177,11 +184,11 @@ async def _session_prompt(assembler, agent_id, metadata):
 # ── Off: every request is what it was ─────────────────────────────────────────
 
 def test_off_a_turn_gets_the_registrys_own_list_skills_and_execute(orchestrator, monkeypatch):
-    monkeypatch.delenv("ARIA_DEFERRED_LOADING", raising=False)
+    monkeypatch.setenv("ARIA_DEFERRED_LOADING", "off")
     registry, held = orchestrator.registry, orchestrator.tools
     before = json.dumps(held)
 
-    for config in (EngineConfig(), OFF):  # the default of the setting, and a configuration without it
+    for config in (EngineConfig(), OFF):  # switched off, and a configuration without the setting
         turn = asyncio.run(tools_for_turn(config, registry, _no_lookup, orchestrator.id, held, orchestrator.skills))
         assert turn.carried is held and turn.allowed_skills is orchestrator.skills
     assert json.dumps(held).encode() == before.encode() and len(held) > 100
@@ -213,7 +220,7 @@ async def test_off_or_isolated_the_prompt_is_byte_for_byte_what_it_was(orchestra
 def test_switched_off_again_a_prompt_that_lists_moved_parts_keeps_the_call_that_returns_them(
     orchestrator, tools, she_called, monkeypatch,
 ):
-    monkeypatch.delenv("ARIA_DEFERRED_LOADING", raising=False)
+    monkeypatch.setenv("ARIA_DEFERRED_LOADING", "off")
     config, registry = EngineConfig(soul_path=MIND), _Registry()
     she_called({"notes__read"}, {"mind_files": orchestrator.mind_files, "pinned_tools": ["maps__draw"]})
     lean = f"I am the agent.\n\n---\n\n{deferred.REFERENCE_HEADING}\n- {READ}(...) · a section"
@@ -243,6 +250,76 @@ def test_on_a_turn_carries_what_she_called_with_success_and_what_she_pinned(tool
     # deferred, not dropped: called by its name it runs through the registry as before, and is listed from then on
     asyncio.run(turn.execute("c1", "notes__burn", "{}"))
     assert registry.ran == ["notes__burn"] and _names(turn.carried)[-1] == "notes__burn"
+
+
+def test_at_home_only_a_model_at_home_gets_the_short_list_and_the_cloud_gets_every_tool(tools, she_called, monkeypatch):
+    config = SimpleNamespace(**{**vars(ON), "deferred_loading": "home"})
+    monkeypatch.setattr(deferred, "_at_home", lambda model: model == "nas")
+    she_called({"notes__read"})
+    registry = _Registry()
+    turn = asyncio.run(tools_for_turn(config, registry, _Db, "agent", tools, SKILLS))
+
+    assert turn.carried is tools and turn.for_model("cloud") is tools
+    assert turn.for_model("nas") is turn.at_home and _names(turn.at_home) == ["notes__read", *OWN]
+    assert not deferred.is_on(config)  # the prompt is written before it is known who answers: it stays whole
+    asyncio.run(turn.execute("c1", FIND, {"query": "campaign"}))
+    assert _names(turn.at_home)[-1] == "maps__draw" and len(turn.carried) == 4 and registry.ran == []
+
+    she_called(set())  # nothing known of this agent: both get everything, and no search that finds nothing
+    fresh = asyncio.run(tools_for_turn(config, registry, _Db, "agent", tools, SKILLS))
+    assert fresh.carried is tools and fresh.at_home is None and fresh.allowed_skills is SKILLS
+    assert [deferred.mode(SimpleNamespace(deferred_loading=value)) for value in ("home", True, "true", "always", False, "off", "")] == [
+        "home", "always", "always", "always", "off", "off", "off"]
+
+
+def test_on_the_loop_hands_both_lists_to_the_gateway(loop, tools, she_called, monkeypatch):
+    seen = []
+    she_called({"notes__read"})
+
+    def watch(engine):
+        complete = engine.gateway.complete
+
+        async def _complete(**kwargs):
+            seen.append(_names(kwargs["tools_at_home"]))
+            return await complete(**kwargs)
+
+        engine.gateway.complete = _complete
+
+    config = SimpleNamespace(**{**vars(ON), "deferred_loading": "home"})
+    _, sent, _ = loop([LLMResponse(content="Hi.", finish_reason="stop")], config, tools, watch)
+    assert sent[0][0] is tools and seen == [["notes__read", *OWN]]
+
+
+def test_the_core_is_carried_beside_what_was_used_and_only_of_what_is_held(tools, she_called):
+    config = SimpleNamespace(**{**vars(ON), "always_loaded_tools": " maps, notes__burn,left__the_registry ,"})
+    she_called({"notes__read"})
+    turn = asyncio.run(tools_for_turn(config, _Registry(), _Db, "agent", tools, SKILLS))
+    assert _names(turn.carried) == ["notes__read", "notes__burn", "maps__draw", *OWN]  # a whole skill, and one tool
+    she_called(set())
+    turn = asyncio.run(tools_for_turn(config, _Registry(), _Db, "agent", tools, SKILLS))
+    assert _names(turn.carried) == [*_names(tools), *OWN]  # the core alone says nothing about what it uses
+
+
+def test_the_core_of_the_settings_names_tools_that_exist():
+    registry = ToolRegistry()
+    registry.discover_from_manifests(ROOT / "aria_skills")
+    held = _names(registry.get_tools_for_llm())
+    for name in EngineConfig().always_loaded_tools.split(","):
+        assert deferred._core(SimpleNamespace(always_loaded_tools=name), held), name
+
+
+def test_the_list_stays_the_same_all_day(real_models, monkeypatch):
+    windows = []
+
+    class _Capture(_Db):
+        async def execute(self, statement):
+            windows.append([value for value in statement.compile().params.values() if isinstance(value, datetime)])
+            return SimpleNamespace(fetchall=lambda: [])
+
+    for hour in (0, 23):
+        monkeypatch.setattr(deferred, "datetime", SimpleNamespace(now=lambda tz, hour=hour: datetime(2026, 12, 25, hour, 59, tzinfo=tz)))
+        asyncio.run(deferred._called_with_success(_Capture(), "agent", 7))
+    assert windows[0] == windows[1] and [day.day for day in windows[0]] == [18, 25]
 
 
 def test_an_agent_that_has_hardly_worked_carries_everything(tools, she_called, monkeypatch):
@@ -300,6 +377,36 @@ def test_a_deferred_tool_is_found_by_its_name_or_its_description(tools, she_call
     assert by_name["already_listed"] == ["notes__read"] and by_name["more_matches"] == 0
     nothing = json.loads(asyncio.run(turn.execute("c3", FIND, {"query": "submarine"})).content)
     assert nothing["found"] == [] and registry.ran == []  # the engine answers a search; no skill runs
+
+
+def test_everyday_words_find_a_tool_by_meaning_and_words_step_in_when_the_model_is_silent(tools, she_called, monkeypatch):
+    from aria_engine import embeddings
+
+    she_called({"notes__read"})
+    meaning = {"notes: read": [1.0, 0.0, 0.1], "notes: write": [0.9, 0.1, 0.0], "notes: burn": [0.7, 0.0, 0.7], "maps: draw": [0.0, 1.0, 0.0]}
+    silent = []
+
+    async def embed(text, purpose="document", **_):
+        if silent:
+            raise embeddings.EmbeddingError("asleep")
+        return [0.6, 0.0, 0.8] if purpose == "query" else next(v for k, v in meaning.items() if text.startswith(k))
+
+    monkeypatch.setattr(embeddings, "embed_text", embed)
+    monkeypatch.setattr(tool_finder, "_not_before", 0.0)
+    monkeypatch.setattr(tool_finder, "_filling", None)
+    monkeypatch.setattr(deferred, "FOUND_BY_MEANING", 2)
+
+    async def ask(query):
+        turn = await tools_for_turn(ON, _Registry(), _Db, "agent", tools, SKILLS)
+        await asyncio.sleep(0.01)  # the background run
+        return json.loads((await turn.execute("c", FIND, {"query": query})).content)
+
+    answer = asyncio.run(ask("jette ca"))  # no word of it stands in any manual
+    assert answer["matched_by"] == "meaning" and [tool["name"] for tool in answer["found"]] == ["notes__burn"]
+    assert answer["already_listed"] == ["notes__read"]  # among the nearest, and she has it
+    silent.append(True)
+    answer = asyncio.run(ask("campaign"))
+    assert answer["matched_by"] == "words" and [tool["name"] for tool in answer["found"]] == ["maps__draw"]
 
 
 def _calls(name, arguments="{}"):
@@ -402,6 +509,67 @@ def test_she_pins_and_unpins_a_tool_herself_and_the_pins_are_kept_in_her_own_row
     assert row.metadata_json["pinned_tools"] == []
     refused = asyncio.run(later.execute("c3", PIN, {"name": "maps__drow"}))
     assert not refused.success and json.loads(refused.content)["close"] == ["maps__draw"] and db.commits == 2
+
+
+def test_after_much_exploring_she_puts_tools_away_and_a_tool_she_needs_again_comes_back(tools, she_called, real_models, monkeypatch):
+    config = SimpleNamespace(**{**vars(ON), "always_loaded_tools": "notes__read"})
+    used = {"notes__read", "notes__write", "maps__draw"}
+    row = SimpleNamespace(metadata_json={"pinned_tools": ["maps__draw"]})
+
+    async def _used(_db, _agent_id, _days):
+        return [("maps__draw", 1), ("notes__write", 4), ("notes__read", 9)]
+
+    class _Rows(_Db):
+        last = []
+
+        async def execute(self, _statement):
+            return SimpleNamespace(scalar_one_or_none=lambda: self.row, fetchall=lambda: self.last)
+
+    db = _Rows(row)
+    monkeypatch.setattr(deferred, "_use", _used)
+
+    def turn():
+        she_called(used, row.metadata_json)
+        return asyncio.run(tools_for_turn(config, _Registry(), lambda: db, "agent", tools, SKILLS))
+
+    def ask(**arguments):
+        answer = asyncio.run(turn().execute("c", AWAY, arguments))
+        return answer.success, json.loads(answer.content)
+
+    assert ask()[1]["used"] == [{"name": "maps__draw", "calls": 1}, {"name": "notes__write", "calls": 4}]  # the core is no choice
+    assert db.commits == 0 and ask(names="notes__read")[0] is False
+    assert ask(names="maps, notes__write")[1]["put_away"] == ["maps__draw", "notes__write"]
+    assert row.metadata_json["pinned_tools"] == [] and _names(turn().carried) == ["notes__read", *OWN]
+
+    when = datetime.fromisoformat(row.metadata_json["put_away_tools"]["maps__draw"])
+    db.last = [("maps__draw", when + timedelta(hours=1)), ("notes__write", when - timedelta(hours=1))]
+    assert _names(turn().carried) == ["notes__read", "maps__draw", *OWN]  # called since: back. Called before: away
+    # The core alone would not make every tool come back when all else is put away.
+    config.always_loaded_tools, db.last = "", []
+    row.metadata_json = {"put_away_tools": dict.fromkeys(used, when.isoformat())}
+    assert _names(turn().carried) == OWN
+
+
+def test_only_the_one_that_leads_the_team_tidies_another_agent_and_never_an_isolated_one(tools, she_called, real_models, monkeypatch):
+    row = SimpleNamespace(metadata_json={})
+    asked = []
+
+    async def _used(_db, agent_id, _days):
+        asked.append(agent_id)
+        return [("maps__draw", 1)]
+
+    monkeypatch.setattr(deferred, "_use", _used)
+
+    def ask(held):
+        she_called({"notes__read"})
+        turn = asyncio.run(tools_for_turn(ON, _Registry(), lambda: _Db(row), "lead", held, SKILLS))
+        return asyncio.run(turn.execute("c", AWAY, {"names": "maps__draw", "agent_id": "helper"}))
+
+    assert not ask(tools).success and asked == []
+    lead = [*tools, _tool(deferred.TEAM_LEAD, "Retire one.")]
+    assert ask(lead).success and asked == ["helper"] and list(row.metadata_json["put_away_tools"]) == ["maps__draw"]
+    row.metadata_json = {"isolated": True}
+    assert not ask(lead).success and row.metadata_json == {"isolated": True}
 
 
 # ── On: the documents ─────────────────────────────────────────────────────────

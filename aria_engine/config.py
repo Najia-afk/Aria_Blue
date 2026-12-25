@@ -99,12 +99,16 @@ if HAS_PYDANTIC:
             default="memory/operator_notice_answers",
             alias="ARIA_OPERATOR_NOTICE_ANSWER_DIR",
         )
-        # Deferred loading (S-271, aria_engine/deferred.py): off unless set. The days of an agent's
+        # Deferred loading (S-271, aria_engine/deferred.py): off, home or always. The days of an agent's
         # own calls that decide which tools a request carries, and the words that keep a reference
         # section of a mind file in the prompt.
-        deferred_loading: bool = Field(default=False, alias="ARIA_DEFERRED_LOADING")
-        deferred_window_days: int = Field(default=30, alias="ARIA_DEFERRED_WINDOW_DAYS")
-        deferred_min_calls: int = Field(default=300, alias="ARIA_DEFERRED_MIN_CALLS")
+        deferred_loading: str = Field(default="home", alias="ARIA_DEFERRED_LOADING")
+        deferred_window_days: int = Field(default=7, alias="ARIA_DEFERRED_WINDOW_DAYS")
+        deferred_min_calls: int = Field(default=50, alias="ARIA_DEFERRED_MIN_CALLS")
+        always_loaded_tools: str = Field(
+            default="input_guard,skill_guide,api_client__find_endpoint,api_client__call_endpoint,agent_manager__who_can,agent_manager__start_background_delegation",
+            alias="ARIA_ALWAYS_LOADED_TOOLS",
+        )
         always_loaded_words: str = Field(
             default="rule,operator,consent,instructions,trust",
             alias="ARIA_ALWAYS_LOADED_WORDS",
@@ -220,12 +224,13 @@ else:
             "ARIA_OPERATOR_NOTICE_ANSWER_DIR", "memory/operator_notice_answers"
         ))
         # Deferred loading (S-271): see the validated class above.
-        deferred_loading: bool = field(default_factory=lambda: os.environ.get(
-            "ARIA_DEFERRED_LOADING", "false"
-        ).lower() in ("true", "1", "yes"))
-        deferred_min_calls: int = field(default_factory=lambda: int(os.environ.get("ARIA_DEFERRED_MIN_CALLS", "300")))
+        deferred_loading: str = field(default_factory=lambda: os.environ.get("ARIA_DEFERRED_LOADING", "home"))
+        deferred_min_calls: int = field(default_factory=lambda: int(os.environ.get("ARIA_DEFERRED_MIN_CALLS", "50")))
+        always_loaded_tools: str = field(default_factory=lambda: os.environ.get(
+            "ARIA_ALWAYS_LOADED_TOOLS", "input_guard,skill_guide,api_client__find_endpoint,api_client__call_endpoint,agent_manager__who_can,agent_manager__start_background_delegation"
+        ))
         deferred_window_days: int = field(default_factory=lambda: int(os.environ.get(
-            "ARIA_DEFERRED_WINDOW_DAYS", "30"
+            "ARIA_DEFERRED_WINDOW_DAYS", "7"
         )))
         always_loaded_words: str = field(default_factory=lambda: os.environ.get(
             "ARIA_ALWAYS_LOADED_WORDS", "rule,operator,consent,instructions,trust"

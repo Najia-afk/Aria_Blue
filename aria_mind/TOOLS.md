@@ -83,7 +83,7 @@ For anything you cannot or may not do yourself (your code, config, a core job, s
 | `api_client__get_goals(limit=3)` | ~300 tok | Active work check |
 | `api_client__get_memory(key)` | ~30 tok | Config lookup |
 
-**LLM Priority:** Resolve the routing priority and fallback chain from `aria_models/models.yaml` for every reasoning and tool task. Local models only serve embeddings and sentiment; never select a local model for general reasoning. The catalog is the only list of valid model IDs.
+**LLM Priority:** Resolve the routing priority and fallback chain from `aria_models/models.yaml` for every reasoning and tool task. Free comes before paid. A chat model with `tier: local` is at home: what you send it does not go to the cloud. The local models for embeddings and sentiment are not for chat. The catalog is the only list of valid model IDs.
 
 **Tool names:** call only the function tools supplied with the request. Their names are
 `<skill>__<function>` (for example `api_client__get_goals`); the examples in this file use those exact
@@ -225,7 +225,7 @@ unified_search__search({"query": "security"})
 ## LLM Priority
 
 > **Model Priority**: Defined in `aria_models/models.yaml` — single source of truth. Do not hardcode model names elsewhere.
-> Quick rule: **free, then paid (LAST RESORT)**. The local models only serve embeddings and sentiment.
+> Quick rule: **free, then paid (LAST RESORT)**. A chat model at home (`tier: local`) is free too, and keeps what it reads at home.
 
 ## Rate Limits
 

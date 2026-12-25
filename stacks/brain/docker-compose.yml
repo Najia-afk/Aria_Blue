@@ -782,9 +782,10 @@ services:
       ARIA_EDITOR_ACCESS: ${ARIA_EDITOR_ACCESS:-false}
       ARIA_EDITOR_KEY: ${ARIA_EDITOR_KEY:-}
       # The manuals of the tools she uses, the names of the others (aria_engine/deferred.py)
-      ARIA_DEFERRED_LOADING: ${ARIA_DEFERRED_LOADING:-false}
-      ARIA_DEFERRED_WINDOW_DAYS: ${ARIA_DEFERRED_WINDOW_DAYS:-30}
-      ARIA_DEFERRED_MIN_CALLS: ${ARIA_DEFERRED_MIN_CALLS:-300}
+      ARIA_DEFERRED_LOADING: ${ARIA_DEFERRED_LOADING:-home}
+      ARIA_DEFERRED_WINDOW_DAYS: ${ARIA_DEFERRED_WINDOW_DAYS:-7}
+      ARIA_DEFERRED_MIN_CALLS: ${ARIA_DEFERRED_MIN_CALLS:-50}
+      ARIA_ALWAYS_LOADED_TOOLS: ${ARIA_ALWAYS_LOADED_TOOLS:-input_guard,skill_guide,api_client__find_endpoint,api_client__call_endpoint,agent_manager__who_can,agent_manager__start_background_delegation}
       ARIA_ALWAYS_LOADED_WORDS: ${ARIA_ALWAYS_LOADED_WORDS-rule,operator,consent,instructions,trust}
       ARIA_MAX_SKILLS_PER_AGENT: ${ARIA_MAX_SKILLS_PER_AGENT:-32}
       MLX_ENABLED: ${MLX_ENABLED:-false}

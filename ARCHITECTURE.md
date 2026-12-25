@@ -254,9 +254,11 @@ In scheduled-session chat transcripts (including archives), user messages of at 
 
 - Settings holds ports, memory, limits and switches. The list with its defaults is `aria_models/settings.yaml`, a change is kept in `aria_engine.config`, and `scripts/aria_settings.py` on the host writes it for Docker: the API reaches neither the file with the keys nor the containers for it.
 
+- Light tool list (`aria_engine/deferred.py`): a model at home, where every token costs time, gets a core, the pins and the tools an agent used in the last seven days; a cloud model, paid by the call, gets every tool. `deferred__find_tool` brings the others: it compares everyday words with the descriptions in the skills, by meaning and by words (`aria_engine/tool_finder.py`). On 25 December 2026 a greeting went from 61,121 to 42,981 tokens on a model at home, and of 24 requests in everyday words 23 had the right tool among the first five, against 8 by words alone.
+- Each request says whether a model at home or one in the cloud reads it. The gateway writes that line, because only it knows who answers when another model steps in.
+
 **Built, and switched off.**
 
-- Deferred loading of tools and reference sections (`aria_engine/deferred.py`): *Light tool list* on the Settings page. In a test on 25 December 2026 it took 28 % off the tokens of a step, and eight of eight tasks were still solved.
 - Reading goals and proposals from ticket rows: the setting `GOALS_READ_FROM_TICKETS` is unset. Today a goal is written to both stores and read from the goal table.
 - A history of the files of her workspace: it needs the git program in the API image and the setting `ARIA_WORKSPACE_GIT_DIR`. Until then the tool answers that history is not available.
 

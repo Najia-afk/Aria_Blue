@@ -84,6 +84,15 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.11.0 (25 December 2026)
+
+- Schema, rebuild: nothing. The compose file changed: recreate `aria-api` and `aria-engine` by name, then restart `aria-brain`, `aria-web` and `traefik`.
+- A model at home now gets the light tool list, a cloud model every tool. `ARIA_DEFERRED_LOADING=off` brings the old way back. A `.env` that says
+  `true` or `false` is still understood; on the Settings page the values are `always`, `home` and `off`.
+- New, optional: `ARIA_ALWAYS_LOADED_TOOLS`. New defaults: `ARIA_DEFERRED_WINDOW_DAYS` 7, `ARIA_DEFERRED_MIN_CALLS` 50.
+- After a start the search by meaning reads the descriptions of the tools once, in the background: about two minutes on a processor. Until then it
+  searches by words.
+
 ### 4.10.0 (25 December 2026)
 
 - Schema, rebuild: nothing. The compose file changed: recreate `aria-api` and `aria-brain` by name

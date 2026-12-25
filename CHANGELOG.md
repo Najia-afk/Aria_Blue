@@ -8,12 +8,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+---
+
+## [4.11.0] — 2026-12-25 — Light at home
+
+### Added
+- Each request tells the model whether it is read at home or in the cloud (*Who reads this*, under *Current Context*). The gateway writes it, so it is
+  right when another model steps in. A chat model with `tier: local` counts as at home.
+- `deferred__find_tool` finds a tool by meaning, in everyday words and any language, from the descriptions in the skills. Until their vectors are
+  made, in the background after a start, and when the embedding model is silent, it compares by words as before.
+- `deferred__put_away`: with the light tool list on, Aria can shorten her list, or that of an agent of her team, after much exploring. A tool called
+  again is back the day after.
+- `ARIA_ALWAYS_LOADED_TOOLS`: the core the light tool list always carries, as skills or single tools. On the Settings page.
+
 ### Fixed
+- `TOOLS.md` and `ORCHESTRATION.md` told Aria never to use a local model for reasoning, also where one answers for her.
 - The nightly test run inside `aria-engine` finds the reference pages: one test failed there because `docs/reference` was not mounted. Recreate `aria-engine`.
 - The Settings page opens through Traefik too (ports 80 and 443). Traefik sent its requests to the API without the owner's key, and the API refused
   them. Settings, goals, proposals, directions and the service controls now go through the web server, which adds that key. Restart `traefik`.
 
 ### Changed
+- The light tool list looks at 7 whole days instead of 30 and starts at 50 calls instead of 300, so the other agents get it too. It changes once a
+  day, and a model server at home keeps what it has read.
+- The light tool list is on for models at home (`ARIA_DEFERRED_LOADING=home`, the default). A cloud model is paid by the call, so it still gets every
+  tool. `always` gives both the short list, `off` none; `true` and `false` still work.
 - Security is a line of its own in the Operations menu. It was a tab behind Settings.
 - The Sentiment page shows neutral messages from the start. "Hide neutral" was ticked, so a day with only neutral messages looked empty.
 

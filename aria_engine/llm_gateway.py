@@ -58,6 +58,10 @@ logger = logging.getLogger("aria.engine.llm")
 _who_speaks: ContextVar[str] = ContextVar("aria_who_speaks", default="")
 NOBODY_AT_HOME = ("Only a model at home may answer here, and there is none for this agent. Nothing was sent. The owner can "
                   "choose one for the agent, or name one under the fallbacks on the Models page.")
+# What the model reads about itself (with_reader). "At home" is the tier ``local`` of the catalog.
+READ_IN_THE_CLOUD = "a model in the cloud. What stands in this request leaves the house."
+READ_AT_HOME = "a model at home. This request does not go to a cloud model; a later one of this session may, with what stands here."
+READ_ONLY_AT_HOME = "a model at home. No request of this session goes to a cloud model."
 
 
 async def only_at_home(db: Any, agent_id: str | None) -> bool:
@@ -221,6 +225,26 @@ def slow_start_seconds(model: str) -> float:
     from aria_models.loader import get_model_entry
 
     return _local_seconds() if (get_model_entry(model) or {}).get("tier") == "local" else 0.0
+
+
+def with_reader(messages: list[dict[str, Any]], at_home: bool) -> list[dict[str, Any]]:
+    """The messages with one line under the clock: whether this request stays at home or goes to a cloud model.
+
+    Written here and not in the prompt, because only the gateway knows who answers when another model steps in.
+    Messages without the server's context (a summary, a score) are left as they are.
+    """
+    from aria_engine.operator_notice import SEPARATOR
+    from aria_engine.prompts import CONTEXT_HEADING
+
+    first = messages[0] if messages else {}
+    text = first.get("content")
+    if first.get("role") != "system" or not isinstance(text, str):
+        return messages
+    before, mark, after = text.partition(SEPARATOR + CONTEXT_HEADING + "\n")
+    if not mark:
+        return messages
+    reader = READ_IN_THE_CLOUD if not at_home else READ_ONLY_AT_HOME if _who_speaks.get() == AT_HOME else READ_AT_HOME
+    return [{**first, "content": f"{before}{mark}- **Who reads this:** {reader}\n{after}"}, *messages[1:]]
 
 
 def steady_first(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -996,6 +1020,7 @@ class LLMGateway:
         temperature: float | None = None,
         max_tokens: int | None = None,
         tools: list[dict[str, Any]] | None = None,
+        tools_at_home: list[dict[str, Any]] | None = None,
         enable_thinking: bool = False,
         call_kind: str | None = None,
         strict_model: bool = False,
@@ -1010,6 +1035,7 @@ class LLMGateway:
             temperature: Override temperature
             max_tokens: Override max tokens
             tools: Tool definitions for function calling
+            tools_at_home: The shorter list a model at home gets in their place (deferred.py)
             enable_thinking: Request thinking/reasoning tokens
             call_kind: Kind of the usage row when the caller knows it ("summary");
                 otherwise the answer decides (tool_iteration or final)
@@ -1039,6 +1065,7 @@ class LLMGateway:
             )
             # Only the server writes the operator-notice label (S-277) and the allowance label (S-147).
             provider_messages = guard_line(guard_label(provider_messages, self.config))
+            provider_messages = with_reader(provider_messages, self._is_local(candidate))
             if self._is_local(candidate):
                 provider_messages = steady_first(provider_messages)
 
@@ -1051,8 +1078,9 @@ class LLMGateway:
             }
             kwargs.update(model_extra)
 
-            if tools:
-                kwargs["tools"] = tools
+            offered = tools if tools_at_home is None or not self._is_local(candidate) else tools_at_home
+            if offered:
+                kwargs["tools"] = offered
                 kwargs["tool_choice"] = "auto"
 
             if enable_thinking:
@@ -1246,6 +1274,7 @@ class LLMGateway:
         temperature: float | None = None,
         max_tokens: int | None = None,
         tools: list[dict[str, Any]] | None = None,
+        tools_at_home: list[dict[str, Any]] | None = None,
         enable_thinking: bool = False,
         call_kind: str | None = None,
         strict_model: bool = False,
@@ -1275,6 +1304,7 @@ class LLMGateway:
             )
             # Only the server writes the operator-notice label (S-277) and the allowance label (S-147).
             provider_messages = guard_line(guard_label(provider_messages, self.config))
+            provider_messages = with_reader(provider_messages, self._is_local(candidate))
             if self._is_local(candidate):
                 provider_messages = steady_first(provider_messages)
 
@@ -1288,8 +1318,9 @@ class LLMGateway:
             }
             kwargs.update(model_extra)
 
-            if tools:
-                kwargs["tools"] = tools
+            offered = tools if tools_at_home is None or not self._is_local(candidate) else tools_at_home
+            if offered:
+                kwargs["tools"] = offered
                 kwargs["tool_choice"] = "auto"
 
             if enable_thinking:
