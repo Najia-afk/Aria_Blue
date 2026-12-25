@@ -10,9 +10,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 (`KNOWN_SPLIT`) lists each with its values. Set those in `.env` rather than rely on a default.
 
 **Not passed to a container.** The compose file passes none of these; in Docker the default of the code applies, whatever `.env` says:
-`API_MEMORY_GUARD`, `ARIA_WEB_URL`, `ARIA_WORKSPACE_GIT_DIR`, `DATA_HEALTH_INTERVAL_SECONDS`, `DATA_HEALTH_KEEP_DAYS`, `DB_MAX_OVERFLOW`,
-`DB_POOL_SIZE`, `EMBED_COLD_START_TIMEOUT_SECONDS`, `EMBED_IDLE_SECONDS`, `EMBED_REMOTE_RETRY_AFTER_SECONDS`, `EMBED_REMOTE_TIMEOUT_SECONDS`,
-`GOALS_READ_FROM_TICKETS`, `MLX_ENABLED`, `RECALL_LOG_KEEP_DAYS`, `RECALL_POLICY`, `RETRIEVAL_EVAL_SET`. What each does is in `.env.example`.
+`ARIA_WEB_URL`, `ARIA_WORKSPACE_GIT_DIR`, `DB_MAX_OVERFLOW`, `DB_POOL_SIZE`, `GOALS_READ_FROM_TICKETS`. What each does is in `.env.example`.
 
 > **Legend** — Required = must be set before the stack starts. ⚠️ = required in production, fail-open in dev. Optional = sane default provided.
 
@@ -80,7 +78,7 @@ Eleven names still have readers that fall back to different values; `tests/unit/
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `MLX_ENABLED` | `false` | — | Add the MLX endpoint to API service-health checks. This does not enable or disable model routing; `ARIA_MODEL_SETUP` selects the backend. The compose file does not pass it |
+| `MLX_ENABLED` | `false` | — | Add the MLX endpoint to API service-health checks. This does not enable or disable model routing; `ARIA_MODEL_SETUP` selects the backend. |
 | `MLX_URL` | `http://host.docker.internal:8080` | — | MLX server base URL for health checks |
 | `MLX_API_BASE` | `http://host.docker.internal:8080/v1` | — | MLX OpenAI-compatible endpoint for LiteLLM routing |
 
@@ -158,9 +156,10 @@ old constraint back either: v2 stores a text that was said twice. The database r
 | `ENGINE_HEALTH_PORT` | `8081` | — | Internal health-check port for the engine |
 | `ARIA_CONSENT_MODE` | `enforced` | — | Tool execution consent mode. `enforced` = high-impact tools require consent token in args. `disabled` = all gates open. Values: `enforced` \| `disabled` |
 | `SKILL_BACKFILL_ON_STARTUP` | `true` | — | Auto-register any missing skills into the DB when the engine starts |
-| `ARIA_MAX_SKILLS_PER_AGENT` | `32` | — | The most skills one agent is wired with at API start (`aria_engine/tool_registry.py`). Bounds the tool schemas sent with every call; the compose file does not pass it yet, so the default applies |
-| `ARIA_DEFERRED_LOADING` | `false` | — | Deferred loading (`aria_engine/deferred.py`). `true`: a request of an agent that is not isolated carries the tools it called with success in the window and the tools it pinned, and `deferred__find_tool` finds the others; the reference sections of its mind files move out of the prompt and are listed there with the call that returns each. `false`: every request is what it was; a session created while it was `true` keeps `deferred__read_reference`. The compose file does not pass it yet, so the default applies |
-| `ARIA_DEFERRED_WINDOW_DAYS` | `7` | — | The window of the carried set: the days of `aria_data.skill_invocations` read for an agent's own successful calls |
+| `ARIA_MAX_SKILLS_PER_AGENT` | `32` | — | The most skills one agent is wired with at API start (`aria_engine/tool_registry.py`). Bounds the tool schemas sent with every call |
+| `ARIA_DEFERRED_LOADING` | `false` | — | Deferred loading (`aria_engine/deferred.py`). `true`: a request of an agent that is not isolated carries the tools it called with success in the window and the tools it pinned, and `deferred__find_tool` finds the others; the reference sections of its mind files move out of the prompt and are listed there with the call that returns each. `false`: every request is what it was; a session created while it was `true` keeps `deferred__read_reference` |
+| `ARIA_DEFERRED_WINDOW_DAYS` | `30` | — | The window of the carried set: the days of `aria_data.skill_invocations` read for an agent's own successful calls |
+| `ARIA_DEFERRED_MIN_CALLS` | `300` | — | An agent with fewer successful calls in the window carries every tool: it has not shown yet what it uses |
 | `ARIA_ALWAYS_LOADED_WORDS` | `rule,operator,consent,instructions,trust` | — | Comma-separated words. Under deferred loading a reference section of a mind file (a section inside `<details>`) that names one of them stays in the prompt; with an empty value every reference section moves |
 | `ARIA_STRICT_AGENT_BOOT` | *(empty = false)* | — | Fail hard if any agent fails to load on startup instead of logging a warning |
 | `ARIA_STRICT_BOOT_REVIEW` | *(empty = false)* | — | Enforce boot-time review checks |
@@ -249,8 +248,6 @@ old constraint back either: v2 stores a text that was said twice. The database r
 
 | Variable | Default | Required | What it does |
 |---|---|:---:|---|
-| `ARIA_EMAIL` | *(empty)* | — | Aria's outgoing email address |
-| `ARIA_EMAIL_PASSWORD` | *(empty)* | — | Email account password |
 
 ---
 
@@ -478,7 +475,7 @@ The host suite (`tests/unit`, `tests/skills`) needs none of these. A test that r
 | `CRON_JOBS_START_DISABLED` | `true` | — | A job new to the database starts disabled, and the switch of the Cron Jobs page survives a restart. `false`: `aria_mind/cron_jobs.yaml` decides at every start |
 | `KG_ENTITY_CACHE_TTL_SECONDS` | `86400` | — | How long a process keeps a knowledge graph entity it read; `0`: not at all |
 | `KG_TRAVERSAL_CACHE_TTL_SECONDS` | `86400` | — | The same for the result of a graph traversal |
-| `PRIVATE_SESSION_IDLE_HOURS` | `6` | — | Hours without a message after which a private chat is ended and erased; `0`: only when somebody ends it. The compose file does not pass it |
+| `PRIVATE_SESSION_IDLE_HOURS` | `6` | — | Hours without a message after which a private chat is ended and erased; `0`: only when somebody ends it. |
 
 ---
 

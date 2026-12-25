@@ -200,8 +200,8 @@ services:
     command: >
       sh -c "apk add --no-cache openssl; \
       SAN=\"DNS:localhost,DNS:aria.local,DNS:${SERVICE_HOST},IP:127.0.0.1\"; \
-      if [ -n \"${MAC_LAN_IP}\" ]; then SAN=\"$$SAN,IP:${MAC_LAN_IP}\"; fi; \
-      if [ -n \"${MAC_TAILSCALE_IP}\" ]; then SAN=\"$$SAN,IP:${MAC_TAILSCALE_IP}\"; fi; \
+      if [ -n \"${MAC_LAN_IP:-}\" ]; then SAN=\"$$SAN,IP:${MAC_LAN_IP:-}\"; fi; \
+      if [ -n \"${MAC_TAILSCALE_IP:-}\" ]; then SAN=\"$$SAN,IP:${MAC_TAILSCALE_IP:-}\"; fi; \
       openssl req -x509 -newkey rsa:4096 -nodes -keyout /certs/key.pem -out /certs/cert.pem -days 3650 \
       -subj \"/C=US/ST=Local/L=LAN/O=Aria/CN=${SERVICE_HOST}\" \
       -addext \"subjectAltName=$$SAN\""
@@ -553,9 +553,6 @@ services:
       # LiteLLM (internal)
       LITELLM_URL: ${LITELLM_URL:-http://litellm:4000}
       LITELLM_MASTER_KEY: ${LITELLM_MASTER_KEY:-sk-change-me}
-      # Aria Email
-      ARIA_EMAIL: ${ARIA_EMAIL:-}
-      ARIA_EMAIL_PASSWORD: ${ARIA_EMAIL_PASSWORD:-}
     volumes:
       - aria_data:/app/data
       - aria_logs:/app/logs
@@ -783,6 +780,25 @@ services:
       ARIA_BACKGROUND_DELEGATION_ENABLED: ${ARIA_BACKGROUND_DELEGATION_ENABLED:-true}
       ARIA_EDITOR_ACCESS: ${ARIA_EDITOR_ACCESS:-false}
       ARIA_EDITOR_KEY: ${ARIA_EDITOR_KEY:-}
+      # The manuals of the tools she uses, the names of the others (aria_engine/deferred.py)
+      ARIA_DEFERRED_LOADING: ${ARIA_DEFERRED_LOADING:-false}
+      ARIA_DEFERRED_WINDOW_DAYS: ${ARIA_DEFERRED_WINDOW_DAYS:-30}
+      ARIA_DEFERRED_MIN_CALLS: ${ARIA_DEFERRED_MIN_CALLS:-300}
+      ARIA_ALWAYS_LOADED_WORDS: ${ARIA_ALWAYS_LOADED_WORDS-rule,operator,consent,instructions,trust}
+      ARIA_MAX_SKILLS_PER_AGENT: ${ARIA_MAX_SKILLS_PER_AGENT:-32}
+      MLX_ENABLED: ${MLX_ENABLED:-false}
+      # Memory search, its log, and the look at the stored data
+      EMBED_REMOTE_TIMEOUT_SECONDS: ${EMBED_REMOTE_TIMEOUT_SECONDS:-2.5}
+      EMBED_REMOTE_RETRY_AFTER_SECONDS: ${EMBED_REMOTE_RETRY_AFTER_SECONDS:-120}
+      EMBED_IDLE_SECONDS: ${EMBED_IDLE_SECONDS:-240}
+      EMBED_COLD_START_TIMEOUT_SECONDS: ${EMBED_COLD_START_TIMEOUT_SECONDS:-20}
+      RECALL_POLICY: ${RECALL_POLICY:-}
+      RECALL_LOG_KEEP_DAYS: ${RECALL_LOG_KEEP_DAYS:-30}
+      RETRIEVAL_EVAL_SET: ${RETRIEVAL_EVAL_SET:-knowledge/retrieval_eval_set.json}
+      DATA_HEALTH_INTERVAL_SECONDS: ${DATA_HEALTH_INTERVAL_SECONDS:-3600}
+      DATA_HEALTH_KEEP_DAYS: ${DATA_HEALTH_KEEP_DAYS:-730}
+      API_MEMORY_GUARD: ${API_MEMORY_GUARD:-report}
+      PRIVATE_SESSION_IDLE_HOURS: ${PRIVATE_SESSION_IDLE_HOURS:-6}
       # Sentiment auto-scorer configuration
       # SENTIMENT_METHOD: auto (semantic→llm→lexicon) | semantic | llm | lexicon
       SENTIMENT_METHOD: ${SENTIMENT_METHOD:-auto}

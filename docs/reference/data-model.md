@@ -849,7 +849,7 @@ Model `EngineConfigEntry`.
 - Foreign keys: none
 - Unique: none
 - Indexes: none
-- Written by: `src/api/installed_modules.py` (insert); `src/api/routers/models_crud.py` (insert)
+- Written by: `src/api/installed_modules.py` (insert); `src/api/routers/models_crud.py` (insert); `src/api/routers/settings.py` (insert)
 - Clean-up: not stated in the model
 
 ### aria_engine.agent_tools

@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 
 import auth
 import deps
-from aria_engine import turn_signing
+from aria_engine import orchestration, turn_signing
 from aria_engine.llm_gateway import LLMResponse
 from aria_skills import turn_identity
 from aria_skills.agent_manager import AgentManagerSkill
@@ -255,7 +255,7 @@ def test_background_delegation_actual_api_lifespan(
     api, monkeypatch, setting, worker_fails, engine_fails, context_fails, stop_fails, start_cancelled, start_aborted,
 ):
     import main
-    from aria_engine import turn_signing
+    from aria_engine import orchestration, turn_signing
     from aria_models import workspace
 
     if setting is None:
@@ -816,7 +816,8 @@ def test_reserved_claim_validation_reconstructs_prompt_and_fails_closed(api, mon
     if change in ("none", "continuation"):
         expected = payload["task"]
         if change != "continuation":
-            expected = AgentManagerSkill.DELEGATE_RULES.replace("TASK: ", AgentManagerSkill.QUESTION_RULE + "TASK: ") + payload["task"]
+            expected = AgentManagerSkill.with_limits(AgentManagerSkill._TASK_RULES, orchestration.turn_budget()).replace(
+                "TASK: ", AgentManagerSkill.QUESTION_RULE + "TASK: ") + payload["task"]
         assert asyncio.run(coroutine) == expected
     else:
         with pytest.raises(guard.ReservationRefused):
@@ -1236,7 +1237,8 @@ def test_expired_chat_lease_becomes_unknown_not_requeued_and_accepts_late_result
     assert entry.attempts == 1 and store.messages == [] and entry.work_result["content"] == "Finished."
 
 
-def test_completed_specialist_can_be_continued_but_not_while_busy(api, monkeypatch):
+@pytest.mark.parametrize("effort", [None, "long"])
+def test_completed_specialist_can_be_continued_but_not_while_busy(api, monkeypatch, effort):
     from aria_engine import tool_registry
     from routers import ticket_queue
     from schemas.requests import ExecutorResult
@@ -1259,7 +1261,7 @@ def test_completed_specialist_can_be_continued_but_not_while_busy(api, monkeypat
         idempotency_key=claim["idempotency_key"], status="done", content="Finished.",
     )))
     followup = {"request_id": str(uuid.uuid4()), "task": "Please expand.", "focus": "research",
-                "session_id": claim["session_id"]}
+                "session_id": claim["session_id"], **({"effort": effort} if effort else {})}
     assert api.client.post("/engine/chat/delegations", json=followup, headers=_headers()).status_code == 202
     competing = api.client.post("/engine/chat/delegations",
                                 json={**followup, "request_id": str(uuid.uuid4())}, headers=_headers())
@@ -1270,8 +1272,13 @@ def test_completed_specialist_can_be_continued_but_not_while_busy(api, monkeypat
     assert asyncio.run(ticket_queue._claim_chat_entry(store, second.id, engine, None)) is None
     assert second.state == "queued" and second.attempts == 0
     child.active_turns = {}
+    child.metadata_json = {**child.metadata_json, "tool_budget": {"max_iterations": 1, "max_seconds": 1}}
     claim2 = asyncio.run(ticket_queue._claim_chat_entry(store, second.id, engine, None))
-    assert claim2["session_id"] == claim["session_id"] and claim2["prompt"] == "Please expand."
+    limits = orchestration.turn_budget(bool(effort))
+    held = child.metadata_json["tool_budget"]
+    assert held["max_iterations"] == limits["max_iterations"] and held["max_seconds"] >= limits["max_seconds"]
+    assert claim2["session_id"] == claim["session_id"] and claim2["prompt"].endswith("Please expand.")
+    assert ("CONTINUE:" in claim2["prompt"]) == bool(effort)
     assert len(store.sessions) == 3
 
 

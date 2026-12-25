@@ -160,7 +160,14 @@ delegation:
   cycle_job: work_cycle
   # No wake-up in the owner's Telegram chat between these times; from == to: no quiet hours.
   quiet_hours: {from: "22:00", to: "07:00", time_zone: Europe/Zurich}
-  # effort: long. Rounds that each fit the limits of a delegated turn, in one session; the task ends when the
+  # One turn of work nobody waits for: a background task, a queued ticket. What she waits for has the shorter limits
+  # of aria_engine/limits.py, below the time its caller waits. A model on a slow machine at home gets more on top.
+  turn_rounds: 20
+  turn_seconds: 300
+  # The same for one round of effort: long.
+  long_turn_rounds: 30
+  long_turn_seconds: 900
+  # effort: long. Rounds that each fit the limits of one turn, in one session; the task ends when the
   # delegate says so, when it is blocked, at one of these bounds, or when it is stopped. Such work starts only
   # while the allowance has room beyond what is kept for the owner and his jobs, and leaves one place free.
   long_rounds: 40

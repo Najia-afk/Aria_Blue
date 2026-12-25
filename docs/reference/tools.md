@@ -17,7 +17,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `data_pipeline` | 3 | 5 | `api_client` | active |
 | `experiment` | 3 | 6 | `api_client` | — |
 | `fact_check` | 3 | 5 | `api_client`, `research` | active |
-| `focus` | — | 4 | — | active |
+| `focus` | 3 | 4 | `api_client` | active |
 | `goals` | 3 | 8 | `api_client` | — |
 | `health` | 2 | 5 | `api_client` | active |
 | `hourly_goals` | 4 | 5 | `api_client`, `goals` | — |

@@ -3,6 +3,10 @@
 **Date:** 2026-12-25 | **Status:** proposed. Nothing here is built. The owner decides what goes in, and in which order.
 **Goal:** Aria hesitates less, finds what she has, and gets her work finished. No tool is taken from her.
 
+**What became of it, later the same day.** A second look at the code showed that most of this existed already and was not switched on, not connected or said
+twice. S-310, S-311, S-312 and S-314 are in 4.10.0. S-319 needed one sentence: long work was built. S-320 was built on 19 December and never reached the
+container. S-313, S-315, S-316, S-317, S-318 and S-321 are open.
+
 Basis: the review of 25 December ([SOUVENIR_251226.md](SOUVENIR_251226.md)). A ticket gets its full text in the form of
 `prompts/sprint/ticket-format.md` when it is chosen. Size: S up to half a day, M about a day, L several days, for a person.
 

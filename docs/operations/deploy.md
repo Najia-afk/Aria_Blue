@@ -16,6 +16,13 @@ extend with `SANDBOX_EGRESS_PORTS`). Never attach `aria-sandbox` to a routed net
 Restarting `aria-engine` restarts every interval timer (the 15-minute work cycle fires 15 minutes
 after the restart).
 
+When a variable or a mount in `docker-compose.yml` or `.env` changed, a restart is not enough. Recreate the service by name, from `stacks/brain`:
+`docker compose up -d --no-deps --no-build --pull never aria-api`. First wait until no session has a turn running
+(`active_turns` in `aria_engine.chat_sessions`), so that no answer is cut.
+
+At its start the API writes the shipped guide `aria_mind/HEARTBEAT.md`, or `instance/mind/HEARTBEAT.md` when there is one, to the copy Aria reads in
+`aria_memories/`. The copy that was there stays beside it as `HEARTBEAT.md.before.bak`.
+
 ## How code reaches the containers
 
 The `aria-brain` container uses a multi-layer approach:

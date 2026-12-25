@@ -111,6 +111,7 @@ closed:
   - {start: /memory-scope/, why: "Who may read a memory is the owner's to change."}
   - {start: /memory-, why: "It shows memories of all classes. Use unified_search__semantic_search and the api_client memory tools."}
   - {start: /records, why: "It shows rows of all classes. Use the tool of the thing you look for."}
+  - {start: /settings, why: "Ports, memory and limits of the machine are the owner's. Tell him what you would change, and why."}
   - {start: /soul/, why: "Your soul is read, never written."}
   - {start: /admin/, why: "Files of the owner's pages. Yours: api_client__read_artifact, api_client__read_source."}
   - {start: /activities/, why: "What happened is not rewritten. Add a new activity that corrects it."}

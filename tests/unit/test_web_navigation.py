@@ -196,7 +196,7 @@ def test_agents_models_and_sessions_share_one_group_without_changing_other_group
     agents = GROUPS["Agents"]
     assert [family["pages"][0]["href"] for family in agents] == [
         "/agents", "/models", "/sessions", "/operations/focus/", "/skill-health"]
-    assert [family["pages"][0]["href"] for family in GROUPS["Settings"]] == ["/security", "/soul"]
+    assert [family["pages"][0]["href"] for family in GROUPS["Settings"]] == ["/settings", "/soul"]
     header = _header(dashboard.client.get("/models").get_data(as_text=True))
     for path in ("/agents", "/models", "/sessions", "/chat/"):
         assert header.count(f'href="{path}"') == 1

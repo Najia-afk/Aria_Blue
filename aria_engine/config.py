@@ -103,7 +103,8 @@ if HAS_PYDANTIC:
         # own calls that decide which tools a request carries, and the words that keep a reference
         # section of a mind file in the prompt.
         deferred_loading: bool = Field(default=False, alias="ARIA_DEFERRED_LOADING")
-        deferred_window_days: int = Field(default=7, alias="ARIA_DEFERRED_WINDOW_DAYS")
+        deferred_window_days: int = Field(default=30, alias="ARIA_DEFERRED_WINDOW_DAYS")
+        deferred_min_calls: int = Field(default=300, alias="ARIA_DEFERRED_MIN_CALLS")
         always_loaded_words: str = Field(
             default="rule,operator,consent,instructions,trust",
             alias="ARIA_ALWAYS_LOADED_WORDS",
@@ -222,8 +223,9 @@ else:
         deferred_loading: bool = field(default_factory=lambda: os.environ.get(
             "ARIA_DEFERRED_LOADING", "false"
         ).lower() in ("true", "1", "yes"))
+        deferred_min_calls: int = field(default_factory=lambda: int(os.environ.get("ARIA_DEFERRED_MIN_CALLS", "300")))
         deferred_window_days: int = field(default_factory=lambda: int(os.environ.get(
-            "ARIA_DEFERRED_WINDOW_DAYS", "7"
+            "ARIA_DEFERRED_WINDOW_DAYS", "30"
         )))
         always_loaded_words: str = field(default_factory=lambda: os.environ.get(
             "ARIA_ALWAYS_LOADED_WORDS", "rule,operator,consent,instructions,trust"

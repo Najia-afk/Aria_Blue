@@ -4,7 +4,7 @@ from __future__ import annotations
 import hashlib
 import json
 
-from aria_engine import memory_scope
+from aria_engine import memory_scope, orchestration
 from aria_engine.allowance import CLASSES
 from aria_engine.config import AT_HOME
 from aria_engine.tool_registry import is_agent_isolated
@@ -36,14 +36,15 @@ def prompt_of(payload: dict) -> str:
     from aria_skills.agent_manager import AgentManagerSkill as Skill
 
     task, number = payload["task"], int(payload.get("round") or 1)
+    limits = orchestration.turn_budget(payload.get("effort") == "long")
     if number > 1:
         text = Skill.ROUND_RULES.format(round=number, rounds=payload.get("rounds") or number) + task
+    elif payload.get("effort") == "long":
+        text = Skill.with_limits(Skill.LONG_RULES, limits, rounds=payload.get("rounds"), hours=payload.get("hours")) + task
     elif payload.get("session_id"):
         text = task
-    elif payload.get("effort") == "long":
-        text = Skill.LONG_RULES.format(rounds=payload.get("rounds"), hours=payload.get("hours")) + task
     else:
-        text = Skill.DELEGATE_RULES.removesuffix("TASK: ") + Skill.QUESTION_RULE + "TASK: " + task
+        text = Skill.with_limits(Skill._TASK_RULES, limits).removesuffix("TASK: ") + Skill.QUESTION_RULE + "TASK: " + task
     if payload.get("mail"):
         text += "\n\nSAID TO YOU SINCE by the orchestrator (part of your task):\n" + "\n".join(f"- {word}" for word in payload["mail"])
     return text

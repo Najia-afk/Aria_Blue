@@ -196,6 +196,12 @@ def long_bounds() -> dict[str, Any]:
     return {"effort": "long", "rounds": int(known["long_rounds"]), "hours": float(known["long_hours"])}
 
 
+def turn_budget(long: bool = False) -> dict[str, int]:
+    """The limits of one turn of work nobody waits for, as the tool loop reads them (ChatEngine._turn_budget)."""
+    known, kind = settings(), "long_turn" if long else "turn"
+    return {"max_iterations": int(known[f"{kind}_rounds"]), "max_seconds": int(known[f"{kind}_seconds"])}
+
+
 def is_long(entry: Any) -> bool:
     return (getattr(entry, "work_payload", None) or {}).get("effort") == "long"
 

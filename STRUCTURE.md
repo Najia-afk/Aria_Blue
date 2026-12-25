@@ -8,7 +8,7 @@ Which folder holds what. Every document is on [the map](docs/index.md).
 | `aria_engine/` | The engine: chat, scheduler, sessions, running tools, the daily allowance, the guards. `tickets/` holds the rules for her work items |
 | `aria_skills/` | Her tools, one folder for each skill |
 | `aria_agents/` | Loading the agents and letting them work together |
-| `aria_models/` | The list of models and setups (`models.yaml`), the optional parts (`modules.yaml`) and the rules for her files (`workspace.yaml`) |
+| `aria_models/` | The list of models and setups (`models.yaml`), the optional parts (`modules.yaml`), the settings with their defaults (`settings.yaml`) and the rules for her files (`workspace.yaml`) |
 | `src/api/` | The API: `routers/`, the tables in `db/models.py`, the schema steps in `db/session.py` |
 | `src/web/` | The dashboard: `app.py`, `templates/`, `static/` |
 | `stacks/brain/` | What Docker starts: `docker-compose.yml`, the example settings, the gateway and proxy settings, exact package versions in `locks/` |

@@ -246,7 +246,7 @@
           "session_id": { "type": "string", "description": "Previously completed specialist session to continue." },
           "request_id": { "type": "string", "description": "Reuse the request UUID when checking an uncertain submission." },
           "ticket_id": { "type": "string", "description": "The goal or ticket this is for. One the task text names is found by itself." },
-          "effort": { "type": "string", "enum": ["normal", "long"], "default": "normal", "description": "normal: one turn of about ten tool calls and two minutes. long: the agent works on in rounds, up to 40 rounds or 6 hours, keeps its state and leaves a note after each; it starts rounds only while your allowance has room." },
+          "effort": { "type": "string", "enum": ["normal", "long"], "default": "normal", "description": "normal: one turn, enough for some twenty tool calls and five minutes. long: the agent works on in rounds, up to 40 rounds or 6 hours, keeps its state and leaves a note after each; it starts rounds only while your allowance has room." },
           "wake": { "type": "boolean", "default": true, "description": "false: do not wake this chat for the result; your next turn in it gets it." }
         },
         "required": ["task", "focus"]

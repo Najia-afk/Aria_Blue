@@ -84,6 +84,19 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.10.0 (25 December 2026)
+
+- Schema, rebuild: nothing. The compose file changed: recreate `aria-api` and `aria-brain` by name
+  ([docs/operations/deploy.md](docs/operations/deploy.md)), then restart `aria-engine` and `aria-web`.
+- Variables: `ARIA_EMAIL` and `ARIA_EMAIL_PASSWORD` are read by nothing. Take them out of `.env` and keep them elsewhere if the account is still yours.
+  New, optional: `ARIA_DEFERRED_MIN_CALLS`.
+- The Settings page: run `python3 scripts/aria_settings.py import` once. It hands the ports, limits and switches of `.env` to the page, takes them out of
+  the upper part of the file and writes those that differ from the default as one block at its end. Docker reads the same values as before.
+- With `CRON_JOBS_START_DISABLED=true` your own switches stay: turn `session_cleanup` off on the Cron Jobs page. A job you edited in the app keeps your
+  text; if `session_cleanup`, `maintenance_cycle` or `memory_bridge` is one, reset it there.
+- `aria_memories/HEARTBEAT.md` is replaced by the new guide at the first start. Your own guide belongs in `instance/mind/HEARTBEAT.md`; the old copy is beside
+  it as `HEARTBEAT.md.before.bak`.
+
 ### 4.9.1 (25 December 2026)
 
 - Schema, rebuild, variables: nothing. Restart `aria-api`, `aria-engine`, `aria-brain` and `aria-web`.

@@ -144,7 +144,11 @@ NAVIGATION = (
     ),
     _group(
         'Settings',
-        _link('🛡️ Security', '/security'),
+        _family(
+            '⚙️ Settings',
+            _link('⚙️ Settings', '/settings'),
+            _link('🛡️ Security', '/security'),
+        ),
         _link('✨ Soul & Identity', '/soul'),
     ),
 )
@@ -445,7 +449,8 @@ def create_app():
                 and (not k.lower().startswith('x-aria-') or k.lower() in _browser_aria_headers)
             }
             upstream_headers[_caller_header[0]] = _caller_header[1]
-            if _admin_key and request.method != 'GET' and first_segment in ('goals', 'proposals', 'directions'):
+            if _admin_key and (first_segment == 'settings'
+                               or request.method != 'GET' and first_segment in ('goals', 'proposals', 'directions')):
                 upstream_headers['X-Operator-Key'] = _admin_key
             # The proxy chooses the API key; a key header sent by the browser is never forwarded.
             # Under admin/ the API mounts only service control behind the admin key (admin_router
@@ -988,6 +993,11 @@ def create_app():
             session_id=session_id,
             user_display_name=user_display_name,
         )
+
+    @app.route('/settings')
+    def settings_page():
+        """Ports, limits and switches of this installation (aria_models/settings.yaml), without the keys."""
+        return render_template('settings.html')
 
     @app.route('/modules')
     def modules_page():

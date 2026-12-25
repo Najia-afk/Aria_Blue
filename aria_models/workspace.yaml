@@ -18,6 +18,8 @@ retention:
     interactive_days: 30
     cron_days: 1
     swarm_days: 1
+    scoped_days: 1       # work handed to an agent; its transcript stays readable from the archive
+    roundtable_days: 2   # a vote for a persona, agent or job is valid for two days
     subagent_hours: 1
     ghost_minutes: 60
     stale_interval_seconds: 21600
@@ -771,8 +773,8 @@ memory_flow:
     - {name: world_check, label: World check, what: "Opens the sources of the morning's digest and writes which of its items they support."}
     - {name: morning_letter, label: Morning letter, what: "Writes the owner a letter from the checked news and the records of yesterday."}
     - {name: notes_tidy, label: Notes tidy, what: "Summarises old notes of one folder and removes what it summarised. It does not touch the stores of the database."}
-    - {name: session_cleanup, label: Session cleanup, what: "Archives sessions that have been still for a day."}
-    - {name: maintenance_cycle, label: Maintenance, what: "Checks the system and archives sessions that have been still for twelve hours."}
+    - {name: session_cleanup, label: Session cleanup, what: "Off. The server archives sessions by itself every hour."}
+    - {name: maintenance_cycle, label: Maintenance, what: "Checks the system twice a day."}
   job_icon: "\u23F1\uFE0F"
   job_link: {href: /operations/cron/, label: Cron jobs}
   # The kinds of semantic memory a page lists. One that is not named here: see own_names.

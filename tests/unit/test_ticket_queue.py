@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
+from aria_engine import orchestration
 from tests.unit.test_tickets_core import OPERATOR, SESSION, _Db, _Result, _ticket, api  # noqa: F401  the stand-ins
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -332,7 +333,7 @@ def test_the_session_of_a_claim_is_started_by_her_session_and_spends_her_share_a
 
     body, = made
     assert session_id == SPECIALIST_SESSION and (body.agent_id, body.session_type) == ("creator", "scoped")
-    assert body.metadata["tool_budget"] == AgentManagerSkill.DELEGATE_BUDGET and body.metadata["ticket_id"] == "goal-1"
+    assert body.metadata["tool_budget"] == orchestration.turn_budget() and body.metadata["ticket_id"] == "goal-1"
     assert "FOR UPDATE" in str(db.statements[0])
     stored = db.statements[-1].compile(dialect=postgresql.dialect()).params["metadata"]
     assert stored == {CLASS_KEY: AGENT, "started_by_session": str(SESSION), "queue_entry": str(entry.id)}

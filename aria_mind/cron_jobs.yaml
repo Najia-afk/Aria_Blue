@@ -30,7 +30,8 @@ jobs:
     core: true
     max_duration_seconds: 300
     every: "12h"
-    text: "MAINTENANCE_CYCLE (housekeeping only, no goal progress): 1. health__check_system({}). 2. Archive stale sessions in one call: session_manager__prune_sessions({\"max_age_minutes\": 720, \"dry_run\": false}). Do not loop over sessions. 3. api_client__create_activity({\"action\": \"maintenance_cycle\", \"details\": {\"health\": \"<healthy or unhealthy>\", \"sessions_pruned\": 0}}) with the values the two tools returned; write no file. 4. Do NOT create or update goals. Do NOT claim progress. This is infrastructure, not work. Constraints: max 5 tool calls, no sub-agents, no goal management."
+    payload_type: skill   # one fixed call, no model
+    text: "health.check_system {}"
     agent: devops
     request_class: operator_jobs
     session: isolated
@@ -44,10 +45,11 @@ jobs:
     max_duration_seconds: 600
     text: >-
       WORK_CYCLE CONTRACT (single pass, goal-required). This contract overrides HEARTBEAT.md and older notes.
+      It is the whole of the cycle: HEARTBEAT.md (category=memory) holds examples, and you can read it when you need one.
 
-      1. Read HEARTBEAT.md work_cycle section via artifact (category=memory, filename=HEARTBEAT.md).
+      1. What you handed on and what came back is told to you above; begin with it when there is something.
 
-      2. Get active_focus_level (default L2), active_goal_reference, last_review_summary, last_cycle_summary.
+      2. Get active_focus_level (default L2; L1: one goal, one step, no agents), active_goal_reference, last_review_summary, last_cycle_summary.
 
       3. Resolve goal, stopping at the first hit: (a) active_goal_reference if that goal is neither
       completed nor on_hold; (b) api_client__get_goals(status="in_progress", limit=5); (c)
@@ -86,6 +88,8 @@ jobs:
       evidence>"}). Several steps can run at once, and each result is given to your next cycle. Not sure
       who: agent_manager__who_can({"task": "<the step>"}), it costs no model request. Something new: memory can look in
       the background whether we did or decided it before. When your very next step needs the answer, you can wait for it with agent_manager__spawn_focused_agent (same arguments).
+      A step that needs hours: effort="long" lets the agent go on in rounds and wakes you when it is done; you can look, say something
+      to it or stop it meanwhile. One such task at a time while your model has a daily limit.
       What you handed on and is not back yet: work on another step or another goal, or end the cycle and say what runs;
       a cycle whose work is with an agent is not a stalled one.
       You may instead queue the goal's ticket with tickets__queue_ticket({"ticket_id": "<goal_id>", "agent":
@@ -397,8 +401,7 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
               falsifiable hypothesis tied to the current sprint focus (e.g. "Adding X will
               reduce Y"). The analyst agent registers and runs the experiment when the work
               cycle delegates that goal.
-           c. Both steps are MANDATORY when the board is lean. Skip only if the board
-              already has 2+ actionable goals after standard seeding.
+           c. Both are an offer for a lean board; a board with 2+ actionable goals needs neither.
               Say which idea you chose with brainstorm__follow_idea. If you would rather not today, say why in one line.
       6. Set active_goal_reference to highest-priority actionable goal.
       7. Outputs: set_memory(last_review_summary), set_memory(active_goal_reference),
@@ -524,13 +527,17 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
 
   # ── DB Maintenance (weekly, off-peak) ───────────────────────────
 
+  # Off: the API does this every hour (retention.sessions in aria_models/workspace.yaml), and this job archived the chats
+  # of the owner after a day. Where it is still switched on it now waits the 30 days written there, without a model.
   - name: session_cleanup
+    enabled: false
     core: true
     catch_up: true
     max_duration_seconds: 300
     activity_origin: cron
     cron: "0 0 5 * * *"
-    text: "SESSION_CLEANUP CONTRACT: archive stale sessions (they are kept in the archive table, never hard-deleted) in ONE call: session_manager__prune_sessions({\"max_age_minutes\": 1440, \"dry_run\": false}). Do not loop over individual sessions. Then log what the tool returned: api_client__create_activity({\"action\": \"session_cleanup\", \"details\": {\"archived\": 0}}) with the real count, and api_client__create_activity({\"action\": \"cron_execution\", \"details\": {\"job\": \"session_cleanup\"}}). Max 3 tool calls."
+    payload_type: skill
+    text: 'session_manager.prune_sessions {"max_age_minutes": 43200}'
     agent: devops
     request_class: operator_jobs
     session: isolated
@@ -598,7 +605,8 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
     activity_origin: cron
     cron: "0 0 */3 * * *"
     max_duration_seconds: 180
-    text: "MEMORY_BRIDGE: refresh semantic memory: new tickets, chats, days, published posts and reader digests become short snippets, so that search finds them. 1. api_client__seed_memories({\"limit\": 100}). 2. api_client__create_activity({\"action\": \"cron_execution\", \"details\": {\"job\": \"memory_bridge\", \"estimated_tokens\": 50}}). Two tool calls, nothing else."
+    payload_type: skill   # one fixed call, no model
+    text: 'api_client.seed_memories {"limit": 100}'
     agent: memory
     request_class: operator_jobs
     session: isolated

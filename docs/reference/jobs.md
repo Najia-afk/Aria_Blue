@@ -3,7 +3,7 @@
 
 Generated from `aria_mind/cron_jobs.yaml` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-30 jobs, 24 enabled. Times are UTC unless the schedule names a time zone (`CRON_TZ=`); a schedule in code form has six fields: second, minute, hour, day of month, month, day of week. The text each job sends is in the file itself.
+30 jobs, 23 enabled. Times are UTC unless the schedule names a time zone (`CRON_TZ=`); a schedule in code form has six fields: second, minute, hour, day of month, month, day of week. The text each job sends is in the file itself.
 
 | Job | Schedule | Agent | Request class | Enabled | Session | Delivery | Limit (s) |
 |---|---|---|---|---|---|---|---|
@@ -25,7 +25,7 @@ Generated from `aria_mind/cron_jobs.yaml` by `scripts/generate_reference_docs.py
 | `weekly_security_scan` | `0 0 4 * * 0` | `devops` | operator_jobs | yes | isolated | none | 600 |
 | `advisory_watch` | `0 20 4 * * *` | `devops` | operator_jobs | yes | isolated | none | 300 |
 | `nightly_tests` | `0 0 3 * * *` | `devops` | operator_jobs | yes | isolated | none | 3600 |
-| `session_cleanup` | `0 0 5 * * *` | `devops` | operator_jobs | yes | isolated | none | 300 |
+| `session_cleanup` | `0 0 5 * * *` | `devops` | operator_jobs | no | isolated | none | 300 |
 | `roundtable_architecture_review` | `0 0 3 * * 3` | `aria` | operator_jobs | yes | isolated | none | 900 |
 | `memory_consolidation` | `0 0 5 * * 0` | `memory` | operator_jobs | yes | isolated | none | 600 |
 | `db_maintenance` | `0 0 4 * * *` | `aria` | operator_jobs | no | isolated | none | 300 |

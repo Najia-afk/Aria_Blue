@@ -282,7 +282,8 @@ def test_a_delegated_turn_is_a_run_under_the_run_that_started_it_and_the_engine_
     assert store.reads[0][1]["session_id_1"] == uuid.UUID(STARTER)  # the open run of the session that delegated
     assert (response.during, after) == (row.id, None)
     ((_, ended),) = store.updates
-    assert (ended["id_1"], ended["outcome"], ended["provider_requests"], ended["error"]) == (row.id, outcome, 2, None)
+    assert (ended["id_1"], ended["outcome"], ended["provider_requests"], ended["error"]) == (
+        row.id, outcome, 2, "ended by its limit of the turn" if outcome == "cut" else None)
 
 
 def test_a_delegated_turn_that_fails_ends_its_run_as_failed_and_the_error_still_reaches_the_caller():

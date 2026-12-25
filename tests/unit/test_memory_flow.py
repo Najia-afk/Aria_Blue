@@ -397,7 +397,8 @@ def test_a_job_is_drawn_for_the_tools_its_text_names_and_a_new_one_under_its_own
     file = yaml.safe_load((ROOT / "aria_mind/cron_jobs.yaml").read_text(encoding="utf-8"))["jobs"]
     found = {job["name"]: set(job["writes"]) for job in module._jobs_of([
         (job["name"], job["name"], "", True, None, None, job.get("payload_type", "prompt"), job["text"]) for job in file])}
-    assert set(module._WORDS) <= set(found)
+    assert set(module._WORDS) - {"session_cleanup", "maintenance_cycle"} <= set(found)  # the server archives by itself
+    assert found["memory_bridge"]
     assert found["social_review"] == {"store:notes", "store:graph", "store:lessons", "store:kv"}
     assert found["memory_consolidation"] == {"compression", "store:notes"} and found["world_check"] == found["morning_letter"] == {"store:notes"}
 

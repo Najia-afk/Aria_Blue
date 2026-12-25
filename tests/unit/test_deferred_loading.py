@@ -108,7 +108,7 @@ def she_called(monkeypatch):
         async def _metadata(_db, _agent_id):
             return metadata or {}
 
-        async def _called(_db, _agent_id, _days):
+        async def _called(_db, _agent_id, _days, _least=0):
             return set(called)
 
         monkeypatch.setattr(deferred, "_agent_metadata", _metadata)
@@ -239,10 +239,23 @@ def test_on_a_turn_carries_what_she_called_with_success_and_what_she_pinned(tool
     assert _names(turn.carried) == ["notes__read", "maps__draw", *OWN]  # registry order, then the engine's tools
     assert turn.carried[0] is tools[0] and len(tools) == 4  # the schema itself; the registry's list is untouched
     assert turn.allowed_skills == [*SKILLS, "deferred"]
-    assert "2 of your tools are deferred, by skill: notes (2)." in turn.carried[2]["function"]["description"]
+    assert "2 of your tools are deferred, by skill: notes__: burn, write." in turn.carried[2]["function"]["description"]
     # deferred, not dropped: called by its name it runs through the registry as before, and is listed from then on
     asyncio.run(turn.execute("c1", "notes__burn", "{}"))
     assert registry.ran == ["notes__burn"] and _names(turn.carried)[-1] == "notes__burn"
+
+
+def test_an_agent_that_has_hardly_worked_carries_everything(tools, she_called, monkeypatch):
+    she_called({"notes__read"}, {"pinned_tools": ["maps__draw"]})
+    asked = []
+
+    async def few(_db, _agent_id, _days, least):
+        asked.append(least)
+        return None
+
+    monkeypatch.setattr(deferred, "_called_with_success", few)
+    turn = asyncio.run(tools_for_turn(SimpleNamespace(**{**vars(ON), "deferred_min_calls": 300}), _Registry(), _Db, "agent", tools, None))
+    assert asked == [300] and _names(turn.carried)[:4] == _names(tools)
 
 
 def test_with_nothing_to_project_from_or_a_failed_lookup_every_tool_is_carried(tools, she_called, monkeypatch):

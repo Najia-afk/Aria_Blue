@@ -6,9 +6,9 @@ On, for an agent that is not isolated:
 
 - Tools. The carried set is a projection, never a typed list: the tools the agent called with
   success in the last ARIA_DEFERRED_WINDOW_DAYS days (aria_data.skill_invocations, written by both
-  tool loops) and the tools it pinned. Every other tool it holds is deferred: found by name and
-  description with deferred__find_tool and sent with the next request of the same turn. Nothing is
-  dropped. What may run is decided where it was: the capability map of the tool loops and the
+  tool loops) and the tools it pinned. Every other tool it holds is deferred: its name stays
+  in view, and deferred__find_tool sends its manual with the next request of the same turn. Nothing is
+  dropped. An agent with fewer than ARIA_DEFERRED_MIN_CALLS such calls carries everything. What may run is decided where it was: the capability map of the tool loops and the
   consent gate of ToolRegistry.execute.
 - Documents. IDENTITY.md and SOUL.md stay whole. In any other mind file the reference part is what
   the file itself folds into <details>, cut at its headings. A section that names a rule word
@@ -210,9 +210,11 @@ async def tools_for_turn(
             metadata = await _agent_metadata(db, agent_id)
             if metadata is None:
                 return whole
-            called = await _called_with_success(db, agent_id, _window_days(config)) if on else set()
+            least = int(getattr(config, "deferred_min_calls", 0) or 0)
+            called = await _called_with_success(db, agent_id, _window_days(config), *([least] if least else [])) if on else set()
         held = {tool["function"]["name"]: tool for tool in tools}
-        keep = (called | set(metadata.get(PINS_KEY) or [])) & held.keys() if on else set()
+        # Too little work to know what this agent uses: every tool is carried.
+        keep = (called | set(metadata.get(PINS_KEY) or [])) & held.keys() if on and called is not None else set()
     except Exception as exc:
         logger.warning("Deferred loading skipped for agent %s, every tool is carried: %s", agent_id, exc)
         return whole
@@ -240,19 +242,19 @@ async def _agent_metadata(db: Any, agent_id: str | None) -> dict[str, Any] | Non
     return metadata if isinstance(metadata, dict) else {}
 
 
-async def _called_with_success(db: Any, agent_id: str, days: int) -> set[str]:
-    """The tools the agent called with success in the last ``days`` days. A tool that only refused is not one."""
+async def _called_with_success(db: Any, agent_id: str, days: int, least: int = 0) -> set[str] | None:
+    """The tools the agent called with success in the last ``days`` days. A tool that only refused is not one.
+
+    None when it made fewer than ``least`` such calls: a new agent has not shown yet what it uses.
+    """
     from db.models import SkillInvocation
-    from sqlalchemy import select
+    from sqlalchemy import func, select
 
     since = datetime.now(timezone.utc) - timedelta(days=days)
-    result = await db.execute(
-        select(SkillInvocation.tool_name).distinct().where(
-            SkillInvocation.agent_id == agent_id,
-            SkillInvocation.success.is_(True),
-            SkillInvocation.created_at >= since,
-        )
-    )
+    its_own = (SkillInvocation.agent_id == agent_id, SkillInvocation.success.is_(True), SkillInvocation.created_at >= since)
+    if least and int((await db.execute(select(func.count()).select_from(SkillInvocation).where(*its_own))).scalar_one()) < least:
+        return None
+    result = await db.execute(select(SkillInvocation.tool_name).distinct().where(*its_own))
     return {row[0] for row in result.fetchall()}
 
 
@@ -319,18 +321,20 @@ class _DeferredTurn:
         ]
 
     def _own_schemas(self) -> list[dict[str, Any]]:
-        by_skill: dict[str, int] = {}
+        by_skill: dict[str, list[str]] = {}
         for name in self._deferred:
-            skill = name.split("__")[0]
-            by_skill[skill] = by_skill.get(skill, 0) + 1
-        shelf = ", ".join(f"{skill} ({count})" for skill, count in sorted(by_skill.items()))
+            skill, _, tool = name.partition("__")
+            by_skill.setdefault(skill, []).append(tool or skill)
+        # By name: what she cannot see she does not look for.
+        shelf = "; ".join(f"{skill}__: {', '.join(sorted(names))}" for skill, names in sorted(by_skill.items()))
         return [
             _schema(
                 FIND,
                 f"Find a tool you hold that is not listed in this request. {len(self._deferred)} of your "
                 f"tools are deferred, by skill: {shelf or 'none'}. They stay yours: a tool found here is "
                 "sent with your next request in this same turn, so you call it right after. Search with "
-                "words of its name or description; an empty query lists every deferred name.",
+                "words of its name or description. A call by its full name, skill__tool, works too: when an argument is wrong "
+                "the answer says so, and its manual is in your next request.",
                 "query", "Words of the tool's name or description, or the name of a skill.", required=False,
             ),
             _schema(

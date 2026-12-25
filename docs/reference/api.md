@@ -3,7 +3,7 @@
 
 Generated from the route decorators of `src/api/main.py` and `src/api/routers/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-436 routes. Every path is below the root path `/api` of the app.
+439 routes. Every path is below the root path `/api` of the app.
 
 The column Key names the dependency list `main.py` gives the router, then the dependencies of the route itself:
 
@@ -627,6 +627,14 @@ Included without a route of its own in `src/api/routers/`:
 | PATCH | `/sessions/{session_id}` | `update_agent_session` | api |
 | DELETE | `/sessions/{session_id}` | `delete_agent_session` | api |
 | GET | `/sessions/stats` | `get_session_stats` | api |
+
+## src/api/routers/settings.py
+
+| Method | Path | Handler | Key |
+|---|---|---|---|
+| GET | `/settings` | `read_settings` | api |
+| PUT | `/settings` | `change_settings` | api |
+| POST | `/settings/applied` | `settings_applied` | api |
 
 ## src/api/routers/setup_status.py
 

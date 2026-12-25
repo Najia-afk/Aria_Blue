@@ -78,6 +78,7 @@ class ChatResponse:
     context_notice: str | None = None
     context_tokens_before: int | None = None
     context_tokens_after: int | None = None
+    cut_by: str = ""  # which limit of the turn ended it: "time" or "rounds"
     stays_at_home: bool = False  # the session is of class home: no cloud model may be given the answer
 
     def to_dict(self) -> dict[str, Any]:
@@ -676,7 +677,7 @@ class ChatEngine:
             }
 
             max_iterations, turn_deadline = self._turn_budget(session)
-            budget_exhausted = False
+            budget_exhausted, cut_by = False, ""
             asked_again = False
 
             for iteration in range(max_iterations):
@@ -1137,6 +1138,7 @@ class ChatEngine:
                 # The engine ended the tool loop (time limit, or every allowed round called tools):
                 # the answer is not the model's own end of the turn, and the response says so (S-167).
                 final_finish_reason = TURN_CUT
+                cut_by = "rounds" if intermediate_assistant_count >= max_iterations else "time"
 
             final_content = self._apply_tool_result_consistency_guards(
                 final_content,
@@ -1248,6 +1250,7 @@ class ChatEngine:
                 latency_ms=elapsed_ms,
                 finish_reason=final_finish_reason,
                 iterations=intermediate_assistant_count,
+                cut_by=cut_by,
                 stays_at_home=getattr(session, "sensitivity", None) == AT_HOME,
                 context_compacted=bool(context_compaction_meta),
                 context_notice=(

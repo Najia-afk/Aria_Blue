@@ -459,9 +459,9 @@ class AgentManagerSkill(BaseSkill):
     ROUNDTABLE_TOPIC_MAX = 4000
     # The engine stops the delegate's tool loop at these bounds, below the caller's timeout.
     DELEGATE_BUDGET = {"max_iterations": LIMITS.delegate_max_iterations, "max_seconds": LIMITS.delegate_max_seconds}
-    DELEGATE_RULES = (
-        f"You are doing ONE delegated task for the orchestrator. Budget: at most {DELEGATE_BUDGET['max_iterations']} tool calls "
-        "and about two minutes. If a tool answers human_consent_required, or the task needs "
+    _TASK_RULES = (
+        "You are doing ONE delegated task for the orchestrator. Budget: at most {calls} tool calls "
+        "and about {minutes} minutes. If a tool answers human_consent_required, or the task needs "
         "something your tools cannot do (changing source code, restarting a service, bypassing "
         "a guard), stop at once and answer 'BLOCKED: <reason>'. Do not look for another way, "
         "do not submit proposals and do not create or update goals: the orchestrator does that. "
@@ -470,13 +470,21 @@ class AgentManagerSkill(BaseSkill):
         "Answer with what you produced: the path returned by the write call and the evidence.\n\n"
         "TASK: "
     )
+
+    @staticmethod
+    def with_limits(text: str, budget: dict[str, Any], **more: Any) -> str:
+        """A text of rules with the limits of the turn it is for."""
+        minutes = int(budget["max_seconds"] // 60)
+        return text.format(calls=budget["max_iterations"], minutes={2: "two"}.get(minutes, minutes), **more)
+
+    DELEGATE_RULES = with_limits(_TASK_RULES, DELEGATE_BUDGET)  # of a task she waits for
     QUESTION_RULE = (
         "If one answer of the orchestrator decides how to go on, answer 'QUESTION: <your one question>' instead: you "
         "get another round with the answer.\n\n"
     )
     LONG_RULES = (
         "You are doing ONE longer task for the orchestrator, in rounds: up to {rounds} rounds or {hours} hours. In each "
-        f"round you have at most {DELEGATE_BUDGET['max_iterations']} tool calls and about two minutes; then the next round begins in this same "
+        "round you have at most {calls} tool calls and about {minutes} minutes; then the next round begins in this same "
         "session, and older messages are kept as a summary. Work step by step and save what you make as you go. End "
         "each round with one short answer that begins with one of these words:\n"
         "CONTINUE: what is done, and what comes next\n"

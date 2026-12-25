@@ -136,7 +136,7 @@ display_name: Aria (Orchestrator)
 focus: orchestrator
 model: primary
 fallback: fallback
-skills: [goals, schedule, health, api_client, agent_manager, model_switcher, litellm, llm, brainstorm, knowledge_graph, browser]
+skills: [goals, schedule, health, api_client, agent_manager, model_switcher, litellm, llm, brainstorm, knowledge_graph, browser, sandbox, focus]
 capabilities: [task_routing, delegation, priority_management, autonomous_action, agent_lifecycle, model_selection, token_management]
 mind_files: [IDENTITY.md, SOUL.md, SKILLS.md, TOOLS.md, MEMORY.md, GOALS.md, AGENTS.md, SECURITY.md]
 timeout: 1800s

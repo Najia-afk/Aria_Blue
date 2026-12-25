@@ -1,0 +1,88 @@
+# The settings of the machine and of Aria's services, with their defaults. No secret stands here.
+# SINGLE SOURCE OF TRUTH for the Settings page (/settings): a value that differs is kept in the database
+# (aria_engine.config, key "settings"), and scripts/aria_settings.py writes it into stacks/brain/.env, where Docker
+# reads it at a start. Loaded and checked by aria_models/settings.py.
+#
+# Not here, because it opens the machine or belongs to the installer: keys and passwords, ARIA_BIND_ADDRESS, ARIA_ENV,
+# ARIA_EDITOR_ACCESS, ARIA_SERVICE_*, ARIA_BROWSER_LAN_CIDRS, folders, and which model runs where. They stay in .env.
+#
+# kind: port | size (512m, 2g) | number (with min and max) | switch | choice (with choices) | text | link
+# default: what docker-compose.yml takes when .env says nothing; a test keeps the two equal.
+schema_version: 1
+groups:
+  - title: Memory and processor
+    about: The most a service may take. Too little and it is stopped; the sum should fit the memory Docker has.
+    items:
+      POSTGRES_MEM_LIMIT: {title: Database, kind: size, default: 512m}
+      ARIA_API_MEM_LIMIT: {title: API, kind: size, default: 1536m}
+      ENGINE_MEM_LIMIT: {title: Engine, kind: size, default: 1024m}
+      ARIA_BRAIN_MEM_LIMIT: {title: Brain, kind: size, default: 512m}
+      ARIA_WEB_MEM_LIMIT: {title: Dashboard, kind: size, default: 256m}
+      LITELLM_MEM_LIMIT: {title: Model gateway, kind: size, default: 1536m}
+      TRAEFIK_MEM_LIMIT: {title: Web entrance, kind: size, default: 512m}
+      OLLAMA_MEM_LIMIT: {title: Ollama, kind: size, default: 5g}
+      IMAGES_MEM_LIMIT: {title: The model that draws, kind: size, default: 8g}
+      POSTGRES_CPU_LIMIT: {title: "Database, processors", kind: number, min: 0.1, max: 64, default: "1.0"}
+      ARIA_API_CPU_LIMIT: {title: "API, processors", kind: number, min: 0.1, max: 64, default: "1.0"}
+      ENGINE_CPU_LIMIT: {title: "Engine, processors", kind: number, min: 0.1, max: 64, default: "1.0"}
+      ARIA_BRAIN_CPU_LIMIT: {title: "Brain, processors", kind: number, min: 0.1, max: 64, default: "1.0"}
+      ARIA_WEB_CPU_LIMIT: {title: "Dashboard, processors", kind: number, min: 0.1, max: 64, default: "0.5"}
+      LITELLM_CPU_LIMIT: {title: "Model gateway, processors", kind: number, min: 0.1, max: 64, default: "1.0"}
+      TRAEFIK_CPU_LIMIT: {title: "Web entrance, processors", kind: number, min: 0.1, max: 64, default: "0.5"}
+      OLLAMA_CPU_LIMIT: {title: "Ollama, processors", kind: number, min: 0.1, max: 64, default: "3.0"}
+  - title: Ports
+    about: The numbers under which this computer answers. Each may be used once.
+    items:
+      TRAEFIK_HTTP_PORT: {title: Web entrance, kind: port, default: "8080"}
+      TRAEFIK_HTTPS_PORT: {title: "Web entrance, encrypted", kind: port, default: "8443"}
+      TRAEFIK_DASH_PORT: {title: Page of the web entrance, kind: port, default: "8081"}
+      ARIA_WEB_PORT: {title: Dashboard, kind: port, default: "5050"}
+      ARIA_API_PORT: {title: API, kind: port, default: "8000"}
+      LITELLM_PORT: {title: Model gateway, kind: port, default: "18793"}
+      GRAFANA_PORT: {title: Grafana, kind: port, default: "3001"}
+      PROMETHEUS_PORT: {title: Prometheus, kind: port, default: "9090"}
+      PGADMIN_PORT: {title: pgAdmin, kind: port, default: "5051"}
+      JAEGER_UI_PORT: {title: "Traces, page", kind: port, default: "16686"}
+      JAEGER_OTLP_GRPC_PORT: {title: "Traces, receiver", kind: port, default: "4317"}
+      TOR_SOCKS_PORT: {title: Tor, kind: port, default: "9050"}
+      TOR_CONTROL_PORT: {title: "Tor, control", kind: port, default: "9051"}
+  - title: Addresses
+    about: The names and numbers this computer has in your network.
+    items:
+      MAC_LAN_IP: {title: Address in your network, kind: text, default: ""}
+      MAC_TAILSCALE_IP: {title: Address in Tailscale, kind: text, default: ""}
+      TAILNET_NAME: {title: Name of your tailnet, kind: text, default: ""}
+      CORS_ALLOWED_ORIGINS: {title: Pages that may call the API, about: "Links, separated by commas", kind: text, default: ""}
+      MLX_URL: {title: MLX server, kind: link, default: "http://host.docker.internal:8080"}
+      MLX_API_BASE: {title: "MLX server, for the models", kind: link, default: "http://host.docker.internal:8080/v1"}
+  - title: How she works
+    items:
+      LLM_LOCAL_TIMEOUT_SECONDS: {title: Seconds a model at home may take, kind: number, min: 30, max: 7200, default: "600"}
+      ARIA_BACKGROUND_DELEGATION_ENABLED: {title: Agents work in the background, kind: switch, default: "true"}
+      ARIA_DEFERRED_LOADING: {title: Light tool list, about: "Only the tools she uses come with each request; she finds the others by name", kind: switch, default: "false"}
+      ARIA_DEFERRED_WINDOW_DAYS: {title: "Light tool list: days looked at", kind: number, min: 1, max: 365, default: "30"}
+      ARIA_DEFERRED_MIN_CALLS: {title: "Light tool list: calls before it starts", kind: number, min: 0, max: 100000, default: "300"}
+      ARIA_MAX_SKILLS_PER_AGENT: {title: Skills one agent holds at most, kind: number, min: 1, max: 100, default: "32"}
+      SANDBOX_TIMEOUT: {title: Seconds a program in her lab may run, kind: number, min: 5, max: 3600, default: "60"}
+      PRIVATE_SESSION_IDLE_HOURS: {title: Hours until a quiet private chat is erased, about: "0: only when you end it", kind: number, min: 0, max: 8760, default: "6"}
+      X_MONTHLY_BUDGET_USD: {title: Dollars a month for X, kind: number, min: 0, max: 10000, default: "5"}
+      ARIA_IMAGES_PER_DAY: {title: Pictures a day, about: "Empty: as the image model says", kind: number, min: 0, max: 1000, default: ""}
+      IMAGES_THREADS: {title: Processor threads for drawing, kind: number, min: 1, max: 128, default: "4"}
+  - title: Memory search and mood
+    items:
+      EMBED_REMOTE_TIMEOUT_SECONDS: {title: Seconds the search model may take, kind: number, min: 0.5, max: 60, default: "2.5"}
+      EMBED_REMOTE_RETRY_AFTER_SECONDS: {title: Seconds until it is tried again, kind: number, min: 1, max: 3600, default: "120"}
+      EMBED_IDLE_SECONDS: {title: Seconds until the own search model is put away, kind: number, min: 10, max: 86400, default: "240"}
+      EMBED_COLD_START_TIMEOUT_SECONDS: {title: Seconds it may take to come back, kind: number, min: 1, max: 300, default: "20"}
+      RECALL_LOG_KEEP_DAYS: {title: Days the search log is kept, kind: number, min: 1, max: 3650, default: "30"}
+      DATA_HEALTH_INTERVAL_SECONDS: {title: Seconds between two checks of the data, kind: number, min: 60, max: 86400, default: "3600"}
+      DATA_HEALTH_KEEP_DAYS: {title: Days the checks are kept, kind: number, min: 1, max: 3650, default: "730"}
+      SENTIMENT_ENGINE_SYNC_V2: {title: New way to read the mood of chats, kind: choice, choices: ["0", "1"], default: "0"}
+      API_MEMORY_GUARD: {title: When the API runs out of memory, about: "report: it says so; exit: it starts anew", kind: choice, choices: ["off", report, exit], default: report}
+  - title: Backup
+    about: Read by the backup on this computer, from its next run on.
+    items:
+      KEEP_DAYS: {title: Days a copy stays here, kind: number, min: 1, max: 3650, default: "7", read_by: host}
+      NAS_BACKUP_ENABLED: {title: Copy to the NAS, kind: switch, default: "false", read_by: host}
+      NAS_BACKUP_HOST: {title: Address of the NAS, kind: text, default: "", read_by: host}
+      NAS_BACKUP_SHARE: {title: Folder on the NAS, kind: text, default: "", read_by: host}

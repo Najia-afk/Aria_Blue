@@ -1,0 +1,99 @@
+{% extends "base.html" %}
+{% block title %}Settings{% endblock %}
+
+{% block extra_css %}
+<style>
+    .settings-group { padding: 16px 20px; margin-bottom: 16px; }
+    .settings-group h2 { font-size: 17px; margin: 0 0 4px; }
+    .settings-group p, .settings-note { color: var(--text-secondary); font-size: 14px; margin: 0 0 10px; }
+    .setting { display: grid; grid-template-columns: minmax(0, 1fr) minmax(140px, 280px); gap: 4px 16px; align-items: center; padding: 8px 0; border-top: 1px solid var(--border-color); }
+    .setting small { color: var(--text-muted); display: block; overflow-wrap: anywhere; }
+    .setting input, .setting select { width: 100%; }
+    .setting .state { color: var(--warning, #f39c12); }
+    .settings-bar { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 12px 20px; }
+    @media (max-width: 600px) { .setting { grid-template-columns: minmax(0, 1fr); } }
+</style>
+{% endblock %}
+
+{% block content %}
+<div class="container">
+    <h1>⚙️ Settings</h1>
+    <p class="settings-note">Ports, memory, time limits and switches. An empty field takes the default. Keys and passwords are not here: they stay in <code>stacks/brain/.env</code>.</p>
+    <p class="settings-note" id="settingsState" aria-live="polite">Reading…</p>
+    <form id="settingsForm" novalidate>
+        <div id="settingsGroups"></div>
+        <div class="section-card settings-bar">
+            <button type="submit" class="btn btn-primary" id="settingsSave" disabled>Save</button>
+            <span id="settingsMessage" role="status"></span>
+        </div>
+    </form>
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+(function () {
+    const API = API_BASE_URL + '/settings';
+    const byId = id => document.getElementById(id);
+    const groups = byId('settingsGroups'), save = byId('settingsSave'), message = byId('settingsMessage');
+
+    function field(s) {
+        const held = s.changed ? s.value : '';
+        const base = `id="setting-${escapeHtml(s.name)}" data-name="${escapeHtml(s.name)}" data-held="${escapeHtml(held)}" class="form-input"`;
+        const choices = s.kind === 'switch' ? ['true', 'false'] : s.choices;
+        const label = v => s.kind === 'switch' ? (v === 'true' ? 'on' : 'off') : v;
+        if (choices) {
+            return `<select ${base}><option value="">default (${escapeHtml(label(s.default))})</option>` +
+                choices.filter(v => v !== s.default).map(v => `<option value="${escapeHtml(v)}" ${held === v ? 'selected' : ''}>${escapeHtml(label(v))}</option>`).join('') + '</select>';
+        }
+        return `<input ${base} value="${escapeHtml(held)}" placeholder="${escapeHtml(s.default || 'empty')}" ${['port', 'number'].includes(s.kind) ? 'inputmode="decimal"' : ''} autocomplete="off" spellcheck="false">`;
+    }
+
+    function draw(data) {
+        groups.innerHTML = data.groups.map(g => `
+        <section class="section-card settings-group">
+            <h2>${escapeHtml(g.title)}</h2>${g.about ? `<p>${escapeHtml(g.about)}</p>` : ''}
+            ${g.items.map(s => `
+            <div class="setting">
+                <label for="setting-${escapeHtml(s.name)}">${escapeHtml(s.title)}
+                    <small>${s.about ? escapeHtml(s.about) + ' · ' : ''}${escapeHtml(s.name)}${s.waiting ? ' · <span class="state">waits to be applied</span>' : ''}</small></label>
+                ${field(s)}
+            </div>`).join('')}
+        </section>`).join('');
+        byId('settingsState').innerHTML = !data.imported
+            ? 'First hand over what stands in <code>.env</code>, in a terminal on the computer Aria runs on: <code>python3 scripts/aria_settings.py import</code>. Until then this page shows the defaults and cannot be saved.'
+            : data.waiting
+                ? `${data.waiting} saved and not in force yet. On the computer Aria runs on: <code>python3 scripts/aria_settings.py apply</code>. It starts the services concerned anew, so choose a quiet moment.`
+                : 'Everything saved here is in force.';
+        groups.dataset.imported = data.imported;
+        mark();
+    }
+
+    const changed = () => [...groups.querySelectorAll('[data-name]')].filter(f => f.value.trim() !== f.dataset.held);
+    function mark() { save.disabled = groups.dataset.imported !== 'true' || !changed().length; }
+
+    async function send(options) {
+        const resp = await fetch(API, options);
+        const data = await resp.json().catch(() => ({}));
+        if (!resp.ok) throw new Error(typeof data.detail === 'string' ? data.detail : `HTTP ${resp.status}`);
+        return data;
+    }
+
+    groups.addEventListener('input', mark);
+    byId('settingsForm').addEventListener('submit', async event => {
+        event.preventDefault();
+        const values = Object.fromEntries(changed().map(f => [f.dataset.name, f.value.trim() || null]));
+        save.disabled = true;
+        message.textContent = 'Saving…';
+        try {
+            draw(await send({method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({values})}));
+            message.textContent = 'Saved.';
+        } catch (e) {
+            message.textContent = 'Not saved: ' + e.message;
+            mark();
+        }
+    });
+    send().then(draw).catch(e => { byId('settingsState').textContent = 'The settings could not be read: ' + e.message; });
+})();
+</script>
+{% endblock %}

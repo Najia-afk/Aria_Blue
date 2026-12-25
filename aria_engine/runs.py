@@ -253,7 +253,8 @@ def ends_its_run(turn):
                 raise
             if _ended_by_engine.get():
                 outcome = outcome_of(response)
-                await end_run(self._db_factory, outcome, response.content if outcome == FAILED else None)
+                await end_run(self._db_factory, outcome, response.content if outcome == FAILED else
+                              f"ended by its limit of {getattr(response, 'cut_by', '') or 'the turn'}" if outcome == CUT else None)
             return response
         finally:
             _current.reset(tokens[0])

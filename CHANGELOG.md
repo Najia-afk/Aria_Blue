@@ -10,6 +10,36 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [4.10.0] — 2026-12-25 — Tidied up
+
+### Changed
+- Work she hands on gets 20 rounds and 300 seconds per round, long work 30 rounds and 900 seconds: `orchestration` in `aria_engine/tickets/tickets.yaml`.
+  It was 10 rounds and 150 seconds for both, and a third of the work was cut. A new task in a session that exists gets the limits of that task.
+- `HEARTBEAT.md` says each thing once. "Exactly one action" beside "your choice" is gone; every rule about truth and evidence stayed.
+- The guide she reads in `aria_memories/` follows the shipped one, or the one of the instance, at every start. The old copy stays beside it as
+  `HEARTBEAT.md.before.bak`. It used to be written once and never again.
+- The jobs `maintenance_cycle` and `memory_bridge` call their skill directly, without a model.
+- Finished work of an agent and roundtables go to the archive by the hour, as other sessions do: `retention.sessions` in `aria_models/workspace.yaml`.
+- With deferred loading on, the tools she does not carry are listed by name, and an agent that has made fewer than `ARIA_DEFERRED_MIN_CALLS` calls carries
+  all of them. The window is 30 days instead of 7. It is still off by default.
+
+### Added
+- A Settings page: ports, memory, processors, time limits, switches, memory search and backup, each with its default. A change is kept in the database;
+  `python3 scripts/aria_settings.py apply` writes it for Docker and starts only the services concerned. The defaults stand in `aria_models/settings.yaml`,
+  so `.env` needs to hold little more than the keys. Keys and passwords are never on the page.
+- A run that was cut says by what: time or rounds.
+- A new installation gives Aria the lab and the persona tools its text promises.
+- Settings that were in `.env.example` and reached no container now reach `aria-api`: `ARIA_DEFERRED_*`, `ARIA_MAX_SKILLS_PER_AGENT`,
+  `ARIA_ALWAYS_LOADED_WORDS`, `MLX_ENABLED`, `EMBED_*`, `RECALL_*`, `DATA_HEALTH_*`, `RETRIEVAL_EVAL_SET`, `API_MEMORY_GUARD`, `PRIVATE_SESSION_IDLE_HOURS`.
+
+### Fixed
+- The job `session_cleanup` put chats of the owner into the archive after one day, not after 30. It is off; where it is still on, it waits 30 days.
+
+### Removed
+- `ARIA_EMAIL` and `ARIA_EMAIL_PASSWORD`. Nothing read them, and the password was handed to a container.
+
+---
+
 ## [4.9.1] — 2026-12-25 — Who steps in, and when, is a setting
 
 ### Added

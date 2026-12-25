@@ -243,7 +243,7 @@ def _prompt(packet: dict) -> str:
     data = json.dumps(packet, ensure_ascii=False, indent=1, default=str)
     for marker in (PACKET_OPEN, PACKET_CLOSE):
         data = data.replace(marker, _NOT_A_MARKER)
-    return f"{delegation.DELEGATE_RULES}{task}\n\n{PACKET_OPEN}\n{data}\n{PACKET_CLOSE}"
+    return f"{delegation.with_limits(delegation._TASK_RULES, orchestration.turn_budget())}{task}\n\n{PACKET_OPEN}\n{data}\n{PACKET_CLOSE}"
 
 
 @router.post("/tickets/{ticket_id}/queue")
@@ -477,13 +477,12 @@ async def _start_session(db: AsyncSession, request: Request, ticket: Ticket, ent
     from aria_engine.allowance import AGENT, CLASS_KEY, CLASSES
     from routers import engine_chat
 
-    delegation = _delegation()
     made = await engine_chat.create_session(
         engine_chat.CreateSessionRequest(
             agent_id=entry.agent_id, session_type=_settings()["session_type"],
             title=f"Ticket {ticket.ticket_id}: {ticket.title}"[:200],
             metadata={"ticket_id": ticket.ticket_id, "queue_entry": str(entry.id), "focus": entry.focus,
-                      "parent_id": EXECUTOR, "persistent": True, "tool_budget": dict(delegation.DELEGATE_BUDGET)},
+                      "parent_id": EXECUTOR, "persistent": True, "tool_budget": orchestration.turn_budget()},
         ),
         engine=engine_chat._get_engine(), assembler=engine_chat._get_prompt_assembler(), request=request,
     )
@@ -613,6 +612,10 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
         if (not _chat_child_matches(parent, child, entry)
                 or (payload.get("model") is not None and child.model != payload["model"])):
             return await _refuse_chat_entry(db, entry_id, "The specialist's session cannot take this work any more.")
+        if not payload.get("round"):  # a new task in this session: its own limits, not those of the task before
+            limits = orchestration.turn_budget(orchestration.is_long(entry))
+            child.metadata_json = {**child.metadata_json,
+                                   "tool_budget": await budget_with(db, engine.config, limits, target, child.model)}
     else:
         child_id = uuid.uuid4()
         settings = await settings_of_agent(db, engine.config, target, model=payload.get("model"))
@@ -633,7 +636,7 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
             metadata_json={
                 "origin": "api", "focus": payload.get("focus"), "persistent": True,
                 "tools_allowed": payload.get("tools") or [],
-                "tool_budget": await budget_with(db, engine.config, _delegation().DELEGATE_BUDGET, target, settings["model"]),
+                "tool_budget": await budget_with(db, engine.config, orchestration.turn_budget(orchestration.is_long(entry)), target, settings["model"]),
                 SESSION_STARTER_KEY: str(parent_id), CLASS_KEY: entry.request_class,
             },
             created_at=now, updated_at=now,

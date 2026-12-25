@@ -73,10 +73,10 @@ _logger = logging.getLogger("aria.api")
 
 
 def _ensure_runtime_heartbeat_artifact() -> None:
-    """Ensure aria_memories/HEARTBEAT.md exists for artifact-based runtime reads.
+    """Keep the copies of HEARTBEAT.md that her jobs read equal to the one of this version.
 
-    Fresh clones do not include aria_memories/* (gitignored), so seed a runtime
-    copy from canonical HEARTBEAT source if missing.
+    The guide is the operator's (`artifacts.protected`): she reads it and cannot write it. A copy that was made once
+    and never again told her for days that she could not pause a job, after she could. The older text stays beside it.
     """
     src_candidates = [
         Path(_source).expanduser() if (_source := os.getenv("HEARTBEAT_SOURCE_PATH")) else None,
@@ -94,14 +94,25 @@ def _ensure_runtime_heartbeat_artifact() -> None:
         _logger.warning("HEARTBEAT seed skipped: no source HEARTBEAT.md found")
         return
 
-    destination = next((p for p in dst_candidates if p.parent.exists()), dst_candidates[-1])
-    destination.parent.mkdir(parents=True, exist_ok=True)
+    text = source.read_text(encoding="utf-8")
+    try:
+        from aria_engine.config import EngineConfig
+        from aria_engine.prompts import PromptAssembler
 
-    if destination.exists() and destination.is_file():
-        return
-
-    shutil.copy2(source, destination)
-    _logger.info("Seeded runtime HEARTBEAT artifact: %s -> %s", source, destination)
+        text = PromptAssembler(EngineConfig())._load_soul_file("HEARTBEAT.md") or text  # with the owner's name, or the instance's own file
+    except Exception as exc:
+        _logger.warning("HEARTBEAT copied as it is written: %s", exc)
+    root = next((p for p in dst_candidates if p.parent.exists()), dst_candidates[-1])
+    root.parent.mkdir(parents=True, exist_ok=True)
+    second = root.parent / "memory" / root.name  # read first when it is there
+    for copy in (root, *([second] if second.is_file() else [])):
+        held = copy.read_text(encoding="utf-8", errors="replace") if copy.is_file() else None
+        if held == text:
+            continue
+        if held is not None:
+            copy.with_name(f"{copy.name}.before.bak").write_text(held, encoding="utf-8")
+        copy.write_text(text, encoding="utf-8")
+        _logger.info("HEARTBEAT copy written: %s", copy)
 
 
 # ── Lifespan ─────────────────────────────────────────────────────────────────
@@ -434,6 +445,8 @@ async def lifespan(app: FastAPI):
         policy = (retention().get("sessions") or {})
         cron_days = int(policy.get("cron_days", 1))
         swarm_days = int(policy.get("swarm_days", 1))
+        kinds = (("cron", cron_days), ("swarm", swarm_days), ("scoped", int(policy.get("scoped_days", 1))),
+                 ("roundtable", int(policy.get("roundtable_days", 1))))
         subagent_hours = int(policy.get("subagent_hours", 1))
         interval = int(policy.get("cron_interval_seconds", 3600))
         from db.models import KnowledgeQueryLog
@@ -441,7 +454,7 @@ async def lifespan(app: FastAPI):
         mgr = NativeSessionManager(async_engine)
         # Run once immediately on startup to clear any existing backlog
         try:
-            for stype, days in (("cron", cron_days), ("swarm", swarm_days), ("subagent", subagent_hours // 24 or 1)):
+            for stype, days in (*kinds, ("subagent", subagent_hours // 24 or 1)):
                 result = await mgr.prune_sessions_by_type(stype, days=days, dry_run=False)
                 if result["pruned_count"] > 0:
                     _logger.info(
@@ -459,7 +472,7 @@ async def lifespan(app: FastAPI):
         while True:
             try:
                 await asyncio.sleep(interval)
-                for stype, days in (("cron", cron_days), ("swarm", swarm_days), ("subagent", subagent_hours // 24 or 1)):
+                for stype, days in (*kinds, ("subagent", subagent_hours // 24 or 1)):
                     result = await mgr.prune_sessions_by_type(stype, days=days, dry_run=False)
                     if result["pruned_count"] > 0:
                         _logger.info(
@@ -778,6 +791,7 @@ from routers.admin import router as admin_router, files_router
 from routers.models_config import router as models_config_router
 from routers.models_crud import router as models_crud_router
 from routers.modules import router as modules_router
+from routers.settings import router as settings_router
 from routers.pictures import router as pictures_router
 from routers.working_memory import router as working_memory_router, working_memory_cleanup_loop
 from routers.data_health import router as data_health_router, data_health_loop
@@ -859,6 +873,7 @@ app.include_router(files_router, dependencies=_api_deps)  # Read-only file brows
 app.include_router(models_config_router, dependencies=_api_deps)
 app.include_router(models_crud_router, dependencies=_api_deps)
 app.include_router(modules_router, dependencies=_api_deps)  # the optional parts and their switches
+app.include_router(settings_router, dependencies=_api_deps)  # ports, limits and switches, for the owner
 app.include_router(pictures_router, dependencies=_api_deps)  # she looks at a picture, and makes one
 app.include_router(working_memory_router, dependencies=_api_deps)
 app.include_router(data_health_router, dependencies=_api_deps)
