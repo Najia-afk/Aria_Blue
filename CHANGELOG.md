@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Aria can walk through a web site with her own hands: open a page that stays open, click, type, choose, scroll, go back, take a screenshot
+  (`browser__open_tab`, `browser__act`, `browser__look`, `browser__close_tab`). Each chat gets a fresh private browser without logins, which closes
+  after 5 minutes without a call. Every request of a page is checked against the same address rules as before; screenshots are kept 14 days.
+
 ---
 
 ## [4.5.0] — 2026-12-25 — Your computer, your models

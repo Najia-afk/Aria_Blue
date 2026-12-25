@@ -532,6 +532,18 @@ with Aria as PO. She responded with full acceptance criteria for each issue.
 
 ## External services
 
+### 2026-12-25 — Hands in the browser
+
+- **The interception of a browser does not see everything.** `Fetch.enable` on the
+  browser session catches pages, redirects, new windows, frames and workers. A test
+  page still reached a closed address by WebSocket, by WebRTC and by the empty
+  connection Chrome opens ahead of a navigation. A proxy script (`route.py`) closes
+  all three, except for the browser's own machine, which Chrome never asks it about:
+  that needs a resolver rule. Prove such a limit with a listener that writes down
+  each connection.
+- **A new window answers some commands only when it runs.** Waiting for each answer
+  before `Runtime.runIfWaitingForDebugger` blocks for good: send them in one go.
+
 ### 2026-12-13 — Recovery sprint
 
 - **A record is not a publication.** For nine months rows labelled `moltbook` were

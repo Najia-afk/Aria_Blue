@@ -103,6 +103,10 @@ and only when they are in your supplied tool list; otherwise save the script wit
 
 **Search:** `browser__search({"query": "snow winter Switzerland", "where": "news"})` finds pages; `browser__snapshot` reads them.
 
+**Your own hands in the browser:** you can walk through a site as a person does. `browser__open_tab({"url": "https://example.org"})`
+opens a page that stays open and shows its text, with a ref for each link, button and field. Go on with `browser__act({"page": "p1", "action": "click", "target": "e5"})`
+(also type, select, press, scroll, back, wait); `browser__look` shows the page again, `browser__close_tab` closes it. For one look at one page `browser__snapshot` is enough.
+
 **Browser:** public web pages, your dashboard and other LAN pages. Open the dashboard through the host's LAN address
 (for example `http://<host-lan-ip>:5050/sprint-board`). Container names and localhost are refused; use the `api_client` tools for your own data.
 
