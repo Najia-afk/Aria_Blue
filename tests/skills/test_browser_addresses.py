@@ -59,6 +59,6 @@ async def test_every_browser_tool_refuses_before_contacting_the_browser():
     skill = BrowserSkill(SkillConfig(name="browser", config={}))
     skill._client = object()  # any use of it would raise
 
-    for call in (skill.navigate, skill.snapshot, skill.screenshot, skill.scrape):
+    for call in (skill.navigate, skill.snapshot, skill.screenshot, skill.scrape, skill.open_tab):
         result = await call(url="http://docker-socket-proxy:2375/version")
         assert not result.success and "internal container address" in result.error

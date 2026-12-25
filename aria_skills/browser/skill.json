@@ -1,9 +1,9 @@
 {
   "name": "aria-browser",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "layer": 2,
   "status": "active",
-  "description": "Headless browser for web access — navigate, snapshot, screenshot, and scrape pages via the aria-browser (browserless/chrome) service.",
+  "description": "Headless browser for web access — navigate, snapshot, screenshot, and scrape pages, or open a page and click and type in it, via the aria-browser (browserless/chrome) service.",
   "author": "Aria Blue",
   "dependencies": [],
   "focus_affinity": ["research", "devsecops"],
@@ -137,6 +137,56 @@
           }
         },
         "required": ["url", "elements"]
+      }
+    },
+    {
+      "name": "open_tab",
+      "description": "Open a page that stays open, to walk through a site as a person does. Returns a page id (p1) and an outline: the text, and a ref such as [e5] for each link, button and field. Go on with browser__act. To read one page once, browser__snapshot is enough. It is a fresh private browser without logins; it closes after 5 minutes without a call.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "url": { "type": "string", "description": "The address, with http(s)://" }
+        },
+        "required": ["url"]
+      }
+    },
+    {
+      "name": "act",
+      "description": "Do one thing on an open page; returns the new outline. click, type (replaces what is in the field), select (an option of a list), press (a key), scroll, back, wait. Passwords, uploads, downloads and captchas are closed to you: then say what is there. In the owner's own network you can walk and read, not send.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page": { "type": "string", "description": "Page id, e.g. p1" },
+          "action": { "type": "string", "enum": ["click", "type", "select", "press", "scroll", "back", "wait"] },
+          "target": { "type": "string", "description": "What to use: a ref of the last outline (e5) or the words on it. For click, type, select; optional for press and scroll" },
+          "value": { "type": "string", "description": "type: the text. select: the option. press: Enter, Tab, Escape, ArrowDown ... scroll: down, up, top, bottom. wait: seconds, or words that should appear" },
+          "say_yes": { "type": "boolean", "default": false, "description": "Answer yes if the page asks 'are you sure?'" }
+        },
+        "required": ["page", "action"]
+      }
+    },
+    {
+      "name": "look",
+      "description": "See what is on an open page now, with fresh refs. A long page comes in parts. You can also take a screenshot: it is saved in your files, and the answer gives its path and how many days it is kept.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page": { "type": "string", "description": "Page id, e.g. p1" },
+          "part": { "type": "integer", "default": 1, "description": "Which part of a long outline" },
+          "screenshot": { "type": "boolean", "default": false }
+        },
+        "required": ["page"]
+      }
+    },
+    {
+      "name": "close_tab",
+      "description": "Close an open page. With the last one the browser and its cookies are gone.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "page": { "type": "string", "description": "Page id, e.g. p1" }
+        },
+        "required": ["page"]
       }
     }
   ]

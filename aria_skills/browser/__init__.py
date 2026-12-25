@@ -10,6 +10,7 @@ Endpoints used:
   POST /content    — full page HTML
   POST /scrape     — extract elements by CSS selector
   POST /screenshot — PNG screenshot (base64)
+  WS   /chromium   — a browser that stays open between calls (hands.py)
 
 The browser URL is resolved from env:
   BROWSERLESS_URL > config.browser_url > http://aria-browser:${BROWSERLESS_INTERNAL_PORT:-3000}
@@ -21,6 +22,7 @@ import os
 import logging
 import re
 import socket
+import time
 from typing import Any
 from html.parser import HTMLParser
 from urllib.parse import urljoin, urlparse
@@ -180,6 +182,7 @@ class BrowserSkill(BaseSkill):
         snapshot(url)    — structured page summary (title, headings, links, text)
         screenshot(url)  — PNG screenshot as base64
         scrape(url, elements) — extract elements by CSS selector
+        open_tab, act, look, close_tab — a page that stays open, to click and type in (hands.py)
     """
 
     def __init__(self, config: SkillConfig):
@@ -317,6 +320,9 @@ class BrowserSkill(BaseSkill):
         return self._status
 
     async def cleanup(self) -> None:
+        from . import hands
+
+        await hands.close_all()
         if self._client:
             await self._client.aclose()
             self._client = None
@@ -642,3 +648,61 @@ class BrowserSkill(BaseSkill):
             return SkillResult.fail(f"Cannot reach browser service: {e}")
         except Exception as e:
             return SkillResult.fail(f"Scrape failed: {e}")
+
+    # ── Her own hands: a page that stays open between calls ────────────
+
+    async def _with_hands(self, work, *, opens: bool = False) -> SkillResult:
+        """``work`` with the browser of this agent in this chat, one call after the other."""
+        from aria_skills.turn_identity import acting_agent, acting_session
+
+        from . import cdp, hands, route
+
+        who = (acting_agent(), acting_session())
+        try:
+            if opens:
+                mine = await hands.open_for(who, lambda: cdp.Cdp.open(
+                    self._browser_url, os.environ.get("BROWSERLESS_TOKEN", ""), route.launch(_lan_networks()),
+                    hands.LIFETIME_SECONDS,
+                ), internal_url_reason)
+            else:
+                mine = hands.of(who)
+            async with mine.lock:
+                try:
+                    return SkillResult.ok(await work(mine))
+                finally:
+                    mine.used = time.monotonic()
+                    if not mine.pages:
+                        await mine.close()
+        except (hands.Refused, cdp.CdpError) as exc:
+            return SkillResult.fail(str(exc))
+
+    @logged_method()
+    async def open_tab(self, url: str) -> SkillResult:
+        """Open a page that stays open, and say what is on it."""
+        if blocked := await internal_url_reason(url):
+            return SkillResult.fail(blocked)
+        return await self._with_hands(lambda mine: mine.open(url), opens=True)
+
+    @logged_method()
+    async def act(self, page: str, action: str, target: str = "", value: str = "", say_yes: bool = False) -> SkillResult:
+        """One thing a person does on an open page, and what is on it afterwards."""
+        return await self._with_hands(lambda mine: mine.act(
+            mine.page(page), str(action).strip().lower(), str(target or ""), str("" if value is None else value), bool(say_yes)))
+
+    @logged_method()
+    async def look(self, page: str, part: int = 1, screenshot: bool = False) -> SkillResult:
+        """What is on an open page now; with ``screenshot`` also a picture in her files."""
+        async def work(mine):
+            seen = mine.page(page)
+            return await mine.look(seen, part) | (await mine.picture(seen) if screenshot else {})
+
+        return await self._with_hands(work)
+
+    @logged_method()
+    async def close_tab(self, page: str) -> SkillResult:
+        """Close an open page; the last one takes the browser and its cookies with it."""
+        async def work(mine):
+            await mine.shut(mine.page(page))
+            return {"closed": page, "open": [{"page": one.id, "url": one.url} for one in mine.pages.values()]}
+
+        return await self._with_hands(work)

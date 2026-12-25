@@ -64,6 +64,8 @@ retention:
       medium_summaries: {days: 14, patterns: ["medium/????-??-??/summary_[0-9]*.json"]}
       # memory_consolidation reads three of them once a week.
       consolidations: {days: 14, patterns: ["knowledge/consolidations/consolidation_[0-9]*.json"]}
+      # The pictures browser__look takes when she asks for one (aria_skills/browser/hands.py).
+      browser_screenshots: {days: 14, patterns: ["research/screenshots/browser_[0-9]*.png"]}
 
 chat_attachments:
   max_file_bytes: 10485760
@@ -340,7 +342,7 @@ flow:
   # through the API (aria_skills/<skill>/__init__.py). The route types none of these names.
   endpoints:
     - {key: web, label: The web, sub: pages she opened or scraped, icon: "\U0001F310", skills: [browser],
-       what: "Through the browser service, a browserless Chromium container: the browser skill asks it to open a page, take its snapshot or its screenshot, or scrape it. The skill calls the service itself, not through the API. Which page a call asked for is not stored with the call."}
+       what: "Through the browser service, a browserless Chromium container: the browser skill asks it to open a page, take its snapshot or its screenshot, scrape it, or keep it open while she clicks and types. The skill calls the service itself, not through the API. Which page a call asked for is not stored with the call."}
     - {key: code, label: Code sandbox, sub: the container that runs her code, icon: "\U0001F4E6", skills: [sandbox],
        what: "The sandbox container runs the code she writes: the sandbox skill sends it code and files and asks it to run tests. The skill calls the container itself, not through the API."}
     - {key: x, label: X, sub: "posts, replies, mentions", icon: "\U0001F426", skills: [x], platforms: [x],
