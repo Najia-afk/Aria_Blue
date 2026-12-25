@@ -8,6 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Fixed
+- A job was cut off at its own time limit when a slow machine at home had to step in: it gets the time that machine needs to read the prompt.
+- A model you added on your own machine thought before every answer, for minutes on a slow one. Untick *Reasoning* on the Models page and it answers at once.
+
 ---
 
 ## [4.5.0] — 2026-12-25 — Your computer, your models

@@ -183,6 +183,18 @@ def slow_start_seconds(model: str) -> float:
     return _local_seconds() if (get_model_entry(model) or {}).get("tier") == "local" else 0.0
 
 
+async def slow_start_of_agent(db: Any, config: EngineConfig, agent_id: str, model: str | None = None) -> float:
+    """What a job of this agent needs on top of its time limit: the slowest machine at home that may answer it."""
+    from aria_engine.chat_engine import settings_of_agent
+    from db.models import EngineAgentState
+
+    names = [(await settings_of_agent(db, config, agent_id, model=model or None))["model"]]
+    agent = await db.get(EngineAgentState, agent_id)
+    if getattr(agent, "fallback_model", None) != NO_STAND_IN:
+        names += [str(name) for name in get_routing_config().get("fallbacks", [])]
+    return max(slow_start_seconds(name) for name in names)
+
+
 class LLMGateway:
     """
     Native LLM gateway using litellm SDK directly.
@@ -293,7 +305,7 @@ class LLMGateway:
 
         return litellm_model, extra
 
-    def _through_service(self, alias: str, kwargs: dict[str, Any]) -> bool:
+    def _through_service(self, alias: str, kwargs: dict[str, Any], thinking: bool = False) -> bool:
         """Send this request to the LiteLLM service when the catalog routes the model through it.
 
         The owner's design (19 December 2026): her gateway holds the guards, the LiteLLM service
@@ -313,6 +325,11 @@ class LLMGateway:
         kwargs["model"] = f"openai/{entry.get('serviceName') or model_id}"  # the service speaks the OpenAI protocol
         kwargs["api_base"] = base if base.endswith("/v1") else f"{base}/v1"
         kwargs["api_key"] = env("LITELLM_MASTER_KEY") or "not-set"
+        if entry.get("serviceName") and entry.get("tier") == "local" and not entry.get("reasoning"):
+            # "Reasoning" is off for it on the Models page. llama.cpp, vLLM and Strata read this switch; a model
+            # that thinks anyway writes for minutes on a processor before its first word.
+            body = kwargs.setdefault("extra_body", {})
+            body["chat_template_kwargs"] = {**body.get("chat_template_kwargs", {}), "enable_thinking": thinking}
         return True
 
     @staticmethod
@@ -908,7 +925,7 @@ class LLMGateway:
                 thinking_params = build_thinking_params(resolved_model, enable=True)
                 kwargs.update(thinking_params)
 
-            via_service = self._through_service(candidate, kwargs)
+            via_service = self._through_service(candidate, kwargs, thinking=enable_thinking)
             time_limit = self._time_for(candidate, max_tokens or self.config.default_max_tokens)
             start = time.monotonic()
             try:
@@ -1098,7 +1115,7 @@ class LLMGateway:
                 thinking_params = build_thinking_params(resolved_model, enable=True)
                 kwargs.update(thinking_params)
 
-            self._through_service(candidate, kwargs)
+            self._through_service(candidate, kwargs, thinking=enable_thinking)
             streamed_any_chunk = False
             time_limit = self._patience(candidate)
             start = time.monotonic()

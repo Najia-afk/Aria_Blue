@@ -864,6 +864,8 @@ class EngineScheduler:
                 await self._record_skip(job_id, job_name, skip_reason)
                 await runs.record_skipped(self._run_store(), job_id=job_id, agent_id=agent_id, reason=skip_reason)
                 return
+            if payload_type == "prompt":
+                max_duration += await self._slow_start(agent_id, model)
             attempt = 0
             max_attempts = retry_count + 1
             last_error: str | None = None
@@ -1133,6 +1135,18 @@ class EngineScheduler:
                     return {}
                 step = await resp.json()
         return step if isinstance(step, dict) else {}
+
+    async def _slow_start(self, agent_id: str, model: str) -> int:
+        """Seconds on top of the job's own limit when a machine at home may have to answer: it reads the
+        whole prompt before its first word, and may still be busy with other work."""
+        from aria_engine.llm_gateway import slow_start_of_agent
+
+        try:
+            async with self._session_factory() as db:
+                return int(await slow_start_of_agent(db, self.config, agent_id, model))
+        except Exception as exc:
+            logger.warning("Job of %s keeps its own time limit: %s", agent_id, exc)
+            return 0
 
     async def _run_redo_steps(self, editor: str, max_duration: int) -> None:
         """After a job of ``editor``: run what follows a draft its editor check refused today.

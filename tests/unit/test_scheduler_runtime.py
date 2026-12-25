@@ -492,6 +492,18 @@ async def test_scheduler_reconcile_loop_calls_db_reload():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("fallback, seconds", [(None, 900), ("none", 0)])
+async def test_a_job_gets_the_time_of_the_slow_machine_that_may_answer_it(monkeypatch, fallback, seconds):
+    from aria_engine import llm_gateway
+
+    monkeypatch.setattr("aria_engine.chat_engine.settings_of_agent", AsyncMock(return_value={"model": "cloud"}))
+    monkeypatch.setattr(llm_gateway, "get_routing_config", lambda: {"fallbacks": ["nas"]})
+    monkeypatch.setattr(llm_gateway, "slow_start_seconds", lambda name: 900.0 if name == "nas" else 0.0)
+    db = SimpleNamespace(get=AsyncMock(return_value=SimpleNamespace(fallback_model=fallback)))
+    assert await llm_gateway.slow_start_of_agent(db, None, "aria") == seconds
+
+
+@pytest.mark.asyncio
 async def test_failed_prompt_session_is_retained():
     scheduler = EngineScheduler.__new__(EngineScheduler)
     http = MagicMock()

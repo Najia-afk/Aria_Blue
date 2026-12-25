@@ -37,6 +37,19 @@ def test_a_model_the_catalog_routes_through_litellm_is_asked_of_the_service_by_i
                       "messages": []}
 
 
+@pytest.mark.parametrize("reasoning, thinking, sent", [
+    (False, False, {"chat_template_kwargs": {"enable_thinking": False}}),
+    (False, True, {"chat_template_kwargs": {"enable_thinking": True}}),  # this chat asks for it
+    (True, False, None),
+])
+def test_a_model_at_home_thinks_first_only_when_its_page_or_the_chat_says_so(gateway, monkeypatch, reasoning, thinking, sent):
+    own = {"tier": "local", "routeSkill": "litellm", "serviceName": "app-nas", "reasoning": reasoning}
+    monkeypatch.setattr(gateway, "_load_models", lambda: {"models": {"nas": own}})
+    kwargs = {"messages": []}
+    assert gateway._through_service("nas", kwargs, thinking=thinking) is True
+    assert kwargs.get("extra_body") == sent
+
+
 def test_another_route_or_no_service_address_leaves_the_request_for_the_provider(gateway, monkeypatch):
     kwargs = {"model": "hosted/other", "api_key": "provider-key", "api_base": "https://provider.example/v1"}
     assert gateway._through_service("straight", kwargs) is False and kwargs["model"] == "hosted/other"
