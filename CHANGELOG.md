@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   made, in the background after a start, and when the embedding model is silent, it compares by words as before.
 - `deferred__put_away`: with the light tool list on, Aria can shorten her list, or that of an agent of her team, after much exploring. A tool called
   again is back the day after.
+- The tools the engine answers itself have a guide: `skill_guide__read` with `deferred`, and a section of `docs/reference/tools.md`. A test asks for it.
 - `ARIA_ALWAYS_LOADED_TOOLS`: the core the light tool list always carries, as skills or single tools. On the Settings page.
 
 ### Fixed

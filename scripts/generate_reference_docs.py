@@ -226,6 +226,13 @@ def _arguments(tool: dict) -> str:
     return ", ".join(f"`{name}`" + ("*" if name in required else "") for name in schema.get("properties") or {})
 
 
+def _engine_tools(root: Path) -> list[str]:
+    """The tools the engine answers itself, by the names aria_engine/deferred.py gives them: no manifest holds them."""
+    source = (root / "aria_engine/deferred.py").read_text(encoding="utf-8")
+    skill = re.search(r'^ENGINE_SKILL = "(\w+)"', source, re.M).group(1)
+    return [f"{skill}__{name}" for name in re.findall(r'^[A-Z]+ = f"\{ENGINE_SKILL\}__(\w+)"', source, re.M)]
+
+
 def tools_page(root: Path) -> str:
     manifests = _manifests(root)
     overview = [[f"`{skill}`", manifest.get("layer", "—"), len(manifest.get("tools") or []),
@@ -235,6 +242,10 @@ def tools_page(root: Path) -> str:
         f"{sum(row[2] for row in overview)} tools in {len(manifests)} skills. A tool is called by the name "
         "`<skill>__<tool>`; the engine registers one when its handler can be imported.", "",
         *_table(["Skill", "Layer", "Tools", "Depends on", "Status"], overview), "",
+        "## Tools of the engine itself", "",
+        f"{_code(_engine_tools(root))}: they find, keep and put away tools while the tool list is short, and stand in no manifest. "
+        "What each does: [the guide of `skill_guide`](../../aria_skills/skill_guide/SKILL.md). When the list is short: "
+        "[Light tool list](../operations/configuration.md#light-tool-list).", "",
         "In the tables below an argument marked `*` is required.", "",
     ]
     for skill, manifest in manifests.items():

@@ -56,6 +56,10 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `working_memory` | 3 | 7 | `api_client` | active |
 | `x` | 3 | 4 | `api_client` | active |
 
+## Tools of the engine itself
+
+`deferred__find_tool`, `deferred__pin_tool`, `deferred__unpin_tool`, `deferred__put_away`, `deferred__read_reference`: they find, keep and put away tools while the tool list is short, and stand in no manifest. What each does: [the guide of `skill_guide`](../../aria_skills/skill_guide/SKILL.md). When the list is short: [Light tool list](../operations/configuration.md#light-tool-list).
+
 In the tables below an argument marked `*` is required.
 
 ## agent_manager

@@ -5,6 +5,7 @@ Layer 2 (Core). Lets Aria read any skill's SKILL.md before using its tools,
 enabling self-onboarding for new capabilities.
 """
 import json
+import re
 from pathlib import Path
 
 from aria_skills.base import BaseSkill, SkillConfig, SkillResult, SkillStatus
@@ -12,6 +13,9 @@ from aria_skills.registry import SkillRegistry
 
 # Resolve the aria_skills root once.
 _SKILLS_ROOT = Path(__file__).resolve().parent.parent
+
+# The engine answers these tools itself: they have no folder, their guide is a section of this skill's own.
+_ENGINE_SKILL = "deferred"
 
 _LIST_HINT = "Call skill_guide__list and pass a `skill_name` value."
 _TOOLS_NOTE = (
@@ -66,6 +70,7 @@ class SkillGuideSkill(BaseSkill):
                 data={"error": f"Invalid skill name: {skill_name!r}. {_LIST_HINT}"},
             )
 
+        asked, safe = safe, "skill_guide" if safe == _ENGINE_SKILL else safe
         skill_dir = _SKILLS_ROOT / safe
         if not skill_dir.is_dir():
             return SkillResult(
@@ -88,11 +93,12 @@ class SkillGuideSkill(BaseSkill):
         if len(content) > 8000:
             content = content[:8000] + "\n\n…(truncated)"
 
+        names = sorted(set(re.findall(rf"`({_ENGINE_SKILL}__\w+)`", content))) if asked == _ENGINE_SKILL else _registered_tool_names(skill_dir)
         return SkillResult(
             success=True,
             data={
-                "skill": safe,
-                "tools": _registered_tool_names(skill_dir),
+                "skill": asked,
+                "tools": names,
                 "tools_note": _TOOLS_NOTE,
                 "content": content,
             },

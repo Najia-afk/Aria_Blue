@@ -300,6 +300,16 @@ def test_the_core_is_carried_beside_what_was_used_and_only_of_what_is_held(tools
     assert _names(turn.carried) == [*_names(tools), *OWN]  # the core alone says nothing about what it uses
 
 
+def test_every_tool_of_the_engine_stands_in_the_guide_and_on_the_reference_page():
+    from aria_skills.base import SkillConfig
+    from aria_skills.skill_guide import SkillGuideSkill
+
+    guide = asyncio.run(SkillGuideSkill(SkillConfig(name="skill_guide")).skill_guide__read("deferred"))
+    assert guide.success and guide.data["tools"] == sorted(deferred.OWN)
+    page = (ROOT / "docs/reference/tools.md").read_text(encoding="utf-8")
+    assert [name for name in deferred.OWN if f"`{name}`" not in page] == []
+
+
 def test_the_core_of_the_settings_names_tools_that_exist():
     registry = ToolRegistry()
     registry.discover_from_manifests(ROOT / "aria_skills")

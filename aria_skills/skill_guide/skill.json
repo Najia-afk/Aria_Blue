@@ -16,7 +16,7 @@
         "properties": {
           "skill_name": {
             "type": "string",
-            "description": "Skill directory name, i.e. the `skill_name` field returned by skill_guide__list (e.g. 'sandbox', 'api_client'). The manifest form 'aria-api-client' is also accepted."
+            "description": "Skill directory name, i.e. the `skill_name` field returned by skill_guide__list (e.g. 'sandbox', 'api_client'). The manifest form 'aria-api-client' is also accepted, and 'deferred' for the tools that find and put away other tools."
           }
         },
         "required": ["skill_name"]

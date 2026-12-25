@@ -28,6 +28,7 @@ Is this capability reusable across multiple agent focuses?
 - It is a pure data transform with no side-effects (use a utility module)
 - It duplicates an existing skill's responsibility
 - It is a one-off script (use `scripts/` instead)
+- It has to change the running turn itself, such as the list of tools a request carries. Only the engine can do that: see *Tools of the engine* below.
 
 ---
 
@@ -81,6 +82,10 @@ This is the **only config file** the auto-wiring engine reads. Get this right an
 ```
 
 **Names.** `name` is the canonical name: `aria-` and the directory name in kebab case. A tool's `name` is the name of its Python method; the engine registers it as `<directory>__<name>`, so Aria calls this one as `my_new_skill__do_thing`.
+
+**The description is how a tool is found.** At home Aria carries only the tools she uses; the others she looks for in everyday words, and
+`deferred__find_tool` compares them by meaning with the skill's directory name, the tool's name and the first 600 characters of its description. Say what
+it does and when to use it in the words somebody would ask with. No word list and no line in a prompt is needed.
 
 **Key fields:**
 
@@ -175,6 +180,17 @@ Most new skills are **Layer 3**.
 |----------|---------|--------|
 | `ARIA_SKILL_AUTO_WIRE` | `true` | Enable/disable auto-wiring. When false, `agents_sync.py` writes skills from AGENTS.md |
 | `ARIA_MAX_SKILLS_PER_AGENT` | `32` | The most skills one agent is wired with. It bounds the tool schemas sent with every call; it is not a provider limit. The orchestrator has the most candidates, 29 |
+
+---
+
+## Tools of the engine
+
+A few tools have no folder here: `aria_engine/deferred.py` answers `deferred__find_tool` and its neighbours, because they change the list of the turn
+they are called in. To add one:
+
+1. Name it in `deferred.py` beside the others, put it into `OWN`, and give it a schema and an answer there.
+2. Describe it, with an example call, in [skill_guide/SKILL.md](skill_guide/SKILL.md): `skill_guide__read` with `deferred` returns that guide.
+3. Run `python scripts/generate_reference_docs.py`. `tests/unit/test_deferred_loading.py` fails while the guide or the reference page lacks the tool.
 
 ---
 
@@ -282,4 +298,6 @@ Skill tests live in `tests/skills/`, against a mocked API client, and are part o
 - [ ] At least one test file with `pytest` + `asyncio`
 - [ ] `SKILL.md` tells Aria what each tool does, with an example call
 - [ ] No import line was added anywhere: a restart of `aria-api` wires the skill
+- [ ] Each tool's description says what it does and when to use it, in the words somebody would ask with
+- [ ] `python scripts/generate_reference_docs.py` was run, and `aria_mind/CHANGES.md` tells Aria what is new
 - [ ] `ast.parse` succeeds on `__init__.py` (valid Python)

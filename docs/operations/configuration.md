@@ -43,6 +43,28 @@ A specialist's turn that fails or is interrupted is reported as `failed`. Work t
 `not_started`, with its reason. Nothing is run a second time.
 The dashboard has no login: whoever can reach it sees these cards, as they see the chats.
 
+### Light tool list
+
+Aria holds about 250 tools, and their manuals are most of what a model reads before the first word. *Light tool list* on the Settings page
+(`ARIA_DEFERRED_LOADING`) says who gets fewer:
+
+| Value | A model at home | A cloud model |
+|---|---|---|
+| `home` (default) | the short list | every tool |
+| `always` | the short list | the short list |
+| `off` | every tool | every tool |
+
+At home every token costs time; in the cloud a request is paid by the call, and a search would be one more. The short list holds:
+
+- the core, *Light tool list: always there* (`ARIA_ALWAYS_LOADED_TOOLS`);
+- what the agent pinned;
+- what it called with success in the last days (`ARIA_DEFERRED_WINDOW_DAYS`, 7). An agent with fewer calls than `ARIA_DEFERRED_MIN_CALLS` (50) gets every
+  tool: a new installation starts so, and becomes lighter by itself.
+
+The list changes once a day, at midnight UTC, so a server at home keeps what it has read. Everything else stays within reach by name. Aria finds it in everyday
+words: the search compares them with the descriptions in the skills, by meaning. To make a tool easier to find, improve its description in `skill.json`.
+Her side of it: [the guide she reads](../../aria_skills/skill_guide/SKILL.md).
+
 ### Long chats
 
 A request to the model holds the latest messages of a chat, at most its `context_window` (50 unless set when
