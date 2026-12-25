@@ -183,6 +183,35 @@ def slow_start_seconds(model: str) -> float:
     return _local_seconds() if (get_model_entry(model) or {}).get("tier") == "local" else 0.0
 
 
+def steady_first(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """The messages with what changes from session to session moved from the instructions to before the question.
+
+    A server at home keeps what it has read and reads on from the last message that is the same. The clock at the end
+    of the instructions made it read all of them, with the tools, again: a quarter of an hour on a processor. The
+    operator's notice stays: it says of itself that it stands in the instructions.
+    """
+    from aria_engine.operator_notice import _LABEL_START, SEPARATOR
+    from aria_engine.prompts import CONTEXT_HEADING
+
+    first = messages[0] if messages else {}
+    asked = next((i for i in range(len(messages) - 1, 0, -1) if messages[i].get("role") == "user"), None)
+    text = first.get("content")
+    if first.get("role") != "system" or not isinstance(text, str) or asked is None:
+        return messages
+    steady, mark, changing = text.partition(SEPARATOR + CONTEXT_HEADING)
+    if not mark:
+        return messages
+    parts = (CONTEXT_HEADING + changing).split(SEPARATOR)
+    notice = [part for part in parts if part.startswith(_LABEL_START)]
+    now = "[From the server, for this turn]\n" + SEPARATOR.join(part for part in parts if part not in notice) + "\n[End]\n\n"
+    said = messages[asked]["content"]
+    said = [{"type": "text", "text": now}, *said] if isinstance(said, list) else now + str(said or "")
+    moved = list(messages)
+    moved[0] = {**first, "content": SEPARATOR.join([steady, *notice])}
+    moved[asked] = {**messages[asked], "content": said}
+    return moved
+
+
 async def slow_start_of_agent(db: Any, config: EngineConfig, agent_id: str, model: str | None = None) -> float:
     """What a job of this agent needs on top of its time limit: the slowest machine at home that may answer it."""
     from aria_engine.chat_engine import settings_of_agent
@@ -913,6 +942,8 @@ class LLMGateway:
             )
             # Only the server writes the operator-notice label (S-277) and the allowance label (S-147).
             provider_messages = guard_line(guard_label(provider_messages, self.config))
+            if self._is_local(candidate):
+                provider_messages = steady_first(provider_messages)
 
             kwargs: dict[str, Any] = {
                 "model": resolved_model,
@@ -1102,6 +1133,8 @@ class LLMGateway:
             )
             # Only the server writes the operator-notice label (S-277) and the allowance label (S-147).
             provider_messages = guard_line(guard_label(provider_messages, self.config))
+            if self._is_local(candidate):
+                provider_messages = steady_first(provider_messages)
 
             kwargs: dict[str, Any] = {
                 "model": resolved_model,

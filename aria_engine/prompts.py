@@ -47,6 +47,10 @@ def _names_a_mind_file(entry: Any) -> bool:
     return False
 
 
+# From here on a prompt changes from one session to the next: the clock, the allowance, what was recalled.
+CONTEXT_HEADING = "## Current Context"
+
+
 @dataclass
 class PromptSection:
     """A named section of the system prompt."""
@@ -227,7 +231,7 @@ class PromptAssembler:
         if include_datetime:
             now = datetime.now(timezone.utc)
             datetime_text = (
-                f"## Current Context\n"
+                f"{CONTEXT_HEADING}\n"
                 f"- **Date:** {now.strftime('%A, %B %d, %Y')}\n"
                 f"- **Time:** {now.strftime('%H:%M UTC')}\n"
                 f"- **Timezone:** UTC\n"
