@@ -189,6 +189,9 @@ artifacts:
     default_lines: 400
     max_lines: 800
     max_chars: 20000
+  # The largest file a skill can hand over as it is (base64, POST /artifacts), for example from the
+  # sandbox. In base64 it is a third larger, and the API takes request bodies up to 2 MB.
+  encoded_max_bytes: 1400000
   # What a write answers besides the path: the first lines of the file on disk.
   receipt:
     head_lines: 5

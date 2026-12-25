@@ -44,6 +44,22 @@
       }
     },
     {
+      "name": "save_file",
+      "description": "Keep a file you made in the sandbox: copies it as it is into your own files (aria_memories/), a chart, drawing or picture (SVG, PNG, JPEG), a table (CSV), a report or code. You do not read or repeat its content, so a large file costs no tokens. With ticket_id it goes into the folder of that ticket or goal. The answer is a receipt: path, size, sha256.",
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "path": { "type": "string", "description": "The file in the sandbox, e.g. 'chart.svg'" },
+          "filename": { "type": "string", "description": "Its name in your files. Without it the name stays as it is" },
+          "ticket_id": { "type": "string", "description": "Optional. The ticket or goal the file belongs to; category is then not used" },
+          "category": { "type": "string", "description": "Without a ticket_id: the category folder in aria_memories/ (default: 'memory'), e.g. 'research' or 'drafts'" },
+          "subfolder": { "type": "string", "description": "Optional subfolder" },
+          "mode": { "type": "string", "enum": ["create", "replace", "append"], "description": "Optional. 'create' refuses to overwrite, 'append' adds a text to the end; without it an existing file is overwritten" }
+        },
+        "required": ["path"]
+      }
+    },
+    {
       "name": "run_tests",
       "description": "Run pytest in the sandbox environment.",
       "input_schema": {

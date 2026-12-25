@@ -502,6 +502,7 @@ class AgentManagerSkill(BaseSkill):
     # A delegation returns how it ended; this tool returns what the delegate did (S-167).
     TRANSCRIPT_TOOL = "agent_manager__read_delegate_transcript"
     ARTIFACT_WRITE_TOOL = "api_client__write_artifact"
+    ARTIFACT_WRITE_TOOLS = (ARTIFACT_WRITE_TOOL, "sandbox__save_file")
     CUT_REASON = (
         "The engine stopped the delegate at its iteration or time limit before it ended its "
         "turn itself: content is its last text or its closing summary, and the task may be "
@@ -525,7 +526,7 @@ class AgentManagerSkill(BaseSkill):
         """Paths returned by the delegate's successful artifact writes, in order, once each."""
         paths: list[str] = []
         for result in tool_results:
-            if result.get("success") is False or result.get("name") != self.ARTIFACT_WRITE_TOOL:
+            if result.get("success") is False or result.get("name") not in self.ARTIFACT_WRITE_TOOLS:
                 continue
             try:
                 path = (json.loads(result.get("content") or "{}").get("data") or {}).get("path")

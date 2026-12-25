@@ -12,8 +12,11 @@ A small computer of your own, apart from everything else: try code, test an idea
 ## Tools
 - `run_code`: run Python. `exit_code` 0 means it ran to its end; read `stderr` when it is not.
 - `write_file`, `read_file`: a file of `/workspace`. A file that was not written answers a failure.
+- `save_file`: copies a file of `/workspace` into your own files, text or picture, up to 1.4 MB. You need not read it first or
+  write its content again: `sandbox__save_file({"path": "chart.svg", "ticket_id": "goal-1a2b3c4d"})`. The answer is a receipt with the path.
 - `run_tests`: pytest on a file or folder.
 
 ## Good use
 Write the idea, then the smallest test that could prove it wrong, run it, and keep the output as evidence. A result
-worth keeping goes to `api_client__write_artifact`; the sandbox is a workbench, not an archive.
+worth keeping can go to your files: a file you made with `save_file`, words of your own with `api_client__write_artifact`.
+The sandbox is a workbench, not an archive.

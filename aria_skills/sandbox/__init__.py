@@ -42,6 +42,7 @@ class SandboxSkill(BaseSkill):
         run_code(code, timeout) — Execute Python code
         write_file(path, content) — Write file in sandbox
         read_file(path) — Read file from sandbox
+        save_file(path, filename, ticket_id) — Copy a file into her files, without its content in the answer
         run_tests(test_path) — Run pytest in sandbox
     """
 
@@ -208,6 +209,48 @@ class SandboxSkill(BaseSkill):
             result.data["content"] = result.data.get("stdout", "")
 
         return result
+
+    @logged_method()
+    async def save_file(
+        self,
+        path: str = "",
+        filename: str = "",
+        ticket_id: str | None = None,
+        category: str = "memory",
+        subfolder: str | None = None,
+        mode: str | None = None,
+        *,
+        file_path: str = "",
+    ) -> SkillResult:
+        """Copy a file of the sandbox, text or picture, into her files. The answer is the receipt of the write, not the content."""
+        path = path or file_path
+        if not path:
+            return SkillResult.fail("Missing 'path' parameter")
+        if not self._client:
+            return SkillResult.fail("Not initialized")
+
+        from aria_models.workspace import value as workspace_value
+        from aria_skills.api_client import get_api_client
+
+        most = workspace_value("artifacts", "encoded_max_bytes")
+        # repr() quotes the path, so it stays data and is never code.
+        code = (
+            "import base64, pathlib\n"
+            f"p = pathlib.Path({path!r})\n"
+            "size = p.stat().st_size\n"
+            f"if size > {most}:\n"
+            f"    raise SystemExit(f'the file has {{size}} bytes, at most {most} can be saved')\n"
+            "print(base64.b64encode(p.read_bytes()).decode())\n"
+        )
+        read = self._done(await self.run_code(code, timeout=30), f"{path} was not saved")
+        if not read.success:
+            return read
+        api = await get_api_client()
+        return await api.write_artifact(
+            content=str((read.data or {}).get("stdout") or "").strip(),
+            filename=filename or path.replace("\\", "/").rstrip("/").rsplit("/", 1)[-1],
+            category=category, subfolder=subfolder, mode=mode, ticket_id=ticket_id, encoding="base64",
+        )
 
     @logged_method()
     async def run_tests(self, test_path: str = "tests/") -> SkillResult:

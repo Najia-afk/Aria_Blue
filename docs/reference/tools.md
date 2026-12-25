@@ -3,7 +3,7 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-394 tools in 48 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+395 tools in 48 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
@@ -41,7 +41,7 @@ Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scr
 | `research` | 3 | 7 | `api_client` | active |
 | `rpg_campaign` | 3 | 22 | `api_client` | — |
 | `rpg_pathfinder` | 3 | 15 | `api_client` | active |
-| `sandbox` | 3 | 4 | `api_client` | active |
+| `sandbox` | 3 | 5 | `api_client` | active |
 | `schedule` | 4 | 6 | `api_client` | active |
 | `security_scan` | 3 | 6 | `api_client` | active |
 | `sentiment_analysis` | 3 | 4 | `api_client` | active |
@@ -618,6 +618,7 @@ Sandboxed code execution environment — run code, read/write files, and run tes
 | `sandbox__run_code` | `code`*, `timeout` | Execute Python code in the isolated sandbox. |
 | `sandbox__write_file` | `path`*, `content`* | Write a file inside the sandbox filesystem. |
 | `sandbox__read_file` | `path`* | Read a file from the sandbox filesystem. |
+| `sandbox__save_file` | `path`*, `filename`, `ticket_id`, `category`, `subfolder`, `mode` | Keep a file you made in the sandbox: copies it as it is into your own files (aria_memories/), a chart, drawing or picture (SVG, PNG, JPEG), a table (CSV), a report or code. You do not read or repeat… |
 | `sandbox__run_tests` | `test_path` | Run pytest in the sandbox environment. |
 
 ## schedule

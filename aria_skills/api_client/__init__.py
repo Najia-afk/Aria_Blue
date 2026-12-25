@@ -2597,6 +2597,7 @@ class AriaAPIClient(BaseSkill):
         subfolder: str | None = None,
         mode: str | None = None,
         ticket_id: str | None = None,
+        encoding: str | None = None,
     ) -> SkillResult:
         """Write a file artifact (diary, plan, research, draft, etc.) to persistent storage in aria_memories/.
 
@@ -2605,9 +2606,12 @@ class AriaAPIClient(BaseSkill):
         mode: 'create' refuses to overwrite, 'append' adds to the end; without it the file is overwritten.
         ticket_id: the file goes into the folder of that ticket or goal and category is not used;
         filename='result.md' there is the one document the operator reads.
+        encoding: 'base64' when another skill hands over a file as it is; the manifest does not offer it.
         """
         try:
             data: dict = {"content": content, "filename": filename, "category": category}
+            if encoding:
+                data["encoding"] = encoding
             if subfolder:
                 data["subfolder"] = subfolder
             if mode:

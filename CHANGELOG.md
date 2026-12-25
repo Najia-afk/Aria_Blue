@@ -16,6 +16,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Soul & Identity shows SVG drawings, on a white ground, beside the PNG, JPEG, GIF and WebP it could show. Under a document opened from *All files* stand the
   pictures of its folder, so the result of a ticket comes with what she drew for it. A drawing runs no script, also when its address is opened.
 - The menus of the header have an icon.
+- `sandbox__save_file`: Aria copies a file of her sandbox into her files, text or picture, up to 1.4 MB, without reading it and writing it again. A large
+  drawing costs no tokens. `POST /artifacts` takes `encoding: base64` for it; the limit is `artifacts.encoded_max_bytes` in `workspace.yaml`.
 
 ### Changed
 - Soul & Identity and Settings are links of the header itself. The menu that held the two is gone.

@@ -6,6 +6,7 @@ Aria can save research, diary entries, plans, and other persistent files
 via the API layer (respecting the 5-layer architecture constraint).
 """
 import asyncio
+import base64
 import hashlib
 import json
 import logging
@@ -178,6 +179,29 @@ class ArtifactWriteRequest(BaseModel):
     subfolder: str | None = None
     mode: str | None = None
     ticket_id: str | None = None
+    encoding: str | None = None
+
+
+def _decoded(body: ArtifactWriteRequest) -> tuple[ArtifactWriteRequest, bytes | None]:
+    """A body with ``encoding`` as a plain one. The bytes are given only for a file that is not UTF-8 text, such as a picture."""
+    if body.encoding is None:
+        return body, None
+    if body.encoding != "base64":
+        raise HTTPException(status_code=400, detail=f"Invalid encoding '{body.encoding}'. Allowed: base64; omit it for text.")
+    try:
+        data = base64.b64decode(body.content, validate=True)
+    except ValueError:
+        raise HTTPException(status_code=400, detail="content is not valid base64: nothing was written")
+    most = workspace_catalog.value("artifacts", "encoded_max_bytes")
+    if len(data) > most:
+        raise HTTPException(status_code=413, detail=f"The file has {len(data)} bytes, at most {most} are taken: nothing was written")
+    try:
+        return body.model_copy(update={"content": data.decode("utf-8")}), None
+    except UnicodeDecodeError:
+        pass
+    if body.mode == "append" or body.filename.lower().endswith(".json"):
+        raise HTTPException(status_code=400, detail=f"'{body.filename}' is not UTF-8 text: it cannot be appended or kept as JSON")
+    return body, data
 
 
 async def _in_ticket_folder(body: ArtifactWriteRequest, request: Request) -> ArtifactWriteRequest:
@@ -191,13 +215,15 @@ async def _in_ticket_folder(body: ArtifactWriteRequest, request: Request) -> Art
     return body.model_copy(update={"category": workspace_files.TICKETS, "subfolder": folder, "filename": filename})
 
 
-def _write_receipt(filepath: Path, with_tail: bool = False) -> dict:
+def _write_receipt(filepath: Path, with_tail: bool = False, binary: bool = False) -> dict:
     """What is on disk after a write, so that the caller does not read the file back to check it.
 
     ``size`` is in bytes, as the read and list routes report it; ``head`` is the first lines of
     the file and, after an append, ``tail`` its last ones (counts from the workspace catalog).
     """
     data = filepath.read_bytes()
+    if binary:
+        return {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
     lines = data.decode("utf-8", errors="replace").splitlines()
     count, chars = _RECEIPT["head_lines"], _RECEIPT["head_chars"]
     receipt = {
@@ -226,12 +252,15 @@ async def write_artifact(body: ArtifactWriteRequest, request: Request, backgroun
     that ticket or goal, tickets/<ticket_id>-<short-title>/, and ``category`` is not needed:
     ``result.md`` there is the one file to read. ``commit`` is there when the change was recorded
     in the history of the file (GET /workspace/history), with the calling agent as author.
+    ``encoding: base64`` hands a file over as it is, also a picture; the receipt of a file that is
+    not text has no ``lines`` and no ``head``.
     """
     if body.mode is not None and body.mode not in WRITE_MODES:
         raise HTTPException(
             status_code=400,
             detail=f"Invalid mode '{body.mode}'. Allowed: {', '.join(WRITE_MODES)}; omit it to write or overwrite.",
         )
+    body, binary = _decoded(body)
     if body.ticket_id and body.ticket_id.strip():
         for segment in filter(None, (body.filename, body.subfolder)):
             _validate_path_segment(segment)
@@ -318,8 +347,11 @@ async def write_artifact(body: ArtifactWriteRequest, request: Request, backgroun
             await workspace_history.record(_storage_root(), rel_path, (workspace_history.SERVER, True), workspace_history.FOUND)
 
         logger.debug("Writing to filepath: %s", filepath)
-        with open(filepath, "a" if appending else "w", encoding="utf-8") as f:
-            f.write(body.content)
+        if binary is not None:
+            filepath.write_bytes(binary)
+        else:
+            with open(filepath, "a" if appending else "w", encoding="utf-8") as f:
+                f.write(body.content)
 
         commit = await workspace_history.record(
             _storage_root(), rel_path, await workspace_history.author_of(request),
@@ -328,7 +360,7 @@ async def write_artifact(body: ArtifactWriteRequest, request: Request, backgroun
         result = {
             "success": True,
             "path": rel_path,
-            **_write_receipt(filepath, with_tail=appending),
+            **_write_receipt(filepath, with_tail=appending, binary=binary is not None),
             "replaced": existed and not appending,
             "appended": appending,
             "category": body.category,

@@ -493,6 +493,7 @@ async def test_artifacts_are_the_paths_of_successful_artifact_writes_only(mock_a
         {"name": WRITE, "content": _written("research/a.md"), "success": True},       # written twice: once
         {"name": WRITE, "content": _written("research/lost.md"), "success": False},   # the write failed
         {"name": "sandbox__write_file", "content": _written("/tmp/x"), "success": True},  # not an artifact
+        {"name": "sandbox__save_file", "content": _written("research/chart.svg"), "success": True},
         {"name": WRITE, "content": "not json", "success": True},
         {"name": WRITE, "content": json.dumps({"success": True, "data": ["research/list.md"]}), "success": True},
         {"name": WRITE, "content": _written("drafts/b.md")},
@@ -502,7 +503,7 @@ async def test_artifacts_are_the_paths_of_successful_artifact_writes_only(mock_a
 
     result = await skill.spawn_focused_agent(task="Write x", focus="research")
 
-    assert result.data["artifacts"] == ["research/a.md", "drafts/b.md"]
+    assert result.data["artifacts"] == ["research/a.md", "research/chart.svg", "drafts/b.md"]
 
 
 @pytest.mark.asyncio
@@ -568,7 +569,7 @@ def test_the_tools_that_the_skill_names_are_registered_and_the_reader_needs_no_c
     manifest = json.loads((SKILLS_DIR / "agent_manager" / "skill.json").read_text(encoding="utf-8"))
     skill = registry._skill_instances["agent_manager"]
     told = " ".join([tool["description"] for tool in manifest["tools"]] + [skill.TRANSCRIPT_REFUSED, skill.TRANSCRIPT_ARGUMENTS])
-    named = set(re.findall(r"[a-z_]+__[a-z_]+", told)) | {skill.TRANSCRIPT_TOOL, skill.ARTIFACT_WRITE_TOOL}
+    named = set(re.findall(r"[a-z_]+__[a-z_]+", told)) | {skill.TRANSCRIPT_TOOL, *skill.ARTIFACT_WRITE_TOOLS}
 
     assert {READER, WRITE} <= named and named <= set(registry._tools)
     reader = registry._tools[READER]

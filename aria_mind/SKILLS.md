@@ -103,7 +103,7 @@ api_client__update_hourly_goal({"goal_id": "X", "status": "completed"})
 | `ci_cd` | `generate_workflow`, `generate_dockerfile`, `validate_workflow`, `analyze_deployment` | CI/CD automation |
 | `pytest_runner` | `run_tests`, `get_last_result` | Test execution |
 | `input_guard` | `analyze_input`, `check_sql_safety`, `check_path_safety`, `sanitize_for_html`, `filter_output`, `validate_api_params`, `build_safe_query`, `get_security_summary` | Runtime security (v1.1) |
-| `sandbox` | `run_code`, `write_file`, `read_file`, `run_tests` | Docker sandbox for safe code execution (v1.1) |
+| `sandbox` | `run_code`, `write_file`, `read_file`, `save_file`, `run_tests` | Docker sandbox for safe code execution (v1.1) |
 | `performance` | `get_metrics`, `log_review`, `get_reviews`, `get_improvement_summary` | Metrics & analytics |
 
 ### 📈 Crypto Trader Skills

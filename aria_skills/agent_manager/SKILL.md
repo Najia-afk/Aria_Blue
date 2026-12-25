@@ -90,7 +90,7 @@ the refusal does not open the sub-agent circuit. Without `model` the default mod
 - `status` — `done`; `cut` (the engine stopped it at its iteration or time limit, see `reason`);
   `failed` (the reason is in `error`): also when the delegate gave no answer, printed a tool call as text,
   or only greeted although the task needs a tool
-- `artifacts` — paths returned by its successful `api_client__write_artifact` calls
+- `artifacts` — paths returned by its successful `api_client__write_artifact` and `sandbox__save_file` calls
 - `tool_calls_count`, `iterations` — how much it did
 - `session_id`, `transcript_tool` — where the rest is
 
