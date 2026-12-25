@@ -84,6 +84,11 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.8.1 (25 December 2026)
+
+From 4.8.0: restart `litellm`, `aria-api`, `aria-engine` and `aria-brain`. With a model on a machine of your own, restart `litellm` at every
+update: it lets go of requests nobody waits for any more, which would otherwise keep that machine busy.
+
 ### 4.8.0 (25 December 2026)
 
 From 4.7.0: take the new compose file, then **recreate** `aria-api` (a restart is not enough: it gets a new mount), and restart `aria-engine`, `aria-brain` and

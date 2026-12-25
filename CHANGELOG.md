@@ -10,6 +10,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [4.8.1] — 2026-12-25
+
+### Fixed
+- Work she hands on got four minutes also when a slow machine at home had to step in for the cloud. It gets the time that machine needs, as her jobs do.
+
+---
+
 ## [4.8.0] — 2026-12-25 — Nothing fails unseen
 
 ### Added

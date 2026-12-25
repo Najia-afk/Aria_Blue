@@ -44,7 +44,7 @@ from aria_engine.durable_turns import (
     track_turn,
 )
 from aria_engine.exceptions import AllowanceRefusal, SessionError, LLMError, is_allowance_refusal_tool_result
-from aria_engine.llm_gateway import LLMGateway, LLMResponse, slow_start_seconds
+from aria_engine.llm_gateway import LLMGateway, LLMResponse, slow_start_of_agent
 from aria_engine.runs import ends_its_run
 from aria_engine.session_protection import SessionProtection
 from aria_engine.telemetry import log_skill_invocation, _parse_skill_from_tool
@@ -125,9 +125,10 @@ async def settings_of_agent(
     }
 
 
-def budget_with(budget: dict[str, Any], model: str) -> dict[str, Any]:
+async def budget_with(db: AsyncSession, config: EngineConfig, budget: dict[str, Any], agent_id: str, model: str) -> dict[str, Any]:
     """The bounds of a delegated turn for the model that does it."""
-    return {**budget, "max_seconds": budget["max_seconds"] + slow_start_seconds(model)}
+    seconds, at_home = await slow_start_of_agent(db, config, agent_id, model)
+    return {**budget, "max_seconds": budget["max_seconds"] + (seconds if at_home else 0)}
 
 
 class ChatEngine:
@@ -270,7 +271,7 @@ class ChatEngine:
             settings = await settings_of_agent(
                 db, self.config, agent_id, model=model, temperature=temperature, max_tokens=max_tokens)
             if isinstance(budget := (metadata or {}).get("tool_budget"), dict) and budget.get("max_seconds"):
-                metadata = {**metadata, "tool_budget": budget_with(budget, settings["model"])}
+                metadata = {**metadata, "tool_budget": await budget_with(db, self.config, budget, agent_id, settings["model"])}
             session = EngineChatSession(
                 **scoped,
                 id=session_id,

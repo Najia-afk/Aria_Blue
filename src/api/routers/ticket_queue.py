@@ -629,7 +629,7 @@ async def _claim_chat_entry(db: AsyncSession, entry_id: uuid.UUID, engine, assem
             metadata_json={
                 "origin": "api", "focus": payload.get("focus"), "persistent": True,
                 "tools_allowed": payload.get("tools") or [],
-                "tool_budget": budget_with(_delegation().DELEGATE_BUDGET, settings["model"]),
+                "tool_budget": await budget_with(db, engine.config, _delegation().DELEGATE_BUDGET, target, settings["model"]),
                 SESSION_STARTER_KEY: str(parent_id), CLASS_KEY: entry.request_class,
             },
             created_at=now, updated_at=now,

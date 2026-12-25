@@ -502,7 +502,12 @@ async def test_a_job_gets_the_time_of_the_slow_machine_that_may_answer_it(monkey
     monkeypatch.setattr(llm_gateway, "slow_start_seconds", lambda name: 900.0 if name == "nas" else 0.0)
     monkeypatch.setattr(llm_gateway, "load_catalog", lambda: {"models": {"cloud": {"retry_policy": {"quota_key": "q"}}}})
     row = SimpleNamespace(fallback_model=fallback, blocked_until=datetime.now(timezone.utc) + timedelta(seconds=blocked_for))
-    assert await llm_gateway.slow_start_of_agent(SimpleNamespace(get=AsyncMock(return_value=row)), None, "aria") == expected
+    db = SimpleNamespace(get=AsyncMock(return_value=row))
+    assert await llm_gateway.slow_start_of_agent(db, None, "aria") == expected
+
+    from aria_engine.chat_engine import budget_with
+    handed_on = await budget_with(db, None, {"max_iterations": 8, "max_seconds": 240}, "analyst", "cloud")
+    assert handed_on == {"max_iterations": 8, "max_seconds": 240 + (900 if expected[1] else 0)}
 
 
 @pytest.mark.asyncio
