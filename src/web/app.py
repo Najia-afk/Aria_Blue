@@ -39,9 +39,9 @@ def _family(label, *pages):
     return {'label': label, 'pages': pages}
 
 
-def _group(label, *families):
-    """A menu of the header. A page given on its own is a family of one: it has no strip."""
-    return {'label': label,
+def _group(icon, label, *families):
+    """A menu of the header. A page given on its own is a family of one: it has no strip. The icon is drawn beside the name."""
+    return {'label': label, 'icon': icon,
             'families': tuple(entry if 'pages' in entry else _family(entry['label'], entry) for entry in families)}
 
 
@@ -49,7 +49,7 @@ NAVIGATION = (
     _link('🏠 Home', '/'),
     _link('💬 Chat', '/chat/'),
     _group(
-        'Memory',
+        '🧠', 'Memory',
         _link('🔎 Search', '/memory-search'),
         _family(
             '🗂️ Browse',
@@ -80,7 +80,7 @@ NAVIGATION = (
         ),
     ),
     _group(
-        'Work',
+        '🎯', 'Work',
         _link('📖 Results to read', '/results'),
         _family(
             '🎫 Tickets',
@@ -104,7 +104,7 @@ NAVIGATION = (
         ),
     ),
     _group(
-        'Agents',
+        '🤖', 'Agents',
         _link('🤖 Agents', '/agents', '/agent-manager', '/operations/agents'),
         _family(
             '🧮 Models',
@@ -122,7 +122,7 @@ NAVIGATION = (
         ),
     ),
     _group(
-        'Operations',
+        '🛠️', 'Operations',
         _family(
             '🗺️ How she works',
             _link('🗺️ Architecture', '/architecture'),
@@ -143,11 +143,8 @@ NAVIGATION = (
         _link('🛡️ Security', '/security'),
         _link('📖 API docs', '/api/docs', target='_blank'),
     ),
-    _group(
-        'Settings',
-        _link('⚙️ Settings', '/settings'),
-        _link('✨ Soul & Identity', '/soul'),
-    ),
+    _link('⚙️ Settings', '/settings'),
+    _link('✨ Soul & Identity', '/soul'),
 )
 
 

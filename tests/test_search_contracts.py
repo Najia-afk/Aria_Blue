@@ -102,6 +102,27 @@ async def test_graph_backend_reads_what_the_skill_graph_search_answers_and_skill
     database = _database([])
     task = await knowledge.find_skill_for_task(request=None, task="send a message on telegram", limit=5, db=database)
     assert _patterns(database) == {"%send%", "%message%", "%telegram%"} and task["candidates"] == []
+    assert task["matched_by"] == "words"
+
+
+@pytest.mark.asyncio
+async def test_skill_for_task_gives_the_measured_nearness_and_the_tool_it_was_measured_on(monkeypatch):
+    import graph_sync
+    from aria_engine import tool_finder
+
+    skills = [{"_dir": "sandbox", "tools": [{"name": "run_code", "description": "Run code"}, {"name": "read_file"}]},
+              {"_dir": "telegram", "tools": [{"name": "telegram__send"}]}, {"_dir": "gone", "tools": [{"name": "x"}]}]
+    monkeypatch.setattr(graph_sync, "_read_skill_jsons", lambda: skills)
+    near = {"sandbox__run_code": 0.6123, "sandbox__read_file": 0.3, "telegram__send": 0.4, "gone__x": 0.5}
+    monkeypatch.setattr(tool_finder, "nearness", AsyncMock(return_value=near))
+    rows = [SimpleNamespace(properties={"directory": name}, to_dict=lambda name=name: {"id": name, "name": f"aria-{name}"}) for name in ("telegram", "sandbox")]
+    database = AsyncMock()
+    database.execute.return_value.scalars = lambda: SimpleNamespace(all=lambda: rows)
+    monkeypatch.setattr(knowledge, "_log_query", AsyncMock())
+    answer = await knowledge.find_skill_for_task(request=None, task="run a small program", limit=5, refresh=True, db=database)
+    assert answer["matched_by"] == "meaning"
+    assert [(c["name"], c["score"], c["tool"]) for c in answer["candidates"]] == [
+        ("aria-sandbox", 0.612, "sandbox__run_code"), ("aria-telegram", 0.4, "telegram__send")]
 
 
 @pytest.mark.asyncio

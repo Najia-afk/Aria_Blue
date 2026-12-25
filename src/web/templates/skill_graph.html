@@ -613,8 +613,8 @@ async function findSkillForTask() {
         }
         container.innerHTML = candidates.map(c => `
             <div class="search-result-item" onclick="focusNode('${esc(c.id)}')">
-                <span class="type-badge type-skill">${esc(c.match_type)}</span>
-                <strong>${esc(c.name)}</strong>
+                <span class="type-badge type-skill">${esc(Number.isFinite(c.score) ? `${Math.round(c.score * 100)}%` : c.match_type)}</span>
+                <strong>${esc(c.name)}</strong>${c.tool ? ` <small>${esc(c.tool)}</small>` : ''}
                 <div style="color: var(--text-muted); font-size: 0.7rem;">${esc(c.properties?.description?.substring(0, 60) || '')}</div>
             </div>
         `).join('');

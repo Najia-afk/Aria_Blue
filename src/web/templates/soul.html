@@ -61,6 +61,11 @@ main:has(.soul-page)>.container{max-width:none;padding:0}
 #soul-content :is(th,td){min-width:7ch;padding:8px 12px;border:1px solid var(--border-default);text-align:left;vertical-align:top;overflow-wrap:break-word}
 #soul-content th{background:var(--bg-tertiary);color:inherit;font-size:inherit;text-transform:none;letter-spacing:normal}
 #soul-content img{display:block;max-width:100%;height:auto;margin:0 auto 1em;border-radius:8px}
+/* A drawing often has black text and no ground of its own */
+#soul-content img[src$=".svg" i]{background:#fff}
+.soul-beside{margin-top:2.5em;padding-top:1em;border-top:1px solid var(--border-default)}
+.soul-beside figure{margin:0 0 1.5em}
+.soul-beside figcaption{text-align:center;font-size:14px;color:var(--text-secondary)}
 #soul-content hr{border:0;border-top:1px solid var(--border-default);margin:1.6em 0}
 .soul-empty{color:var(--text-secondary)}
 .soul-hidden{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
@@ -112,7 +117,7 @@ main:has(.soul-page)>.container{max-width:none;padding:0}
     const byId = id => document.getElementById(id);
     const FILES = 'files', READ = 'aria_soul_read', OPEN = 'aria_soul_open', KEPT = 2000, MOST = 200;
     const ROOTS = [['souvenirs', 'aria_souvenirs'], ['memories', 'aria_memories'], ['mind', 'aria_mind'], ['agents', 'aria_agents']];
-    const TEXT = /\.(md|txt|ya?ml|json|py|sh|toml|cfg|ini|log|csv|html|css|js)$/i, IMAGE = /\.(png|jpe?g|gif|webp)$/i;
+    const TEXT = /\.(md|txt|ya?ml|json|py|sh|toml|cfg|ini|log|csv|html|css|js)$/i, IMAGE = /\.(png|jpe?g|gif|webp|svg)$/i;
     const state = { groups: [], kinds: [], items: [], group: '', doc: '', asked: 0, trees: {}, filter: '', scrolled: {} };
 
     function node(tag, className, text) {
@@ -349,6 +354,30 @@ main:has(.soul-page)>.container{max-width:none;padding:0}
         });
         return page.content;
     }
+    function picture(root, path, alt) {
+        const drawn = node('img');
+        drawn.alt = alt;
+        drawn.src = image(root, path);
+        return drawn;
+    }
+    // The pictures in the folder of a document that it does not show itself: a ticket often only names what it drew.
+    async function beside(root, path, asked) {
+        await tree(root);
+        const folder = path.split('/').slice(0, -1).join('/'), text = byId('soul-content');
+        if (asked !== state.asked || !folder) return;
+        const shown = [...text.querySelectorAll('img')].map(drawn => drawn.getAttribute('src'));
+        const more = (state.trees[root].files || []).filter(item => IMAGE.test(item.path) && item.path.split('/').slice(0, -1).join('/') === folder
+            && !shown.includes(image(root, item.path))).slice(0, 12);
+        if (!more.length) return;
+        const box = node('section', 'soul-beside');
+        box.append(node('h2', '', more.length === 1 ? 'Picture in the same folder' : 'Pictures in the same folder'), ...more.map(item => {
+            const name = item.path.split('/').pop(), figure = node('figure'), caption = node('figcaption');
+            caption.append(link('', name, FILES, `${root}/${item.path}`));
+            figure.append(picture(root, item.path, name), caption);
+            return figure;
+        }));
+        text.append(box);
+    }
     async function read(moved) {
         const text = byId('soul-content'), bar = byId('soul-bar'), asked = ++state.asked, group = groupOf(state.group);
         text.className = '';
@@ -379,11 +408,9 @@ main:has(.soul-page)>.container{max-width:none;padding:0}
         if (moved) text.focus({ preventScroll: true });
         try {
             if (IMAGE.test(path)) {
-                const picture = node('img');
-                picture.alt = item?.title || path;
-                picture.addEventListener('error', () => { if (asked === state.asked) text.replaceChildren(said('The picture could not be read.')); });
-                picture.src = image(root, path);
-                text.replaceChildren(picture);
+                const drawn = picture(root, path, item?.title || path);
+                drawn.addEventListener('error', () => { if (asked === state.asked) text.replaceChildren(said('The picture could not be read.')); });
+                text.replaceChildren(drawn);
             } else {
                 const isMarkdown = /\.md$/i.test(path);
                 const response = await fetch(`${API_BASE_URL}/admin/files/${encodeURIComponent(root)}/${encoded(path)}${root === 'mind' && isMarkdown ? '?names=true' : ''}`);
@@ -391,7 +418,10 @@ main:has(.soul-page)>.container{max-width:none;padding:0}
                 if (!response.ok) throw new Error(response.status === 404 ? 'This document is not there. It may have been moved: look in All files.' : `The document could not be read (${response.status}).`);
                 const { content } = await response.json();
                 if (asked !== state.asked) return;
-                if (isMarkdown) text.replaceChildren(markdown(root, path, content, item?.kind === 'piece'));
+                if (isMarkdown) {
+                    text.replaceChildren(markdown(root, path, content, item?.kind === 'piece'));
+                    if (state.group === FILES) beside(root, path, asked);
+                }
                 else {
                     text.className = 'code';
                     const block = node('pre');

@@ -84,6 +84,10 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### 4.12.0 (25 December 2026)
+
+- Schema, rebuild, variables, compose file: nothing. Restart `aria-api` and `aria-web`, then `aria-engine` and `aria-brain`.
+
 ### 4.11.0 (25 December 2026)
 
 - Schema, rebuild: nothing. The compose file changed: recreate `aria-api` and `aria-engine` by name, then restart `aria-brain`, `aria-web` and `traefik`.

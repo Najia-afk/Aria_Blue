@@ -2,6 +2,7 @@
 Knowledge graph endpoints — entities, relations, traversal, search, query logging.
 """
 
+import asyncio
 import logging
 import uuid
 from collections import deque
@@ -569,6 +570,27 @@ async def who_can_do(
     return found
 
 
+async def _skills_by_meaning(task: str, limit: int) -> list[tuple[str, float, str]] | None:
+    """(skill folder, how near, its nearest tool), the nearest first, from the descriptions in the skills: the search Aria
+    uses herself (aria_engine/tool_finder.py). None while it gets ready after a start, or when its model is silent."""
+    from aria_engine import tool_finder
+    from graph_sync import _read_skill_jsons
+
+    tools = {}
+    for skill in await asyncio.to_thread(_read_skill_jsons):
+        for tool in skill.get("tools") or []:
+            name = tool["name"] if tool["name"].startswith(f"{skill['_dir']}__") else f"{skill['_dir']}__{tool['name']}"
+            tools[name] = {"function": {"name": name, "description": tool.get("description", "")}}
+    near = await tool_finder.nearness(task, tools) if tools else None
+    if near is None:
+        return None
+    best: dict[str, tuple[str, float, str]] = {}
+    for name in sorted(near, key=near.get, reverse=True):
+        folder = name.partition("__")[0]
+        best.setdefault(folder, (folder, round(near[name], 3), name))
+    return list(best.values())[:limit]
+
+
 # ── S4-02: Skill-for-task discovery ──────────────────────────────────────────
 
 @router.get("/knowledge-graph/skill-for-task")
@@ -579,13 +601,32 @@ async def find_skill_for_task(
     refresh: bool = False,
     db: AsyncSession = Depends(get_db),
 ):
-    """Find the best skill for a given task from the skill graph."""
+    """Find the best skills for a task: by meaning, each with its `score` (1: the same meaning) and its nearest `tool`.
+
+    By words, without a score, while the search by meaning is not ready; `matched_by` says which it was."""
     _sft_cache = get_shared_cache()
     _sft_generation = _sft_cache._entities.begin_refresh() if refresh else _sft_cache._entities.generation
     _sft_key = query_key("skill-for-task", task, limit)
     _sft_cached = None if refresh else _sft_cache._entities.get_with_metadata(_sft_key)
     if _sft_cached is not None:
         return _sft_cached
+
+    nearest = await _skills_by_meaning(task, limit)
+    if nearest is not None:
+        folder = SkillGraphEntity.properties["directory"].astext
+        rows = (await db.execute(select(SkillGraphEntity).where(
+            SkillGraphEntity.type == "skill", folder.in_([name for name, _, _ in nearest])))).scalars().all()
+        held = {(row.properties or {}).get("directory"): row for row in rows}
+        found = [{**held[name].to_dict(), "match_type": "meaning", "score": score, "tool": tool}
+                 for name, score, tool in nearest if name in held]
+        answer = {"task": task, "candidates": found, "count": len(found), "matched_by": "meaning"}
+        await _log_query(db, "skill_for_task", {"task": task}, len(found), request=request)
+        answer = cache_metadata(answer, _sft_cache._entities.ttl_seconds, cached=False)
+        if refresh:
+            _sft_cache._entities.put_after_refresh(_sft_generation, {_sft_key: answer})
+        else:
+            _sft_cache._entities.put(_sft_key, answer, expected_generation=_sft_generation)
+        return answer
 
     # S-160: by words, the entity that holds more of the task first (word_search.word_match)
     matches, score = word_match(
@@ -654,6 +695,7 @@ async def find_skill_for_task(
         "candidates": candidates[:limit],
         "count": len(candidates[:limit]),
         "tools_searched": len(tool_matches),
+        "matched_by": "words",
     }
     await _log_query(db, "skill_for_task", {"task": task}, len(candidates[:limit]), request=request)
     result_data = cache_metadata(result_data, _sft_cache._entities.ttl_seconds, cached=False)

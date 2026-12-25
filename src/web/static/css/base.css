@@ -229,7 +229,7 @@ nav {
 }
 
 /* In a narrower header the status is its dot; its words are the element's title */
-@media (max-width: 1400px) {
+@media (max-width: 1500px) {
     .api-status {
         padding: var(--space-sm);
     }
@@ -403,9 +403,9 @@ footer p {
     .grid-3 { grid-template-columns: repeat(2, 1fr); }
 }
 
-@media (max-width: 1200px) {
+@media (max-width: 1300px) {
     /* Phone, tablet, narrow window: the links collapse into the menu button.
-       The bar is two links and five groups (S-186) and fits from this width up;
+       The bar is four links and four groups with their icons and fits from this width up;
        the API status and the theme toggle stay in the header at every width.
        This is the only place where the width is written. */
     .nav-links {

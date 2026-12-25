@@ -112,6 +112,11 @@ def test_nothing_outside_a_root_and_no_attachment_is_listed_or_read(roots):
         assert refused.value.status_code == status
     picture = _run(admin.read_image_file("memories", "letters/pic.png"))
     assert picture.media_type == "image/png" and picture.headers["x-content-type-options"] == "nosniff"
+    # A drawing of hers may hold a script: a browser that opens the address runs none.
+    _write(roots, "memories/tickets/goal-1/chart.svg", "<svg><script>1</script></svg>")
+    drawing = _run(admin.read_image_file("memories", "tickets/goal-1/chart.svg"))
+    policy = drawing.headers["content-security-policy"]
+    assert drawing.media_type == "image/svg+xml" and "sandbox" in policy and "default-src 'none'" in policy and "script" not in policy
     _write(roots, "memories/letters/page.html", "<script>")
     with pytest.raises(HTTPException):
         _run(admin.read_image_file("memories", "letters/page.html"))
@@ -218,6 +223,20 @@ def test_on_a_desktop_the_page_is_wide_and_the_document_is_sanitised_with_its_pi
     page.locator(".soul-doc").click()
     page.wait_for_function("document.getElementById('soul-content').textContent === 'soul'")
     assert "/api/admin/files/mind/SOUL.md?names=true" in seen.requests and seen.errors == []
+
+
+def test_the_drawings_of_a_ticket_open_and_stand_under_its_result(page, soul):
+    ticket = "tickets/goal-1"
+    soul.api["/admin/files/memories"] = [{"path": f"{ticket}/{name}", "type": "file", "size": 9, "mtime": 0} for name in ("chart.svg", "result.md", "shot.png")]
+    soul.api[f"/admin/files/memories/{ticket}/result.md"] = {"path": f"{ticket}/result.md", "content": "<p>Done.</p><img src=shot.png>"}
+    seen = _open(page, soul, "dark", 1500, 900)
+    page.goto(page.url.split("/soul")[0] + f"/soul?group=files&doc=memories/{ticket}/result.md", wait_until="domcontentloaded")
+    page.wait_for_selector(".soul-beside img", state="attached")
+    base = f"/api/admin/files/image/memories/{ticket}"
+    assert [img.get_attribute("src") for img in page.locator("#soul-content img").all()] == [f"{base}/shot.png", f"{base}/chart.svg"]
+    page.locator(".soul-beside figcaption a").click()
+    page.wait_for_function("document.querySelectorAll('#soul-content > img').length === 1 || document.getElementById('soul-content').textContent.includes('could not be read')")
+    assert page.url.endswith(f"/soul?group=files&doc=memories/{ticket}/chart.svg") and f"{base}/chart.svg" in seen.requests
 
 
 def test_all_files_can_be_searched_and_remember_what_was_open(page, soul):

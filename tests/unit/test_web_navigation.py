@@ -132,7 +132,7 @@ def test_the_header_is_drawn_from_the_registry_and_base_html_types_no_link(dashb
     assert re.findall(r'<a href="([^"]+)"', header) == ["/"] + [href for href, _ in entries]
     assert [unescape(label) for label in re.findall(r'<a href="[^"]+"[^>]*>([^<]+)</a>', header)] == [label for _, label in entries]
     assert len(entries) <= MOST_ENTRIES < len(LINKS)
-    assert header.count('class="nav-dropdown"') == 5 and "section-label" not in header
+    assert header.count('class="nav-dropdown"') == 4 and "section-label" not in header
     source = (WEB / "templates" / "base.html").read_text(encoding="utf-8")
     assert re.findall(r'href="(/[a-z][^"]*)"', _header(source) + _strip(source)) == []
 
@@ -196,7 +196,10 @@ def test_agents_models_and_sessions_share_one_group_without_changing_other_group
     agents = GROUPS["Agents"]
     assert [family["pages"][0]["href"] for family in agents] == [
         "/agents", "/models", "/sessions", "/operations/focus/", "/skill-health"]
-    assert [family["pages"][0]["href"] for family in GROUPS["Settings"]] == ["/settings", "/soul"]
+    # Settings and Soul & Identity are links of the bar itself (the owner, 25 December), and every menu has its icon.
+    assert [link["href"] for link in BAR] == ["/", "/chat/", "/settings", "/soul"] and "Settings" not in GROUPS
+    icons = re.findall(r'data-icon="([^"]+)"', _header(dashboard.client.get("/soul").get_data(as_text=True)))
+    assert len(icons) == len(GROUPS) == len(set(icons)) and not any(icon.isalnum() for icon in icons)
     header = _header(dashboard.client.get("/models").get_data(as_text=True))
     for path in ("/agents", "/models", "/sessions", "/chat/"):
         assert header.count(f'href="{path}"') == 1

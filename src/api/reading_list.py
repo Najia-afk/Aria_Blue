@@ -12,7 +12,8 @@ from document_head import date_written, title_and_sentence
 
 _MOST_BYTES = 2_000_000     # a larger text is no document a person reads here
 _HEAD_CHARS = 8000
-IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp"}
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+          ".svg": "image/svg+xml"}
 
 
 def _kind_of(place: str, declared: dict) -> dict | None:

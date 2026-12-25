@@ -10,6 +10,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [4.12.0] — 2026-12-25 — Her drawings
+
+### Added
+- Soul & Identity shows SVG drawings, on a white ground, beside the PNG, JPEG, GIF and WebP it could show. Under a document opened from *All files* stand the
+  pictures of its folder, so the result of a ticket comes with what she drew for it. A drawing runs no script, also when its address is opened.
+- The menus of the header have an icon.
+
+### Changed
+- Soul & Identity and Settings are links of the header itself. The menu that held the two is gone.
+- Path Explorer and *Find Skill for Task* use the search by meaning Aria uses. They show how near each skill is as it was measured, and the tool it was
+  measured on. The numbers before were 100, 90, 80 by the place in the list. `GET /knowledge-graph/skill-for-task` gives `score`, `tool` and `matched_by`.
+
+---
+
 ## [4.11.0] — 2026-12-25 — Light at home
 
 ### Added

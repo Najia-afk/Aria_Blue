@@ -65,8 +65,8 @@ def _cosine(a: list[float], b: list[float]) -> float:
     return sum(x * y for x, y in zip(a, b, strict=True)) / size if size else 0.0
 
 
-async def ranked(query: str, tools: dict[str, dict[str, Any]], by_words: list[str]) -> list[str] | None:
-    """Every tool, the best first, by meaning joined with the order ``by_words``; None when meaning cannot be asked."""
+async def nearness(query: str, tools: dict[str, dict[str, Any]]) -> dict[str, float] | None:
+    """How near each tool is to a request, 1 for the same meaning; None when meaning cannot be asked."""
     from aria_engine.embeddings import EmbeddingError, embed_text
 
     if not warm(list(tools.values())):
@@ -76,7 +76,14 @@ async def ranked(query: str, tools: dict[str, dict[str, Any]], by_words: list[st
     except (EmbeddingError, asyncio.TimeoutError) as exc:
         logger.info("A tool is searched by words: %s", exc)
         return None
-    near = {name: _cosine(asked, _vectors[text_of(tool)]) for name, tool in tools.items()}
+    return {name: _cosine(asked, _vectors[text_of(tool)]) for name, tool in tools.items()}
+
+
+async def ranked(query: str, tools: dict[str, dict[str, Any]], by_words: list[str]) -> list[str] | None:
+    """Every tool, the best first, by meaning joined with the order ``by_words``; None when meaning cannot be asked."""
+    near = await nearness(query, tools)
+    if near is None:
+        return None
     points = {name: 1 / (RANK_OFFSET + place) for place, name in enumerate(sorted(near, key=near.get, reverse=True))}
     for place, name in enumerate(by_words):
         points[name] += WORDS_WEIGHT / (RANK_OFFSET + place)

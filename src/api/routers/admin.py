@@ -253,12 +253,18 @@ async def list_reading():
 
 @files_router.get("/admin/files/image/{kind}/{path:path}")
 async def read_image_file(kind: str, path: str):
-    """One image below a root of the file browser: png, jpg, gif or webp."""
+    """One image below a root of the file browser: png, jpg, gif, webp or svg.
+
+    An svg may hold a script. The page shows it as an image, where none runs; the policy says the same to a browser
+    that opens the address itself."""
     _, full = _file_below(kind, path)
     media = reading_list.IMAGES.get(os.path.splitext(full)[1].lower())
     if media is None:
         raise HTTPException(status_code=415, detail="Not an image the page shows")
-    return FileResponse(full, media_type=media, headers={"X-Content-Type-Options": "nosniff"})
+    return FileResponse(full, media_type=media, headers={
+        "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:; sandbox",
+    })
 
 
 @files_router.get("/admin/files/mind")
