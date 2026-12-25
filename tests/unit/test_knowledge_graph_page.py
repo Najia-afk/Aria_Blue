@@ -54,6 +54,7 @@ function harness(counts, graph, neighborhood) {
         document: {getElementById: element, addEventListener() {}, createElement: () => ({textContent: '', innerHTML: ''})},
         vis: {DataSet, Network},
         window: {cytoscape: () => ({on() {}, destroy() {}})},
+        AriaColours: {readable: colour => colour},
         fetch: async url => {
             requests.push(url);
             if (url.includes('/count')) return counts === null
