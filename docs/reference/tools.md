@@ -3,14 +3,14 @@
 
 Generated from the `skill.json` manifest of each skill in `aria_skills/` by `scripts/generate_reference_docs.py`; its `--check` mode fails when this page is out of date. [Back to the map](../index.md).
 
-387 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
+391 tools in 46 skills. A tool is called by the name `<skill>__<tool>`; the engine registers one when its handler can be imported.
 
 | Skill | Layer | Tools | Depends on | Status |
 |---|---|---|---|---|
 | `agent_manager` | 3 | 20 | `api_client`, `session_manager` | — |
 | `api_client` | 1 | 81 | — | — |
 | `brainstorm` | 3 | 8 | `api_client` | active |
-| `browser` | 2 | 5 | — | active |
+| `browser` | 2 | 9 | — | active |
 | `ci_cd` | 3 | 4 | `api_client` | active |
 | `community` | 3 | 7 | `api_client`, `social` | active |
 | `conversation_summary` | 3 | 2 | `api_client` | active |
@@ -188,7 +188,7 @@ Centralized HTTP client for all aria-api interactions. Use for activities, thoug
 
 ## browser
 
-Headless browser for web access — navigate, snapshot, screenshot, and scrape pages via the aria-browser (browserless/chrome) service.
+Headless browser for web access — navigate, snapshot, screenshot, and scrape pages, or open a page and click and type in it, via the aria-browser (browserless/chrome) service.
 
 | Tool | Arguments | What it does |
 |---|---|---|
@@ -197,6 +197,10 @@ Headless browser for web access — navigate, snapshot, screenshot, and scrape p
 | `browser__snapshot` | `url`*, `selectors` | Take a structured snapshot of a web page — extracts title, headings, links, meta tags, and visible text. More useful than raw HTML for understanding page content. |
 | `browser__screenshot` | `url`*, `full_page` | Capture a PNG screenshot of a web page. Returns a base64-encoded image. Useful for visual verification of page rendering. |
 | `browser__scrape` | `url`*, `elements`* | Extract specific elements from a web page by CSS selector. Returns text, HTML, and attributes for each matching element. Use for targeted data extraction. |
+| `browser__open_tab` | `url`* | Open a page that stays open, to walk through a site as a person does. Returns a page id (p1) and an outline: the text, and a ref such as [e5] for each link, button and field. Go on with browser__act.… |
+| `browser__act` | `page`*, `action`*, `target`, `value`, `say_yes` | Do one thing on an open page; returns the new outline. click, type (replaces what is in the field), select (an option of a list), press (a key), scroll, back, wait. Passwords, uploads, downloads and… |
+| `browser__look` | `page`*, `part`, `screenshot` | See what is on an open page now, with fresh refs. A long page comes in parts. You can also take a screenshot: it is saved in your files, and the answer gives its path and how many days it is kept. |
+| `browser__close_tab` | `page`* | Close an open page. With the last one the browser and its cookies are gone. |
 
 ## ci_cd
 

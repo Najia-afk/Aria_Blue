@@ -8,6 +8,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- Aria can walk through a web site with her own hands: open a page that stays open, click, type, choose, scroll, go back, take a screenshot
+  (`browser__open_tab`, `browser__act`, `browser__look`, `browser__close_tab`). Each chat gets a fresh private browser without logins, which closes
+  after some minutes without a call. Every request of a page is checked against the same address rules as before; screenshots are kept 14 days.
+
 ### Fixed
 - A job was cut off at its own time limit when a slow machine at home had to step in: it gets the time that machine needs to read the prompt.
 - A model you added on your own machine thought before every answer, for minutes on a slow one. Untick *Reasoning* on the Models page and it answers at once.

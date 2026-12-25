@@ -1134,6 +1134,17 @@ class ToolRegistry:
                 error_type=type(e).__name__,
             )
 
+    async def close(self) -> None:
+        """At the end of the process: a skill in use that holds something open (``cleanup``) lets go of it."""
+        for skill_name in sorted(self._initialized_skills):
+            cleanup = getattr(self._skill_instances.get(skill_name), "cleanup", None)
+            if cleanup is None:
+                continue
+            try:
+                await asyncio.wait_for(cleanup(), timeout=5)
+            except Exception as exc:
+                logger.warning("Skill %s not closed cleanly: %s", skill_name, type(exc).__name__)
+
     def list_tools(self) -> list[dict[str, str]]:
         """List all registered tools (for debugging)."""
         return [
