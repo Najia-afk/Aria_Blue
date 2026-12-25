@@ -12,8 +12,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Aria can walk through a web site with her own hands: open a page that stays open, click, type, choose, scroll, go back, take a screenshot
   (`browser__open_tab`, `browser__act`, `browser__look`, `browser__close_tab`). Each chat gets a fresh private browser without logins, which closes
   after some minutes without a call. Every request of a page is checked against the same address rules as before; screenshots are kept 14 days.
+- Aria can look at a picture (`vision__look_at`): a screenshot, a chart, a photo sent in the chat. Her own model looks when it sees, else the first that does;
+  from a model at home nothing goes to the cloud. The installer asks whether Strata or a server of yours reads pictures (`STRATA_VISION`, `OWN_MODEL_VISION`).
+- Aria can make a picture (`images__make`, `images__list`), an optional part that is off and not seen without a model that draws. The installer offers one
+  for the processor (stable-diffusion.cpp with FLUX.2 klein 4B, both under licences for commercial use); any server with `/v1/images/generations` can be
+  added on the Models page. 20 a day (`ARIA_IMAGES_PER_DAY`), kept 90 days. How, how fast and for which machine: `docs/operations/pictures.md`.
+
+### Changed
+- An agent may hold 32 skills instead of 30, so that the two new ones push out nothing.
 
 ### Fixed
+- The box *Vision* on the Models page had no effect: a picture was refused all the same. It decides now.
+- With `STRATA_VISION=on` the chat still refused pictures, because the catalog did not know. It follows the setting.
 - A job was cut off at its own time limit when a slow machine at home had to step in: it gets the time that machine needs to read the prompt.
 - A model you added on your own machine thought before every answer, for minutes on a slow one. Untick *Reasoning* on the Models page and it answers at once.
 

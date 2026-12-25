@@ -296,6 +296,10 @@ def summary(seen, answers, values):
         lines.append(f"Pictures: {'she can look at them' if looks_at_pictures(setup, {**env, **values}) else 'she cannot look at them'}")
     lines += [f"Port:     {name} = {values[name]} ({env[name]} is in use)" for name in PORTS if name in values]
     lines += [f"Note:     {reason}" for reason in misfits(setup, seen["facts"])]
+    have, more = seen["facts"].get("docker_ram_gb"), sum(seen["modules"][m].get("ram_gb", 0) for m in answers["modules"])
+    needs = (setup.get("needs") or {}).get("docker_ram_gb", 0) + more
+    if more and have is not None and have < needs:
+        lines.append(f"Note:     with the extras it takes {needs} GB of memory, Docker has {have}: while she draws, her other model may slow down or stop")
     if (setup.get("needs") or {}).get("key") == KEY and not answers.get("key") and not seen["has_key"]:
         lines.append(f"Note:     no OpenRouter key: she cannot answer before one stands on the line {KEY}= of {seen['env_file'].name}")
     return lines

@@ -393,7 +393,7 @@ services:
   # Optional model that draws, on the processor (stable-diffusion.cpp, MIT; FLUX.2 klein 4B, Apache-2.0).
   # The project publishes this image under a moving tag only, so it is pinned by digest. It holds a Vulkan
   # and a processor build: --backend cpu leaves the graphics card to the chat model.
-  # Measured with 8 threads of a desktop processor: 512x512 in 3 minutes with 4.6 GB of memory.
+  # Measured on a desktop processor: 512x512 in 6 minutes with 4 threads and 3 with 8, 4.5 GB of memory.
   aria-images:
     image: ghcr.io/leejet/stable-diffusion.cpp:master-vulkan@sha256:dc14eeb7bf7cb18b9fa86e3ea61aafbcdbd9f1afa1d9dd53c0d0be7eeeb4b2f8
     container_name: aria-images

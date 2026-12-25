@@ -146,6 +146,7 @@ def test_what_is_no_picture_of_hers_is_not_looked_at(world, path, status, says):
     ("home", {"home": ("local", False), "cloud": ("free", True), "eyes": ("local", True)}, "eyes"),
     ("cloud", {"cloud": ("free", False), "other": ("free", True), "eyes": ("local", True)}, "eyes"),
     ("cloud", {"cloud": ("free", False), "other": ("free", True)}, "other"),
+    ("gone", {"other": ("free", True)}, ""),                                      # where a model nobody knows runs is not known
     ("cloud", {"cloud": ("free", False), "dear": ("paid", True)}, ""),            # money is not spent unasked
     ("dear", {"dear": ("paid", True), "eyes": ("local", True)}, "dear"),          # her own model comes first
 ])

@@ -112,8 +112,9 @@ def test_she_looks_at_pictures_when_the_owner_says_so_and_a_choice_by_hand_stays
     assert env["OWN_MODEL_VISION"] == "on" and env["STRATA_VISION"] == "off"
 
 
-def test_the_model_that_draws_brings_its_tool_and_its_key_and_goes_again(run):
+def test_the_model_that_draws_brings_its_tool_and_its_key_and_goes_again(run, capsys):
     _, env = run("--modules", "image_server")
+    assert "it takes 34 GB of memory, Docker has 31" in capsys.readouterr().out
     assert set(env["ARIA_MODULES"].split(",")) == {"images", "image_server"} and "images" in env["COMPOSE_PROFILES"].split(",")
     assert env["ARIA_IMAGE_MODEL"] == "home_image" and len(env["IMAGES_API_KEY"]) > 30
     _, env = run("--modules", "images")

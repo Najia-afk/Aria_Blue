@@ -15,6 +15,7 @@
 #   settings         names in .env it needs to do anything
 #   needs_model      a type of model it needs (image). Without one in the catalog its skills are given to nobody
 #   brings           parts the installer switches on with it
+#   ram_gb           memory it takes beside the model of the setup: the installer says so when there is less
 #   image_model      what the installer writes as ARIA_IMAGE_MODEL: an entry of optional_models in models.yaml
 modules:
   rpg:
@@ -46,11 +47,12 @@ modules:
     needs_model: image
   image_server:
     title: A model that draws, on this computer
-    about: One more container (stable-diffusion.cpp with FLUX.2 klein 4B), on the processor only, so the card stays with the chat model. 5.2 GB to download, about 5 GB of memory while it draws and for five minutes after. Slow - 512x512 took 3 minutes on 8 threads of a desktop processor, a NAS takes longer.
+    about: One more container (stable-diffusion.cpp with FLUX.2 klein 4B), on the processor only, so the card stays with the chat model. 5.2 GB to download, about 5 GB of memory while it draws and for five minutes after. Slow - 512x512 took 6 minutes on 4 threads of a desktop processor and 3 minutes on 8, a NAS takes longer.
     default: false
     compose_profile: images
     brings: [images]
     image_model: home_image
+    ram_gb: 6
   monitoring:
     title: Charts of the machine
     about: Prometheus, Grafana and pgAdmin, three more containers.

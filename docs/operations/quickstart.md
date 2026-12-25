@@ -170,7 +170,11 @@ LM Studio, vLLM, llama.cpp, Ollama, a Strata of your own: whatever speaks the Op
 - **A NAS or mini PC without a graphics card:** llama.cpp in Docker (`ghcr.io/ggml-org/llama.cpp`), with `--ctx-size 131072 --parallel 1` and a key in `LLAMA_API_KEY`. Let the processor do the work (`--device none --threads` with two less than it has cores) and compare: on a Core Ultra 7 it wrote 20 tokens a second, the graphics built into it 8. Ollama has no key of its own: use it only where nobody else is in the network.
 - **Let the server keep her prompt.** Its start is the same in every new chat. With `--cache-disk` and a folder that stays, llama.cpp reads it once and takes it from the disk after that, also after a restart. Add `--checkpoint-min-step 1024`, or a part is read again.
 
-By hand these are `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY` and `OWN_MODEL_CONTEXT` in `stacks/brain/.env`. A second and a third server can be added on the Models page at any time, without the installer.
+By hand these are `OWN_MODEL_API_BASE`, `OWN_MODEL_NAME`, `OWN_MODEL_API_KEY`, `OWN_MODEL_CONTEXT` and `OWN_MODEL_VISION` in `stacks/brain/.env`. A second and a third server can be added on the Models page at any time, without the installer.
+
+### Pictures
+
+With Strata or a server of yours the installer asks whether she can look at pictures: what you send her, a screenshot, a chart. What it costs, and how she can *make* pictures: [pictures.md](pictures.md).
 
 **Docker sees too little memory on Windows?** It gets half of the computer. More is one file, `%UserProfile%\.wslconfig`, with `[wsl2]` and `memory=48GB`; then `wsl --shutdown` and start Docker Desktop again. That stops every container for a moment.
 
@@ -180,7 +184,7 @@ Choose before you use her for long. Ollama and MLX make different number codes f
 
 ## Extras
 
-Role play, public channels and market data are parts you can leave out. Switch them on the Modules page (Agents, Models, *Modules*). Off means: their agents, tools and jobs rest, and everything they made stays. Charts of the machine, traces and Tor are containers of their own: run the installer again for them.
+Role play, public channels, market data and making pictures are parts you can leave out. Switch them on the Modules page (Agents, Models, *Modules*). Off means: their agents, tools and jobs rest, and everything they made stays. The model that draws, charts of the machine, traces and Tor are containers of their own: run the installer again for them.
 
 ## Where a setting comes from
 

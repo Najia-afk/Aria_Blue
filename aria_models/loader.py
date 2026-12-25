@@ -521,7 +521,7 @@ def get_vision_model(own: str = "", catalog: dict[str, Any] | None = None) -> st
     own_id, models = normalize_model_id(own, catalog), catalog.get("models", {})
     if sees_images(models.get(own_id)):
         return own_id
-    at_home = (models.get(own_id) or {}).get("tier") == "local"
+    at_home = (models.get(own_id) or {"tier": "local"}).get("tier") == "local"  # a model nobody knows counts as one at home
     order = get_routing_config(catalog)["tier_order"]
     able = [(order.index(entry["tier"]), name) for name, entry in models.items()
             if sees_images(entry) and entry.get("enabled", True) and _key_is_set(entry) and entry.get("tier") in order

@@ -84,6 +84,13 @@ loopback address is what keeps a new dashboard private.
 
 ## Change sets
 
+### After 4.5.0 (unreleased)
+
+Take the new compose file, then recreate `litellm`, `aria-api`, `aria-engine` and `aria-brain`, and restart `aria-web`. No image has to be rebuilt, no schema step runs.
+
+- **Variables, all optional:** `OWN_MODEL_VISION`, `ARIA_IMAGE_MODEL`, `ARIA_IMAGES_PER_DAY`, `IMAGES_API_KEY`, `IMAGES_THREADS`, `IMAGES_MEM_LIMIT`. `STRATA_VISION` now reaches Aria too.
+- **Pictures** are switched on with the installer, or by hand: [docs/operations/pictures.md](docs/operations/pictures.md).
+
 ### 4.5.0 (25 December 2026)
 
 From 4.4.0: take the new compose file, then recreate `litellm`, `aria-browser`, `aria-api`, `aria-engine` and `aria-brain`, and restart `aria-web`. No image has to be rebuilt, no schema step runs.
