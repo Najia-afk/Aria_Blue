@@ -307,11 +307,11 @@ System health checks, self-diagnostics, and auto-recovery for Aria services.
 
 | Tool | Arguments | What it does |
 |---|---|---|
-| `health__check_system` | — | Check the skill process's Python, memory, disk, network, and environment. |
+| `health__check_system` | — | Check the skill process's Python, memory, disk, network, and environment; also says how old the last backup is (backup) and whether a provider refuses its key (provider_keys). |
 | `health__check_service` | `service`* | Read a service's /status entry; HTTP responses count as up even for errors. Moltbook currently maps to aria-web, not a Moltbook probe. |
 | `health__get_last_check` | — | Get the result of the last health check. |
 | `health__get_metrics` | — | Get this skill's inherited usage metrics, not system resource metrics. |
-| `health__get_full_status` | — | Combine service, scheduler, agent, skill health and historical heartbeat data. Failed or partial sources return failure with partial data and sanitized reasons; source completeness does not establish… |
+| `health__get_full_status` | — | Combine service, scheduler, agent, skill health and historical heartbeat data; also how old the last backup is and whether a provider refuses its key. Failed or partial sources return failure with pa… |
 
 ## hourly_goals
 

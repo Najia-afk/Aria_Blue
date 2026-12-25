@@ -15,7 +15,7 @@
   "tools": [
     {
       "name": "check_system",
-      "description": "Check the skill process's Python, memory, disk, network, and environment.",
+      "description": "Check the skill process's Python, memory, disk, network, and environment; also says how old the last backup is (backup) and whether a provider refuses its key (provider_keys).",
       "parameters": {
         "type": "object",
         "properties": {}
@@ -61,7 +61,7 @@
     },
     {
       "name": "get_full_status",
-      "description": "Combine service, scheduler, agent, skill health and historical heartbeat data. Failed or partial sources return failure with partial data and sanitized reasons; source completeness does not establish current LLM quota or circuit-breaker state.",
+      "description": "Combine service, scheduler, agent, skill health and historical heartbeat data; also how old the last backup is and whether a provider refuses its key. Failed or partial sources return failure with partial data and sanitized reasons; source completeness does not establish current LLM quota or circuit-breaker state.",
       "parameters": {
         "type": "object",
         "properties": {}

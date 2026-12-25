@@ -10,7 +10,10 @@ Use `health__<function>(<json_args>)` to call the registered tools:
 
 - `check_system`: checks the skill process's Python, memory, disk, network and
   environment; the network check contacts `https://httpbin.org/ip`. This is not
-  a check of every Aria service.
+  a check of every Aria service. `backup` says how old the last backup is, here
+  and on the NAS, and `provider_keys` whether a provider refuses its key. Both
+  are sentences of `GET /health/degraded`, or `not known`; they change neither
+  `overall_status` nor `checks`.
 - `get_last_check`: returns the last `check_system` result, or fails if none exists.
 - `check_service`: reads API `/status` and reports the requested service's
   entry. The manifest offers `database`, `ollama`, `litellm`, and `moltbook`;
@@ -35,13 +38,16 @@ Use `health__<function>(<json_args>)` to call the registered tools:
   `llm_circuit_breaker_open` fields are `null` and `llm_current_status` is
   `unknown` because current state is not established by this tool, even if
   sources are complete. Advice is informational, not an execution veto.
+  `backup` and `provider_keys` are the same two sentences as in `check_system`;
+  they are not counted in `sources`.
 
 ## API and service endpoints
 
 The API client uses the configured API base (normally ending in `/api`).
 `check_service` uses `GET /status`; `get_full_status` also uses
 `GET /schedule`, `/engine/agents`, `/skills/health/dashboard?hours=24`, and
-`/heartbeat?limit=20`. API routes `GET /health` and `GET /status/{service_id}`
+`/heartbeat?limit=20`; both `check_system` and `get_full_status` use
+`/health/degraded`. API routes `GET /health` and `GET /status/{service_id}`
 also exist, but these tools do not call them.
 
 `/status` probes the service URLs configured in `src/api/config.py` and checks

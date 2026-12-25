@@ -649,6 +649,14 @@ with Aria as PO. She responded with full acceptance criteria for each issue.
 - **Do not restart the API while a job shows as running.** I waited, the status
   did not clear, and I restarted anyway: that work cycle was lost.
 
+### 25 December 2026: a key that expired, a backup that did not run
+
+- **A path in the environment is not a mount.** `aria-api` had `ARIA_INSTANCE_PATH=/instance` and no such folder, and a page of the
+  documentation said it had. Reading a missing report as "none yet" hid it. Look with `docker inspect` before building on a mount.
+- **A block that ends by itself is not the end of its cause.** A refused key was held back for an hour at a time; after the hour nothing said
+  "refused" any more. What the owner has to repair is kept until it is seen to work again.
+- **bash 3.2 ends with 0 after an unset variable when there is an EXIT trap.** A trap that is only meant to report has to keep the failure.
+
 ## Planning, reviews and sub-agents
 
 ### Sprint Planning (v1.2 — 2026-02-10, historical)

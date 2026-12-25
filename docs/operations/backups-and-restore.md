@@ -90,6 +90,31 @@ For the database part of a restore drill, load `aria_warehouse.sql.gz` into a
 throwaway `pgvector` container with `--network none`, using the actual application
 database name. Complete the matched recovery preflight above as well.
 
+## Did it run? The report of each run
+
+At the end of every run, also a failed one, the script writes `instance/backup_report.json` (the folder of
+`ARIA_INSTANCE_DIR` when that is set). It holds one part for the local snapshot and one for the NAS: the last success
+(time, name of the run, bytes) and the last failure (time, one short reason), and whether the copy of the settings is
+encrypted. It holds no path, address, user or key. A report that cannot be written never fails a backup.
+
+`GET /health/degraded` reads it and gives each part a state:
+
+| State | Meaning | Home page |
+|---|---|---|
+| `ok` | The newest good copy is at most 36 hours old | nothing |
+| `old` | It is older: the job no longer runs | red: "No backup for 3 days." or "The backup did not reach the NAS since ..." |
+| `failed` | The last run failed | red without a good copy in time, else amber, with the reason |
+| `unknown` | Nothing is recorded | nothing; System health says once how to begin |
+
+The 36 hours are `retention.backups.old_after_hours` in `aria_models/workspace.yaml`. **Operations > System health** always
+shows both parts, and Aria reads the same sentences with her health tool. The same answer says which provider refuses its key.
+
+- **To begin**, let the script run every night: the two agents above, or the rendered units of
+  [OPERATOR_COMMANDS.md](../OPERATOR_COMMANDS.md). The first run writes the report. Nothing else is needed.
+- A run that is killed at once (power loss) writes nothing. It is seen when the last good copy becomes old.
+- The copy that `scripts/aria_backup_rotate.sh` makes to `BACKUP_DEST_DIR` is not in the report, only `--nas-only` is.
+- The API sees the folder at `/instance`. An `aria-api` that was created before this mount existed says `unknown` until it is recreated.
+
 ## Semantic memory and index maintenance
 
 Removing a normal engine session from the live session list first archives its session and

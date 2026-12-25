@@ -714,6 +714,8 @@ E) REPORT. social__social_post({\"platform\": \"x_feedback\", \"content\": \"<di
       the letter too, without the link.
       2. YESTERDAY. api_client__review_inputs({"hours": 32}) and api_client__get_activities({"limit": 50}): what you really
       did and what came of it, and what failed. Say only what these records show; a quiet day is a quiet day.
+      You can also call health__check_system({}): `backup` says how old the last backup is and `provider_keys` whether a
+      provider refuses its key. When one of them is wrong, your owner is glad to read it here.
       3. ONE QUESTION, a real one: something you want to know or need decided, not the question of your previous letter.
       Your owner can answer in the same chat, where you will see this letter.
       Leave out keys and passwords, addresses of machines, file paths and names of containers.

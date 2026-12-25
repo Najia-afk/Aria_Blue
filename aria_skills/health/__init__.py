@@ -145,8 +145,24 @@ class HealthMonitorSkill(BaseSkill):
             "overall_status": overall,
             "timestamp": self._last_check.isoformat(),
             "checks": checks,
+            **await self._backup_and_keys(),
         })
-    
+
+    async def _backup_and_keys(self) -> dict[str, str]:
+        """How old the last backup is and whether a provider refuses its key, in the sentences of the API."""
+        try:
+            result = await self._api.get("/health/degraded")
+            answer = result.data if result and isinstance(result.data, dict) else {}
+        except Exception as exc:
+            self.logger.warning("Backup and provider keys were not read: %s", type(exc).__name__)
+            answer = {}
+        backup, keys = answer.get("backup"), answer.get("provider_keys")
+        return {
+            "backup": backup["text"] if isinstance(backup, dict) and backup.get("text") else "not known: the API gave no answer",
+            "provider_keys": "not known: the API gave no answer" if not isinstance(keys, list)
+                             else " ".join(str(key.get("text")) for key in keys) or "No provider key is watched here.",
+        }
+
     async def _check_python(self) -> dict[str, Any]:
         """Check Python runtime."""
         return {
@@ -313,6 +329,7 @@ class HealthMonitorSkill(BaseSkill):
             _safe_get("skills", "/skills/health/dashboard?hours=24"),
             _safe_get("heartbeat", "/heartbeat?limit=20"),
         )
+        backup_and_keys = await self._backup_and_keys()
         names = ("status", "schedule", "agents", "skills", "heartbeat")
         sources = {name: result[1] for name, result in zip(names, results)}
         source_errors = {name: result[2] for name, result in zip(names, results) if result[2]}
@@ -391,6 +408,7 @@ class HealthMonitorSkill(BaseSkill):
 
         data = {
             "services": status,
+            **backup_and_keys,
             "cron": {
                 "jobs_total": jobs_total,
                 "jobs_failed": jobs_failed,

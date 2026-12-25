@@ -432,3 +432,39 @@ def test_health_metrics_are_inherited_usage_metrics(health_skill):
     assert metrics["use_count"] == 0
     assert "error_count" in metrics
 
+
+
+# ---------------------------------------------------------------------------
+# How old the last backup is, and whether a provider refuses its key
+# ---------------------------------------------------------------------------
+
+NOT_KNOWN = "not known: the API gave no answer"
+
+
+@pytest.mark.asyncio
+async def test_both_health_tools_repeat_what_the_api_says_of_the_backup_and_the_keys(health_skill, status_responses):
+    status_responses["/health/degraded"] = SkillResult.ok({
+        "degraded": False, "backup": {"text": "No backup for 3 days."},
+        "provider_keys": [{"text": "The key for one is refused."}, {"text": "No refusal of the key for two."}]})
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = lambda path: status_responses[path]
+    for result in (await health_skill.check_system(), await health_skill.get_full_status()):
+        assert result.success
+        assert result.data["backup"] == "No backup for 3 days."
+        assert result.data["provider_keys"] == "The key for one is refused. No refusal of the key for two."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("answer", [SkillResult.fail("HTTP 503"), SkillResult.ok({"degraded": False}), RuntimeError("no way")])
+async def test_an_api_that_does_not_say_makes_neither_tool_fail_and_nothing_is_claimed(health_skill, status_responses, answer):
+    def get(path):
+        if path != "/health/degraded":
+            return status_responses[path]
+        if isinstance(answer, Exception):
+            raise answer
+        return answer
+
+    health_skill._api = AsyncMock()
+    health_skill._api.get.side_effect = get
+    for result in (await health_skill.check_system(), await health_skill.get_full_status()):
+        assert result.success and result.data["backup"] == result.data["provider_keys"] == NOT_KNOWN
