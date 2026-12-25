@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ## [Unreleased]
 
 ### Fixed
+- White mode: the chosen page number, the labels of the memory explorer and the amber figures of the diagram can be read.
 - A model at home that needed more than ten minutes never answered: the library and LiteLLM each gave up after ten minutes and started again, twice, and what
   was given up kept the machine busy. It is asked once, with the time set in `LLM_LOCAL_TIMEOUT_SECONDS`.
 

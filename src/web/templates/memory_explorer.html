@@ -424,7 +424,7 @@ function hashHue(text) {
 
 function chipStyleFromText(text, alpha = 0.18) {
     const hue = hashHue(text);
-    return `background: hsla(${hue}, 85%, 58%, ${alpha}); border: 1px solid hsla(${hue}, 85%, 62%, 0.46); color: hsl(${hue}, 88%, 78%);`;
+    return `background: hsla(${hue}, 85%, 58%, ${alpha}); border: 1px solid hsla(${hue}, 85%, 62%, 0.46); color: hsl(${hue}, 88%, var(--tint-text-l, 78%));`;
 }
 
 async function loadStats() {

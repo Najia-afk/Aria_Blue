@@ -106,7 +106,7 @@
             if (given && given.a < 0.4) {   // the tint under a line, or an outline in transparent white
                 return luminance(given.rgb) > 0.8 ? `rgba(15, 23, 42, ${Math.max(given.a, 0.15).toFixed(2)})` : colour;
             }
-            return readable(given ? write(given.rgb, Math.max(given.a, 0.85)) : colour, SHAPE);
+            return readable(given ? write(given.rgb, Math.max(given.a, 0.95)) : colour, SHAPE);
         };
         for (const set of chart.config._config.data?.datasets || []) {
             for (const key of ['borderColor', 'backgroundColor', 'pointBackgroundColor', 'pointBorderColor']) adapt(set, set, key, shape);
