@@ -578,6 +578,13 @@ async def lifespan(app: FastAPI):
                 pass
         print("🛑 Background tasks stopped (auto-scorer + session-cleanup + ghost-purge + cron-cleanup + working-memory clean-up + goals-board settling)")
 
+        # The pages she left open in the browser are closed.
+        try:
+            if registry := getattr(app.state, "tool_registry", None):
+                await registry.close()
+        except Exception as exc:
+            _logger.warning("Skills not closed at shutdown: %s", type(exc).__name__)
+
         # 16-R: the writer stops and what is still queued is written, before the engine goes.
         await request_log.stop(request_log_task, _request_log_sessions)
 
