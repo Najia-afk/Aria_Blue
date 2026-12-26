@@ -1324,6 +1324,7 @@ class EngineScheduler:
                         "content": enriched_payload,
                         "enable_thinking": False,
                         "enable_tools": True,
+                        "ends_with_caller": True,
                     },
                     headers=_headers,
                 ) as msg_resp:

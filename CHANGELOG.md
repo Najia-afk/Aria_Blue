@@ -21,6 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   slow models at home most. The Stop button still ends it.
 - A model at home read the whole prompt again at every work cycle, minutes each time: what was recalled for the turn stood behind the operator notice, in
   the part that should stay the same. It now stands before the question, as the clock does.
+- A job that ran out of time was counted as failed and worked on unseen, beside its own second try. Its turn is stopped now (`ends_with_caller`).
 
 ---
 

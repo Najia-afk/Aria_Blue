@@ -14,6 +14,7 @@ WebSocket:
 
 All endpoints use the native aria_engine modules.
 """
+import asyncio
 import logging
 from collections import Counter
 from typing import Any
@@ -76,12 +77,33 @@ class SendMessageRequest(BaseModel):
     attachment_ids: list[str] = Field(default_factory=list)
     enable_thinking: bool = Field(default=False, description="Request reasoning tokens")
     enable_tools: bool = Field(default=True, description="Allow tool calling")
+    ends_with_caller: bool = Field(default=False, description="Stop the turn when the caller hangs up: a job whose time is over")
 
     @model_validator(mode="after")
     def has_content(self):
         if not self.content.strip() and not self.attachment_ids:
             raise ValueError("A message or attachment is required.")
         return self
+
+
+async def _while_caller_waits(request: Request, turn):
+    """The result of ``turn``, which is stopped when the caller hangs up: nobody would read it, and it keeps a model busy."""
+    async def hung_up():
+        while (await request.receive())["type"] != "http.disconnect":
+            pass
+
+    work, gone = asyncio.ensure_future(turn), asyncio.ensure_future(hung_up())
+    try:
+        await asyncio.wait({work, gone}, return_when=asyncio.FIRST_COMPLETED)
+        if work.done():
+            return work.result()
+        logger.info("The caller of a turn hung up: the turn is stopped")
+        work.cancel()
+        await asyncio.wait({work})
+        raise HTTPException(status_code=499, detail="The caller hung up; the turn was stopped.")
+    finally:
+        work.cancel()
+        gone.cancel()
 
 
 class BackgroundDelegationRequest(BaseModel):
@@ -1108,13 +1130,14 @@ async def send_message(
             async with engine._db_factory() as db:
                 await attachment_session(db, request, session_id, write=False)
         with turn_started_from(session_id, await calling_session_class(request)), turn_running(session_id):
-            response: ChatResponse = await engine.send_message(
+            turn = engine.send_message(
                 session_id=session_id,
                 content=body.content,
                 enable_thinking=body.enable_thinking,
                 enable_tools=body.enable_tools,
                 **({"attachment_ids": body.attachment_ids} if body.attachment_ids else {}),
             )
+            response: ChatResponse = await (_while_caller_waits(request, turn) if body.ends_with_caller else turn)
         if await _is_kept_from(response, request):
             return SendMessageResponse(
                 message_id=response.message_id, session_id=response.session_id, content=ANSWER_AT_HOME,

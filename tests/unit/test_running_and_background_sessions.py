@@ -286,3 +286,34 @@ def test_a_closed_page_does_not_end_the_answer_and_the_stop_button_does(code, ke
     manager._validate_session, manager._handle_message = valid, turn
     asyncio.run(asyncio.wait_for(manager.handle_connection(Socket(), "s-1"), 5))
     assert stored == (["the whole answer"] if kept else []) and not manager._session_locks["s-1"].locked()
+
+
+@pytest.mark.parametrize("hangs_up", [True, False])
+def test_the_turn_of_a_job_whose_time_is_over_is_stopped(hangs_up):
+    from fastapi import HTTPException
+
+    from routers.engine_chat import _while_caller_waits
+
+    ended = []
+
+    async def turn():
+        try:
+            await asyncio.sleep(0.05 if not hangs_up else 30)
+            return "the answer"
+        except asyncio.CancelledError:
+            ended.append("stopped")
+            raise
+
+    async def receive():
+        await asyncio.sleep(0.01 if hangs_up else 30)
+        return {"type": "http.disconnect"}
+
+    async def ask():
+        return await asyncio.wait_for(_while_caller_waits(SimpleNamespace(receive=receive), turn()), 5)
+
+    if hangs_up:
+        with pytest.raises(HTTPException) as said:
+            asyncio.run(ask())
+        assert said.value.status_code == 499 and ended == ["stopped"]
+    else:
+        assert asyncio.run(ask()) == "the answer" and ended == []
