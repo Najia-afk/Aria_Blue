@@ -254,7 +254,7 @@ def steady_first(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     of the instructions made it read all of them, with the tools, again: a quarter of an hour on a processor. The
     operator's notice stays: it says of itself that it stands in the instructions.
     """
-    from aria_engine.operator_notice import _LABEL_START, SEPARATOR
+    from aria_engine.operator_notice import _END, _LABEL_START, SEPARATOR
     from aria_engine.prompts import CONTEXT_HEADING
 
     first = messages[0] if messages else {}
@@ -265,9 +265,16 @@ def steady_first(messages: list[dict[str, Any]]) -> list[dict[str, Any]]:
     steady, mark, changing = text.partition(SEPARATOR + CONTEXT_HEADING)
     if not mark:
         return messages
-    parts = (CONTEXT_HEADING + changing).split(SEPARATOR)
-    notice = [part for part in parts if part.startswith(_LABEL_START)]
-    now = "[From the server, for this turn]\n" + SEPARATOR.join(part for part in parts if part not in notice) + "\n[End]\n\n"
+    notice, rest = [], []
+    for part in (CONTEXT_HEADING + changing).split(SEPARATOR):
+        if part.startswith(_LABEL_START):
+            # What was recalled for this turn stands right behind the last line of the notice, without a separator.
+            body, end, behind = part.partition(f"\n({_END}")
+            last, _, part = behind.partition("\n")
+            notice.append(body + end + last)
+        if part.strip():
+            rest.append(part.strip("\n"))
+    now = "[From the server, for this turn]\n" + SEPARATOR.join(rest) + "\n[End]\n\n"
     said = messages[asked]["content"]
     said = [{"type": "text", "text": now}, *said] if isinstance(said, list) else now + str(said or "")
     moved = list(messages)

@@ -19,6 +19,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - While no model can take the work, a cycle is skipped. It was started and counted as failed. `GET /engine/allowance` names the paused models.
 - An answer in the chat goes on when its page is closed, reloaded or loses the connection, and is there at the next look. It was thrown away, which hit
   slow models at home most. The Stop button still ends it.
+- A model at home read the whole prompt again at every work cycle, minutes each time: what was recalled for the turn stood behind the operator notice, in
+  the part that should stay the same. It now stands before the question, as the clock does.
 
 ---
 

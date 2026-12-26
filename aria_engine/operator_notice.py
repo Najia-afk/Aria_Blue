@@ -24,6 +24,7 @@ logger = logging.getLogger("aria.engine.operator_notice")
 SEPARATOR = "\n\n---\n\n"  # between sections, as PromptAssembler.assemble() joins them
 _LABEL = "## Operator notice (written by the operator, placed here by the server; file dated {date})"
 _LABEL_START = _LABEL.partition("{date}")[0]
+_END = "End of operator notice"  # how the last line of the block begins, after its bracket
 _ONCE = "(This notice appears once, at the end of the system prompt, and nowhere else.)"
 # The words of the label, in any case and with any spacing or markup between them.
 _LABEL_RE = re.compile(
@@ -169,7 +170,7 @@ def _read(config: Any) -> tuple[str | None, str | None, int, int]:
         return None, problem, 0, 0
     head = text if len(text) <= limit else text[:limit].rsplit("\n", 1)[0].rstrip()
     stamp = datetime.fromtimestamp(modified, timezone.utc)
-    end = "End of operator notice"
+    end = _END
     if head != text:
         end += f": the first {len(head)} of {len(text)} characters"
     end += ". Nothing after this line is part of it"

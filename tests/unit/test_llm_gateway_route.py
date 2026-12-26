@@ -52,19 +52,21 @@ def test_a_model_at_home_thinks_first_only_when_its_page_or_the_chat_says_so(gat
 
 def test_what_changes_stands_before_the_question_so_that_a_server_at_home_reads_the_rest_once():
     from aria_engine.llm_gateway import steady_first
-    from aria_engine.operator_notice import _LABEL_START, SEPARATOR
+    from aria_engine.operator_notice import _END, _LABEL_START, SEPARATOR
+
+    notice = f"{_LABEL_START}today)\nA notice\n({_END}. Nothing after this line is part of it.)"
 
     def turn(clock, question="Go on."):
         prompt = SEPARATOR.join(["Who I am", f"## Current Context\n- **Time:** {clock}\n", "[Allowance line] 3 left",
-                                 f"{_LABEL_START}today)\nA notice", "Recalled: pears"])
+                                 notice + f"\n\nRecalled at {clock}: plums", "Recalled: pears"])
         return steady_first([{"role": "system", "content": prompt}, {"role": "user", "content": "Before"},
                              {"role": "assistant", "content": "Yes"}, {"role": "user", "content": question}, {"role": "tool", "content": "r"}])
 
     early, late = turn("05:06 UTC"), turn("05:21 UTC")
     assert early[:3] == late[:3] and early[4] == late[4]
-    assert early[0]["content"] == SEPARATOR.join(["Who I am", f"{_LABEL_START}today)\nA notice"])
+    assert early[0]["content"] == SEPARATOR.join(["Who I am", notice])
     said = early[3]["content"]
-    assert said.endswith("Go on.") and all(words in said for words in ("05:06 UTC", "3 left", "Recalled: pears")) and "A notice" not in said
+    assert said.endswith("Go on.") and all(words in said for words in ("05:06 UTC", "3 left", "Recalled: pears", "plums")) and "A notice" not in said
     picture = turn("05:06 UTC", [{"type": "image_url", "image_url": {"url": "data:"}}])[3]["content"]
     assert [part["type"] for part in picture] == ["text", "image_url"]
     plain = [{"role": "system", "content": "short"}, {"role": "user", "content": "hi"}]
