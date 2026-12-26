@@ -406,6 +406,9 @@ class Choices(BaseModel):
     stand_in_when: list[str] | None = Field(default=None, description="When the fallbacks step in: quota, key, timeout, error")
     timeout: float | None = Field(default=None, ge=5, le=1800, description="Seconds for one answer of a cloud model")
     retries: int | None = Field(default=None, ge=0, le=5, description="How often a cloud model that was too slow is asked again")
+    pause_after: int | None = Field(default=None, ge=1, le=50, description="Failures in a row after which a model is left alone")
+    pause_minutes: float | None = Field(default=None, ge=0.5, le=1440, description="The first pause; twice as long each time it fails again")
+    pause_max_minutes: float | None = Field(default=None, ge=0.5, le=1440, description="The longest pause")
     reset: bool = False
 
 

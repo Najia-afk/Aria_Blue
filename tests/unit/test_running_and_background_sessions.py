@@ -243,3 +243,46 @@ def test_a_busy_session_answers_a_socket_message_at_once_and_keeps_the_socket_op
     assert [(m["type"], m.get("code"), m.get("client_message_id")) for m in said] == [
         ("error", "session_busy", "m-1"), ("pong", None, None)]
     assert taken == ([] if held_by == "a turn of another connection" else ["hello"])
+
+
+@pytest.mark.parametrize("code, kept", [(1001, True), (1006, True), (4000, False)], ids=["reloaded", "lost", "stop-button"])
+def test_a_closed_page_does_not_end_the_answer_and_the_stop_button_does(code, kept):
+    import json
+
+    from starlette.websockets import WebSocketDisconnect, WebSocketState
+
+    from aria_engine.streaming import StreamManager
+
+    stored = []
+
+    class Socket:
+        client_state = WebSocketState.CONNECTED
+        waiting = [{"type": "message", "content": "hello"}]
+
+        async def accept(self):
+            pass
+
+        async def receive_text(self):
+            return json.dumps(self.waiting.pop(0))
+
+        async def send_text(self, text):
+            raise WebSocketDisconnect(code=1006)
+
+        async def receive(self):
+            return {"type": "websocket.disconnect", "code": code}
+
+    manager = StreamManager.__new__(StreamManager)
+    manager._active_connections, manager._session_locks = {}, {}
+    manager.config = SimpleNamespace(ws_ping_interval=60)
+
+    async def valid(_session_id):
+        pass
+
+    async def turn(websocket, **_message):
+        for word in ("a", "b"):
+            await manager._send_json(websocket, {"type": "content", "content": word})
+        stored.append("the whole answer")
+
+    manager._validate_session, manager._handle_message = valid, turn
+    asyncio.run(asyncio.wait_for(manager.handle_connection(Socket(), "s-1"), 5))
+    assert stored == (["the whole answer"] if kept else []) and not manager._session_locks["s-1"].locked()

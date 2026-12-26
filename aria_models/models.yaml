@@ -37,6 +37,11 @@ routing:
   # When the models under `fallbacks` step in: quota = its requests are used up, key = its key is refused,
   # timeout = too slow, also after the retries, error = anything else went wrong.
   stand_in_when: [quota, key, timeout, error]
+  # A model that gave no answer `pause_after` times in a row is left alone: each model for itself. One request then asks
+  # whether it is back; if not, the next pause is twice as long. The owner's own chat may always ask.
+  pause_after: 3
+  pause_minutes: 5        # the first pause
+  pause_max_minutes: 60   # the longest one
 
 # Select one configured implementation per task. A setup (below) may select another.
 task_models:

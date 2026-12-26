@@ -32,7 +32,7 @@ from litellm import acompletion, token_counter
 
 from aria_engine import guard_events
 from aria_engine.catalog_overlay import SERVICE_PREFIX
-from aria_engine.allowance import KEY_REFUSED, KEY_REFUSED_TEXT, REFUSED_KIND, Allowance, ask_provider, guard_line, turn_class
+from aria_engine.allowance import KEY_REFUSED, KEY_REFUSED_TEXT, OPERATOR_CHAT, REFUSED_KIND, Allowance, ask_provider, guard_line, turn_class
 from aria_engine.config import AT_HOME, NO_STAND_IN, EngineConfig
 from aria_engine.env import env
 from aria_engine.circuit_breaker import CircuitBreaker
@@ -314,7 +314,7 @@ class LLMGateway:
     def __init__(self, config: EngineConfig, db_engine: "AsyncEngine | None" = None):
         self.config = config
         self._db_engine = db_engine          # set via initialize() at boot
-        self._cb = CircuitBreaker(name="llm", threshold=5, reset_after=30.0)
+        self._breakers: dict[str, CircuitBreaker] = {}   # one for each model: a dead one holds back no other
         self._latency_samples: list[float] = []
         self._spend_cache: tuple[float, float] | None = None  # (monotonic_ts, spend_usd)
         self._quota_blocked_until: dict[str, float] = {}          # wall-clock end of a block, per quota key
@@ -330,18 +330,12 @@ class LLMGateway:
         litellm.drop_params = True  # Don't fail on unsupported params
 
     async def initialize(self, db_engine: "AsyncEngine") -> None:
-        """Restore persisted circuit-breaker state from DB.
-
-        Call once after construction to hydrate ``self._cb`` from
-        ``aria_engine.circuit_breaker_state``.  Non-fatal — failures are
-        logged and the gateway continues with a fresh (closed) CB.
-        """
+        """Take the pauses of the models and the quota blocks from before the restart. Non-fatal."""
         self._db_engine = db_engine
         try:
-            self._cb = await CircuitBreaker.restore(
-                "llm", db_engine, threshold=5, reset_after=30.0
-            )
-            logger.info("LLM circuit breaker restored from DB: %s", self._cb)
+            for name in self._build_model_candidates(None):
+                self._breakers[name] = await CircuitBreaker.restore(f"llm:{name}", db_engine)
+            logger.info("LLM circuit breakers restored from DB: %s", list(self._breakers.values()))
         except Exception as exc:
             logger.warning("CB restore failed (non-fatal), using fresh CB: %s", exc)
         try:
@@ -350,12 +344,49 @@ class LLMGateway:
             logger.warning("Quota block restore failed (non-fatal): %s", exc)
         await self.allowance.start(db_engine)
 
-    async def _cb_persist(self) -> None:
-        """Fire-and-forget helper — persist circuit-breaker state to DB."""
+    def _breaker(self, model: str) -> CircuitBreaker:
+        """The breaker of one model, with the numbers of ``routing`` that are in force now."""
+        name, rule = normalize_model_id(model), get_routing_config()
+        breaker = self._breakers.setdefault(name, CircuitBreaker(name=f"llm:{name}"))
+        breaker.threshold = int(rule["pause_after"])
+        breaker.reset_after, breaker.longest = (float(rule[key]) * 60 for key in ("pause_minutes", "pause_max_minutes"))
+        return breaker
+
+    def _awake(self, candidates: list[str]) -> list[str]:
+        """The candidates without the ones that are paused because they gave no answer several times in a row.
+
+        The next one steps in only when routing.stand_in_when names a failure as a reason. The owner's own
+        chat asks a paused model when nobody else is left: that request says whether it is back.
+        """
+        awake = [name for name in candidates if not self._breaker(name).is_open()]
+        if awake and awake[0] != candidates[0] and not {"timeout", "error"} & set(get_routing_config()["stand_in_when"]):
+            awake = []
+        return awake or (candidates[:1] if turn_class() == OPERATOR_CHAT else [])
+
+    def paused(self) -> dict[str, float]:
+        """The models of the general work that are paused now, and the epoch second at which each is asked again."""
+        left = {name: self._breaker(name).seconds_left for name in self._build_model_candidates(None)}
+        return {name: _wall_clock() + seconds for name, seconds in left.items() if seconds}
+
+    def nobody_until(self) -> float:
+        """The epoch second at which general work can be asked for again; 0.0 when a model can take it now."""
+        names, paused = self._build_model_candidates(None), self.paused()
+        others = {"timeout", "error"} & set(get_routing_config()["stand_in_when"])
+        if names[0] not in paused or (others and len(paused) < len(names)):
+            return 0.0
+        return min(paused.values()) if others else paused[names[0]]
+
+    def _paused_text(self, candidates: list[str]) -> str:
+        ends = [_wall_clock() + self._breaker(name).seconds_left for name in candidates]
+        return (f"Circuit breaker open — {', '.join(candidates)} gave no answer several times in a row. "
+                f"Asked again at {_utc_text(min(ends))}")
+
+    async def _cb_persist(self, model: str) -> None:
+        """Fire-and-forget helper — persist the breaker of a model to DB."""
         if self._db_engine is None:
             return
         try:
-            await self._cb.persist(self._db_engine)
+            await self._breaker(model).persist(self._db_engine)
         except Exception as exc:
             logger.debug("CB persist failed (non-fatal): %s", exc)
 
@@ -860,7 +891,7 @@ class LLMGateway:
         """The models general work would be sent to that need nothing of this quota and cost nothing."""
         names = self._build_model_candidates(None)
         return [name for name in (names if "quota" in get_routing_config()["stand_in_when"] else names[:1])
-                if self._quota_policy_key(name) != key and not self._is_paid_model(name)]
+                if self._quota_policy_key(name) != key and not self._is_paid_model(name) and not self._breaker(name).seconds_left]
 
     async def _allowance_gate(self, candidates: list[str]) -> list[str]:
         """Keep back a request the daily allowance does not cover (S-147); returns who may be asked.
@@ -882,8 +913,8 @@ class LLMGateway:
         return candidates
 
     def _is_circuit_open(self) -> bool:
-        """Check if circuit breaker is open."""
-        return self._cb.is_open()
+        """Whether no model takes general work now."""
+        return bool(self.nobody_until())
 
     @staticmethod
     def _provider_safe_tool_call(call: Any) -> Any:
@@ -1045,14 +1076,14 @@ class LLMGateway:
         Returns:
             LLMResponse with content, thinking, tool_calls, usage stats
         """
-        if self._is_circuit_open():
-            raise self._refused(model, "Circuit breaker open — too many consecutive failures")
-
         candidates = self._may_answer(model, strict_model)
         candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._not_held_back(candidates)
         if not candidates:
             raise self._refused(model, self._why_nobody(model))
+        reachable, candidates = candidates, self._awake(candidates)
+        if not candidates:
+            raise self._refused(model, self._paused_text(reachable))
         candidates = await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
@@ -1097,9 +1128,9 @@ class LLMGateway:
                     timeout=time_limit,
                 )
                 elapsed_ms = int((time.monotonic() - start) * 1000)
-                self._cb.record_success()
+                self._breaker(candidate).record_success()
                 self.accept_key(self._quota_policy_key(candidate))
-                safe_fire_and_forget(self._cb_persist(), name="cb-persist-success")
+                safe_fire_and_forget(self._cb_persist(candidate), name="cb-persist-success")
                 self._latency_samples.append(elapsed_ms)
 
                 choice = response.choices[0]
@@ -1184,8 +1215,8 @@ class LLMGateway:
                     e, _reason_of(e, quota_exhausted, key_refused), candidates[:idx + 1], candidates[idx + 1:])
                 has_next = idx < len(candidates) - 1
                 if not (quota_exhausted or key_refused):  # neither says that the models cannot be reached
-                    self._cb.record_failure()
-                    safe_fire_and_forget(self._cb_persist(), name="cb-persist-failure")
+                    self._breaker(candidate).record_failure()
+                    safe_fire_and_forget(self._cb_persist(candidate), name="cb-persist-failure")
                 self._record_attempt(
                     candidate, "quota_refused" if quota_exhausted else "rotated" if has_next else "failed",
                     started=start, error=e,
@@ -1284,14 +1315,14 @@ class LLMGateway:
 
         Yields StreamChunk objects with content/thinking deltas.
         """
-        if self._is_circuit_open():
-            raise self._refused(model, "Circuit breaker open — too many consecutive failures")
-
         candidates = self._may_answer(model, strict_model)
         candidates = await self._filter_candidates_by_budget(candidates)
         candidates = self._not_held_back(candidates)
         if not candidates:
             raise self._refused(model, self._why_nobody(model))
+        reachable, candidates = candidates, self._awake(candidates)
+        if not candidates:
+            raise self._refused(model, self._paused_text(reachable))
         candidates = await self._allowance_gate(candidates)
         last_error: Exception | None = None
 
@@ -1371,9 +1402,9 @@ class LLMGateway:
                         answered_by=candidate,
                     )
 
-                self._cb.record_success()
+                self._breaker(candidate).record_success()
                 self.accept_key(self._quota_policy_key(candidate))
-                safe_fire_and_forget(self._cb_persist(), name="cb-persist-stream-ok")
+                safe_fire_and_forget(self._cb_persist(candidate), name="cb-persist-stream-ok")
                 if idx > 0:
                     logger.info(
                         "LLM streaming fallback succeeded on candidate %s (attempt %d/%d)",
@@ -1421,8 +1452,8 @@ class LLMGateway:
                     e, _reason_of(e, quota_exhausted, key_refused), candidates[:idx + 1], candidates[idx + 1:])
                 has_next = idx < len(candidates) - 1
                 if not (quota_exhausted or key_refused):
-                    self._cb.record_failure()
-                    safe_fire_and_forget(self._cb_persist(), name="cb-persist-stream-fail")
+                    self._breaker(candidate).record_failure()
+                    safe_fire_and_forget(self._cb_persist(candidate), name="cb-persist-stream-fail")
                 self._record_attempt(
                     candidate, "quota_refused" if quota_exhausted else "rotated" if has_next else "failed",
                     started=start, error=e,
@@ -1459,7 +1490,7 @@ class LLMGateway:
     def get_stats(self) -> dict[str, Any]:
         """Return gateway statistics."""
         return {
-            "circuit_breaker": str(self._cb),
+            "circuit_breaker": {name: breaker.state for name, breaker in self._breakers.items()},
             "circuit_open": self._is_circuit_open(),
             "latency_samples": len(self._latency_samples),
         }

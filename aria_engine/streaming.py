@@ -69,6 +69,38 @@ STREAM_CHECK_SECONDS = 1.0
 _stream_trace_id_ctx: ContextVar[str] = ContextVar("stream_trace_id", default="")
 
 
+STOPPED_BY_OWNER = 4000  # the close code of the Stop button (engine_chat.html); any other close is a page that went away
+
+
+class _Page:
+    """The page a turn speaks to. When it is closed or reloaded the turn goes on, and its answer is stored for the next look."""
+
+    client_state = WebSocketState.CONNECTED
+
+    def __init__(self, socket: WebSocket):
+        self._socket, self.gone = socket, False
+
+    async def send_text(self, text: str) -> None:
+        if self.gone:
+            return
+        try:
+            await asyncio.wait_for(self._socket.send_text(text), timeout=3.0)
+        except (RuntimeError, WebSocketDisconnect, asyncio.TimeoutError):
+            self.gone = True
+            if await self._was_stopped():
+                raise WebSocketDisconnect(code=STOPPED_BY_OWNER, reason="stopped by the owner")
+            logger.info("The page was closed while Aria answers; the turn goes on")
+
+    async def _was_stopped(self) -> bool:
+        try:
+            async with asyncio.timeout(1.0):
+                while (message := await self._socket.receive())["type"] != "websocket.disconnect":
+                    pass  # a ping sent before the page closed
+                return message.get("code") == STOPPED_BY_OWNER
+        except (RuntimeError, TimeoutError):
+            return False
+
+
 @dataclass
 class StreamAccumulator:
     """Accumulates a full response from stream chunks for DB persistence."""
@@ -396,9 +428,10 @@ class StreamManager:
                         try:
                             if lock.locked():
                                 raise SessionBusy("A turn is already running in this session.")
+                            page = _Page(websocket)
                             async with lock:
                                 await self._handle_message(
-                                    websocket=websocket,
+                                    websocket=page,
                                     session_id=session_id,
                                     content=content,
                                     enable_thinking=enable_thinking,
@@ -407,6 +440,8 @@ class StreamManager:
                                     **({"attachment_ids": attachment_ids, "requested_model": data.get("model")}
                                        if attachment_ids else {}),
                                 )
+                            if page.gone:
+                                raise WebSocketDisconnect(code=1006)
                         except SessionBusy as busy:
                             # The WebSocket form of the 409 of the message route.
                             await self._send_json(websocket, {

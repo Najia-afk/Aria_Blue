@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Added
+- The Allowance page says in one coloured line whether her cycles run, wait, or find no model, and draws who used the requests of today and which model
+  was asked in each hour, with the ones that were not answered. `GET /engine/allowance/hours` gives the hours.
+- `routing.pause_after`, `pause_minutes` and `pause_max_minutes` in `aria_models/models.yaml` and on the Models page.
+
+### Fixed
+- A model server at home that was switched off was asked at every work cycle, all day. The circuit breaker forgot after 30 seconds, and all models shared
+  it, so a dead server at home also held back the cloud. Each model has its own now, the pauses grow, and one request asks whether the model is back.
+- While no model can take the work, a cycle is skipped. It was started and counted as failed. `GET /engine/allowance` names the paused models.
+- An answer in the chat goes on when its page is closed, reloaded or loses the connection, and is there at the next look. It was thrown away, which hit
+  slow models at home most. The Stop button still ends it.
+
 ---
 
 ## [4.12.0] — 2026-12-25 — Her drawings

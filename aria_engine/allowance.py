@@ -357,6 +357,20 @@ def beside_the_quota(numbers: dict[str, Any], unmetered: list[str], *, first: bo
             **({"moved": {**moved, "start_held": True}} if moved else {})}
 
 
+def nobody_answers(numbers: dict[str, Any], paused: dict[str, float], until: float) -> dict[str, Any]:
+    """The numbers with the models that are paused; no cycle starts while nobody can take the work (``until``)."""
+    if not paused:
+        return numbers
+    from aria_models.loader import get_model_display_name
+
+    said = "; ".join(f"{get_model_display_name(name)} gave no answer several times in a row and is asked again at {_clock(end)}"
+                     for name, end in paused.items()) + "."
+    out = {**numbers, "paused": [{"model": name, "until": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(end))} for name, end in paused.items()], "text": f"{numbers['text']} {said}"}
+    if until and numbers["start"]:
+        out |= {"start": False, "skip_text": f"{SKIP_MARK} {said} No session was created and nothing failed."}
+    return out
+
+
 async def ask_provider(url: str, headers: dict[str, str], timeout: float) -> tuple[int, Any]:
     """One GET: (status, parsed JSON or None). The only outbound call of the allowance."""
     import httpx
@@ -533,6 +547,28 @@ class Allowance:
             query = query.where(ModelUsage.request_class == only)
         return {name: int(n) for name, n in (await conn.execute(query.group_by(ModelUsage.request_class))).all()}
 
+    async def hours(self, *, back: int = 24, now: float | None = None) -> list[dict[str, Any]]:
+        """The requests of the last ``back`` hours, hour by hour: which model was asked, for whom, and whether it answered.
+
+        Every model is counted, also the ones outside the quota. Read from the usage rows; nothing is written.
+        """
+        from sqlalchemy import func, select
+        from db.models import ModelUsage
+        from aria_engine.telemetry import PROVIDER_REQUEST_KINDS
+
+        if self._engine is None:
+            raise RuntimeError("the gateway has no database yet")
+        now = now or _now()
+        hour = func.date_trunc("hour", ModelUsage.created_at, "UTC").label("hour")
+        asked = (ModelUsage.model, ModelUsage.request_class, ModelUsage.success)
+        query = select(hour, *asked, func.count()).where(
+            ModelUsage.created_at >= _utc(now - now % 3600 - (back - 1) * 3600),
+            ModelUsage.call_kind.in_(sorted(PROVIDER_REQUEST_KINDS))).group_by("hour", *asked).order_by("hour")
+        async with self._engine.connect() as conn:
+            rows = (await conn.execute(query)).all()
+        return [{"hour_at": row[0].timestamp(), "model": row[1], "request_class": row[2], "answered": bool(row[3]),
+                 "requests": int(row[4])} for row in rows]
+
     async def _cycle(self, conn: Any, settings: dict, aliases: list[str], now: float) -> dict[str, Any]:
         """The agent's own cycles in the catalog window: how many, what one costs on average, the last one."""
         from sqlalchemy import func, select
@@ -596,8 +632,9 @@ class Allowance:
         blocked_until, blocked_rule = self._gateway.quota_block(key)
         numbers = balance(settings, self._report, counts, now, current=self._current(settings, now), cycle=cycle,
                           blocked_until=blocked_until, blocked_rule=blocked_rule, moves=await self._moves(now))
-        return beside_the_quota(numbers, self._gateway.unmetered_models(key),
-                                first=self._gateway._quota_policy_key(self._gateway._build_model_candidates(None)[0]) != key)
+        numbers = beside_the_quota(numbers, self._gateway.unmetered_models(key),
+                                   first=self._gateway._quota_policy_key(self._gateway._build_model_candidates(None)[0]) != key)
+        return nobody_answers(numbers, self._gateway.paused(), self._gateway.nobody_until())
 
     async def cycle_line(self) -> str:
         """The labelled line for the prompt of a cycle that is about to start; "" without an allowance block."""

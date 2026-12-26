@@ -12,6 +12,7 @@ explicitly; the default catalog has none.
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, patch
 
+import re
 import pytest
 
 from aria_engine.config import EngineConfig
@@ -440,7 +441,7 @@ async def test_quota_answer_of_the_provider_is_recorded_and_not_counted(usage):
 @pytest.mark.parametrize("path, cause, refusal", [
     ("complete", "cooldown", "All configured LLM candidates are in quota cooldown"),
     ("stream", "cooldown", "All configured LLM candidates are in quota cooldown"),
-    ("complete", "circuit", "Circuit breaker open — too many consecutive failures"),
+    ("complete", "circuit", "Circuit breaker open — .* gave no answer several times in a row"),
 ])
 @pytest.mark.asyncio
 async def test_call_refused_before_any_provider_is_a_row_marked_not_sent(usage, monkeypatch, path, cause, refusal):
@@ -448,7 +449,9 @@ async def test_call_refused_before_any_provider_is_a_row_marked_not_sent(usage, 
     from aria_engine.telemetry import OTHER_USAGE_KINDS
 
     if cause == "circuit":
-        monkeypatch.setattr(usage.gateway, "_is_circuit_open", lambda: True)
+        for name in usage.gateway._build_model_candidates(usage.primary):
+            for _ in range(usage.gateway._breaker(name).threshold):
+                usage.gateway._breaker(name).record_failure()
     else:  # far in the future on either clock
         usage.gateway._quota_blocked_until[usage.gateway._quota_policy_key(usage.primary)] = 4e9
     provider, calls = _provider(_answered())
@@ -462,7 +465,7 @@ async def test_call_refused_before_any_provider_is_a_row_marked_not_sent(usage, 
     (row,) = usage.rows
     assert calls == []
     assert _kinds(usage.rows) == [(usage.primary, "not_sent", False)]
-    assert row["error_message"] == refusal and row["latency_ms"] is None
+    assert re.match(refusal, row["error_message"]) and row["latency_ms"] is None
     assert "not_sent" in OTHER_USAGE_KINDS
 
 
@@ -814,3 +817,69 @@ async def test_the_setting_says_when_another_model_steps_in(cloud_then_local, mo
                 with pytest.raises(LLMError):
                     await ask()
                 assert calls == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("streaming", [False, True])
+async def test_a_model_that_is_down_is_paused_by_itself_and_asked_once_after_each_pause(cloud_then_local, monkeypatch, streaming):
+    """The server at home was off for a day: it was asked at every cycle, and its failures held back the cloud too."""
+    from aria_engine import circuit_breaker, llm_gateway
+    from aria_engine.allowance import AGENT, OPERATOR_CHAT, beside_the_quota, nobody_answers
+    from aria_engine.exceptions import LLMError
+
+    gateway, calls, now, klass = cloud_then_local, [], [1000.0], [AGENT]
+    monkeypatch.setattr(circuit_breaker.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(llm_gateway, "turn_class", lambda: klass[0])
+    _rule(monkeypatch, retries=0, stand_in_when=["quota", "key"], pause_after=2, pause_minutes=5, pause_max_minutes=12)
+    down = {"strata_chat"}
+
+    async def answer(**kwargs):
+        name = kwargs["model"].split("/")[-1]
+        calls.append(name)
+        if name in down:
+            raise RuntimeError("Connection refused")
+        if not streaming:
+            return _fake_response("said")
+
+        async def chunks():
+            delta = SimpleNamespace(content="said", tool_calls=None, reasoning_content=None)
+            yield SimpleNamespace(choices=[SimpleNamespace(delta=delta, finish_reason="stop")])
+        return chunks()
+
+    async def ask(model):
+        calls.clear()
+        question = {"messages": [{"role": "user", "content": "hi"}], "model": model, "strict_model": True}
+        try:
+            if streaming:
+                [chunk async for chunk in gateway.stream(**question)]
+            else:
+                await gateway.complete(**question)
+        except LLMError:
+            pass
+        return list(calls)
+
+    key = gateway._quota_policy_key("openrouter_free")
+    with patch("aria_engine.llm_gateway.acompletion", side_effect=answer):
+        assert gateway.unmetered_models(key) == ["strata_chat"]
+        assert [await ask("strata_chat") for _ in range(3)] == [["strata_chat"], ["strata_chat"], []]
+        assert gateway.unmetered_models(key) == []                 # so a cycle is skipped, not started and failed
+        assert await ask("openrouter_free") == ["openrouter_free"]  # the others work on
+        for minutes in (5, 10, 12, 12):                             # one question after each pause, each pause longer
+            now[0] += minutes * 60 - 1
+            assert await ask("strata_chat") == []
+            now[0] += 2
+            assert await ask("strata_chat") == ["strata_chat"] and await ask("strata_chat") == []
+        klass[0] = OPERATOR_CHAT
+        down.clear()
+        assert await ask("strata_chat") == ["strata_chat"]          # the owner may ask at any time, and that wakes it
+        klass[0] = AGENT
+        assert await ask("strata_chat") == ["strata_chat"] and gateway.paused() == {}
+
+        down.add("openrouter_free")
+        for _ in range(2):
+            await ask("openrouter_free")
+        numbers = beside_the_quota({"start": True, "skip_text": "", "text": "x"}, ["strata_chat"], first=False)
+        told = nobody_answers(numbers, gateway.paused(), gateway.nobody_until())
+        assert told["start"] is False and "nothing failed" in told["skip_text"] and told["paused"][0]["model"] == "openrouter_free"
+        _rule(monkeypatch, stand_in_when=["quota", "key", "error"])
+        assert nobody_answers(numbers, gateway.paused(), gateway.nobody_until())["start"] is True  # the one at home takes it

@@ -19,6 +19,7 @@ from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy.dialects import postgresql
 
+from aria_engine.circuit_breaker import CircuitBreaker
 from aria_engine import allowance, llm_gateway
 from aria_engine.config import EngineConfig
 from aria_engine.exceptions import LLMError
@@ -246,7 +247,7 @@ def test_the_catalog_names_the_status_the_rule_the_header_and_the_margin_for_the
 async def test_exhaustion_is_the_providers_status_together_with_its_marker(world, monkeypatch, error, quota):
     world.provider.outcomes = [error]
     failures = []
-    monkeypatch.setattr(type(world.gateway._cb), "record_failure", lambda breaker: failures.append(error))
+    monkeypatch.setattr(CircuitBreaker, "record_failure", lambda breaker: failures.append(error))
 
     if quota:
         with pytest.raises(LLMError, match="free-models-per-day"):
@@ -506,7 +507,7 @@ async def test_a_refused_key_is_asked_once_and_the_circuit_of_the_other_models_s
         await world.ask(path)
 
     assert len(world.provider.calls) == 1  # not the spare of the same key, and not again
-    assert world.gateway.quota_block(KEY)[1] == "key_refused" and world.gateway._cb._failures == 0
+    assert world.gateway.quota_block(KEY)[1] == "key_refused" and not any(b.failure_count for b in world.gateway._breakers.values())
 
 
 @pytest.mark.asyncio

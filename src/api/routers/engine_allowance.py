@@ -2,6 +2,7 @@
 Daily allowance — read route (S-147), and the operator's way out of a quota block (S-146).
 
     GET    /api/engine/allowance                — the numbers of the allowance, as the line in a cycle prompt gives them
+    GET    /api/engine/allowance/hours          — the requests of the last hours by model, and which were not answered
     DELETE /api/engine/quota-block/{quota_key}  — end the gateway's quota block now (admin key)
 
 The numbers are computed for each request from today's usage rows and from the counter the provider
@@ -12,7 +13,7 @@ import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from aria_engine.allowance import UNREAD
 
@@ -59,6 +60,18 @@ async def get_allowance() -> dict:
     except Exception as exc:
         logger.warning("Allowance not read: %s", exc)
         return {"enforce": False, "basis": "unread", "start": True, "skip_text": "", "text": UNREAD}
+
+
+@router.get("/allowance/hours")
+async def get_allowance_hours(hours: int = Query(default=24, ge=1, le=168)) -> dict:
+    """The requests of the last hours, hour by hour: which model was asked, for whom, and whether it answered."""
+    from aria_models.loader import get_model_display_name
+
+    if _gateway is None:
+        raise HTTPException(status_code=503, detail="The gateway does not run yet")
+    rows = await _gateway.allowance.hours(back=hours)
+    return {"hours": hours, "rows": [_readable(row) for row in rows],
+            "names": {name: get_model_display_name(name) for name in sorted({row["model"] for row in rows})}}
 
 
 @admin_router.delete("/quota-block/{quota_key}")

@@ -3592,11 +3592,13 @@ main:has(.chat-container) > .container {
         }
     }
 
-    function closeWsIntentional() {
+    const STOPPED_BY_OWNER = 4000;   // aria_engine/streaming.py: only this close ends the answer
+
+    function closeWsIntentional(code = 1000) {
         clearWsTimers();
         if (ws && ws.readyState <= 1) {
             ws._intentionalClose = true;
-            ws.close();
+            ws.close(code);
         }
         ws = null;
     }
@@ -3621,7 +3623,7 @@ main:has(.chat-container) > .container {
         if (!isStreaming) return;
 
         failAttachmentSend();
-        closeWsIntentional();
+        closeWsIntentional(STOPPED_BY_OWNER);
         abortStreamingMessage('Response stopped by user');
         setStatus('connecting');
         connectWS();

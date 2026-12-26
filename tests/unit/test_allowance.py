@@ -362,7 +362,6 @@ def test_with_enforcement_off_the_same_numbers_are_shown_and_every_cycle_starts(
 @pytest.mark.asyncio
 async def test_her_request_is_not_sent_when_the_provider_confirms_the_rest_is_reserved(world, limit):
     protected = _day_whose_remainder_is_reserved(world, limit)
-    failures_before = world.gateway._cb._failures
 
     with pytest.raises(AllowanceRefusal) as refusal:
         await _ask_model(world, AGENT)
@@ -375,7 +374,8 @@ async def test_her_request_is_not_sent_when_the_provider_confirms_the_rest_is_re
     assert "\n" not in text and len(text) <= 200  # one line, stored whole
     assert world.sent == []
     # Not a provider failure: neither the circuit breaker nor the quota block hears of it.
-    assert world.gateway._cb._failures == failures_before and world.gateway._quota_blocked_until == {}
+    assert world.gateway.paused() == {} and not any(b.failure_count for b in world.gateway._breakers.values())
+    assert world.gateway._quota_blocked_until == {}
     (row,) = world.usage
     assert (row["call_kind"], row["request_class"], row["success"], row["model"]) == (
         "allowance_refused", AGENT, False, world.alias)
@@ -1326,3 +1326,17 @@ def test_the_work_cycle_text_leaves_the_counts_to_her_and_keeps_every_gate():
     # The job text names the line; it cannot be mistaken for it.
     assert not allowance._LABEL_RE.search(text)
     assert "Yours now:" in balance(SETTINGS, _report(0, 1000), {}, NOON, current=True)["text"]
+
+
+@pytest.mark.asyncio
+async def test_the_hours_name_each_model_and_what_was_not_answered(monkeypatch):
+    import routers.engine_allowance as route
+
+    async def hours(back):
+        return [{"hour_at": 1797163200.0, "model": "openrouter_free", "request_class": AGENT, "answered": False, "requests": 3}]
+
+    monkeypatch.setattr(route, "_gateway", SimpleNamespace(allowance=SimpleNamespace(hours=hours)))
+    answer = await route.get_allowance_hours(hours=2)
+    assert answer["rows"][0] == {"hour_at": "2026-12-13T12:00:00Z", "model": "openrouter_free", "request_class": AGENT,
+                                 "answered": False, "requests": 3}
+    assert set(answer["names"]) == {"openrouter_free"} and answer["hours"] == 2

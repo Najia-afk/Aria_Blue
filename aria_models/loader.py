@@ -158,7 +158,7 @@ def _apply_setup(catalog: dict[str, Any], name: str) -> None:
     _read_vision_settings(models)
 
 
-ROUTING_CHOICES = ("timeout", "retries", "stand_in_when")  # of the block `routing`, what the app may change
+ROUTING_CHOICES = ("timeout", "retries", "stand_in_when", "pause_after", "pause_minutes", "pause_max_minutes")  # of the block `routing`, what the app may change
 
 
 def _apply_overlay(catalog: dict[str, Any], overlay: dict[str, Any]) -> None:
@@ -824,6 +824,9 @@ def get_routing_config(catalog: dict[str, Any] | None = None) -> dict[str, Any]:
         "timeout": routing.get("timeout", 600),
         "retries": routing.get("retries", 2),
         "stand_in_when": [reason for reason in STAND_IN_REASONS if reason in routing.get("stand_in_when", STAND_IN_REASONS)],
+        "pause_after": routing.get("pause_after", 3),
+        "pause_minutes": routing.get("pause_minutes", 5),
+        "pause_max_minutes": routing.get("pause_max_minutes", 60),
         "bypass": bool(routing.get("bypass", False)),
         "tier_order": tier_order,
     }

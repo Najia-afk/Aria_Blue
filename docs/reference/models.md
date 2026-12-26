@@ -24,3 +24,6 @@ Generated from `aria_models/models.yaml` by `scripts/generate_reference_docs.py`
 - `timeout`: `120`
 - `retries`: `1`
 - `stand_in_when`: `["quota", "key", "timeout", "error"]`
+- `pause_after`: `3`
+- `pause_minutes`: `5`
+- `pause_max_minutes`: `60`

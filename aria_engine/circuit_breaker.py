@@ -40,6 +40,8 @@ class CircuitBreaker:
         "name",
         "threshold",
         "reset_after",
+        "longest",
+        "_trips",
         "_failures",
         "_opened_at",
         "_logger",
@@ -50,10 +52,14 @@ class CircuitBreaker:
         name: str = "default",
         threshold: int = 5,
         reset_after: float = 30.0,
+        longest: float | None = None,
     ):
+        """``longest``: the wait doubles each time the probe fails, up to this; None: it stays ``reset_after``."""
         self.name = name
         self.threshold = threshold
         self.reset_after = reset_after
+        self.longest = longest
+        self._trips = 0
         self._failures = 0
         self._opened_at: float | None = None
         self._logger = logger
@@ -67,9 +73,9 @@ class CircuitBreaker:
         if self._opened_at is None:
             return False
         elapsed = time.monotonic() - self._opened_at
-        if elapsed > self.reset_after:
-            # Transition to HALF-OPEN — allow a probe request
-            self._failures = 0
+        if elapsed > self.wait:
+            # Transition to HALF-OPEN: one probe. When it fails too, the breaker is open again at once.
+            self._failures = self.threshold - 1
             self._opened_at = None
             self._logger.info(
                 "Circuit breaker %s half-open after %.0fs — allowing probe",
@@ -80,13 +86,27 @@ class CircuitBreaker:
         return True
 
     @property
+    def wait(self) -> float:
+        """Seconds the breaker stays open this time."""
+        if self.longest is None:
+            return self.reset_after
+        return min(self.reset_after * 2 ** min(max(self._trips - 1, 0), 16), max(self.longest, self.reset_after))
+
+    @property
+    def seconds_left(self) -> float:
+        """How long it stays open from now; 0.0 when a request may go. Changes nothing, unlike is_open()."""
+        if self._failures < self.threshold or self._opened_at is None:
+            return 0.0
+        return max(0.0, self._opened_at + self.wait - time.monotonic())
+
+    @property
     def state(self) -> str:
         """Return human-readable state: 'closed', 'open', or 'half-open'."""
         if self._failures < self.threshold:
             return "closed"
         if self._opened_at is not None:
             elapsed = time.monotonic() - self._opened_at
-            if elapsed > self.reset_after:
+            if elapsed > self.wait:
                 return "half-open"
         return "open"
 
@@ -99,11 +119,15 @@ class CircuitBreaker:
     def record_success(self) -> None:
         """Reset failure counter after a successful request."""
         self._failures = 0
+        self._opened_at = None
+        self._trips = 0
 
     def record_failure(self) -> None:
         """Increment failure counter; open breaker when threshold reached."""
         self._failures += 1
         if self._failures >= self.threshold:
+            if self._opened_at is None:
+                self._trips += 1
             self._opened_at = time.monotonic()
             self._logger.warning(
                 "Circuit breaker %s OPEN after %d consecutive failures",
@@ -140,6 +164,7 @@ class CircuitBreaker:
         """Force-reset the circuit breaker to CLOSED state."""
         self._failures = 0
         self._opened_at = None
+        self._trips = 0
 
     # ── Persistence (aria_engine.circuit_breaker_state) ──────────
 
